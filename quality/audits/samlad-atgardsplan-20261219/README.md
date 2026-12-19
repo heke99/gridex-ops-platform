@@ -442,7 +442,7 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 3v | Länksidan kör om arkiv och bekräftelse vid varje visning av godkänd länk (idempotent men onödigt) | `app/fullmakt/*` | Kö |
 | 3v | Platsens processkontext utan avtal låter en nyare återkallad fullmakt avsluta kedjan; beredskapsvyn väljer nyaste användbara | `customerSiteProcessContext.ts` | Kö (en skrivare, samordnas med AVT-102) |
 | 3v | Leverantörsbytets beredskap kontrollerar inte fryst godkännande som pekar på annan anläggning | `sitePoaReadiness.server.ts` | Kö |
-| 3v | "Giltig fullmakt finns"-kontrollen för länken (TS och SQL) räknar bara platsbunden fullmakt | `poaSigningLinkAdmin`, SQL | Ägarfråga: ska kundövergripande räcka för att inte skicka ny länk? |
+| 3v | "Giltig fullmakt finns"-kontrollen för länken (TS och SQL) räknar bara platsbunden fullmakt | `poaSigningLinkAdmin`, SQL | Beslut 2026-12-19: ja, om fullmakten är giltig för samma bolag och kund. Görs av agenten för giltighetsval (samma filer) |
 | 3v | Upplåsning av köade jobb stänger inte `customer_blockers`-rader (kräver personalaktör) | `poaSigningLinkUnblock.ts` | Kö |
 | 3v | Sen ånger från kund utan e-post lämnar ingen logg som personal ser | `portalWithdrawal.ts` | Kö |
 | 3v | Ny mall `withdrawal.portal_late_notice` visas som saknad valfri mall tills mallarna sätts om per bolag | Automationsberedskap | Kö |
