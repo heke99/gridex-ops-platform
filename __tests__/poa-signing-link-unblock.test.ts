@@ -1,0 +1,158 @@
+// Samlad åtgärdsplan 2026-12-19 (2v), gap L4: an accepted and archived link
+// fullmakt continues work for the same company, customer, facility and contract
+// that waited only for a fullmakt; it calls the existing entry points
+// (queued switch job -> processSupplierSwitch, resumeCustomerIntake) instead of
+// deciding readiness itself.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Call = { kind: 'select' | 'update'; company: string; table: string; values?: unknown; filters: Array<[string, ...unknown[]]> }
+const mocks = vi.hoisted(() => ({ calls: [] as Call[], results: {} as Record<string, unknown> }))
+
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/tenantQuery', () => {
+  const chain = (call: Call) => {
+    const query: Record<string, unknown> = {}
+    for (const method of ['eq', 'in', 'gte', 'order', 'limit', 'select', 'is']) {
+      query[method] = vi.fn((...args: unknown[]) => { call.filters.push([method, ...args]); return query })
+    }
+    const result = () => {
+      const key = `${call.kind}:${call.table}`
+      const value = mocks.results[key]
+      return typeof value === 'function' ? (value as (c: Call) => unknown)(call) : value ?? { data: [], error: null }
+    }
+    query.maybeSingle = vi.fn(async () => result())
+    query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
+    return query
+  }
+  return {
+    tenantSelect: (company: string, table: string) => { const call: Call = { kind: 'select', company, table, filters: [] }; mocks.calls.push(call); return chain(call) },
+    tenantUpdate: (company: string, table: string, values: unknown) => { const call: Call = { kind: 'update', company, table, values, filters: [] }; mocks.calls.push(call); return chain(call) },
+  }
+})
+
+import { jobBlockedOnlyForMissingPoa, unblockWorkWaitingForPoaSigningLink } from '@/lib/customers/poaSigningLinkUnblock'
+
+const COMPANY = '00000000-0000-4000-8000-0000000000a1'
+const CUSTOMER = '00000000-0000-4000-8000-0000000000c1'
+const SITE = '00000000-0000-4000-8000-0000000000d1'
+const CONTRACT = '00000000-0000-4000-8000-000000000101'
+const OTHER_CONTRACT = '00000000-0000-4000-8000-000000000102'
+const POA = '00000000-0000-4000-8000-000000000301'
+const ACCEPTED_AT = '2026-12-19T12:00:00.000Z'
+const BEFORE = '2026-12-18T09:00:00.000Z'
+const AFTER = '2026-12-19T13:00:00.000Z'
+
+const input = { companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, powerOfAttorneyId: POA, acceptedAt: ACCEPTED_AT }
+const archivedPoa = { id: POA, customer_id: CUSTOMER, customer_site_id: SITE, site_id: SITE, status: 'signed', revoked_at: null, document_id: 'doc-1', source: 'ops_poa_signing_link' }
+const poaOnly = { readiness: { issues: [{ code: 'power_of_attorney_missing', title: 'Fullmakt saknas' }] }, blockers: ['Fullmakt saknas'] }
+
+function job(id: string, extra: Record<string, unknown> = {}) {
+  return { id, job_type: 'start_supplier_switch', status: 'needs_review', result: poaOnly, payload: { contract_id: CONTRACT }, updated_at: BEFORE, created_at: BEFORE, ...extra }
+}
+
+beforeEach(() => {
+  mocks.calls.length = 0
+  mocks.results = {
+    'select:powers_of_attorney': { data: archivedPoa, error: null },
+    'select:customer_operation_jobs': { data: [], error: null },
+    'select:grid_owner_information_requests': { data: [], error: null },
+    'update:customer_operation_jobs': (call: Call) => ({ data: [{ id: call.filters.find(([m, c]) => m === 'eq' && c === 'id')?.[2] }], error: null }),
+  }
+})
+
+describe('which held work waits only for a fullmakt', () => {
+  it.each([
+    ['readiness issues of the worker', poaOnly, true],
+    ['a dispatch blocker list', { reason_code: 'valid_power_of_attorney_missing', blockers: [{ code: 'valid_power_of_attorney_missing' }] }, true],
+    ['an authorization-scope gap', { blockers: [{ code: 'authorization_scope_missing' }] }, true],
+    ['a fullmakt and an unverified grid owner', { readiness: { issues: [{ code: 'power_of_attorney_missing', title: 'Fullmakt saknas' }] }, blockers: ['Fullmakt saknas', 'verifierad nätägare'] }, false],
+    ['a route blocker', { reason_code: 'route_profile_missing', blockers: [{ code: 'route_profile_missing' }] }, false],
+    ['a fullmakt and a missing facility', { reason_code: 'facility_or_metering_point_missing', blockers: [{ code: 'valid_site_authorization_missing' }] }, false],
+    ['no blocker at all', {}, false],
+  ])('%s', (_name, result, expected) => {
+    expect(jobBlockedOnlyForMissingPoa(result)).toBe(expected)
+  })
+})
+
+describe('unblocking after the link fullmakt is archived', () => {
+  it('requeues only a supplier-switch job of this facility held only for a fullmakt before the acceptance, for this contract', async () => {
+    mocks.results['select:customer_operation_jobs'] = { data: [
+      job('job-poa'),
+      job('job-unbound', { payload: {} }),
+      job('job-after', { updated_at: AFTER }),
+      job('job-other-contract', { payload: { contract_id: OTHER_CONTRACT } }),
+      job('job-route', { result: { reason_code: 'route_profile_missing', blockers: [{ code: 'route_profile_missing' }] } }),
+    ], error: null }
+    const resumeCustomerIntake = vi.fn()
+
+    const result = await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })
+
+    expect(result.requeuedJobIds).toEqual(['job-poa', 'job-unbound'])
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+    const updates = mocks.calls.filter((call) => call.kind === 'update')
+    expect(updates).toHaveLength(2)
+    for (const update of updates) {
+      expect(update).toMatchObject({ company: COMPANY, table: 'customer_operation_jobs', values: expect.objectContaining({ status: 'queued', lock_token: null }) })
+      // Compare-and-set within the link's customer and facility.
+      expect(update.filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'customer_site_id', SITE],
+        ['eq', 'status', 'needs_review'], ['eq', 'updated_at', BEFORE]]))
+    }
+    const jobRead = mocks.calls.find((call) => call.table === 'customer_operation_jobs' && call.kind === 'select')!
+    expect(jobRead.filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'customer_site_id', SITE],
+      ['in', 'job_type', ['start_supplier_switch', 'recheck_switch_readiness']]]))
+    expect(mocks.calls.every((call) => call.company === COMPANY)).toBe(true)
+  })
+
+  it('a job another run moved in the meantime is not reported as requeued', async () => {
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-poa')], error: null }
+    mocks.results['update:customer_operation_jobs'] = { data: [], error: null }
+    expect((await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).requeuedJobIds).toEqual([])
+  })
+
+  it('re-runs the scoped intake for a facility request held as blocked_missing_poa, with the link contract', async () => {
+    mocks.results['select:grid_owner_information_requests'] = { data: [
+      { id: 'gir-1', customer_contract_id: null, updated_at: BEFORE },
+      { id: 'gir-after', customer_contract_id: null, updated_at: AFTER },
+      { id: 'gir-other', customer_contract_id: OTHER_CONTRACT, updated_at: BEFORE },
+    ], error: null }
+    const resumeCustomerIntake = vi.fn()
+    const result = await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })
+    expect(result.resumedFacilityRequestIds).toEqual(['gir-1'])
+    expect(resumeCustomerIntake).toHaveBeenCalledTimes(1)
+    expect(resumeCustomerIntake).toHaveBeenCalledWith({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, actorUserId: null })
+    const read = mocks.calls.find((call) => call.table === 'grid_owner_information_requests')!
+    expect(read).toMatchObject({ company: COMPANY })
+    expect(read.filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'customer_site_id', SITE], ['eq', 'status', 'blocked_missing_poa']]))
+  })
+
+  it('does not re-run the intake when no request waits for a fullmakt from before the acceptance', async () => {
+    mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'gir-after', customer_contract_id: null, updated_at: AFTER }], error: null }
+    const resumeCustomerIntake = vi.fn()
+    await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['not yet archived', { document_id: null }],
+    ['revoked', { revoked_at: '2026-12-19T12:30:00Z' }],
+    ['not signed', { status: 'pending_signature' }],
+    ['bound to another facility', { customer_site_id: '00000000-0000-4000-8000-0000000000d2', site_id: null }],
+    ['not a link fullmakt', { source: 'admin_upload' }],
+  ])('does nothing while the fullmakt is %s', async (_name, change) => {
+    mocks.results['select:powers_of_attorney'] = { data: { ...archivedPoa, ...change }, error: null }
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-poa')], error: null }
+    mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'gir-1', customer_contract_id: null, updated_at: BEFORE }], error: null }
+    const resumeCustomerIntake = vi.fn()
+    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [] })
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+    expect(mocks.calls.filter((call) => call.kind === 'update')).toEqual([])
+  })
+
+  it('reads the fullmakt only within the link company and customer and refuses an incomplete scope', async () => {
+    mocks.results['select:powers_of_attorney'] = { data: null, error: null }
+    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [] })
+    expect(mocks.calls[0]).toMatchObject({ company: COMPANY, table: 'powers_of_attorney' })
+    expect(mocks.calls[0].filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'id', POA]]))
+    await expect(unblockWorkWaitingForPoaSigningLink({ ...input, acceptedAt: 'x' }, { resumeCustomerIntake: vi.fn() })).rejects.toThrow('poa_signing_link_unblock_scope_invalid')
+  })
+})

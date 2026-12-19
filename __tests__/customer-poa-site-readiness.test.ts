@@ -189,9 +189,14 @@ describe('qualified server POA facts and current UI composition', () => {
     expect(markup).toContain(`data-site="${siteA}"`)
     expect(legalHtml([row])).toMatch(/Fullmakt för anläggningsuppgifter<\/p><p[^>]*>Ja<\/p>/)
   })
-  it.each([{ rows: [] }, { rows: [poa({ site_id: siteB })] }, { rows: [poa({ site_id: null, customer_site_id: null })] }])('does not infer absence or all-site authority from a bounded unmatched parent list: %#', ({ rows }) => {
+  it.each([{ rows: [] }, { rows: [poa({ site_id: siteB })] }, { rows: [poa({ site_id: null, customer_site_id: null, metering_point_id: uuid(8) })] }])('does not infer absence or all-site authority from a bounded unmatched parent list: %#', ({ rows }) => {
     expect(decisions(rows).facility).toMatchObject({ kind: 'unknown', usableNow: null, powerOfAttorneyId: null })
     expect(businessHtml(rows)).not.toContain('data-operation="customer_data"')
+  })
+  it('owner decision 2026-12-19: a customer-wide fullmakt is ready for facility information, not for supplier switch', () => {
+    const rows = [poa({ site_id: null, customer_site_id: null })]
+    expect(decisions(rows).facility).toMatchObject({ kind: 'ready', usableNow: true, powerOfAttorneyId: uuid(10) })
+    expect(decisions(rows).supplierSwitch.usableNow).not.toBe(true)
   })
   it('preserves legal acceptance and evidence independently when actor qualification is missing', () => {
     const readContext = context({ actor: { id: '', companyId: company, isPlatformAdmin: false, canOperate: true } })

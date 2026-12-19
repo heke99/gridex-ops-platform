@@ -6,6 +6,7 @@ import {
 } from '@/lib/customers/poaReadiness'
 import { selectCustomerCardMeteringPoint } from '@/lib/customers/customerCardSnapshot'
 import { manualPoaIsCurrentlyValid, manualPoaPurposeDecision } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
 
@@ -22,6 +23,17 @@ const text = (value: unknown): string | null => typeof value === 'string' && val
 const known = (row: Row, field: string): boolean => Object.hasOwn(row, field) && row[field] !== undefined
 const validNullableDate = (value: unknown): boolean => value === null
   || (typeof value === 'string' && Number.isFinite(Date.parse(value)))
+const createdAtMs = (row: Row): number => {
+  const parsed = typeof row.created_at === 'string' ? Date.parse(row.created_at) : Number.NaN
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY
+}
+/** created_at desc, id desc: the same deterministic order as the site process context. */
+const newestFirst = (a: Row, b: Row): number => {
+  const left = createdAtMs(a), right = createdAtMs(b)
+  if (left !== right) return right > left ? 1 : -1
+  const leftId = String(a.id ?? '').toLowerCase(), rightId = String(b.id ?? '').toLowerCase()
+  return leftId === rightId ? 0 : leftId < rightId ? 1 : -1
+}
 
 /** Synchronous composition of the existing send guards; performs no I/O. */
 export function buildSitePoaReadiness(input: {
@@ -44,9 +56,21 @@ export function buildSitePoaReadiness(input: {
   const point = input.meteringPoint
   if (point && (!text(point.id) || point.site_id !== site.id || point.company_id !== context.companyId || point.customer_id !== context.customerId)) return result
 
+  // Owner decision 2026-12-19 (2v): for facility information a fullmakt of the
+  // same company and customer without a facility link covers every facility of
+  // that customer (poaFacilityCoverage.ts, the rule the send path applies); each
+  // use is still bound to this one facility. Supplier switch stays bound to the
+  // facility, as the Z03 send gate requires. Newest first: the newest valid
+  // fullmakt wins over an older site-bound one.
+  // A row that names this facility but whose facility facts contradict (the
+  // other link field or the frozen acceptance record names another facility)
+  // is kept and held below instead of being read as absent.
+  const covers = (row: Row) => poaCoversFacility(row, { companyId: context.companyId, customerId: context.customerId, siteId: site.id }).ok
+  const namesSite = (row: Row) => (text(row.site_id) ?? text(row.customer_site_id)) === site.id
   const matching = input.powersOfAttorney.filter(row => row && typeof row === 'object'
     && row.company_id === context.companyId && row.customer_id === context.customerId
-    && (text(row.site_id) ?? text(row.customer_site_id)) === site.id)
+    && (namesSite(row) || (scope === 'facility_information_lookup' && covers(row))))
+    .sort(newestFirst)
   const switchSelectionKnown = matching.every(row => typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at)))
   const switchPrerequisite = scope === 'supplier_switch' && switchSelectionKnown
     ? evaluateSiteSwitchReadiness({ site, meteringPoints: point ? [point] : [],
@@ -65,6 +89,7 @@ export function buildSitePoaReadiness(input: {
       .every(field => known(row, field))
       && ['valid_from', 'valid_to', 'valid_until', 'expires_at', 'revoked_at', 'signed_at', 'accepted_at'].every(field => validNullableDate(row[field]))
       && !(text(row.site_id) && text(row.customer_site_id) && text(row.site_id) !== text(row.customer_site_id))
+      && (scope !== 'facility_information_lookup' || covers(row))
     const acceptedForOperation = scope === 'supplier_switch' ? row.status === 'signed'
       : ['signed', 'active', 'accepted'].includes(String(row.status))
     const purpose = manualPoaPurposeDecision(row, scope).decision
