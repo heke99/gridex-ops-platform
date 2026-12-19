@@ -44,11 +44,22 @@ vi.mock('@/lib/supabase/service', () => ({
           port.rows[table] = rows.map(row => ({ ...row, id: row.timer_type }))
           return { error: null }
         },
+        insert: (row: Row) => ({
+          select: () => ({
+            single: async () => {
+              const rows = port.rows[table]
+              if (row.id && rows.some(item => item.id === row.id)) return { data: null, error: { code: '23505' } }
+              rows.push(row)
+              return { data: row, error: null }
+            },
+          }),
+        }),
         select: () => query,
         order: (field: string) => { orderBy.push(field); return query },
         limit: (count: number) => { limit = count; return query },
         eq: (field: string, value: unknown) => {
-          filters.push(row => row[field] === value)
+          const key = field.split('->>')[1]
+          filters.push(row => (row[field] ?? (key && (row.event_payload as Row)?.[key])) === value)
           return query
         },
         not: (field: string, _op: string, value: unknown) => { filters.push(row => (row[field] ?? null) !== value); return query },
@@ -92,6 +103,7 @@ beforeEach(() => {
     port.rows.ediel_message_events.push({
       company_id: source.company_id, ediel_message_id: event.edielMessageId,
       event_type: event.eventType, event_status: event.eventStatus,
+      event_payload: event.payload,
       'event_payload->>timerId': event.payload?.timerId, 'event_payload->>status': event.payload?.status,
     })
   })
@@ -275,6 +287,7 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     timer().status = 'expired'
     port.rows.ediel_message_events = [{
       company_id: company, ediel_message_id: source.id, event_type: 'manual_note', event_status: 'error',
+      event_payload: { timerType: 'contrl_due', dueAt: plan.contrlDueAt },
       'event_payload->>timerId': 'timer', 'event_payload->>status': 'expired',
     }]
     expect(await settle(later)).toMatchObject({ updated: 1, expired: 0 })
@@ -329,4 +342,45 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     expect(timer().status).toBe('cancelled')
     expect(timer().payload).not.toHaveProperty('lateContrl')
   })
+})
+
+it('stores one expiry across concurrent recovery attempts and rejects a conflicting record', async () => {
+  const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
+  port.event.mockImplementation(createEdielMessageEvent)
+  timer().status = 'expired'
+  port.rows.ediel_messages = [source]
+  const results = await Promise.all([settle(later), settle(later)])
+  expect(port.event).toHaveBeenCalledTimes(2)
+  const events = port.rows.ediel_message_events
+  expect(events).toHaveLength(1)
+  for (const result of results) expect(result.historyFailures).toBeUndefined()
+  expect(events[0].id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+  const [input] = port.event.mock.calls[0]
+  const payload = events[0].event_payload
+  events[0].event_payload = { ...input.payload, dueAt: later }
+  await expect(settle(later)).resolves.toMatchObject({ historyFailures: [{ stage: 'recovery_write' }] })
+  events[0].event_payload = payload
+  events[0].company_id = 'other'
+  await expect(createEdielMessageEvent(input)).rejects.toMatchObject({ code: '23505' })
+  events[0].company_id = source.company_id
+  await expect(createEdielMessageEvent({ ...input, payload: { ...input.payload, dueAt: later } })).rejects.toMatchObject({ code: '23505' })
+  port.rows.ediel_messages = [{ ...source, company_id: 'other' }]
+  await expect(createEdielMessageEvent(input)).rejects.toThrow()
+  expect(events).toHaveLength(1)
+})
+
+it('shares the original expiry key with recovery and keeps terminal notes independent', async () => {
+  const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
+  port.event.mockImplementation(createEdielMessageEvent)
+  await expect(settle(plan.contrlDueAt)).resolves.toMatchObject({ expired: 1 })
+  const events = port.rows.ediel_message_events
+  expect(events).toHaveLength(1)
+  const original = events.pop()!
+  expect(original.id).toBeTruthy()
+  const result = await settle(later)
+  expect(result.historyFailures).toBeUndefined()
+  expect(events).toHaveLength(2)
+  expect(events[0].id).toBe(original.id)
+  expect(events[1]).not.toHaveProperty('id')
+  expect(events[1].event_status).toBe('success')
 })

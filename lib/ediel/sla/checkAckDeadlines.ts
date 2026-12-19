@@ -44,13 +44,14 @@ async function recoverExpiry(
     const recorded = await supabaseService.from('ediel_message_events').select('id')
       .eq('company_id', companyId).eq('ediel_message_id', messageId)
       .eq('event_type', 'manual_note').eq('event_status', 'error')
-      .eq('event_payload->>timerId', String(row.id)).eq('event_payload->>status', 'expired').limit(1)
+      .eq('event_payload->>timerId', String(row.id)).eq('event_payload->>status', 'expired')
+      .eq('event_payload->>timerType', String(row.timer_type)).eq('event_payload->>dueAt', String(row.due_at)).limit(1)
     if (recorded.error || !Array.isArray(recorded.data)) {
       historyFailures.push({ timerId: String(row.id), companyId, stage })
     } else if (recorded.data.length === 0) {
       stage = 'recovery_write'
       await createEdielMessageEvent({
-        actorUserId, edielMessageId: messageId, eventType: 'manual_note', eventStatus: 'error',
+        expiryCompanyId: companyId, actorUserId, edielMessageId: messageId, eventType: 'manual_note', eventStatus: 'error',
         message: 'Ediel SLA timer is now expired.',
         payload: { timerId: row.id, timerType: row.timer_type, status: 'expired', dueAt: row.due_at, recovered: true },
       })
@@ -233,6 +234,7 @@ export async function checkAckDeadlines(params: {
     const newlyExpired = status === 'expired' || (lateContrl !== null && row.status !== 'expired')
     try {
       await createEdielMessageEvent({
+        ...(status === 'expired' ? { expiryCompanyId: row.company_id } : {}),
         actorUserId: params.actorUserId,
         edielMessageId: row.ediel_message_id,
         eventType: 'manual_note',
