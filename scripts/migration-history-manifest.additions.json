@@ -549,6 +549,7 @@
     "20261219300000_consolidated_invoice_no_invoice_fee.sql": "7fdc0972702fcd218701536960c1401787fc145a8a2dfd2322cd6895ed88ffcd",
     "20261219310000_poa_default_validity_inclusive_end.sql": "e8755c56152070cc2bd72fb458fbf7f5366b1209045e617538c30e87f44d9f56",
     "20261219350000_company_f_tax_approval.sql": "4c9b9c6b038d5a3785311fa964a14a72134546d0649d8961f96d5dfb5e6db3ca",
-    "20261219351000_company_email_sender_identity_guard.sql": "f594525f49d9d3b34bd2bd19e25ab6882674536485deb025348a8c0c20e8faa5"
+    "20261219351000_company_email_sender_identity_guard.sql": "f594525f49d9d3b34bd2bd19e25ab6882674536485deb025348a8c0c20e8faa5",
+    "20261219360000_purge_unused_company_catalog.sql": "17c7ca3706fc6ec7fa668d4b991bd7ab78545a554db8986906a93bf8922c1c06"
   }
 }
