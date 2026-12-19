@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { POA_PURPOSE_INTRO, POA_PURPOSE_LABELS, poaPurposeKeysFromScopes, type PoaPurposeKey } from '@/lib/customers/poaPurposes'
 
 export const CUSTOMER_LEGAL_DOCUMENT_KINDS = [
   'agreement',
@@ -77,6 +78,41 @@ const GROUP_METADATA: Record<
   },
 }
 
+/**
+ * AVT-093: what the package asks the customer to sign. A supplier switch
+ * package carries the agreement, the fullmakt (switch and information) and the
+ * withdrawal information. A pure information assignment (fullmakt only to get
+ * information, no agreement and no switch) is a package of its own: only the
+ * fullmakt, with a title and text that say it gives no right to switch.
+ */
+export type CustomerLegalAssignment = 'supplier_switch' | 'information_only'
+
+/** Information purposes, in the shared order and wording of poaPurposes. */
+const INFORMATION_PURPOSES: readonly PoaPurposeKey[] = ['grid_owner_data', 'current_supplier_contract', 'metering_data']
+
+// The purpose sentences come from poaPurposes; the title and the exclusion
+// sentence of an information-only fullmakt have no counterpart there yet.
+const INFORMATION_ONLY_TITLE = 'Fullmakt för inhämtning av uppgifter'
+const INFORMATION_ONLY_EXCLUSION = 'Fullmakten ger inte rätt att byta elleverantör eller att ingå avtal för din räkning.'
+
+/** The assignment the signed scopes describe: a switch scope makes it a switch package. */
+export function customerLegalAssignmentForScopes(scopes: readonly unknown[]): CustomerLegalAssignment {
+  return poaPurposeKeysFromScopes(scopes).includes('supplier_switch') ? 'supplier_switch' : 'information_only'
+}
+
+/** The information purposes an information-only fullmakt names; all of them when no scope is given. */
+function informationPurposeLabels(scopes: readonly unknown[] | undefined): string[] {
+  const keys = scopes && scopes.length ? poaPurposeKeysFromScopes(scopes) : [...INFORMATION_PURPOSES]
+  if (keys.includes('supplier_switch')) throw new Error('customer_legal_document_information_assignment_has_switch')
+  const labels = INFORMATION_PURPOSES.filter((key) => keys.includes(key)).map((key) => POA_PURPOSE_LABELS[key])
+  if (!labels.length) throw new Error('customer_legal_document_information_assignment_purpose_missing')
+  return labels
+}
+
+function informationOnlyDescription(scopes: readonly unknown[] | undefined): string {
+  return `Fullmakt att hämta uppgifter för din räkning: ${informationPurposeLabels(scopes).join(' ')} ${INFORMATION_ONLY_EXCLUSION}`
+}
+
 export function isCustomerLegalDocumentKind(
   value: string,
 ): value is CustomerLegalDocumentKind {
@@ -148,10 +184,13 @@ function packageHash(input: {
   kind: CustomerLegalDocumentKind
   legalBundleVersionId: string
   modules: CustomerLegalModuleVersion[]
+  assignment: CustomerLegalAssignment
 }): string {
   const manifest = {
     schema: 'gridex_customer_legal_document_v1',
     document_type: input.kind,
+    // A switch package keeps its earlier manifest (and hash) unchanged.
+    ...(input.assignment === 'information_only' ? { assignment: 'information_only' } : {}),
     legal_bundle_version_id: input.legalBundleVersionId,
     modules: input.modules.map((module) => ({
       id: module.id,
@@ -171,8 +210,13 @@ export function buildCustomerLegalDocuments(input: {
   legalBundleVersionId: string
   modules: CustomerLegalModuleVersion[]
   urlForKind?: (kind: CustomerLegalDocumentKind) => string | null
+  /** Default supplier_switch: the earlier package, unchanged. */
+  assignment?: CustomerLegalAssignment
+  /** Signed or offered scopes of the fullmakt; names the purposes of an information-only package. */
+  scopes?: readonly unknown[]
 }): CustomerLegalDocument[] {
   const companyId = requiredText(input.companyId, 'company_id')
+  const assignment = input.assignment ?? 'supplier_switch'
   const legalBundleVersionId = requiredText(
     input.legalBundleVersionId,
     'bundle_version_id',
@@ -196,6 +240,14 @@ export function buildCustomerLegalDocuments(input: {
     current.push(legalModule)
     groups.set(kind, current)
   }
+  if (assignment === 'information_only') {
+    // A pure information assignment is never mixed with an agreement or
+    // withdrawal information: that would be a switch package.
+    if (groups.has('agreement') || groups.has('withdrawal')) throw new Error('customer_legal_document_information_assignment_mixed')
+    if (!groups.has('power_of_attorney')) throw new Error('customer_legal_document_information_assignment_poa_missing')
+  }
+  const referenceSuffix = assignment === 'information_only' ? 'information_only:v1' : 'v1'
+  const informationDescription = assignment === 'information_only' ? informationOnlyDescription(input.scopes) : null
 
   return CUSTOMER_LEGAL_DOCUMENT_KINDS.flatMap((kind) => {
     const modules = [...(groups.get(kind) ?? [])].sort((left, right) =>
@@ -206,12 +258,12 @@ export function buildCustomerLegalDocuments(input: {
     const documentReference = publicReference(
       'legal_customer_document',
       companyId,
-      `${legalBundleVersionId}:${kind}:v1`,
+      `${legalBundleVersionId}:${kind}:${referenceSuffix}`,
     )
     const documentVersion = publicReference(
       'legal_customer_version',
       companyId,
-      `${legalBundleVersionId}:${kind}:v1`,
+      `${legalBundleVersionId}:${kind}:${referenceSuffix}`,
     )
     if (!documentReference || !documentVersion) {
       throw new Error('customer_legal_document_reference_invalid')
@@ -220,8 +272,8 @@ export function buildCustomerLegalDocuments(input: {
       {
         requirement_code: kind,
         document_type: kind,
-        title: metadata.title,
-        description: metadata.description,
+        title: informationDescription ? INFORMATION_ONLY_TITLE : metadata.title,
+        description: informationDescription ?? metadata.description,
         required: true as const,
         acceptance_mode: metadata.acceptanceMode,
         document_reference: documentReference,
@@ -230,6 +282,7 @@ export function buildCustomerLegalDocuments(input: {
           kind,
           legalBundleVersionId,
           modules,
+          assignment,
         }),
         document_url: input.urlForKind?.(kind) ?? null,
         legal_bundle_version_id: legalBundleVersionId,
@@ -245,7 +298,20 @@ export function buildCustomerLegalDocuments(input: {
 export function renderCustomerLegalDocumentBody(input: {
   kind: CustomerLegalDocumentKind
   modules: Array<{ title: string; body: string }>
+  /** Default supplier_switch: the earlier text, unchanged. */
+  assignment?: CustomerLegalAssignment
+  scopes?: readonly unknown[]
 }): string {
+  if (input.assignment === 'information_only') {
+    if (input.kind !== 'power_of_attorney') throw new Error('customer_legal_document_information_assignment_mixed')
+    const purposes = informationPurposeLabels(input.scopes)
+    return [
+      INFORMATION_ONLY_TITLE,
+      `Denna fullmakt gäller endast inhämtning av uppgifter för din räkning. ${INFORMATION_ONLY_EXCLUSION}`,
+      `${POA_PURPOSE_INTRO} ${purposes.map((label, index) => `${index + 1}) ${label}`).join(' ')}`,
+      ...input.modules.flatMap((module, index) => [`${index + 1}. ${module.title}`, module.body]),
+    ].filter(Boolean).join('\n\n')
+  }
   const metadata = GROUP_METADATA[input.kind]
   const introduction =
     input.kind === 'agreement'
