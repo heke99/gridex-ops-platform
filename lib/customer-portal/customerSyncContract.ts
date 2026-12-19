@@ -181,7 +181,9 @@ export function parseTenantCustomerSyncPayload(
       parsed.data.power_of_attorney.valid_to,
       'power_of_attorney.valid_to',
     )
-    resolveSyncPoaValidity(parsed.data.power_of_attorney)
+    // Shape only: whether the period has already ended is judged after the
+    // route's idempotency lookup, so a retry keeps its stored answer.
+    resolveSyncPoaValidity(parsed.data.power_of_attorney, { today: null })
   }
   return parsed.data as TenantCustomerSyncPayload
 }

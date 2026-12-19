@@ -1,8 +1,11 @@
 // Owner decision 2026-12-19 (combined plan section 8.1); not an Ediel masterplan ID.
-// The partner API refuses a fullmakt whose chosen validity period has already
-// ended: the resolved last valid day is before today in Stockholm. 422
-// power_of_attorney_validity_elapsed, nothing stored, no PDF uploaded, no
-// contract registered. A period ending today is accepted. Proved through
+// The partner API refuses a fullmakt whose period has already ended: the
+// chosen last valid day, or without a choice the default last day (acceptance
+// day and 12 months from the Stockholm acceptance day), is before today in
+// Stockholm. 422 power_of_attorney_validity_elapsed, nothing stored, no PDF
+// uploaded, no contract registered, and no idempotency key claimed. A retry
+// with the key of a completed request replays its stored answer even after the
+// period has ended. A period ending today is accepted. Proved through
 // handlePartnerApi (POST /powers-of-attorney and POST /contracts) and
 // handleSimplePartnerApi with two companies, and around Stockholm midnight.
 // Declared ports: API-key auth (company from a test header), an in-memory
@@ -54,18 +57,18 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
           return { data: { ...row, valid_from: row.valid_from ?? null, valid_to: row.valid_to ?? null, valid_until: row.valid_until ?? null }, error: null }
         }
         if (table === 'customer_portal_write_idempotency') {
+          // Unique per company, API client, route and key, as in the database.
+          const sameKey = (row: Record<string, unknown>, other: Record<string, unknown>) => ['company_id', 'api_client_id', 'route', 'idempotency_key']
+            .every(key => row[key] === other[key])
           if (inserted) {
+            if (state.ledgers.some(row => sameKey(row, inserted!))) return { data: null, error: { code: '23505', message: 'duplicate key' } }
             const ledger = { ...inserted, id: `ledger_${state.ledgers.length + 1}` }
             state.ledgers.push(ledger)
             return { data: ledger, error: null }
           }
-          if (patch) {
-            const id = filters.find(([key]) => key === 'id')?.[1]
-            const ledger = state.ledgers.find(row => row.id === id)
-            if (ledger) Object.assign(ledger, patch)
-            return { data: ledger ?? null, error: null }
-          }
-          return { data: null, error: null }
+          const ledger = state.ledgers.find(row => filters.every(([key, value]) => row[key] === value))
+          if (patch && ledger) Object.assign(ledger, patch)
+          return { data: ledger ?? null, error: null }
         }
         throw new Error(`Unexpected table: ${table}`)
       },
@@ -95,20 +98,20 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 let keyCounter = 0
-function post(path: string, body: Record<string, unknown>, company = A) {
+function post(path: string, body: Record<string, unknown>, company = A, key?: string) {
   keyCounter += 1
   return new NextRequest(`https://example.invalid/api/partner/v1/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'idempotency-key': `synthetic-elapsed-${String(keyCounter).padStart(4, '0')}`, 'x-test-company': company },
+    headers: { 'content-type': 'application/json', 'idempotency-key': key ?? `synthetic-elapsed-${String(keyCounter).padStart(4, '0')}`, 'x-test-company': company },
     body: JSON.stringify(body),
   })
 }
 const poaBody = (validity: unknown, acceptedAt = ACCEPTED_LONG_AGO) => ({
   customer_reference: 'customer_public', site_reference: 'site_public', accepted: true, accepted_at: acceptedAt,
-  signer_name: 'Synthetic Person', evidence_reference: 'evidence_synthetic', validity,
+  signer_name: 'Synthetic Person', evidence_reference: 'evidence_synthetic', ...(validity === undefined ? {} : { validity }),
 })
-const createPoa = (validity: unknown, company = A, acceptedAt?: string) =>
-  handlePartnerApi(post('powers-of-attorney', poaBody(validity, acceptedAt), company), 'POST', ['powers-of-attorney'])
+const createPoa = (validity: unknown, company = A, acceptedAt?: string, key?: string) =>
+  handlePartnerApi(post('powers-of-attorney', poaBody(validity, acceptedAt), company, key), 'POST', ['powers-of-attorney'])
 const rowsOf = (company: string) => state.rows.filter(row => row.company_id === company)
 
 async function expectElapsed(response: Response | null | undefined, field: string) {
@@ -155,6 +158,21 @@ describe('partner POST /powers-of-attorney with a validity period that has ended
 })
 
 describe('partner POST /contracts with an ended fullmakt period', () => {
+  const contract = (poa: Record<string, unknown>) => post('contracts', {
+    offer_reference: 'offer-synthetic',
+    external_customer_id: 'external_synthetic',
+    customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Person', email: 'synthetic@example.invalid', identity_number: '199001011234' },
+    site: { address: { street: 'Synthetic street 1', postal_code: '12345', city: 'Synthetic city' } },
+    power_of_attorney: { accepted: true, signer_name: 'Synthetic Person', evidence_reference: 'evidence_synthetic',
+      file_base64: minimalPdf().toString('base64'), file_extension: 'pdf', ...poa },
+  })
+
+  it('the default period of an acceptance more than 12 months ago is refused on power_of_attorney.accepted_at', async () => {
+    await expectElapsed(await handlePartnerApi(contract({ accepted_at: '2025-11-01T10:00:00Z' }), 'POST', ['contracts']), 'power_of_attorney.accepted_at')
+    expect(state.rpcs).toEqual([])
+    expect(state.ledgers).toEqual([])
+  })
+
   it('is refused with 422 before any upload or contract registration', async () => {
     const response = await handlePartnerApi(post('contracts', {
       offer_reference: 'offer-synthetic',
@@ -169,6 +187,64 @@ describe('partner POST /contracts with an ended fullmakt period', () => {
     expect(state.rpcs).toEqual([])
     expect(state.uploads).toBe(0)
     expect(state.rows).toEqual([])
+  })
+})
+
+describe('partner POST /powers-of-attorney without a choice: the default period (acceptance day and 12 months)', () => {
+  it('accepted more than 12 months ago: 422 on accepted_at and nothing stored, in each company', async () => {
+    await expectElapsed(await createPoa(undefined, A, '2025-11-01T10:00:00Z'), 'accepted_at')
+    await expectElapsed(await createPoa(undefined, B, '2025-06-01T10:00:00Z'), 'accepted_at')
+    expect(state.rows).toEqual([])
+    expect(state.ledgers).toEqual([])
+  })
+
+  it('a default period ending today is stored; one that ended yesterday is refused', async () => {
+    // Accepted 20 December 2025 in Stockholm: valid through 19 December 2026.
+    expect((await createPoa(undefined, A, '2025-12-20T10:00:00Z'))!.status).toBe(201)
+    await expectElapsed(await createPoa(undefined, B, '2025-12-19T10:00:00Z'), 'accepted_at')
+    expect(rowsOf(A)).toHaveLength(1)
+    expect(rowsOf(B)).toEqual([])
+  })
+
+  it('the acceptance day and today are Stockholm days', async () => {
+    // 23:30 UTC on 19 December 2025 is 20 December in Stockholm: valid through 19 December 2026.
+    vi.setSystemTime(new Date('2026-12-19T22:59:59Z'))
+    expect((await createPoa(undefined, A, '2025-12-19T23:30:00Z'))!.status).toBe(201)
+    vi.setSystemTime(new Date('2026-12-19T23:00:00Z'))
+    await expectElapsed(await createPoa(undefined, B, '2025-12-19T23:30:00Z'), 'accepted_at')
+    expect(rowsOf(B)).toEqual([])
+  })
+})
+
+describe('a partner retry with the request key of a completed request keeps its answer', () => {
+  it.each<[string, unknown, string]>([
+    ['a chosen period', { ends: 'end_date', end_date: '2026-11-30' }, ACCEPTED_LONG_AGO],
+    // Accepted 1 December 2025: valid through 30 November 2026.
+    ['the default period', undefined, '2025-12-01T10:00:00Z'],
+  ])('%s that has ended since: the same key replays, a new key is refused', async (_label, validity, acceptedAt) => {
+    vi.setSystemTime(new Date('2026-11-15T11:00:00Z'))
+    const first = (await createPoa(validity, A, acceptedAt, 'synthetic-replay-0001'))!
+    expect(first.status).toBe(201)
+    const firstBody = await first.json()
+
+    vi.setSystemTime(new Date(NOW))
+    const replay = (await createPoa(validity, A, acceptedAt, 'synthetic-replay-0001'))!
+    expect(replay.status).toBe(201)
+    expect((await replay.json()).data).toEqual(firstBody.data)
+    expect(state.rows).toHaveLength(1)
+
+    await expectElapsed(await createPoa(validity, A, acceptedAt, 'synthetic-replay-0002'), validity === undefined ? 'accepted_at' : 'validity')
+    expect(state.rows).toHaveLength(1)
+    // The refused request claims no key.
+    expect(state.ledgers).toHaveLength(1)
+  })
+
+  it('a completed key of company A does not replay for company B', async () => {
+    vi.setSystemTime(new Date('2026-11-15T11:00:00Z'))
+    expect((await createPoa(undefined, A, '2025-12-01T10:00:00Z', 'synthetic-replay-0003'))!.status).toBe(201)
+    vi.setSystemTime(new Date(NOW))
+    await expectElapsed(await createPoa(undefined, B, '2025-12-01T10:00:00Z', 'synthetic-replay-0003'), 'accepted_at')
+    expect(rowsOf(B)).toEqual([])
   })
 })
 

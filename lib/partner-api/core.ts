@@ -5,7 +5,7 @@ import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
-import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from '@/lib/customers/poaApiValidity'
+import { PoaApiValidityError, apiPoaPeriodEnded, poaApiValidityElapsedError, resolveApiPoaValidity, type PoaApiValidity } from '@/lib/customers/poaApiValidity'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import {
   ApiInputError,
@@ -566,14 +566,31 @@ async function createSite(request: NextRequest) {
   }
 }
 
-/** The optional validity choice of a partner fullmakt (owner decision 2026-12-19); null = acceptance day and 12 months. */
+/**
+ * The optional validity choice of a partner fullmakt (owner decision 2026-12-19); null = acceptance day and 12 months.
+ * Not judged against today here: partnerPoaPeriodEnded does that after the idempotency lookup.
+ */
 function partnerPoaValidity(value: unknown, acceptedAt: string | null, field: string): PoaApiValidity | null {
   try {
-    return resolveApiPoaValidity(value, acceptedAt)
+    return resolveApiPoaValidity(value, acceptedAt, { today: null })
   } catch (error) {
     if (error instanceof PoaApiValidityError) throw new PartnerApiError(error.message, error.code, 422, field)
     throw error
   }
+}
+
+/**
+ * 422 power_of_attorney_validity_elapsed when the fullmakt period has already
+ * ended (owner decision 2026-12-19): the chosen last day, or without a choice
+ * the default last day from the Stockholm acceptance day, is before today in
+ * Stockholm. Passed as invalidRequest, so only a new request is refused and a
+ * completed request with the same key replays its stored answer.
+ */
+function partnerPoaPeriodEnded(validity: PoaApiValidity | null, acceptedAt: string | null, prefix: string): ApiInputError | undefined {
+  const basis = apiPoaPeriodEnded({ validity, acceptedAt })
+  if (!basis) return undefined
+  const error = poaApiValidityElapsedError()
+  return new ApiInputError(error.message, error.code, 422, `${prefix}${basis === 'validity' ? 'validity' : 'accepted_at'}`)
 }
 
 function poaNormalized(body: Json) {
@@ -651,6 +668,7 @@ async function createPowerOfAttorney(request: NextRequest) {
       customerId: String(customer.id),
       operation: '/api/partner/v1/powers-of-attorney',
       payload: idempotencyPayload,
+      invalidRequest: partnerPoaPeriodEnded(normalized.validity, normalized.acceptedAt, ''),
       execute: async () => {
         const result = await withStoredPoaPdf(file, () => supabaseService
           .from('powers_of_attorney')
@@ -759,6 +777,7 @@ async function createContract(request: NextRequest) {
     }
     let poaFile: PreparedPoaPdf | null = null
     let poaValidity: PoaApiValidity | null = null
+    let poaEnded: ApiInputError | undefined
     const poa = record(body.power_of_attorney)
     if (Object.keys(poa).length) {
       if (bool(poa.accepted) !== true) throw new PartnerApiError('power_of_attorney.accepted must be true.', 'power_of_attorney_not_accepted', 422)
@@ -767,10 +786,11 @@ async function createContract(request: NextRequest) {
       }
       const file = preparePoaPdf(context.client.company_id, poa.file_base64, poa.file_extension)
       poaFile = file
+      const poaAcceptedAt = text(poa.accepted_at) ? acceptedAtValue(poa.accepted_at) : null
       if (poa.validity !== undefined && poa.validity !== null) {
-        poaValidity = partnerPoaValidity(poa.validity, text(poa.accepted_at) ? acceptedAtValue(poa.accepted_at) : null,
-          'power_of_attorney.validity')
+        poaValidity = partnerPoaValidity(poa.validity, poaAcceptedAt, 'power_of_attorney.validity')
       }
+      poaEnded = partnerPoaPeriodEnded(poaValidity, poaAcceptedAt, 'power_of_attorney.')
       body.power_of_attorney = {
         ...poa,
         document_path: file?.path ?? null,
@@ -795,6 +815,7 @@ async function createContract(request: NextRequest) {
       customerId: null,
       operation: '/api/partner/v1/contracts',
       payload: idempotencyPayload,
+      invalidRequest: poaEnded,
       execute: async () => {
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,

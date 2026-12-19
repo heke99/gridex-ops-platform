@@ -14,7 +14,7 @@ import type { WebsiteContractCreateResult } from "./customerApplicationCommunica
 import { normalizeRawApplication } from "./customerApplicationCore";
 import { assertWebsiteLegalAcceptances, consentAccepted, emailTriggerSucceeded, ensureWebsitePowerOfAttorney, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
-import { ApplicationSchema, normalizeStructuredPoa, structuredPoaIsExternallySendable } from "./customerApplicationSchemas";
+import { ApplicationSchema, normalizeStructuredPoa, structuredPoaIsExternallySendable, websitePoaPeriodEndedError } from "./customerApplicationSchemas";
 import type { ApplicationInput, NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, missingSchema, normalizedEmail } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
@@ -900,18 +900,21 @@ export async function repairWebsiteCustomerApplication(
   let body = parsed.data;
   let structuredPoa: ReturnType<typeof normalizeStructuredPoa>;
   try {
-    structuredPoa = normalizeStructuredPoa(body);
+    structuredPoa = normalizeStructuredPoa(body, { today: null });
+    const ended = websitePoaPeriodEndedError(structuredPoa);
+    if (ended) throw ended;
   } catch (error) {
-    // The stored choice no longer holds, typically because its last valid day
-    // has passed since the application (owner decision 2026-12-19): no
-    // fullmakt is created from it; the customer must approve a new one.
+    // The stored fullmakt no longer holds, typically because its chosen or
+    // default last valid day has passed since the application (owner decision
+    // 2026-12-19): no fullmakt is created from it; the customer must approve a
+    // new one.
     if (!(error instanceof WebsiteApplicationError)) throw error;
     return {
       ok: false,
       status: "failed",
       code: error.code,
       message: error.code === "power_of_attorney_validity_elapsed"
-        ? "Fullmaktens valda sista giltighetsdag har passerat. Ingen fullmakt skapas; kunden behöver godkänna en ny fullmakt."
+        ? "Fullmaktens sista giltighetsdag har passerat. Ingen fullmakt skapas; kunden behöver godkänna en ny fullmakt."
         : error.message,
       applicationId,
     };

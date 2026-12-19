@@ -23,7 +23,7 @@ import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboarding";
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
 import { repairMissingPoaOnIdempotentApplication } from "./customerApplicationRepair";
-import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKeyHash, applicationPayloadHash, normalizeStructuredPoa, structuredPoaIsExternallySendable, validateApplicationDates, validateCanonicalApplicationReferencePlacement, validateCustomerIdentityNumbers, validateIdempotencyKey, validateNestedPayloadFields, validateRequestedStartMode, validateStructuredPoaForExternalSendability } from "./customerApplicationSchemas";
+import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKeyHash, applicationPayloadHash, normalizeStructuredPoa, structuredPoaIsExternallySendable, validateApplicationDates, websitePoaPeriodEndedError, validateCanonicalApplicationReferencePlacement, validateCustomerIdentityNumbers, validateIdempotencyKey, validateNestedPayloadFields, validateRequestedStartMode, validateStructuredPoaForExternalSendability } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, calculatedEarliestStartDate, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
 
@@ -246,11 +246,13 @@ export async function processWebsiteCustomerApplication(input: {
 
   // A structured powerOfAttorney.accepted=true satisfies the POA legal consent so
   // the existing legal-acceptance gate and POA persistence run unchanged.
-  // An invalid or ended validity choice is a 422 on the fullmakt stage, not an
-  // error thrown to the route (which would answer 500).
+  // An invalid validity choice is a 422 on the fullmakt stage, not an error
+  // thrown to the route (which would answer 500). Whether the period has already
+  // ended is judged after the idempotency lookup (poaPeriodEnded below), so a
+  // retry of a completed application keeps its stored answer.
   let structuredPoa: ReturnType<typeof normalizeStructuredPoa>;
   try {
-    structuredPoa = normalizeStructuredPoa(body);
+    structuredPoa = normalizeStructuredPoa(body, { today: null });
   } catch (error) {
     if (error instanceof WebsiteApplicationError) return failureResponse(error);
     throw error;
@@ -281,6 +283,10 @@ export async function processWebsiteCustomerApplication(input: {
     };
   }
   const payloadHash = applicationPayloadHash(body);
+  // Owner decision 2026-12-19: a fullmakt whose period has already ended (the
+  // chosen or default last day is before today in Stockholm) is refused for a
+  // new application and never created on an existing one.
+  const poaPeriodEnded = websitePoaPeriodEndedError(structuredPoa);
 
   const externalCustomerId =
     clean(body.external_customer_id) ??
@@ -418,6 +424,7 @@ export async function processWebsiteCustomerApplication(input: {
           existingIdempotent.response_payload?.power_of_attorney_id,
         );
         if (!previousHasPoa && structuredPoa?.accepted === true) {
+          if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
           const repaired = await stage("power_of_attorney", () =>
             repairMissingPoaOnIdempotentApplication({
               client: input.client,
@@ -516,6 +523,8 @@ export async function processWebsiteCustomerApplication(input: {
         );
       }
     }
+
+    if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
 
     const reservation = await stage("idempotency", () =>
       reserveWebsiteApplicationIdempotency({

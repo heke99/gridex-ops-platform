@@ -11,6 +11,13 @@
 // means the resolved last valid day is before today's Stockholm date (a period
 // ending today is accepted). The database repeats this against
 // (now() at time zone 'Europe/Stockholm')::date (migration 20261219560000).
+// The same applies to the default period without a choice: the acceptance day
+// and 12 months (defaultPowerOfAttorneyLastValidDay; migration 20261219561000).
+//
+// Replays keep their idempotency: an API first parses the choice with
+// { today: null } (shape and acceptance-day checks only), looks up its stored
+// response for the request key, and only for a new request calls
+// apiPoaPeriodEnded / assertApiPoaPeriodCurrent.
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import {
   PoaValidityElapsedError,
@@ -20,7 +27,7 @@ import {
   type PoaValidityChoice,
   type PoaValidityInput,
 } from './poaValidity'
-import { stockholmToday } from './poaReadiness'
+import { defaultPowerOfAttorneyLastValidDay, stockholmToday } from './poaReadiness'
 
 export type PoaApiValidityErrorCode = 'power_of_attorney_validity_invalid' | 'power_of_attorney_validity_elapsed'
 
@@ -33,10 +40,14 @@ export class PoaApiValidityError extends Error {
 
 export type PoaApiValidity = { choice: PoaValidityChoice; validFrom: string; validTo: string }
 
-/** Today's Stockholm date; injectable so tests can pin the day. */
-export type PoaApiValidityOptions = { today?: string }
+/**
+ * Today's Stockholm date; injectable so tests can pin the day. Absent: the
+ * current Stockholm date. null: the period is not judged against today here
+ * (the caller does it after its idempotency lookup).
+ */
+export type PoaApiValidityOptions = { today?: string | null }
 
-const ELAPSED_MESSAGE = 'The chosen last day of the power of attorney has already passed.'
+const ELAPSED_MESSAGE = 'The validity period of the power of attorney has already ended: its last valid day is before today (Europe/Stockholm).'
 
 /** True when a last valid day (YYYY-MM-DD, inclusive) is before `today` (Stockholm). */
 export function poaApiLastDayHasEnded(lastValidDay: string, today: string = currentStockholmCalendarDate()): boolean {
@@ -92,9 +103,9 @@ export function readApiPoaValidityInput(value: unknown): PoaValidityInput | null
 export function resolveApiPoaValidity(value: unknown, acceptedAt: string | null, options: PoaApiValidityOptions = {}): PoaApiValidity | null {
   const input = readApiPoaValidityInput(value)
   if (!input) return null
-  const today = options.today ?? currentStockholmCalendarDate()
+  const today = options.today === undefined ? currentStockholmCalendarDate() : options.today
   const accepted = acceptedAt ? new Date(acceptedAt) : null
-  const signedOn = accepted && !Number.isNaN(accepted.getTime()) ? stockholmToday(accepted) : today
+  const signedOn = accepted && !Number.isNaN(accepted.getTime()) ? stockholmToday(accepted) : today ?? currentStockholmCalendarDate()
   let choice: PoaValidityChoice
   try {
     choice = normalizePoaValidityChoice(input, signedOn)
@@ -111,6 +122,33 @@ export function resolveApiPoaValidity(value: unknown, acceptedAt: string | null,
     if (error instanceof PoaValidityElapsedError) throw poaApiValidityElapsedError()
     throw error
   }
-  if (poaApiLastDayHasEnded(resolved.validTo, today)) throw poaApiValidityElapsedError()
+  if (today !== null && poaApiLastDayHasEnded(resolved.validTo, today)) throw poaApiValidityElapsedError()
   return { choice, validFrom: resolved.validFrom, validTo: resolved.validTo }
+}
+
+/** Which last valid day of a new API fullmakt has ended. */
+export type PoaApiEndedBasis = 'validity' | 'valid_to' | 'default'
+
+/**
+ * Whether the period of a new API fullmakt has already ended (its last valid
+ * day is before `today` in Stockholm), and by which last day: the resolved
+ * choice, else a last day sent as such (the sync's older valid_to), else the
+ * default rule from the Stockholm acceptance day (acceptance day and 12
+ * months; defaultPowerOfAttorneyLastValidDay). Without an acceptance time the
+ * fullmakt is accepted now and cannot have ended. null: not ended.
+ */
+export function apiPoaPeriodEnded(input: {
+  validity: PoaApiValidity | null
+  acceptedAt: string | null
+  lastValidDay?: string | null
+}, today: string = currentStockholmCalendarDate()): PoaApiEndedBasis | null {
+  if (input.validity) return poaApiLastDayHasEnded(input.validity.validTo, today) ? 'validity' : null
+  if (input.lastValidDay) return poaApiLastDayHasEnded(input.lastValidDay, today) ? 'valid_to' : null
+  const defaultLastDay = input.acceptedAt ? defaultPowerOfAttorneyLastValidDay(input.acceptedAt) : null
+  return defaultLastDay && poaApiLastDayHasEnded(defaultLastDay, today) ? 'default' : null
+}
+
+/** apiPoaPeriodEnded as the shared elapsed refusal. */
+export function assertApiPoaPeriodCurrent(input: Parameters<typeof apiPoaPeriodEnded>[0], today?: string): void {
+  if (apiPoaPeriodEnded(input, today)) throw poaApiValidityElapsedError()
 }

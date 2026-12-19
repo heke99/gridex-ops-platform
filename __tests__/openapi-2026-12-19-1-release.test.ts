@@ -310,5 +310,19 @@ describe('ended fullmakt period (2026-12-19.1)', () => {
     const text = (partnerOpenApi as Json).components.schemas.PowerOfAttorneyValidityInput.description as string
     expect(text).toContain(ENDED)
     expect(text).toContain('power_of_attorney_validity_elapsed')
+    expect(text).toContain('The default period is refused the same way when it has already ended (field accepted_at).')
+  })
+
+  it('documents the ended default period and the idempotent replay, once', () => {
+    const website422 = website.paths['/api/v1/website/customer-applications'].post.responses['422'].description as string
+    const sync422 = portal.paths['/api/v1/customer/sync'].post.responses['422'].description as string
+    expect(website422).toContain('powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended')
+    expect(sync422).toContain('power_of_attorney.accepted_at when neither was sent and the default 12-month period from the acceptance day has ended')
+    for (const text of [website422, sync422]) {
+      expect(text.split('A retry with the same Idempotency-Key replays its original answer.')).toHaveLength(2)
+    }
+    for (const text of [website.components.schemas.PowerOfAttorneyValidityInput.description, portal.components.schemas.CustomerSyncPowerOfAttorneyValidityInput.description] as string[]) {
+      expect(text).toContain('The default period is refused the same way when it has already ended.')
+    }
   })
 })

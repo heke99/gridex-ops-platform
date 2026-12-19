@@ -6,13 +6,15 @@
 // valid_from/valid_to keep working; a validity that disagrees with them is
 // refused. A period that has already ended (last valid day before today in
 // Stockholm, owner decision 2026-12-19) is refused with _ELAPSED, also through
-// the older valid_to. Proved through the mounted POST /api/v1/customer/sync
+// the older valid_to and the default period (acceptance day and 12 months).
+// The refusal comes after the idempotency lookup: a retry with the key of a
+// completed request replays its answer, a new request is refused. Proved through the mounted POST /api/v1/customer/sync
 // route, the real tenant sync and the real portal error mapper, with two
 // companies and a pinned clock.
 // Declared ports: in-memory Supabase tables (unique reference index, revocation
 // stamp, write idempotency), a stubbed portal identity resolver, and stubbed
 // evidence, authorization-chain, archive and domain-event writers. The database
-// repeats the check (20261219510000 and 20261219560000, proved in
+// repeats the check (20261219510000, 20261219560000 and 20261219561000, proved in
 // poa-portal-sync-validity-sql and poa-api-validity-elapsed-sql).
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -151,12 +153,12 @@ function poaBody(tenant: Tenant, poa: Row, extra: Row = {}) {
     },
   }
 }
-async function sync(tenant: Tenant, poa: Row, extra: Row = {}) {
+async function sync(tenant: Tenant, poa: Row, extra: Row = {}, key?: string) {
   database.authorize = async () => ({ ok: true, startedAt: Date.now(), client: clientOf(tenant), identity: identityOf(tenant) })
   keyCounter += 1
   const response = await POST(new NextRequest('https://gridex.test/api/v1/customer/sync', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'idempotency-key': `synthetic-poa-validity-key-${String(keyCounter).padStart(4, '0')}` },
+    headers: { 'content-type': 'application/json', 'idempotency-key': key ?? `synthetic-poa-validity-key-${String(keyCounter).padStart(4, '0')}` },
     body: JSON.stringify(poaBody(tenant, poa, extra)),
   }))
   return { status: response.status, body: await response.json() as Row }
@@ -401,5 +403,73 @@ describe('customer sync refuses a fullmakt period that has already ended (owner 
     expect(error).toBeInstanceOf(ApiInputError)
     expect(error).toMatchObject({ status: 422, code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field: 'power_of_attorney.valid_to' })
     expectNothingStored()
+  })
+})
+
+describe('customer sync without validity or valid_to: the default period (acceptance day and 12 months)', () => {
+  const expectElapsed = (result: { status: number; body: Row }) => {
+    expect(result.status).toBe(422)
+    expect(result.body).toMatchObject({ error: { code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field: 'power_of_attorney.accepted_at' } })
+  }
+
+  it('accepted more than 12 months ago: 422 and nothing stored, in each company', async () => {
+    expectElapsed(await sync(A, { accepted_at: '2025-11-01T10:00:00+01:00' }, { profile: { first_name: 'Efter' } }))
+    expectNothingStored()
+    expectElapsed(await sync(B, { accepted_at: '2025-06-01T10:00:00+02:00' }))
+    expect(database.tables.powers_of_attorney).toEqual([otherCompanyRow()])
+  })
+
+  it('a default period ending today is stored; one that ended yesterday is refused', async () => {
+    // Accepted 20 December 2025 in Stockholm: valid through 19 December 2026.
+    expect((await sync(A, { accepted_at: '2025-12-20T10:00:00+01:00' })).status).toBe(200)
+    expect(poas(A)).toEqual([expect.objectContaining({ company_id: A.company, valid_from: '2025-12-20' })])
+    expectElapsed(await sync(B, { accepted_at: '2025-12-19T10:00:00+01:00' }))
+    expect(database.tables.powers_of_attorney.filter(row => row.company_id === B.company)).toEqual([otherCompanyRow()])
+  })
+
+  it('the acceptance day and today are Stockholm days', async () => {
+    // 23:30 UTC on 19 December 2025 is 20 December in Stockholm: valid through 19 December 2026.
+    vi.setSystemTime(new Date('2026-12-19T22:59:59Z'))
+    expect((await sync(A, { accepted_at: '2025-12-19T23:30:00Z' })).status).toBe(200)
+    vi.setSystemTime(new Date('2026-12-19T23:00:00Z'))
+    expectElapsed(await sync(B, { accepted_at: '2025-12-19T23:30:00Z' }))
+    expect(poas(A)).toHaveLength(1)
+  })
+})
+
+describe('a sync retry with the request key of a completed request keeps its answer', () => {
+  it.each<[string, Row]>([
+    ['a chosen period', { accepted_at: '2026-06-01T10:00:00+02:00', validity: { ends: 'end_date', end_date: '2026-11-30' } }],
+    // Accepted 1 December 2025: valid through 30 November 2026.
+    ['the default period', { accepted_at: '2025-12-01T10:00:00+01:00' }],
+  ])('%s that has ended since: the same key replays, a new key is refused', async (_label, poa) => {
+    // Completed while the period still ran.
+    vi.setSystemTime(new Date('2026-11-15T11:00:00Z'))
+    const first = await sync(A, poa, {}, 'synthetic-replay-key-0001')
+    expect(first.status).toBe(200)
+    const stored = database.tables.powers_of_attorney.length
+    const ledger = database.tables.customer_portal_write_idempotency.length
+
+    vi.setSystemTime(new Date(NOW))
+    const replay = await sync(A, poa, {}, 'synthetic-replay-key-0001')
+    expect(replay.status).toBe(200)
+    expect(replay.body.data).toEqual(first.body.data)
+    expect(database.tables.powers_of_attorney).toHaveLength(stored)
+
+    const fresh = await sync(A, poa, {}, 'synthetic-replay-key-0002')
+    expect(fresh.status).toBe(422)
+    expect(fresh.body).toMatchObject({ error: { code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED' } })
+    expect(database.tables.powers_of_attorney).toHaveLength(stored)
+    // The refused request claims no key: a later retry with it is judged afresh.
+    expect(database.tables.customer_portal_write_idempotency).toHaveLength(ledger)
+  })
+
+  it('a completed key of company A does not replay for company B', async () => {
+    const poa = { accepted_at: '2025-12-01T10:00:00+01:00' }
+    vi.setSystemTime(new Date('2026-11-15T11:00:00Z'))
+    expect((await sync(A, poa, {}, 'synthetic-replay-key-0003')).status).toBe(200)
+    vi.setSystemTime(new Date(NOW))
+    expect((await sync(B, poa, {}, 'synthetic-replay-key-0003')).status).toBe(422)
+    expect(database.tables.powers_of_attorney.filter(row => row.company_id === B.company)).toEqual([otherCompanyRow()])
   })
 })

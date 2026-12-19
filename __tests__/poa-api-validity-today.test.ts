@@ -2,11 +2,13 @@
 // The shared API fullmakt parser (resolveApiPoaValidity) and the sync parser
 // (resolveSyncPoaValidity) refuse a period whose resolved last valid day is
 // before today in Stockholm; today is injectable and defaults to the current
-// Stockholm date. A period ending today is accepted. The invalid checks are
-// unchanged.
+// Stockholm date; today null leaves that judgement to the caller (after its
+// idempotency lookup). The default period without a choice (acceptance day and
+// 12 months from the Stockholm acceptance day) is judged the same way. A period
+// ending today is accepted. The invalid checks are unchanged.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PoaApiValidityError, poaApiLastDayHasEnded, resolveApiPoaValidity } from '@/lib/customers/poaApiValidity'
-import { resolveSyncPoaValidity } from '@/lib/customer-portal/syncPoaValidity'
+import { PoaApiValidityError, apiPoaPeriodEnded, assertApiPoaPeriodCurrent, poaApiLastDayHasEnded, resolveApiPoaValidity } from '@/lib/customers/poaApiValidity'
+import { resolveSyncPoaValidity, syncPoaPeriodEndedError } from '@/lib/customer-portal/syncPoaValidity'
 import { ApiInputError } from '@/lib/api/strictRequest'
 
 const ACCEPTED = '2026-06-01T10:00:00Z'
@@ -75,5 +77,43 @@ describe('resolveSyncPoaValidity with an injected today', () => {
     expect(resolveSyncPoaValidity({ accepted_at: ACCEPTED }, { today: '2026-12-19' })).toBeNull()
     expect(resolveSyncPoaValidity({ accepted_at: ACCEPTED, validity: { ends: 'end_date', end_date: '2026-12-19' }, valid_to: '2026-12-19' },
       { today: '2026-12-19' })).toMatchObject({ validTo: '2026-12-19' })
+  })
+})
+
+describe('judging after the idempotency lookup (today null) and the default period', () => {
+  it('today null resolves an ended choice without refusing it; apiPoaPeriodEnded then names it', () => {
+    const validity = resolveApiPoaValidity({ ends: 'end_date', end_date: '2026-11-30' }, ACCEPTED, { today: null })
+    expect(validity).toMatchObject({ validTo: '2026-11-30' })
+    expect(apiPoaPeriodEnded({ validity, acceptedAt: ACCEPTED }, '2026-12-19')).toBe('validity')
+    expect(apiPoaPeriodEnded({ validity, acceptedAt: ACCEPTED }, '2026-11-30')).toBeNull()
+    // The invalid checks still apply with today null.
+    expect(caught(() => resolveApiPoaValidity({ months: 40 }, ACCEPTED, { today: null }))).toMatchObject({ code: 'power_of_attorney_validity_invalid' })
+  })
+
+  it.each<[string, string, string, 'default' | null]>([
+    ['accepted 20 December 2025, today 19 December 2026: the last day', '2025-12-20T10:00:00Z', '2026-12-19', null],
+    ['accepted 19 December 2025, today 19 December 2026: ended yesterday', '2025-12-19T10:00:00Z', '2026-12-19', 'default'],
+    ['23:30 UTC on 19 December 2025 is the 20th in Stockholm', '2025-12-19T23:30:00Z', '2026-12-19', null],
+    ['the same acceptance, today the 20th', '2025-12-19T23:30:00Z', '2026-12-20', 'default'],
+    ['summer: 22:30 UTC on 30 June 2025 is 1 July in Stockholm', '2025-06-30T22:30:00Z', '2026-06-30', null],
+  ])('default period: %s', (_label, acceptedAt, today, basis) => {
+    expect(apiPoaPeriodEnded({ validity: null, acceptedAt }, today)).toBe(basis)
+  })
+
+  it('a sent last day wins over the default; without an acceptance time nothing has ended', () => {
+    expect(apiPoaPeriodEnded({ validity: null, acceptedAt: '2025-01-01T10:00:00Z', lastValidDay: '2026-12-19' }, '2026-12-19')).toBeNull()
+    expect(apiPoaPeriodEnded({ validity: null, acceptedAt: '2026-12-01T10:00:00Z', lastValidDay: '2026-12-18' }, '2026-12-19')).toBe('valid_to')
+    expect(apiPoaPeriodEnded({ validity: null, acceptedAt: null }, '2030-01-01')).toBeNull()
+    expect(caught(() => assertApiPoaPeriodCurrent({ validity: null, acceptedAt: '2025-01-01T10:00:00Z' }, '2026-12-19')))
+      .toMatchObject({ code: 'power_of_attorney_validity_elapsed' })
+  })
+
+  it('the sync: today null refuses nothing ended; syncPoaPeriodEndedError names the field', () => {
+    const old = { accepted_at: '2025-11-01T10:00:00+01:00' }
+    expect(resolveSyncPoaValidity(old, { today: null })).toBeNull()
+    expect(syncPoaPeriodEndedError(old, '2026-12-19')).toMatchObject({ status: 422, code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field: 'power_of_attorney.accepted_at' })
+    expect(syncPoaPeriodEndedError({ ...old, valid_to: '2026-12-18' }, '2026-12-19')).toMatchObject({ field: 'power_of_attorney.valid_to' })
+    expect(syncPoaPeriodEndedError({ ...old, valid_to: '2026-12-19' }, '2026-12-19')).toBeNull()
+    expect(caught(() => resolveSyncPoaValidity(old, { today: '2026-12-19' }))).toMatchObject({ code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED' })
   })
 })
