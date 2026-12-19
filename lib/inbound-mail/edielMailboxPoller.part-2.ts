@@ -1588,16 +1588,16 @@ export async function logInboundPollRun(
   result: InboundEngineRunResult,
   requestedEnvironment: string | null,
   markSeen: boolean,
-  peakReviews: import("./runDurableE66").PeakReviewCounts = {},
+  qualificationReviews: import("./runDurableE66").QualificationReviewCounts = {},
 ): Promise<void> {
-  const hasPeakReviews = Object.keys(peakReviews).length > 0;
+  const hasQualificationReviews = Object.keys(qualificationReviews).length > 0;
   const { error } = await supabaseService.from("ediel_inbound_poll_runs").insert({
     worker_id: result.workerId,
     environment: normalizeEnvironment(requestedEnvironment) ?? null,
     started_at: result.startedAt,
     finished_at: result.finishedAt,
     status:
-      hasPeakReviews ||
+      hasQualificationReviews ||
       result.failedJobs > 0 ||
       result.debug.errorsByMailbox.length > 0 ||
       result.results.some(item => item.outcome === "partial" || item.outcome === "failed") ||
@@ -1615,7 +1615,7 @@ export async function logInboundPollRun(
     failed_jobs: result.failedJobs,
     errors_by_mailbox: result.debug.errorsByMailbox,
     metadata: {
-      ...(hasPeakReviews ? { e66PeakReviews: peakReviews } : {}),
+      ...(hasQualificationReviews ? { e66QualificationReviews: qualificationReviews } : {}),
       inboundEmailMessageIds: result.inboundEmailMessageIds,
       edielMessageIds: result.edielMessageIds,
       overdueTasks: result.overdueTasks,

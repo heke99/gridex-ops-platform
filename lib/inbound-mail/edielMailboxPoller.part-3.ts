@@ -150,7 +150,7 @@ export async function runInboundEdielMailEngine(
   const edielMessageIds = [...new Set([...fetchedEdielMessageIds, ...recoveredAckIds])];
   let autoProcessedEdielMessages = 0;
   const autoProcessErrors: string[] = [];
-  const peakReviews: import("./runDurableE66").PeakReviewCounts = {};
+  const qualificationReviews: import("./runDurableE66").QualificationReviewCounts = {};
   let deferredE66Requests = 0;
   let e66RequestRetryStatus: InboundEngineRunResult["debug"]["e66RequestRetryStatus"];
   let polledE66RequestScope: import("@/lib/inbound-mail/e66RequestRetry").PolledE66RequestScope | undefined;
@@ -182,7 +182,7 @@ export async function runInboundEdielMailEngine(
     legacyEdielMessageIds = edielMessageIds.filter((id) => !work.ownedSources.has(id));
     const durableErrors = await mapWithConcurrency(work.scopes, 2, async (scope) =>
       durableRuntime.runDurableE66Scope(scope, state => {
-        peakReviews[state] = (peakReviews[state] ?? 0) + 1;
+        qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
       }));
     autoProcessErrors.push(...durableErrors.flat());
   }
@@ -287,7 +287,7 @@ export async function runInboundEdielMailEngine(
     results,
   };
 
-  await logInboundPollRun(result, input.environment ?? null, markSeen, peakReviews).catch(() => {
+  await logInboundPollRun(result, input.environment ?? null, markSeen, qualificationReviews).catch(() => {
     console.warn("[inbound-mail] Kunde inte spara körhistorik");
   });
   return result;

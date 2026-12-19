@@ -147,7 +147,7 @@ describe('durable E66 peak review in platform history', () => {
     expect(ports.processMessage).not.toHaveBeenCalled()
     expect(result.debug.autoProcessErrors).toEqual([])
     expect(ports.history).toMatchObject([{ status: 'warning', failed_jobs: 0, metadata: {
-      e66PeakReviews: { missing_peak_review: 1, peak_energy_review: 1, separate_peak_review: 1, separate_energy_review: 1 },
+      e66QualificationReviews: { missing_peak_review: 1, peak_energy_review: 1, separate_peak_review: 1, separate_energy_review: 1 },
     } }])
     expect(JSON.stringify(ports.history)).not.toContain(errorId)
     const html = renderToStaticMarkup(await InboundMailPage())
@@ -156,15 +156,57 @@ describe('durable E66 peak review in platform history', () => {
     expect(html).not.toContain('Auto-processfel')
   })
 
+  it('distinguishes E73, SG11 and mixed reviews from peak reviews in the same poll', async () => {
+    for (const state of ['request_review', 'sg11_format_review', 'mixed_prelinked_review', 'missing_peak_review']) {
+      ports.qualify.mockResolvedValueOnce({ state, sourceId: heldId })
+    }
+    const result = await resume()
+    expect(result.debug.autoProcessErrors).toEqual([])
+    expect(ports.processMessage).not.toHaveBeenCalled()
+    expect(ports.history).toMatchObject([{ status: 'warning', failed_jobs: 0, metadata: {
+      e66QualificationReviews: { request_review: 1, sg11_format_review: 1, mixed_prelinked_review: 1, missing_peak_review: 1 },
+    } }])
+    const html = renderToStaticMarkup(await InboundMailPage())
+    for (const label of ['Kontrollera kopplingen till E73-begäran', 'DTM+597 är inte tillåten för mängdtypen i SG11',
+      'Blandat meddelande med tidigare koppling', 'Maxeffekt saknas']) expect(html).toContain(label + ': 1')
+  })
+
+  it('reports an E73 hold independently of terminal rejections and qualification errors', async () => {
+    ports.qualify.mockResolvedValue({ state: 'idle' })
+    for (let i = 0; i < 2; i++) {
+      for (const state of ['technical_rejected', 'registration_rejected', 'mixed_qualified', i ? 'request_review' : 'qualified']) {
+        ports.qualify.mockResolvedValueOnce({ state, sourceId: heldId })
+      }
+      await resume()
+    }
+    ports.qualify.mockRejectedValueOnce(new Error('e66_sg11_format_review_receipt_invalid'))
+    await resume()
+    expect(ports.history.map(row => row.status)).toEqual(['success', 'warning', 'warning'])
+    expect(ports.history[0].metadata).not.toHaveProperty('e66QualificationReviews')
+    expect(ports.history[1].metadata).toMatchObject({ e66QualificationReviews: { request_review: 1 }, autoProcessErrors: [] })
+    expect(ports.history[2].metadata).not.toHaveProperty('e66QualificationReviews')
+    expect(ports.history[2].metadata).toMatchObject({ autoProcessErrors: ['qualification: e66_sg11_format_review_receipt_invalid'] })
+    expect(ports.processMessage).not.toHaveBeenCalled()
+    const html = renderToStaticMarkup(await InboundMailPage())
+    expect(html).toContain('Kontrollera kopplingen till E73-begäran: 1')
+    expect(html).not.toContain('Maxeffekt saknas')
+    expect(html).not.toContain('DTM+597')
+  })
+
+  it('continues to display earlier peak-only history', async () => {
+    ports.history.push({ id: 'old', metadata: { e66PeakReviews: { separate_energy_review: 1 } } })
+    expect(renderToStaticMarkup(await InboundMailPage())).toContain('Separat energi sparad: 1')
+  })
+
   it('counts repeated outcomes per run and ignores malformed historical counts', async () => {
     ports.qualify.mockResolvedValue({ state: 'idle' })
     for (let i = 0; i < 2; i++) ports.qualify.mockResolvedValueOnce({ state: 'missing_peak_review', sourceId: heldId })
     await resume()
     await resume()
     expect(ports.history.map(row => row.status)).toEqual(['warning', 'success'])
-    expect(ports.history[0].metadata).toMatchObject({ e66PeakReviews: { missing_peak_review: 2 } })
-    expect(ports.history[1].metadata).not.toHaveProperty('e66PeakReviews')
-    ports.history[1].metadata = { e66PeakReviews: { missing_peak_review: 'bad', separate_peak_review: -1, unknown: 1 } }
+    expect(ports.history[0].metadata).toMatchObject({ e66QualificationReviews: { missing_peak_review: 2 } })
+    expect(ports.history[1].metadata).not.toHaveProperty('e66QualificationReviews')
+    ports.history[1].metadata = { e66QualificationReviews: { missing_peak_review: 'bad', separate_peak_review: -1, unknown: 1 } }
     const html = renderToStaticMarkup(await InboundMailPage())
     expect(html.match(/Maxeffekt saknas/g)).toHaveLength(1)
     expect(html).toContain('Maxeffekt saknas: 2')
@@ -172,7 +214,7 @@ describe('durable E66 peak review in platform history', () => {
   })
 
   it('does not display impossible totals across the four scheduled scopes', async () => {
-    ports.history.push({ id: 'old', metadata: { e66PeakReviews: { missing_peak_review: 3, separate_energy_review: 2 } } })
+    ports.history.push({ id: 'old', metadata: { e66QualificationReviews: { missing_peak_review: 3, separate_energy_review: 2 } } })
     expect(renderToStaticMarkup(await InboundMailPage())).not.toContain('Maxeffekt saknas')
   })
 
