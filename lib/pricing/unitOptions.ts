@@ -5,6 +5,8 @@ export type PricingUnitOption = {
   calculationType: string
 }
 
+// No "kr/faktura": an electricity contract may not charge for the invoice
+// (9 kap. 27 § ellagen), and the invoice fee is removed (owner 2026-12-19).
 export const PRICE_UNIT_OPTIONS: PricingUnitOption[] = [
   {
     value: 'ore_per_kwh',
@@ -23,12 +25,6 @@ export const PRICE_UNIT_OPTIONS: PricingUnitOption[] = [
     label: 'kr/månad',
     description: 'Fast månadsavgift som kan periodiseras vid delperiod.',
     calculationType: 'fixed_monthly',
-  },
-  {
-    value: 'sek_invoice',
-    label: 'kr/faktura',
-    description: 'Fast fakturaavgift per faktura/exportperiod.',
-    calculationType: 'fixed_once',
   },
   {
     value: 'percentage',
@@ -53,7 +49,6 @@ export function findPricingUnitOption(value: string | null | undefined): Pricing
 export function defaultPricingUnitForComponent(componentType: string | null | undefined): string {
   const type = componentType?.trim().toLowerCase() ?? ''
   if (type.includes('monthly')) return 'sek_month'
-  if (type.includes('invoice')) return 'sek_invoice'
   if (type.includes('discount') && type.includes('fixed')) return 'sek_once'
   if (type.includes('percent')) return 'percentage'
   if (type.includes('green') || type.includes('certificate') || type.includes('markup') || type.includes('fee')) return 'ore_per_kwh'

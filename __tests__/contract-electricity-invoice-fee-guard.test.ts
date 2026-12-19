@@ -116,7 +116,7 @@ describe("AVT-059: the calculator is the final check for every channel", () => {
     expect(result.lines).toEqual([]);
   });
 
-  it("keeps a 0 kr invoice fee and an agreed monthly fee", () => {
+  it("keeps an agreed monthly fee and never bills the 0 kr invoice fee marker", () => {
     const result = calculate([
       component({ amount: 0 }),
       component({
@@ -131,7 +131,6 @@ describe("AVT-059: the calculator is the final check for every channel", () => {
     ]);
     expect(result.errors).toEqual([]);
     expect(result.lines.map((line) => [line.description, line.amountExVat])).toEqual([
-      ["Fakturaavgift", 0],
       ["Månadsavgift", 39],
     ]);
   });
@@ -162,15 +161,19 @@ describe("AVT-059: the calculator is the final check for every channel", () => {
     ).toBeNull();
   });
 
-  it("shows the block in the editor's example invoice", () => {
+  it("leaves the removed invoice fee out of the editor's example invoice", () => {
     const result = exampleInvoiceForRows({
       components: [],
       quantityKwh: 1_000,
       energyPriceOrePerKwh: 100,
+      // An older caller may still pass it; it is never a row.
       standardFees: { monthlyFeeSek: 39, invoiceFeeSek: 19 },
     });
-    expect(result.status).toBe("failed");
-    expect(result.errors.join(" ")).toMatch(/avgift för fakturan/);
+    expect(result.errors).toEqual([]);
+    expect(result.lines.map((line) => line.description)).toEqual([
+      "Elenergi (exempelpris)",
+      "Månadsavgift",
+    ]);
   });
 });
 
@@ -186,6 +189,33 @@ describe("AVT-059: saving a contract", () => {
         pricingModel: "variable_monthly",
         pricingSnapshot: {},
         invoiceFeeSek: 19,
+      }),
+    ).toThrow(/avgift för fakturan/);
+  });
+
+  it("records the hidden 0 kr marker the database needs when the field is gone", () => {
+    for (const invoiceFeeSek of [undefined, null, "", "0", 0]) {
+      const command = buildCanonicalContractPricingCommand({
+        pricingModel: "variable_monthly",
+        pricingSnapshot: {
+          price_components: [{ component_code: "monthly_fee", amount: 39 }],
+        },
+        invoiceFeeSek,
+      });
+      expect(command.invoice_fee_sek).toBe(0);
+      const invoiceFees = (
+        command.pricing_snapshot.price_components as Record<string, unknown>[]
+      ).filter((row) => row.component_code === "invoice_fee");
+      expect(invoiceFees).toEqual([
+        expect.objectContaining({ amount: 0, website_card_visible: false }),
+      ]);
+    }
+    expect(() =>
+      buildCanonicalContractPricingCommand({
+        pricingModel: "variable_monthly",
+        pricingSnapshot: {
+          price_components: [{ component_code: "invoice_fee", amount: 19 }],
+        },
       }),
     ).toThrow(/avgift för fakturan/);
   });
@@ -209,12 +239,23 @@ describe("AVT-059: saving a contract", () => {
         optionalFeeLines: "Pappersfaktura|19|sek_invoice",
       }),
     ).toThrow(/avgift för fakturan/);
-    const allowed = normalizeContractPricing({ ...base, invoiceFeeSek: "0" });
-    expect(allowed.snapshot.price_components).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ component_code: "invoice_fee", amount: 0 }),
-        expect.objectContaining({ component_code: "monthly_fee", amount: 39 }),
-      ]),
+    for (const invoiceFeeSek of ["0", undefined, ""]) {
+      const allowed = normalizeContractPricing({ ...base, invoiceFeeSek });
+      expect(allowed.snapshot.price_components).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            component_code: "invoice_fee",
+            amount: 0,
+            website_card_visible: false,
+            invoice_line_visible: false,
+          }),
+          expect.objectContaining({ component_code: "monthly_fee", amount: 39 }),
+        ]),
+      );
+      expect(JSON.stringify(allowed)).not.toMatch(/fakturaavgift \d/i);
+    }
+    expect(() => normalizeContractPricing({ ...base, invoiceFeeSek: "-1" })).toThrow(
+      /Fakturaavgiften har tagits bort/,
     );
   });
 

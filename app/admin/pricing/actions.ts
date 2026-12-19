@@ -6,6 +6,7 @@ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { createPricingComponentRule } from '@/lib/billing/pricingEngine'
 import { calculationTypeForPricingUnit, displayPricingUnit, normalizePricingUnit } from '@/lib/pricing/unitConversion'
+import { newPriceRowInvoiceFeeProblem } from '@/lib/pricing/electricityInvoiceFee'
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
@@ -43,6 +44,14 @@ export async function createPricingComponentRuleAction(formData: FormData) {
 
   const selectedUnit = text(formData, 'calculation_unit') || 'ore_per_kwh'
   const normalizedUnit = normalizePricingUnit({ unit: selectedUnit })
+  // Owner decision 2026-12-19: the electricity invoice fee is removed, so the
+  // price engine can create neither an invoice fee nor a fee per invoice.
+  const invoiceFeeProblem = newPriceRowInvoiceFeeProblem({
+    componentCode: text(formData, 'component_code'),
+    componentType: text(formData, 'component_type'),
+    unit: normalizedUnit,
+  })
+  if (invoiceFeeProblem) throw new Error(invoiceFeeProblem)
   const createdRule = await createPricingComponentRule({
     companyId,
     actorUserId: user.id,

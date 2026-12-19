@@ -13,7 +13,7 @@ import {
   normalizePricingUnitForComponent,
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
-import { separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
+import { isElectricityInvoiceFeeRow, separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
@@ -301,6 +301,9 @@ export function calculatePriceComponents(input: {
       errors.push(`${component.name}: ${invoiceFeeProblem}`);
       continue;
     }
+    // Owner decision 2026-12-19: the invoice fee is removed. The 0 kr marker
+    // the database keeps for publication never becomes an invoice row.
+    if (isElectricityInvoiceFeeRow(component)) continue;
     const type = normalizedCalculationType(component);
     let quantity: number | null = 1;
     let unit = component.unit ?? "st";
