@@ -16,9 +16,10 @@ type BoundSinkInput = { actorUserId: string; message: EdielMessageRow; boundOutc
 // contribution. Keep the entire bill on hold. SQL requires all accepted
 // contracts for billing, so never submit just the energy subset.
 function separatePeak(raw: string, accepted: UtiltsConsumptionContract[], context: UtiltsBillingContext) {
-  if (context.requestScope !== 'billing_underlay' || !context.sourceRequestId || !context.customerId ||
+  const meterOnly = context.requestScope === 'meter_values' && context.capability === 'skip' && context.reason === 'billing_not_applicable'
+  if ((!meterOnly && context.requestScope !== 'billing_underlay') || !context.sourceRequestId || !context.customerId ||
       !context.meteringPointId || !context.periodStart || !context.periodEnd) return false
-  const energy = accepted.find(c => c.billing.capability === 'write')
+  const energy = accepted.find(c => c.billing === context)
   const point = energy?.observations[0]?.externalPoint
   if (!energy || !point) return false
   const period = energy.interpretation
@@ -36,7 +37,7 @@ function separatePeak(raw: string, accepted: UtiltsConsumptionContract[], contex
         actual.timezoneRaw !== period.timezoneRaw || actual.offsetMinutes !== period.offsetMinutes ||
         actual.timestampPolicy !== period.timestampPolicy) return false
     byId.delete(contract.transactionId)
-    if (contract.billing.capability === 'write') {
+    if (contract.billing.capability === 'write' || (meterOnly && contract === energy)) {
       if (!consumptionEqual(contract.billing, context) || !contract.observations.length ||
           contract.observations.some(o => o.externalPoint !== point)) return false
       continue
@@ -57,6 +58,21 @@ function separatePeak(raw: string, accepted: UtiltsConsumptionContract[], contex
     peak = true
   }
   return peak && !byId.size
+}
+
+// Qualification is a hold only. Do not expose these prepared contracts to
+// either sink before persistence and verification of the source receipts.
+export function separatePeakReviewPair(raw: string, prepared: UtiltsConsumptionContract[]) {
+  if (prepared.length !== 2) return null
+  const energy = prepared.find(c => c.metering.capability === 'write')
+  const peak = prepared.find(c => c.metering.capability === 'skip')
+  if (!energy || !peak || (energy.billing.requestScope === 'billing_underlay' && energy.billing.capability !== 'write') ||
+      energy.metering.sourceRequestId !== energy.billing.sourceRequestId ||
+      energy.metering.meteringPointId !== energy.billing.meteringPointId ||
+      energy.metering.customerId !== energy.billing.customerId ||
+      energy.observations.some(o => o.productCode !== '8716867000030') ||
+      !separatePeak(raw, prepared, energy.billing)) return null
+  return { transactionId: peak.transactionId, energyTransactionId: energy.transactionId }
 }
 
 function contracts(input: BoundSinkInput, sink: 'metering' | 'billing') {
