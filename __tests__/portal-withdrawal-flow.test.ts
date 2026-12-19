@@ -210,9 +210,10 @@ describe('AVT-031: one withdrawal deadline, the shifted last day', () => {
     const deadlineAt = storedDeadline(dayFourteen, offset)
     const first = await contract({ signedAt, deadlineAt })
     expect(await submit(first, inTime)).toMatchObject({ lastWithdrawalDay: lastDay, withinDeadline: true })
-    // Owner decision 2026-12-19: always 14 days, no extension.
+    // Owner decision 2026-12-19: always 14 days, no extension; a late attempt
+    // is refused (and the customer is mailed, portal-withdrawal-late-notice.test.ts).
     const second = await contract({ signedAt, deadlineAt })
-    await expect(submit(second, late)).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+    await expect(submit(second, late)).rejects.toThrow('portal_withdrawal_period_passed')
     expect(await recordFor(second)).toEqual([])
   })
 
@@ -226,8 +227,8 @@ describe('AVT-031: one withdrawal deadline, the shifted last day', () => {
     expect(await submit(inPerson, '2026-12-21T08:30:00Z')).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: true })
     expect((await recordFor(inPerson))[0].details).toMatchObject({ deadlineBasis: 'signing_time', withinDeadline: true })
     const after = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'in_person', distance: false })
-    await expect(submit(after, '2026-12-22T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
-    await expect(submit(after, '2027-02-01T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+    await expect(submit(after, '2026-12-22T08:30:00Z')).rejects.toThrow('portal_withdrawal_period_passed')
+    await expect(submit(after, '2027-02-01T08:30:00Z')).rejects.toThrow('portal_withdrawal_period_passed')
     expect(await recordFor(after)).toEqual([])
   })
 

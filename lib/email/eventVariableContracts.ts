@@ -28,6 +28,9 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'case_subject',
   'access_closure_date',
   'contract_end_date',
+  'support_phone',
+  'support_url',
+  'customer_service_contact',
 ] as const
 
 export type EmailTemplateVariable = (typeof EMAIL_TEMPLATE_VARIABLES)[number]
@@ -207,6 +210,13 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'access_closure_date', 'support_email'],
     ['first_name', 'customer_number', 'portal_url'],
   ),
+  // Ägarbeslut 2026-12-19 (samlad åtgärdsplan 8.1 "Svar 2v"): ett försök att
+  // ångra efter de 14 dagarna nekas och kunden hänvisas till bolagets kundtjänst.
+  'withdrawal.portal_late_notice': contract(
+    'withdrawal.portal_late_notice',
+    ['customer_name', 'company_name', 'cancellation_deadline', 'customer_service_contact'],
+    ['first_name', 'customer_number', 'contract_name', 'contract_number', 'signed_at', 'support_email', 'support_phone', 'support_url', 'portal_url'],
+  ),
 } satisfies Record<string, EmailEventVariableContract>
 
 const CONTRACT_BY_TEMPLATE = new Map(
@@ -261,6 +271,9 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   case_subject: 'Komplettering krävs',
   access_closure_date: '2026-12-19',
   contract_end_date: '2027-05-01',
+  support_phone: '+46 8 000 00 00',
+  support_url: 'https://www.example.invalid/kundservice',
+  customer_service_contact: 'e-post support@example.invalid, telefon +46 8 000 00 00',
 }
 
 export function sampleEmailVariablesForEvent(eventOrTemplateKey: string) {

@@ -12,6 +12,9 @@
 // * Ångerrätten gäller alltid 14 dagar från tecknandet, för konsumenter och för
 //   enskild firma (organisationsnumret är ägarens personnummer). Ingen
 //   förlängning; aktiebolag och andra juridiska personer har ingen ångerrätt.
+// * Sen ånger: ett försök efter sista dagen nekas, och kunden får bolagets mejl
+//   withdrawal.portal_late_notice med bolagets kundtjänstuppgifter
+//   (lib/email/withdrawalLateNotice.ts), högst ett per avtal och försöksdag.
 // * Tidig start: kundens uttryckliga begäran vid signeringen sparas som bevis
 //   (gridex_record_signing_early_start_choice_v1, 20261219170000) och är det enda
 //   som gör earlyStartRequested sann.
@@ -27,6 +30,7 @@ import {
   type CommunicationLog,
 } from '@/lib/email/communicationLogs'
 import { enqueueTenantEmail } from '@/lib/email/emailOutbox'
+import { queueWithdrawalLateNotice, type WithdrawalLateNoticeState } from '@/lib/email/withdrawalLateNotice'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getTenantEmailBranding, renderTenantEmailLayout } from '@/lib/tenant/emailBranding'
@@ -41,7 +45,7 @@ const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc)(name, a
 export const PORTAL_WITHDRAWAL_RECEIPT_EMAIL_TYPE = 'withdrawal.portal_receipt'
 const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/
 const OPEN_INDEXES = /customer_legal_records_open_withdrawal_uidx|customer_legal_records_identity_uidx|customer_legal_records_identity_v2_uidx/
-const CONTRACT_COLUMNS = 'id,customer_id,company_id,status,contract_name,site_id,customer_site_id,signed_at,withdrawal_deadline_at,'
+const CONTRACT_COLUMNS = 'id,customer_id,company_id,status,contract_name,contract_number,site_id,customer_site_id,signed_at,withdrawal_deadline_at,'
   + 'actual_start_at,actual_start_date,is_distance_agreement,agreement_channel,metadata'
 /** Evidence type of the customer's early-start choice at signing (20261219170000). */
 export const EARLY_START_EVIDENCE_TYPE = 'signing_early_start_choice_v1'
@@ -54,6 +58,7 @@ export type PortalWithdrawalContract = {
   company_id?: string | null
   status?: string | null
   contract_name?: string | null
+  contract_number?: string | null
   site_id?: string | null
   customer_site_id?: string | null
   signed_at?: string | null
@@ -73,6 +78,7 @@ type PortalWithdrawalCustomer = {
   last_name?: string | null
   company_name?: string | null
   email?: string | null
+  customer_number?: string | null
 }
 
 /** Who holds the withdrawal right: a consumer or a sole trader (enskild firma). */
@@ -129,13 +135,45 @@ export function portalWithdrawalWindow(
   customer: Pick<PortalWithdrawalCustomer, 'customer_type' | 'org_number'> | null,
   today: string,
 ): PortalWithdrawalWindow | null {
+  const right = withdrawalRightPeriod(contract, customer, today)
+  // Both are strict ISO calendar days, so the text order is the day order.
+  if (!right || today > right.lastDay) return null
+  return right
+}
+
+function withdrawalRightPeriod(
+  contract: Pick<PortalWithdrawalContract, 'withdrawal_deadline_at' | 'signed_at'>,
+  customer: Pick<PortalWithdrawalCustomer, 'customer_type' | 'org_number'> | null,
+  today: string,
+): PortalWithdrawalWindow | null {
   const holder = customerWithdrawalRight(customer, new Date(`${today}T12:00:00Z`))
   if (!holder) return null
   const fromSigning = contract.signed_at ? withdrawalLastDay({ acceptedAt: contract.signed_at }) : null
   const lastDay = fromSigning ?? (withdrawalLastDayForDisplay(contract.withdrawal_deadline_at ?? null) || null)
-  // Both are strict ISO calendar days, so the text order is the day order.
-  if (!lastDay || today > lastDay) return null
+  if (!lastDay) return null
   return { basis: fromSigning ? 'signing_time' : 'stored_deadline', lastDay, holder }
+}
+
+/**
+ * The last withdrawal day when a customer with the right asks after it, or
+ * null. A customer without the right (AB, förening) or a contract without a
+ * known period never counts as late: those are refused as having no right.
+ */
+export function portalWithdrawalPeriodPassed(
+  contract: Pick<PortalWithdrawalContract, 'withdrawal_deadline_at' | 'signed_at'>,
+  customer: Pick<PortalWithdrawalCustomer, 'customer_type' | 'org_number'> | null,
+  today: string,
+): string | null {
+  const right = withdrawalRightPeriod(contract, customer, today)
+  return right && today > right.lastDay ? right.lastDay : null
+}
+
+/** A refused late attempt; the notice says what happened to the e-mail. */
+export class PortalWithdrawalPeriodPassedError extends Error {
+  constructor(readonly lastWithdrawalDay: string, readonly attemptDay: string, readonly notice: WithdrawalLateNoticeState) {
+    super('portal_withdrawal_period_passed')
+    this.name = 'PortalWithdrawalPeriodPassedError'
+  }
 }
 
 /** Whether a request received on this Swedish day is in time. */
@@ -243,7 +281,7 @@ async function readContract(companyId: string, contractId: string): Promise<Port
 }
 
 async function readCustomer(companyId: string, customerId: string): Promise<PortalWithdrawalCustomer | null> {
-  const { data, error } = await scopedSelect(companyId, 'customers', 'customer_type,org_number,full_name,first_name,last_name,company_name,email')
+  const { data, error } = await scopedSelect(companyId, 'customers', 'customer_type,org_number,full_name,first_name,last_name,company_name,email,customer_number')
     .eq('id', customerId).maybeSingle()
   if (error) throw error
   return data as unknown as PortalWithdrawalCustomer | null
@@ -313,7 +351,17 @@ export async function submitPortalWithdrawal(input: {
   const existing = await openWithdrawalRequest(companyId, contract)
   if (existing) return retryReceipt(companyId, contract, customer, existing, input.actorUserId)
   const window = portalWithdrawalWindow(contract, customer, receivedOn)
-  if (!window) throw new Error('portal_withdrawal_no_withdrawal_right')
+  if (!window) {
+    const lastDay = portalWithdrawalPeriodPassed(contract, customer, receivedOn)
+    if (!lastDay) throw new Error('portal_withdrawal_no_withdrawal_right')
+    // Owner decision 2026-12-19: refused, and the customer is told by e-mail
+    // to contact the company's customer service. Nothing is registered.
+    const notice = await queueWithdrawalLateNotice({
+      companyId, contract, customer, customerName: portalCustomerName(customer), lastWithdrawalDay: lastDay, attemptDay: receivedOn,
+      actorUserId: input.actorUserId,
+    })
+    throw new PortalWithdrawalPeriodPassedError(lastDay, receivedOn, notice)
+  }
 
   const reference = `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`
   const withinDeadline = portalWithdrawalInTime(window, receivedOn)

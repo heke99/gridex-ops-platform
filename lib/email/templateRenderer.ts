@@ -1,4 +1,5 @@
 import type { CompanyEmailTemplate } from './emailTemplates'
+import { formatEmailStockholmDateTime } from './emailDateTime'
 import {
   EMAIL_TEMPLATE_VARIABLES,
   emailEventAvailableVariables,
@@ -8,6 +9,7 @@ import {
 } from './eventVariableContracts'
 
 const SUPPORTED_VARIABLES = new Set<string>(EMAIL_TEMPLATE_VARIABLES)
+const INSTANT_VARIABLES = new Set<string>(['signed_at'])
 const BALANCED_PLACEHOLDER = /\{\{([^{}]*)\}\}/g
 
 export type EmailTemplateVariables = Record<
@@ -99,7 +101,9 @@ function renderValue(
         return ''
       }
 
-      const text = String(raw)
+      // Instants are shown in Swedish local time, never as raw ISO (signed_at
+      // has been passed as the stored timestamptz by several producers).
+      const text = INSTANT_VARIABLES.has(key) ? formatEmailStockholmDateTime(String(raw)) : String(raw)
       return html ? escapeHtml(text) : text
     },
   )

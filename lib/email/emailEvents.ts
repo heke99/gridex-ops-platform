@@ -40,6 +40,7 @@ export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'supply.assigned_information': 'Information om anvisat elavtal',
   'supply.assigned_quarterly_information': 'Kvartalsinformation vid anvisat elavtal',
   'contract.end_information': 'Information inför avtalets slut',
+  'withdrawal.portal_late_notice': 'Ångerfristen har gått ut',
 }
 
 export type EmailEventRuleRepairReport = {
@@ -71,6 +72,8 @@ export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'supply.assigned_quarterly_information', template_key: 'supply.assigned_quarterly_information' },
   // G2-AVTALSSLUT-INFO (SFS 2026:1281 12 kap. 11 §): 90-60 dagar före ett tidsbestämt avtals slut.
   { event_key: 'contract.end_information', template_key: 'contract.end_information' },
+  // Ägarbeslut 2026-12-19: sen ånger i portalen nekas och kunden hänvisas till kundtjänst.
+  { event_key: 'withdrawal.portal_late_notice', template_key: 'withdrawal.portal_late_notice' },
 ]
 
 const DEFAULT_TEMPLATE_BY_EVENT = new Map(DEFAULT_EMAIL_EVENT_RULES.map((rule) => [rule.event_key, rule.template_key]))

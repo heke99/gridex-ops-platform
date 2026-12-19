@@ -34,7 +34,8 @@ function cleanError(error: unknown) {
   return 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.'
 }
 
-function defaultEmailIdempotencyKey(input: SendCompanyEmailInput) {
+/** The stored communication-log key; exported so a caller can find its own log again. */
+export function defaultEmailIdempotencyKey(input: Pick<SendCompanyEmailInput, 'companyId' | 'customerId' | 'eventKey' | 'templateKey' | 'to' | 'idempotencyKey'>) {
   const subject = input.customerId ?? input.to.toLowerCase()
   return [input.companyId, input.eventKey ?? 'manual_email', input.templateKey, subject, input.idempotencyKey ?? 'default']
     .map((part) => String(part).replace(/[:\s]+/g, '_'))
@@ -56,7 +57,7 @@ function communicationTraceFields(input: SendCompanyEmailInput) {
 
 export function isLegalOrCritical(input: Pick<SendCompanyEmailInput, 'legalOrCritical' | 'eventKey' | 'templateKey'>) {
   if (input.legalOrCritical) return true
-  return ['contract.confirmation_sent', 'contract.cooling_off_sent', 'switch.started', 'switch.confirmed', 'switch.action_required', 'switch.cancellation_failed', 'switch.current_supplier_information', 'customer.welcome_active', 'supply.assigned_information', 'supply.assigned_quarterly_information', 'contract.end_information']
+  return ['contract.confirmation_sent', 'contract.cooling_off_sent', 'switch.started', 'switch.confirmed', 'switch.action_required', 'switch.cancellation_failed', 'switch.current_supplier_information', 'customer.welcome_active', 'supply.assigned_information', 'supply.assigned_quarterly_information', 'contract.end_information', 'withdrawal.portal_late_notice']
     .includes(input.eventKey ?? input.templateKey)
 }
 
