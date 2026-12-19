@@ -67,12 +67,44 @@ export function ongoingReceivedSupplyStart(period: JsonRecord): number | null {
   return Number.isFinite(instant) ? instant : null;
 }
 
+export type SegmentBounds = {
+  start: string;
+  end: string;
+  missingMarketEnd: boolean;
+  /** Set when the segment runs past the civil end to the confirmed market end:
+   * the contract only has to cover the segment up to this instant. */
+  coverageEnd?: string;
+};
+
+/**
+ * Owner decision 2026-12-19 (10): an ended supply is billed up to the
+ * Ediel-confirmed market end when that is later than the civil end, except
+ * that nothing is billed after the customer's move-out day.
+ */
 export function segmentBounds(
   period: JsonRecord,
   monthStart: string,
   monthEnd: string,
   normalTime: { start: string; end: string },
-): { start: string; end: string; missingMarketEnd: boolean } {
+  moveOutDate: string | null = null,
+): SegmentBounds {
+  const bounded = segmentBoundsBeforeMoveOut(period, monthStart, monthEnd, normalTime);
+  const moveOut = moveOutDate && /^\d{4}-\d{2}-\d{2}$/.test(moveOutDate)
+    ? localDateBoundary(addDays(moveOutDate, 1)) : null;
+  if (moveOut === null || Date.parse(moveOut) >= Date.parse(bounded.end)) return bounded;
+  const end = Date.parse(moveOut) > Date.parse(bounded.start) ? moveOut : bounded.start;
+  const { coverageEnd, ...rest } = bounded;
+  return coverageEnd !== undefined && Date.parse(end) > Date.parse(coverageEnd)
+    ? { ...rest, end, coverageEnd }
+    : { ...rest, end };
+}
+
+function segmentBoundsBeforeMoveOut(
+  period: JsonRecord,
+  monthStart: string,
+  monthEnd: string,
+  normalTime: { start: string; end: string },
+): SegmentBounds {
   const receivedStart = ongoingReceivedSupplyStart(period);
   if (receivedStart !== null) {
     return {
@@ -106,6 +138,17 @@ export function segmentBounds(
   const exactStart = marketStart !== null && marketStartMicros !== null
     && startMicros !== null && marketStartMicros > startMicros ? marketStart : start;
   const endMicros = instantMicros(end);
+  // A confirmed (ended) market end after the civil end extends the supply:
+  // the customer was supplied until the market end.
+  const civilEndMicros = period.end_date ? instantMicros(civilEnd) : null;
+  if (period.status === "ended" && civilEndMicros !== null && marketEndMicros > civilEndMicros) {
+    const monthEndMicros = instantMicros(monthEnd);
+    const extendedEnd = monthEndMicros !== null && monthEndMicros < marketEndMicros ? monthEnd : marketEnd;
+    const extendedStart = instantMicros(exactStart);
+    if (extendedStart !== null && instantMicros(extendedEnd)! > extendedStart) {
+      return { start: exactStart, end: extendedEnd, missingMarketEnd: false, coverageEnd: civilEnd };
+    }
+  }
   return { start: exactStart, end: endMicros !== null && marketEndMicros < endMicros ? marketEnd : end, missingMarketEnd: false };
 }
 
