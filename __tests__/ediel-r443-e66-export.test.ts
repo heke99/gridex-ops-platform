@@ -13,7 +13,7 @@ const page = {
   grantId: id(4), grantVersion: 2, seriesId: id(5), rows: [{ quantity: '1.000' }],
   next: { readingAt: request.startInclusive, valueId: id(6) }, consumerReceiptId: id(7),
   provenance: { version: 1, sourceMessageId: id(8), sourceRawHash: 'a'.repeat(64), sourceFamily: 'UTILTS', sourceCode: 'E66',
-    sourceEnvironment: 'test', sourceRole: 'DDQ', sourceApplicationReference: '30-DDQ-UTILTS', sourceSenderEdielId: '54321',
+    sourceEnvironment: 'test', sourceRole: 'DDQ', sourceApplicationReference: '23-DDQ-E66-T', sourceSenderEdielId: '54321',
     receiverActorId: id(9), receiverRole: 'energy_service_company', contractVersion: 1, contractHash: 'b'.repeat(64),
     purpose: 'billing', fields: ['quantity'], qualityOrigin: null },
 }
@@ -120,4 +120,27 @@ it('rejects a cursor for an empty page but accepts an empty result without a cur
   await expect(projectEdielSeriesToBeneficiary(period)).rejects.toThrow('ediel_beneficiary_provenance_invalid')
   reply(timed([]))
   await expect(projectEdielSeriesToBeneficiary(period)).resolves.toEqual(timed([]))
+})
+
+it.each([
+  ['DDQ', '23-DDQ-E66-S'], ['DDQ', '23-DDQ-E66-T'],
+  ['DGI', '23-DGI-E66-S'], ['DGI', '23-DGI-E66-T'],
+])('preserves verified %s E66 source %s on direct and export reads', async (sourceRole, sourceApplicationReference) => {
+  const valid = { ...page, provenance: { ...page.provenance, sourceRole, sourceApplicationReference } }
+  reply(valid)
+  expect(await projectEdielSeriesToBeneficiary(request)).toEqual(valid)
+  reply({ ...job, status: 'completed', page: valid })
+  expect((await readBeneficiaryExport(job)).page).toEqual(valid)
+})
+
+it.each([
+  ['DDQ', '23-DDQ-E31-T'], ['DDQ', '23-DDQ-S02-S'], ['DGI', '23-DGI-PRODAT'],
+  ['DDQ', '23-DGI-E66-S'], ['DGI', '23-DDQ-E66-T'], ['DGI', '30-DGI-UTILTS'],
+  ['DDQ', '23-DDQ-E66-T-extra'], ['DGI', '23-DGI-E66-T '],
+])('rejects inconsistent %s E66 reference %s on direct and export reads', async (sourceRole, sourceApplicationReference) => {
+  const invalid = { ...page, provenance: { ...page.provenance, sourceRole, sourceApplicationReference } }
+  reply(invalid)
+  await expect(projectEdielSeriesToBeneficiary(request)).rejects.toThrow('ediel_beneficiary_provenance_invalid')
+  reply({ ...job, status: 'completed', page: invalid })
+  await expect(readBeneficiaryExport(job)).rejects.toThrow('ediel_beneficiary_provenance_invalid')
 })

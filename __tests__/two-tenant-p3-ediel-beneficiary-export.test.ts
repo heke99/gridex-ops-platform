@@ -59,7 +59,7 @@ const pageA = {
   rows: [{ reading_at: '2026-11-01T00:00:00.000Z', quantity: '123.456', unit: 'KWH' }],
   next: { readingAt: '2026-11-01T00:00:00.000Z', valueId: secretValueId },
   provenance: { version: 1, sourceMessageId: fixtureId(13), sourceRawHash: 'a'.repeat(64), sourceFamily: 'UTILTS', sourceCode: 'E66',
-    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '30-DGI-UTILTS', sourceSenderEdielId: '54321',
+    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '23-DGI-E66-T', sourceSenderEdielId: '54321',
     receiverActorId: fixtureId(14), receiverRole: 'energy_service_company', contractVersion: 1, contractHash: 'b'.repeat(64),
     purpose: 'billing', fields: ['reading_at', 'quantity', 'unit'], qualityOrigin: null },
 }
