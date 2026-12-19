@@ -39,6 +39,13 @@ function options(rows: { id: string; name: string | null }[], selected?: string)
     return { id, name: row.name?.trim() || 'Namn saknas' }
   })
   if (selected && !seen.has(selected)) deny()
+  // Label collisions before filtering so a single-company export stays identifiable.
+  const key = (name: string) => name.normalize('NFC').toLocaleLowerCase('sv-SE')
+  const labels = new Map<string, number>([['samtliga valda bolag', 1]])
+  for (const { name } of result) labels.set(key(name), (labels.get(key(name)) ?? 0) + 1)
+  for (const row of result) {
+    if (labels.get(key(row.name)) !== 1) row.name += ' · ' + row.id
+  }
   return result
     .filter((row) => !selected || row.id === selected)
     .sort((a, b) => a.name.localeCompare(b.name, 'sv') || a.id.localeCompare(b.id))
