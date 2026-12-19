@@ -131,6 +131,40 @@ function assertArchivePointer(path: string | null, archive: Row) {
   }
 }
 
+/** One archived original of a fullmakt. Every original, the first upload and a
+ * later supplement alike, is kept as its own version with its own checksum. */
+export type PoaArchiveVersion = {
+  version: number
+  path: string
+  sha256: string
+  saved_at: string | null
+  original_upload: boolean
+  source_path: string | null
+  evidence_sha256: string | null
+  evidence_fingerprint_version: number | null
+}
+
+function versionEntry(value: unknown): Omit<PoaArchiveVersion, 'version'> | null {
+  const row = record(value), path = clean(row.path), sha256 = clean(row.sha256)
+  if (!path || !sha256 || !/^[a-f0-9]{64}$/.test(sha256)) return null
+  return { path, sha256, saved_at: clean(row.saved_at), original_upload: row.original_upload === true, source_path: clean(row.source_path),
+    evidence_sha256: clean(row.evidence_sha256), evidence_fingerprint_version: typeof row.evidence_fingerprint_version === 'number' ? row.evidence_fingerprint_version : null }
+}
+
+/** The versions an archive record names; a record from before versions lists its own archive as version 1. */
+export function poaArchiveVersions(archive: unknown): PoaArchiveVersion[] {
+  const record_ = record(archive)
+  const entries = Array.isArray(record_.versions) ? record_.versions.map(versionEntry) : [versionEntry(record_)]
+  return entries.filter((entry): entry is Omit<PoaArchiveVersion, 'version'> => Boolean(entry))
+    .map((entry, index) => ({ ...entry, version: index + 1 }))
+}
+
+function nextPoaArchiveVersions(previousArchive: Row, current: Omit<PoaArchiveVersion, 'version'>): PoaArchiveVersion[] {
+  // The same bytes at the same path are the same version, never a new one.
+  const prior = poaArchiveVersions(previousArchive).filter((entry) => !(entry.path === current.path && entry.sha256 === current.sha256))
+  return [...prior, current].map((entry, index) => ({ ...entry, version: index + 1 }))
+}
+
 /** Which parts of a generated PDF came from evidence frozen at acceptance. */
 export type PoaArchiveIdentity = { source: 'acceptance_parties' | 'legacy_capture'; unfrozen: string[] }
 
@@ -205,15 +239,24 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
     }
   }
   delete metadata.pending_pdf_archive
-  const archive = { storage_bucket: BUCKET, path: archivePath, sha256: createHash('sha256').update(original).digest('hex'),
-    saved_at: new Date().toISOString(), verification_number: poaMailEvidence(poa).verificationReference,
+  const archiveSha256 = createHash('sha256').update(original).digest('hex'), savedAt = new Date().toISOString()
+  const provenance = originalUpload ? { source_path: previousPath, original_upload: true as const } :
+    previousArchive.original_upload ? { source_path: previousArchive.source_path, original_upload: true as const } : {}
+  // AVT-069: an archived original that a later upload (a supplement) replaces
+  // stays its own version: its path is kept and the version list names it.
+  const replacedArchivePath = clean(previousArchive.path) && previousArchive.path !== archivePath ? String(previousArchive.path) : null
+  const archive = { storage_bucket: BUCKET, path: archivePath, sha256: archiveSha256,
+    saved_at: savedAt, verification_number: poaMailEvidence(poa).verificationReference,
     evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version, evidence_customer_id: binding.customerId,
     // A copied original keeps the provenance recorded when it was generated.
     ...(options.identity ? { acceptance_identity: options.identity }
       : !originalUpload && previousArchive.acceptance_identity ? { acceptance_identity: previousArchive.acceptance_identity } : {}),
-    ...(originalUpload ? { source_path: previousPath, original_upload: true } :
-      previousArchive.original_upload ? { source_path: previousArchive.source_path, original_upload: true } : {}),
-    previous_paths: [...previousPaths, ...(previousPath && previousPath !== archivePath ? [previousPath] : [])],
+    ...provenance,
+    previous_paths: Array.from(new Set([...previousPaths.map(String), ...(replacedArchivePath ? [replacedArchivePath] : []),
+      ...(previousPath && previousPath !== archivePath ? [previousPath] : [])])),
+    versions: nextPoaArchiveVersions(previousArchive, { path: archivePath, sha256: archiveSha256, saved_at: savedAt,
+      original_upload: originalUpload || previousArchive.original_upload === true, source_path: clean(record(provenance).source_path),
+      evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version }),
   }
   let update = tenantUpdate(scope.companyId, 'powers_of_attorney', { document_path: archivePath,
     metadata: { ...metadata, document_archive: archive }, updated_at: new Date().toISOString() })
@@ -446,6 +489,43 @@ export async function readPoaOriginal(scope: PoaDocumentScope): Promise<PoaOrigi
   if (!pdf) return { status: 'missing', reason: 'stored_object_missing' }
   if (!inspectPdfStructure(pdf).ok) return { status: 'integrity_failed', reason: 'unreadable_pdf' }
   return { status: 'original_upload', archived: false, path, sha256: createHash('sha256').update(pdf).digest('hex'), pdf }
+}
+
+export type PoaOriginalVersionRead = Omit<PoaArchiveVersion, 'source_path'> & {
+  current: boolean
+  status: 'verified' | 'missing' | 'integrity_failed'
+  reason: 'stored_object_missing' | 'checksum_mismatch' | 'unreadable_pdf' | 'foreign_path' | null
+}
+
+/** AVT-069: every archived original of the fullmakt, the first upload and each
+ * supplement, assessed by the same rule as readPoaOriginal: an archive path of
+ * this company, fullmakt and checksum, the stored bytes present, the checksum
+ * matching and a readable PDF. Reads only; writes nothing. */
+export async function readPoaOriginalVersions(scope: PoaDocumentScope): Promise<PoaOriginalVersionRead[]> {
+  const poa = await readPoa(scope)
+  const archive = record(record(poa.metadata).document_archive)
+  const currentPath = clean(poa.document_path)
+  const reads: PoaOriginalVersionRead[] = []
+  // query-loop-budget: one storage read per archived version of one fullmakt
+  for (const version of poaArchiveVersions(archive)) {
+    const entry = { version: version.version, path: version.path, sha256: version.sha256, saved_at: version.saved_at,
+      original_upload: version.original_upload, evidence_sha256: version.evidence_sha256, evidence_fingerprint_version: version.evidence_fingerprint_version }
+    const base = { ...entry, current: entry.path === currentPath }
+    const owner = archiveOwner(entry.path, scope)
+    // A version under a merged customer's prefix is accepted only as the current
+    // archive with the archive writer's merge evidence (verifiedMergedArchive).
+    if (!owner || owner.sha256 !== entry.sha256 || (owner.customerId !== scope.customerId
+      && !(entry.path === clean(archive.path) && await verifiedMergedArchive(entry.path, scope, poa)))) {
+      reads.push({ ...base, status: 'integrity_failed', reason: 'foreign_path' })
+      continue
+    }
+    const pdf = await readStoredObject(entry.path)
+    if (!pdf) reads.push({ ...base, status: 'missing', reason: 'stored_object_missing' })
+    else if (createHash('sha256').update(pdf).digest('hex') !== entry.sha256) reads.push({ ...base, status: 'integrity_failed', reason: 'checksum_mismatch' })
+    else if (!inspectPdfStructure(pdf).ok) reads.push({ ...base, status: 'integrity_failed', reason: 'unreadable_pdf' })
+    else reads.push({ ...base, status: 'verified', reason: null })
+  }
+  return reads
 }
 
 /** The archived original renders the same bytes, but the approval record bound

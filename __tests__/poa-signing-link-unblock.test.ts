@@ -6,9 +6,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Call = { kind: 'select' | 'update'; company: string; table: string; values?: unknown; filters: Array<[string, ...unknown[]]> }
-const mocks = vi.hoisted(() => ({ calls: [] as Call[], results: {} as Record<string, unknown> }))
+const mocks = vi.hoisted(() => ({ calls: [] as Call[], results: {} as Record<string, unknown>,
+  rpc: null as unknown as ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>> }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (...args: unknown[]) => mocks.rpc(...args) } }))
 vi.mock('@/lib/supabase/tenantQuery', () => {
   const chain = (call: Call) => {
     const query: Record<string, unknown> = {}
@@ -52,6 +54,7 @@ function job(id: string, extra: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   mocks.calls.length = 0
+  mocks.rpc = vi.fn(async () => ({ data: { outcome: 'resolved', resolved_blocker_ids: ['blocker-1'] }, error: null }))
   mocks.results = {
     'select:powers_of_attorney': { data: archivedPoa, error: null },
     'select:customer_operation_jobs': { data: [], error: null },
@@ -143,14 +146,15 @@ describe('unblocking after the link fullmakt is archived', () => {
     mocks.results['select:customer_operation_jobs'] = { data: [job('job-poa')], error: null }
     mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'gir-1', customer_contract_id: null, updated_at: BEFORE }], error: null }
     const resumeCustomerIntake = vi.fn()
-    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [] })
+    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] })
     expect(resumeCustomerIntake).not.toHaveBeenCalled()
+    expect(mocks.rpc).not.toHaveBeenCalled()
     expect(mocks.calls.filter((call) => call.kind === 'update')).toEqual([])
   })
 
   it('reads the fullmakt only within the link company and customer and refuses an incomplete scope', async () => {
     mocks.results['select:powers_of_attorney'] = { data: null, error: null }
-    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [] })
+    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).toEqual({ requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] })
     expect(mocks.calls[0]).toMatchObject({ company: COMPANY, table: 'powers_of_attorney' })
     expect(mocks.calls[0].filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'id', POA]]))
     await expect(unblockWorkWaitingForPoaSigningLink({ ...input, acceptedAt: 'x' }, { resumeCustomerIntake: vi.fn() })).rejects.toThrow('poa_signing_link_unblock_scope_invalid')
@@ -163,7 +167,9 @@ describe('a fullmakt chosen to start on a later day (owner decision 2026-12-19)'
     mocks.results['select:customer_operation_jobs'] = { data: [job('job-later')], error: null }
     mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'req-1', customer_contract_id: CONTRACT, updated_at: BEFORE, created_at: BEFORE }], error: null }
     const result = await unblockWorkWaitingForPoaSigningLink(input, undefined, new Date('2026-12-19T13:00:00Z'))
-    expect(result).toEqual({ requeuedJobIds: ['job-later'], resumedFacilityRequestIds: [] })
+    expect(result).toEqual({ requeuedJobIds: ['job-later'], resumedFacilityRequestIds: [], resolvedBlockerIds: [] })
+    // Blockers stay open until the first valid day.
+    expect(mocks.rpc).not.toHaveBeenCalled()
     const update = mocks.calls.find((call) => call.kind === 'update' && call.table === 'customer_operation_jobs')
     // 2027-01-04 00:00 in Stockholm (CET) is 2027-01-03 23:00 UTC.
     expect(update?.values).toMatchObject({ status: 'queued', run_after: '2027-01-03T23:00:00.000Z' })
@@ -179,5 +185,32 @@ describe('a fullmakt chosen to start on a later day (owner decision 2026-12-19)'
     const update = mocks.calls.find((call) => call.kind === 'update' && call.table === 'customer_operation_jobs')
     expect(Date.parse(String((update?.values as Record<string, unknown>).run_after))).toBeLessThanOrEqual(Date.now())
     expect(mocks.calls.some((call) => call.table === 'grid_owner_information_requests')).toBe(true)
+    expect(result.resolvedBlockerIds).toEqual(['blocker-1'])
+  })
+})
+
+describe('closing the blockers the fullmakt resolves (row 3v)', () => {
+  it('calls the company-bound system command with the link scope and reports the closed blockers', async () => {
+    const rpc = vi.fn(async () => ({ data: { outcome: 'resolved', resolved_blocker_ids: ['b-1', 'b-2'] }, error: null }))
+    const result = await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn(), rpc })
+    expect(result.resolvedBlockerIds).toEqual(['b-1', 'b-2'])
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rpc).toHaveBeenCalledWith('gridex_resolve_poa_signing_link_blockers_v1', {
+      p_company_id: COMPANY, p_customer_id: CUSTOMER, p_site_id: SITE, p_contract_id: CONTRACT, p_power_of_attorney_id: POA,
+      p_request_id: `poa-signing-link-unblock:${POA}`,
+    })
+  })
+
+  it('a refused command fails the unblock so the scheduled follow-up retries it', async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: { message: 'poa_not_found' } }))
+    await expect(unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn(), rpc })).rejects.toThrow('poa_not_found')
+  })
+
+  it('another company calling with its own scope never sends the first company to the command', async () => {
+    const OTHER_COMPANY = '00000000-0000-4000-8000-0000000000a2'
+    const rpc = vi.fn(async () => ({ data: { outcome: 'resolved', resolved_blocker_ids: [] }, error: null }))
+    await unblockWorkWaitingForPoaSigningLink({ ...input, companyId: OTHER_COMPANY }, { resumeCustomerIntake: vi.fn(), rpc })
+    expect(rpc).toHaveBeenCalledWith('gridex_resolve_poa_signing_link_blockers_v1', expect.objectContaining({ p_company_id: OTHER_COMPANY }))
+    expect(mocks.calls.every((call) => call.company === OTHER_COMPANY)).toBe(true)
   })
 })

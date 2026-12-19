@@ -22,6 +22,13 @@ import { stockholmDayStart, stockholmToday } from './poaReadiness'
 // not unblock anything early: a held switch job is queued to run at the start
 // of that Stockholm day (run_after), and a held facility-information request is
 // resumed by the scheduled follow-up on or after that day.
+//
+// Row 3v: the customer_blockers rows the fullmakt resolves (missing fullmakt for
+// this facility and contract) are closed by the system actor through
+// gridex_resolve_poa_signing_link_blockers_v1 (migration 20261219600000), which
+// checks the fullmakt again, never closes another facility's or contract's
+// blocker and writes one audit row per blocker. Like the facility request, it
+// waits for the first valid day.
 
 type Row = Record<string, unknown>
 
@@ -96,15 +103,40 @@ export type PoaSigningLinkUnblockInput = {
 export type PoaSigningLinkUnblockResult = {
   requeuedJobIds: string[]
   resumedFacilityRequestIds: string[]
+  resolvedBlockerIds: string[]
 }
+
+type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 
 export type PoaSigningLinkUnblockDeps = {
   resumeCustomerIntake: (input: { companyId: string; customerId: string; siteId: string; contractId: string; actorUserId: null }) => Promise<unknown>
+  /** Database command call; defaults to the service-role client. */
+  rpc?: Rpc
 }
 
 async function defaultDeps(): Promise<PoaSigningLinkUnblockDeps> {
   const { resumeCustomerIntake } = await import('@/lib/customer-operations/customerIntakeOrchestrator')
   return { resumeCustomerIntake }
+}
+
+async function defaultRpc(): Promise<Rpc> {
+  const { supabaseService } = await import('@/lib/supabase/service')
+  return (name, args) => supabaseService.rpc(name, args)
+}
+
+/** Closes the blockers this fullmakt resolves, as the system actor. Returns the closed ids. */
+async function resolveBlockersResolvedByPoa(input: PoaSigningLinkUnblockInput, rpc: Rpc): Promise<string[]> {
+  const { data, error } = await rpc('gridex_resolve_poa_signing_link_blockers_v1', {
+    p_company_id: input.companyId,
+    p_customer_id: input.customerId,
+    p_site_id: input.siteId,
+    p_contract_id: input.contractId,
+    p_power_of_attorney_id: input.powerOfAttorneyId,
+    p_request_id: `poa-signing-link-unblock:${input.powerOfAttorneyId}`,
+  })
+  if (error) throw new Error(error.message || 'poa_blocker_resolution_failed')
+  const ids = record(data).resolved_blocker_ids
+  return Array.isArray(ids) ? ids.map(String) : []
 }
 
 /**
@@ -131,14 +163,14 @@ export async function unblockWorkWaitingForPoaSigningLink(
   const poaSite = clean(row.customer_site_id) ?? clean(row.site_id)
   if (!poa.data || row.source !== 'ops_poa_signing_link' || row.status !== 'signed' || clean(row.revoked_at)
     || !clean(row.document_id) || poaSite?.toLowerCase() !== input.siteId.toLowerCase()) {
-    return { requeuedJobIds: [], resumedFacilityRequestIds: [] }
+    return { requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
   }
 
   // The first valid day, when it is still ahead: work waits for that day.
   const validFrom = clean(row.valid_from)?.slice(0, 10) ?? null
   const startsLater = validFrom !== null && validFrom > stockholmToday(now)
   const runAfter = startsLater ? stockholmDayStart(validFrom)?.toISOString() ?? null : null
-  if (startsLater && !runAfter) return { requeuedJobIds: [], resumedFacilityRequestIds: [] }
+  if (startsLater && !runAfter) return { requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
 
   const jobs = await tenantSelect(input.companyId, 'customer_operation_jobs', 'id,job_type,status,result,payload,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
@@ -161,8 +193,10 @@ export async function unblockWorkWaitingForPoaSigningLink(
     for (const done of (updated.data ?? []) as Row[]) requeuedJobIds.push(String(done.id))
   }
 
-  // A facility request is resumed now only; before the first valid day it stays held.
-  if (startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [] }
+  // A facility request and the blockers are handled now only; before the first
+  // valid day they stay held.
+  if (startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
+  const resolvedBlockerIds = await resolveBlockersResolvedByPoa(input, deps?.rpc ?? await defaultRpc())
   const requests = await tenantSelect(input.companyId, 'grid_owner_information_requests', 'id,customer_contract_id,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId).eq('status', 'blocked_missing_poa')
     .order('created_at', { ascending: false }).limit(ROW_CAP)
@@ -176,5 +210,5 @@ export async function unblockWorkWaitingForPoaSigningLink(
       contractId: input.contractId, actorUserId: null })
     resumedFacilityRequestIds.push(...held.map((request) => String(request.id)))
   }
-  return { requeuedJobIds, resumedFacilityRequestIds }
+  return { requeuedJobIds, resumedFacilityRequestIds, resolvedBlockerIds }
 }
