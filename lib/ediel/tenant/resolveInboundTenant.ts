@@ -257,17 +257,21 @@ async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput
   })
 }
 
-async function evidenceFromRouteProfiles(input: ReturnType<typeof normalizeInput>): Promise<InboundTenantEvidence[]> {
+async function evidenceFromRouteProfiles(
+  input: ReturnType<typeof normalizeInput>,
+  now: number,
+  review: { incomplete: boolean; conflicts: Set<string>; accepted: Set<string> },
+): Promise<InboundTenantEvidence[]> {
   if (!input.environment || (!input.receiverEdielId && !input.marketActorEdielId)) return []
 
   let query = supabaseService
     .from('ediel_route_profiles')
-    .select('id,company_id,mailbox_id,mailbox,own_ediel_id,own_subaddress,counterparty_ediel_id,counterparty_subaddress,sender_ediel_id,sender_subaddress,sender_sub_address,receiver_ediel_id,receiver_subaddress,receiver_sub_address,receiver_message_subaddress,subaddress_required,application_reference,message_family,message_code,business_code,is_active,is_enabled,environment')
+    .select('id,company_id,mailbox_id,mailbox,own_ediel_id,own_subaddress,counterparty_ediel_id,counterparty_subaddress,sender_ediel_id,sender_subaddress,sender_sub_address,receiver_ediel_id,receiver_subaddress,receiver_sub_address,receiver_message_subaddress,subaddress_required,application_reference,message_family,message_code,business_code,is_active,is_enabled,environment,direction,valid_from,valid_to', { count: 'exact' })
     .eq('environment', input.environment)
 
   if (input.mailboxId) query = query.eq('mailbox_id', input.mailboxId)
 
-  const { data, error } = await query.limit(1000)
+  const { data, error, count } = await query.limit(1000)
   if (error) throw error
 
   const receiver = upper(input.receiverEdielId)
@@ -277,6 +281,8 @@ async function evidenceFromRouteProfiles(input: ReturnType<typeof normalizeInput
   const senderSub = upper(input.senderSubaddress)
   const applicationReference = upper(input.applicationReference)
   const messageFamily = upper(input.messageFamily)
+  const checkSubaddress = messageFamily === 'PRODAT' && !!receiverSub && !!input.mailboxId
+  review.incomplete = checkSubaddress && (!Array.isArray(data) || count !== data.length)
 
   return ((data ?? []) as Array<Record<string, unknown>>).flatMap((row) => {
     const companyId = clean(row.company_id)
@@ -293,12 +299,6 @@ async function evidenceFromRouteProfiles(input: ReturnType<typeof normalizeInput
     const configuredReceiverSub = matchedMarketActor
       ? row.own_subaddress ?? row.receiver_message_subaddress ?? row.receiver_subaddress ?? row.receiver_sub_address
       : row.receiver_message_subaddress ?? row.own_subaddress ?? row.receiver_subaddress ?? row.receiver_sub_address
-    if (!subaddressMatches({
-      configured: configuredReceiverSub,
-      observed: input.receiverSubaddress,
-      required: row.subaddress_required,
-    })) return []
-
     const configuredSenderSub = row.counterparty_subaddress ?? row.sender_subaddress ?? row.sender_sub_address
     if (!subaddressMatches({
       configured: configuredSenderSub,
@@ -316,6 +316,29 @@ async function evidenceFromRouteProfiles(input: ReturnType<typeof normalizeInput
       inboundCode: input.messageCode,
     })
     if (codeMatchKind === 'none') return []
+
+    const receiverSubMatches = subaddressMatches({
+      configured: configuredReceiverSub,
+      observed: input.receiverSubaddress,
+      required: row.subaddress_required,
+    })
+    // B.Q22/R07: compare only current incoming routes on the actual mailbox.
+    // Hints from other tenants, outbound aliases and partial reads are not
+    // authoritative for the legal recipient's application address.
+    if (checkSubaddress && upper(configuredReceiverSub) && !review.incomplete && row.mailbox_id === input.mailboxId
+      && row.environment === input.environment && row.is_active === true && row.is_enabled === true
+      && (row.direction === 'inbound' || row.direction === 'both')
+      && (!row.valid_from || Date.parse(String(row.valid_from)) <= now)
+      && (!row.valid_to || Date.parse(String(row.valid_to)) > now)
+      && receiver && upper(row.own_ediel_id) === receiver
+      && sender && upper(row.counterparty_ediel_id) === sender) {
+      // Only a fully scoped profile can establish a conflict. An applicable
+      // alternate (including a family-wide route) may still accept the address.
+      if (receiverSubMatches) review.accepted.add(companyId)
+      else if (applicationReference && upper(row.application_reference) === applicationReference
+        && upper(row.message_family) === messageFamily && codeMatchKind === 'exact') review.conflicts.add(companyId)
+    }
+    if (!receiverSubMatches) return []
 
     let score = matchedMarketActor ? 140 : 100
     if (matchedTransport) score += 20
@@ -471,10 +494,14 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
     }
   }
 
+  // Use one instant for profile validity, identifier scope and the mandate lookup.
+  const at = new Date().toISOString()
+  const now = Date.parse(at)
+  const subaddresses = { incomplete: false, conflicts: new Set<string>(), accepted: new Set<string>() }
   const routingEvidence = [
     ...(await evidenceFromCommunicationRoute(normalized)),
     ...(await evidenceFromActorSettings(normalized)),
-    ...(await evidenceFromRouteProfiles(normalized)),
+    ...(await evidenceFromRouteProfiles(normalized, now, subaddresses)),
   ]
   const held = resolutionFromEvidence({ input: normalized, evidence: [] })
   held.evidence = routingEvidence
@@ -487,8 +514,6 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   if (identifiers.count == null || !Array.isArray(identifiers.data) || identifiers.count !== identifiers.data.length || identifiers.count > 8192) {
     held.reasons = ['Fullständig juridisk identitetsmängd saknas; lokal attribution hålls utan protokollfel.']; return held
   }
-  const at = new Date().toISOString()
-  const now = Date.parse(at)
   const candidates = unique(identifiers.data.filter(row => Date.parse(row.valid_from) <= now && (!row.valid_to || Date.parse(row.valid_to) > now)).map(row => row.company_id))
   const expectedRoles: readonly string[] = normalized.messageFamily === 'PRODAT'
     ? [canonicalProdatProfileForMessage(normalized.messageCode)?.receiverRole].filter(role => role !== undefined)
@@ -516,6 +541,14 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
       // E-FEL-MOTTAGARE-208: the complete active identity set has no company with
       // this legal receiver. The ombud-level APERAK 42/208 is decided by the caller.
       ...(candidates.length === 0 ? { legalReceiverUnknown: true as const } : {}) }
+  }
+  if (subaddresses.incomplete) {
+    return { ...held, candidateCompanyIds: companies, evidence: [...verified, ...routingEvidence],
+      reasons: ['Ofullständig läsning av subadressprofiler. Pröva mottagarvägen innan fördelning.'] }
+  }
+  if (subaddresses.conflicts.has(companies[0]) && !subaddresses.accepted.has(companies[0])) {
+    return { ...held, candidateCompanyIds: companies, evidence: [...verified, ...routingEvidence],
+      reasons: ['B.Q22 – Avvikande subadress för rätt juridisk part. Omdirigera inte. Pröva negativ APERAK om möjligt, annars negativ CONTRL endast om ingen applikation kan nås.'] }
   }
   const result = resolutionFromEvidence({ input: normalized, evidence: verified })
   result.evidence = [...verified, ...routingEvidence]
