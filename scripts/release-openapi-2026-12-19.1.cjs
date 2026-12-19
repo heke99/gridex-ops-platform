@@ -14,6 +14,10 @@
 //   validity_status on the portal power of attorney.
 // - Sync fullmakt validity (owner decision 2026-12-19): POST /api/v1/customer/sync accepts the
 //   same optional power_of_attorney.validity, with the sync's upper-case 422 codes.
+// - Ended fullmakt period (owner decision 2026-12-19): the website and sync refuse a period whose
+//   last valid day is before today in Europe/Stockholm (a period ending today is accepted), the
+//   sync also for the older valid_to. The earlier wording ("a chosen last day that has passed") is
+//   replaced in place, not appended.
 // - Staff and POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
 // immutable artifact is preserved byte for byte. Idempotent: running it again on the prepared
@@ -125,7 +129,7 @@ const VALIDITY_INPUT = {
   type: 'object',
   additionalProperties: false,
   description: 'Optional. How long the power of attorney is valid. Omitted: from the acceptance day for 12 months, through the day before the same date 12 months later. '
-    + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a chosen last day that has passed 422 power_of_attorney_validity_elapsed, and nothing is stored.',
+    + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a period that has already ended (its last valid day is before today, Europe/Stockholm; a period ending today is accepted) 422 power_of_attorney_validity_elapsed, and nothing is stored.',
   properties: {
     starts: { type: 'string', enum: ['on_signing', 'fixed_date'], default: 'on_signing', description: 'on_signing: the acceptance day. fixed_date: start_date.' },
     start_date: { type: 'string', format: 'date', description: 'Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm).' },
@@ -134,7 +138,9 @@ const VALIDITY_INPUT = {
     end_date: { type: 'string', format: 'date', description: 'Required with ends=end_date: the last valid day (inclusive), within 36 months of the start.' },
   },
 }
-const WEBSITE_VALIDITY_422 = 'power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the chosen last day has already passed. field is powerOfAttorney.validity; nothing is stored.'
+const WEBSITE_VALIDITY_422 = 'power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity; nothing is stored.'
+// The wording these sentences replace (first prepared 2026-12-19, never published).
+const WEBSITE_VALIDITY_422_BEFORE = 'power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the chosen last day has already passed. field is powerOfAttorney.validity; nothing is stored.'
 const WEBSITE_ARCHIVE_409 = 'poa_acceptance_identity_uncertain and poa_pdf_unsupported_characters (action manual_review_required): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.'
 const SYNC_POA_409 = [
   'POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference.',
@@ -170,9 +176,10 @@ const PORTAL_POWER_OF_ATTORNEY = {
   },
 }
 
-/** Appends a sentence to a response description once. */
-function appendDescription(response, text, where) {
+/** Appends a sentence to a response description once, replacing an earlier wording of it. */
+function appendDescription(response, text, where, before = null) {
   if (!response || response.$ref || typeof response.description !== 'string') throw new Error(`${where} response missing`)
+  if (before && response.description.includes(` ${before}`)) response.description = response.description.replace(` ${before}`, '')
   if (!response.description.includes(text)) response.description = `${response.description} ${text}`
 }
 
@@ -186,7 +193,7 @@ function documentWebsitePoaValidity(spec) {
   poa.properties.valid_from = { type: ['string', 'null'], format: 'date', description: 'First valid day of the stored power of attorney (Europe/Stockholm). Present together with valid_until once the period is stored.' }
   poa.properties.valid_until = { type: ['string', 'null'], format: 'date', description: 'Last valid day, inclusive (Europe/Stockholm): the chosen validity, or the day before the same date 12 months after the first day.' }
   const application = spec.paths['/api/v1/website/customer-applications']?.post
-  appendDescription(application?.responses?.['422'], WEBSITE_VALIDITY_422, 'customer-applications 422')
+  appendDescription(application?.responses?.['422'], WEBSITE_VALIDITY_422, 'customer-applications 422', WEBSITE_VALIDITY_422_BEFORE)
   appendDescription(application?.responses?.['409'], WEBSITE_ARCHIVE_409, 'customer-applications 409')
 }
 
@@ -209,13 +216,19 @@ const SYNC_VALIDITY_INPUT = {
   description: 'Optional. How long the power of attorney is valid, judged against the acceptance day of accepted_at (Europe/Stockholm). '
     + 'Omitted: valid_from/valid_to as sent, or without them from the acceptance day for 12 months, through the day before the same date 12 months later. '
     + 'Sent together with valid_from or valid_to, those must equal the resolved period. '
-    + 'Validated on the server; an invalid or disagreeing choice returns 422 POWER_OF_ATTORNEY_VALIDITY_INVALID, a chosen last day that has passed 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED, and nothing is stored.',
+    + 'Validated on the server; an invalid or disagreeing choice returns 422 POWER_OF_ATTORNEY_VALIDITY_INVALID, a period that has already ended (its last valid day is before today, Europe/Stockholm; a period ending today is accepted) 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED, and nothing is stored.',
 }
 const SYNC_VALIDITY_422 = [
+  'POWER_OF_ATTORNEY_VALIDITY_INVALID: power_of_attorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months, last day not after the first) or disagrees with valid_from/valid_to.',
+  'POWER_OF_ATTORNEY_VALIDITY_ELAPSED: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is power_of_attorney.validity, or power_of_attorney.valid_to when the ended day was sent as valid_to without a validity; nothing is stored.',
+].join(' ')
+// The wording SYNC_VALIDITY_422 replaces (first prepared 2026-12-19, never published).
+const SYNC_VALIDITY_422_BEFORE = [
   'POWER_OF_ATTORNEY_VALIDITY_INVALID: power_of_attorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months, last day not after the first) or disagrees with valid_from/valid_to.',
   'POWER_OF_ATTORNEY_VALIDITY_ELAPSED: the chosen last day has already passed. field is power_of_attorney.validity; nothing is stored.',
 ].join(' ')
 const SYNC_DATE_NOTE = 'With validity, optional and equal to the resolved period.'
+const SYNC_VALID_TO_NOTE = 'A last day before today (Europe/Stockholm) returns 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED and nothing is stored.'
 
 function documentSyncPoaValidity(spec) {
   const poa = spec.components?.schemas?.CustomerSyncRequest?.properties?.power_of_attorney
@@ -238,11 +251,13 @@ function documentSyncPoaValidity(spec) {
     field.description = typeof field.description === 'string' && field.description.includes(SYNC_DATE_NOTE) ? field.description
       : [field.description, SYNC_DATE_NOTE].filter(Boolean).join(' ')
   }
+  const validTo = poa.properties.valid_to
+  if (!validTo.description.includes(SYNC_VALID_TO_NOTE)) validTo.description = `${validTo.description} ${SYNC_VALID_TO_NOTE}`
   const sync = spec.paths['/api/v1/customer/sync']?.post
   if (sync?.requestBody?.content?.['application/json']?.schema?.$ref !== '#/components/schemas/CustomerSyncRequest') {
     throw new Error('customer sync request missing')
   }
-  appendDescription(sync.responses?.['422'], SYNC_VALIDITY_422, '/api/v1/customer/sync 422')
+  appendDescription(sync.responses?.['422'], SYNC_VALIDITY_422, '/api/v1/customer/sync 422', SYNC_VALIDITY_422_BEFORE)
 }
 
 const documenters = {

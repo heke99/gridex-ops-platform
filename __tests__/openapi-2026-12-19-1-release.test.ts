@@ -274,3 +274,41 @@ describe('customer sync fullmakt validity (2026-12-19.1)', () => {
       .toEqual(previous.paths['/api/v1/customer-portal/sync'].post.responses['422'])
   })
 })
+
+// Owner decision 2026-12-19: a period that has already ended (last valid day before today in
+// Europe/Stockholm) is refused; the documents say so instead of "a chosen last day that has passed".
+describe('ended fullmakt period (2026-12-19.1)', () => {
+  const website = release(VERSION, 'website-integration-v1')
+  const portal = release(VERSION, 'customer-portal-v1')
+  const ENDED = 'last valid day is before today'
+  const descriptions = () => [
+    website.paths['/api/v1/website/customer-applications'].post.responses['422'].description,
+    website.components.schemas.PowerOfAttorneyValidityInput.description,
+    portal.paths['/api/v1/customer/sync'].post.responses['422'].description,
+    portal.components.schemas.CustomerSyncPowerOfAttorneyValidityInput.description,
+  ] as string[]
+
+  it('describes elapsed as a last valid day before today in Europe/Stockholm, once, without the earlier wording', () => {
+    for (const text of descriptions()) {
+      expect(text).toContain(ENDED)
+      expect(text).toContain('Europe/Stockholm')
+      expect(text).toContain('a period ending today is accepted')
+      expect(text).not.toContain('has already passed')
+      expect(text).not.toContain('a chosen last day that has passed')
+      expect(text.split(ENDED)).toHaveLength(2)
+    }
+  })
+
+  it('documents the sync refusal of an ended valid_to', () => {
+    const poa = portal.components.schemas.CustomerSyncRequest.properties.power_of_attorney as Json
+    expect(poa.properties.valid_to.description).toContain('A last day before today (Europe/Stockholm) returns 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED')
+    expect(portal.paths['/api/v1/customer/sync'].post.responses['422'].description).toContain('power_of_attorney.valid_to')
+  })
+
+  it('the partner document uses the same rule', async () => {
+    const { partnerOpenApi } = await import('@/lib/partner-api/openApi')
+    const text = (partnerOpenApi as Json).components.schemas.PowerOfAttorneyValidityInput.description as string
+    expect(text).toContain(ENDED)
+    expect(text).toContain('power_of_attorney_validity_elapsed')
+  })
+})
