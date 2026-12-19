@@ -6,6 +6,11 @@
 // (gridex_record_customer_contract_event_v1, 20261215200000 body) and the real
 // state-machine trigger (20260727167000). Two companies prove isolation. Not
 // hosted RLS or production qualification.
+// Follow-ups: 20261219530000 (a new signing link records
+// signature_retry_requested through the event command; the real send path,
+// gridex_prepare_customer_contract_signature_request_v1 and its retained core,
+// is installed from supabase/schema.sql) and 20261219531000 ("Stämmer inte" on
+// an open link of a contract that is already signature_failed).
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,7 +23,19 @@ const schema = read('supabase/schema.sql')
 const EVIDENCE = read('supabase/migrations/20261219480000_contract_signature_raw_ip_and_identity.sql')
 const DISPUTE_V1 = read('supabase/migrations/20261219481000_contract_signature_identity_dispute.sql')
 const SIGNATURE_FAILED = read('supabase/migrations/20261219500000_contract_identity_dispute_signature_failed.sql')
+const RETRY_EVENT = read('supabase/migrations/20261219530000_contract_signature_retry_event.sql')
+const ALREADY_FAILED = read('supabase/migrations/20261219531000_contract_identity_dispute_already_failed.sql')
 const DISPUTE_SIGNATURE = 'public.gridex_dispute_contract_signature_identity_v1(text,text,text,text,text)'
+const CORE_SIGNATURE = 'public.gridex_prepare_signature_before_record_retention_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)'
+const ENTRY_SIGNATURE = 'public.gridex_prepare_customer_contract_signature_request_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)'
+
+/** One `CREATE FUNCTION public.<name>(` statement from supabase/schema.sql (the current deployed body). */
+function schemaFunction(name: string): string {
+  const start = schema.indexOf(`CREATE FUNCTION public.${name}(`)
+  expect(start).toBeGreaterThanOrEqual(0)
+  const end = schema.indexOf('\n--\n-- Name:', start)
+  return schema.slice(start, end)
+}
 
 /** One `create or replace function <name>(` statement up to its closing `$$;`. */
 function functionStatement(file: string, name: string, through?: RegExp): string {
@@ -41,6 +58,7 @@ const tables = ['companies', 'customers', 'customer_sites', 'metering_points', '
 
 const id = (prefix: string, n: number) => `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id('a', 1), B = id('b', 1)
+const ACTOR = id('e', 99)
 const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
 
 type Tenant = { company: string; customer: string; site: string; contract: string; bundle: string; product: string
@@ -107,6 +125,18 @@ const sign = (token: string) => rpc('gridex_finalize_customer_contract_signature
   [token, 'hmac:192.0.2.8', 'Vitest UA', '192.0.2.8', false, [], null])
 const dispute = (token: string, reason = 'personal_number_wrong', comment: string | null = null) =>
   rpc('gridex_dispute_contract_signature_identity_v1', [token, reason, comment, 'hmac:198.51.100.4', 'Vitest UA'])
+/** Staff send a new signing link: the real send path (entrypoint and retained core). */
+const send = (t: Tenant, token = newToken()) => rpc('gridex_prepare_customer_contract_signature_request_v1',
+  [t.company, t.customer, t.contract, token, 'Kund@Example.invalid', new Date(Date.now() + 86_400_000).toISOString(), ACTOR, 'internal'])
+  .then((result) => ({ result, token }))
+/** A failure recorded elsewhere (for example a failed website signing) through the event command. */
+const failElsewhere = (t: Tenant, key: string) => rpc('gridex_record_customer_contract_event_v1',
+  [t.company, t.contract, t.customer, 'signature_failed', new Date().toISOString(), 'Webbsigneringen misslyckades',
+    { signature_failure_code: 'website_signing_failed' }, null, null, key])
+/** Events of one send share the transaction's created_at; within it the retry precedes the new request. */
+const contractEvents = async (t: Tenant) => (await q<{ event_type: string }>(`select event_type from public.customer_contract_events
+  where company_id = $1 and customer_contract_id = $2
+  order by created_at, case event_type when 'signature_failed' then 0 when 'signature_retry_requested' then 1 else 2 end`, [t.company, t.contract])).map((row) => row.event_type)
 const status = async (t: Tenant) => (await q<{ status: string }>(`select status from public.customer_contracts where id = $1`, [t.contract]))[0].status
 const count = async (table: string, where = 'true') => (await q<{ n: number }>(`select count(*)::int as n from ${table} where ${where}`))[0].n
 
@@ -164,6 +194,13 @@ beforeAll(async () => {
   await db.exec(read('supabase/migrations/20261219260000_poa_validity_choice.sql'))
   await db.exec(EVIDENCE)
   await db.exec(DISPUTE_V1)
+  // The current send path exactly as deployed (supabase/schema.sql), with its ACL.
+  await db.exec(`create function public.gridex_assert_contract_permission(p_actor_user_id uuid, p_permission text) returns void
+    language plpgsql as $$begin if p_actor_user_id is null then raise exception 'permission_denied'; end if; end$$;`)
+  await db.exec(schemaFunction('gridex_prepare_signature_before_record_retention_v1'))
+  await db.exec(schemaFunction('gridex_prepare_customer_contract_signature_request_v1'))
+  await db.exec(`revoke all on function ${CORE_SIGNATURE} from public;
+    revoke all on function ${ENTRY_SIGNATURE} from public; grant execute on function ${ENTRY_SIGNATURE} to service_role;`)
   await db.query(`insert into public.companies(id, name, legal_name, org_number, is_active, lifecycle_status)
     values ($1, 'Alpha El', 'Alpha El AB', '5599999984', true, 'active'), ($2, 'Beta El', 'Beta El AB', '5599999976', true, 'active')`, [A, B])
 })
@@ -185,6 +222,38 @@ describe('the forward migration replaces exactly the 20261219481000 dispute body
     expect(grants.map((row) => row.grantee)).toContain('service_role')
     expect(grants.map((row) => row.grantee)).not.toContain('anon')
     expect(grants.map((row) => row.grantee)).not.toContain('authenticated')
+  })
+
+  it('20261219530000 replaces exactly the deployed send core, keeps profile and ACL, and refuses to run twice', async () => {
+    const sha = async (signature: string) => (await q<{ h: string }>(
+      `select encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') as h from pg_proc where oid = to_regprocedure($1)`, [signature]))[0].h
+    const profile = async (signature: string) => (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl, proowner
+      from pg_proc where oid = to_regprocedure($1)`, [signature]))[0]
+    expect(await sha(CORE_SIGNATURE)).toBe('96ff30a1422207ad556da8648502fc36d002300a017be7aa793c621cc8d13596')
+    expect(await sha(ENTRY_SIGNATURE)).toBe('b760a13e2388f791046a771fa0d1c79a76a3c1334fb3eff43140abdcdc402577')
+    const before = await profile(CORE_SIGNATURE)
+    const entryBefore = await profile(ENTRY_SIGNATURE)
+    await db.exec(RETRY_EVENT)
+    expect(await sha(CORE_SIGNATURE)).toBe('68dfe5763f759a6eed25411e768e24376e9e92f07f0813425ceb42535d33865c')
+    expect(await sha(ENTRY_SIGNATURE)).toBe('b760a13e2388f791046a771fa0d1c79a76a3c1334fb3eff43140abdcdc402577')
+    expect(await profile(CORE_SIGNATURE)).toEqual(before)
+    expect(await profile(ENTRY_SIGNATURE)).toEqual(entryBefore)
+    expect(await failure(db.exec(RETRY_EVENT))).toBe('contract_signature_retry_exact_predecessor_required')
+    await db.exec('rollback')
+    expect(await q(`select grantee from information_schema.routine_privileges
+      where routine_name = 'gridex_prepare_signature_before_record_retention_v1' and grantee <> 'postgres'`)).toEqual([])
+  })
+
+  it('20261219531000 replaces exactly the 20261219500000 dispute body and refuses to run twice', async () => {
+    const before = (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl
+      from pg_proc where oid = to_regprocedure($1)`, [DISPUTE_SIGNATURE]))[0]
+    expect(await disputeSha()).toBe('5d593e98d4855542415b7724fb0df605e154e17ddcd9fe91faf6908e5478a7a1')
+    await db.exec(ALREADY_FAILED)
+    expect(await disputeSha()).toBe('7448196fb68c889ea23315482b904690a71dabb684b3dcc1c723e838a55c74c5')
+    expect((await q(`select prosecdef, proconfig, proargnames, proacl::text as acl
+      from pg_proc where oid = to_regprocedure($1)`, [DISPUTE_SIGNATURE]))[0]).toEqual(before)
+    expect(await failure(db.exec(ALREADY_FAILED))).toBe('contract_identity_dispute_already_failed_exact_predecessor_required')
+    await db.exec('rollback')
   })
 })
 
@@ -263,7 +332,7 @@ describe('"Stämmer inte" moves the contract to signature_failed', () => {
     expect(await snapshot()).toEqual(before)
   })
 
-  it('a signed, cancelled or already failed contract is refused and nothing changes', async () => {
+  it('a signed, cancelled or draft contract is refused and nothing changes', async () => {
     const signed = await link(TA)
     const open = await link(TA, newToken())
     await sign(signed)
@@ -285,10 +354,69 @@ describe('"Stämmer inte" moves the contract to signature_failed', () => {
     expect(await failure(dispute(cancelled))).toBe('contract_not_pending_signature')
     expect(await status(TB)).toBe('cancelled')
 
+    // A draft contract with a stray link is not a signing that can fail.
+    await db.exec(`delete from public.customer_contract_signature_requests where company_id = '${B}';
+      delete from public.customer_contracts where company_id = '${B}';`)
+    await db.query(`insert into customer_contracts(id, company_id, customer_id, customer_site_id, status, contract_price_snapshot_id,
+      contract_publication_version_id, contract_product_version_id, price_plan_version_id, legal_bundle_version_id, contract_number)
+      values ($1, $2, $3, $4, 'draft', $5, $6, $7, $8, $9, 'AV-2')`,
+    [TB.contract, B, TB.customer, TB.site, TB.price, TB.version, TB.product, TB.plan, TB.bundle])
+    const draft = await link(TB)
+    expect(await failure(dispute(draft))).toBe('contract_not_pending_signature')
+    expect(await status(TB)).toBe('draft')
+
     expect(await count('public.customer_operation_tasks')).toBe(0)
     expect(await count('public.audit_logs')).toBe(0)
     expect(await count('public.customer_contract_events', `event_type = 'signature_failed'`)).toBe(0)
-    expect(await count('public.customer_contract_signature_requests', `token_hash in ('${open}', '${cancelled}') and revoked_at is not null`)).toBe(0)
+    expect(await count('public.customer_contract_signature_requests',
+      `token_hash in ('${open}', '${draft}') and revoked_at is not null`)).toBe(0)
+  })
+
+  it('"Stämmer inte" on an open link of an already failed contract stops the links and tells staff, without a status change', async () => {
+    const token = await link(TA)
+    const second = await link(TA)
+    const tokenB = await link(TB)
+    // The signing failed elsewhere (for example on the website) and left the links open.
+    await failElsewhere(TA, 'website-signing-failed:1')
+    expect(await status(TA)).toBe('signature_failed')
+    const metadataBefore = (await q<{ metadata: Row }>(`select metadata from public.customer_contracts where id = $1`, [TA.contract]))[0].metadata
+    expect(await contractEvents(TA)).toEqual(['signature_failed'])
+
+    const result = await dispute(token, 'not_the_customer')
+    expect(result).toMatchObject({ replayed: false, company_id: A, contract_id: TA.contract,
+      contract_status: 'signature_failed', previous_contract_status: 'signature_failed' })
+    expect(await status(TA)).toBe('signature_failed')
+    // No second failure event: the failure was already recorded; metadata is not rewritten.
+    expect(await contractEvents(TA)).toEqual(['signature_failed'])
+    expect((await q<{ metadata: Row }>(`select metadata from public.customer_contracts where id = $1`, [TA.contract]))[0].metadata)
+      .toEqual(metadataBefore)
+    expect(await count('public.customer_contract_signature_requests', `company_id = '${A}' and revoked_at is null`)).toBe(0)
+
+    const tasks = await q<{ id: string; company_id: string; customer_id: string; task_type: string; priority: string
+      description: string; metadata: Row }>(`select id, company_id, customer_id, task_type, priority, description, metadata
+      from public.customer_operation_tasks`)
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]).toMatchObject({ id: result.task_id, company_id: A, customer_id: TA.customer,
+      task_type: 'contract_signing_identity_disputed', priority: 'high' })
+    expect(tasks[0].description).toContain('Signeringen hade redan misslyckats')
+    expect(tasks[0].description).toContain('skicka sedan en ny signeringslänk')
+    expect(tasks[0].metadata).toMatchObject({ contractStatus: 'signature_failed', previousContractStatus: 'signature_failed' })
+    const audit = await q(`select company_id, previous_status, new_status, metadata->>'contract_already_signature_failed' as already
+      from public.audit_logs`)
+    expect(audit).toEqual([{ company_id: A, previous_status: 'signature_failed', new_status: 'signature_failed', already: 'true' }])
+
+    // A repeated click on either stopped link returns the same task.
+    expect(await dispute(token)).toMatchObject({ replayed: true, task_id: result.task_id, contract_status: 'signature_failed' })
+    expect(await dispute(second)).toMatchObject({ replayed: true, task_id: result.task_id })
+    expect(await count('public.customer_operation_tasks')).toBe(1)
+
+    // Company B is untouched.
+    expect(await status(TB)).toBe('pending_signature')
+    expect(await count('public.customer_contract_signature_requests', `company_id = '${B}' and revoked_at is not null`)).toBe(0)
+    expect(await count('public.customer_operation_tasks', `company_id = '${B}'`)).toBe(0)
+    expect(await count('public.audit_logs', `company_id = '${B}'`)).toBe(0)
+    await sign(tokenB)
+    expect(await status(TB)).toBe('signed')
   })
 
   it('the state machine still guards the transition: a direct write to a terminal status is refused', async () => {
@@ -298,19 +426,88 @@ describe('"Stämmer inte" moves the contract to signature_failed', () => {
       .toBe('customer_contract_transition_not_allowed:signature_failed:signed')
   })
 
-  it('staff can send a new link: the send path moves signature_failed back to pending_signature and a new dispute fails it again', async () => {
+  it('staff send a new link: signature_failed -> pending_signature is a recorded signature_retry_requested event', async () => {
+    const first = await link(TA)
+    await link(TB)
+    await dispute(first)
+    const failedAt = (await q<{ metadata: Row }>(`select metadata from public.customer_contracts where id = $1`, [TA.contract]))[0]
+      .metadata.signature_failed_at
+
+    const { result, token } = await send(TA)
+    expect(result).toMatchObject({ ok: true, company_id: A, contract_id: TA.contract, status: 'pending_signature' })
+    expect(await status(TA)).toBe('pending_signature')
+    const [contract] = await q<{ lifecycle_stage: string; metadata: Row; updated_by: string }>(
+      `select lifecycle_stage, metadata, updated_by from public.customer_contracts where id = $1`, [TA.contract])
+    expect(contract.lifecycle_stage).toBe('agreement_ready')
+    expect(contract.updated_by).toBe(ACTOR)
+    expect(contract.metadata).toMatchObject({ signature_status: 'pending', recoverable_by_new_signature_attempt: false,
+      signature_retry_channel: 'internal', signature_failed_at: failedAt })
+    expect(contract.metadata.signature_retry_requested_at).toBeTruthy()
+
+    // History: failure, retry, then the new link's request, all in company A.
+    expect(await contractEvents(TA)).toEqual(['signature_failed', 'signature_retry_requested', 'signature_requested'])
+    const [retry] = await q<{ actor_user_id: string; key: string }>(`select actor_user_id, metadata->>'idempotency_key' as key
+      from public.customer_contract_events where event_type = 'signature_retry_requested'`)
+    expect(retry.actor_user_id).toBe(ACTOR)
+    expect(retry.key).toBe(sha(`${token}:signature_retry_requested`))
+    expect(await q(`select company_id, payload->>'previous_status' as previous, payload->>'new_status' as next
+      from public.domain_events where payload->>'event_type' = 'signature_retry_requested'`))
+      .toEqual([{ company_id: A, previous: 'signature_failed', next: 'pending_signature' }])
+    expect(await count('public.event_outbox', `company_id = '${A}'`)).toBe(3)
+    // The new link is the only open one and it can be disputed again.
+    expect(await q(`select token_hash from public.customer_contract_signature_requests
+      where company_id = $1 and revoked_at is null and used_at is null`, [A])).toEqual([{ token_hash: token }])
+    expect(await dispute(token, 'not_the_customer')).toMatchObject({ replayed: false, contract_status: 'signature_failed' })
+    expect(await count('public.customer_contract_events', `event_type = 'signature_failed'`)).toBe(2)
+
+    // Company B is untouched.
+    expect(await status(TB)).toBe('pending_signature')
+    expect(await count('public.customer_contract_events', `company_id = '${B}'`)).toBe(0)
+    expect(await count('public.domain_events', `company_id = '${B}'`)).toBe(0)
+    expect(await count('public.customer_contract_signature_requests', `company_id = '${B}' and revoked_at is not null`)).toBe(0)
+  })
+
+  it('a repeat send on a pending contract records no retry; each retry after a new failure is its own event', async () => {
     const first = await link(TA)
     await dispute(first)
-    // The ordinary send path (gridex_prepare_customer_contract_signature_request_v1) does this for
-    // draft and signature_failed contracts before inserting the new link.
-    await db.query(`update public.customer_contracts set status = 'pending_signature', lifecycle_stage = 'agreement_ready'
-      where id = $1 and company_id = $2`, [TA.contract, A])
-    const second = await link(TA)
-    const again = await dispute(second, 'not_the_customer')
-    expect(again).toMatchObject({ replayed: false, contract_status: 'signature_failed' })
-    expect(await status(TA)).toBe('signature_failed')
-    expect(await count('public.customer_operation_tasks')).toBe(2)
+    const { token: retried } = await send(TA)
+    // Sending again while pending: the earlier link is revoked, no second retry event.
+    const { result: again, token: latest } = await send(TA)
+    expect(again).toMatchObject({ ok: true, status: 'pending_signature' })
+    expect(await contractEvents(TA)).toEqual(['signature_failed', 'signature_retry_requested', 'signature_requested', 'signature_requested'])
+    expect(await count('public.customer_contract_signature_requests', `token_hash = '${retried}' and revoked_at is not null`)).toBe(1)
+
+    // Fail again and send again: a second, distinct retry event.
+    await dispute(latest)
+    await send(TA)
+    expect(await count('public.customer_contract_events', `event_type = 'signature_retry_requested'`)).toBe(2)
     expect(await count('public.customer_contract_events', `event_type = 'signature_failed'`)).toBe(2)
-    expect(await count('public.customer_contracts', `company_id = '${B}' and status = 'pending_signature'`)).toBe(1)
+    expect(await status(TA)).toBe('pending_signature')
+  })
+
+  it('a retry that cannot be recorded rolls the whole send back; there is no direct status write fallback', async () => {
+    const first = await link(TA)
+    await dispute(first)
+    const { token: retried } = await send(TA)
+    await dispute(retried)
+    const snapshot = async () => ({ status: await status(TA), events: await count('public.customer_contract_events'),
+      links: await count('public.customer_contract_signature_requests'), domain: await count('public.domain_events'),
+      metadata: (await q(`select metadata from public.customer_contracts where id = $1`, [TA.contract]))[0] })
+    const before = await snapshot()
+    // Reusing the first retry's link token replays that retry key: refused, nothing written.
+    expect(await failure(send(TA, retried))).toBe('signature_request_retry_transition_failed')
+    expect(await snapshot()).toEqual(before)
+    expect(before.status).toBe('signature_failed')
+  })
+
+  it('a signed contract cannot get a new link, and company B cannot send for company A', async () => {
+    const token = await link(TA)
+    await sign(token)
+    expect(await failure(send(TA))).toBe('signature_request_contract_already_finalized')
+    expect(await failure(rpc('gridex_prepare_customer_contract_signature_request_v1',
+      [B, TA.customer, TA.contract, newToken(), 'x@example.invalid', new Date(Date.now() + 86_400_000).toISOString(), ACTOR, 'internal'])))
+      .toBe('signature_request_contract_not_found_for_tenant')
+    expect(await count('public.customer_contract_events', `event_type = 'signature_retry_requested'`)).toBe(0)
+    expect(await status(TA)).toBe('signed')
   })
 })
