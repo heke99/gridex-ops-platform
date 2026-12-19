@@ -4,12 +4,21 @@
 import { redirect } from 'next/navigation'
 import { getCustomerPortalContext } from '@/lib/customer-portal/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
+import { resendPortalWithdrawalReceipt, submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
 import { isUuid } from '@/lib/validation/uuid'
+
+function outcomeForError(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (message === 'portal_withdrawal_already_registered') return 'finns'
+  if (message === 'portal_withdrawal_no_withdrawal_right') return 'saknas'
+  return 'fel'
+}
 
 export async function submitPortalWithdrawalAction(formData: FormData): Promise<void> {
   const contractId = formData.get('contract_id')
   if (typeof contractId !== 'string' || !isUuid(contractId)) redirect('/portal/avtal?anger=fel')
+  // AVT-046: the customer confirms the withdrawal explicitly before it is sent.
+  if (formData.get('confirm') !== 'ja') redirect('/portal/avtal?anger=bekrafta')
   let target: string
   const client = await createSupabaseServerClient()
   const { data: { user }, error: userError } = await client.auth.getUser()
@@ -21,11 +30,30 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
     const receipt = await submitPortalWithdrawal({
       companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
-    target = `/portal/avtal?anger=${receipt.withinDeadline ? 'mottagen' : 'sen'}&kvitto=${encodeURIComponent(receipt.reference)}`
+    // The page reads the stored receipt; the outcome in the link decides nothing.
+    target = `/portal/avtal?anger=${receipt.withinDeadline === false ? 'sen' : 'mottagen'}&kvitto=${encodeURIComponent(receipt.reference)}`
   } catch (error) {
-    target = error instanceof Error && error.message === 'portal_withdrawal_already_registered'
-      ? '/portal/avtal?anger=finns'
-      : '/portal/avtal?anger=fel'
+    target = `/portal/avtal?anger=${outcomeForError(error)}`
+  }
+  redirect(target)
+}
+
+/** Sends the receipt e-mail again; it never registers a withdrawal. */
+export async function resendPortalWithdrawalReceiptAction(formData: FormData): Promise<void> {
+  const contractId = formData.get('contract_id')
+  if (typeof contractId !== 'string' || !isUuid(contractId)) redirect('/portal/avtal?anger=fel')
+  let target: string
+  const client = await createSupabaseServerClient()
+  const { data: { user }, error: userError } = await client.auth.getUser()
+  if (!user || userError) redirect('/login?next=%2Fportal%2Favtal')
+  try {
+    const context = await getCustomerPortalContext()
+    const receipt = await resendPortalWithdrawalReceipt({
+      companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
+    })
+    target = `/portal/avtal?anger=mottagen&kvitto=${encodeURIComponent(receipt.reference)}`
+  } catch {
+    target = '/portal/avtal?anger=fel'
   }
   redirect(target)
 }

@@ -1,4 +1,13 @@
-import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
+import {
+  formatStockholmTime,
+  listPortalOpenWithdrawals,
+  portalCustomerName,
+  portalWithdrawalWindow,
+  readPortalWithdrawalReceipt,
+  type PortalWithdrawalOpenRequest,
+  type ReceiptEmailState,
+} from "@/lib/customer-legal/portalWithdrawal";
+import { stockholmDateForInstant } from "@/lib/time/stockholm";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
@@ -14,7 +23,7 @@ import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNot
 import { formatSek } from "@/lib/customer-portal/format";
 import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
-import { submitPortalWithdrawalAction } from "./actions";
+import { resendPortalWithdrawalReceiptAction, submitPortalWithdrawalAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +54,13 @@ function siteLabel(site: CustomerPortalSiteRow) {
 
 type WithdrawalNotice = { tone: "success" | "warning" | "error"; message: string };
 
+function receiptEmailText(state: ReceiptEmailState | null): string {
+  if (state === "queued") return " Vi skickar också kvittot till din e-post.";
+  if (state === "failed") return " Vi kunde inte skicka kvittot till din e-post just nu. Du kan be om det igen vid avtalet nedan.";
+  if (state === "no_email") return " Vi har ingen e-postadress till dig, så spara kvittonumret.";
+  return "";
+}
+
 /**
  * G2-ANGERFUNKTION: the outcome after the withdrawal action. A receipt is shown
  * only when it is stored for this customer; the URL alone never proves one.
@@ -57,6 +73,12 @@ async function withdrawalNotice(
   if (outcome === "fel") {
     return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
   }
+  if (outcome === "bekrafta") {
+    return { tone: "error", message: "Kryssa i rutan för att bekräfta att du vill ångra avtalet." };
+  }
+  if (outcome === "saknas") {
+    return { tone: "warning", message: "Det här avtalet kan inte ångras här. Kontakta kundtjänst om du har frågor." };
+  }
   if (outcome === "finns") {
     return { tone: "warning", message: "Det finns redan en begäran om att ångra avtalet. Kontakta kundtjänst om du har frågor." };
   }
@@ -68,13 +90,88 @@ async function withdrawalNotice(
     return { tone: "warning", message: "Kvittot för din begäran kunde inte visas just nu. Kontakta kundtjänst om du är osäker på om begäran kom fram." };
   }
   if (!stored) return null;
-  const receiptText = ` Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`;
-  return stored.withinDeadline
-    ? { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` }
-    : {
-        tone: "warning",
-        message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
-      };
+  const receiptText = ` Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`
+    + (stored.receivedAt ? ` Vi tog emot den ${formatStockholmTime(stored.receivedAt)}.` : "")
+    + receiptEmailText(stored.receiptEmail);
+  if (stored.withinDeadline === true) {
+    return { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` };
+  }
+  if (stored.withinDeadline === null) {
+    return {
+      tone: "success",
+      message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText} Vi går igenom den och kontaktar dig om vad som gäller.`,
+    };
+  }
+  return {
+    tone: "warning",
+    message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
+  };
+}
+
+const fieldClass = "grid gap-1 sm:grid-cols-[10rem_1fr]";
+
+/**
+ * AVT-046: the withdrawal function on a contract. The owner sees who and what
+ * the withdrawal is about and where the receipt goes, and confirms explicitly.
+ * An open request shows its receipt instead of a new form.
+ */
+function WithdrawalSection({ contract, lastDay, owner, customerName, customerEmail, siteText, open }: {
+  contract: { id: string; contract_name: string | null; signed_at: string | null };
+  lastDay: string | null;
+  owner: boolean;
+  customerName: string | null;
+  customerEmail: string | null;
+  siteText: string | null;
+  open: PortalWithdrawalOpenRequest | null;
+}) {
+  const period = lastDay ? `Ångerrätt till och med ${lastDay}.` : "Du kan ha rätt att ångra avtalet.";
+  if (!owner) {
+    return <p className="mt-4 text-sm text-slate-600">{period} Bara kontots ägare kan ångra avtalet.</p>;
+  }
+  if (open) {
+    return (
+      <div className="mt-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+        <p>
+          Du har ångrat avtalet. Vi tog emot det {open.receivedAt ? formatStockholmTime(open.receivedAt) : open.receivedOn}. Ditt kvittonummer är {open.reference}.
+        </p>
+        {open.receiptEmail === "failed" ? (
+          <form action={resendPortalWithdrawalReceiptAction}>
+            <input type="hidden" name="contract_id" value={contract.id} />
+            <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
+              Skicka kvittot igen
+            </button>
+          </form>
+        ) : null}
+      </div>
+    );
+  }
+  const signedOn = contract.signed_at ? stockholmDateForInstant(contract.signed_at) : null;
+  return (
+    <details className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm text-slate-700">
+      <summary className="cursor-pointer font-semibold text-slate-900">{period} Ångra avtalet här</summary>
+      <form action={submitPortalWithdrawalAction} className="mt-4 space-y-4">
+        <input type="hidden" name="contract_id" value={contract.id} />
+        <dl className="space-y-2">
+          <div className={fieldClass}><dt className="text-slate-500">Namn</dt><dd className="font-semibold">{customerName ?? "—"}</dd></div>
+          <div className={fieldClass}><dt className="text-slate-500">Avtal</dt><dd className="font-semibold">{contract.contract_name ?? "Elavtal"}</dd></div>
+          {siteText ? <div className={fieldClass}><dt className="text-slate-500">Anläggning</dt><dd className="font-semibold">{siteText}</dd></div> : null}
+          {signedOn ? <div className={fieldClass}><dt className="text-slate-500">Tecknat</dt><dd className="font-semibold">{signedOn}</dd></div> : null}
+          <div className={fieldClass}>
+            <dt className="text-slate-500">Kvittot skickas till</dt>
+            <dd className="font-semibold">{customerEmail ?? "Vi har ingen e-postadress till dig. Du får kvittot här på sidan."}</dd>
+          </div>
+        </dl>
+        <p className="text-slate-600">Stämmer inte uppgifterna? Kontakta kundtjänst innan du skickar.</p>
+        <label className="flex items-center gap-2 font-semibold text-slate-900">
+          <input type="checkbox" name="confirm" value="ja" required />
+          Jag vill ångra avtalet
+        </label>
+        <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
+          Bekräfta ånger
+        </button>
+      </form>
+    </details>
+  );
 }
 
 export default async function PortalContractsPage({
@@ -106,14 +203,28 @@ export default async function PortalContractsPage({
     ),
   ]);
   const siteById = new Map(sites.map((site) => [site.id, site]));
+  const ownerIds = context.requestResponseCustomerIds ?? [];
+  const customerById = new Map((context.customers ?? []).map((customer) => [customer.id, customer]));
+  const today = stockholmDateForInstant(new Date());
   const cards = contracts.map((contract) => {
     const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
+    const customer = customerById.get(contract.customer_id) ?? null;
     return {
       contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
       bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
+      // AVT-031: the same shifted last day as the receipt, PDF and e-mails.
+      withdrawal: portalWithdrawalWindow(contract, customer, today),
+      owner: ownerIds.includes(contract.customer_id),
+      customer,
     };
   });
+  const withdrawalContractIds = cards.flatMap((card) => card.withdrawal && card.owner ? [card.contract.id] : []);
+  let openWithdrawals: Map<string, PortalWithdrawalOpenRequest> | null = new Map();
+  if (withdrawalContractIds.length) {
+    openWithdrawals = await listPortalOpenWithdrawals({ companyId: context.companyId, customerIds: ownerIds, contractIds: withdrawalContractIds })
+      .catch(() => null);
+  }
 
   function pageHref(next?: string) {
     const params = new URLSearchParams();
@@ -158,7 +269,7 @@ export default async function PortalContractsPage({
         {deliveryEnds === null ? (
           <p role="status" className="text-sm text-slate-600">Verifierade leveransslut kunde inte hämtas. Försök igen.</p>
         ) : null}
-        {cards.map(({ contract, site, notice, rolling, bindingEndsOn }) => (
+        {cards.map(({ contract, site, notice, rolling, bindingEndsOn, withdrawal: right, owner, customer }) => (
           <article
             key={contract.id}
             className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -189,21 +300,16 @@ export default async function PortalContractsPage({
               <ContractStatusBadge status={contract.status} />
             </div>
 
-            {contract.withdrawal_deadline_at && !(context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
-              <p className="mt-4 text-sm text-slate-600">
-                Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}. Bara kontots ägare kan ångra avtalet.
-              </p>
-            ) : null}
-            {contract.withdrawal_deadline_at && (context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
-              <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-                <input type="hidden" name="contract_id" value={contract.id} />
-                <span className="text-slate-600">
-                  Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}.
-                </span>
-                <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
-                  Ångra avtalet
-                </button>
-              </form>
+            {right ? (
+              <WithdrawalSection
+                contract={contract}
+                lastDay={right.basis === "stored_deadline" ? right.lastDay : null}
+                owner={owner}
+                customerName={portalCustomerName(customer)}
+                customerEmail={customer?.email?.trim() || null}
+                siteText={site ? siteLabel(site) : null}
+                open={openWithdrawals?.get(contract.id) ?? null}
+              />
             ) : null}
 
             {deliveryEnds?.get(contract.id)?.map(delivery => (

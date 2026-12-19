@@ -19,7 +19,7 @@ vi.mock('@/lib/customer-legal/portalWithdrawal', () => ({ submitPortalWithdrawal
 import { submitPortalWithdrawalAction } from '@/app/portal/avtal/actions'
 
 const contractId = '00000000-0000-4000-8000-0000000000c1'
-const form = () => { const f = new FormData(); f.set('contract_id', contractId); return f }
+const form = () => { const f = new FormData(); f.set('contract_id', contractId); f.set('confirm', 'ja'); return f }
 
 beforeEach(() => {
   io.user = { id: '00000000-0000-4000-8000-0000000000a1' }
