@@ -278,8 +278,13 @@ BEGIN
      OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
   IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('test_price_addendum_applications', v_count); END IF;
 
-  SELECT count(*) INTO v_count FROM gridex_unsigned_contract_revision.price_revisions t
-  WHERE t.company_id = p_company_id OR t.price_plan_version_id = ANY (v_versions);
+  -- Tabellen kan saknas i miljöer där 20261029105939 inte körts; då finns inga rader att räkna.
+  v_count := 0;
+  IF to_regclass('gridex_unsigned_contract_revision.price_revisions') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM gridex_unsigned_contract_revision.price_revisions t
+      WHERE t.company_id = $1 OR t.price_plan_version_id = ANY ($2)'
+      INTO v_count USING p_company_id, v_versions;
+  END IF;
   IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('unsigned_contract_price_revisions', v_count); END IF;
 
   SELECT count(*) INTO v_count FROM gridex_one_off_offer_binding.reservations t

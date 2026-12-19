@@ -550,11 +550,12 @@
     "20261219310000_poa_default_validity_inclusive_end.sql": "e8755c56152070cc2bd72fb458fbf7f5366b1209045e617538c30e87f44d9f56",
     "20261219350000_company_f_tax_approval.sql": "4c9b9c6b038d5a3785311fa964a14a72134546d0649d8961f96d5dfb5e6db3ca",
     "20261219351000_company_email_sender_identity_guard.sql": "f594525f49d9d3b34bd2bd19e25ab6882674536485deb025348a8c0c20e8faa5",
-    "20261219360000_purge_unused_company_catalog.sql": "17c7ca3706fc6ec7fa668d4b991bd7ab78545a554db8986906a93bf8922c1c06",
+    "20261219360000_purge_unused_company_catalog.sql": "d4652a6439d3b434dc6fa64b3065aa58f212e3bf4de1183dbfb278ad3f6d7c1d",
     "20261219330000_capway_credit_partial_carry_forward.sql": "166adc4ba92e1dfbb9ae1f6bb9a261098d645cac34ceccf557e10036ee1340be",
     "20261219331000_capway_credit_release_on_cancel.sql": "81f54e2ad65b4d127ca01b7bde5ab545c2534cd5ed880fb293111ac847caa20b",
     "20261219332000_invoice_credit_deduction_amount_to_pay.sql": "eabcab9e3ee4f94c02ffd65917f5703e123b3b6b7a350c9302953e7014483cfa",
     "20261219340000_store_preliminary_reconciliation_pair.sql": "4c2f95673d4a4ec340630f4f4dedb4c11e6e40a249e08f865a6ebd25120a96fb",
-    "20261219341000_bill_supply_to_market_end.sql": "64bfd871a12213bbbc9dc0390f78d8dd266046a29dd4b8e5903d6f6c2906935e"
+    "20261219341000_bill_supply_to_market_end.sql": "64bfd871a12213bbbc9dc0390f78d8dd266046a29dd4b8e5903d6f6c2906935e",
+    "20261219370000_legal_mail_platform_sender_readiness.sql": "c9bc2acb0464295589037cdb7ec2649f4342d7922d4db0e738ab46d33410dda3"
   }
 }
