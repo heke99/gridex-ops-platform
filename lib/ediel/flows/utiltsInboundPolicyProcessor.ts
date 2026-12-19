@@ -1,4 +1,5 @@
 import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
+import { s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
@@ -220,14 +221,19 @@ async function processExplicitNonBillingOutcome(params: {
     ...(conflicts.length ? { s02ConflictingSupplyIndices: conflicts } : {}),
     ...(unavailable.length ? { s02UnavailableSupplyIndices: unavailable } : {}),
   }
-  const dateWarning = conflicts.length || unavailable.length
-    ? [
-      conflicts.length ? 'Granska motstridiga bytesdatum för S02 omgående.' : '',
-      unavailable.length ? 'Bytesdatum för S02 kunde inte kontrolleras. Granska underlaget omgående.' : '',
-      'Ursprunglig tidsfrist gäller.',
-    ].filter(Boolean).join(' ')
-    : null
   const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
+  const reviewIndices = {
+    ...dateReview,
+    ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
+  }
+  const hasS02Warning = conflicts.length > 0 || unavailable.length > 0 || !!agreementWarning
+  const transactionWarning = hasS02Warning ? s02SwitchWarning(params.message, {
+    company_id: params.message.company_id,
+    ediel_message_id: params.message.id,
+    event_type: 'validated',
+    event_status: 'warning',
+    payload: reviewIndices,
+  }) : null
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
   const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview
@@ -277,19 +283,16 @@ async function processExplicitNonBillingOutcome(params: {
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
-    eventStatus: dateWarning || agreementWarning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
+    eventStatus: hasS02Warning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
     message: manualReviewReason === 'E16' || manualReviewReason === 'E33' ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
-      : dateWarning
-      ? dateWarning + (agreementWarning ? ' Kontrollera även avtalsträffen.' : '')
-      : agreementWarning
-      ? 'Inkommande UTILTS S02 innehåller prognoser utan verifierad avtalsträff. Granska berörda transaktioner.'
+      : hasS02Warning
+      ? transactionWarning ?? 'Granska berörda S02-transaktioner omgående. Ursprunglig tidsfrist gäller.'
       : `Inbound UTILTS ${policy.code} hanterades som ${outcome.kind} via canonical side-effect policy.`,
     payload: {
-      ...dateReview,
-      ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
+      ...reviewIndices,
       canonicalPolicy: {
         profileKey: policy.profileKey,
         guideRevision: policy.guide.guideRevision,

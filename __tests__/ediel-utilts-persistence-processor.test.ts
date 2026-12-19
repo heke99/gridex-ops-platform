@@ -1690,7 +1690,11 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
     const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
     expect(event.eventStatus).toBe(allMatched ? 'success' : 'warning')
     if (allMatched) expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
-    else expect(event.payload.s02UnmatchedAgreementIndices).toEqual([first ? 0 : 1])
+    else {
+      expect(event.payload.s02UnmatchedAgreementIndices).toEqual([first ? 0 : 1])
+      expect(event.message).toContain(`avtalsträff för transaktion ${first ? 1 : 2}.`)
+      expect(event.message).not.toContain('bytesdatum')
+    }
     expect(response.internalReviewRequired).toBe(false)
     expect(io.meter).not.toHaveBeenCalled()
     expect(io.bill).not.toHaveBeenCalled()
@@ -1964,6 +1968,10 @@ it.each(['conflict', 'unavailable'] as const)('R18 preserves %s in the stored re
     const key = kind === 'conflict' ? 's02ConflictingSupplyIndices' : 's02UnavailableSupplyIndices'
     const other = kind === 'conflict' ? 's02UnavailableSupplyIndices' : 's02ConflictingSupplyIndices'
     expect(event.payload[key]).toEqual([1])
+    expect(event.message).toContain(kind === 'conflict'
+      ? 'motstridiga bytesdatum omgående för transaktion 2.'
+      : 'inte kontrolleras för transaktion 2.')
+    expect(event.message).not.toContain('transaktion 1')
     expect(event.payload).not.toHaveProperty(other)
     expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
     expect(event.message).toContain('Ursprunglig tidsfrist gäller')
