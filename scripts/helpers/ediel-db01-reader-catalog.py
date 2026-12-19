@@ -194,6 +194,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Separate E66 energy and peak reviews. Unchanged reader scope.
     '23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Approval dates and mandate coverage. Unchanged reader scope.
+    'd29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

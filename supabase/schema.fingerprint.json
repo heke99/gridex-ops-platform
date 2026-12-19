@@ -115,7 +115,7 @@
     },
     "functions": {
       "count": 3093,
-      "sha256": "a5d90796f6803aec947e6f8176deb080da3efc1969ff9b166dc0b9ea657fbc9d"
+      "sha256": "e018619353facb80d58189395b4c98994bea23f3059dae45dd4cfcd8fde0eaa0"
     },
     "indexes": {
       "count": 3450,
@@ -146,5 +146,5 @@
       "sha256": "2d6730e0aa943586770ed50f79c2744840a88a86e8fcb6aa00cf5cb8afbb0c68"
     }
   },
-  "sha256": "79611bbf3ff83859608c92e2bde8b196b281fc20bd000ef005e543f84c2be139"
+  "sha256": "bbdb5648ec1f2d8301903f292b5d026390668c57793f4e068a8317a0f52e1204"
 }

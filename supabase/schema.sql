@@ -23616,6 +23616,22 @@ BEGIN
   END;
  ELSE
  SELECT count(DISTINCT a.role_code),min(a.role_code) INTO role_count,role FROM public.tenant_actor_roles a WHERE a.company_id=m.company_id AND a.environment='production' AND a.actor_id=legal_actor AND a.valid_from<=now() AND (a.valid_to IS NULL OR a.valid_to>now())
+  AND (relation.id IS NULL OR (
+    nullif(btrim(relation.edi_agreement_reference),'') IS NOT NULL
+    AND isfinite(relation.edi_agreement_signed_on) AND isfinite(relation.svk_approved_on)
+    AND relation.edi_agreement_signed_on <= (now() AT TIME ZONE 'Europe/Stockholm')::date
+    AND relation.svk_approved_on <= (now() AT TIME ZONE 'Europe/Stockholm')::date
+    AND NOT EXISTS (
+     SELECT FROM unnest(relation.mandate_roles) r(val)
+     WHERE NOT EXISTS (
+      SELECT FROM public.tenant_actor_roles held
+      WHERE held.company_id=m.company_id AND held.environment='production'
+       AND held.actor_id=legal_actor AND held.role_code=lower(btrim(r.val))
+       AND held.valid_from<=now() AND (held.valid_to IS NULL OR held.valid_to>now())
+     )
+    )
+    AND EXISTS (SELECT FROM unnest(relation.mandate_roles) r(val) WHERE lower(btrim(val))=a.role_code)
+  ))
   AND own_projection->'senderRoles' ? CASE a.role_code WHEN 'electricity_supplier' THEN 'supplier' WHEN 'energy_service_company' THEN 'esco' ELSE a.role_code END;
  IF role_count<>1 THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
  IF role IN ('energy_service_company','esco') THEN
@@ -57634,7 +57650,9 @@ with pilot_required(required) as (
     and e.tested_at is not null
     and e.tested_at <= now()
     and e.approved_by is not null
-    and e.approved_at is not null
+    and e.approved_at between e.tested_at and now()
+    and isfinite(e.tested_at) and isfinite(e.approved_at)
+    and (e.valid_until is null or isfinite(e.valid_until))
     and (e.valid_until is null or e.valid_until > now())
     and (e.valid_until is null or e.valid_until > e.tested_at)
 ), missing as (
@@ -68193,7 +68211,9 @@ BEGIN
  IF EXISTS(SELECT FROM public.ediel_messages WHERE company_id=p_company_id AND environment='production' AND direction='outbound' AND message_family=p_family AND message_code=p_code AND status='sent') THEN required:=required||'LIMITED_PILOT'::text; END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY e.id),'[]') INTO records FROM public.ediel_certification_evidence e
   WHERE e.id=ANY(p_certification_evidence_ids) AND e.company_id=p_company_id AND e.environment='production' AND e.status='passed'
-   AND e.external_reference IS NOT NULL AND e.evidence_document_reference IS NOT NULL AND e.approved_by IS NOT NULL AND e.approved_at IS NOT NULL
+   AND e.external_reference IS NOT NULL AND e.evidence_document_reference IS NOT NULL AND e.approved_by IS NOT NULL AND e.approved_at BETWEEN e.tested_at AND clock_timestamp()
+   AND isfinite(e.tested_at) AND isfinite(e.approved_at)
+   AND (e.valid_until IS NULL OR isfinite(e.valid_until))
    AND e.tested_at IS NOT NULL AND e.tested_at<=clock_timestamp() AND (e.valid_until IS NULL OR e.valid_until>=p_expires_at)
    AND e.metadata->'edielScopedReadiness'->'scope'=current_evidence->'scope'
    AND e.metadata->'edielScopedReadiness'->>'dependencyHash'=p_expected_dependency_hash
@@ -70142,7 +70162,11 @@ BEGIN
  SELECT * INTO proof FROM gridex_ediel_readiness.evidence WHERE company_id=p_company_id AND scope=current_evidence->'scope' AND dependency_hash=current_evidence->>'dependencyHash' AND expires_at>clock_timestamp() ORDER BY verified_at DESC,id LIMIT 1;
  -- Evidence revocation/expiry is re-read, not cached in the immutable proof.
  IF FOUND AND NOT EXISTS(SELECT FROM jsonb_array_elements(proof.certification_records) old LEFT JOIN public.ediel_certification_evidence live ON live.id=(old->>'id')::uuid AND live.company_id=p_company_id
-    WHERE live.id IS NULL OR to_jsonb(live) IS DISTINCT FROM old OR live.status<>'passed' OR (live.valid_until IS NOT NULL AND live.valid_until<=clock_timestamp())) THEN
+    WHERE live.id IS NULL OR to_jsonb(live) IS DISTINCT FROM old OR live.status<>'passed'
+      OR (live.approved_at BETWEEN live.tested_at AND clock_timestamp()) IS NOT TRUE
+      OR NOT isfinite(live.tested_at) OR NOT isfinite(live.approved_at)
+      OR NOT isfinite(live.valid_until)
+      OR (live.valid_until IS NOT NULL AND live.valid_until<=clock_timestamp())) THEN
   RETURN current_evidence||jsonb_build_object('ready',true,'evidenceId',proof.id,'expiresAt',proof.expires_at);
  END IF;
  RETURN current_evidence||jsonb_build_object('ready',false,'evidenceId',NULL,'expiresAt',NULL);
