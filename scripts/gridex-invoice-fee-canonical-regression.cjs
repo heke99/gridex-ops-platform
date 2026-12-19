@@ -56,9 +56,21 @@ const developerPage = read('app/developers/customer-portal-api/page.tsx')
 const openapi = JSON.parse(read('docs/openapi/website-integration-v1.json'))
 
 must(/invoice_fee_sek:\s*canonicalPricingCommand\.invoice_fee_sek/.test(internalAction), 'internal contract command persists invoice_fee_sek')
+// Owner decision 2026-12-19: the electricity invoice fee is removed (9 kap.
+// 27 § ellagen). The forms no longer need the field; the server records the
+// hidden 0 kr the database requires and refuses any positive fee.
+const invoiceFeeGuard = read('lib/pricing/electricityInvoiceFee.ts')
+const intakePriceSnapshot = read('lib/customers/intakePriceSnapshot.ts')
+const customerContractsDb = read('lib/customer-contracts/db.ts')
+const canonicalInvoiceFee = read('lib/pricing/canonicalInvoiceFee.ts')
 must(
-  /name="invoice_fee_sek"/.test(adminUi) &&
-    /name="monthly_fee_sek"/.test(adminUi) &&
+  /9 kap\. 27 § ellagen/.test(invoiceFeeGuard) &&
+    /export function removedElectricityInvoiceFee/.test(invoiceFeeGuard) &&
+    /invoice_fee_sek: ELECTRICITY_INVOICE_FEE_SEK/.test(canonicalInvoiceFee),
+  'the invoice fee is removed: only nothing or 0 is accepted and 0 kr is recorded',
+)
+must(
+  /name="monthly_fee_sek"/.test(adminUi) &&
     /name="green_fee_mode"/.test(adminUi) &&
     /name="green_fee_value"/.test(adminUi) &&
     /name="start_fee_sek"/.test(adminUi) &&
@@ -68,10 +80,11 @@ must(
 )
 must(
   /isReservedStandardComponentCode/.test(adminUi) &&
-    /pappersfakturaavgift/.test(adminUi),
-  'standard fees cannot be duplicated as advanced conditional components',
+    /9 kap\. 27 § ellagen/.test(adminUi) &&
+    !/pappersfakturaavgift/.test(adminUi),
+  'standard fees cannot be duplicated as advanced conditional components and no invoice fee is suggested',
 )
-must(/buildCanonicalContractPricingCommand/.test(internalAction) && /invoiceFeeSek/.test(internalSchema) && /Fakturaavgift måste anges/.test(internalSchema) && /gridex_publish_contract_channel/.test(tenantAction) && !/parseCanonicalInvoiceFee/.test(tenantAction), 'canonical admin preserves zero and company page cannot create parallel invoice fee')
+must(/buildCanonicalContractPricingCommand/.test(internalAction) && /removedElectricityInvoiceFee/.test(internalSchema) && !/Fakturaavgift måste anges/.test(internalSchema) && /gridex_publish_contract_channel/.test(tenantAction) && !/parseCanonicalInvoiceFee/.test(tenantAction), 'canonical admin preserves zero and company page cannot create parallel invoice fee')
 must(/gridex_invoice_fee_readiness/.test(migration) && /invoice_fee_missing/.test(migration) && /invoice_fee_conflict/.test(migration) && /invoice_fee_ambiguous/.test(migration), 'publication readiness has all invoice fee blocker codes')
 must(/gridex_backfill_invoice_fees/.test(migration) && /contract_invoice_fee_remediation_tasks/.test(migration), 'migration contains idempotent invoice fee remediation')
 must(
@@ -107,25 +120,24 @@ must(
   'commercial selections preserve frozen contract-wide fees in quotes and customer contracts',
 )
 must(
-  /invoiceFeeSek:\s*offer\.invoice_fee_sek/.test(customerContractAction) &&
-    /Fakturaavgift:/.test(customerContractForm),
-  'internal customer contract flow carries and displays the agreement invoice fee',
+  /export function customerContractInvoiceFee/.test(customerContractsDb) &&
+    /updatedInvoiceFee\(input\.invoiceFeeSek, existing\.invoice_fee_sek\)/.test(customerContractsDb) &&
+    customerContractForm.length > 0,
+  'internal customer contract flow refuses a new invoice fee server-side',
 )
 must(
-  /invoice_fee_sek: offer\.invoice_fee_sek/.test(customerIntake) &&
-    /invoiceFeeSek/.test(customerIntake) &&
+  /removedElectricityInvoiceFee\(params\.invoiceFeeSek\)/.test(intakePriceSnapshot) &&
+    !/invoiceFeeSek: params\.invoiceFeeSek/.test(intakePriceSnapshot) &&
     /startFeeSek/.test(customerIntake) &&
     /adminFeeSek/.test(customerIntake) &&
     /breakFeeSek/.test(customerIntake),
-  'admin customer intake copies every standard agreement fee from the selected contract',
+  'admin customer intake copies every standard agreement fee and refuses an invoice fee',
 )
 must(
-  /invoice_fee_sek/.test(customerAgreementViews) &&
-    /Fakturaavgift/.test(customerAgreementViews) &&
-    /Startavgift/.test(customerAgreementViews) &&
+  /Startavgift/.test(customerAgreementViews) &&
     /Administrationsavgift/.test(customerAgreementViews) &&
     /Brytavgift/.test(customerAgreementViews),
-  'customer and admin agreement views expose all standard fees consistently',
+  'customer and admin agreement views expose all standard fees except the removed invoice fee',
 )
 must(
   /commercial_components_json/.test(adminUi) &&
