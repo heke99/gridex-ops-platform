@@ -3,6 +3,7 @@
 // never past the contract's end (billing end = min(market end, contract end)) and never after the customer's
 // move-out day (site, customer, contract termination or planned move-out end). Two companies are covered.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { contractBillingEndsRpc } from './helpers/contractBillingEndsRpc'
 
 type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {}
@@ -40,6 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => builder(table),
     rpc: async (fn: string, args: Row) => {
       if (fn === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
+      if (fn === 'gridex_read_contract_billing_ends_v1') return { data: contractBillingEndsRpc(tables, args), error: null }
       if (fn === 'gridex_store_billing_underlay_batch') {
         const commands = args.p_commands as Array<{ underlay: Row; items: Row[] }>
         stored.push(...commands)
@@ -202,10 +204,10 @@ describe('supply end: the engine bills to the confirmed market end, capped at th
     expect(lastItemEnd(items)).toBe('2026-11-13T23:00:00.000Z')
   })
 
-  it('a terminated contract\'s earlier ended_at caps the billing at that Stockholm day', async () => {
-    seed({ contractEndedAt: '2026-11-12T09:00:00.000Z' })
+  it('the ended_at stamped by the supply end does not cap a fixed-term contract (20261219411000: ends_at governs)', async () => {
+    seed({ contractEndedAt: '2026-11-10T00:00:00.000Z' })
     const { underlay } = await november()
-    expect(underlay.billing_period_end).toBe('2026-11-12T23:00:00.000Z')
+    expect(underlay.billing_period_end).toBe(MARKET_END)
   })
 
   it('does not run past the civil end when the contract ends on it', async () => {

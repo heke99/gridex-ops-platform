@@ -89,7 +89,7 @@ function parseJsonRows(text: string): ParsedRow[] {
   const raw = JSON.parse(text) as unknown
 
   if (!Array.isArray(raw)) {
-    throw new Error('JSON-filen måste innehålla en array av objekt')
+    throw new Error('Filen har fel format. Den ska innehålla en lista med rader.')
   }
 
   return raw.map((entry) => {
@@ -183,7 +183,7 @@ export async function importGridOwnerFileAction(formData: FormData): Promise<voi
   const file = formData.get('file')
 
   if (!customerId) {
-    throw new Error('customer_id saknas')
+    throw new Error('Kunden kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   if (!(file instanceof File)) {

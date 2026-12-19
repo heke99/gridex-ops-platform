@@ -272,7 +272,7 @@ describe('admin CIS actions use the saved record customer for follow-up work', (
   })
 
   it('rejects non-finite values before database writes', async () => {
-    await expect(ingestMeteringValueAction(form({ customer_id: 'customer-a', metering_point_id: 'point-a', value_kwh: 'Infinity' }))).rejects.toThrow('value_kwh krävs')
+    await expect(ingestMeteringValueAction(form({ customer_id: 'customer-a', metering_point_id: 'point-a', value_kwh: 'Infinity' }))).rejects.toThrow('ange mätvärdet i kWh')
     expect(state.ingest).not.toHaveBeenCalled()
   })
 })

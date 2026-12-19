@@ -4,11 +4,13 @@ import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { createHash } from "node:crypto";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
-import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import { renderAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import type { ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
+import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal";
 import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/customerPriceText";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
@@ -90,6 +92,14 @@ export function eventVariables(input: {
     cancellation_deadline: withdrawalLastDayForDisplay(input.withdrawalDeadline),
     portal_url: input.portalUrl ?? "",
   };
+}
+
+/** The withdrawal right from the application's customer (owner decision 2026-12-19). */
+export function websiteWithdrawalRight(customer: { customer_type?: string | null; org_number?: string | null } | null | undefined): ContractWithdrawalRight | null {
+  if (!customer) return null;
+  const holder = customerWithdrawalRight({ customer_type: customer.customer_type ?? "private", org_number: customer.org_number ?? null });
+  if (holder) return holder;
+  return customer.customer_type === "business" ? "none" : null;
 }
 
 function strictPortalUrl(value: unknown): string | null {
@@ -402,6 +412,12 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const legalVersionsSummary = input.legalVersions
     .map((version) => `${version.title} v${version.version}`)
     .join(", ");
+  // Owner decision 2026-12-19: consumers and sole traders have the 14-day right;
+  // the signing function stores a deadline for consumers only.
+  const withdrawalRight = websiteWithdrawalRight(input.rawCustomer);
+  const storedWithdrawalDay = withdrawalLastDayForDisplay(input.contract?.withdrawal_deadline_at ?? null) || null;
+  const withdrawalLastDayValue = withdrawalRight === "none" ? null
+    : storedWithdrawalDay ?? (withdrawalRight && input.contract?.signed_at ? withdrawalLastDay({ acceptedAt: input.contract.signed_at }) : null);
   const variables = eventVariables({
     companyName: company.name,
     customer: input.customer,
@@ -414,7 +430,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     contractNumber: input.contract?.contract_number,
     contractType: input.publicOffer?.contract_type,
     signedAt: input.contract?.signed_at,
-    withdrawalDeadline: input.contract?.withdrawal_deadline_at,
+    withdrawalDeadline: withdrawalLastDayValue,
     offerReference: input.offerReference,
     priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot) : "",
     legalVersionsSummary,
@@ -429,7 +445,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     input.contract.signed_at &&
     input.publicOffer && acceptedPrice &&
     input.offerReference
-      ? buildAgreementPdfAttachment({
+      ? await renderAgreementPdfAttachment({
           companyName: company.legalName,
           brandName: company.name,
           organizationNumber: company.organizationNumber,
@@ -453,6 +469,13 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           signedAt: input.contract.signed_at,
           startsAt: input.contract.starts_at,
           withdrawalDeadline: input.contract.withdrawal_deadline_at ?? null,
+          withdrawalRight,
+          withdrawalLastDay: withdrawalLastDayValue,
+          // The website flow captures no early-start request, so supply to a
+          // holder of the withdrawal right waits for the period to end.
+          earlyStartRequested: withdrawalRight && withdrawalRight !== "none" ? false : null,
+          automaticRenewal: typeof input.publicOffer.automatic_renewal === "boolean" ? input.publicOffer.automatic_renewal : null,
+          includeBillingEnd: true,
           offerReference: input.offerReference,
           contractPublicationVersionId:
             input.publicOffer.contract_publication_version_id ?? null,
@@ -576,7 +599,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const events = [
     "contract.application_received",
     ...(legalMailReady
-      ? ["contract.confirmation_sent", "contract.cooling_off_sent"]
+      // Withdrawal information only to a holder of the right (not to an AB).
+      ? ["contract.confirmation_sent", ...(withdrawalLastDayValue ? ["contract.cooling_off_sent"] : [])]
       : []),
   ];
 

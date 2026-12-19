@@ -8,7 +8,8 @@ import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerR
 import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
-import { agreementLegalSections, buildAgreementPdfAttachment, type AgreementPdfLegalVersion, type PowerOfAttorneyChoice } from "@/lib/customer-contracts/agreementPdf";
+import { agreementLegalSections, renderAgreementPdfAttachment, type AgreementPdfLegalVersion, type PowerOfAttorneyChoice } from "@/lib/customer-contracts/agreementPdf";
+import { contractBillingEndText, withdrawalRightText, type ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
@@ -17,10 +18,11 @@ import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
-import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
@@ -209,13 +211,26 @@ export function hashOnlineSignatureToken(token: string): string {
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
+/**
+ * The key of the signing-evidence HMAC (6B). Production requires its own
+ * SIGNATURE_EVIDENCE_SECRET: falling back to the service-role key would make
+ * every stored hash unverifiable after a key rotation. Other environments keep
+ * the fallback so local and native test stacks run without extra setup.
+ */
+export function signatureEvidenceSecret(env: Record<string, string | undefined> = process.env): string {
+  const secret = env.SIGNATURE_EVIDENCE_SECRET?.trim();
+  if (secret) return secret;
+  if (env.VERCEL_ENV?.trim().toLowerCase() === 'production') {
+    throw new Error('signature_evidence_secret_missing');
+  }
+  return getSupabaseServiceEnv().serviceRoleKey;
+}
+
 /** HMAC of the client IP for evidence (the raw IP is never stored). Shared by signing and approvals. */
 export function evidenceIpHash(ipAddress: string | null | undefined): string | null {
   const ip = ipAddress?.trim();
   if (!ip) return null;
-  const secret =
-    process.env.SIGNATURE_EVIDENCE_SECRET?.trim() ||
-    getSupabaseServiceEnv().serviceRoleKey;
+  const secret = signatureEvidenceSecret();
   return createHmac("sha256", secret).update(ip, "utf8").digest("hex");
 }
 
@@ -508,6 +523,16 @@ type OnlinePoaReceipt = Pick<OnlineSignatureReceipt, 'company_id' | 'customer_id
 /** Recover only original, hash-bound signing evidence. A retry has no IP input
  * and cannot create a POA or manufacture missing historical consent. */
 export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persistedSignature?: Record<string, unknown>) {
+  return (await archiveOnlineSignaturePoaWithValidity(receipt, persistedSignature))?.attachment ?? null;
+}
+
+type ArchivedOnlinePoa = {
+  attachment: { filename: string; content: string; contentType: string };
+  /** The stored validity of the fullmakt this signing created (valid_from/valid_to). */
+  validity: { validFrom: string | null; validTo: string | null };
+};
+
+async function archiveOnlineSignaturePoaWithValidity(receipt: OnlinePoaReceipt, persistedSignature?: Record<string, unknown>): Promise<ArchivedOnlinePoa | null> {
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
   // Receipt delivery has already loaded this exact contract's frozen signature.
   // Legacy and optional contract-only receipts need no new POA lookup/backfill.
@@ -549,7 +574,10 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
   });
   if (completed.error) throw completed.error;
   if (asObject(completed.data).power_of_attorney_id !== poaId) throw new Error('poa_archive_completion_receipt_invalid');
-  return { filename: `fullmakt-${optionalString(poa.reference) ?? poaId}.pdf`, content: archived.pdf.toString('base64'), contentType: 'application/pdf' };
+  return {
+    attachment: { filename: `fullmakt-${optionalString(poa.reference) ?? poaId}.pdf`, content: archived.pdf.toString('base64'), contentType: 'application/pdf' },
+    validity: { validFrom: optionalString(poa.valid_from), validTo: optionalString(poa.valid_to) },
+  };
 }
 
 export async function recoverPendingOnlineSignaturePoas(limit = 20) {
@@ -559,7 +587,7 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     .eq('metadata->>online_signature_archive_pending', 'true').order('updated_at', { ascending: true })
     .limit(Math.min(50, Math.max(1, limit)));
   if (pending.error) throw pending.error;
-  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending' }> = [];
+  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending'; issue?: string }> = [];
   for (const value of pending.data ?? []) {
     const poa = value as Record<string, unknown>;
     const evidence = asObject(poa.evidence_payload);
@@ -570,22 +598,31 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
         signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') });
       if (!attachment) throw new Error('poa_original_snapshot_missing');
       results.push({ powerOfAttorneyId: String(poa.id), state: 'archived' });
-    } catch {
+    } catch (error) {
       // Preserve the immutable consent and original IP. The exact operation
       // remains visibly blocked. Rotate failed rows behind other pending rows.
+      // A known cause (uncertain signer identity, characters no font can draw)
+      // keeps its own status and message so staff see what to resolve.
+      const issue = poaArchiveFailureIssue(error);
       await tenantUpdate(String(poa.company_id), 'powers_of_attorney', {
-        metadata: { ...asObject(poa.metadata), online_signature_archive_last_error: 'poa_archive_retry_pending' },
+        metadata: {
+          ...asObject(poa.metadata),
+          online_signature_archive_last_error: issue?.code ?? 'poa_archive_retry_pending',
+          ...(issue ? { online_signature_archive_last_error_detail: issue.detail ?? null } : {}),
+        },
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('id', String(poa.id)).eq('updated_at', String(poa.updated_at));
       await tenantUpdate(String(poa.company_id), 'customer_operation_jobs', {
-        last_error: 'Fullmaktens privata PDF kunde inte verifieras. Automatiken är spärrad; granska originalunderlaget. Arkiveringen återförsöks med samma godkännande.',
+        last_error: issue
+          ? `${issue.code}: ${issue.message}`.slice(0, 1000)
+          : 'Fullmaktens privata PDF kunde inte verifieras. Automatiken är spärrad; granska originalunderlaget. Arkiveringen återförsöks med samma godkännande.',
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('idempotency_key', `contract-signed:${poa.customer_contract_id}`).eq('job_type', 'start_supplier_switch')
         .eq('status', 'blocked').eq('review_reason_code', 'poa_archive_pending')
         .eq('payload->>online_poa_id', String(poa.id)).eq('payload->>signature_request_id', String(evidence.signature_request_id));
-      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending' });
+      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending', ...(issue ? { issue: issue.code } : {}) });
     }
   }
   return { processed: results.length, results };
@@ -636,6 +673,65 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
 }
 
 /**
+ * Who holds the withdrawal right for this signing (owner decision 2026-12-19):
+ * consumer, sole trader (enskild firma) or none (AB and other companies). null
+ * when the customer cannot be read; documents then fall back to the stored
+ * withdrawal deadline, never to "no right".
+ */
+export async function readSigningWithdrawalRight(receipt: Pick<OnlineSignatureReceipt, 'company_id' | 'customer_id'>): Promise<ContractWithdrawalRight | null> {
+  try {
+    const { data, error } = await tenantSelect(receipt.company_id, 'customers', 'customer_type,org_number')
+      .eq('company_id', receipt.company_id).eq('id', receipt.customer_id).maybeSingle();
+    if (error || !data) return null;
+    const customer = data as { customer_type?: string | null; org_number?: string | null };
+    const holder = customerWithdrawalRight(customer);
+    if (holder) return holder;
+    return customer.customer_type === 'business' ? 'none' : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The customer-facing last withdrawal day: the stored deadline, or for a
+ * holder without one (a sole trader; the signing function stores a deadline
+ * for consumers only) day 14 after signing moved to a weekday.
+ */
+/** The frozen renewal rule; null when the snapshot does not say. */
+function snapshotAutomaticRenewal(snapshot: Record<string, unknown>): boolean | null {
+  const value = snapshot.automatic_renewal ?? snapshot.automaticRenewal;
+  return typeof value === "boolean" ? value : null;
+}
+
+function signingWithdrawalLastDay(right: ContractWithdrawalRight | null, storedDeadline: string | null | undefined, signedAt: string | null): string | null {
+  if (right === 'none') return null;
+  const stored = withdrawalLastDayForDisplay(storedDeadline ?? null);
+  if (stored) return stored;
+  return right && signedAt ? withdrawalLastDay({ acceptedAt: signedAt }) : null;
+}
+
+/**
+ * What the signing page prints about the contract period, billing end and
+ * withdrawal right, from the frozen receipt (the same text as the agreement
+ * PDF). Before signing the early-start choice is not yet made.
+ */
+export async function loadSigningContractTerms(receipt: OnlineSignatureReceipt) {
+  const price = pricingFacts(receipt.pricing_snapshot);
+  const right = await readSigningWithdrawalRight(receipt);
+  // After signing: the proven last day and early-start choice of the signed attempt.
+  const choices = receipt.signed_at ? await loadSignedReceiptChoices(receipt, right).catch(() => null) : null;
+  const lastDay = choices?.withdrawalLastDay ?? null;
+  const withdrawal = right === null && !lastDay ? null
+    : withdrawalRightText({ right: right ?? 'consumer', lastDay, earlyStartRequested: choices ? choices.earlyStartRequested : null });
+  return {
+    bindingMonths: price.bindingMonths,
+    noticeMonths: price.noticeMonths,
+    contractPeriod: contractBillingEndText({ endsAt: receipt.ends_at, bindingMonths: price.bindingMonths, noticeMonths: price.noticeMonths, automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot) }),
+    withdrawal,
+  };
+}
+
+/**
  * Whether the signing page offers the early-start choice: only a customer with
  * the withdrawal right (consumer or sole trader, owner decision 2026-12-19).
  */
@@ -652,8 +748,9 @@ export async function loadSigningEarlyStartOffer(receipt: Pick<OnlineSignatureRe
  * snapshot, and their early-start choice for this attempt. A declined fullmakt
  * is never listed as an accepted term.
  */
-export async function loadSignedReceiptChoices(receipt: OnlineSignatureReceipt) {
+export async function loadSignedReceiptChoices(receipt: OnlineSignatureReceipt, knownRight?: ContractWithdrawalRight | null) {
   if (!receipt.signed_at) throw new Error('signed_receipt_not_signed');
+  const right = knownRight === undefined ? await readSigningWithdrawalRight(receipt) : knownRight;
   const { data, error } = await tenantSelect(receipt.company_id, 'customer_contracts', 'signature_snapshot,withdrawal_deadline_at')
     .eq('company_id', receipt.company_id).eq('customer_id', receipt.customer_id).eq('id', receipt.contract_id).maybeSingle();
   if (error) throw error;
@@ -665,14 +762,16 @@ export async function loadSignedReceiptChoices(receipt: OnlineSignatureReceipt) 
   const poaId = optionalString(asObject(signature.power_of_attorney_snapshot).power_of_attorney_id);
   const offered = shown.some((version) => version.type.trim().toLowerCase() === 'power_of_attorney');
   const sections = agreementLegalSections(shown, poaId ? 'given' : offered ? 'not_given' : 'not_offered');
-  const withdrawalDeadline = row.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at ?? null;
-  const earlyStart = withdrawalDeadline
+  // A sole trader has the right without a stored deadline (owner decision 2026-12-19).
+  const withdrawalLastDay = signingWithdrawalLastDay(right, row.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at ?? null, receipt.signed_at);
+  const earlyStart = withdrawalLastDay
     ? await readEarlyStartChoice({ companyId: receipt.company_id, contractId: receipt.contract_id, signatureRequestId: receipt.request_id, signedAt: receipt.signed_at })
     : null;
   return {
     sections,
-    withdrawalLastDay: withdrawalLastDayForDisplay(withdrawalDeadline) || null,
-    earlyStartRequested: withdrawalDeadline ? earlyStart?.requested === true : null,
+    withdrawalRight: right,
+    withdrawalLastDay,
+    earlyStartRequested: withdrawalLastDay ? earlyStart?.requested === true : null,
   };
 }
 
@@ -690,6 +789,9 @@ type SignedReceiptContext = {
   customerNumber: string;
   contractNumber: string;
   withdrawalDeadline: string | null | undefined;
+  withdrawalRight: ContractWithdrawalRight | null;
+  /** Customer-facing last withdrawal day (YYYY-MM-DD); null without a withdrawal right. */
+  withdrawalLastDay: string | null;
   /** Variables shared by both emails; the confirmation adds its own. */
   variables: Record<string, string>;
 };
@@ -699,9 +801,10 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   if (!hasSigningEvidence(receipt)) {
     throw new Error("signed_contract_receipt_evidence_missing");
   }
-  const [company, contractState] = await Promise.all([
+  const [company, contractState, withdrawalRight] = await Promise.all([
     companyEmailContext(receipt.company_id, receipt.contract_id),
     signedContractState(receipt),
+    readSigningWithdrawalRight(receipt),
   ]);
   const customerEmail = requiredString(
     asObject(contractState.signature_snapshot).recipient_email,
@@ -714,8 +817,10 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     receipt.customer_number ?? receipt.customer_id;
   const contractNumber = receipt.contract_number ?? receipt.contract_id;
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
+  const withdrawalLastDayValue = signingWithdrawalLastDay(withdrawalRight, withdrawalDeadline, receipt.signed_at);
   const context: SignedReceiptContext = {
     company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline,
+    withdrawalRight, withdrawalLastDay: withdrawalLastDayValue,
     variables: {
       customer_name: customerName,
       customer_email: customerEmail,
@@ -729,7 +834,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       price_summary: frozenPriceSummary(receipt.pricing_snapshot),
       start_date: contractStartDateForEmail(receipt.starts_at),
       support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
-      cancellation_deadline: withdrawalLastDayForDisplay(withdrawalDeadline),
+      cancellation_deadline: withdrawalLastDayValue ?? "",
       portal_url: company.portalUrl ?? getBaseAppUrl(),
     },
   };
@@ -746,7 +851,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   } catch (error) {
     confirmationError = error;
   }
-  const coolingOffQueued = !withdrawalDeadline || await legalEmailQueued(() => sendCompanyEmail({
+  // Sent to every holder of the right, a sole trader included (no stored deadline).
+  const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(() => sendCompanyEmail({
     companyId: receipt.company_id,
     customerId: receipt.customer_id,
     eventKey: "contract.cooling_off_sent",
@@ -782,20 +888,23 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
 
 /** Archives and binds the confirmation PDF, then queues the confirmation email. */
 async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureReceipt, context: SignedReceiptContext) {
-  const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline } = context;
-  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
+  const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline, withdrawalRight, withdrawalLastDay: lastDay } = context;
+  const archivedPoa = await archiveOnlineSignaturePoaWithValidity(receipt, contractState.signature_snapshot);
+  const poaAttachment = archivedPoa?.attachment ?? null;
   const price = pricingFacts(receipt.pricing_snapshot);
   const legalVersions = legalVersionsForPdf(receipt);
   const legalChoices = signingLegalChoices(legalVersions, contractState.signature_snapshot, poaAttachment !== null);
   // Lag 2005:59 2 kap. 15 §: only the explicit request stored for this attempt counts.
-  const earlyStart = withdrawalDeadline
+  const earlyStart = lastDay
     ? await readEarlyStartChoice({ companyId: receipt.company_id, contractId: receipt.contract_id, signatureRequestId: receipt.request_id, signedAt: receipt.signed_at })
     : null;
+  const earlyStartRequested = lastDay ? earlyStart?.requested === true : null;
+  // An archived original is never rebuilt; it is read back below.
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
     content: "",
     contentType: "application/pdf",
-  } : buildAgreementPdfAttachment({
+  } : await renderAgreementPdfAttachment({
     companyName: company.legalName,
     brandName: company.name,
     organizationNumber: company.organizationNumber,
@@ -813,7 +922,12 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     signedAt: receipt.signed_at,
     startsAt: receipt.starts_at,
     withdrawalDeadline,
-    earlyStartRequested: withdrawalDeadline ? earlyStart?.requested === true : null,
+    withdrawalRight,
+    withdrawalLastDay: lastDay,
+    earlyStartRequested,
+    endsAt: receipt.ends_at,
+    automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot),
+    includeBillingEnd: true,
     offerReference: receipt.offer_reference,
     contractPublicationVersionId: receipt.contract_publication_version_id,
     pricePlanVersionId: receipt.price_plan_version_id,
@@ -830,6 +944,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     noticeMonths: price.noticeMonths,
     legalVersions,
     powerOfAttorney: legalChoices.powerOfAttorney,
+    powerOfAttorneyValidity: archivedPoa?.validity ?? null,
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,
   });
   let pdfBuffer: Buffer;
@@ -877,7 +992,8 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
         contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
       legal_document_ids: legalVersions.map((version) => version.id),
       receipt_legal_choices: receiptLegalChoicesSnapshot(legalChoices),
-      early_start_requested: withdrawalDeadline ? earlyStart?.requested === true : null,
+      early_start_requested: earlyStartRequested,
+      withdrawal_right: withdrawalRight,
     },
   });
 

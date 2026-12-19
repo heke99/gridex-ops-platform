@@ -165,6 +165,44 @@ describe('AVT-084 documented re-queue of an uncertain delivery', () => {
   })
 })
 
+describe('AVT-083/084 log of an undone re-queue', () => {
+  it('marks the decision as undone when the case changes during the re-queue, and keeps the row uncertain', async () => {
+    const db = seed(); port.db = db
+    await makeUncertain(db)
+    db.hooks.push(({ table, next }) => {
+      if (table === 'manual_email_outbox' && next.status === 'queued') request(db).metadata = { ...(request(db).metadata as Row), concurrent_reply: true }
+      return null
+    })
+    const result = await requeueUncertainManualEmail({ outboxId: OUT, companyId: CO, actorUserId: 'admin-7', ...decision })
+    db.hooks.length = 0
+    expect(result).toMatchObject({ ok: false })
+    expect(outbox(db).status).toBe('delivery_uncertain')
+    const history = (outbox(db).recipient_resolution as Row).requeue_history as Row[]
+    expect(history).toHaveLength(1)
+    expect(history[0]).toMatchObject({ decision: 'requeue', actor_user_id: 'admin-7', undone: { reason: 'case_changed' } })
+    expect(request(db).status).toBe('needs_review')
+  })
+  it('does not claim the re-queue was undone when the row could not be put back', async () => {
+    const db = seed(); port.db = db
+    await makeUncertain(db)
+    db.hooks.push(({ table, next }) => {
+      if (table === 'manual_email_outbox' && next.status === 'queued') request(db).metadata = { ...(request(db).metadata as Row), concurrent_reply: true }
+      // The worker claimed the re-queued row before it could be put back.
+      if (table === 'manual_email_outbox' && next.status === 'delivery_uncertain') return { code: '40001', message: 'synthetic conflict' }
+      return null
+    })
+    const result = await requeueUncertainManualEmail({ outboxId: OUT, companyId: CO, actorUserId: 'admin-7', ...decision })
+    db.hooks.length = 0
+    expect(result.ok).toBe(false)
+    expect(result.ok ? '' : result.error).not.toMatch(/ångrats/)
+    // The worker's final check stops the row: the case is not queued for sending.
+    port.sends = []
+    await processManualEmailOutbox({ companyId: CO })
+    expect(port.sends).toHaveLength(0)
+    expect(outbox(db).status).toBe('failed')
+  })
+})
+
 describe('AVT-084 admin action', () => {
   function form(fields: Record<string, string>) {
     const data = new FormData()

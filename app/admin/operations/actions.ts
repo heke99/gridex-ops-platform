@@ -221,12 +221,12 @@ export async function updateSupplierSwitchStatusFromAdminAction(
   const externalReference = formValue(formData, 'external_reference')?.trim() || null
 
   if (!requestId) throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
-  if (!isManualSwitchStatusSelection(status)) throw new Error('Välj en giltig manuell switchstatus.')
+  if (!isManualSwitchStatusSelection(status)) throw new Error('Välj en giltig status för leverantörsbytet.')
   const reloadMessage = 'Ladda om ärendet och kontrollera aktuell status innan du sparar.'
   if (!canEditManualSwitchStatus(expectedStatus) || !expectedUpdatedAt) throw new Error(reloadMessage)
 
   const current = await getSupplierSwitchRequestById(supabase, requestId)
-  if (!current?.company_id) throw new Error('Switchärendet hittades inte för bolaget.')
+  if (!current?.company_id) throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   if (current.status !== expectedStatus || current.updated_at !== expectedUpdatedAt) throw new Error(reloadMessage)
 
   const { data, error } = await supabase.rpc('gridex_update_manual_supplier_switch_status_v1', {
@@ -283,13 +283,13 @@ export async function validateSupplierSwitchBeforeProcessingAction(
   const request = await getSupplierSwitchRequestById(supabase, requestId)
 
   if (!request) {
-    throw new Error('Switchärendet hittades inte')
+    throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const site = await findCustomerSiteById(supabase, request.site_id)
 
   if (!site) {
-    throw new Error('Anläggningen för switchärendet hittades inte')
+    throw new Error('Anläggningen för leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const [meteringPoints, powersOfAttorney] = await Promise.all([
@@ -358,7 +358,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
       event: {
         eventType: 'validation_passed',
         eventStatus: 'ready_for_processing',
-        message: 'Validering godkänd. Ärendet flyttades från draft till queued och är redo för processing.',
+        message: 'Kontrollen är godkänd. Leverantörsbytet är redo att skickas.',
         payload: validationSnapshot,
       },
     })
@@ -502,7 +502,7 @@ export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
           requestId: request.id,
           actorUserId: access.userId,
           executionSource: 'bulk_admin_ready_queue',
-          executionNotes: 'Bulk-aktivering efter inbound PRODAT Z04 och uppnått bekräftat startdatum.',
+          executionNotes: 'Leveransen aktiverades i en gruppåtgärd efter nätägarens kunduppgifter och bekräftat startdatum.',
           authorizeTargetCompany: async (companyId) => {
             if (companyId !== requestCompanyId) throw new Error('Ärendets bolag ändrades sedan urvalet. Läs in kön på nytt.')
           },
@@ -569,7 +569,7 @@ export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
         switchRequestId: result.request.id,
         eventType: 'bulk_execution_completed',
         eventStatus: 'completed',
-        message: 'Leveransen aktiverades från ready-to-execute-kön efter Z04 och uppnått startdatum.',
+        message: 'Leveransen aktiverades från listan över klara åtgärder efter nätägarens kunduppgifter och bekräftat startdatum.',
         payload: {
           inboundZ04MessageId: request.inbound_z04_message_id ?? null,
           effectiveStartDate: readiness.effectiveStartDate,

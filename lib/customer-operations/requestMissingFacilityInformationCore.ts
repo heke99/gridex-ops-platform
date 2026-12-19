@@ -47,6 +47,7 @@ import {
   MANUAL_POA_SELECT,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
+  poaArchiveFailureIssue,
   poaScopeAllows,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
@@ -1066,8 +1067,11 @@ export async function requestMissingFacilityInformation(
     tenantCompanyName,
     tenantOrganizationNumber: tenantCompany.organizationNumber,
     actorUserId: input.actorUserId,
-  }) } catch {
-    const issue = { code: 'poa_document_archive_required', message: 'Fullmaktens originaldokument kunde inte verifieras och arkiveras. Kontrollera sparad godkänd text eller uppladdad PDF före utskick.' }
+  }) } catch (error) {
+    // Known causes (identity at acceptance, unsupported characters) keep their own status.
+    const known = poaArchiveFailureIssue(error)
+    const issue = known ? { code: known.code, message: known.message }
+      : { code: 'poa_document_archive_required', message: 'Fullmaktens originaldokument kunde inte verifieras och arkiveras. Kontrollera sparad godkänd text eller uppladdad PDF före utskick.' }
     await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: issue.code, lastErrorMessage: issue.message,
       missingFields: ['poa_document'], baseMetadata: (request.metadata as JsonRecord | null) ?? null })
     return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId: null,

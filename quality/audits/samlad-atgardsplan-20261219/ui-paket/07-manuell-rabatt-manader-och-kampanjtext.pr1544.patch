@@ -1,0 +1,175 @@
+diff --git a/__tests__/qb9-manual-discount-months-form.test.ts b/__tests__/qb9-manual-discount-months-form.test.ts
+new file mode 100644
+index 0000000..5d9310f
+--- /dev/null
++++ b/__tests__/qb9-manual-discount-months-form.test.ts
+@@ -0,0 +1,68 @@
++// Plan rows 14–15 (owner decision 2026-12-19): the customer card's manual contract form asks how many whole
++// months the customer discount lasts and sends it to the contract command; the campaign fields say they
++// label the discount and do not change the price.
++import React from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
++
++const io = vi.hoisted(() => ({ created: vi.fn() }))
++vi.mock('server-only', () => ({}))
++vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
++vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`) }, useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }))
++vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: vi.fn(async () => ({ userId: 'staff-a', permissions: ['contracts.write'] })) }))
++vi.mock('@/lib/supabase/server', () => ({
++  createSupabaseServerClient: vi.fn(async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'staff-a' } } }) } })),
++}))
++vi.mock('@/lib/tenant/entityGuards', () => ({
++  loadCustomerTenantContext: vi.fn(async () => ({ companyId: 'company-a' })),
++  assertContractTenant: vi.fn(), assertCustomerSiteTenant: vi.fn(), assertMeteringPointTenant: vi.fn(),
++}))
++vi.mock('@/lib/customer-contracts/db', async original => ({
++  ...await original<typeof import('@/lib/customer-contracts/db')>(),
++  createCustomerContract: vi.fn(async (input: unknown) => { io.created(input); throw new Error('CREATE_CAPTURED') }),
++}))
++vi.mock('@/lib/customer-contracts/signingMethod', async original => ({
++  ...await original<typeof import('@/lib/customer-contracts/signingMethod')>(),
++  resolveContractSigningChoice: () => ({ ok: true, createStatus: 'draft', errors: {} }),
++}))
++
++import { createContractAction } from '@/components/admin/customers/contracts/actions'
++import { CreateManualContractForm } from '@/components/admin/customers/contracts/ContractForms'
++
++function manualForm(months?: string) {
++  const form = new FormData()
++  form.set('customer_id', 'customer-a')
++  form.set('contract_name', 'Syntetiskt manuellt avtal')
++  form.set('contract_type', 'variable_monthly')
++  form.set('spot_markup_ore_per_kwh', '5')
++  form.set('campaign_name', 'Vinter')
++  form.set('discount_value', '20')
++  form.set('discount_unit', 'sek_month')
++  if (months !== undefined) form.set('discount_months', months)
++  return form
++}
++
++beforeEach(() => { io.created.mockReset() })
++
++describe('manual contract discount months', () => {
++  it('sends the whole months of the discount to the contract command', async () => {
++    await expect(createContractAction(manualForm('6'))).rejects.toThrow('CREATE_CAPTURED')
++    expect(io.created).toHaveBeenCalledWith(expect.objectContaining({ discountValue: 20, discountUnit: 'sek_month', discountMonths: 6, campaignName: 'Vinter' }))
++  })
++
++  it('sends no months when the field is empty, so the command refuses the discount with its own message', async () => {
++    await expect(createContractAction(manualForm(''))).rejects.toThrow('CREATE_CAPTURED')
++    expect(io.created).toHaveBeenCalledWith(expect.objectContaining({ discountMonths: null }))
++  })
++
++  it('the manual form has the months field and campaign text that does not promise a price effect', () => {
++    const html = renderToStaticMarkup(React.createElement(CreateManualContractForm, {
++      customerId: 'customer-a', siteOptions: [], meteringPointOptions: [],
++    } as unknown as React.ComponentProps<typeof CreateManualContractForm>))
++    expect(html).toMatch(/<input[^>]*name="discount_months"[^>]*>/)
++    expect(html).toContain('Rabattens längd (hela månader)')
++    expect(html).toContain('märker avtalets rabatt')
++    expect(html).not.toContain('så att kundkort och fakturering använder rätt underlag')
++    expect(html).not.toContain('name="invoice_fee_sek"')
++  })
++})
+diff --git a/components/admin/contracts/ContractOfferAdminForm.tsx b/components/admin/contracts/ContractOfferAdminForm.tsx
+index d15451d..5b9450c 100644
+--- a/components/admin/contracts/ContractOfferAdminForm.tsx
++++ b/components/admin/contracts/ContractOfferAdminForm.tsx
+@@ -446,6 +446,11 @@ export default function ContractOfferAdminForm({
+         <summary className="cursor-pointer text-sm font-black text-slate-800">
+           Beskrivning och kampanj (valfritt)
+         </summary>
++        <p className="mt-3 text-xs leading-5 text-slate-700">
++          Kampanjnamn och kampanjkod märker erbjudandets rabatt och blir namnet på rabattraden på fakturan.
++          De ändrar inte priset. Ett erbjudande med kampanjnamn eller kampanjkod måste ha en rabatt med
++          rabattperiod (steg 4). Kampanjversionen ensam är ingen kampanj.
++        </p>
+         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+           <input aria-label="Kampanjnamn" name="campaign_name" defaultValue={offer?.campaign_name ?? ""} placeholder="Kampanjnamn" className={controlClass} />
+           <input aria-label="Kampanjkod" name="campaign_code" defaultValue={offer?.campaign_code ?? ""} placeholder="Kampanjkod" className={controlClass} />
+diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
+index ecafe1f..d133d33 100644
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -184,7 +184,7 @@ function CampaignVersionFields({
+   return (
+     <SectionCard
+       title="Kampanj och prisversion"
+-      description={readOnly ? "Kampanj- och versionsuppgifter kommer från avtalsmallen. Byt mall för att ändra dem." : "Här kopplas avtalet till kampanj, prisversion och villkor så att kundkort och fakturering använder rätt underlag."}
++      description={readOnly ? "Kampanj- och versionsuppgifter kommer från avtalsmallen. Byt mall för att ändra dem." : "Kampanjnamn, kampanjkod och kampanjversion märker avtalets rabatt och syns på rabattraden på fakturan. De ändrar inte priset: rabatten och hur många månader den gäller anges under Tillägg, rabatter och moms. Prisversion och villkorsversion är referenser."}
+     >
+       <div className="grid gap-4 md:grid-cols-2">
+         <Field label="Kampanjnamn">
+@@ -298,6 +298,24 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
+           </select>
+         </Field>
+ 
++        <Field label="Rabattens längd (hela månader)">
++          <input
++            name="discount_months"
++            type="number"
++            min={1}
++            step={1}
++            inputMode="numeric"
++            readOnly={readOnly || Boolean(contract && usesAtomicUnsignedEdit(contract))}
++            defaultValue={(contract as { discount_months?: number | null } | undefined)?.discount_months ?? ""}
++            placeholder="Ex. 12"
++            aria-describedby="discount-months-help"
++            className={inputClassName()}
++          />
++          <span id="discount-months-help" className="mt-1 block text-xs text-slate-600">
++            Krävs när avtalet har rabatt. Räknas i hela fakturamånader från leveransstart.
++          </span>
++        </Field>
++
+         <Field label="Startavgift (SEK)">
+           <input
+             name="start_fee_sek"
+diff --git a/components/admin/customers/contracts/actions.ts b/components/admin/customers/contracts/actions.ts
+index 0c3508f..f0083c9 100644
+--- a/components/admin/customers/contracts/actions.ts
++++ b/components/admin/customers/contracts/actions.ts
+@@ -854,6 +854,8 @@ export async function createContractAction(formData: FormData) {
+   const greenFeeValue = parseNumberOrNull(formData.get('green_fee_value'))
+   const discountValue = parseNumberOrNull(formData.get('discount_value'))
+   const discountUnit = parseStringOrNull(formData.get('discount_unit'))
++  // Plan row 14: whole months the customer discount lasts (frozen as the discount price row).
++  const discountMonths = parseIntOrNull(formData.get('discount_months'))
+   const startFeeSek = parseNumberOrNull(formData.get('start_fee_sek'))
+   const adminFeeSek = parseNumberOrNull(formData.get('admin_fee_sek'))
+   const breakFeeSek = parseNumberOrNull(formData.get('break_fee_sek'))
+@@ -891,6 +893,7 @@ export async function createContractAction(formData: FormData) {
+     termsVersion,
+     discountValue,
+     discountUnit,
++    discountMonths,
+     startFeeSek,
+     adminFeeSek,
+     breakFeeSek,
+@@ -1018,7 +1021,7 @@ function controlledContractUpdateError(error: unknown): unknown {
+ }
+ 
+ const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const
+-const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
++const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'discount_months', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
+ const SEALED_DATE_FIELDS = ['starts_at', 'ends_at', 'signed_at'] as const
+ 
+ /** True when a submitted value differs from a column the database seals once
+@@ -1215,6 +1218,8 @@ export async function updateContractAction(formData: FormData) {
+   const greenFeeValue = parseNumberOrNull(formData.get('green_fee_value'))
+   const discountValue = parseNumberOrNull(formData.get('discount_value'))
+   const discountUnit = parseStringOrNull(formData.get('discount_unit'))
++  // An absent field keeps the stored length.
++  const discountMonths = formData.has('discount_months') ? parseIntOrNull(formData.get('discount_months')) : (before as { discount_months?: number | null }).discount_months ?? null
+   const startFeeSek = parseNumberOrNull(formData.get('start_fee_sek'))
+   const adminFeeSek = parseNumberOrNull(formData.get('admin_fee_sek'))
+   const breakFeeSek = parseNumberOrNull(formData.get('break_fee_sek'))
+@@ -1252,6 +1257,7 @@ export async function updateContractAction(formData: FormData) {
+       termsVersion,
+       discountValue,
+       discountUnit,
++      discountMonths,
+       startFeeSek,
+       adminFeeSek,
+       breakFeeSek,

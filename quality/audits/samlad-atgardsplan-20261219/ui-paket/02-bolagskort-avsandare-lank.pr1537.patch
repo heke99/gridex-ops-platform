@@ -1,0 +1,71 @@
+diff --git a/__tests__/company-detail-disabled-email-readiness.test.ts b/__tests__/company-detail-disabled-email-readiness.test.ts
+index 2e9a593..7c21c16 100644
+--- a/__tests__/company-detail-disabled-email-readiness.test.ts
++++ b/__tests__/company-detail-disabled-email-readiness.test.ts
+@@ -60,9 +60,19 @@ describe('company detail reads disabled sender configuration without dispatching
+     expect(html).toContain('Avsändaren är inte konfigurerad för utskick')
+     expect(html).not.toContain('Testmail skickas via plattformens fallback')
+     expect(html).not.toContain('Aktiv avsändare:')
+-    expect(html).toContain('Avsändarnamn')
++    expect(html).toContain('href="/admin/company-settings/avsandare-och-f-skatt"')
++    expect(html).not.toContain('name="sender_email"')
+     expect(ports.sender).not.toHaveBeenCalled()
+   })
++  it('links to Avsändare och F-skatt and says legal mail goes from the platform sender until the domain is verified', async () => {
++    ports.settings.mockResolvedValue({ sender_mode: 'fallback_platform_sender', fallback_allowed: true, is_active: true, verification_status: 'pending_dns' })
++    ports.sender.mockResolvedValue({ from: 'Synthetic via plattformen <noreply@example.invalid>', senderEmail: 'noreply@example.invalid', mode: 'fallback_platform_sender', sendReady: true })
++    const html = renderToStaticMarkup(findEmail(await load())!)
++    expect(html).toContain('href="/admin/company-settings/avsandare-och-f-skatt"')
++    expect(html).toContain('Tills domänen är verifierad skickas alla kundmejl, även juridiska, från plattformens avsändare med bolagets namn och svarsadress.')
++    expect(html).not.toContain('blockeras tills bolagets domän är verifierad')
++    expect(html).not.toContain('name="sender_name"')
++  })
+   it('preserves enabled verified sender display', async () => {
+     ports.settings.mockResolvedValue({ sender_mode: 'verified_domain', is_active: true, verification_status: 'verified' })
+     ports.sender.mockResolvedValue({ from: 'Synthetic <sender@example.invalid>', senderEmail: 'sender@example.invalid', mode: 'verified_domain', sendReady: true })
+diff --git a/app/admin/companies/[id]/page.tsx b/app/admin/companies/[id]/page.tsx
+index 26b4dfb..f27c414 100644
+--- a/app/admin/companies/[id]/page.tsx
++++ b/app/admin/companies/[id]/page.tsx
+@@ -32,7 +32,6 @@ import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './com
+ import {
+   checkCompanyDomainVerificationAction,
+   resetEmailTemplateAction,
+-  saveCompanyEmailSettingsAction,
+   seedDefaultCompanyEmailAction,
+   sendCompanyTestEmailAction,
+   startCompanyDomainVerificationAction,
+@@ -1169,15 +1168,15 @@ function CompanyEmailSection({
+ 
+       <section id="email-avsändare" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+         <h3 className="text-lg font-black text-slate-950">1. Avsändare</h3>
+-        <form action={saveCompanyEmailSettingsAction} className="mt-5 grid gap-4 md:grid-cols-2">
+-          <input type="hidden" name="company_id" value={company.id} />
+-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarnamn</span><input name="sender_name" defaultValue={settings?.sender_name ?? company.name} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarmail</span><input name="sender_email" type="email" defaultValue={settings?.sender_email ?? ''} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Reply-to</span><input name="reply_to_email" type="email" defaultValue={settings?.reply_to_email ?? ''} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Kontaktmail för kundkommunikation</span><input name="support_email" type="email" defaultValue={settings?.support_email ?? company.primary_contact_email ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+-          <label className="grid gap-1 md:col-span-2"><span className="text-xs font-bold text-slate-700">Domän</span><input name="domain" defaultValue={settings?.domain ?? ''} placeholder="bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
+-          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara</button></div>
+-        </form>
++        <p className="mt-3 text-sm font-semibold leading-6 text-slate-700">
++          Avsändarnamn, avsändaradress, svarsadress och domän ändras på sidan Avsändare och F-skatt. Sidan gäller det bolag som är valt i bolagsväljaren.
++        </p>
++        <p className="mt-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm font-semibold text-sky-950">
++          Tills domänen är verifierad skickas alla kundmejl, även juridiska, från plattformens avsändare med bolagets namn och svarsadress.
++        </p>
++        <Link href="/admin/company-settings/avsandare-och-f-skatt" className="mt-4 inline-flex rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">
++          Öppna Avsändare och F-skatt
++        </Link>
+       </section>
+ 
+       <section id="email-domänverifiering" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+@@ -1190,7 +1189,7 @@ function CompanyEmailSection({
+         <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
+           {settingStatus === 'verified'
+             ? 'Domänen är verifierad för sändning. Juridiskt viktiga utskick skickas från bolagets egen avsändare.'
+-            : 'Domänen är inte verifierad för sändning ännu. Juridiska och kritiska kundmail blockeras tills bolagets domän är verifierad. Icke-kritiska testutskick kan använda plattformens fallback-avsändare om den är konfigurerad och tillåten.'}
++            : 'Domänen är inte verifierad för sändning ännu. Tills den är verifierad skickas alla kundmejl, även juridiska, från plattformens avsändare med bolagets namn och svarsadress.'}
+         </p>
+         {notes.length > 0 ? (
+           <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950">

@@ -40,6 +40,16 @@ export const PRICE_UNIT_OPTIONS: PricingUnitOption[] = [
   },
 ]
 
+/**
+ * The unit help on the price-engine page. It never names a per-invoice unit as
+ * an example: electricity has no invoice fee (9 kap. 27 § ellagen (1997:857)).
+ * A portfolio management fee per invoice is set on the portfolio offer.
+ */
+export const PRICE_UNIT_HELP_TEXT =
+  '8 öre/kWh räknas som 0,08 kr/kWh. 0,08 kr/kWh används direkt. Fasta avgifter i kr/mån delas inte med 100. '
+  + 'Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen), så ingen avgift per faktura kan läggas till här. '
+  + 'En förvaltningsavgift per faktura för portföljavtal anges på portföljerbjudandet.'
+
 export function findPricingUnitOption(value: string | null | undefined): PricingUnitOption | null {
   const normalized = value?.trim()
   if (!normalized) return null

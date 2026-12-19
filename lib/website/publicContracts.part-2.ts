@@ -6,6 +6,7 @@ import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 import { commonFixedPriceOrePerKwh, fixedAreaPricesFromSnapshot } from "@/lib/pricing/fixedAreaPricing"
 import { priceTextWithoutInvoiceFee } from "@/lib/pricing/electricityInvoiceFee"
+import { discountPeriodText } from "@/lib/pricing/contractPricingVersioning"
 import { publicReference } from "@/lib/integrations/publicReferences"
 
 import { type PublicContractPriceOption } from "@/lib/external-contracts/publicContractModel"
@@ -257,6 +258,8 @@ export function publicContractResponse(offer: PublicContractOffer) {
               amount: offer.discount_value,
               unit: offer.discount_unit,
               duration_months: offer.discount_months,
+              // AVT-060: how long the discount lasts, then the ordinary price.
+              period_text: discountPeriodText({ durationMonths: offer.discount_months, unit: offer.discount_unit }),
               calculation_inclusion: "included",
               website_visibility: visibilityMode(
                 "campaign_discount",

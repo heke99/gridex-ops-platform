@@ -340,6 +340,9 @@ export function publicPortalPowerOfAttorney(
     // valid / upcoming / expired / revoked / replaced / not_yet_valid / awaiting_signature.
     // Null when the read fell back to columns that cannot prove the acceptance.
     validity_status: 'accepted_at' in row || 'signed_at' in row ? poaValidityStatus(row, new Date()).state : null,
+    // AVT-099: each actual date with its own meaning; a missing date stays null (unknown).
+    expires_at: text(row.expires_at),
+    revoked_at: text(row.revoked_at),
     created_at: text(row.created_at),
   }
 }

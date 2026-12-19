@@ -1,0 +1,85 @@
+import { formatInvoiceMoney } from '@/lib/format/money'
+
+// QB8 (owner decisions 2026-12-19): the one place that words credit notes, deductions and amounts to pay.
+// The customer portal (list and detail), the customer API's view helpers, the staff invoice view, the
+// customer card's credit view and the credit route all use these texts so every view agrees:
+//   * an original invoice always shows its full amount to pay; a credit note against it is not shown there;
+//   * the credit is shown on the invoice where it is deducted: one "Avdrag" line per credit note and the
+//     amount to pay ("Att betala");
+//   * a credit note on an invoice with deductions is capped at that invoice's amount to pay.
+
+export const AMOUNT_TO_PAY_LABEL = 'Att betala'
+export const INVOICE_AMOUNT_LABEL = 'Fakturabelopp'
+export const PENDING_CREDIT_TITLE = 'Kredit till nästa faktura'
+export const PENDING_CREDIT_REMAINING_LABEL = 'Kvarstående att dra av'
+
+export type DeductionNoteText = {
+  creditNumber: string
+  originalInvoiceNumber: string
+  /** Deducted on the invoice, inc. VAT, positive. */
+  amountIncVat: number
+  released: boolean
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+export const CREDIT_RELEASED_SUFFIX = ' · frigjord, dras på en senare faktura'
+
+/** "Avdrag kreditnota KR-000001 (faktura F-1001)", for views that show the amount in its own column. */
+export function creditDeductionLabel(note: Pick<DeductionNoteText, 'creditNumber' | 'originalInvoiceNumber'>): string {
+  return `Avdrag kreditnota ${note.creditNumber} (faktura ${note.originalInvoiceNumber})`
+}
+
+/** "Avdrag kreditnota KR-000001 (faktura F-1001): −145,00 kr", marked when released by a cancellation. */
+export function creditDeductionLineText(note: DeductionNoteText, currency?: string | null): string {
+  return `${creditDeductionLabel(note)}: −${formatInvoiceMoney(note.amountIncVat, currency)}`
+    + (note.released ? CREDIT_RELEASED_SUFFIX : '')
+}
+
+/** "Avdragna kreditnotor: 355,00 kr · Att betala: 145,00 kr" when credit notes were deducted, otherwise null. */
+export function creditDeductionSummaryText(deducted: unknown, toPay: unknown, currency?: string | null): string | null {
+  if (!finite(deducted) || deducted <= 0 || !finite(toPay)) return null
+  return `Avdragna kreditnotor: ${formatInvoiceMoney(deducted, currency)} · ${AMOUNT_TO_PAY_LABEL}: ${formatInvoiceMoney(toPay, currency)}`
+}
+
+/**
+ * What the customer is asked to pay on an invoice: the read model's remaining amount (the invoice's own amount
+ * to pay after deductions on it, never reduced by credit notes issued against it), otherwise its total.
+ */
+export function invoiceAmountDue(invoice: { amount_inc_vat?: number | null; amount_to_pay?: number | null; remaining_amount?: number | null }): number | null {
+  if (finite(invoice.amount_to_pay)) return invoice.amount_to_pay
+  if (finite(invoice.remaining_amount)) return invoice.remaining_amount
+  return finite(invoice.amount_inc_vat) ? invoice.amount_inc_vat : null
+}
+
+/** "Högst 300,00 kr kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat)." */
+export function creditableRemainingText(maxIncVat: number, currency?: string | null): string {
+  return `Högst ${formatInvoiceMoney(Math.max(maxIncVat, 0), currency)} kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat).`
+}
+
+/** The refusal when a credit note would exceed what the customer was charged; names the maximum when known. */
+export function creditCapExceededMessage(maxIncVat: number | null, currency?: string | null): string {
+  const base = 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor.'
+  if (maxIncVat === null || !Number.isFinite(maxIncVat)) return base
+  if (maxIncVat <= 0) return `${base} Inget mer kan krediteras på fakturan.`
+  return `${base} Högst ${formatInvoiceMoney(maxIncVat, currency)} kan krediteras.`
+}
+
+/** Status of a credit note on the customer card. */
+export function pendingCreditStatusText(note: { remainingIncVat: number; deductedIncVat: number; deductible: boolean }): string {
+  if (note.remainingIncVat <= 0) return 'Helt avdragen'
+  if (!note.deductible) return 'Dras inte av automatiskt (originalfakturan skickades inte via Capway)'
+  return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
+}
+
+/** One deduction of a credit note on the customer card, with the invoice it was deducted on. */
+export function pendingCreditAllocationText(allocation: {
+  targetInvoiceNumber: string | null; amountIncVat: number; date: string; released: boolean
+}, currency?: string | null): string {
+  const invoice = allocation.targetInvoiceNumber ?? 'utan nummer'
+  return allocation.released
+    ? `Frigjord ${allocation.date}: ${formatInvoiceMoney(allocation.amountIncVat, currency)} från faktura ${invoice} (makulerad)`
+    : `Avdragen ${allocation.date}: ${formatInvoiceMoney(allocation.amountIncVat, currency)} på faktura ${invoice}`
+}

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: [] as Row[], completions: [] as Row[], failArchive:false, failCompletion:false }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: [] as Row[], completions: [] as Row[], failArchive:false, failCompletion:false, archiveError:null as Error|null }))
 function query(table:string) {
   const filters:Array<(r:Row)=>boolean>=[]; let single=false; let patch:Row|null=null
   const q={ select:()=>q, eq:(key:string,value:unknown)=>{filters.push(r=>key.includes('->>')?String((r[key.split('->>')[0]] as Row)?.[key.split('->>')[1]])===value:r[key]===value);return q},
@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(t:string)=>query(t
 }}}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses',()=>({requireContractRecordsAvailable:async()=>undefined}))
 vi.mock('@/lib/customers/poaDocuments',()=>({ensurePoaPdfArchive:async(scope:Row)=>{
-  io.archives.push(scope);if(io.failArchive)throw Error('archive unavailable')
+  io.archives.push(scope);if(io.archiveError)throw io.archiveError;if(io.failArchive)throw Error('archive unavailable')
   const pdf=Buffer.from('%PDF-1.7 synthetic fixture bytes')
   const sha=createHash('sha256').update(pdf).digest('hex')
   const poa=io.tables.powers_of_attorney[0]
@@ -37,7 +37,7 @@ const signedAt='2026-10-28T10:00:00.000Z'
 const receipt={company_id:'company-a',customer_id:'customer-a',contract_id:'contract-a',request_id:'request-a',signed_at:signedAt,signature_snapshot_sha256:'sig-original'}
 const poa=()=>io.tables.powers_of_attorney[0]
 beforeEach(()=>{
-  io.archives=[];io.completions=[];io.failArchive=false;io.failCompletion=false
+  io.archives=[];io.completions=[];io.failArchive=false;io.failCompletion=false;io.archiveError=null
   io.tables={
     customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',signed_at:signedAt,signature_snapshot_sha256:'sig-original',
       contract_product_version_id:'product-a',contract_publication_version_id:'publication-a',customer_site_id:'site-a',site_id:'site-a',signature_snapshot:{schema:'gridex_online_contract_signature_v2',power_of_attorney_snapshot:{power_of_attorney_id:'poa-a'},signature_request_id:'request-a'}}],
@@ -80,6 +80,23 @@ describe('online POA private archive continuation',()=>{
     const second=await recoverPendingOnlineSignaturePoas()
     expect(second.results[0].state).toBe('archived');expect(io.completions).toHaveLength(1)
     expect(poa().evidence_payload).toEqual(before)
+  })
+  it.each([
+    {code:'poa_acceptance_identity_uncertain',field:'uncertain',value:['signer_identity'],detail:{uncertain:['signer_identity']},message:'Signerarens identitet är osäker.'},
+    {code:'poa_pdf_unsupported_characters',field:'codePoints',value:['U+1F600'],detail:{code_points:['U+1F600']},message:'Fullmakten innehåller tecken som inget teckensnitt kan visa.'},
+  ])('a $code archive failure keeps its own status and message',async({code,field,value,detail,message})=>{
+    io.archiveError=Object.assign(new Error(message),{code,[field]:value})
+    const run=await recoverPendingOnlineSignaturePoas()
+    expect(run.results[0]).toEqual({powerOfAttorneyId:'poa-a',state:'pending',issue:code})
+    expect((poa().metadata as Row).online_signature_archive_last_error).toBe(code)
+    expect((poa().metadata as Row).online_signature_archive_last_error_detail).toEqual(detail)
+    expect(io.tables.customer_operation_jobs[0].last_error).toBe(`${code}: ${message}`)
+    expect(io.completions).toHaveLength(0)
+  })
+  it('an unknown archive failure keeps the generic status',async()=>{
+    io.failArchive=true
+    await recoverPendingOnlineSignaturePoas()
+    expect((poa().metadata as Row).online_signature_archive_last_error).toBe('poa_archive_retry_pending')
   })
   it('never reports completion when the atomic completion RPC fails',async()=>{
     io.failCompletion=true;await expect(archiveOnlineSignaturePoa(receipt)).rejects.toThrow('completion unavailable')

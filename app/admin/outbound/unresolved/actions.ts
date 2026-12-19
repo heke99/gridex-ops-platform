@@ -29,14 +29,14 @@ function assertOutboundTenantAccess(params: {
   if (isPlatformAdminContext(params.access)) return
   const companyId = params.companyId ?? null
   if (!companyId) {
-    throw new Error('Outbound-raden saknar company_id och kan inte hanteras av tenant-användare.')
+    throw new Error('Utskicket tillhör inte ditt bolag.')
   }
 }
 
 function cannotResolveOutboundRoute(reason: string): Error {
   if (reason === 'stale') return new Error('Utskicket har ändrats. Ladda om sidan innan du försöker igen.')
-  if (reason === 'route_unavailable') return new Error('Vald route är inte tillgänglig för utskicket.')
-  return new Error('Kontrollera utskickets transporthistorik innan du ändrar routen.')
+  if (reason === 'route_unavailable') return new Error('Den valda anslutningen kan inte användas för utskicket.')
+  return new Error('Kontrollera utskickets transporthistorik innan du byter anslutning.')
 }
 
 async function getActor() {
@@ -99,7 +99,7 @@ export async function rerunUnresolvedRouteResolutionAction(
   const customerId = formValue(formData, 'customer_id') ?? ''
 
   if (!outboundRequestId || !customerId) {
-    throw new Error('outbound_request_id och customer_id krävs')
+    throw new Error('Utskicket kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const before = await getOutboundRequestById(outboundRequestId)
@@ -110,7 +110,7 @@ export async function rerunUnresolvedRouteResolutionAction(
 
   const scopedCompanyId = await resolveActionCompanyScope(access)
   if (!isPlatformAdminContext(access) && before.company_id !== scopedCompanyId) {
-    throw new Error('Du saknar åtkomst till denna outbound request.')
+    throw new Error('Du saknar åtkomst till det här utskicket.')
   }
   assertOutboundTenantAccess({ access, companyId: before.company_id })
 
@@ -133,9 +133,10 @@ export async function assignRouteToUnresolvedOutboundAction(
   const communicationRouteId = formValue(formData, 'communication_route_id') ?? ''
   const customerId = formValue(formData, 'customer_id') ?? ''
 
-  if (!outboundRequestId || !communicationRouteId || !customerId) {
-    throw new Error('outbound_request_id, communication_route_id och customer_id krävs')
+  if (!outboundRequestId || !customerId) {
+    throw new Error('Utskicket kunde inte hittas. Ladda om sidan och försök igen.')
   }
+  if (!communicationRouteId) throw new Error('Välj en anslutning för utskicket.')
 
   const before = await getOutboundRequestById(outboundRequestId)
 
@@ -145,7 +146,7 @@ export async function assignRouteToUnresolvedOutboundAction(
 
   const scopedCompanyId = await resolveActionCompanyScope(access)
   if (!isPlatformAdminContext(access) && before.company_id !== scopedCompanyId) {
-    throw new Error('Du saknar åtkomst till denna outbound request.')
+    throw new Error('Du saknar åtkomst till det här utskicket.')
   }
   assertOutboundTenantAccess({ access, companyId: before.company_id })
 

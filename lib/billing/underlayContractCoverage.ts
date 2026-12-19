@@ -39,7 +39,13 @@ export function contractCoversSegment(
   const fixedEnd = text(contract.ends_at) ?? text(contract.end_date);
   // A registered notice can store a proposed date in ended_at while the
   // contract is still active. Actual delivery is bounded separately by segmentBounds.
-  const actualEnd = contract.status === "terminated" ? text(contract.ended_at) : null;
+  // Owner decisions 2026-12-19: a contract ended by its supply end is billed to
+  // the confirmed market end, capped at ends_at (fixed term) or the stored
+  // notice-period end (tillsvidare); ended_at only stamps the civil supply end
+  // there. segmentBounds caps that segment with the database's contract cap
+  // (contract_last_billing_day_v1), so ended_at does not bound its coverage.
+  const supplyEndTermination = contract.termination_reason === "supply_end";
+  const actualEnd = contract.status === "terminated" && !supplyEndTermination ? text(contract.ended_at) : null;
   const endsAt =
     fixedEnd && actualEnd
       ? stockholmCivilDate(fixedEnd) <= stockholmCivilDate(actualEnd)

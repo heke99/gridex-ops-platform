@@ -39,9 +39,10 @@ describe('withInvoiceCreditTotals', () => {
     ])
     // QB6-4: the v2 read function returns the same totals (plus deductions) in one call.
     expect(io.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2', args: { p_company_id: company, p_invoice_ids: [invoiceA, invoiceB] } }])
+    // QB8-1: the credit note against invoice B does not reduce what B asks the customer to pay.
     expect(rows.map(({ credited_amount, remaining_amount }) => ({ credited_amount, remaining_amount }))).toEqual([
       { credited_amount: 0, remaining_amount: 375 },
-      { credited_amount: 125, remaining_amount: 250 },
+      { credited_amount: 125, remaining_amount: 375 },
       { credited_amount: 0, remaining_amount: 375 },
     ])
   })
@@ -79,11 +80,12 @@ describe('publicPortalInvoice credit fields', () => {
 })
 
 describe('portalInvoiceCreditLine', () => {
-  it('is shown only when something has been credited', () => {
-    expect(portalInvoiceCreditLine({ credited_amount: 0, remaining_amount: 375, currency: 'SEK' })).toBeNull()
-    expect(portalInvoiceCreditLine({ credited_amount: null, remaining_amount: null, currency: 'SEK' })).toBeNull()
-    const line = portalInvoiceCreditLine({ credited_amount: 125, remaining_amount: 250, currency: 'SEK' })
-    expect(line).toMatch(/^Krediterat: 125.* · Kvar att betala: 250/)
-    expect(portalInvoiceCreditLine({ credited_amount: 375, remaining_amount: 0, currency: 'SEK' })).toMatch(/Kvar att betala: 0/)
+  // QB8-1: the credit is never shown on the invoice it was issued against, only where it is deducted.
+  it('is shown only where credit notes were deducted', () => {
+    expect(portalInvoiceCreditLine({ currency: 'SEK' })).toBeNull()
+    expect(portalInvoiceCreditLine({ credit_deducted_amount: null, amount_to_pay: null, currency: 'SEK' })).toBeNull()
+    const line = portalInvoiceCreditLine({ credit_deducted_amount: 125, amount_to_pay: 250, currency: 'SEK' })
+    expect(line?.replace(/\u00a0|\u202f/g, ' ')).toBe('Avdragna kreditnotor: 125,00 kr · Att betala: 250,00 kr')
+    expect(line).not.toMatch(/Krediterat|Kvar att betala/)
   })
 })

@@ -19,7 +19,9 @@ vi.mock('@/lib/customer-contracts/documents', () => ({
   downloadAndVerifyCustomerContractDocument: h.download,
   CUSTOMER_CONTRACT_DOCUMENT_BUCKET: 'customer-contract-documents',
 }))
-vi.mock('@/lib/customer-contracts/agreementPdf', async (importOriginal) => ({ ...(await importOriginal<object>()), buildAgreementPdfAttachment: () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
+vi.mock('@/lib/customer-contracts/agreementPdf', async (importOriginal) => ({ ...(await importOriginal<object>()),
+  buildAgreementPdfAttachment: () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }),
+  renderAgreementPdfAttachment: async () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: h.send }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: vi.fn(async () => ({ name: 'Tenant A', legalName: 'Tenant A AB', snapshotSha256: 'c'.repeat(64), supportEmail: 'support@example.invalid' })) }))
 vi.mock('@/lib/supabase/service', () => ({

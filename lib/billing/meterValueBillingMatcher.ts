@@ -4,6 +4,8 @@ import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { evaluateBillingGate, type BillingGateStatus } from '@/lib/billing/billingGate'
 import { loadQualifiedBillingValues } from './sourceBasis'
+import { loadSupplyEndCaps } from './supplyEndCaps'
+import { marketEndExtensionEnd } from './underlayIntervals'
 import { readReplacedBoundProjection } from '@/lib/metering/normalizeMeteringValues'
 
 type CanonicalBillingStatus = 'pending_match' | 'billable' | 'blocked' | 'conflict'
@@ -184,13 +186,26 @@ export async function updateMeterValueBillingReadiness(params: {
     .eq('metering_point_id', meteringPointId)
     .in('status', ['active', 'confirmed_by_grid_owner', 'ending', 'ended'])
     .lte('start_date', periodStart)
-    .or(`end_date.is.null,end_date.gte.${periodEnd}`)
+    // An ended supply also covers values after its civil end up to its
+    // market-end extension (owner decisions 2026-12-19); checked below.
+    .or(`end_date.is.null,end_date.gte.${periodEnd},and(status.eq.ended,market_end_at.gte.${periodEndRaw})`)
     .or(`market_start_at.is.null,and(market_start_at.lte.${periodStartRaw},or(market_end_at.is.null,market_end_at.gte.${periodEndRaw}))`)
     .or(`status.neq.ending,and(market_start_at.lte.${periodStartRaw},market_end_at.gte.${periodEndRaw},source_end_message_id.not.is.null,end_date.not.is.null)`)
     .order('market_start_at', { ascending: true, nullsFirst: false })
     .limit(3)
   if (periodsResponse.error) throw periodsResponse.error
-  const civilCandidates = (periodsResponse.data ?? []) as Array<Record<string, unknown>>
+  const loaded = (periodsResponse.data ?? []) as Array<Record<string, unknown>>
+  // A period ending before the value is kept only when its market-end extension
+  // (earlier of the confirmed market end and the contract's last billable day,
+  // never after a move-out; read within the company) covers the whole value.
+  const pastCivilEnd = loaded.filter(row => typeof row.end_date === 'string' && row.end_date < periodEnd)
+  const extensionCaps = pastCivilEnd.length ? await loadSupplyEndCaps(companyId, pastCivilEnd) : new Map()
+  const extensionEnds = new Map<string, string>()
+  for (const row of pastCivilEnd) {
+    const end = marketEndExtensionEnd(row, extensionCaps.get(String(row.id)))
+    if (end !== null && Date.parse(end) >= Date.parse(periodEndRaw)) extensionEnds.set(String(row.id), end)
+  }
+  const civilCandidates = loaded.filter(row => !pastCivilEnd.includes(row) || extensionEnds.has(String(row.id)))
   // Only source periods with exact market boundaries can authorize readiness.
   // Preserve legacy no-proof diagnostics if no exact candidate was returned.
   const exactCandidates = civilCandidates.filter(row => typeof row.market_start_at === 'string')
@@ -225,6 +240,7 @@ export async function updateMeterValueBillingReadiness(params: {
     sourceMessage,
     qualifyTerminatedSupplyOnWrite: true,
     allowEstimatedValues: params.allowEstimatedValues,
+    marketEndExtensionEnd: typeof period?.id === 'string' ? extensionEnds.get(period.id) ?? null : null,
   })
   let gate: Pick<typeof evaluated, 'status' | 'eligible' | 'reasons' | 'snapshot'> = evaluated
   const persist = () => persistBillingGate({

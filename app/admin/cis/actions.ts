@@ -253,8 +253,8 @@ async function syncSwitchRequestFromOutbound(params: {
         failureReason:
           outboundRequest.failure_reason ??
           (outboundRequest.status === 'cancelled'
-            ? 'Outbound dispatch avbröts manuellt.'
-            : 'Outbound dispatch misslyckades.'),
+            ? 'Utskicket avbröts manuellt.'
+            : 'Utskicket misslyckades.'),
       })
     }
 
@@ -277,7 +277,7 @@ export async function saveCommunicationRouteAction(
     : companyScope.companyId
 
   if (!isPlatformAdminContext(access) && !companyId) {
-    throw new Error('Aktiv bolagskoppling saknas. Route kan inte sparas utan tenant-scope.')
+    throw new Error('Välj bolag först.')
   }
 
   const saved = await saveCommunicationRoute({
@@ -339,7 +339,7 @@ export async function queueOutboundRequestAction(
   const actor = await getActor()
   const customerId = formValue(formData, 'customer_id') ?? ''
 
-  if (!customerId) throw new Error('customer_id krävs')
+  if (!customerId) throw new Error('Kunden kunde inte hittas. Ladda om sidan och försök igen.')
 
   await assertEntityCompanyAccess({
     actorUserId: actor.id,
@@ -409,7 +409,7 @@ export async function updateOutboundRequestStatusAction(
   const status = formValue(formData, 'status')
 
   if (!outboundRequestId || !customerId) {
-    throw new Error('outbound_request_id och customer_id krävs')
+    throw new Error('Utskicket kunde inte hittas. Ladda om sidan och försök igen.')
   }
   if (!originalStatus || !status) throw new Error('Ladda om utskicket innan du sparar.')
 
@@ -510,7 +510,7 @@ export async function updateGridOwnerDataRequestStatusAction(
   const originalStatus = formValue(formData, 'original_status')
   const status = formValue(formData, 'status')
 
-  if (!requestId || !customerId) throw new Error('request_id och customer_id krävs')
+  if (!requestId || !customerId) throw new Error('Begäran till nätägaren kunde inte hittas. Ladda om sidan och försök igen.')
   if (!originalStatus || !status) throw new Error('Ladda om nätägarbegäran innan du sparar.')
 
   const companyId = await assertEntityCompanyAccess({
@@ -583,7 +583,7 @@ export async function updatePartnerExportStatusAction(
   const status = formValue(formData, 'status')
 
   if (!exportId || !customerId) {
-    throw new Error('export_id och customer_id krävs')
+    throw new Error('Partnerexporten kunde inte hittas. Ladda om sidan och försök igen.')
   }
   if (!originalStatus || !status) throw new Error('Ladda om partnerexporten innan du sparar.')
   if (status !== originalStatus && ['sent', 'acknowledged'].includes(status)) {
@@ -660,7 +660,7 @@ export async function ingestMeteringValueAction(
     normalizeDateTime(formValue(formData, 'read_at')) ?? new Date().toISOString()
 
   if (!customerId || !meteringPointId || valueKwh === null) {
-    throw new Error('customer_id, metering_point_id och value_kwh krävs')
+    throw new Error('Välj kund och mätpunkt och ange mätvärdet i kWh.')
   }
 
   await assertEntityCompanyAccess({
@@ -726,7 +726,7 @@ export async function ingestBillingUnderlayAction(
   const customerId = formValue(formData, 'customer_id') ?? ''
 
   if (!customerId) {
-    throw new Error('customer_id krävs')
+    throw new Error('Kunden kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   await assertEntityCompanyAccess({
@@ -798,14 +798,14 @@ export async function queueSupplierSwitchOutboundAction(
   const communicationRouteId = formValue(formData, 'communication_route_id') || null
 
   if (!requestId) {
-    throw new Error('request_id krävs')
+    throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const request = await getSupplierSwitchRequestById(supabase, requestId)
 
   const companyId = request?.company_id
   if (!request || !companyId || (!scope.isPlatformAdmin && scope.companyId !== companyId)) {
-    throw new Error('Switch request hittades inte')
+    throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   await assertUserCanOperateCompany(actor.id, companyId)
@@ -858,7 +858,7 @@ export async function prepareGridOwnerDataRequestEdielAction(
   const registrationTime = normalizeDateTime(formValue(formData, 'registration_time'))
 
   if (!requestId) {
-    throw new Error('request_id krävs')
+    throw new Error('Begäran till nätägaren kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   await assertEntityCompanyAccess({
@@ -960,7 +960,7 @@ export async function bulkQueueMissingBillingUnderlaysAction(
   const period = buildMonthPeriod(formValue(formData, 'period_month'))
 
   if (!period) {
-    throw new Error('Du måste välja månad för billing-underlag')
+    throw new Error('Välj en månad för fakturaunderlagen.')
   }
 
   let sitesSelect = supabase
