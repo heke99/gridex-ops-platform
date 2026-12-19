@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { requeueUncertainTenantEmail } from '@/lib/email/emailOutbox'
@@ -66,16 +67,46 @@ export async function requeueUncertainEmailAction(formData: FormData): Promise<v
 
   if (!result.ok) throw new Error(result.error)
 
-  await logAdminActionAndUsage({
-    actorUserId: userId,
-    entityType: 'tenant_email_outbox',
-    entityId: outboxId,
-    action: 'email_delivery_uncertain_requeued',
-    label: 'Osäker leverans köades om efter granskning',
-    source: 'system_health',
-  }).catch(() => undefined)
+  try {
+    await logAdminActionAndUsage({
+      actorUserId: userId,
+      companyId,
+      entityType: 'tenant_email_outbox',
+      entityId: outboxId,
+      action: 'email_delivery_uncertain_requeued',
+      label: 'Osäker leverans köades om efter granskning',
+      source: 'system_health',
+    })
+  } catch (logError) {
+    revalidatePath('/admin/system-health')
+    throw new Error(`Utskicket köades om, men adminloggen kunde inte skrivas: ${logError instanceof Error ? logError.message : String(logError)}`)
+  }
 
   revalidatePath('/admin/system-health')
+}
+
+export type ManualRequeueFormState = { status: 'idle' | 'requeued' | 'refused'; message: string }
+
+// Form variant for manual rows: the operator sees why a re-queue was refused
+// (missing check, decision or reason, changed case, provider record) instead
+// of an opaque server error. Always handled as a manual row.
+export async function requeueManualEmailFormAction(
+  _previous: ManualRequeueFormState,
+  formData: FormData,
+): Promise<ManualRequeueFormState> {
+  const manualForm = new FormData()
+  for (const key of ['outbox_id', 'company_id', 'check_result', 'decision', 'reason']) {
+    const value = formData.get(key)
+    if (typeof value === 'string') manualForm.set(key, value)
+  }
+  manualForm.set('outbox_kind', 'manual')
+  try {
+    await requeueUncertainEmailAction(manualForm)
+    return { status: 'requeued', message: 'Utskicket köades om och beslutet sparades.' }
+  } catch (error) {
+    unstable_rethrow(error)
+    return { status: 'refused', message: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 export async function reconcileWithdrawalEmailAcceptanceAction(formData: FormData): Promise<void> {

@@ -7,6 +7,7 @@ import { runProductionConsistencyChecks, type ReconciliationCheckResult } from '
 import { getOpsHealth } from '@/lib/ops/health'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { formatStatusLabel } from '@/lib/ui/format'
+import ManualRequeueForm from './ManualRequeueForm'
 
 export const dynamic = 'force-dynamic'
 
@@ -306,17 +307,21 @@ export default async function SystemHealthPage() {
                         {row.kind === 'tenant' ? 'Kundmail' : 'Manuell nätägarmail'} · okänt transportutfall sedan {row.delivery_uncertain_at ?? 'okänt'}
                       </div>
                     </div>
-                    <form action={requeueUncertainEmailAction}>
-                      <input type="hidden" name="outbox_id" value={row.id} />
-                      <input type="hidden" name="outbox_kind" value={row.kind} />
-                      <input type="hidden" name="company_id" value={row.company_id ?? ''} />
-                      {row.kind === 'tenant' && row.email_type === 'withdrawal_received' ? (
-                        <input type="hidden" name="reviewed_withdrawal_attempt_id" value={row.withdrawal_uncertain_attempt_id ?? ''} />
-                      ) : null}
-                      <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
-                        Köa om efter granskning
-                      </button>
-                    </form>
+                    {row.kind === 'manual' ? (
+                      <ManualRequeueForm outboxId={row.id} companyId={row.company_id ?? ''} />
+                    ) : (
+                      <form action={requeueUncertainEmailAction}>
+                        <input type="hidden" name="outbox_id" value={row.id} />
+                        <input type="hidden" name="outbox_kind" value={row.kind} />
+                        <input type="hidden" name="company_id" value={row.company_id ?? ''} />
+                        {row.email_type === 'withdrawal_received' ? (
+                          <input type="hidden" name="reviewed_withdrawal_attempt_id" value={row.withdrawal_uncertain_attempt_id ?? ''} />
+                        ) : null}
+                        <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
+                          Köa om efter granskning
+                        </button>
+                      </form>
+                    )}
                   </>
                 )}
               </div>
