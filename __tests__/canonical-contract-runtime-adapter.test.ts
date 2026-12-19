@@ -70,7 +70,7 @@ function normalizedPricingFor(
     contractType,
     customerType: "both",
     monthlyFeeSek: 49,
-    invoiceFeeSek: 19,
+    invoiceFeeSek: 0,
     spotMarkupOrePerKwh:
       contractType === "fixed" || contractType === "portfolio" ? null : 1,
     variableFeeOrePerKwh:

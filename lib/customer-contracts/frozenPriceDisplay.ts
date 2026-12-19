@@ -1,5 +1,6 @@
 import { normalizePricingUnitForComponent } from '@/lib/pricing/unitConversion'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
+import { discountPeriodText } from '@/lib/pricing/contractPricingVersioning'
 import type { PriceComponent } from '@/lib/pricing/types'
 
 // Pure customer-facing projection of the accepted snapshot; never re-quote an offer.
@@ -92,7 +93,34 @@ function vatLabel(row: PriceComponent): string {
   return row.vatApplicable === false ? ' momsfri' : ' exkl. moms'
 }
 
-export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
+// AVT-060: a time-limited discount says when it ends and that the ordinary
+// price follows. The last day is given only when the delivery start is known;
+// a signed document keeps the rule, since delivery can start later.
+function discountPeriod(row: PriceComponent, deliveryStart: string | null | undefined): string {
+  const type = text(row.componentType).toLowerCase()
+  const calculation = text(row.calculationType).toLowerCase()
+  if (!type.includes('discount') && !calculation.startsWith('discount')) return ''
+  const metadata = object(row.metadata)
+  const lifecycle = row.lifecycle ?? metadata.lifecycle
+  if (lifecycle === 'once_per_contract' || text(row.unit) === 'sek_once') return ''
+  const period = discountPeriodText({
+    durationMonths: metadata.duration_months,
+    startsOnMode: metadata.starts_on_mode,
+    startsOn: metadata.starts_on,
+    deliveryStart,
+  })
+  return period ? ` ${period}` : ''
+}
+
+export type FrozenPriceTextOptions = {
+  /** The actual delivery start as a Swedish date (YYYY-MM-DD). Gives the discount's last day. */
+  deliveryStart?: string | null
+}
+
+export function frozenPriceLines(
+  snapshot: Record<string, unknown>,
+  options: FrozenPriceTextOptions = {},
+): string[] {
   const bases = rows(snapshot, ['base_price_components_snapshot', 'base_price_components'])
   const components = priceRows(snapshot)
   if (bases !== null || components !== null) {
@@ -124,7 +152,7 @@ export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
         invoice_subtotal: 'fakturans delsumma', monthly_fixed: 'månadsavgiften', monthly_fixed_amount: 'månadsavgiften',
       }
       const basis = normalizedUnit === 'percentage' && calculationBase ? ` av ${basisLabels[calculationBase] ?? 'avtalad beräkningsgrund'}` : ''
-      lines.push(`${label}: ${formatted(value)} ${unit}${basis}${vatLabel(row)}`)
+      lines.push(`${label}: ${formatted(value)} ${unit}${basis}${vatLabel(row)}${discountPeriod(row, options.deliveryStart)}`)
     }
     const siteCount = number(snapshot.site_count)
     if (siteCount !== null && (components ?? []).some(row => included(row) && unitFor(row) === 'sek_site_month')) {
@@ -140,6 +168,9 @@ export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
   ].flatMap(([value, unit]) => typeof value === 'number' ? [`${formatted(value)} ${unit}`] : [])
 }
 
-export function frozenPriceSummary(snapshot: Record<string, unknown>): string {
-  return frozenPriceLines(snapshot).join(', ') || 'Pris enligt den frysta prisversionen i avtalet.'
+export function frozenPriceSummary(
+  snapshot: Record<string, unknown>,
+  options: FrozenPriceTextOptions = {},
+): string {
+  return frozenPriceLines(snapshot, options).join(', ') || 'Pris enligt den frysta prisversionen i avtalet.'
 }

@@ -13,6 +13,7 @@ import {
   normalizePricingUnitForComponent,
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
+import { separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
@@ -164,6 +165,32 @@ function normalizedCalculationType(component: PriceComponent): string {
   return component.calculationType;
 }
 
+// A discount stops at 0 kr, so it can never make a later percentage fee on the
+// subtotal negative. The base falls no lower than 0 or than it would be
+// without the discounts.
+function withoutDiscountDeficit(base: number, discounts: number): number {
+  if (base >= 0 || discounts >= 0) return base;
+  return Math.min(0, base - discounts);
+}
+
+function exactWithoutDiscountDeficit(
+  base: ExactInvoiceDecimal,
+  discounts: ExactInvoiceDecimal | undefined,
+): ExactInvoiceDecimal {
+  const zero = BigInt(0);
+  if (!discounts || base.numerator >= zero || discounts.numerator >= zero) return base;
+  const without = subtractInvoiceDecimals(base, discounts);
+  return without.numerator < zero ? without : invoiceDecimal(0);
+}
+
+function isDiscountComponent(component: PriceComponent, type: string): boolean {
+  return (
+    type === "discount_per_kwh" ||
+    type === "discount_fixed" ||
+    String(component.componentType ?? "").toLowerCase().includes("discount")
+  );
+}
+
 export function calculatePriceComponents(input: {
   underlay: BillingUnderlayInput;
   components: PriceComponent[];
@@ -199,6 +226,15 @@ export function calculatePriceComponents(input: {
   const exactPortfolio = exact && input.portfolioAmountExVat != null && Number.isFinite(input.portfolioAmountExVat)
     ? input.exactBaseAmounts?.portfolio ?? invoiceDecimal(input.portfolioAmountExVat) : undefined;
 
+  // Discounts stop at 0 kr. The calculator marks them; finalizePricingPreview
+  // caps them on the rounded invoice amounts. Correction and reconciliation
+  // runs price energy only and must mirror the original lines, so they are
+  // not marked.
+  const capDiscounts =
+    input.underlay.energyDirection !== "consumption_correction" &&
+    !input.underlay.reconciliationOf;
+  let discountsSoFarExVat = 0;
+  let exactDiscountsSoFar = exact ? invoiceDecimal(0) : undefined;
   const activeComponents = [...input.components].sort(
     (a, b) => (a.priority ?? 100) - (b.priority ?? 100),
   );
@@ -223,6 +259,15 @@ export function calculatePriceComponents(input: {
       continue;
     }
     if (
+      component.unit === "sek_once" &&
+      component.lifecycle === undefined &&
+      input.underlay.isFirstContractPeriod === false
+    ) {
+      // Older frozen one-time discounts were marked as a campaign. "sek_once"
+      // still means once, so they are never repeated after the first period.
+      continue;
+    }
+    if (
       component.lifecycle === "once_per_site" &&
       input.underlay.isFirstSitePeriod === false
     ) {
@@ -240,6 +285,20 @@ export function calculatePriceComponents(input: {
         input.underlay.contractEvent !==
           metadataString(component.metadata, "event"))
     ) {
+      continue;
+    }
+    // AVT-059: the final check for every channel. A separate charge for the
+    // electricity invoice never becomes a row; the run fails instead.
+    const invoiceFeeProblem = separateInvoiceFeeProblem({
+      componentCode: component.componentCode,
+      componentType: component.componentType,
+      unit: component.unit,
+      lifecycle: component.lifecycle ?? metadataString(component.metadata, "lifecycle"),
+      calculationType: component.calculationType,
+      amount: component.amount,
+    });
+    if (invoiceFeeProblem) {
+      errors.push(`${component.name}: ${invoiceFeeProblem}`);
       continue;
     }
     const type = normalizedCalculationType(component);
@@ -316,11 +375,18 @@ export function calculatePriceComponents(input: {
       } else if (calculationBase === "portfolio_cost") {
         baseValue = input.portfolioAmountExVat ?? null;
       } else if (calculationBase === "energy_cost_inc_vat") {
-        baseValue = input.baseAmountExVat * (1 + input.vatRate);
+        // The row itself carries VAT, so X % of the ex-VAT cost already gives
+        // X % of the VAT-inclusive cost. Only a VAT-exempt row needs the gross.
+        baseValue = component.vatApplicable === false
+          ? input.baseAmountExVat * (1 + input.vatRate)
+          : input.baseAmountExVat;
       } else if (calculationBase === "total_variable_cost") {
-        baseValue = runningSubtotalExVat - monthlyFixedAmountExVat;
+        baseValue = withoutDiscountDeficit(
+          runningSubtotalExVat - monthlyFixedAmountExVat,
+          discountsSoFarExVat,
+        );
       } else if (calculationBase === "invoice_subtotal") {
-        baseValue = runningSubtotalExVat;
+        baseValue = withoutDiscountDeficit(runningSubtotalExVat, discountsSoFarExVat);
       } else if (calculationBase === "monthly_fixed_amount") {
         baseValue = monthlyFixedAmountExVat;
       } else {
@@ -337,9 +403,12 @@ export function calculatePriceComponents(input: {
         const exactBases: Record<string, ExactInvoiceDecimal | undefined> = {
           spot_cost: exactSpot,
           portfolio_cost: exactPortfolio,
-          energy_cost_inc_vat: multiplyInvoiceDecimals(exactBase, addInvoiceDecimals(invoiceDecimal(1), invoiceDecimal(input.vatRate))),
-          total_variable_cost: subtractInvoiceDecimals(exactSubtotal, exactMonthlyFixed),
-          invoice_subtotal: exactSubtotal,
+          energy_cost_inc_vat: component.vatApplicable === false
+            ? multiplyInvoiceDecimals(exactBase, addInvoiceDecimals(invoiceDecimal(1), invoiceDecimal(input.vatRate)))
+            : exactBase,
+          total_variable_cost: exactWithoutDiscountDeficit(
+            subtractInvoiceDecimals(exactSubtotal, exactMonthlyFixed), exactDiscountsSoFar),
+          invoice_subtotal: exactWithoutDiscountDeficit(exactSubtotal, exactDiscountsSoFar),
           monthly_fixed_amount: exactMonthlyFixed,
         };
         unroundedAmountExVat = exactPercentage(Object.hasOwn(exactBases, calculationBase) ? exactBases[calculationBase] : exactBase);
@@ -416,6 +485,13 @@ export function calculatePriceComponents(input: {
       exactSubtotal = addInvoiceDecimals(exactSubtotal, unroundedAmountExVat);
       if (type === "fixed_monthly") exactMonthlyFixed = addInvoiceDecimals(exactMonthlyFixed, unroundedAmountExVat);
     }
+    const capDiscount =
+      capDiscounts && isDiscountComponent(component, type) && rowNet < 0;
+    if (capDiscount) {
+      discountsSoFarExVat += rowNet;
+      if (unroundedAmountExVat && exactDiscountsSoFar)
+        exactDiscountsSoFar = addInvoiceDecimals(exactDiscountsSoFar, unroundedAmountExVat);
+    }
     lines.push({
       lineType: component.componentType,
       description: component.name,
@@ -452,6 +528,7 @@ export function calculatePriceComponents(input: {
           }),
         ),
         vat_rate_explicit: true,
+        ...(capDiscount ? { discount_line: true } : {}),
         selection_policy: component.selectionPolicy ?? null,
         calculation_inclusion:
           component.calculationInclusion ?? "included",

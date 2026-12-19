@@ -1,5 +1,11 @@
 import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
+// AVT-059: the same text as ELECTRICITY_INVOICE_FEE_FORBIDDEN in
+// electricityInvoiceFee.ts. Kept here because the staging and regression
+// scripts load this file with only "@/lib/pricing/vat" resolvable.
+const INVOICE_FEE_FORBIDDEN =
+  "Elavtal får inte ha någon avgift för fakturan. Ange 0 kr i fakturaavgift. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+
 export type ContractPricingModel =
   | "spot"
   | "variable_monthly"
@@ -64,6 +70,9 @@ export type ContractPricingInput = {
   discountUnit?: unknown;
   discountCalculationBase?: unknown;
   discountMonths?: unknown;
+  discountStartsOnMode?: unknown;
+  /** Percent rows the admin added, checked against the contract's shares. */
+  customPercentRows?: Array<{ name: string; calculationBase: string | null }>;
   vatRate?: unknown;
   spotWeightPercent?: unknown;
   portfolioWeightPercent?: unknown;
@@ -277,6 +286,70 @@ function formatNumber(value: number): string {
   );
 }
 
+const SWEDISH_DATE = new Intl.DateTimeFormat("sv-SE", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * AVT-060: how long a discount lasts, in the words the customer reads. It
+ * follows the billing rule in campaignCoversPeriod: N whole billing months,
+ * from the month delivery starts ("contract_start"), from the first whole
+ * calendar month after a mid-month start ("calendar_month"), or from an
+ * explicit start date. With a known delivery start the last discount day is
+ * given; otherwise the rule is. Null when the discount has no length.
+ */
+export function discountPeriodText(input: {
+  durationMonths: unknown;
+  startsOnMode?: unknown;
+  startsOn?: unknown;
+  lifecycle?: unknown;
+  unit?: unknown;
+  /** The delivery start as a Swedish calendar date, YYYY-MM-DD. */
+  deliveryStart?: string | null;
+}): string | null {
+  if (input.lifecycle === "once_per_contract" || input.unit === "sek_once")
+    return "en gång på första fakturan";
+  const duration =
+    typeof input.durationMonths === "number"
+      ? input.durationMonths
+      : typeof input.durationMonths === "string" && input.durationMonths.trim()
+        ? Number(input.durationMonths)
+        : NaN;
+  const months = Math.floor(duration);
+  if (!Number.isFinite(months) || months <= 0) return null;
+  const length = months === 1 ? "i 1 månad" : `i ${months} månader`;
+  const mode = typeof input.startsOnMode === "string" ? input.startsOnMode : null;
+  const explicitStart =
+    typeof input.startsOn === "string" && /^\d{4}-\d{2}-\d{2}/.test(input.startsOn)
+      ? input.startsOn.slice(0, 10)
+      : null;
+  // Only a calendar date: a UTC timestamp can fall on the previous Swedish day.
+  const deliveryStart =
+    input.deliveryStart && /^\d{4}-\d{2}-\d{2}$/.test(input.deliveryStart)
+      ? input.deliveryStart
+      : null;
+  const start =
+    mode === "contract_start" || !explicitStart ? deliveryStart : explicitStart;
+  if (!start) {
+    return mode === "calendar_month"
+      ? `${length} från första hela kalendermånaden efter leveransstart, därefter ordinarie pris`
+      : `${length} räknat från den månad leveransen startar, därefter ordinarie pris`;
+  }
+  const year = Number(start.slice(0, 4));
+  const month = Number(start.slice(5, 7)) - 1;
+  const firstMonth =
+    year * 12 + month + (mode === "calendar_month" && start.slice(8, 10) !== "01" ? 1 : 0);
+  const lastMonth = firstMonth + months - 1;
+  // Day 0 of the following month is the last day of the last discount month.
+  const lastDay = new Date(
+    Date.UTC(Math.floor(lastMonth / 12), (lastMonth % 12) + 1, 0),
+  );
+  return `${length} till och med ${SWEDISH_DATE.format(lastDay)}, därefter ordinarie pris`;
+}
+
 function booleanFlag(value: unknown, fallback: boolean): boolean {
   if (typeof value === "boolean") return value;
   const normalized = String(value ?? "")
@@ -445,6 +518,9 @@ function parseOptionalFeeLines(
       integer: true,
     }) ?? 900 + index;
     const vatTreatment = String(row.vat_treatment ?? "standard");
+    // AVT-059: an optional fee charged per invoice is an invoice fee.
+    if (amount > 0 && (unit === "sek_invoice" || lifecycle === "per_invoice"))
+      throw new Error(`${name}: ${INVOICE_FEE_FORBIDDEN}`);
 
     return {
       component_code: String(row.id ?? `optional_${index + 1}`),
@@ -556,6 +632,9 @@ export function normalizeContractPricing(
   const invoiceFeeSek = optionalNumber(input.invoiceFeeSek, "Fakturaavgift", {
     min: 0,
   });
+  // AVT-059: an electricity contract may not charge for the invoice.
+  if (invoiceFeeSek !== null && invoiceFeeSek > 0)
+    throw new Error(INVOICE_FEE_FORBIDDEN);
   const markupOrePerKwh = optionalNumber(
     input.markupOrePerKwh,
     "Generellt påslag",
@@ -619,11 +698,15 @@ export function normalizeContractPricing(
     min: 0,
     max: discountUnit === "percent" ? 100 : undefined,
   });
-  const discountCalculationBase = normalizeCalculationBase(
-    input.discountCalculationBase ??
-      (discountUnit === "percent" ? "energy_cost_ex_vat" : null),
-    discountUnit === "percent" && discountValue !== null,
-  );
+  // Only a percentage discount has a calculation base. The form always posts
+  // the field, so a fixed or per-kWh discount must not keep a stale base.
+  const discountCalculationBase =
+    discountUnit === "percent"
+      ? normalizeCalculationBase(
+          input.discountCalculationBase ?? "energy_cost_ex_vat",
+          discountValue !== null,
+        )
+      : null;
   const discountMonths = optionalNumber(input.discountMonths, "Rabattperiod", {
     min: 1,
     integer: true,
@@ -774,6 +857,36 @@ export function normalizeContractPricing(
     throw new Error("Slutdatum får inte ligga före startdatum.");
   if (discountValue !== null && discountMonths === null)
     throw new Error("Rabatt kräver en angiven rabattperiod i månader.");
+  if (
+    discountValue !== null &&
+    discountCalculationBase === "spot_cost" &&
+    spotWeight <= 0
+  )
+    throw new Error(
+      "Rabatt på spotkostnaden kräver att avtalet har en rörlig spotandel.",
+    );
+  if (
+    discountValue !== null &&
+    discountCalculationBase === "portfolio_cost" &&
+    portfolioWeight <= 0
+  )
+    throw new Error(
+      "Rabatt på portföljkostnaden kräver att avtalet har en portföljandel.",
+    );
+  for (const row of input.customPercentRows ?? []) {
+    if (row.calculationBase === "spot_cost" && spotWeight <= 0)
+      throw new Error(
+        `${row.name}: procent på spotkostnaden kräver att avtalet har en rörlig spotandel.`,
+      );
+    if (row.calculationBase === "portfolio_cost" && portfolioWeight <= 0)
+      throw new Error(
+        `${row.name}: procent på portföljkostnaden kräver att avtalet har en portföljandel.`,
+      );
+  }
+  const discountStartsOnMode =
+    input.discountStartsOnMode === "calendar_month"
+      ? "calendar_month"
+      : "contract_start";
 
   const usesPortfolio = ["portfolio", "mixed"].includes(input.contractType);
   const portfolioId = String(input.portfolioId ?? "").trim();
@@ -1007,8 +1120,11 @@ export function normalizeContractPricing(
         percentage_representation:
           discountUnit === "percent" ? "0_to_100" : null,
         starts_on: null,
-        starts_on_mode: "contract_start",
-        lifecycle: "limited_campaign",
+        starts_on_mode: discountStartsOnMode,
+        // A one-time discount is granted once per contract, not every month
+        // of the campaign window.
+        lifecycle:
+          discountUnit === "sek_once" ? "once_per_contract" : "limited_campaign",
       },
     });
   }
@@ -1113,10 +1229,16 @@ export function normalizeContractPricing(
         : discountUnit === "ore_per_kwh"
           ? "öre/kWh"
           : discountUnit === "sek_once"
-            ? "kr engångsvis"
+            ? "kr"
             : "kr/mån";
+    // AVT-060: say when the discount ends and that the ordinary price follows.
+    const period = discountPeriodText({
+      durationMonths: discountMonths,
+      startsOnMode: discountStartsOnMode,
+      unit: discountUnit,
+    });
     priceParts.push(
-      `rabatt ${formatNumber(discountValue)} ${unitLabel} i ${discountMonths} mån`,
+      `rabatt ${formatNumber(discountValue)} ${unitLabel}${period ? ` ${period}` : ""}`,
     );
   }
   const optionalUnitLabels: Record<string, string> = {

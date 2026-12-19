@@ -132,28 +132,20 @@ beforeEach(() => {
 });
 
 describe("website quote invoice fee", () => {
-  it("includes a hidden invoice fee in quote lines", async () => {
+  it("refuses a quote with an invoice fee, hidden or not (AVT-059)", async () => {
     vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(19));
 
-    const result = await calculateOfferQuote({
-      client,
-      offerReference: "offer_quote_v1",
-      priceArea: "SE3",
-      annualConsumptionKwh: 5000,
-      startDate: "2026-09-01",
-      customerType: "private",
-    });
-
-    expect(result.lines).toContainEqual(
-      expect.objectContaining({
-        component_code: "invoice_fee",
-        unit: "sek_invoice",
-        calculation_type: "per_invoice",
-        amount_ex_vat: 19,
-        vat_amount: 4.75,
-        amount_inc_vat: 23.75,
+    await expect(
+      calculateOfferQuote({
+        client,
+        offerReference: "offer_quote_v1",
+        priceArea: "SE3",
+        annualConsumptionKwh: 5000,
+        startDate: "2026-09-01",
+        customerType: "private",
       }),
-    );
+    ).rejects.toThrow(/avgift för fakturan/);
+    expect(persistWebsiteQuote).not.toHaveBeenCalled();
   });
 
   it("preserves a published zero invoice fee", async () => {

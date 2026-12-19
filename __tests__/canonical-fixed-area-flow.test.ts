@@ -28,7 +28,7 @@ function fixedOffer(snapshot: Record<string, unknown>): PublicContractOffer {
     billing_model: "fixed",
     customer_type: "both",
     monthly_fee_sek: 79,
-    invoice_fee_sek: 19,
+    invoice_fee_sek: 0,
     markup_ore_per_kwh: null,
     spot_markup_ore_per_kwh: null,
     variable_fee_ore_per_kwh: null,
@@ -66,7 +66,7 @@ describe("canonical fixed price by SE area", () => {
     customerType: "both",
     fixedPricesByArea: "SE1 | 112\nSE2 | 115\nSE3 | 128\nSE4 | 140",
     priceAreas: "SE1,SE2,SE3,SE4",
-    invoiceFeeSek: 19,
+    invoiceFeeSek: 0,
     monthlyFeeSek: 79,
   });
 

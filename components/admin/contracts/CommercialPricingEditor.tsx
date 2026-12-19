@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  COMPONENT_LIFECYCLES,
   COMPONENT_SELECTION_POLICIES,
-  COMPONENT_UNITS,
   INVOICE_DELIVERY_METHODS,
   commercialModelFromSnapshot,
   isReservedStandardComponentCode,
@@ -14,6 +12,22 @@ import {
   type ContractPriceOption,
   type InvoiceDeliveryMethod,
 } from "@/lib/pricing/commercialModel";
+import {
+  CUSTOMER_TYPE_LABELS,
+  DELIVERY_METHOD_LABELS,
+  LIFECYCLE_LABELS,
+  SELECTION_POLICY_LABELS,
+  UNIT_LABELS,
+  calculationTypeForUnit,
+  componentRowKind,
+  lifecycleForUnit,
+  lifecyclesForUnit,
+  priceOptionMatchesSimpleDefaults,
+  unitsForRow,
+  rowKindPatch,
+  signedAmountForKind,
+} from "@/lib/pricing/commercialComponentLabels";
+import { exampleInvoiceForRows } from "@/lib/pricing/exampleInvoice";
 
 const AREAS = ["SE1", "SE2", "SE3", "SE4"] as const;
 type PriceArea = (typeof AREAS)[number];
@@ -28,6 +42,174 @@ function RequiredBadge({ conditional = false }: { conditional?: boolean }) {
 
 const editorControlClass =
   "w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
+
+const kronor = new Intl.NumberFormat("sv-SE", {
+  style: "currency",
+  currency: "SEK",
+});
+
+function ExampleInvoice({
+  components,
+  contractType,
+}: {
+  components: CommercialPriceComponent[];
+  contractType: CanonicalContractType;
+}) {
+  const [quantityKwh, setQuantityKwh] = useState(1000);
+  const [energyPrice, setEnergyPrice] = useState(100);
+  const container = useRef<HTMLDivElement>(null);
+  const [standardFees, setStandardFees] = useState<{
+    monthlyFeeSek: number | null;
+    invoiceFeeSek: number | null;
+  }>({ monthlyFeeSek: null, invoiceFeeSek: null });
+  const [shares, setShares] = useState<{
+    spotWeightPercent: number | null;
+    portfolioWeightPercent: number | null;
+  }>({ spotWeightPercent: null, portfolioWeightPercent: null });
+
+  // The contract's monthly and invoice fee are plain form fields above this
+  // editor; read them from the surrounding form so the example is complete.
+  useEffect(() => {
+    const form = container.current?.closest("form");
+    if (!form) return;
+    const fee = (name: string) => {
+      const value = new FormData(form).get(name);
+      if (typeof value !== "string" || value.trim() === "") return null;
+      const amount = Number(value.replace(",", "."));
+      return Number.isFinite(amount) ? amount : null;
+    };
+    const read = () => {
+      setStandardFees({
+        monthlyFeeSek: fee("monthly_fee_sek"),
+        invoiceFeeSek: fee("invoice_fee_sek"),
+      });
+      // A mix contract's shares decide which percent rows billing can price.
+      setShares({
+        spotWeightPercent: fee("spot_weight_percent"),
+        portfolioWeightPercent: fee("portfolio_weight_percent"),
+      });
+    };
+    read();
+    form.addEventListener("input", read);
+    return () => form.removeEventListener("input", read);
+  }, []);
+
+  const result = useMemo(() => {
+    try {
+      return exampleInvoiceForRows({
+        components,
+        quantityKwh,
+        energyPriceOrePerKwh: energyPrice,
+        standardFees,
+        contractType,
+        shares,
+      });
+    } catch {
+      return null;
+    }
+  }, [components, quantityKwh, energyPrice, standardFees, contractType, shares]);
+
+  return (
+    <div
+      ref={container}
+      className="mt-6 rounded-2xl border border-emerald-200 bg-white p-4"
+    >
+      <h4 className="font-black text-slate-950">Exempelfaktura, första månaden</h4>
+      <p className="mt-1 text-xs leading-5 text-slate-600">
+        Ett ungefärligt exempel räknat med samma motor som faktureringen. Visar
+        raderna som är förvalda; villkor som faktureringssätt och kundtyp
+        tillämpas inte här, och rader per händelse kommer bara med när händelsen
+        inträffar. Månads- och fakturaavgiften ovan ingår; övriga avtalsavgifter
+        och avtalets kampanjrabatt ingår inte.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <label className="grid gap-1 text-xs font-bold text-slate-700">
+          Förbrukning, kWh
+          {/* Not part of the contract form: a preview value must never block saving. */}
+          <input
+            type="number"
+            step="any"
+            form="exempelfaktura-utanfor-avtalsformularet"
+            value={quantityKwh}
+            onChange={(event) =>
+              setQuantityKwh(Math.max(0, Number(event.target.value) || 0))
+            }
+            className={`${editorControlClass} w-32`}
+          />
+        </label>
+        <label className="grid gap-1 text-xs font-bold text-slate-700">
+          Antaget elpris, öre/kWh ex moms
+          <input
+            type="number"
+            step="any"
+            form="exempelfaktura-utanfor-avtalsformularet"
+            value={energyPrice}
+            onChange={(event) =>
+              setEnergyPrice(Math.max(0, Number(event.target.value) || 0))
+            }
+            className={`${editorControlClass} w-32`}
+          />
+        </label>
+      </div>
+      {result === null ? (
+        <p role="alert" className="mt-3 text-sm text-rose-700">
+          Exemplet kan inte räknas förrän raderna är ifyllda.
+        </p>
+      ) : (
+        <>
+          <table className="mt-3 w-full text-xs">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className="py-1 font-bold">Rad</th>
+                <th className="py-1 text-right font-bold">Ex moms</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.lines.map((line) => (
+                <tr
+                  key={`${line.sortOrder}-${line.description}`}
+                  className="border-t border-slate-100"
+                >
+                  <td className="py-1">{line.description}</td>
+                  <td className="py-1 text-right tabular-nums">
+                    {kronor.format(line.amountExVat)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-bold">
+              <tr className="border-t border-slate-300">
+                <td className="py-1">Summa ex moms</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.totalExVat)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1">Moms</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.vatAmount)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1">Att betala</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.totalIncVat)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+          {result.errors.length > 0 ? (
+            <ul role="alert" className="mt-2 list-disc pl-5 text-xs text-rose-700">
+              {result.errors.map((error, index) => (
+                <li key={`${index}-${error}`}>{error}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
 
 const RESERVED_COMPONENT_CODE_MESSAGE =
   "Den här komponentkoden tillhör ett avtalsgemensamt fält ovan och får inte skapas som ett extra tillval.";
@@ -110,7 +292,7 @@ function newComponent(index: number): CommercialPriceComponent {
     admin_must_select: false,
     informational_only: false,
     lifecycle: "recurring",
-    periodization_rule: "active_days",
+    periodization_rule: "full_month",
     invoice_line_name: `Komponent ${index + 1}`,
     accounting_classification: "electricity_revenue",
     sort_order: 500 + index,
@@ -133,33 +315,6 @@ function newComponent(index: number): CommercialPriceComponent {
     website_published: true,
     metadata: {},
   };
-}
-
-function calculationTypeForUnit(
-  unit: CommercialPriceComponent["unit"],
-): CommercialPriceComponent["calculation_type"] {
-  if (unit === "ore_per_kwh" || unit === "sek_per_kwh") return "per_kwh";
-  if (unit === "sek_month") return "per_month";
-  if (unit === "sek_site_month") return "per_site_month";
-  if (unit === "sek_invoice") return "per_invoice";
-  if (unit === "sek_year") return "per_year";
-  if (unit === "percent") return "percentage";
-  if (unit === "sek_event") return "event_only";
-  return "fixed_once";
-}
-
-function lifecycleForUnit(
-  unit: CommercialPriceComponent["unit"],
-): CommercialPriceComponent["lifecycle"] {
-  if (unit === "sek_invoice") return "per_invoice";
-  if (unit === "sek_site_month") return "per_site";
-  if (unit === "sek_year") return "annual";
-  if (unit === "sek_once" || unit === "sek_contract")
-    return "once_per_contract";
-  if (unit === "sek_event") return "event_only";
-  if (unit === "ore_per_kwh" || unit === "sek_per_kwh")
-    return "consumption_based";
-  return "recurring";
 }
 
 export default function CommercialPricingEditor({
@@ -205,13 +360,22 @@ export default function CommercialPricingEditor({
   const [deliveryMethods, setDeliveryMethods] = useState<
     InvoiceDeliveryMethod[]
   >(() => existing?.invoice_delivery_methods ?? ["email", "e_invoice", "paper"]);
-  const [advancedOpen, setAdvancedOpen] = useState(
-    () =>
-      (existing?.price_options.length ?? 0) > 1 ||
-      (existing?.components.length ?? 0) > 0,
-  );
-  const hasAdvancedConfiguration =
-    options.length > 1 || components.length > 0;
+  // Standard mode saves one option rebuilt from the contract fields. Open in
+  // advanced mode when that would change a stored option, so saving never
+  // silently rewrites it.
+  const [advancedOpen, setAdvancedOpen] = useState(() => {
+    const stored =
+      existing?.price_options.filter(
+        (option) => option.contract_type === contractType,
+      ) ?? [];
+    if (stored.length > 1) return true;
+    return (
+      stored.length === 1 &&
+      simpleDefaults !== undefined &&
+      !priceOptionMatchesSimpleDefaults(stored[0], simpleDefaults)
+    );
+  });
+  const hasAdvancedConfiguration = options.length > 1;
 
   const [blockedOptionRemoval, setBlockedOptionRemoval] = useState<string | null>(
     null,
@@ -357,7 +521,8 @@ export default function CommercialPricingEditor({
           <p className="mt-1 max-w-3xl text-xs leading-5 text-indigo-900">
             Standardläget skapar ett komplett prisalternativ automatiskt från
             avtalsnamn, kundtyp och villkor ovan. Öppna avancerat läge endast
-            när avtalet ska ha flera bindningstider eller särskilda tillval.
+            när avtalet ska ha flera valbara prisalternativ. Egna avgifter och
+            rabatter lägger du till längre ned i båda lägena.
           </p>
         </div>
         <button
@@ -365,7 +530,7 @@ export default function CommercialPricingEditor({
           disabled={advancedOpen && hasAdvancedConfiguration}
           title={
             advancedOpen && hasAdvancedConfiguration
-              ? "Ta bort extra prisalternativ och komponenter innan standardläget kan användas."
+              ? "Ta bort extra prisalternativ innan standardläget kan användas."
               : undefined
           }
           onClick={() => {
@@ -658,6 +823,8 @@ export default function CommercialPricingEditor({
       >
         Lägg till prisalternativ
       </button>
+        </>
+      )}
 
       <h3 className="mt-8 font-black text-indigo-950">
         Faktureringssätt
@@ -682,19 +849,21 @@ export default function CommercialPricingEditor({
                 )
               }
             />
-            {method}
+            {DELIVERY_METHOD_LABELS[method]}
           </label>
         ))}
       </div>
 
       <h3 className="mt-8 font-black text-indigo-950">
-        Villkorade avgifter, tillval och särskilda komponenter
+        Egna rader på fakturan
       </h3>
       <p className="mt-1 text-xs leading-5 text-indigo-900">
         Månadsavgift, generell fakturaavgift, miljöavgift, startavgift,
         administrationsavgift och brytavgift hanteras i de avtalsgemensamma
-        fälten ovan. Här skapar du endast ytterligare komponenter, till exempel
-        pappersfakturaavgift eller ett kundvalbart tillägg.
+        fälten ovan. Här lägger du till egna avgifter eller rabatter med valfritt
+        namn, till exempel pappersfakturaavgift eller ett kundvalbart tillägg.
+        Namnet syns på kundens faktura. En rabatt sänker aldrig fakturan under
+        0 kr, och en månadsrad debiteras alltid för hel månad.
       </p>
       <div className="mt-4 space-y-4">
         {components.map((component, index) => (
@@ -702,65 +871,68 @@ export default function CommercialPricingEditor({
             key={component.component_reference}
             className="min-w-0 overflow-hidden rounded-2xl border border-indigo-200 bg-white p-3 sm:p-4"
           >
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Kundnamn <RequiredBadge /></span>
+                <span>Typ <RequiredBadge /></span>
+                <select
+                  required
+                  value={componentRowKind(component)}
+                  onChange={(event) =>
+                    patchComponent(
+                      index,
+                      rowKindPatch(
+                        component,
+                        event.target.value === "discount" ? "discount" : "fee",
+                      ),
+                    )
+                  }
+                  className={editorControlClass}
+                >
+                  <option value="fee">Avgift</option>
+                  <option value="discount">Rabatt</option>
+                </select>
+              </label>
+              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700 2xl:col-span-2">
+                <span>Namn på fakturan <RequiredBadge /></span>
                 <input
                   required
-                  value={component.customer_name}
-                  onChange={(event) =>
+                  value={component.invoice_line_name}
+                  onChange={(event) => {
+                    const name = event.target.value;
                     patchComponent(index, {
-                      customer_name: event.target.value,
-                    })
-                  }
+                      invoice_line_name: name,
+                      // Keep the customer-facing and internal names in step
+                      // until someone has given them their own wording.
+                      ...(component.customer_name === component.invoice_line_name
+                        ? { customer_name: name }
+                        : {}),
+                      ...(component.internal_name === component.invoice_line_name
+                        ? { internal_name: name }
+                        : {}),
+                    });
+                  }}
                   className={editorControlClass}
                 />
               </label>
               <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Komponentkod <RequiredBadge /></span>
-                <input
-                  required
-                  value={component.component_code}
-                  ref={(node) => {
-                    if (!node) return;
-                    node.setCustomValidity(
-                      isReservedStandardComponentCode(component.component_code)
-                        ? RESERVED_COMPONENT_CODE_MESSAGE
-                        : "",
-                    );
-                  }}
-                  onChange={(event) => {
-                    const componentCode = event.target.value.toLowerCase();
-                    event.currentTarget.setCustomValidity(
-                      isReservedStandardComponentCode(componentCode)
-                        ? RESERVED_COMPONENT_CODE_MESSAGE
-                        : "",
-                    );
-                    patchComponent(index, {
-                      component_code: componentCode,
-                    });
-                  }}
-                  aria-invalid={isReservedStandardComponentCode(
-                    component.component_code,
-                  )}
-                  className={`${editorControlClass} font-mono`}
-                />
-                {isReservedStandardComponentCode(component.component_code) ? (
-                  <span className="text-[11px] font-semibold leading-4 text-rose-700">
-                    {RESERVED_COMPONENT_CODE_MESSAGE}
-                  </span>
-                ) : null}
-              </label>
-              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Belopp <RequiredBadge /></span>
+                <span>
+                  {componentRowKind(component) === "discount"
+                    ? "Rabatt"
+                    : "Belopp"}{" "}
+                  <RequiredBadge />
+                </span>
                 <input
                   required
                   type="number"
+                  min="0"
                   step="0.0001"
-                  value={component.amount}
+                  value={Math.abs(component.amount)}
                   onChange={(event) =>
                     patchComponent(index, {
-                      amount: Number(event.target.value),
+                      amount: signedAmountForKind(
+                        Number(event.target.value),
+                        componentRowKind(component),
+                      ),
                     })
                   }
                   className={editorControlClass}
@@ -782,15 +954,40 @@ export default function CommercialPricingEditor({
                   }}
                   className={editorControlClass}
                 >
-                  {COMPONENT_UNITS.map((unit) => (
+                  {unitsForRow(component.unit).map((unit) => (
                     <option key={unit} value={unit}>
-                      {unit}
+                      {UNIT_LABELS[unit]}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Valpolicy <RequiredBadge /></span>
+                <span>Hur ofta <RequiredBadge /></span>
+                <select
+                  required
+                  value={component.lifecycle}
+                  onChange={(event) =>
+                    patchComponent(index, {
+                      lifecycle: event.target
+                        .value as CommercialPriceComponent["lifecycle"],
+                    })
+                  }
+                  className={editorControlClass}
+                >
+                  {[
+                    ...new Set([
+                      ...lifecyclesForUnit(component.unit),
+                      component.lifecycle,
+                    ]),
+                  ].map((lifecycle) => (
+                    <option key={lifecycle} value={lifecycle}>
+                      {LIFECYCLE_LABELS[lifecycle]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
+                <span>När raden kommer med <RequiredBadge /></span>
                 <select
                   required
                   value={component.selection_policy}
@@ -809,58 +1006,80 @@ export default function CommercialPricingEditor({
                 >
                   {COMPONENT_SELECTION_POLICIES.map((policy) => (
                     <option key={policy} value={policy}>
-                      {policy}
+                      {SELECTION_POLICY_LABELS[policy]}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Livscykel <RequiredBadge /></span>
-                <select
-                  required
-                  value={component.lifecycle}
-                  onChange={(event) =>
-                    patchComponent(index, {
-                      lifecycle: event.target
-                        .value as CommercialPriceComponent["lifecycle"],
-                    })
-                  }
-                  className={editorControlClass}
-                >
-                  {COMPONENT_LIFECYCLES.map((lifecycle) => (
-                    <option key={lifecycle} value={lifecycle}>
-                      {lifecycle}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Fakturarad <RequiredBadge /></span>
-                <input
-                  required
-                  value={component.invoice_line_name}
-                  onChange={(event) =>
-                    patchComponent(index, {
-                      invoice_line_name: event.target.value,
-                    })
-                  }
-                  className={editorControlClass}
-                />
-              </label>
-              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Bokföringsklass <RequiredBadge /></span>
-                <input
-                  required
-                  value={component.accounting_classification}
-                  onChange={(event) =>
-                    patchComponent(index, {
-                      accounting_classification: event.target.value,
-                    })
-                  }
-                  className={editorControlClass}
-                />
               </label>
             </div>
+            <details className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <summary className="cursor-pointer font-bold text-slate-700">
+                Tekniska fält
+              </summary>
+              <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-3">
+                <label className="grid min-w-0 gap-1 font-bold text-slate-700">
+                  <span>Kundnamn i offert <RequiredBadge /></span>
+                  <input
+                    required
+                    value={component.customer_name}
+                    onChange={(event) =>
+                      patchComponent(index, {
+                        customer_name: event.target.value,
+                      })
+                    }
+                    className={editorControlClass}
+                  />
+                </label>
+                <label className="grid min-w-0 gap-1 font-bold text-slate-700">
+                  <span>Komponentkod <RequiredBadge /></span>
+                  <input
+                    required
+                    value={component.component_code}
+                    ref={(node) => {
+                      if (!node) return;
+                      node.setCustomValidity(
+                        isReservedStandardComponentCode(component.component_code)
+                          ? RESERVED_COMPONENT_CODE_MESSAGE
+                          : "",
+                      );
+                    }}
+                    onChange={(event) => {
+                      const componentCode = event.target.value.toLowerCase();
+                      event.currentTarget.setCustomValidity(
+                        isReservedStandardComponentCode(componentCode)
+                          ? RESERVED_COMPONENT_CODE_MESSAGE
+                          : "",
+                      );
+                      patchComponent(index, {
+                        component_code: componentCode,
+                      });
+                    }}
+                    aria-invalid={isReservedStandardComponentCode(
+                      component.component_code,
+                    )}
+                    className={`${editorControlClass} font-mono`}
+                  />
+                  {isReservedStandardComponentCode(component.component_code) ? (
+                    <span className="text-[11px] font-semibold leading-4 text-rose-700">
+                      {RESERVED_COMPONENT_CODE_MESSAGE}
+                    </span>
+                  ) : null}
+                </label>
+                <label className="grid min-w-0 gap-1 font-bold text-slate-700">
+                  <span>Bokföringsklass <RequiredBadge /></span>
+                  <input
+                    required
+                    value={component.accounting_classification}
+                    onChange={(event) =>
+                      patchComponent(index, {
+                        accounting_classification: event.target.value,
+                      })
+                    }
+                    className={editorControlClass}
+                  />
+                </label>
+              </div>
+            </details>
             {component.unit === "percent" && (
               <label className="mt-3 grid min-w-0 gap-1 text-xs font-bold text-slate-700 md:max-w-sm">
                 <span>Beräkningsbas <RequiredBadge conditional /></span>
@@ -919,7 +1138,7 @@ export default function CommercialPricingEditor({
                         })
                       }
                     />
-                    {method}
+                    {DELIVERY_METHOD_LABELS[method]}
                   </label>
                 ))}
               </div>
@@ -956,10 +1175,11 @@ export default function CommercialPricingEditor({
                         })
                       }
                     />
-                    {customerType}
+                    {CUSTOMER_TYPE_LABELS[customerType]}
                   </label>
                 ))}
               </div>
+              {advancedOpen ? (
               <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
                 Villkor: prisalternativ
                 <select
@@ -988,6 +1208,7 @@ export default function CommercialPricingEditor({
                   ))}
                 </select>
               </label>
+              ) : null}
             </div>
             <div className="mt-3 flex min-w-0 flex-wrap gap-4 text-xs font-semibold text-slate-700">
               <label className="flex items-center gap-2">
@@ -1067,10 +1288,9 @@ export default function CommercialPricingEditor({
         }
         className="mt-3 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-black text-white"
       >
-        Lägg till komponent
+        Lägg till rad
       </button>
-        </>
-      )}
+      <ExampleInvoice components={components} contractType={contractType} />
     </section>
   );
 }

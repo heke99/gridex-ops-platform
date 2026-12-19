@@ -254,10 +254,13 @@ describe("canonical commercial selection", () => {
       ]),
     );
     expect(byReference.get("monthly_fee_ref")).toBe(49);
-    expect(byReference.get("paper_invoice_ref")).toBe(39);
+    // AVT-059: a paper invoice fee is never charged; the run stops instead.
+    expect(byReference.has("paper_invoice_ref")).toBe(false);
     expect(byReference.get("green_energy_ref")).toBe(9);
     expect(byReference.get("contract_setup_ref")).toBe(199);
-    expect(calculation.errors).toEqual([]);
+    expect(calculation.errors).toEqual([
+      expect.stringMatching(/avgift för fakturan/),
+    ]);
   });
 
   it("does not charge once-per-contract components after the first period", () => {

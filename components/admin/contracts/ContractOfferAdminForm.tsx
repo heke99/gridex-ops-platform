@@ -197,6 +197,14 @@ function typedWeights(contractType: ContractType) {
   return { spot: 100, portfolio: 0, fixed: 0 };
 }
 
+const CONTRACT_FORM_STEPS = [
+  { id: "avtal-steg-grund", label: "Grunduppgifter" },
+  { id: "avtal-steg-pris", label: "Pris" },
+  { id: "avtal-steg-avgifter", label: "Avgifter" },
+  { id: "avtal-steg-rader", label: "Egna rader och rabatter" },
+  { id: "avtal-steg-villkor", label: "Avtalsvillkor" },
+] as const;
+
 export default function ContractOfferAdminForm({
   companyId,
   offer,
@@ -374,11 +382,32 @@ export default function ContractOfferAdminForm({
       <input type="hidden" name="slug" value={offer?.slug ?? ""} />
       <input type="hidden" name="lifecycle_status" value={editableLifecycle} />
 
-      <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5">
+      <nav
+        aria-label="Steg i avtalsformuläret"
+        className="sticky top-0 z-10 -mx-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-2 py-2 backdrop-blur"
+      >
+        <ol className="flex min-w-max gap-1 text-xs font-bold">
+          {CONTRACT_FORM_STEPS.map((step, index) => (
+            <li key={step.id}>
+              <a
+                href={`#${step.id}`}
+                className="block rounded-xl px-3 py-1.5 text-slate-700 hover:bg-slate-100"
+              >
+                {index + 1}. {step.label}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <section
+        id="avtal-steg-grund"
+        className="scroll-mt-16 rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">
-              Steg 1 av 3
+              Steg 1 av 5
             </p>
             <h3 className="mt-1 text-lg font-black text-emerald-950">
               Grunduppgifter
@@ -462,9 +491,12 @@ export default function ContractOfferAdminForm({
         <textarea aria-label="Beskrivning" name="description" defaultValue={offer?.description ?? ""} rows={3} placeholder="Beskrivning" className={`${controlClass} mt-4`} />
       </details>
 
-      <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+      <section
+        id="avtal-steg-pris"
+        className="min-w-0 scroll-mt-16 overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5"
+      >
         <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
-          Steg 2 av 3
+          Steg 2 av 5
         </p>
         <h3 className="mt-1 font-black text-slate-950">
           Pris
@@ -632,11 +664,17 @@ export default function ContractOfferAdminForm({
         />
       )}
 
-      <section className="min-w-0 overflow-hidden rounded-3xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
-        <h3 className="font-black text-sky-950">Avgifter</h3>
+      <section
+        id="avtal-steg-avgifter"
+        className="min-w-0 scroll-mt-16 overflow-hidden rounded-3xl border border-sky-200 bg-sky-50 p-4 sm:p-5"
+      >
+        <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">
+          Steg 3 av 5
+        </p>
+        <h3 className="mt-1 font-black text-sky-950">Avgifter</h3>
         <p className="mt-1 text-xs leading-5 text-sky-900">
-          För ett normalt avtal räcker månadsavgift och fakturaavgift. Övriga
-          avgifter ligger under valfria inställningar.
+          För ett normalt avtal räcker månadsavgiften. Fakturaavgiften är
+          alltid 0 kr. Övriga avgifter ligger under valfria inställningar.
         </p>
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
           <WebsitePricingField
@@ -667,8 +705,9 @@ export default function ContractOfferAdminForm({
             required
             type="number"
             min={0}
+            max={0}
             step={0.01}
-            helpText="Ange alltid ett värde. Skriv 0 när avtalet är avgiftsfritt."
+            helpText="Elavtal får inte ha någon avgift för fakturan. Fältet ska vara 0. En fast avgift läggs in som månadsavgift."
           />
         </div>
 
@@ -782,6 +821,10 @@ export default function ContractOfferAdminForm({
         </details>
       </section>
 
+      <div id="avtal-steg-rader" className="min-w-0 scroll-mt-16 space-y-4">
+      <p className="px-1 text-xs font-black uppercase tracking-[0.18em] text-indigo-700">
+        Steg 4 av 5 · Egna rader, rabatter och kampanj
+      </p>
       <CommercialPricingEditor
         key={`commercial:${formKey}`}
         contractType={contractType}
@@ -818,7 +861,7 @@ export default function ContractOfferAdminForm({
             <span>Rabattperiod, månader <RequiredMark conditional /></span>
             <input name="discount_months" type="number" min="1" defaultValue={offer?.discount_months ?? ""} className={controlClass} />
           </label>
-          <PricingCalculationBaseField name="discount_calculation_base" defaultValue={offer?.discount_calculation_base ?? "total_energy_cost"} />
+          <PricingCalculationBaseField name="discount_calculation_base" defaultValue={offer?.discount_calculation_base ?? "energy_cost_ex_vat"} />
           <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Rabatten börjar
             <select name="discount_starts_on_mode" defaultValue={offer?.discount_starts_on_mode ?? "contract_start"} className={controlClass}>
               <option value="contract_start">Vid avtalsstart</option><option value="calendar_month">Nästa hela kalendermånad</option>
@@ -826,10 +869,14 @@ export default function ContractOfferAdminForm({
           </label>
         </div>
       </details>
+      </div>
 
-      <section className="min-w-0 overflow-hidden rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5">
+      <section
+        id="avtal-steg-villkor"
+        className="min-w-0 scroll-mt-16 overflow-hidden rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5"
+      >
         <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">
-          Steg 3 av 3
+          Steg 5 av 5
         </p>
         <h3 className="mt-1 font-black text-emerald-950">Avtalsvillkor</h3>
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2 2xl:grid-cols-3">

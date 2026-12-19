@@ -115,7 +115,7 @@ beforeEach(() => {
         componentType: "invoice_fee",
         name: "Fakturaavgift",
         calculationType: "per_invoice",
-        amount: 19,
+        amount: 0,
         unit: "sek_invoice",
         vatApplicable: true,
         metadata: {
@@ -142,7 +142,7 @@ describe('public offer read sharing remains an explicit quote-only option', () =
       ...(sharePublicOfferRead ? { sharePublicOfferRead: true } : {}),
     }));
     expect(resolvePublicContractOffer).toHaveBeenCalledTimes(sharePublicOfferRead ? 1 : 4);
-    release(offer(10));
+    release(offer(0));
     await Promise.all(calls);
     expect(persistWebsiteQuote).toHaveBeenCalledTimes(4);
   });
@@ -169,7 +169,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   routePorts.claim.mockResolvedValue({ outcome: 'claimed', recordId: 'unit-record' })
   routePorts.resolution.mockResolvedValue({ id: 'resolution-test', priceArea: 'SE3', gridAreaCode: null, resolverVersion: 'unit', expiresAt: '2027-01-01T00:00:00Z', capabilities: { quote_ready: true }, companyId: 'company-1', priceAreaAssurance: { status: 'verified', source: 'postal_consensus', confidence: 1, priceArea: 'SE3', candidateCount: 1, uniquePriceAreaCount: 1, sourceVersion: 'unit', evidence: {} }, sourceChain: [], blockers: {}, resolvedAt: '2026-10-12T00:00:00Z' })
-  vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(19))
+  vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(0))
 })
 describe('Website quote commercial request exactness', () => {
   it('rejects missing required customer_type before an idempotency claim or calculation', async () => {

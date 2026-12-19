@@ -25,7 +25,8 @@ describe("contract pricing versioning snapshot", () => {
       customerType: "both",
       spotMarkupOrePerKwh: 4,
       variableFeeOrePerKwh: 2,
-      invoiceFeeSek: 29,
+      // AVT-059: an electricity contract has no invoice fee; 0 kr is stored.
+      invoiceFeeSek: 0,
       priceAreas: "SE3",
       portfolioId: PORTFOLIO_ID,
       websiteCardVisibility: {
@@ -181,16 +182,18 @@ describe("contract pricing versioning snapshot", () => {
       contractType: "variable_quarterly",
       customerType: "both",
       priceAreas: "SE1",
-      optionalFeeLines: "Pappersfaktura|39|sek_invoice\nStartpaket|99|sek_once",
+      // AVT-059: a fee per invoice is refused, see
+      // contract-electricity-invoice-fee-guard.test.ts.
+      optionalFeeLines: "Servicepaket|39|sek_month\nStartpaket|99|sek_once",
     });
 
     expect(result.snapshot.interval_resolution).toBe("quarterly");
-    expect(result.publicPriceText).toContain("pappersfaktura 39 kr/faktura");
+    expect(result.publicPriceText).toContain("servicepaket 39 kr/mån");
     expect(result.publicPriceText).toContain("startpaket 99 kr en gång");
     expect(result.snapshot.price_components).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          metadata: expect.objectContaining({ lifecycle: "per_invoice" }),
+          metadata: expect.objectContaining({ lifecycle: "recurring" }),
         }),
         expect.objectContaining({
           metadata: expect.objectContaining({ lifecycle: "once_per_contract" }),

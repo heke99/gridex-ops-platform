@@ -13,7 +13,11 @@ import { isCompanyWritableInTenantWorkspace } from "@/lib/tenant/lifecycle";
 import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
 import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
 import { buildCanonicalContractPricingCommand } from "@/lib/pricing/canonicalInvoiceFee";
-import { commercialComponentAsPriceComponent } from "@/lib/pricing/commercialModel";
+import { commercialRowInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
+import {
+  commercialComponentAsPriceComponent,
+  unitLifecycleConflict,
+} from "@/lib/pricing/commercialModel";
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
 import { parseAdminContractForm } from "@/lib/contracts/adminContractSchema";
 import { requireContractPermissionAction } from "@/lib/contracts/permissions";
@@ -202,6 +206,18 @@ async function saveContractOfferActionImpl(
     }
   }
 
+  for (const component of input.commercialComponents) {
+    const lifecycleProblem = unitLifecycleConflict(
+      component.unit,
+      component.lifecycle,
+    );
+    if (lifecycleProblem)
+      throw new Error(`${component.customer_name}: ${lifecycleProblem}`);
+    const invoiceFeeProblem = commercialRowInvoiceFeeProblem(component);
+    if (invoiceFeeProblem)
+      throw new Error(`${component.customer_name}: ${invoiceFeeProblem}`);
+  }
+
   const normalizedPricing = normalizeContractPricing({
     name: input.name,
     contractType: input.contractType,
@@ -234,6 +250,13 @@ async function saveContractOfferActionImpl(
     discountUnit: input.discountUnit,
     discountCalculationBase: input.discountCalculationBase,
     discountMonths: input.discountMonths,
+    discountStartsOnMode: input.discountStartsOnMode,
+    customPercentRows: input.commercialComponents
+      .filter((component) => component.unit === "percent")
+      .map((component) => ({
+        name: component.customer_name,
+        calculationBase: component.calculation_base,
+      })),
     vatRate: input.vatRate,
     spotWeightPercent: input.spotWeightPercent,
     portfolioWeightPercent: input.portfolioWeightPercent,
