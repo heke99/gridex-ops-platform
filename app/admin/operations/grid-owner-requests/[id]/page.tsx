@@ -1,3 +1,4 @@
+import { meterRequestPeriodMonth } from '@/lib/billing/meterRequestBillingPeriod'
 import { formatE66ImportProgress, readE66ImportProgress } from '@/lib/ediel/operations/e66ImportProgress'
 import CustomerName from '@/components/admin/CustomerName'
 import Link from 'next/link'
@@ -15,7 +16,6 @@ import {
  updateOutboundRequestStatusAction,
 } from '@/app/admin/cis/actions'
 import {
- prepareUtiltsE66Action,
  prepareUtiltsE73Action,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
@@ -274,6 +274,11 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  const detail = await loadGridOwnerRequestForAdmin(id)
  if (!detail) notFound()
  const { access, tenantScope, user, supabase, request, requestCompanyId, readRequestMessages, readRequestMeteringHistory, readRequestCorrelationReviews } = detail
+ const monthly = request.automation_origin === 'metering_market_data_autopilot_v1' ||
+   request.automation_origin === 'staff_bulk_metering_v1'
+ const month = monthly && request.company_id === requestCompanyId ? meterRequestPeriodMonth(request) : null
+ const periodStart = month ? month + '-01' : request.requested_period_start
+ const periodEnd = month ? new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5)), 0)).toISOString().slice(0,10) : request.requested_period_end
 
  const [
  siteQuery,
@@ -423,7 +428,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
   ) : importSummary ? <p role="status" className="mt-2 text-sm text-slate-700">{importSummary}</p> : null}
            {request.status === 'failed' ? <p role="status" className="mt-2 text-sm text-red-800">Begäran misslyckades. Kontrollera anläggningens uppgifter och utskickets status innan du försöker igen.</p> : null}
            {request.notes ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{request.notes}</p> : null}
-           {request.requested_period_start || request.requested_period_end ? <p className="mt-2 text-sm text-slate-600">Period: {request.requested_period_start ?? '—'} – {request.requested_period_end ?? '—'}</p> : null}
+           {periodStart || periodEnd ? <p className="mt-2 text-sm text-slate-600">Period: {periodStart ?? '—'} – {periodEnd ?? '—'}</p> : null}
            {document ? <div className="mt-2 text-sm text-slate-600"><p>Fullmakt: {document.title ?? document.file_name ?? 'Dokument registrerat'}</p><a href={`/api/admin/customer-documents/${document.id}?mode=open`} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center font-semibold text-emerald-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Öppna dokument</a></div> : null}
          </section>
          {meteringCoverage}
@@ -622,7 +627,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <div>
  Period:{' '}
  <span className="font-medium">
- {request.requested_period_start ?? '—'} → {request.requested_period_end ?? '—'}
+ {periodStart ?? '—'} → {periodEnd ?? '—'}
  </span>
  </div>
  <div>
@@ -885,65 +890,31 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  </div>
 
  <div className="space-y-6">
- {tenantScope.isPlatformAdmin ? (
+  {tenantScope.isPlatformAdmin && request.status === 'pending' &&
+   request.request_scope === 'meter_values' &&
+   request.automation_origin !== 'staff_bulk_metering_v1' &&
+   request.automation_origin !== 'customer_document_e73_calendar_v1' ? (
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Ediel direkt från requestdetaljen
+ Begär uppgifter via Ediel
  </h2>
  <p className="mt-2 text-sm text-slate-700 ">
- Här använder du samma grid owner request som källa. Ingen separat kö eller parallell logik byggs. Actions går via samma Ediel orchestrator.
+ Begäran gäller mätvärden eller prognoser enligt den valda meddelandetypen.
  </p>
 
- <div className="mt-5 grid gap-4 md:grid-cols-2">
+ <div className="mt-5">
  <form action={prepareUtiltsE73Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="gridOwnerDataRequestId" value={request.id} />
  <div className="text-sm font-semibold text-slate-900 ">Förbered UTILTS E73</div>
  <p className="mt-2 text-sm text-slate-700 ">
- Begär mätvärden utifrån exakt detta data request-id.
+ Använd uppgifterna i den här begäran.
  </p>
  <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
  Förbered E73
  </button>
  </form>
 
- <form action={prepareUtiltsE66Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
- <input type="hidden" name="gridOwnerDataRequestId" value={request.id} />
- <div className="text-sm font-semibold text-slate-900 ">Förbered UTILTS E66</div>
- <p className="mt-2 text-sm text-slate-700 ">
- Skapa E66 med period och kvantitet från samma request. Justera vid behov innan skick.
- </p>
 
- <div className="mt-3 grid gap-3">
- <input aria-label="Kvantitet, t.ex. 1250"
- name="quantity"
- defaultValue="0"
- placeholder="Kvantitet, t.ex. 1250"
- className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
- />
- <input aria-label="Period från"
- name="periodStart"
- type="date"
- defaultValue={request.requested_period_start ?? ''}
- className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
- />
- <input aria-label="Period till"
- name="periodEnd"
- type="date"
- defaultValue={request.requested_period_end ?? ''}
- className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
- />
- <input aria-label="Registreringstid"
- name="registrationTime"
- type="datetime-local"
- defaultValue=""
- className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
- />
- </div>
-
- <button className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 ">
- Förbered E66
- </button>
- </form>
  </div>
  </div>
  ) : null}

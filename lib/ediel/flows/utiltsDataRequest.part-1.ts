@@ -1,3 +1,4 @@
+import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
@@ -610,6 +611,15 @@ export async function createAckIfMissing(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
 }) {
+  // A prior draft can enter the outbox before the database finalizer is called.
+  const source = params.sourceMessage
+  const code = source.message_code
+  if (params.ackFamily === 'APERAK' && params.outcome === 'positive'
+    && source.direction === 'inbound' && source.message_family === 'UTILTS'
+    && (code === 'E31' || (code === 'S01' && source.environment === 'production'))
+    && settlementRecipientReview(source.raw_payload ?? '', code)) {
+    throw new Error('utilts_settlement_recipient_review')
+  }
   const prepared=await prepareSourceAckDraft(params)
   // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
   // branch; every other existing original is returned untouched.

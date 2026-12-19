@@ -930,21 +930,25 @@ export async function listRecentInvalidCodeUsageMessages(params?: {
 
 export async function listEdielMessageEvents(
   edielMessageId: string,
-  companyId?: string | null
+  companyId: string | null
 ): Promise<EdielMessageEventRow[]> {
-  if (companyId) {
-    const parent = await getEdielMessageById(edielMessageId, { companyId })
-    if (!parent) return []
-  }
+  // A platform reader can select any parent. Its events must still belong to that parent and tenant.
+  const requestedCompanyId = companyId === null ? null : requireCompanyId(companyId, 'ediel_message_events')
+  const parent = await getEdielMessageById(edielMessageId, { companyId: requestedCompanyId })
+  if (!parent || parent.id !== edielMessageId || !parent.company_id?.trim()) return []
+  if (requestedCompanyId !== null && parent.company_id !== requestedCompanyId) return []
 
   const { data, error } = await supabaseService
     .from('ediel_message_events')
     .select('*')
     .eq('ediel_message_id', edielMessageId)
+    .eq('company_id', parent.company_id)
     .order('created_at', { ascending: false })
 
   if (error) throw error
-  return (data ?? []) as EdielMessageEventRow[]
+  return ((data ?? []) as EdielMessageEventRow[]).filter(
+    event => event.ediel_message_id === edielMessageId && event.company_id === parent.company_id,
+  )
 }
 
 export async function updateEdielMessageStatus(

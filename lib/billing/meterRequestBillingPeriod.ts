@@ -8,7 +8,13 @@ export type MeterRequestBillingPeriod = Pick<GridOwnerDataRequestRow,
 
 /** Resolve a verified Stockholm month or an ordinary request within one civil month. */
 export function meterRequestBillingMonth(request: MeterRequestBillingPeriod): string | null {
-  if (request.request_scope !== 'meter_values' || request.status === 'cancelled') return null
+  if (request.status === 'cancelled') return null
+  return meterRequestPeriodMonth(request)
+}
+
+/** The requested period remains visible after cancellation. This does not authorize billing. */
+export function meterRequestPeriodMonth(request: MeterRequestBillingPeriod): string | null {
+  if (request.request_scope !== 'meter_values') return null
   try {
     if (request.automation_origin === 'metering_market_data_autopilot_v1' ||
         request.automation_origin === 'staff_bulk_metering_v1') {
