@@ -8,7 +8,7 @@ Fynd-ID (F1, V1, E1, J1 och så vidare) syftar på granskningsrapporterna. Steg-
 
 ## 1. Läget just nu
 
-**PR #1546** (`claude/tender-sagan-ew7glv`) samlar steg 1a, 2, 4, 8, 9, 10, 12 och 13.
+**PR #1546** (`claude/tender-sagan-ew7glv`) samlar steg 1a, 2, 4, 8, 9, 10, 12 och 13. **Den mergades 2026-12-19 på `0bd13e3b06`** (merge-commit `056040508d`).
 
 - Klar för granskning (inte utkast). Senaste pushade version: `0bd13e3b06`.
 - CI på `0bd13e3b06`: 56 gröna, 20 överhoppade, 1 neutral, 1 röd.

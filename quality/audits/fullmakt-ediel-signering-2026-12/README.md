@@ -4,7 +4,7 @@ Den här grenen, `claude/tender-sagan-ew7glv-handoff`, innehåller hela planen o
 
 ## Vad grenen innehåller
 
-1. **Allt från PR #1546.** Grenen utgår från `0bd13e3b06`, som är PR #1546:s godkända version (två oberoende slutgranskare, CI grön utom `targeted-regressions`, som också fallerar på main).
+1. **PR #1546 är mergad** (2026-12-19, merge-commit `056040508d`) på den godkända versionen `0bd13e3b06`. Ovanpå main har grenen bara de två commits som beskrivs nedan, och de går att merga rent.
 2. **Commit `28ec453876`: granskningsrättningen, inte pushad till PR-grenen.**
    - `savePowerOfAttorney` uppdaterar bara raden som den lästes, med samma `status` och `revoked_at`. En återkallelse mellan läsning och sparande kan därför inte längre återaktivera fullmakten.
    - Verifiera stoppar en återkallad fullmakt före verifierings-RPC:n.
@@ -20,9 +20,12 @@ Den här grenen, `claude/tender-sagan-ew7glv-handoff`, innehåller hela planen o
 
 Push till en ny gren utan PR startar ingen CI, så den här grenen har inte kostat några körningar.
 
-1. **Bara koden till PR #1546:** cherry-picka `28ec453876` till `claude/tender-sagan-ew7glv` och pusha en gång. Det startar en ny CI-runda. Då krävs nytt godkännande från två oberoende granskare, eftersom godkännandet bara gäller `0bd13e3b06`.
-2. **Alternativt:** låt PR #1546 mergas på `0bd13e3b06` först och lägg `28ec453876` i nästa PR i spår A (steg 1b).
-3. **Planfilerna** behöver ingen egen CI. Ta med dem i nästa PR som ändå skapas, eller låt dem stanna på den här grenen.
+1. **Koden:** `28ec453876` hör till nästa PR i spår A, eller till en egen liten PR. Skapa PR:en från den här grenen eller cherry-picka commiten. Den behöver CI och två oberoende slutgranskare.
+2. **Planfilerna** kräver ingen egen CI-körning och kan ingå i samma PR.
+3. **Kvar efter mergen av #1546:**
+   - en kvittens i #840;
+   - en rad i `.agent-memory/handover.md` (kräver role-memory-låset);
+   - att de egna reservationerna för batch 2 släpps enligt protokollet.
 
 ## Före nästa steg
 
