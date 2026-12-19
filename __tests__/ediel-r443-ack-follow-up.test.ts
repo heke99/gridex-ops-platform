@@ -158,7 +158,7 @@ it('KQ5 retains submillisecond precision when available', () => {
   expect(senderFollowUp(d, '2026-12-04T10:30:00.000000Z')?.state).toBe('warning')
   expect(senderFollowUp(d, '2026-12-04T10:30:00.000999Z')).toMatchObject({ state: 'follow_up', dueAt: d.timeBasis.technicalDueAt })
 })
-it('flags an ambiguous technical watch after negative APERAK in the actual projection', () => {
+it('keeps pending CONTRL and the separate Z14 watch after negative APERAK', () => {
   const d = deriveEdielProcessNextAction({
     companyId: 'A', access: { canRead: true, canPrepare: false, canReview: true }, evaluatedAt: checked,
     message: { company_id: 'A', environment: 'test', id: 'origin', direction: 'outbound', message_family: 'PRODAT',
@@ -169,8 +169,19 @@ it('flags an ambiguous technical watch after negative APERAK in the actual proje
         timerKind: 'internal_sender_watch', remoteReceiptKnown: false, automaticResendAllowed: false,
         preparedPolicy: { guideRevision: '26-A', referenceDate: '2026-12-04' } } },
   })
-  expect(d.cause).toBe('technical_rejection')
-  expect(senderFollowUp(d, checked)?.state).toBe('uncertain')
+  expect(d).toMatchObject({
+    cause: 'technical_rejection', waitingFor: ['Z14', 'CONTRL'],
+    blockers: ['application_response_rejected', 'technical_sender_watch_overdue'],
+    authorizesProviderEntry: false, automaticResendAllowed: false,
+  })
+  for (const [at, state] of [['10:25:00.001', 'warning'], ['10:30:00.001', 'follow_up']]) {
+    expect(senderFollowUp(d, '2026-12-04T' + at + 'Z')).toMatchObject({
+      state, pending: ['CONTRL'], dueAt: '2026-12-04T10:30:00.000Z',
+      contactAt: null, automaticResend: false,
+    })
+  }
+  // An older projection without explicit pending status cannot prove a missing ACK.
+  expect(senderFollowUp({ ...d, waitingFor: ['Z14'] }, checked)?.state).toBe('uncertain')
 })
 it('a millisecond-only projection holds at both ambiguous boundaries', () => {
   const d = { ...watch, timeBasis: { ...watch.timeBasis, anchorAt: '2026-12-04T10:00:00.000Z' } }
