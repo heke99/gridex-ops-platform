@@ -22,17 +22,21 @@ import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGeneration
 import { isUuid } from "@/lib/validation/uuid";
 import {
   addDays,
+  alignSegmentToNeighbourMonths,
   clipMeteringRowToSegment,
   edielNormalTimeMonth,
   instantMicros,
   localDateBoundary,
+  monthBoundaryWindows,
   object,
   ongoingReceivedSupplyStart,
+  periodOwnStart,
   quantityKwh,
   segmentBounds,
   text,
   validateIntervalCoverage,
   type JsonRecord,
+  type MonthBoundaryWindows,
 } from "./underlayIntervals";
 
 import {
@@ -148,6 +152,7 @@ function normalizedBillingRow(row: JsonRecord): JsonRecord {
   return {
     ...row,
     direction: energyDirection,
+    source_direction: explicitDirection,
     quantity_kwh: quantityKwh(row),
     unit: "kWh",
     energy_direction_inference:
@@ -262,6 +267,69 @@ async function loadSupplyPeriods(
       error: response.error,
     };
   });
+}
+
+type NeighbourMonthClaims = {
+  start: Set<string>;
+  end: Set<string>;
+  sourceIds: Set<string>;
+};
+
+// FK-09: which metering points already have a boundary window in an underlay
+// of another month, and which source values those underlays hold. Reads only
+// the two one-hour windows, scoped to this company and these metering points.
+async function loadNeighbourMonthClaims(
+  companyId: string,
+  year: number,
+  month: number,
+  meteringPointIds: string[],
+  windows: MonthBoundaryWindows,
+): Promise<NeighbourMonthClaims> {
+  const claims: NeighbourMonthClaims = { start: new Set(), end: new Set(), sourceIds: new Set() };
+  const sides = (["start", "end"] as const).flatMap((side) => {
+    const window = windows[side];
+    return window ? [{ side, window }] : [];
+  });
+  if (sides.length === 0 || meteringPointIds.length === 0) return claims;
+  type ItemRow = JsonRecord & { billing_underlay_id: string };
+  const found: Array<{ side: "start" | "end"; item: ItemRow }> = [];
+  for (const { side, window } of sides) {
+    for (let index = 0; index < meteringPointIds.length; index += RECONCILIATION_PAGE_SIZE) {
+      const meters = meteringPointIds.slice(index, index + RECONCILIATION_PAGE_SIZE);
+      const items = await paginatedRows<ItemRow>(async (from, to) => {
+        const response = await (tenantDb(companyId).from("billing_underlay_items")
+          .select("billing_underlay_id,metering_point_id,source_normalized_metering_value_id,period_start,period_end") as
+          ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+          .in("metering_point_id", meters)
+          .lt("period_start", window.end)
+          .gt("period_end", window.start)
+          .order("billing_underlay_id", { ascending: true })
+          .order("period_start", { ascending: true })
+          .range(from, to);
+        return { data: (response.data ?? []) as ItemRow[], error: response.error };
+      });
+      for (const item of items) found.push({ side, item });
+    }
+  }
+  const underlayIds = [...new Set(found.map(({ item }) => String(item.billing_underlay_id)))];
+  const otherMonth = new Set<string>();
+  for (let index = 0; index < underlayIds.length; index += RECONCILIATION_PAGE_SIZE) {
+    const response = await (tenantDb(companyId).from("billing_underlays")
+      .select("id,underlay_year,underlay_month") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+      .in("id", underlayIds.slice(index, index + RECONCILIATION_PAGE_SIZE));
+    if (response.error) throw response.error;
+    for (const row of (response.data ?? []) as JsonRecord[]) {
+      if (Number(row.underlay_year) !== year || Number(row.underlay_month) !== month) otherMonth.add(String(row.id));
+    }
+  }
+  for (const { side, item } of found) {
+    if (!otherMonth.has(String(item.billing_underlay_id))) continue;
+    const meter = text(item.metering_point_id);
+    if (meter) claims[side].add(meter);
+    const source = text(item.source_normalized_metering_value_id);
+    if (source) claims.sourceIds.add(source);
+  }
+  return claims;
 }
 
 async function loadContract(
@@ -811,6 +879,17 @@ function isPriceBasisRefusal(issue: JsonRecord): boolean {
   return issue.code === "23514" && issue.message === "billing_underlay_supply_contract_price_basis_required";
 }
 
+const SOURCE_CORRECTION_WARNING =
+  "billing_source_correction_required: Mätvärdena för ett redan låst underlag har ändrats. Rättelse krävs innan underlaget kan faktureras.";
+
+// FK-05: a changed source behind a finalized underlay, or a source that moved
+// between planning and the write. Both refuse exactly one store command.
+function isSourceCorrectionRefusal(error: unknown): boolean {
+  const issue = object(error);
+  return (issue.code === "55000" && issue.message === "billing_source_finalized_underlay_requires_correction") ||
+    (issue.code === "23514" && issue.message === "billing_underlay_qualified_source_mismatch");
+}
+
 function refusedPriceBasisContract(error: unknown, companyId: string): string | null {
   return isPriceBasisRefusal(object(error)) ? scopedContract(error, companyId) : null;
 }
@@ -900,6 +979,29 @@ async function generateBillingUnderlaysOnce(
     : await loadBillingCivilMonthAuthority(input.companyId, input.billingMonth, receivedPeriods);
   const receivedPeriodIds = new Set(receivedPeriods.map((period) => String(period.id)));
   const hasReceivedPeriods = receivedPeriodIds.size > 0;
+  // FK-09: every boundary window belongs to one month of a supply period.
+  const boundaryWindows = monthBoundaryWindows(bounds, normalTime);
+  const neighbourClaims = await loadNeighbourMonthClaims(
+    input.companyId, bounds.year, bounds.month,
+    [...new Set(periods.map((period) => text(period.metering_point_id)).filter((meter): meter is string => Boolean(meter)))].sort(),
+    boundaryWindows,
+  );
+  const periodSegments = new Map(periods.map((period) => {
+    const meter = text(period.metering_point_id) ?? "";
+    const planned = segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime);
+    return [period, {
+      ...planned,
+      ...alignSegmentToNeighbourMonths(planned, boundaryWindows, periodOwnStart(period), {
+        start: neighbourClaims.start.has(meter),
+        end: neighbourClaims.end.has(meter),
+      }),
+    }] as const;
+  }));
+  const segmentsByPeriodId = new Map<string, Array<{ start: string; end: string }>>();
+  for (const [period, segment] of periodSegments) {
+    const id = String(period.id);
+    segmentsByPeriodId.set(id, [...(segmentsByPeriodId.get(id) ?? []), segment]);
+  }
   const allValues = await loadNormalizedValues(
     input.companyId,
     hasReceivedPeriods ? new Date(Math.min(Date.parse(bounds.start), Date.parse(normalTime.start))).toISOString() : bounds.start,
@@ -911,9 +1013,14 @@ async function generateBillingUnderlaysOnce(
     if (customerScope && text(row.customer_id) !== customerScope) return false;
     if (meteringPointScope && text(row.metering_point_id) !== meteringPointScope) return false;
     const periodId = String(row.supply_period_id);
-    const frame = receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds;
-    return Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
+    const overlaps = (frame: { start: string; end: string }) =>
+      Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
       Date.parse(String(row.period_end)) > Date.parse(frame.start);
+    // A value of a known period belongs to this month only inside that
+    // period's aligned segment; a boundary hour held by another month is not an orphan.
+    const segments = segmentsByPeriodId.get(periodId);
+    if (segments) return segments.some(overlaps);
+    return overlaps(receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds);
   });
 
   const periodsByMeter = new Map<string, JsonRecord[]>();
@@ -945,10 +1052,7 @@ async function generateBillingUnderlaysOnce(
 
   for (const [meteringPointId, meterPeriods] of periodsByMeter) {
     const overlappingPeriods = meterPeriods
-      .map((period) => ({
-        period,
-        ...segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime),
-      }))
+      .map((period) => ({ period, ...periodSegments.get(period)! }))
       .filter((entry) => {
         const start = instantMicros(entry.start);
         const end = instantMicros(entry.end);
@@ -1274,6 +1378,23 @@ async function generateBillingUnderlaysOnce(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
         }
+        // FK-13 U4: the values' economic direction must be the contract's.
+        // A consumption correction is a consumption-contract credit.
+        if (!canonicalContractDirection) {
+          warnings.push("energy_direction_missing: Kundavtalet saknar explicit consumption/production-riktning.");
+        } else if ((energyDirection === "production") !== (canonicalContractDirection === "production")) {
+          warnings.push(
+            `energy_direction_contract_mismatch: Mätvärdenas energiriktning (${energyDirection}) stämmer inte med avtalets (${canonicalContractDirection}).`,
+          );
+        }
+        // The store reads only direction='production' as production and books
+        // net_production by sign as consumption. A net series is not a gross
+        // quantity either way, so it is held instead of billed in one direction.
+        if (segmentRows.some((row) => text(row.source_direction) === "net_production")) {
+          warnings.push(
+            "energy_direction_net_series_unsupported: Nettoproduktion (net_production) är inte en bruttokvantitet och faktureras inte. Underlaget behöver granskas.",
+          );
+        }
         const bindingReview = fixedPriceBindingEndedReview(contract, snapshot, entry.end);
         if (bindingReview) warnings.push(bindingReview);
         if (contract && !snapshot) {
@@ -1325,6 +1446,9 @@ async function generateBillingUnderlaysOnce(
             sourceMessage: row.billing_source_message as JsonRecord | null,
             allowEstimatedValues: false,
           });
+          if (neighbourClaims.sourceIds.has(String(row.id))) {
+            warnings.push(`billing_source_in_other_month_underlay: Mätvärde ${text(row.id) ?? "utan id"} ingår redan i ett underlag för en annan månad.`);
+          }
           if (object(row.metadata).partial_source_interval) warnings.push('source_interval_requires_finer_data: Källkvantiteten får inte fördelas proportionellt över ett delintervall.');
           if (!gate.eligible) {
             for (const gateReason of gate.reasons) {
@@ -1633,9 +1757,82 @@ async function generateBillingUnderlaysOnce(
       ],
   }] : [];
 
-  // After one full replan, omit only contracts named by the transactional writer.
+  // After one full replan, omit only contracts named by the transactional writer;
+  // source corrections are isolated per command below (FK-05).
   // Each refusal rolls back the whole attempt and removes at least one planned command.
   let eligibleStores = pendingStores;
+  type PendingStore = (typeof pendingStores)[number];
+  const settledStores = new Set<PendingStore>();
+
+  const storeBatch = async (stores: PendingStore[]): Promise<void> => {
+    const onlyStore = stores.length === 1 ? stores[0] : undefined;
+    let scopedResult;
+    if (
+      input.automationRun &&
+      onlyStore?.result.status === "ready_for_pricing" &&
+      onlyStore.items.length > 2000 &&
+      onlyStore.items.length <= 3000
+    ) {
+      scopedResult = await supabaseService.rpc(
+        "gridex_store_e66_monthly_underlay_for_run_v1",
+        {
+          p_company_id: input.companyId,
+          p_automation_run_id: input.automationRun.id,
+          p_lock_token: input.automationRun.lockToken,
+          p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
+        },
+      );
+      // Only a pre-write scope rejection may use the ordinary statement budget.
+      if (
+        scopedResult.error?.code === "22023" &&
+        scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
+      ) {
+        scopedResult = undefined;
+      }
+    }
+    const { data, error } = scopedResult ?? await supabaseService.rpc(
+      "gridex_store_billing_underlay_batch",
+      {
+        p_company_id: input.companyId,
+        p_commands: stores.map(({ underlay, items }) => ({ underlay, items })),
+        p_actor_user_id: input.createdBy ?? null,
+      },
+    );
+    if (error) throw error;
+    const storedIds = Array.isArray(data) ? data.map(String) : [];
+    if (storedIds.length !== stores.length)
+      throw new Error("billing_underlay_batch_result_count_mismatch");
+    stores.forEach((entry, index) => {
+      settledStores.add(entry);
+      results.push({ underlayId: storedIds[index] ?? null, ...entry.result });
+    });
+  };
+
+  // FK-05: the store refuses a finalized underlay whose source changed without
+  // naming it, and the refusal rolls back the whole batch. Split the batch until
+  // the refused command stands alone; every other half commits atomically.
+  const storeIsolatingCorrections = async (stores: PendingStore[]): Promise<void> => {
+    try {
+      await storeBatch(stores);
+    } catch (error) {
+      if (!isSourceCorrectionRefusal(error)) throw error;
+      if (stores.length === 1) {
+        const [{ result }] = stores;
+        settledStores.add(stores[0]);
+        results.push({
+          ...result,
+          underlayId: null,
+          status: "needs_review",
+          warnings: [...result.warnings, SOURCE_CORRECTION_WARNING],
+        });
+        return;
+      }
+      const middle = Math.ceil(stores.length / 2);
+      await storeIsolatingCorrections(stores.slice(0, middle));
+      await storeIsolatingCorrections(stores.slice(middle));
+    }
+  };
+
   for (;;) {
     try {
       const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
@@ -1675,52 +1872,11 @@ async function generateBillingUnderlaysOnce(
         return await storeUnderlayGenerationReceipt(intent, plan);
       }
 
-      if (eligibleStores.length > 0) {
-        let scopedResult;
-        if (
-          input.automationRun &&
-          onlyStore?.result.status === "ready_for_pricing" &&
-          onlyStore.items.length > 2000 &&
-          onlyStore.items.length <= 3000
-        ) {
-          scopedResult = await supabaseService.rpc(
-            "gridex_store_e66_monthly_underlay_for_run_v1",
-            {
-              p_company_id: input.companyId,
-              p_automation_run_id: input.automationRun.id,
-              p_lock_token: input.automationRun.lockToken,
-              p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
-            },
-          );
-          // Only a pre-write scope rejection may use the ordinary statement budget.
-          if (
-            scopedResult.error?.code === "22023" &&
-            scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
-          ) {
-            scopedResult = undefined;
-          }
-        }
-        const { data, error } = scopedResult ?? await supabaseService.rpc(
-          "gridex_store_billing_underlay_batch",
-          {
-            p_company_id: input.companyId,
-            p_commands: commands,
-            p_actor_user_id: input.createdBy ?? null,
-          },
-        );
-        if (error) throw error;
-        const storedIds = Array.isArray(data) ? data.map(String) : [];
-        if (storedIds.length !== eligibleStores.length)
-          throw new Error("billing_underlay_batch_result_count_mismatch");
-        eligibleStores.forEach((entry, index) => {
-          results.push({
-            underlayId: storedIds[index] ?? null,
-            ...entry.result,
-          });
-        });
-      }
+      if (eligibleStores.length > 0) await storeIsolatingCorrections(eligibleStores);
       break;
     } catch (error) {
+      // Sub-batches that already committed (or were held for correction) are final.
+      eligibleStores = eligibleStores.filter((store) => !settledStores.has(store));
       // A refused price basis is isolated on every pass: only that contract is
       // held for review and the remaining commands are re-sent as a new batch.
       const basisContractId = refusedPriceBasisContract(error, input.companyId);
