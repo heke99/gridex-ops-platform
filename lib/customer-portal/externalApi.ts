@@ -437,6 +437,15 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Fullmakten måste hänvisa till ett publicerat fullmaktsdokument.',
     },
     {
+      // The reference belongs to a fullmakt that has ended, or to one for
+      // another document or scope. The reference is unique per company, so a
+      // new fullmakt needs a new reference.
+      pattern: /^POWER_OF_ATTORNEY_REFERENCE_CONFLICT$/,
+      status: 409,
+      code: 'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',
+      message: 'Fullmakten med denna referens är avslutad eller gäller ett annat dokument eller en annan omfattning. En ny fullmakt kräver en ny referens.',
+    },
+    {
       pattern: /FACILITY_REFERENCE_NOT_FOUND/i,
       status: 404,
       code: 'RESOURCE_NOT_FOUND',
