@@ -30,3 +30,17 @@ for(const slot of ['sender','receiver']){
   })
  }
 }
+
+it.each([
+  ['UTILTS:D:02B:UN:E5SE5A', true],
+  ['APERAK:D:96A:UN:E2SE6A', true],
+  ['APERAK:D:04A:UN:E5SE5A', true],
+  ['CONTRL:2:2:UN:EDIEL2', false],
+] as const)('scopes both 0007 checks to the applicable family %s', (type, applies) => {
+  const raw = "UNA:+.? 'UNB+UNOC:3+91101:14+21660:14+261210:1000+ICREF1'UNH+1+" + type + "'UNT+2+1'UNZ+1+ICREF1'"
+  const findings = checkInboundInterchangeService(raw).filter(f => f.code === 'unb_party_qualifier_mismatch')
+  expect(findings.map(f => f.defectId)).toEqual(applies ? ['FK-ENV-UNB-S002-0007', 'FK-ENV-UNB-S003-0007'] : [])
+  expect(findings.every(f => f.syntaxErrorCode === undefined)).toBe(true)
+  expect(applyInboundServiceCheckModes(findings).rejecting).toHaveLength(0)
+  expect(applyInboundServiceCheckModes(findings, active).rejecting).toHaveLength(applies ? 2 : 0)
+})
