@@ -3,7 +3,7 @@
 // en hållen DGI-E66 samma per-meddelande-claim som ombearbetningen efter ett uppdragsbeslut, läser om
 // meddelandet bolagsbundet under claimet och kör bara om det fortfarande hålls. Andra meddelanden
 // körs som förut. Den riktiga withHeldDgiE66Claim körs över automation_locks-RPC:erna. Syntetiska data.
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 
@@ -30,6 +30,12 @@ const locks = vi.hoisted(() => {
 const io = vi.hoisted(() => ({
   access: vi.fn(), scoped: vi.fn(), process: vi.fn(), event: vi.fn(), listAcks: vi.fn(), revalidate: vi.fn(), revalidateRelated: vi.fn(),
 }))
+
+// These actions use the real claim helper, but must never trigger the
+// separate assignment replay path or load its inbound processing graph.
+const replay = vi.hoisted(() => vi.fn(() => { throw new Error('unexpected assignment replay') }))
+vi.mock('@/lib/ediel/operationalBridge', () => ({ processEdielOperationalMessage: replay }))
+afterEach(() => { expect(replay).not.toHaveBeenCalled() })
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))

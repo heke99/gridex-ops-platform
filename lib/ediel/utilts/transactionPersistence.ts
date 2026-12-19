@@ -1,6 +1,8 @@
-import { canonicalUtiltsDecimal } from './exactDecimal'
+import { e66PrecisionHolds } from './quantityPrecision'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { canonicalUtiltsDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
 import { utiltsE30StandardEnergyUnit, utiltsPhysicalQuantityUnit } from './quantityUnitScope'
-import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
+import { compatibleE66EnergyQuality, utiltsQualityResolution, inUtiltsHeaderSlot, utiltsHeaderDtm, canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -72,11 +74,50 @@ export type UtiltsBoundPersistenceInput = {
   contracts: readonly UtiltsConsumptionContract[]
   transactions: readonly UtiltsTransactionPersistenceItem[]
 }
+// Bind the guide selected during preparation, before any projection can be
+// edited or serialized. An older edition must never be inferred from the wire.
+const preparedE66 = new WeakMap<UtiltsConsumptionContract, {
+  original: string; snapshot: UtiltsConsumptionContract
+  identity: string; revision: string; source: string; company: string; environment: EdielEnvironment; transaction: string
+}>()
+
+export function e66MessageIdentity(wire: ReturnType<typeof tokenizeEdifact>) {
+  return JSON.stringify(wire.segments.filter(s => s.tag === 'UNH' || s.tag === 'BGM').map(s => s.raw))
+}
+
+export function bindPreparedE66Guide(contract: UtiltsConsumptionContract, source: string, identity: string,
+  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy, original: string) {
+  if (preparedE66.has(contract) || policy.code !== 'E66' || policy.guide.guideRevision !== contract.guideRevision ||
+      (contract.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+       policy.guide.primarySource?.sha256 !== UTILTS_25_A_5_SOURCE.sha256)) consumptionConflict('prepared_contract_scope')
+  preparedE66.set(contract, { original, snapshot: structuredClone(contract), identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
+    environment: contract.environment, transaction: contract.transactionId })
+}
+
 // Only the trusted persistence adapter registers write authority. JSON loaded
 // from parsed_payload (or a caller's status/hash marker) cannot enter this map.
 type StoredUtiltsVersionState = 'current' | 'late_older_history' | 'legacy_unspecified'
-type ReturnedUtiltsAuthority = { sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState }
+type ReturnedUtiltsAuthority = {
+  forecast?: { index: number; transaction: UtiltsTransactionPersistenceItem }
+  rawHash: string; sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState
+}
 const returnedAuthority = new WeakMap<UtiltsTransactionPersistenceResult, ReturnedUtiltsAuthority>()
+
+// Compare against the bytes validated at the RPC boundary, never the mutable response.
+export function matchesStoredUtiltsSource(result: UtiltsTransactionPersistenceResult, sourceMessageId: string, rawHash: string): boolean {
+  const authority = returnedAuthority.get(result)
+  return authority?.sourceMessageId === sourceMessageId && authority.rawHash === rawHash
+}
+
+// Keep the verified original binding independent of mutable RPC response
+// properties. A copied JSON row does not carry the adapter's evidence.
+export function storedS02Forecast(result: UtiltsTransactionPersistenceResult, sourceMessageId: string, rawHash: string, index: number) {
+  const authority = returnedAuthority.get(result)
+  const forecast = authority?.forecast
+  if (!forecast || authority?.sourceMessageId !== sourceMessageId ||
+    authority.rawHash !== rawHash || forecast.index !== index) return null
+  return structuredClone(forecast.transaction)
+}
 
 export function storedUtiltsConsumption(result: UtiltsTransactionPersistenceResult, sourceMessageId: string): UtiltsConsumptionContract | null {
   const authority = returnedAuthority.get(result)
@@ -128,7 +169,10 @@ export function validateUtiltsPersistenceResults(input: UtiltsBoundPersistenceIn
       if (row.versionState !== 'current' && row.versionState !== 'late_older_history') consumptionConflict('version_state')
       versionState = row.versionState
     }
-    staged.push({ row, authority: { sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState } })
+    staged.push({ row, authority: { rawHash, sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState,
+      ...(input.messageCode === 'S02' && item.seriesKind === 'forecast'
+        ? { forecast: { index, transaction: structuredClone({ ...item, quantities: [] }) } } : {}),
+    } })
   }
   // A later refused sibling (or clone failure) must not publish new authority
   // for earlier originals. Prior separately successful calls remain intact.
@@ -160,7 +204,7 @@ function transactionById(
   return transactions.find((transaction) => transaction.transactionId === transactionId) ?? null
 }
 
-function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>) {
+export function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>, strictE66 = false) {
   const start = wire.segments.findIndex(segment => segment.tag === 'UNH')
   if (start < 0) return null
   const end = wire.segments.findIndex((segment, index) =>
@@ -169,6 +213,14 @@ function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>) {
     .filter(segment => segment.tag === 'DTM')
     .map(segment => segmentComposite(segment, 1, wire.una))
     .filter(parts => parts[0] === '735')
+  if (strictE66) {
+    const zones = wire.segments.filter(segment => segment.tag === 'DTM' && segmentComposite(segment, 1, wire.una)[0]?.trim() === '735')
+    const headers = wire.segments.filter(segment => segment.tag === 'BGM')
+    if (declarations.length !== 1 || zones.length !== 1 || zones[0].elements.length !== 2 ||
+      headers.length !== 1 || wire.segments.filter(segment => segment.tag === 'UNH').length !== 1 ||
+      headers[0].index <= wire.segments[start].index || headers[0].index >= zones[0].index ||
+      wire.segments.some(segment => segment.index > headers[0].index && segment.index < zones[0].index && segment.tag !== 'DTM')) return null
+  }
   const first = declarations[0] ? parseEdifactTimezoneOffsetFromComponents(declarations[0]) : null
   if (!first || declarations.some(parts =>
     parseEdifactTimezoneOffsetFromComponents(parts)?.offsetMinutes !== first.offsetMinutes)) return null
@@ -189,7 +241,7 @@ export function buildUtiltsTransactionPersistencePayload(input: {
     ? tokenizeEdifact(input.rawSegments.map(segment => segment.endsWith("'") ? segment : segment + "'").join('\n'))
     : null
   const wire = original ?? legacyWire
-  const timezone = original ? timezoneFromPhysicalHeader(original) : parseEdifactTimezoneOffsetFromSegments(input.rawSegments)
+  const timezone = original ? timezoneFromPhysicalHeader(original, input.messageCode === 'E66') : parseEdifactTimezoneOffsetFromSegments(input.rawSegments)
   const physical = wire ? canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')), wire.una, 0) : []
   // The source fields are local wall-clock times. Without the wire's DTM+735,
   // do not invent a UTC instant for durable series evidence.
@@ -242,7 +294,8 @@ export function buildUtiltsTransactionPersistencePayload(input: {
 
 /** SC-053: an E30/E66 energy value's own interval start, from the same
  * declared-offset positional arithmetic that prepared the contract (one step
- * per QTY 136 of the same register). Returned only when it reproduces every
+ * per QTY 136 within an E66 IDE, or per register for E30). Returned only
+ * when it reproduces every
  * consumed observation's contract start; otherwise no time is invented. */
 function positionalEnergyStarts(contract: UtiltsConsumptionContract, transaction: ReturnType<typeof canonicalUtiltsTransactions>[number], wire: ReturnType<typeof tokenizeEdifact>): Map<number, string> {
   const starts = new Map<number, string>()
@@ -255,7 +308,10 @@ function positionalEnergyStarts(contract: UtiltsConsumptionContract, transaction
   transaction.observations.flatMap(observation => observation.quantities.map(quantity => ({ observation, quantity })))
     .forEach(({ observation, quantity }, sourceOrdinal) => {
       if (quantity.qualifier !== '136') return
-      const register = observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
+      // E66 advances one interval even for NULL. AES identifies the register,
+      // and changing it does not restart this IDE's delivery period.
+      const register = contract.messageCode === 'E66' ? null :
+        observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
       const ordinal = ordinals.get(register) ?? 0
       ordinals.set(register, ordinal + 1)
       const start = addNormalizedResolution(localStart, resolution, ordinal)
@@ -298,11 +354,95 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
   input.contracts.forEach(validateUtiltsConsumptionContract)
   input.contracts.forEach((contract,index)=>{
     const item=input.transactions[index]
+    if (contract.companyId !== input.companyId || contract.environment !== input.environment ||
+        contract.messageCode !== input.messageCode || contract.transactionId !== item.transactionId)
+      consumptionConflict('prepared_contract_scope')
     if(contract.version===3 && (item.disposition!=='guide_rejected' || item.responseType!=='negative_aperak' || !item.issueCodes.includes('UTILTS_TRANSACTION_ID_INVALID'))) consumptionConflict('rejected_diagnostic_outcome')
   })
   const wire = tokenizeEdifact(input.rawPayload)
   const physical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment=>segment.tag==='UNH')),wire.una,0)
-  return {
+  // Recheck the physical IDE at the last boundary before the durable write.
+  const identity = input.messageCode === 'E66' ? e66MessageIdentity(wire) : null
+  if (input.messageCode === 'E66') input.contracts.forEach((contract, index) => {
+    const item = input.transactions[index]
+    if (contract.version !== 2 || item.disposition !== 'accepted' || !contract.observations.length) return
+    const scope = physical[index]
+    const step = scope && utiltsHeaderDtm(scope, '354', wire.una)
+    const prepared = preparedE66.get(contract)
+    if (!prepared || prepared.identity !== identity || prepared.revision !== contract.guideRevision || prepared.source !== input.sourceMessageId ||
+        prepared.company !== input.companyId || prepared.environment !== input.environment ||
+        prepared.transaction !== item.transactionId) consumptionConflict('prepared_contract_scope')
+    if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) return
+    // A tenant lookup may supply a point after initial matching. An explicit
+    // transaction match must agree with the point that owns the observations.
+    if ((item.meteringPointId !== null && item.meteringPointId !== contract.metering.meteringPointId) ||
+        contract.observations.some(o => o.externalPoint !== item.externalMeteringPointId || o.gridArea !== item.gridAreaId))
+      consumptionConflict('prepared_contract_scope')
+    {
+      // A prepared kWh projection cannot establish the product or status on replay.
+      const lines = scope?.segments.filter(segment => segment.tag === 'LIN') ?? []
+      const product = segmentComposite(lines[0], 3, wire.una)
+      if (!scope || scope.transactionId !== contract.transactionId || lines.length !== 1 ||
+        !inUtiltsHeaderSlot(scope, lines[0]) || product[0] !== '8716867000030' || product[3] !== '9')
+        consumptionConflict('non_active_energy_consumption')
+      if (e66PrecisionHolds(scope, wire.una).size) consumptionConflict('physical_quantity_precision')
+      const sources = scope.observations.flatMap(obs => obs.quantities.map(q => ({ obs, q })))
+      for (const volume of contract.observations) {
+        const source = sources[volume.sourceOrdinal]
+        if (!source || source.q.qualifier !== '136' || !source.q.value || source.q.value === 'NULL')
+          consumptionConflict('observation_interval_unresolved')
+        const quality = utiltsPhysicalQuantityQuality(source.obs, source.q, wire.una)
+        const unit = utiltsPhysicalQuantityUnit(scope, source.obs, source.q, wire.una)
+        if (!unit || volume.productCode !== product[0] || volume.quality !== quality ||
+          !compatibleE66EnergyQuality(source.q.value, quality, utiltsQualityResolution(step) === 'high') ||
+          utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(source.q.value, wire.una.decimalMark), unit) !== volume.quantity)
+          consumptionConflict('physical_quantity_membership')
+      }
+    }
+    const calendar = (format?: string | null) => format === '801' || format === '802'
+    if (!calendar(step?.format) && !calendar(contract.interpretation.resolutionFormat) &&
+      !contract.observations.some(o => o.resolution === 'P1M' || o.resolution === 'P1Y')) return
+    const period = scope && utiltsHeaderDtm(scope, '324', wire.una)
+    const zone = timezoneFromPhysicalHeader(wire, true)
+    const [volume] = contract.observations
+    const quantities = scope?.observations.flatMap(observation => observation.quantities) ?? []
+    if (scope?.segments.filter(segment => segment.tag === 'QTY').length !== quantities.length)
+      consumptionConflict('observation_interval_unresolved')
+    if (quantities.filter(q => q.qualifier === '136').length !== 1 || quantities[volume.sourceOrdinal]?.qualifier !== '136')
+      consumptionConflict('observation_interval_unresolved')
+    if (!period || period.format !== '719' || !/^\d{24}$/.test(period.value) || !zone ||
+      !step || step.value !== '1' || !calendar(step.format) || step.format !== contract.interpretation.resolutionFormat ||
+      scope.transactionId !== contract.transactionId || item.transactionId !== contract.transactionId ||
+      contract.observations.length !== 1 || volume.resolution !== (step.format === '801' ? 'P1Y' : 'P1M'))
+      consumptionConflict('observation_interval_unresolved')
+    const local = (v: string) => v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8)+'T'+v.slice(8,10)+':'+v.slice(10,12)+':00'
+    const start = local(period.value.slice(0, 12))
+    const end = local(period.value.slice(12))
+    const nextMonth = addNormalizedResolution(start.slice(0, 7) + '-01T00:00:00', 'P1M')
+    if ((step.format === '802' && (!nextMonth || end > nextMonth)) ||
+      localEdifactDateTimeToUtc(start, zone) !== volume.periodStart || localEdifactDateTimeToUtc(end, zone) !== volume.periodEnd ||
+      item.periodStart !== volume.periodStart || item.periodEnd !== volume.periodEnd || volume.readAt !== volume.periodEnd)
+      consumptionConflict('observation_interval_unresolved')
+  })
+  // Check after field-specific diagnostics. Never infer the edition from
+  // the association code. Older guides retain their own register timestamp rules.
+  if (input.messageCode === 'E66') for (const [index, contract] of input.contracts.entries()) {
+    const prepared = preparedE66.get(contract)
+    if (!prepared) continue
+    const { snapshot } = prepared
+    if (input.transactions[index].disposition !== 'accepted' ||
+        !consumptionEqual(snapshot.metering, contract.metering) ||
+        !consumptionEqual(snapshot.billing, contract.billing)) consumptionConflict('prepared_contract_scope')
+    if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) continue
+    // Unmatched observations still use positional diagnostics for missing
+    // values (SC-053). They cannot acquire a sink or change register.
+    const writes = snapshot.metering.capability === 'write' || snapshot.billing.capability === 'write'
+    if (prepared.original !== input.rawPayload || snapshot.observations.length !== contract.observations.length ||
+        snapshot.observations.some((o, i) => o.registerCode !== contract.observations[i].registerCode ||
+          o.sourceOrdinal !== contract.observations[i].sourceOrdinal) ||
+        (writes && !consumptionEqual(snapshot, contract))) consumptionConflict('prepared_contract_scope')
+  }
+  const args = {
     p_company_id: input.companyId,
     p_environment: input.environment,
     p_source_message_id: input.sourceMessageId,
@@ -343,6 +483,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         return {...quantity,value:canonicalUtiltsDecimal(source.value,wire.una.decimalMark),...quality(observation),...(readingAt?{readingAt}:{})}
       }) : item.quantities, consumptionContract: input.contracts[index] })),
   }
+  return input.messageCode === 'E66' ? structuredClone(args) : args
 }
 
 export async function persistUtiltsTransactionResults(input: UtiltsBoundPersistenceInput & { actorUserId: string }): Promise<UtiltsTransactionPersistenceResult[]> {
@@ -351,10 +492,14 @@ export async function persistUtiltsTransactionResults(input: UtiltsBoundPersiste
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_persist_utilts_consumption_v1', args: {
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
   }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
-  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', prepareUtiltsPersistenceRpcArguments(input))
+  // Validate the original object identity before detaching the result check.
+  const source = input.messageCode === 'S02' ? structuredClone(input) : input
+  const args = prepareUtiltsPersistenceRpcArguments(source)
+  const snapshot = input.messageCode === 'E66' ? structuredClone(input) : source
+  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', args)
 
   if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)
-  try { return validateUtiltsPersistenceResults(input, data) } catch (cause) {
+  try { return validateUtiltsPersistenceResults(snapshot, data) } catch (cause) {
     throw new Error(`utilts_transaction_persistence_invalid_result:${cause instanceof Error ? cause.message : 'unknown'}`, { cause })
   }
 }

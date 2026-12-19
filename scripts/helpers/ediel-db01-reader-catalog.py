@@ -173,6 +173,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Initial invitation capture 49529315474 preserves the reader catalog.
     '7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # DB176 capture 49776992196 retains the exact reader scope.
+    '9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

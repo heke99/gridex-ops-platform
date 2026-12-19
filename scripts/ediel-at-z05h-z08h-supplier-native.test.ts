@@ -7,18 +7,20 @@
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {type SupabaseClient} from '@supabase/supabase-js'
 import {afterEach,expect,it,vi} from 'vitest'
+import {stockholmDateForInstant} from '@/lib/time/stockholm'
 
 vi.mock('server-only',()=>({}))
 const provider=vi.hoisted(()=>vi.fn())
+const createTransport=vi.hoisted(()=>()=>({sendMail:provider}))
 const sourceSession=vi.hoisted(()=>({client:null as SupabaseClient|null}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{
  if(!sourceSession.client)throw Error('native_actual_source_session_required')
  return sourceSession.client
 }}))
-vi.mock('nodemailer',()=>({default:{createTransport:()=>({sendMail:provider})}}))
+vi.mock('nodemailer',()=>({default:{createTransport}}))
 // No catalog, canonical, source, legal review, ACK or effect consumer is mocked.
 import {nativeSql as sql,literal,seedNormalSwitchNativeFixture,type NormalSwitchFixtureInput} from './helpers/ediel-h05h08-normal-switch-native-fixture'
-import {nationalRescissionNativeChain,nationalRescissionFixturePlan,declareNationalRescissionSocialServicesNotice,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
+import {historicalHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
 import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -65,8 +67,9 @@ import {readSupplyRescissionMandate} from '@/lib/ediel/production/supplyRescissi
 import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventProcessor'
 import {supabaseService} from '@/lib/supabase/service'
 
+const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport})
 const {originate,actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
-async function authorized(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){
+async function authorized(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={}){
  const stage=await seedNormalSwitchNativeFixture({requestedStartDate:'2026-10-15',deferOriginal:true,initialSubtype:'H',...input})
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(stage.actorUserId)},${literal(stage.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`)
  const f=await createBilateralProdatGroundNativeFixture(stage),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
@@ -78,7 +81,7 @@ afterEach(()=>{sourceSession.client=null;vi.unstubAllEnvs();vi.restoreAllMocks()
 
 function smtp(){
  for(const [key,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(key,value)
- provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-owned-H-provider',response:'250 synthetic accepted'})
+ provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:`<synthetic-${randomUUID()}@example.invalid>`,response:'250 synthetic accepted'})
 }
 type Ground=Awaited<ReturnType<typeof authorized>>
 function parties(f:Ground):Parts[]{return head().map(p=>p[0]==='NAD'&&p[1]==='FR'?['NAD','FR',[f.receiver,'160','SVK'],'','','','','','','SE']:p[0]==='NAD'&&p[1]==='DO'?['NAD','DO',[f.sender,'160','SVK'],'','','','','','','SE']:p)}
@@ -99,7 +102,7 @@ async function ackRoute(f:Ground){
 }
 class ExpectedPhysicalBirthRefusal extends Error{}
 async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.companyId,omittedField?:string){
- const mail=await seedOriginalMailboxNative(sql,literal,{companyId:company,environment:'test',raw,smtpFrom:edielSmtpConfig().from})
+ const mail=await seedOriginalMailboxNative(sql,literal,{companyId:company,environment:'test',raw,reuseCompanyMailbox:true,smtpFrom:edielSmtpConfig().from})
  const outboundMatch=await matchOutboundRequestForInbound({companyId:company,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:company,parsed:mail.parsed})
  let id:string|null
@@ -159,9 +162,15 @@ async function retainAcceptedH05Basis(f:Ground,m:Awaited<ReturnType<typeof accep
  if(captured.status!=='captured')throw Error('native_fresh_h05_source_basis_required')
  return captured.evidence
 }
-async function publicH04Reception(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={},declaration:'declared'|'absent'|'malformed'='declared'){
- const f=await authorized(input);smtp();provider.mockClear();const original=await originate(f)
- await sendEdielMessageViaSmtp((await getEdielMessageById(original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
+async function publicH04Reception(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={},declaration:'declared'|'absent'|'malformed'='declared'){
+ const f=await authorized(input);smtp();provider.mockClear()
+ vi.stubEnv('EDIEL_SMTP_HOST','smtp.example.invalid')
+ // AV05 forbids a fresh H start. Receive later effects only against an
+ // independently checked pre-AV05 test original with a mock SMTP receipt.
+ await expect(originate(f)).rejects.toThrow('AV05')
+ expect(provider).not.toHaveBeenCalled()
+ const original=await historicalOriginal(f)
+ await historicalAcceptance(f,original)
  const originalBefore=custody(original.id),originalTransport=await retainedTransportBytes(f,original.id)
  const parsed=tokenizeEdifact(original.raw_payload!),rff=parsed.segments.find(s=>s.tag==='RFF'&&segmentComposite(s,1,parsed.una)[0]==='LI'),dtm=parsed.segments.find(s=>s.tag==='DTM'&&segmentComposite(s,1,parsed.una)[0]==='92')
  const li=segmentComposite(rff,1,parsed.una)[1],start=segmentComposite(dtm,1,parsed.una)[1]
@@ -208,7 +217,7 @@ async function publicH04Reception(input:Pick<NormalSwitchFixtureInput,'bindingMo
  expect(await retainedTransportBytes(f,original.id)).toEqual(originalTransport)
  return{...f,received,processed,period,diagnostic,physicalReadings,businessBefore,effectsBefore,globalEffectsBefore,providerBefore,originalZ03:original}
 }
-async function publicHStart(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){
+async function publicHStart(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={}){
  const f=await publicH04Reception(input)
  const {received,processed,period,diagnostic}=f
  // Every original positive STILL requires the actual committed same-source
@@ -260,7 +269,14 @@ async function hEndGround(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'b
  expect(retained.bytes.byteLength).toBe(bytes.byteLength);expect(JSON.parse(Buffer.from(retained.bytes).toString('utf8'))).toEqual(ownEndAgreement)
  expect(await readBilateralProdatGroundArtifact(artifactScope)).toMatchObject({status:'authorized',profileVersionId:review.profileVersionId,sourceHash,
   scopeHash:current.scopeHash,scope:current.scope,sourceReference,sourceVersion:version,byteLength:bytes.byteLength,missing:[]})
- return{...f,bytes,sourceHash,ownEndAgreement,startSourceId:start.startSourceId,periodId:start.periodId,li,profileVersionId:String(review.profileVersionId),artifactId:String(artifact.artifactId)}
+ return{...f,bytes,sourceHash,ownEndAgreement,startMail:start.received,startSourceId:start.startSourceId,periodId:start.periodId,li,profileVersionId:String(review.profileVersionId),artifactId:String(artifact.artifactId)}
+}
+
+// The same tenant mailbox receives both originals. Neither message nor parse identity may be reused.
+function expectSeparateHMail(start:Awaited<ReturnType<typeof receive>>,end:Awaited<ReturnType<typeof receive>>){
+ expect(end.mailboxId).toBe(start.mailboxId)
+ expect(end.inboundEmailMessageId).not.toBe(start.inboundEmailMessageId)
+ expect(end.parseResultId).not.toBe(start.parseResultId)
 }
 
 // Full durable rows: no counters can hide rewritten history or foreign effects.
@@ -343,7 +359,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  expect(Date.parse(at)).toBeGreaterThanOrEqual(Date.parse(started));expect(Date.parse(at)).toBeLessThanOrEqual(Date.parse(finished))
  expect(e).toMatchObject({company_id:f.companyId,customer_id:f.customerId,customer_contract_id:f.contractId,event_type:'terminated',actor_user_id:null})
  expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:sourceId,idempotency_key:eventKey})
- const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:at.slice(0,10),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
+ const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:stockholmDateForInstant(at),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
  expect(after.contracts).toEqual(before.contracts.map(c=>c.id===f.contractId?expected:c))
  const domain=newRows(before.domain,after.domain);expect(domain).toHaveLength(1)
  expect(domain[0]).toMatchObject({company_id:f.companyId,event_type:'contract.event.recorded',aggregate_type:'customer_contract',aggregate_id:f.contractId,actor_user_id:null,source:'gridex_record_customer_contract_event_v1',idempotency_key:'customer-contract-event:'+eventKey})
@@ -437,6 +453,7 @@ for(const reason of ['Z25','Z22'] as const)it('SOURCE_ONLY actual public Z05/'+r
 })
 it('public H05 reception commits the same supply/history and only its actual commercial end before exact physical ACKs; replay preserves originals and effects',async()=>{
  const f=await hEndGround(),m=await accepted(f,wire(f,'Z05',endBody(f,'Z25',f.li))),before=graph(),inputBefore=custody(m.sourceId),startBefore=custody(f.startSourceId),started=clock()
+ expectSeparateHMail(f.startMail,m)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
  const after=graph();commercialEnd(before,after,f,m.sourceId,started,clock())
  const physical=tokenizeEdifact(m.wire),end=physical.segments.filter(segment=>segment.tag==='DTM'&&segmentComposite(segment,1,physical.una)[0]==='93')
@@ -738,7 +755,8 @@ for(const field of ['250','251','253','317','318'])it('public H05 physical IV ac
 // Reuse the delivered synthetic issuer/legal-original fixture recipe. Its
 // predecessor is this suite's actual publicHStart, never a catalog INSERT.
 async function nationalArtifact(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){
- const f=await publicHStart(input)
+ const f=await publicHStart({...input,customerType:'business'})
+ expect(f.customerIdentity.qualifier).toBe('SE1')
  const archiverSession=await actualNationalSourceSession(f.actorUserId),reviewerSession=await actualNationalSourceSession(f.reviewer);sourceSession.client=archiverSession
  const nationalEndPlan=nationalRescissionFixturePlan(sql<string>('SELECT to_jsonb(clock_timestamp())'))
  const periodId=sql<string>(`SELECT to_jsonb(id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.startSourceId)}`),rulePackId=sql<string>(`SELECT to_jsonb(pack.id) FROM public.ediel_rule_packs pack WHERE pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3' AND pack.status='active' AND(SELECT count(*) FROM public.ediel_message_profiles profile WHERE profile.rule_pack_id=pack.id AND profile.is_enabled AND(profile.profile_key='PRODAT:Z08:H:26.A:r3' OR profile.profile_key='PRODAT:Z05:L:26.A:r3'))=2`),selector={environment:'test' as const,supplyPeriodId:periodId,effectiveAt:nationalEndPlan.effectiveAt,rulePackId},scope=await readSupplyRescissionScope({companyId:f.companyId,actorUserId:f.actorUserId,...selector})
@@ -746,7 +764,7 @@ async function nationalArtifact(input:Pick<NormalSwitchFixtureInput,'bindingMont
  const bytes=Buffer.from('SYNTHETIC LEGAL ORIGINAL: actual prerequisites completed; requested own contract rescission. NOT REAL LEGAL CLAIM.'),source={bytesBase64:bytes.toString('base64'),mimeType:'text/plain' as const,reference:'SYNTHETIC NATIONAL RESCISSION ORIGINAL',version:'1'},keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC national rescission issuer configured native fixture only'),dso=sql<string>(`SELECT to_jsonb(actor_id) FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=${literal(f.receiver)} AND is_verified`)
  sql(`INSERT INTO gridex_supply_rescission.issuer_keys VALUES(${literal(keyId)},${literal(f.companyId)},'test','SYNTHETIC','DECLARED MECHANISM BOUNDARY NOT REAL LEGAL CLAIM',${literal('a'.repeat(64))},decode(${literal(key.toString('hex'))},'hex'),'2000-01-01','2100-01-01');INSERT INTO gridex_supply_rescission.issuer_representations VALUES(${literal(representationId)},${literal(f.companyId)},'test',${literal(keyId)},${literal(f.actorUserId)},${literal(dso)},${literal(f.gridAreaCode)},'SYNTHETIC REPRESENTATION',${literal('b'.repeat(64))},'2000-01-01','2100-01-01');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review';`)
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
- expect(artifact.status,JSON.stringify(artifact)).toBe('archived');declareNationalRescissionSocialServicesNotice(f);sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
+ expect(artifact.status,JSON.stringify(artifact)).toBe('archived');sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
 }
 
 async function nationalOperation(separatePrincipals=false,input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){
@@ -1068,6 +1086,7 @@ for(const kind of ['missing','malformed'] as const)it('public H05 '+kind+' physi
   ?kind==='missing'?['LIN','1']:['LIN','1','',['','','','9']]:p) as Parts[]
  // Do not pass omittedField: ExpectedPhysicalBirthRefusal is not proof.
  const m=await receive(f,wire(f,'Z05',body)),original=custody(m.sourceId),before=graph(),saved=rejectedIdentityEffects(),privateSaved=protectedOriginals(),calls=provider.mock.calls.length
+ expectSeparateHMail(f.startMail,m)
  expect(m.source).toMatchObject({company_id:f.companyId,environment:'test',direction:'inbound',raw_payload:m.wire})
  expect(m.source.execution_context_snapshot).toMatchObject({receivedProdatContext:{sourceMessageId:m.sourceId,companyId:f.companyId,payloadHash:hash(m.wire)}})
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(m.source,{actorUserId:f.actorUserId})

@@ -69,7 +69,7 @@ export async function runInboundEdielMailEngine(
 
   if (configuredMailboxes.length === 0 && !input.allowMissingMailboxConfig) {
     throw new Error(
-      `${NO_ACTIVE_EDIEL_MAILBOX_ERROR} Skapa en platform_shared rad i ediel_mailboxes eller sätt env för bootstrap: GRIDEX_SHARED_EDIEL_${String(input.environment ?? "TEST").toUpperCase()}_EMAIL, GRIDEX_SHARED_EDIEL_${String(input.environment ?? "TEST").toUpperCase()}_IMAP_HOST, GRIDEX_SHARED_EDIEL_${String(input.environment ?? "TEST").toUpperCase()}_IMAP_USER/USERNAME och GRIDEX_SHARED_EDIEL_${String(input.environment ?? "TEST").toUpperCase()}_IMAP_PASS.`,
+      `${NO_ACTIVE_EDIEL_MAILBOX_ERROR} Kontrollera att adressen är entydig och att en aktiv brevlåda är registrerad i rätt miljö.`,
     );
   }
 

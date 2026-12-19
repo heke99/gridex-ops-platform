@@ -2,6 +2,8 @@
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestRunRow, EdielTestSuite } from "@/lib/ediel/types"
 
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from './tgtRegistry.part-1'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { evaluateIncomingProdatPermissionAckFields } from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import { EDIEL_TGT_TEST_CASES } from './tgtRegistry.part-3'
 
 export function getEdielTgtTestCases(): EdielTgtTestCaseDefinition[] {
@@ -97,6 +99,76 @@ export function pickBestStepCandidate(
   })[0] ?? null;
 }
 
+// Only the original BGM and each LIN's F223 identify the variant. A negative
+// APERAK case can intentionally contain other invalid business fields.
+export function originalZ14Variant(message: EdielMessageRow) {
+  let wire;
+  try {
+    wire = tokenizeEdifact(message.raw_payload ?? "");
+  } catch (error) {
+    if (error instanceof Error && error.message === "edifact_dangling_release_character") return null;
+    throw error;
+  }
+  const { segments, una } = wire;
+  // The field reader selects one UNH. A batch must first be split into
+  // attributable messages, never silently evaluated as its first member.
+  if (segments.filter(segment => segment.tag === "UNH").length !== 1) return null;
+  const { code, objects } = evaluateIncomingProdatPermissionAckFields({
+    rawSegments: segments.map(segment => segment.raw), una,
+  });
+  const reason = objects[0]?.reason;
+  if (code !== "Z14" || !reason || !objects.every(object => object.reason === reason)) return null;
+  switch (reason) {
+    case "Z96": return "Z14N";
+    case "S17": return "Z14V";
+    case "S18": return "Z14VH";
+    default: return null;
+  }
+}
+
+export function matchesTgtVariant(message: EdielMessageRow, step: EdielTgtExpectedStep): boolean {
+  if (step.family !== "PRODAT" || step.code !== "Z14" || step.direction !== "inbound") return true;
+  const variant = originalZ14Variant(message);
+  return variant !== null && step.z14Variants?.includes(variant) === true;
+}
+
+// Legacy runs may omit environment metadata. Explicit links only waive
+// the creation-time cutoff, never company, routing or test-mode checks.
+export function eligibleTgtRun(testRun: EdielTestRunRow, expectedCompany: string | null | undefined): boolean {
+  const companyId = testRun.company_id;
+  return companyId === expectedCompany &&
+    typeof companyId === "string" && companyId.length > 0 && companyId.trim() === companyId &&
+    (testRun.environment === undefined || testRun.environment === "test") &&
+    (!("environment_type" in testRun) ||
+      testRun.environment_type === "tgt_test" ||
+      testRun.environment_type === "agt_test" ||
+      testRun.environment_type === "bilateral_test");
+}
+
+export function eligibleTgtMessage(message: EdielMessageRow, companyId: string | null | undefined): boolean {
+  return !!companyId && message.company_id === companyId &&
+    message.status !== "cancelled" && message.environment === "test" && message.test_flag === 1 &&
+    (!("resolved_company_id" in message) || message.resolved_company_id == null || message.resolved_company_id === companyId) &&
+    (message.tenant_resolution_status == null || message.tenant_resolution_status === "tenant_resolved");
+}
+
+// Only the run that produced a synthetic response can use it, even if an
+// explicit link or a second case has the same company and wire variant.
+export function belongsToTgtStep(
+  message: EdielMessageRow,
+  run: EdielTestRunRow,
+  step: EdielTgtExpectedStep,
+): boolean {
+  const payload = message.parsed_payload;
+  const simulated = message.mailbox === "tgt-mock-portal" ||
+    payload?.source === "batch_6e1_tgt_mock_portal_response" ||
+    payload?.mockOnly === true || message.validation_report?.mockOnly === true;
+  if (!simulated) return true;
+  return step.actor === "portal" && payload?.mockOnly === true &&
+    !!run.id && payload.testRunId === run.id &&
+    payload.testCaseCode === run.test_case_code && payload.stepNo === step.stepNo;
+}
+
 export function matchesExpectedStep(
   message: EdielMessageRow,
   step: EdielTgtExpectedStep,
@@ -105,6 +177,7 @@ export function matchesExpectedStep(
   if (normalizeCode(message.message_family) !== step.family) return false;
   if (normalizeCode(String(message.message_code)) !== normalizeCode(step.code))
     return false;
+  if (!matchesTgtVariant(message, step)) return false;
   if (step.outcome && messageOutcome(message) !== step.outcome) return false;
   if (!isSentGridexOutboundStep(message, step)) return false;
   return true;
@@ -122,6 +195,8 @@ export function stepIssues(
     issues.push(`Fel familj: ${message.message_family}`);
   if (normalizeCode(String(message.message_code)) !== normalizeCode(step.code))
     issues.push(`Fel kod: ${message.message_code}`);
+  if (!matchesTgtVariant(message, step))
+    issues.push("Z14-varianten saknas, är tvetydig eller stämmer inte med provsteget.");
   if (step.outcome && messageOutcome(message) !== step.outcome) {
     issues.push(`Fel outcome: ${messageOutcome(message) ?? "saknas"}`);
   }
@@ -161,9 +236,10 @@ export function evaluateEdielTgtRun(
   const explicitMessageIds = new Set(
     Array.from(options.explicitMessageIds ?? []).filter(Boolean),
   );
+  const testScope = eligibleTgtRun(testRun, testRun.company_id);
   const candidates = messages
     .filter((message) => {
-      if (message.status === "cancelled") return false;
+      if (!testScope || !eligibleTgtMessage(message, testRun.company_id)) return false;
       if (
         message.message_family !== "PRODAT" &&
         message.message_family !== "UTILTS" &&
@@ -187,7 +263,8 @@ export function evaluateEdielTgtRun(
   const matches = definition.expectedSteps.map((step) => {
     const exact = pickBestStepCandidate(
       candidates,
-      (message) => !usedIds.has(message.id) && matchesExpectedStep(message, step),
+      (message) => !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
+        matchesExpectedStep(message, step),
     );
     if (exact) {
       usedIds.add(exact.id);
@@ -202,7 +279,7 @@ export function evaluateEdielTgtRun(
     const close = pickBestStepCandidate(
       candidates,
       (message) =>
-        !usedIds.has(message.id) &&
+        !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
         message.direction === step.direction &&
         (normalizeCode(message.message_family) === step.family ||
           normalizeCode(String(message.message_code)) ===

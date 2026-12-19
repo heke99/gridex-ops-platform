@@ -5,11 +5,9 @@ import {evaluateProdatFaltregler} from '@/lib/ediel/prodat/mottagning/registerre
 import {periodAt} from '@/lib/ediel/rules/registry'
 import {permissionWire} from './fixtures/prodat-energy-product'
 
-const at='2026-10-15T10:00:00Z'
-const run=(wire:string)=>{const t=tokenizeEdifact(wire);return evaluateProdatFaltregler({code:'Z14',subtype:'VH',rawSegments:t.segments.map(s=>s.raw),una:t.una,at})}
-const regel=(r:ReturnType<typeof run>)=>r.loggade.filter(u=>u.ruleId==='PRODAT-MOTT-321-Z14VH-KRAV')
-
-describe('Z14VH utan 321 mäts som 41/321 (läge logg), också utan originalets kontext',()=>{
+describe.each(['2026-10-15T10:00:00Z','2027-05-01T10:00:00Z'])('%s Z14VH utan 321 mäts som 41/321 (läge logg), också utan originalets kontext',(at)=>{
+ const run=(wire:string)=>{const t=tokenizeEdifact(wire);return evaluateProdatFaltregler({code:'Z14',subtype:'VH',rawSegments:t.segments.map(s=>s.raw),una:t.una,at})}
+ const regel=(r:ReturnType<typeof run>)=>r.loggade.filter(u=>u.ruleId==='PRODAT-MOTT-321-Z14VH-KRAV')
  const full=permissionWire('Z14','S18')
  it('Z14VH med DTM+91 ger inget utfall',()=>{
   expect(full).toContain('DTM+91:')

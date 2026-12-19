@@ -29,6 +29,7 @@ export type InboundBusinessStateInput = {
   source?: string
   onSourceSwitchCommitted?: SourceSwitchCommitObserver
   utiltsInternalReviewRequired?: boolean
+  utiltsManualReviewReason?: 'E16' | 'E31_BPI'
   /** The native supply apply already committed earlier in this reception. */
   committedSupplyResult?: SupplyMarketResult
 }
@@ -115,6 +116,20 @@ function utiltsStateResult(message: EdielMessageRow): InboundBusinessStateResult
   }
 
   if (business.kind === 'object_time_series_non_billing') {
+    if (policy.code === 'S07') return {
+      outcome: 'manual_review_required',
+      tenantMessage: 'S07 kräver manuell granskning av bilateral överenskommelse och strukturunderlag.',
+      reviewRequired: true,
+      updated: [],
+      metadata: {
+        canonicalPolicy: policy.profileKey,
+        utiltsBusinessOutcome: business.kind,
+        dataScope: policy.semantics.dataScope,
+        reason: 'AV09',
+        sideEffectsApplied: false,
+        billingConsumptionAllowed: false,
+      },
+    }
     return {
       outcome: 'non_billing_object_series_received',
       tenantMessage: 'Objektets UTILTS-tidsserie är mottagen som non-billing data.',
@@ -173,7 +188,17 @@ export async function applyInboundBusinessStateMachine(
   input: InboundBusinessStateInput,
 ): Promise<InboundBusinessStateResult> {
   if (String(input.message.message_family ?? '').toUpperCase() === 'UTILTS') {
-    if (input.utiltsInternalReviewRequired) return {
+    if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_BPI') return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: 'Kontrollera processkoden för E31 i fält 311 och bevaka kvittensfristen.',
+      metadata: { reason: 'E31_BPI', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
+    if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E16') return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.',
+      metadata: { reason: 'E16', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
+    if (input.utiltsInternalReviewRequired && input.message.message_code !== 'S07') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Mätvärden väntar på fullständigt godkänt strukturunderlag för kontrollerad tidpunkt.',
       metadata: { reason: 'structural_information_unavailable', sideEffectsApplied: false },

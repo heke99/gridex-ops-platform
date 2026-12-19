@@ -37,7 +37,13 @@ function sourceRuntimeBoundary(request, modules, parent) {
   // Public crypto and pure standard-library operations remain authentic.
   // Process, filesystem and customer-data I/O are explicitly denied, even
   // though current Ediel modules statically import their server adapters.
+  // These two production paths statically import the notice lookup. Pure
+  // message tests may link it, but even a caught access must fail the suite.
+  if (request === '@/lib/customer-legal/gates'
+      && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/bilateralProdatOutboundDraft.ts')
+      && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/supplyRescissionOperation.ts')) return null
   const exports = {
+    '@/lib/customer-legal/gates': { socialServicesGaps: deny },
     'node:async_hooks': {AsyncLocalStorage: require('node:async_hooks').AsyncLocalStorage},
     // routeRegistry uses the installed pure RFC address parser. This bridge
     // permits its actual parsing while all provider and I/O ports stay denied.
@@ -50,6 +56,7 @@ function sourceRuntimeBoundary(request, modules, parent) {
       createHash: require('node:crypto').createHash,
       randomUUID: require('node:crypto').randomUUID,
       randomBytes: require('node:crypto').randomBytes,
+      randomInt: require('node:crypto').randomInt,
       X509Certificate: require('node:crypto').X509Certificate,
     },
     '@/lib/ediel/mailReadiness': {assertEdielSmtpReadiness:deny,edielSmtpConfig:deny,resendEventsConfig:deny,getMailReadiness:deny,STRATO_EDIEL_DNS_RECORDS:[],RESEND_EVENTS_DNS_GUIDANCE:[]},

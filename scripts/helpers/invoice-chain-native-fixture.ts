@@ -116,7 +116,7 @@ export async function activatedAdditionalSite(base: Ground, startDate: string, o
 /** The grid owner's Z04 (L) for the fixture's sent Z03, received through the mailbox and the product inbound chain, then activated. */
 async function activateSeededSupply(f: Ground, startDate: string): Promise<string> {
   const smtp = assertEdielSmtpReadiness()
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, reuseCompanyMailbox: true, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
   // One ACK route per company and grid owner (an additional site reuses it).
   if (!sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.communication_routes WHERE company_id=${literal(f.companyId)} AND grid_owner_id=${literal(f.gridId)} AND route_scope='ediel_ack'))`)) sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
@@ -156,7 +156,7 @@ export async function endSupplyBySwitchZ05(f: Ground, endDate: string): Promise<
   const interchange = `I${randomUUID().replaceAll('-', '').slice(0, 12)}`
   const wire = guideOrderedFixtureRaw(own, 'Z05').replace('+S+R+', `+${f.receiver}:14+${f.sender}:14+`).replace("++23-DDQ-PRODAT'", "++23-DDQ-PRODAT++1++1'")
     .replace(/\+I(\+\+23-DDQ-PRODAT\+\+1\+\+1')([\s\S]*UNZ\+1\+)I'/, (_, unb: string, mid: string) => `+${interchange}${unb}${mid}${interchange}'`)
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, reuseCompanyMailbox: true, environment: 'test', raw: wire, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed, inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
   const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
   const sourceId = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed, outboundMatch, meteringPointMatch })
@@ -197,7 +197,12 @@ export async function receiveHourlyE66(f: Ground, year: number, month: number, d
   const runtime = await recordUtiltsFinalRuntime(source)
   must(runtime.validation.ok, `utilts_runtime_not_ok:${JSON.stringify(runtime.validation.issues).slice(0, 800)}`)
   const matches = runtime.facts.transactions.map(t => ({ transactionReference: t.transactionId, meteringPointId: f.pointId, customerId: f.customerId, siteId: f.siteId, gridOwnerId: f.gridId, externalMeteringPointId: t.meterPointId, externalGridAreaId: t.gridAreaId, matchStatus: 'matched' as const }))
-  const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy: resolveCanonicalMessagePolicy(source)!, matches, dataRequest, fallback: { customerId: f.customerId, siteId: f.siteId, meteringPointId: f.pointId, gridOwnerId: f.gridId }, allowConsumption: true })
+  // Scope the synthetic request to the requested Stockholm day, independently of the response.
+  const sentRequestPeriod = {
+    from: new Date(localMidnightUtc(year, month, day)).toISOString(),
+    until: new Date(localMidnightUtc(year, month, day + 1)).toISOString(),
+  }
+  const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy: resolveCanonicalMessagePolicy(source)!, matches, dataRequest, sentRequestPeriod, fallback: { customerId: f.customerId, siteId: f.siteId, meteringPointId: f.pointId, gridOwnerId: f.gridId }, allowConsumption: true })
   const persistInput: UtiltsBoundPersistenceInput & { actorUserId: string } = { actorUserId: f.actorUserId, companyId: f.companyId, environment: source.environment, sourceMessageId: source.id, messageCode: source.message_code!, rawPayload: source.raw_payload!, contracts,
     transactions: buildUtiltsTransactionPersistencePayload({ messageCode: source.message_code, transactions: runtime.facts.transactions, rawSegments: runtime.facts.rawSegments, dispositions: runtime.transactionDispositions, matches }) }
   const outcomes = await persistUtiltsTransactionResults(persistInput)

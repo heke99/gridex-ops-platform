@@ -82,7 +82,7 @@ export function ownerRows():Record<string,Record<string,unknown>[]> {
     tenant_counterparty_relations:[],platform_actor_identifiers:[],
     metering_points:[{id:OWNER.point,company_id:OWNER.company,customer_id:OWNER.customer,meter_point_id:OWNER.external,site_id:OWNER.site,customer_site_id:OWNER.site,grid_owner_id:OWNER.grid}],
     customer_sites:[{id:OWNER.site,company_id:OWNER.company,customer_id:OWNER.customer,facility_id:OWNER.external,grid_owner_id:OWNER.grid}],
-    grid_owners:[{id:OWNER.grid,name:'Synthetic network',ediel_id:'12345',is_active:true,lifecycle_status:'active',default_prodat_subaddress:null,default_utilts_subaddress:null,communication_email:null,email:null,environment:'test'}],
+    grid_owners:[{id:OWNER.grid,company_id:OWNER.company,name:'Synthetic network',ediel_id:'12345',is_active:true,lifecycle_status:'active',default_prodat_subaddress:null,default_utilts_subaddress:null,communication_email:null,email:null,environment:'test'}],
     supplier_switch_requests:[{id:OWNER.switch,company_id:OWNER.company,customer_id:OWNER.customer,metering_point_id:OWNER.point,site_id:OWNER.site,inbound_z04_message_id:OWNER.source,status:'draft',confirmed_start_date:null}],
     customer_supply_periods:[{id:OWNER.supply,company_id:OWNER.company,customer_id:OWNER.customer,metering_point_id:OWNER.point,source_message_id:OWNER.source,status:'draft',start_date:'2026-10-01'}],
   }
