@@ -92,7 +92,7 @@ describe('simple partner POA GET reports validity like the canonical POA GET', (
     state.tables.powers_of_attorney.push(poa({ status: 'expired' }))
     const { body } = await simpleGet()
     expect(body).toMatchObject({ entity_id: 'poa_public_a', poa_type: 'WEB', transaction_type: 'SWITCH', file_base64: null, file_extension: null })
-    expect(Object.keys(body).sort()).toEqual(['entity_id', 'file_base64', 'file_extension', 'poa_type', 'revoked_at',
+    expect(Object.keys(body).sort()).toEqual(['entity_id', 'file_base64', 'file_extension', 'poa_type', 'purposes', 'revoked_at',
       'status', 'transaction_type', 'valid_from', 'valid_to'])
   })
 

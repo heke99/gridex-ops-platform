@@ -1,4 +1,5 @@
 import { withPartnerRateLimitResponses } from './rateLimitContract'
+import { POA_PURPOSE_LABELS, POA_PURPOSE_ORDER } from '@/lib/customers/poaPurposes'
 export const PARTNER_API_VERSION = '2026-08-17.1'
 export const PARTNER_API_BASE_URL = 'https://app.gridex.se/api/partner/v1'
 
@@ -19,6 +20,17 @@ const idempotencyHeader = {
   description: 'Unique key for the business write. Reuse the same key only when retrying the same request. A completed write replays its stored result. `503 idempotency_completion_uncertain` means the write may already be saved: retry with the same key and payload, never with a new key.',
 }
 
+/**
+ * What a power of attorney uploaded through this API covers (owner decision 2026-12-19):
+ * the same rights as every other Gridex fullmakt, named with the shared customer wording.
+ */
+export const PARTNER_POA_COVERAGE_DESCRIPTION = 'A power of attorney with transaction_type SWITCH covers the same as every other Gridex fullmakt: '
+  + 'the supplier switch, customer and facility data from the grid owner (including requesting the facility id, anläggnings-id), and the '
+  + 'customer\'s current contract from the current supplier (including when binding and notice end and when the customer can switch). '
+  + 'Send facility_information_lookup=true only when the customer\'s document also allows facility lookup; metering data from the grid owner is then '
+  + 'included. MOVE_OUT covers the move-out only. Gridex stores this list as declared by you for the uploaded document; it is not Gridex\'s signed text, '
+  + 'and the uploaded document must give the customer\'s consent to each listed purpose. `purposes` in the response states what the stored power of attorney covers.'
+
 const customerId = { $ref: '#/components/parameters/CustomerId' }
 const siteId = { $ref: '#/components/parameters/SiteId' }
 
@@ -36,7 +48,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
     '/contract': {
       post: {
         summary: 'Create contract',
-        description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included. The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable.',
+        description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included; it covers the same as an uploaded power of attorney (see power_of_attorney.purposes in the response). The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable.',
         parameters: [idempotencyHeader],
         requestBody: {
           required: true,
@@ -102,6 +114,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
     '/customer/{customer_id}/site/{site_id}/powerofattorney': {
       post: {
         summary: 'Upload power of attorney',
+        description: PARTNER_POA_COVERAGE_DESCRIPTION,
         parameters: [customerId, siteId, idempotencyHeader],
         requestBody: {
           required: true,
@@ -387,7 +400,26 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           file_base64: { type: 'string', description: 'Signed PDF encoded as base64. Maximum decoded size 5 MB. The file must be a readable PDF document (header, cross-reference, catalog and at least one page); otherwise 422 poa_file_signature_invalid and nothing is stored. Structural validation does not verify a digital signature.' },
           file_extension: { type: 'string', enum: ['pdf'] },
           validity: { $ref: '#/components/schemas/PowerOfAttorneyValidityInput' },
+          facility_information_lookup: { type: 'boolean', default: false,
+            description: 'Optional. true when the uploaded document also allows facility lookup: metering data from the grid owner is added to what the '
+              + 'power of attorney covers. Only with transaction_type SWITCH; with MOVE_OUT it returns 422 poa_facility_lookup_requires_switch. '
+              + 'A value that is not a boolean returns 422 poa_facility_lookup_invalid.' },
         },
+      },
+      PowerOfAttorneyPurpose: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code', 'text'],
+        description: 'One purpose the stored power of attorney covers, with the wording Gridex uses towards the customer (Swedish).',
+        properties: {
+          code: { type: 'string', enum: [...POA_PURPOSE_ORDER] },
+          text: { type: 'string', examples: [POA_PURPOSE_LABELS.grid_owner_data] },
+        },
+      },
+      PowerOfAttorneyPurposes: {
+        type: 'array',
+        description: PARTNER_POA_COVERAGE_DESCRIPTION,
+        items: { $ref: '#/components/schemas/PowerOfAttorneyPurpose' },
       },
       PowerOfAttorneyValidityInput: {
         type: 'object',
@@ -405,11 +437,12 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
       PowerOfAttorneyCreated: {
         type: 'object',
         additionalProperties: false,
-        required: ['entity_id', 'valid_from', 'valid_until'],
+        required: ['entity_id', 'valid_from', 'valid_until', 'purposes'],
         properties: {
           entity_id: { type: 'string' },
           valid_from: { type: ['string', 'null'], format: 'date', description: 'First valid day (Europe/Stockholm).' },
           valid_until: { type: ['string', 'null'], format: 'date', description: 'Last valid day, inclusive (Europe/Stockholm).' },
+          purposes: { $ref: '#/components/schemas/PowerOfAttorneyPurposes' },
         },
       },
       PowerOfAttorney: {
@@ -427,6 +460,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           valid_from: { type: ['string', 'null'] },
           valid_to: { type: ['string', 'null'] },
           revoked_at: { type: ['string', 'null'] },
+          purposes: { $ref: '#/components/schemas/PowerOfAttorneyPurposes' },
         },
       },
       CreateContractRequest: {
@@ -456,6 +490,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
                 entity_id: { type: 'string' },
                 valid_from: { type: ['string', 'null'], format: 'date', description: 'Present when power_of_attorney.validity was sent.' },
                 valid_until: { type: ['string', 'null'], format: 'date', description: 'Present when power_of_attorney.validity was sent.' },
+                purposes: { $ref: '#/components/schemas/PowerOfAttorneyPurposes' },
               },
             }, { type: 'null' }],
           },

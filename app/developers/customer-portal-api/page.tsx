@@ -30,6 +30,7 @@ const firstLinkedCustomerRead = `curl -sS "$GRIDEX_API_BASE_URL/api/v1/customer/
 import {
   PARTNER_API_BASE_URL,
   PARTNER_API_VERSION,
+  PARTNER_POA_COVERAGE_DESCRIPTION,
 } from '@/lib/partner-api/openApi'
 
 export const metadata: Metadata = {
@@ -469,6 +470,8 @@ export default function CustomerPortalApiDocumentationPage() {
             </p>
             <h3 className="text-lg font-semibold text-slate-950">Create a contract</h3>
             <CopyCodeBlock code={partnerContractExample} language="json" label="Partner contract example" />
+            <h3 className="text-lg font-semibold text-slate-950">What a power of attorney covers</h3>
+            <p className="leading-7 text-slate-700">{PARTNER_POA_COVERAGE_DESCRIPTION}</p>
             <h3 className="text-lg font-semibold text-slate-950">Create a webhook subscription</h3>
             <CopyCodeBlock code={partnerWebhookSubscriptionExample} language="json" label="Partner webhook subscription example" />
             <EndpointTable rows={partnerEndpointRows} label="Partner API endpoints" />
