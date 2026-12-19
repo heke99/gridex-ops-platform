@@ -337,6 +337,40 @@ export function derivePowerOfAttorneyLifecycleStatus(
   return 'awaiting_signature'
 }
 
+export type EndedPowerOfAttorneyState = 'rejected' | 'revoked' | 'replaced' | 'expired'
+
+const ENDED_POWER_OF_ATTORNEY_LIFECYCLES: ReadonlySet<PowerOfAttorneyLifecycleStatus> = new Set([
+  'revoked',
+  'replaced',
+  'expired',
+])
+
+/**
+ * Why a fullmakt has ended, or null while it has not. A rejected fullmakt, or
+ * one whose derived lifecycle is revoked, replaced or expired (including a
+ * passed validity end) has ended for good: it is never put back into force and
+ * a new fullmakt is required. Every write path uses this one rule.
+ */
+export function powerOfAttorneyEndedState(
+  poa: PoaLike | null | undefined,
+  options?: { now?: Date },
+): EndedPowerOfAttorneyState | null {
+  if (!poa) return null
+  if ((clean(poa.status) ?? '').toLowerCase() === 'rejected') return 'rejected'
+  const lifecycle = derivePowerOfAttorneyLifecycleStatus(poa, options)
+  return ENDED_POWER_OF_ATTORNEY_LIFECYCLES.has(lifecycle)
+    ? (lifecycle as EndedPowerOfAttorneyState)
+    : null
+}
+
+/** True once a fullmakt has ended (see powerOfAttorneyEndedState). */
+export function powerOfAttorneyHasEnded(
+  poa: PoaLike | null | undefined,
+  options?: { now?: Date },
+): boolean {
+  return powerOfAttorneyEndedState(poa, options) !== null
+}
+
 // Human-readable Swedish list of what is missing for external sendability.
 export function poaMissingExternalFields(
   poa: PoaLike | null | undefined,

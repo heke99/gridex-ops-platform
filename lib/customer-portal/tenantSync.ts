@@ -19,7 +19,7 @@ import { ensureAuthorizationDocumentFromPowerOfAttorney } from '@/lib/legal/auth
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
-import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+import { powerOfAttorneyHasEnded } from '@/lib/customers/poaReadiness'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 
 type JsonRecord = Record<string, unknown>
@@ -925,17 +925,13 @@ function existingPowerOfAttorneyDocumentId(
   )
 }
 
-const ENDED_POWER_OF_ATTORNEY_LIFECYCLES = new Set(['revoked', 'replaced', 'expired'])
-
 /**
  * A revoked, replaced, expired or rejected fullmakt has ended and stays ended:
- * the sync never updates it back into force. Same rule as savePowerOfAttorney.
+ * the sync never updates it back into force. The shared rule in poaReadiness
+ * is the one savePowerOfAttorney and document activation use as well.
  */
 function existingPowerOfAttorneyHasEnded(row: ExistingTenantPowerOfAttorney): boolean {
-  if ((clean(row.status) ?? '').toLowerCase() === 'rejected') return true
-  return ENDED_POWER_OF_ATTORNEY_LIFECYCLES.has(
-    derivePowerOfAttorneyLifecycleStatus(row as Record<string, unknown>),
-  )
+  return powerOfAttorneyHasEnded(row)
 }
 
 function existingPowerOfAttorneyIsExternallySendable(

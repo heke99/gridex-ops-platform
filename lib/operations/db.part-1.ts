@@ -9,7 +9,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
-import { derivePowerOfAttorneyLifecycleStatus, poaStatusIsAccepted } from "@/lib/customers/poaReadiness"
+import { poaStatusIsAccepted, powerOfAttorneyEndedState } from "@/lib/customers/poaReadiness"
 import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, SupplierSwitchRequestRow } from "@/lib/operations/types"
 
 export async function getActorId(supabase: SupabaseClient): Promise<string | null> {
@@ -403,25 +403,16 @@ export async function revokePowerOfAttorney(
   return data as PowerOfAttorneyRow;
 }
 
-const TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES = new Set([
-  "revoked",
-  "replaced",
-  "expired",
-]);
-
 /**
  * A revoked, expired, rejected or replaced fullmakt is final. It is never put
- * back into force; a new fullmakt is required instead.
+ * back into force; a new fullmakt is required instead. The rule itself lives
+ * in poaReadiness so every write path applies the same one.
  */
 function terminalPowerOfAttorneyState(
   poa: PowerOfAttorneyRow,
   now: Date = new Date(),
 ): string | null {
-  if (String(poa.status ?? "").trim().toLowerCase() === "rejected") {
-    return "rejected";
-  }
-  const lifecycle = derivePowerOfAttorneyLifecycleStatus(poa, { now });
-  return TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES.has(lifecycle) ? lifecycle : null;
+  return powerOfAttorneyEndedState(poa, { now });
 }
 
 export function powerOfAttorneyIsTerminal(
