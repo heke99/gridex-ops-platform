@@ -64,7 +64,7 @@ async function rpc(name: string, args: Row) {
   }
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
-import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { closeCustomerLegalRecord, recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 const db = () => port.db as PGlite
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), cust = id(6), biz = id(16), custB = id(26), contract = id(9), point = id(8), actor = id(3)
@@ -177,5 +177,51 @@ for(const [year,block,remedy,service] of [['2026','C01','C02','C03'],['2027','C0
     }
     await held(on,'betalningsuppmaning_ej_styrkt')
     await db().query('UPDATE customer_legal_records SET closed_at=now() WHERE id=$1',[record])
+  })
+  it(block + '/' + service + ' rechecks changed notice evidence for the same Z08H artifact without releasing it', async () => {
+    // The legal record identity includes occurred_on, even for an already closed notice.
+    const sentOn = year + '-11-08'
+    const servedOn = year + '-11-09'
+    const notices: string[] = []
+    const save = async (reference: string, dispatchOn: string) => {
+      const record = await recordCustomerLegalEvent({
+        companyId: A, customerId: cust, contractId: contract, meteringPointId: point,
+        kind: 'social_services_notice', actorUserId: actor, occurredOn: dispatchOn,
+        details: { municipalityCode: scope.municipality, paymentDemandReference: reference,
+          paymentDemandSentOn: dispatchOn, protectedCustomer: false, chosenMeasure: 'avbrott' },
+      })
+      notices.push(record)
+      return record
+    }
+    const close = async (record: string) => {
+      expect(await closeCustomerLegalRecord({ companyId: A, recordId: record, actorUserId: actor })).toBe(true)
+    }
+    try {
+      const original = await save(scope.matter, sentOn)
+      // Independent triage does not authorize dispatch or supply missing mandate evidence.
+      const payment: NonNullable<ConsumerReview['payment']> = {
+        demand: scope.matter, noticeFor: scope.matter, servedDemand: scope.matter,
+        notice: { municipalityCode: scope.municipality, paymentDemandSentOn: sentOn, notifiedOn: sentOn,
+          protectedCustomer: false, chosenMeasure: 'avbrott' },
+        simultaneousDispatchVerified: true, servedOn, alternativesInTime: true,
+        warning: true, unpaid: true, disputed: false, lastDayRule: 'unchanged', municipalResponse: 'no_undertaking',
+      }
+      const review = { cause: 'payment', payment, complaint: 'unanswered', resolution: 'pending',
+        complaintAbuseEstablished: true, resolutionAbuseEstablished: true } as const
+      expect(run(review)).toMatchObject({ status: 'manual_review', actionRule: block, servedRule: service })
+      await held(on, 'betalningsuppmaning_ej_styrkt')
+      const unrelated = await save('D2', year + '-11-10')
+      expect(run({ ...review, resolutionAbuseEstablished: false })).toMatchObject({ status: 'held', reason: block })
+      await held(on, 'flera_oppna_underrattelser')
+      await close(unrelated)
+      expect(run({ ...review, payment: { ...payment, disputed: true } })).toMatchObject({ status: 'held', reason: service })
+      await held(on, 'betalningsuppmaning_ej_styrkt')
+      await close(original)
+      await held(on, 'socialnamnd_ej_underrattad')
+    } finally {
+      for (const record of notices) {
+        await db().query('UPDATE customer_legal_records SET closed_at=now() WHERE company_id=$1 AND id=$2 AND closed_at IS NULL', [A, record])
+      }
+    }
   })
 }
