@@ -5,12 +5,12 @@ import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { processInboundEmailMessage } from "@/lib/inbound-mail/edielInboundProcessor";
 import {
+  listConfiguredEdielMailboxes,
   pollEdielMailbox,
   processQueuedInboundProcessingJobs,
   runInboundEdielMailEngine,
   syncActiveInboundProcessingJobForMessageWithReason,
 } from "@/lib/inbound-mail/edielMailboxPoller";
-import type { EdielMailboxRow } from "@/lib/inbound-mail/edielMailboxPoller.part-1";
 import { supabaseService } from "@/lib/supabase/service";
 import { resolveImapSecureForSave } from "@/lib/inbound-mail/imapTls";
 
@@ -103,11 +103,10 @@ export async function resumeEdielImapUidAction(formData: FormData) {
   if (!/^[a-f0-9]{64}$/.test(scope) || !/^[1-9][0-9]{0,9}$/.test(rawUid) || Number(rawUid)>0xffffffff) {
     throw new Error("IMAP-referensen är ogiltig.");
   }
-  const { data, error } = await supabaseService.from("ediel_mailboxes")
-    .select("*").eq("id",mailboxId).eq("is_active",true).maybeSingle();
-  if (error || !data) throw new Error("Den aktiva Ediel-brevlådan kunde inte läsas.");
+  const rows = await listConfiguredEdielMailboxes({ mailboxId });
+  if (rows.length !== 1 || rows[0].id !== mailboxId) throw new Error("Den aktiva Ediel-brevlådan kunde inte läsas.");
   const result = await pollEdielMailbox({
-    mailbox:data as unknown as EdielMailboxRow, actorUserId:admin.userId,
+    mailbox:rows[0], actorUserId:admin.userId,
     markSeen:false, maxMessages:1, resumeUid:{scope,uid:Number(rawUid)},
   });
   revalidatePath("/admin/inbound-mail");
@@ -153,13 +152,16 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
   const smtpSecretReference = optionalSecretReference(
     text(formData, "smtp_secret_reference") ?? "env:EDIEL_SMTP_PASS",
   );
-  const smtpTo = text(formData, "smtp_to");
+  // Reactivation omits the recipient. Only an explicit empty field restores route selection.
+  const recipientUpdate = formData.has("smtp_to") ? { smtp_to: text(formData, "smtp_to") } : {};
 
   const existing = mailboxId
     ? await supabaseService
         .from("ediel_mailboxes")
         .select("id, metadata")
         .eq("id", mailboxId)
+        .is("company_id", null)
+        .eq("environment", environment)
         .maybeSingle()
     : await supabaseService
         .from("ediel_mailboxes")
@@ -167,10 +169,10 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
         .is("company_id", null)
         .eq("environment", environment)
         .eq("mailbox_name", mailboxName)
-        .limit(1)
         .maybeSingle();
 
   if (existing.error) throw existing.error;
+  if (mailboxId && !existing.data) throw new Error("Brevlådan tillhör inte den valda plattformsmiljön.");
 
   const existingMetadata =
     existing.data && typeof existing.data.metadata === "object" && existing.data.metadata
@@ -187,7 +189,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
     smtp_host: smtpHost,
     smtp_port: smtpPort,
     smtp_from: smtpFrom,
-    smtp_to: smtpTo,
+    ...recipientUpdate,
     username,
     secret_reference: secretReference,
     is_active: true,
@@ -213,6 +215,9 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
         .from("ediel_mailboxes")
         .update(payload)
         .eq("id", existing.data.id)
+        .is("company_id", null)
+        .eq("environment", environment)
+        .select("id").single()
     : supabaseService.from("ediel_mailboxes").insert({
         ...payload,
         created_by: admin.userId,
@@ -238,7 +243,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
         smtp_host: smtpHost,
         smtp_port: smtpPort,
         smtp_from: smtpFrom,
-        smtp_to: smtpTo,
+        ...recipientUpdate,
         username,
         secret_reference: secretReference,
         metadata: payload.metadata,
@@ -264,7 +269,9 @@ export async function deactivateSharedMailboxProfileAction(formData: FormData) {
       updated_at: new Date().toISOString(),
       updated_by: admin.userId,
     })
-    .eq("id", mailboxId);
+    .eq("id", mailboxId)
+    .is("company_id", null)
+    .select("id").single();
   if (error) throw error;
 
   await supabaseService.from("audit_logs").insert({
@@ -290,7 +297,9 @@ export async function deleteSharedMailboxProfileAction(formData: FormData) {
   const { error } = await supabaseService
     .from("ediel_mailboxes")
     .delete()
-    .eq("id", mailboxId);
+    .eq("id", mailboxId)
+    .is("company_id", null)
+    .select("id").single();
   if (error) throw error;
 
   await supabaseService.from("audit_logs").insert({

@@ -2,7 +2,7 @@ import { parseUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import { parseMeteringObservations } from '@/lib/ediel/utilts/meteringObservationParser'
 import { normalizeMeteringIngest } from '@/lib/ediel/metering/meteringEngine'
 import { detectMeteringGaps } from '@/lib/ediel/metering/meteringGapDetection'
-import { storeMeteringValueBatch } from '@/lib/ediel/metering/meteringValueStorage'
+import { storeMeteringValueBatch, type MeteringValueBinding } from '@/lib/ediel/metering/meteringValueStorage'
 
 export async function ingestUtiltsE66MeteringValues(input: {
   companyId: string
@@ -11,10 +11,12 @@ export async function ingestUtiltsE66MeteringValues(input: {
   utiltsMessageId: string
   rawPayload: string
   persist?: boolean
+  binding?: MeteringValueBinding
 }) {
   const parsed = parseUtilts(input.rawPayload)
   if (parsed.messageCode !== 'E66') throw new Error('Endast UTILTS E66 kan ingestas som mätvärden.')
 
+  if (parsed.transactions.length !== 1) throw new Error('utilts_single_metering_transaction_required')
   const observations = parseMeteringObservations(parsed)
   const normalizedResolution = observations[0]?.measurementResolution ?? parsed.resolution
   const normalized = normalizeMeteringIngest({
@@ -28,7 +30,10 @@ export async function ingestUtiltsE66MeteringValues(input: {
       timestamp: observation.timestamp,
       quantity: observation.quantity,
       unit: observation.unit,
-      quality: observation.qualityStatus,
+      // Preliminary 21 is not an approved measurement. Keep the raw status on the observation.
+      quality: observation.qualityStatus === null ? 'measured'
+        : observation.qualityStatus === '56' ? 'estimated'
+        : observation.qualityStatus === '46' ? 'missing' : 'unknown',
       sourceOrder: observation.sourceOrder,
     })),
   })
@@ -45,7 +50,8 @@ export async function ingestUtiltsE66MeteringValues(input: {
         meteringPointId: input.meteringPointId,
         permissionId: input.permissionId ?? null,
         utiltsMessageId: input.utiltsMessageId,
-        observations,
+        rawPayload: input.rawPayload,
+        binding: input.binding,
       })
 
   return { parsed, observations, normalized, gaps, batch }

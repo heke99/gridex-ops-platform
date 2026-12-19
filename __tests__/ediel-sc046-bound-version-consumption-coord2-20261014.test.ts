@@ -5,7 +5,10 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boundFixtureContract } from './helpers/utiltsBoundFixture'
 import { validateUtiltsConsumptionContract, type UtiltsConsumptionContractV2 } from '@/lib/ediel/utilts/consumptionContract'
-import { persistUtiltsTransactionResults, storedUtiltsConsumption, storedUtiltsConsumptionVersionState, validateUtiltsPersistenceResults,
+import { observationHandoffMessage } from './helpers/utiltsObservationHandoff'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { e66MessageIdentity, bindPreparedE66Guide, persistUtiltsTransactionResults, storedUtiltsConsumption, storedUtiltsConsumptionVersionState, validateUtiltsPersistenceResults,
   type UtiltsBoundPersistenceInput, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 import { createBoundUtiltsBilling, ingestBoundUtiltsMetering } from '@/lib/ediel/utilts/consumptionSinks'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -22,13 +25,13 @@ const malformedState = (row: Returned, state: unknown) => { (row as unknown as {
 const sourceId = 'message-a'
 const canonicalMeter = { id: 'finite-meter', company_id: 'tenant-a', metering_point_id: 'point-a', source_ediel_message_id: sourceId }
 const actor = '00000000-0000-4000-8000-000000000001'
-const message = { id: sourceId, company_id: 'tenant-a', environment: 'test', message_code: 'E66' } as EdielMessageRow
+const message = { direction: 'inbound', message_family: 'UTILTS', raw_payload: "UNH+1+UTILTS:D:08A:UN:S2'BGM+E66'UNT+3+1'", id: sourceId, company_id: 'tenant-a', environment: 'test', message_code: 'E66' } as EdielMessageRow
 function contract(id: string, quantity = '0.1'): UtiltsConsumptionContractV2 {
   const c = boundFixtureContract(id)
   return { ...c, version: 2, projectionVersion: 'utilts-consumption-v2',
     observations: c.observations.map(o => ({ ...o, quantity, quality: 'verified' })) }
 }
-function fixture(states: readonly (State | undefined)[], quantities?: string[]) {
+function fixture(states: readonly (State | undefined)[], quantities?: string[], adapter = false) {
   const contracts = states.map((_, i) => contract(`T${i + 1}`, quantities?.[i] ?? String(i + 1)))
   const input: UtiltsBoundPersistenceInput = {
     companyId: 'tenant-a', environment: 'test', sourceMessageId: sourceId, messageCode: 'E66',
@@ -37,11 +40,22 @@ function fixture(states: readonly (State | undefined)[], quantities?: string[]) 
       seriesKind: 'actual', meteringPointId: 'point-a', externalMeteringPointId: 'external-a', gridAreaId: null,
       periodStart: null, periodEnd: null, registrationDate: null, latestUpdateDate: null, resolution: null, unit: 'KWH', reasonForTransaction: null, quantities: [] })),
   }
+  if (adapter) bindAdapterInput(input)
   const rows: Returned[] = contracts.map((c, i) => ({ transactionId: c.transactionId, disposition: 'accepted', responseType: 'positive_aperak', persistenceStatus: 'persisted',
     seriesId: `series-${i}`, contractHash: 'a'.repeat(64), contractVersion: 2, consumptionContract: structuredClone(c),
     sourceBinding: { sourceMessageId: sourceId, rawHash: createHash('sha256').update(input.rawPayload).digest('hex'), boundAt: '2026-10-14T00:00:00Z' },
     ...(states[i] === undefined ? {} : { versionState: states[i] }) }))
   return { input, rows }
+}
+// The synthetic return rows exercise version classification. Resolve the
+// original edition for the two tests that cross the real RPC adapter.
+function bindAdapterInput(input: UtiltsBoundPersistenceInput) {
+  const policy = resolveCanonicalMessagePolicy(observationHandoffMessage('2026-09-30', input.companyId))!
+  const identity = e66MessageIdentity(tokenizeEdifact(input.rawPayload))
+  for (const contract of input.contracts) {
+    contract.guideRevision = policy.guide.guideRevision
+    bindPreparedE66Guide(contract, input.sourceMessageId, identity, policy, input.rawPayload)
+  }
 }
 const sinkInput = (rows: Returned[], selectedMessage = message) => ({ actorUserId: actor, message: selectedMessage, boundOutcomes: rows })
 const bill = (rows: Returned[], selectedMessage = message) => createBoundUtiltsBilling({ ...sinkInput(rows, selectedMessage), existingBillingUnderlayId: 'diagnostic-id' })
@@ -57,7 +71,7 @@ beforeEach(() => {
 
 describe('private validated version classification, with legacy explicitly separate', () => {
   it('the real RPC adapter retains accepted positive history while both consumers do nothing', async () => {
-    const f = fixture(['late_older_history'])
+    const f = fixture(['late_older_history'], undefined, true)
     ports.rpc.mockResolvedValue({ data: f.rows, error: null })
     const rows = await persistUtiltsTransactionResults({ ...f.input, actorUserId: actor })
     expect(rows[0]).toBe(f.rows[0])
@@ -242,7 +256,7 @@ describe('whole-array authority publication is atomic before any consumer effect
     expect(ports.bill).toHaveBeenCalledWith(expect.objectContaining({ totalKwh: '0.75' }))
   })
   it('the RPC adapter throws on malformed state without authorizing fresh originals', async () => {
-    const f = fixture(['current', 'late_older_history']); malformedState(f.rows[1], null)
+    const f = fixture(['current', 'late_older_history'], undefined, true); malformedState(f.rows[1], null)
     ports.rpc.mockResolvedValue({ data: f.rows, error: null })
     await expect(persistUtiltsTransactionResults({ ...f.input, actorUserId: actor })).rejects.toThrow('utilts_transaction_persistence_invalid_result')
     expect(f.rows.map(row => storedUtiltsConsumption(row, sourceId))).toEqual([null, null])

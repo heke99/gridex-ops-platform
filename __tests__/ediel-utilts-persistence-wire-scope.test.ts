@@ -1,7 +1,18 @@
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {MeteringValuesTable} from '@/app/admin/metering/_components'
+import type {MeteringValueRow} from '@/lib/cis/types'
+
+vi.mock('@/app/admin/cis/actions', () => ({ ingestMeteringValueAction: vi.fn(), updateGridOwnerDataRequestStatusAction: vi.fn() }))
+vi.mock('@/app/admin/ediel/actions', () => ({ prepareUtiltsE73Action: vi.fn() }))
+vi.mock('@/lib/admin/meteringBusinessData', () => ({ METERING_REQUEST_ROW_LIMIT: 80 }))
+import {recountEdifactUnt} from './helpers/recountEdifactUnt'
+import {resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors} from '@/lib/ediel/core/messagePolicy'
+import {prepareUtiltsConsumptionContracts} from '@/lib/ediel/utilts/consumptionPreparation'
 import {energyHandoffMessage} from './helpers/utiltsObservationHandoff'
 import {runUtiltsRuntimeForMessage} from '@/lib/ediel/utiltsEngine'
-import {buildUtiltsTransactionPersistencePayload} from '@/lib/ediel/utilts/transactionPersistence'
+import {buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments} from '@/lib/ediel/utilts/transactionPersistence'
 import {edifactInstantInDeclaredOffset,localEdifactDateTimeToUtc} from '@/lib/ediel/utilts/timezone'
 function payload(raw:(s:string)=>string=s=>s,registrationTime?:string){
  const source=energyHandoffMessage('2026-10-01'),message={...source,raw_payload:raw(source.raw_payload!)},runtime=runUtiltsRuntimeForMessage(message)
@@ -54,4 +65,66 @@ it('keeps floating values and normal local conversion on their existing time bas
  expect(localEdifactDateTimeToUtc(value,null)).toBe(value)
  expect(edifactInstantInDeclaredOffset(value,standardOffset)).toBe(value)
  expect(localEdifactDateTimeToUtc(value,standardOffset)).toBe('2024-02-28T23:15:00.000Z')
+})
+
+// Both Swedish civil-time transitions occur at 01:00 UTC. The declared
+// market clock stays at +0100, including the document and registration times.
+it.each(['2027-03-28', '2027-10-31'])('R18 preserves adjacent E66 quarters and report evidence at the %s clock change', async date => {
+ const day = date.replaceAll('-', '')
+ const message = energyHandoffMessage(date)
+ const lines = message.raw_payload!.split('\n')
+ const header = lines.slice(0, lines.findIndex(line => line.startsWith('SEQ+'))).map(line => line
+   .replace('260831:1811', day.slice(2) + ':0245')
+   .replace(day + '1811', day + '0245')
+   .replace('?+0200:406', '?+0100:406')
+   .replace('202607010000202607010015', day + '0145' + day + '0215')
+   .replace('202607010020', day + '0220'))
+ const rawPayload = recountEdifactUnt([...header,
+   "SEQ++1'", "RFF+AES:201'", "QTY+136:500'", "STS+8+21'",
+   "SEQ++2'", "QTY+136:0'", "STS+8+21'", "UNT+0+1'", lines[lines.length - 1],
+ ].join('\n'))
+ message.raw_payload = rawPayload
+ const runtime = runUtiltsRuntimeForMessage(message)
+ expect(runtime.transactionDispositions).toMatchObject([{ disposition: 'accepted' }])
+ const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
+ const matches = [{ ...fallback, transactionReference: 'GRIDEX2607E66001', externalMeteringPointId: '735999260731000007',
+   externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+ const contracts = await prepareUtiltsConsumptionContracts({
+   message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest: null, fallback, allowConsumption: true,
+ })
+ const transactions = buildUtiltsTransactionPersistencePayload({
+   messageCode: 'E66', transactions: runtime.facts.transactions, dispositions: runtime.transactionDispositions, matches, rawPayload,
+ })
+ const command = prepareUtiltsPersistenceRpcArguments({
+   actorUserId: '11111111-1111-4111-8111-111111111111', companyId: message.company_id!,
+   sourceMessageId: message.id, environment: message.environment, messageCode: 'E66', rawPayload, transactions, contracts,
+ })
+ const start = date + 'T00:45:00.000Z'
+ const boundary = date + 'T01:00:00.000Z'
+ const end = date + 'T01:15:00.000Z'
+ expect(command.p_transactions).toMatchObject([{
+   periodStart: start, periodEnd: end, registrationDate: date + 'T01:20:00.000Z',
+   quantities: [{ readingAt: start }, { readingAt: boundary }],
+   consumptionContract: { observations: [
+     { periodStart: start, periodEnd: boundary, readAt: boundary },
+     { periodStart: boundary, periodEnd: end, readAt: end },
+   ] },
+ }])
+ if (date === '2027-03-28') {
+   // Feed the prepared intervals to the view. A separate native test is needed for DB round-tripping.
+   const values: MeteringValueRow[] = command.p_transactions[0].consumptionContract.observations.map((observation, index) => ({
+     id: String(index), customer_id: fallback.customerId, site_id: fallback.siteId, metering_point_id: fallback.meteringPointId,
+     source_request_id: null, grid_owner_id: fallback.gridOwnerId, reading_type: 'consumption' as const,
+     value_kwh: Number(observation.quantity), quality_code: null, read_at: observation.readAt,
+     period_start: observation.periodStart, period_end: observation.periodEnd,
+     source_system: 'ediel', raw_payload: {}, created_at: observation.readAt, created_by: null,
+   }))
+   const html = renderToStaticMarkup(createElement(MeteringValuesTable, { values }))
+   const times = Array.from(html.matchAll(/<time datetime="([^"]+)">([^<]+)<\/time>/gi), match => match.slice(1))
+   const before = [start, date + ' 01:45'], after = [boundary, date + ' 03:00'], last = [end, date + ' 03:15']
+   expect(times).toEqual([after, before, after, last, after, last])
+ }
+ expect(command.p_raw_payload).toBe(rawPayload)
+ expect(resolveEdielMessageTimeAnchors({ ...message, raw_payload: command.p_raw_payload }).documentTimestamp)
+   .toMatchObject({ value: day + '0245', format: '203', originalOffset: '+0100', timeBasis: 'fixed_UTC_plus_1' })
 })

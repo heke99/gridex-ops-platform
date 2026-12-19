@@ -172,7 +172,7 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
       dependentConditionFacts: { endUserAddressObjects: [selectedAddressFact('POINT', 'tenant', '9', 'USR')],
         invoiceeObjects: [selectedInvoiceeFact('POINT', 'tenant', '9', 'USR')] },
       role: 'supplier', businessCode: 'Z03', sender: { edielId: '12345' }, legalSenderId: '12345', receiver: { edielId: '54321' },
-      meteringPoint: { id: 'POINT' }, environment: 'test', references: { LI: 'CASE' }, codedAttributes: { Z13: 'Z22' },
+      meteringPoint: { id: 'POINT' }, environment: 'test', references: { LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, codedAttributes: { Z13: 'Z22' },
       dates: { startDate: '2027-01-01', createdAt: instant } })
     const wire = tokenizeEdifact(built.rawEdifact)
     const dates = wire.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, wire.una))

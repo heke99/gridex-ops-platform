@@ -70,3 +70,19 @@ describe('G2-UTILTS-DOKID-UNIK: återanvänt dokument-id från samma avsändare 
     expect(io.filters).toEqual([])
   })
 })
+
+it('kräver färsk och fullständig dokumenthistorik för S02 även efter ett cachat nollresultat', async () => {
+  const m = message('fresh-s02', s02('FRESH'))
+  const earlier = { id: 'old', raw_payload: s02('FRESH', '91100', 'REF0') }
+  expect(await forhamtaUtiltsDokumentIdHistorik(m, klient([]) as never)).toBe(0)
+  const read = (count: number, rows: typeof earlier[], error: unknown = null) => {
+    const query = { select: () => query, eq: () => query, neq: () => query,
+      limit: async () => ({ count, data: rows, error }) }
+    return forhamtaUtiltsDokumentIdHistorik(m, { from: () => query } as never, true)
+  }
+  expect(await read(51, Array(50).fill({ id: 'other', raw_payload: m.raw_payload }))).toBeNull()
+  expect(await read(1, [{ ...earlier, raw_payload: 'invalid' }])).toBeNull()
+  expect(await read(1, [earlier])).toBe(1)
+  expect(await read(0, [])).toBe(0)
+  await expect(read(0, [], new Error('unavailable'))).rejects.toThrow('unavailable')
+})

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   rpc: vi.fn(),
+  write: vi.fn(),
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
@@ -14,7 +15,7 @@ vi.mock('@/lib/supabase/service', () => ({
       insert: (row: Record<string, unknown>) => {
         io.inserts.push({ table, row })
         const q = { select: () => q, maybeSingle: async () => ({ data: { id: 'unresolved-1' }, error: null }) }
-        return Object.assign(Promise.resolve({ data: null, error: null }), q)
+        return Object.assign(io.write(table), q)
       },
     }),
   },
@@ -33,6 +34,7 @@ const parsed = {
 
 beforeEach(() => {
   io.inserts.length = 0
+  io.write.mockReset().mockResolvedValue({ data: null, error: null })
   io.rpc.mockReset().mockResolvedValue({ data: {
     kind: 'unattributed_technical_intake', version: 1,
     disposition: 'technical_only_unattributed', sourceMessageId: sourceId,
@@ -72,4 +74,26 @@ describe('unresolved inbound reception selector', () => {
     expect(io.rpc).not.toHaveBeenCalled()
     expect(io.inserts).toEqual([])
   })
+})
+
+it.each(['ediel_unresolved_items', 'ediel_message_events'])('retains the independent record when %s is unconfirmed', async table => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    for (const throws of [false, true]) {
+      io.inserts.length = 0
+      io.write.mockImplementation(async name => {
+        if (name !== table) return { error: null }
+        if (throws) throw Error('synthetic private detail')
+        return { error: { message: 'synthetic private detail' } }
+      })
+      expect(await createUnresolvedInboundEdielMessage({
+        actorUserId: actorId, inboundEmailMessageId: mail, parseResultId: parseId,
+        environment: 'production', parsed, tenantStatus: 'ambiguous', reasons: [], candidates: [],
+      })).toBeNull()
+      expect(io.inserts.map(row => row.table)).toEqual(['ediel_unresolved_items', 'ediel_message_events'])
+    }
+    expect(io.rpc).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('synthetic private detail')
+  } finally { warn.mockRestore() }
 })

@@ -1,3 +1,4 @@
+import { e66OutboundProfileConflict } from '@/lib/ediel/utilts/e66OutboundProfile'
 import type {RequestedChangeBasis} from '@/lib/ediel/production/requestedChangeSource'
 import { assertProdatFreeTextSendBoundary } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
@@ -14,6 +15,8 @@ import { sourceQualifiedNegativeFixtureMatchesMessage, type SourceQualifiedNegat
 export function assertRulebookAllowsSend(message: EdielMessageRow,dateEventContext?:ProdatDateEventValidationContext,reportingContext?:ExpectedContext,negativeFixture?:SourceQualifiedNegativeFixture | null,deathStatusContext?:DeathStatusValidationContext,ackSourceQualification?:SourceQualifiedOutboundAck,customerMasterdataContext?:CustomerMasterdataValidationContext,requestedChangeBasis?:RequestedChangeBasis|null): RulebookValidationResult | null {
 
   if (message.direction !== 'outbound') return null
+  const conflict = e66OutboundProfileConflict(message.raw_payload)
+  if (conflict) throw new Error(conflict)
   assertProdatFreeTextSendBoundary(message)
   if(!gasApplicabilitySendIssue(message))assertMeterChangeSendBoundary(message)
 
@@ -28,6 +31,8 @@ export async function assertRegistryRulebookAllowsSend(message: EdielMessageRow,
   reportingContext?: ExpectedContext, negativeFixture?: SourceQualifiedNegativeFixture | null,deathStatusContext?:DeathStatusValidationContext,ackSourceQualification?:SourceQualifiedOutboundAck,customerMasterdataContext?:CustomerMasterdataValidationContext,requestedChangeBasis?:RequestedChangeBasis|null,executionActorUserId?:string): Promise<RulebookValidationResult | null> {
 
   if (message.direction !== 'outbound') return null
+  const conflict = e66OutboundProfileConflict(message.raw_payload)
+  if (conflict) throw new Error(conflict)
   assertProdatFreeTextSendBoundary(message)
   if (!gasApplicabilitySendIssue(message)) assertMeterChangeSendBoundary(message)
   const validation = await validateRulebookMessageWithRegistry({family: message.message_family, code: message.message_code,

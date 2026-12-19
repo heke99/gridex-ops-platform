@@ -2,6 +2,7 @@ import { messageForRequestType } from '@/lib/ediel/messageSemantics'
 import { evaluateRule, getRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
 import { edielAckDeadlineMinutesAt, edielAckDeadlineShortestMinutes } from '@/lib/ediel/ackDeadline'
+import { instantMicros } from '@/lib/time/instantMicros'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 
 /** Z14-påminnelsen är intern: den skapar en uppgift men rör aldrig utskicket. */
@@ -110,8 +111,10 @@ type Cursor = { sentAt: string | null; id: string }
 // UUID text sorts like the uuid type.
 function cursorAfter(next: Cursor, previous: Cursor | null): boolean {
   if (!previous) return true
-  const a = next.sentAt === null ? -Infinity : Date.parse(next.sentAt)
-  const b = previous.sentAt === null ? -Infinity : Date.parse(previous.sentAt)
+  // UUID is a tie-breaker only for equal PostgreSQL instants, including microseconds.
+  const a = next.sentAt === null ? -Infinity : instantMicros(next.sentAt)
+  const b = previous.sentAt === null ? -Infinity : instantMicros(previous.sentAt)
+  if (a === null || b === null) return false
   return a > b || (a === b && next.id.toLowerCase() > previous.id.toLowerCase())
 }
 

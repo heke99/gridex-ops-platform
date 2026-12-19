@@ -9,7 +9,7 @@ const request:EdielProjectionRequest={beneficiaryCompanyId:uid(1),actorUserId:ui
  purpose:'billing',seriesId:uid(4),fields:['quantity'],startInclusive:'2026-01-01T00:00:00Z',endExclusive:'2026-02-01T00:00:00Z'}
 const fixture=():EdielProjectionPage=>({grantId:uid(3),grantVersion:2,seriesId:uid(4),rows:[{quantity:'1.000'}],next:null,
  consumerReceiptId:uid(5),provenance:{version:1,sourceMessageId:uid(6),sourceRawHash:'a'.repeat(64),sourceFamily:'UTILTS',sourceCode:'E66',
- sourceEnvironment:'test',sourceRole:'DGI',sourceApplicationReference:'30-DGI-UTILTS',sourceSenderEdielId:'54321',receiverActorId:uid(7),receiverRole:'energy_service_company',
+ sourceEnvironment:'test',sourceRole:'DGI',sourceApplicationReference:'23-DGI-E66-T',sourceSenderEdielId:'54321',receiverActorId:uid(7),receiverRole:'energy_service_company',
  contractVersion:2,contractHash:'b'.repeat(64),purpose:'billing',fields:['quantity'],qualityOrigin:null}})
 beforeEach(()=>{vi.clearAllMocks();mocks.rpc.mockResolvedValue({data:fixture(),error:null})})
 describe('actual beneficiary projection provenance adapter',()=>{

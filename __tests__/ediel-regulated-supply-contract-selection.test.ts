@@ -185,3 +185,21 @@ it('uses a single discovery read before selection and preserves current read-onl
   expect(reads).toHaveLength(1)
   expect(ports.guard).toHaveBeenCalledWith({ allOf: read })
 })
+
+it('exposes the local last-resort guide only after company and all read checks without fetching customer data', async () => {
+  const reads = database()
+  const title = 'Pröva årsgränsen för sistahandsleverans'
+  for (const missing of read) {
+    ports.guard.mockResolvedValueOnce({ companyId, permissions: read.filter(p => p !== missing) })
+    expect((await render()).html).not.toContain(title)
+  }
+  ports.guard.mockResolvedValueOnce({ companyId: null, permissions: read })
+  expect((await render()).html).not.toContain(title)
+  ports.guard.mockResolvedValueOnce({ companyId, permissions: read })
+  const { html } = await render()
+  expect(html).toContain(title)
+  expect(html).toContain('Händelsedag')
+  expect(html).toContain('Förväntad årsförbrukning')
+  expect(html).not.toContain('SYNTHETIC-POINT')
+  expect(reads).toEqual([])
+})

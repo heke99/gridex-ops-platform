@@ -1,3 +1,6 @@
+import { observeSwitch } from '@/lib/ediel/operations/switchDeadlines'
+import { stockholmDatum } from '@/lib/ediel/rules/tid'
+import type { SwitchCancellationBasis } from '@/lib/ediel/production/switchCancellationSource'
 import { randomUUID } from 'node:crypto'
 import { generateEdielInterchangeReference } from '@/lib/ediel/core/referenceGenerator'
 import { supabaseService } from '@/lib/supabase/service'
@@ -9,6 +12,15 @@ import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferen
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueSwitchCancellation } from '@/lib/ediel/intent/switchCancellationGateway'
 import { readSwitchCancellationSource, assertSwitchCancellationRoute } from '@/lib/ediel/production/switchCancellationSource'
+
+// A planned network confirmation is an internal observation. An LK withdrawal
+// needs an independently observed network receipt before T07 can start.
+function confirmationWatch(basis: SwitchCancellationBasis) {
+  if (basis.originalSubtype !== 'L') return {}
+  const observation = observeSwitch({ ...basis, role: 'DDQ' }, { rule: 'T06', basis })
+  const passed = observation.date !== null && observation.date < stockholmDatum(new Date())
+  return { networkConfirmationWatch: passed ? { ...observation, status: 'investigate' } : observation }
+}
 
 /** Withdraw one genuine own L/LK original. The source owner freezes its exact
  * customer/point/LI/start and deadline; no original or provider result is reset. */
@@ -37,6 +49,6 @@ export async function prepareAndQueueSwitchCancellation(input: { companyId: stri
   if (data && data.length > 1) throw new Error('switch_cancellation_outbound_request_ambiguous')
   const requestId = data?.[0]?.id ?? (await createOutboundRequest({ actorUserId:input.actorUserId,customerId:basis.customerId,siteId:basis.siteId,meteringPointId:basis.meteringPointId,
     requestType:'supplier_switch', sourceType: 'manual', sourceId: intent.id, communicationRouteId:route.route.id,operationId:intent.operationId,
-    environment: basis.environment, failOnMissingEnvironment: true, payload: { switchCancellationOperationId:operationId,transactionSubtype:'C', intentId: intent.id } })).id
+    environment: basis.environment, failOnMissingEnvironment: true, payload: { switchCancellationOperationId:operationId,transactionSubtype:'C', intentId: intent.id, ...confirmationWatch(basis) } })).id
   return renderAndQueueSwitchCancellation({ intentId: intent.id, actorUserId: input.actorUserId, companyId: basis.companyId, switchRequestId:basis.switchRequestId, routeContext: route, outboundRequestId: requestId })
 }

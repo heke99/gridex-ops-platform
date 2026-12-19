@@ -3,6 +3,7 @@ import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import type { Database } from '@/supabase/database.types'
+import LastResortGuide from './LastResortGuide'
 import RegulatedSupplyWorkspace, { type GroundChoice } from './workspace'
 
 export const dynamic = 'force-dynamic'
@@ -153,6 +154,7 @@ export default async function RegulatedSupplyPage({ searchParams }: { searchPara
     <main className="mx-auto max-w-4xl p-4 sm:p-6">
       <h1 className="mb-2 text-2xl font-semibold">Rättsgrund för särskild leverans</h1>
       <p className="mb-6">Arkivera originalet för anvisad leverans eller mottagningsplikt. En annan behörig granskare prövar utfärdarens intyg och bolagets aktuella mandat. En godkänd grund registrerar ingen leverans. Nätägarens kvalificerade meddelande prövas separat.</p>
+      <LastResortGuide key={JSON.stringify([companyId, choice?.contractId, UUID_PATTERN.test(artifactId) ? artifactId : null])} />
       {canArchive && (
         <div className="mb-6 space-y-3">
           <form action={route} method="get" className="flex flex-wrap items-end gap-3">

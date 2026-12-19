@@ -660,7 +660,19 @@ export async function createUnresolvedInboundEdielMessage(input: {
     return null
   }
 
-  await supabaseService.from('ediel_unresolved_items').insert({
+  // The protected source is already committed. Retrying its birth cannot
+  // repair a missing incident. Attempt each projection once and preserve the
+  // mail's independent manual review even if either write is unconfirmed.
+  async function confirmed(stage: 'incident' | 'event', write: () => PromiseLike<{ error: unknown }>) {
+    try {
+      const result = await write()
+      if (result.error === null) return true
+    } catch { /* Transport failures may contain raw mail. */ }
+    console.warn('[inbound-mail] unresolved_projection_unconfirmed', { stage, edielMessageId })
+    return false
+  }
+
+  const incident = await confirmed('incident', () => supabaseService.from('ediel_unresolved_items').insert({
     company_id: input.companyId ?? null,
     source_message_id: edielMessageId,
     environment: input.environment ?? null,
@@ -688,9 +700,9 @@ export async function createUnresolvedInboundEdielMessage(input: {
     },
     suggested_matches: input.candidates.map((companyId) => ({ companyId })),
     status: 'open',
-  })
+  }))
 
-  await supabaseService.from('ediel_message_events').insert({
+  const event = await confirmed('event', () => supabaseService.from('ediel_message_events').insert({
     company_id: input.companyId ?? null,
     ediel_message_id: edielMessageId,
     event_type: 'manual_note',
@@ -702,9 +714,9 @@ export async function createUnresolvedInboundEdielMessage(input: {
       reasons: input.reasons,
       candidates: input.candidates,
     },
-  })
+  }))
 
-  return edielMessageId
+  return incident && event ? edielMessageId : null
 }
 
 async function updateOutboundEdielAckState(input: {

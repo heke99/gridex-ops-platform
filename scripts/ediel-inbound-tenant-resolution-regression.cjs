@@ -36,7 +36,8 @@ assert(poller.includes('diagnosticMessageCode(row.message_family, row.message_co
 assert(poller.includes('let stored: { id: string; deduped: boolean } | null = null'), 'IMAP polling must continue per-message when one store fails')
 assert(poller.includes('försöker rad-för-rad så IMAP-synk inte stoppas') && poller.includes('hoppar över raden och fortsätter IMAP-synk'), 'diagnostic inserts must not stop the full IMAP sync')
 assert(matcher.includes("'UCI', 'UCM', 'ACW', 'TN', 'LI'"), 'inbound matcher must use CONTRL/APERAK reference qualifiers')
-assert(ackProcessing.includes('nestedPayloadReferenceValues'), 'inbound ack processing must read nested parsed_payload.references')
+assert(ackProcessing.includes('readInboundAckSourceCorrelation(message).lookupReferences') &&
+  ackProcessing.includes('qualifyInboundAckSourceCandidates('), 'ACK references must come from the physical source and qualify the original')
 assert(statusUpdater.includes('related_message_id: matchedOutboundEdielMessageId'), 'matched outbound ediel_message must be linked via related_message_id')
 assert(statusUpdater.includes("input.outboundMatch.entityType === 'outbound_request'"), 'outbound_requests updates must only run for outbound_request matches')
 assert(sharedResolver.includes('resolveInboundTenantFromIdentifiers'), 'shared inbound tenant resolver export is missing')
@@ -44,14 +45,40 @@ assert(sharedResolver.includes('transportEdielId') && sharedResolver.includes('m
 assert(sharedResolver.includes('subaddress_required') && sharedResolver.includes('subaddressMatches'), 'resolver must respect optional/required subaddress configuration')
 assert(sharedResolver.includes('Flera tenant-träffar hittades med samma bolag'), 'same-company duplicate actor settings must be warning-only')
 assert(inboundProcessor.includes('tenantResolution: tenant.shared'), 'inbound-mail import must persist shared tenant resolution')
-assert(statusUpdater.includes('routing_unresolved_manual_review'), 'unresolved tenant routing must become manual review, not technical syntax failure')
-assert(statusUpdater.includes('Ingen negativ CONTRL') || statusUpdater.includes('inte automatiskt skapa negativ CONTRL'), 'unresolved tenant routing must not auto-create negative CONTRL')
-assert(runtimeFlow.indexOf('resolveInboundTenantForMessage') < runtimeFlow.indexOf('applyCanonicalRuntimeDecision'), 'tenant resolution must run before canonical runtime')
+const hold = inboundProcessor.slice(inboundProcessor.indexOf("if (tenant.status !== 'resolved' || !tenant.companyId)"))
+assert(hold.includes('await createUnresolvedInboundEdielMessage(') && hold.includes("status: 'manual_review'"),
+  'unresolved tenant routing must go to manual review')
+const resolveAt = runtimeFlow.indexOf('await resolveInboundTenantForMessage(')
+assert(resolveAt >= 0 && resolveAt < runtimeFlow.indexOf('await applyCanonicalRuntimeDecision('),
+  'tenant resolution must run before canonical runtime')
 assert(runtimeFlow.includes('runtimeTenantResolutionSource') && runtimeFlow.includes('persisted'), 'runtime diagnostics must show persisted tenant-resolution source')
 assert(runtimeFlow.includes('params.sourceMessage.message_family === "PRODAT"'), 'PRODAT application response plan must be allowed to create APERAK')
 assert(actions.includes('recalculateInboundAckAction'), 'admin recalculate ACK action is missing')
-assert(actions.includes('superseded') || actions.includes('Superseded'), 'recalculate action must supersede old draft/prepared/queued ACKs')
+// The durable E66 owner retains its ACK. Other recalculations use the ordinary runtime.
+assert(actions.includes('await hasDurableE66Owner(') && actions.includes('durable_owner_retained') &&
+  actions.includes('previousAckMessageIds') && actions.includes('currentAckMessageIds'),
+  'recalculation must respect the durable owner and audit both ACK sets')
 assert(detailsPage.includes('Tenant resolution') && detailsPage.includes('Räkna om ACK / runtime'), 'message detail UI must expose tenant diagnostics and recalculation')
 
 if (process.exitCode) process.exit(process.exitCode)
+// Exercise the real decision paths with local fixtures and no external network.
+const suites = [
+  '__tests__/ediel-ack-source-correlation.test.ts',
+  '__tests__/ediel-tenant-qualified-ack-routing.test.ts',
+  '__tests__/ediel-committed-inbound-ack.test.ts',
+  '__tests__/ediel-ten-11-no-fabricated-protocol-error.test.ts',
+  '__tests__/ediel-s8-fel-mottagare-208.test.ts',
+  '__tests__/ediel-dgi-e66-held-recalculate-ack-claim.test.ts',
+]
+for (const suite of suites) {
+  if (!fs.statSync(path.join(root, suite)).isFile()) throw new Error('Missing required suite: ' + suite)
+}
+require('node:child_process').execFileSync(process.execPath, [
+  path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=2', ...suites,
+], {
+  cwd: root,
+  stdio: 'inherit',
+  env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, '--require=./scripts/lib/unit-loopback-network-boundary.cjs'].filter(Boolean).join(' ') },
+})
+
 console.log('ediel inbound tenant-resolution regression checks passed')

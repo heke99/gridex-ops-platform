@@ -1,3 +1,13 @@
+import { z } from 'zod'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
+import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { isDeepStrictEqual } from 'node:util'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import type { CustomerMasterdataValidationContext } from '@/lib/ediel/production/customerMasterdataSource'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/productionGuards'
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
@@ -27,7 +37,8 @@ import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import {prepareEdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import {assertEdielSendLock} from './sendLock'
-import {raiseSmtpFromFallbackAlarm,resolveEdielSmtpFrom} from './smtpFromMailbox'
+import { currentAckProfile, isBoundEdielAck, originalEdielAckSmtpFrom, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
+import {raiseSmtpFromFallbackAlarm,resolveBoundAckSmtpFrom,resolveEdielSmtpFrom} from './smtpFromMailbox'
 import { inspectCmsRecipientCertificateSet } from './cmsRecipientSet'
 import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/testing/negativeFixtureAuthority'
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
@@ -224,6 +235,106 @@ export async function withAcceptedInboundVersions(
   }
 }
 
+function needsE73Agreement(message: EdielMessageRow): boolean {
+  if (String(message.message_code).trim().toUpperCase() === 'E73') return true
+  const raw = message.raw_payload ?? ''
+  if (!isEdifactMessage(message) && !/^\s*UN[ABH]/i.test(raw)) return false
+  const { segments, una } = tokenizeEdifact(raw)
+  let utilts = false
+  for (const segment of segments) {
+    if (segment.tag === 'UNH') utilts = segmentComposite(segment, 2, una)[0]?.trim().toUpperCase() === 'UTILTS'
+    else if (segment.tag === 'UNT' || segment.tag === 'UNZ') utilts = false
+    else if (utilts && segment.tag === 'BGM' && segmentComposite(segment, 1, una)[0]?.trim().toUpperCase() === 'E73') return true
+  }
+  return false
+}
+
+// A queued original can predate today's preflight. Neither an assignment
+// nor a LIVE mandate certifies daily settlement for this point and interval.
+function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string | null {
+  for (const { transactions, timezone } of outgoingE66Messages(wire.segments, wire.una)) {
+    for (const tx of transactions) {
+      const quality = reviewOutgoingE66Quality(tx, wire.una, timezone)
+      if (quality.peakTimeInvalid.length) return 'E66 kräver kontroll av tidpunkt och kvalitetsuppgift för maxeffekt.'
+      if (quality.invalid.length || quality.peakInvalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      if (quality.peakReview.length) return 'E66 kräver granskning av maxeffekt före sändning.'
+      if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'
+      if (e66PrecisionHolds(tx, wire.una).size) return 'E66 kräver kontroll av decimalprecision före sändning.'
+    }
+  }
+  return null
+}
+function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: ReturnType<typeof tokenizeEdifact>): void {
+  let prodat = message.message_family === 'PRODAT'
+  let restricted = false
+  for (const [index, segment] of segments.entries()) {
+    if (segment.tag === 'UNH') {
+      restricted = false
+      prodat = segmentComposite(segment, 2, una)[0]?.trim().toUpperCase() === 'PRODAT'
+    } else if (segment.tag === 'UNT' || segment.tag === 'UNZ') {
+      prodat = false
+    } else if (prodat && segment.tag === 'BGM') {
+      // AV05 applies to the actual PRODAT message, not Z08H or a Z25 qualifier.
+      restricted = ['Z03', 'Z04', 'Z05'].includes(segmentComposite(segment, 1, una)[0]?.trim().toUpperCase())
+    } else if (prodat && restricted && segment.tag === 'CCI' &&
+      prodatCharacteristicValues('223', segments.slice(index, index + 2), una).some(reason => reason.toUpperCase() === 'Z25')) {
+      throw new Error('AV05 är inte aktiverad för Z03, Z04 eller Z05 med Z25.')
+    } else if (prodat && message.environment !== 'test' && segment.tag === 'DTM' && segmentComposite(segment, 1, una)[0]?.trim() === '329') {
+      throw new Error('PRODAT F249 saknar verifierat underlag för sändning.')
+    }
+  }
+}
+
+// The ordinary SE1/SE2 basis can remain unchanged when protection is
+// activated after queueing. Read only presence, scoped by the bound source.
+async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValidationContext): Promise<void> {
+  type ProtectionQuery = {
+    eq(column: 'customer_id', value: string): ProtectionQuery
+    is(column: 'revoked_at', value: null): ProtectionQuery
+    limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
+  }
+  const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at') as ProtectionQuery
+  const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(1)
+  if (error || !Array.isArray(data) || data.length !== 0) {
+    throw new Error('prodat_protected_identity_source_required')
+  }
+}
+
+
+export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
+  if (!message.company_id) throw new Error('ediel_transport_company_required')
+  if (isBoundEdielAck(message)) {
+    return (await resolveQueuedEdielAckRoute(message)).profile
+  }
+  return message.communication_route_id
+    ? getEdielRouteProfileByCommunicationRouteId(message.communication_route_id, { companyId: message.company_id })
+    : null
+}
+
+// A bound ACK cannot be moved to another mailbox by ordinary SMTP fallback.
+// Require both an active registration in scope and the authenticated account.
+export async function resolveTransportSmtpFrom(message: EdielMessageRow, smtp: { from: string; user?: string | null }) {
+  if (isBoundEdielAck(message)) {
+    return resolveBoundAckSmtpFrom(message, await originalEdielAckSmtpFrom(message), smtp.user)
+  }
+  return resolveEdielSmtpFrom(message, smtp.from, smtp.user)
+    .catch(() => ({ from: smtp.from, source: 'configured_default' as const }))
+}
+
+// Compute once per new attempt, after any accepted-journal replay.
+// The stored filename (including the AI or BI list name) stays with the original.
+export function attachmentNameForAttempt(message: Pick<EdielMessageRow,
+  'message_family' | 'message_code' | 'direction' | 'file_name'>, extension: 'edi' | 'xml' | 'csv'): string {
+  return inferEdielFileName({
+    family: message.message_family,
+    code: String(message.message_code),
+    direction: message.direction,
+    extension,
+  })
+}
+
+const recipientMailbox = z.email()
+
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
@@ -254,6 +365,16 @@ export async function sendEdielMessageViaSmtp(
   }
   assertNoTgtLeakageInProductionMessage(message)
   await assertNoConfiguredPortalRecipient(message)
+  const ackIdentity = () => JSON.stringify([
+    message.id, message.company_id, message.environment, message.direction, message.related_message_id,
+    message.source_operation_id, message.message_family, message.message_code, message.message_standard,
+    message.communication_route_id, message.route_profile_id, message.application_reference,
+    message.sender_ediel_id, message.receiver_ediel_id, message.sender_sub_address, message.receiver_sub_address,
+    message.sender_email, message.mailbox, message.receiver_email, message.raw_payload,
+  ])
+  const boundAck = isBoundEdielAck(message) ? ackIdentity() : null
+  const recipient = message.receiver_email
+  if (recipient?.trim() && !recipientMailbox.safeParse(recipient).success) throw new Error('ediel_single_recipient_required')
   // Historical accepted-journal replay above never needs a new exception or
   // re-enters SMTP. A fresh selector supplies no approval or incident facts.
   let transportException:TransportExceptionAuthorization|null=null
@@ -265,13 +386,23 @@ export async function sendEdielMessageViaSmtp(
   let plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
   const formatIssue = wireFormatIdentityIssue({ rawPayload: message.raw_payload, messageStandard: message.message_standard, mimeType: message.mime_type })
   if (formatIssue) throw new Error(`${formatIssue.code}: ${formatIssue.description}`)
+  let qualityIssue: string | null = null
   if (isEdifactMessage(message)) {
     assertEdifactUnocText(message.raw_payload ?? '')
+    const wire = tokenizeEdifact(message.raw_payload ?? '')
+    assertQueuedProdatExport(message, wire)
+    if (message.environment === 'production') {
+      qualityIssue = queuedE66QualityIssue(wire)
+      // Preserve the established OPS-04 refusal for a controlled attempt.
+      // Its independent quality hold remains mandatory below.
+      if (qualityIssue && controlledBinding === null) throw new Error(qualityIssue)
+    }
     if (['PRODAT', 'UTILTS', 'UTILTS_ERR', 'APERAK'].includes(message.message_family)) {
       assertEdifactUnocSyntax3(message.raw_payload ?? '')
     }
   }
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
+  if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
   await assertBrpChangeSendSource(message, actorUserId)
   const requestedChangeBasis = isEdifactMessage(message) ? await assertRequestedChangeSendSource(message, actorUserId) : null
   const methodSendBasis = await assertMeteringMethodChangeSendSource(message, actorUserId)
@@ -312,6 +443,11 @@ export async function sendEdielMessageViaSmtp(
   if (sourceRulePackEvidence && (!admission?.rulePackSnapshot || sourceRulePackEvidence.profileKey !== admission.rulePackSnapshot.profileKey
       || sourceRulePackEvidence.messageProfileId !== admission.rulePackSnapshot.profileVersionId || sourceRulePackEvidence.version !== admission.rulePackSnapshot.version
       || sourceRulePackEvidence.sourceHash !== admission.rulePackSnapshot.checksum)) throw new Error('ediel_send_original_rule_pack_mismatch')
+  const checkE73 = needsE73Agreement(message)
+    ? (await import('@/lib/ediel/flows/utiltsSupplierRequest')).assertSealedE73Agreement
+    : null
+  const e73Original = checkE73 ? structuredClone(message) : null
+  const e73Evidence = checkE73 && e73Original ? structuredClone(await checkE73(e73Original, actorUserId)) : null
   const policy = admission?.canonicalPolicy
   const admissionDecision = policy ? Object.freeze({ version: 1, referenceDate: policy.referenceDate,
     family: policy.family, code: policy.code, subtype: policy.subtype, profileKey: policy.profileKey,
@@ -325,6 +461,12 @@ export async function sendEdielMessageViaSmtp(
   // OPS-04: after every existing pre-I/O hold, before retry basis, wire
   // reference reservation, journal, archive and provider. Server-activated.
   await assertControlledLiveSendPreflight(message, actorUserId, controlledBinding)
+  if (qualityIssue) throw new Error(qualityIssue)
+  if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
+  if (!recipient?.trim()) {
+    throw new Error(`Kan inte skicka Ediel-meddelande ${message.id} utan receiver_email.`)
+  }
+
   const recoveryAuthorization = message.message_family === 'PRODAT' && params?.dispatchOwner?.kind === 'worker'
     ? await readProdatTransportRetryBasis({ companyId: message.company_id, messageId: message.id,
       outboxId: params.dispatchOwner.outboxId, actorUserId })
@@ -336,15 +478,9 @@ export async function sendEdielMessageViaSmtp(
     if (error) throw error
   }
 
-  if (!message.receiver_email?.trim()) {
-    throw new Error(`Kan inte skicka Ediel-meddelande ${message.id} utan receiver_email.`)
-  }
-
-  const routeProfile = message.communication_route_id
-    ? await getEdielRouteProfileByCommunicationRouteId(message.communication_route_id, {
-        companyId: message.company_id,
-      })
-    : null
+  const routeProfile = await resolveSmtpRouteProfile(message)
+  if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
+  const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
   const overrideEncryptionMode = encryptionModeFromMimeMode(params?.smtpMimeMode)
   const requestedEncryptionMode =
@@ -406,26 +542,27 @@ export async function sendEdielMessageViaSmtp(
   const edielMail = assertEdielSmtpReadiness()
   // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
   // The mailbox address is used only when the SMTP account authenticates as it.
-  const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from, edielMail.user)
-    .catch(() => ({ from: edielMail.from, source: 'configured_default' as const }))
+  const fromDecision = await resolveTransportSmtpFrom(message, { from: edielMail.from, user: edielMail.user })
   const from = fromDecision.from
   await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
 
   const extension = inferAttachmentExtension(message)
   const bodyText = inferBodyText(message)
-  const fileName =
-    message.file_name ??
-    inferEdielFileName({
-      family: message.message_family,
-      code: String(message.message_code),
-      direction: message.direction,
-      extension,
-    })
+  const fileName = attachmentNameForAttempt(message, extension)
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
+  const transportIdentity = () => ({
+    id: message.id, company_id: message.company_id, environment: message.environment,
+    message_family: message.message_family, message_code: message.message_code,
+    communication_route_id: message.communication_route_id, receiver_email: message.receiver_email,
+    receiver_ediel_id: message.receiver_ediel_id, receiver_sub_address: message.receiver_sub_address,
+    sender_ediel_id: message.sender_ediel_id, sender_sub_address: message.sender_sub_address,
+    sender_email: message.sender_email, raw_payload: message.raw_payload,
+  })
+  const original = transportIdentity()
   // A-CRL-HAMTNING / TR-09: after the CRL time limit an encrypted business
   // message is held with a reason and an alarm, before any transport effect.
   // Prescribed responses are never stopped here. An approved transport
@@ -469,9 +606,9 @@ export async function sendEdielMessageViaSmtp(
       contentType,
       contentTransferEncoding,
       envelopeFrom: from,
-      envelopeTo: message.receiver_email,
+      envelopeTo: recipient,
       headerFrom: from,
-      headerTo: message.receiver_email,
+      headerTo: recipient,
       replyTo,
       subject: smtpSubject,
       fileName,
@@ -509,20 +646,88 @@ export async function sendEdielMessageViaSmtp(
     console.warn('[ediel-transport] Could not store raw payload snapshot', error)
   })
 
-  const sendFenced = (input: SendEdielEmailInput) => sendCorrectionFencedEmail(controlledBinding ? {
-    ...input,
-    // The common helper invokes this AFTER the existing generic/Z08 callback
-    // and immediately before the same SMTP provider call. Ordinary sends keep
-    // their original path and perform no extra final OPS-04 read.
-    finalProviderGate: actual => assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
-      ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
-      routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
-      encoding: mimeEncoding, mimeMode,
-    }),
-  } : input, {
-    message, actorUserId, owner: params?.dispatchOwner, mimeMode,
-    payload: payloadBytes, encoding: mimeEncoding, admissionDecision, businessExpectationPlan, technicalExpectationPlan, meteringMethodExpectationPlan, recoveryAuthorization, sourceRulePackEvidence, technicalSyntaxAckEvidence, prodatCommonHeaderRejectionEvidence,transportException,
-  })
+  let encryptedRecipients: string[] | null = null
+  const recheckE73 = async () => {
+    if (!checkE73 || !e73Original) return
+    const fresh = await checkE73(e73Original, actorUserId)
+    if (!isDeepStrictEqual(message, e73Original) || !e73Evidence?.authority || !fresh ||
+      !isDeepStrictEqual(fresh.authority, e73Evidence.authority) || fresh.profileId !== routeProfile?.id ||
+      fresh.certificateId !== effectiveCertificateId || fresh.certificateId !== e73Evidence.certificateId ||
+      fresh.profileId !== e73Evidence.profileId || message.raw_payload !== e73Original.raw_payload ||
+      message.id !== e73Original.id || message.receiver_email !== e73Original.receiver_email ||
+      JSON.stringify(fresh.fingerprints) !== JSON.stringify(e73Evidence.fingerprints) ||
+      (mimeMode === 'ediel-smime-enveloped' && (usedReceiverCertificateId !== fresh.certificateId ||
+        JSON.stringify(encryptedRecipients) !== JSON.stringify(fresh.fingerprints)))) {
+      throw new Error('utilts_e73_agreement_required')
+    }
+  }
+  type RecipientCheck = (actual: Readonly<Record<string, unknown>>) => Promise<() => Promise<void>>
+  // An ACK can wait in packaging or journal I/O after its route was selected.
+  // Re-read the same company-bound profile and mailbox at both boundaries.
+  let verifyAckRecipients: (() => Promise<boolean>) | undefined
+  const recheckAck = async () => {
+    const changed = 'ediel_ack_transport_binding_changed'
+    if (ackIdentity() !== boundAck) throw new Error(changed)
+    const fresh = await resolveQueuedEdielAckRoute(message)
+    if (JSON.stringify(fresh.profile) !== ackProfile) throw new Error(changed)
+    const currentMail = assertEdielSmtpReadiness()
+    const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
+    if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error(changed)
+    if (verifyAckRecipients && !await verifyAckRecipients()) throw new Error(changed)
+    if (ackIdentity() !== boundAck) throw new Error(changed)
+  }
+  const sendFenced = async (input: SendEdielEmailInput, recheck?: RecipientCheck) => {
+    if (message.receiver_email !== recipient || input.to !== recipient) throw new Error('ediel_single_recipient_required')
+    // Freeze the assembled reply path before journal I/O for ACKs and E73.
+    const bindReturnPath = Boolean(boundAck || checkE73)
+    const frozenRaw = bindReturnPath && 'raw' in input ? input.raw.toString('base64') : null
+    const frozenAttachments = bindReturnPath && 'attachments' in input
+      ? input.attachments?.map(a => ({ ...a, content: undefined, contentBase64: Buffer.from(a.content).toString('base64') }))
+      : null
+    if (boundAck) await recheckAck()
+    if (checkE73) await recheckE73()
+    return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+      ...input,
+      // Revalidate after the generic callback, immediately before SMTP.
+      finalProviderGate: async actual => {
+        const assertStillCurrent = await recheck?.(actual)
+        if (bindReturnPath) {
+          const sameReturnPath = frozenRaw === null
+            ? actual.mode === 'attachment' && actual.replyTo === (replyTo ?? null)
+              && frozenAttachments?.length === 1 && isDeepStrictEqual(actual.attachments, frozenAttachments)
+            : actual.mode === 'raw' && actual.rawBase64 === frozenRaw
+          if (!sameReturnPath || actual.from !== from || actual.to !== recipient) {
+            throw new Error(boundAck ? 'ediel_ack_transport_binding_changed' : 'utilts_e73_agreement_required')
+          }
+          if (boundAck) await recheckAck()
+        }
+        if (controlledBinding) await assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
+          ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
+          routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
+          encoding: mimeEncoding, mimeMode,
+        })
+        if (checkE73 && e73Original) {
+          if (actual.from !== from || actual.to !== e73Original.receiver_email ||
+            message.raw_payload !== e73Original.raw_payload || message.id !== e73Original.id) {
+            throw new Error('utilts_e73_agreement_required')
+          }
+          await recheckE73()
+          const currentMail = assertEdielSmtpReadiness()
+          const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
+          if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
+        }
+        if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+        await assertStillCurrent?.()
+        // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
+        if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {
+          throw new Error('ediel_ack_transport_binding_changed')
+        }
+      },
+    } : input, {
+      message, actorUserId, owner: params?.dispatchOwner, mimeMode,
+      payload: payloadBytes, encoding: mimeEncoding, admissionDecision, businessExpectationPlan, technicalExpectationPlan, meteringMethodExpectationPlan, recoveryAuthorization, sourceRulePackEvidence, technicalSyntaxAckEvidence, prodatCommonHeaderRejectionEvidence,transportException,
+    })
+  }
   // OPS-04: a non-S/MIME controlled send re-reads the bound certificate (own tenant) before the provider.
   if (controlledBinding && mimeMode !== 'ediel-smime-enveloped') {
     const {data: certificate, error} = await supabaseService.from('ediel_certificates')
@@ -546,7 +751,7 @@ export async function sendEdielMessageViaSmtp(
   if (mimeMode === 'nodemailer-attachment') {
     result = await sendFenced({
       from,
-      to: message.receiver_email,
+      to: recipient,
       subject: smtpSubject,
       text: '',
       attachments: [
@@ -567,7 +772,7 @@ export async function sendEdielMessageViaSmtp(
       routeReceiverSubaddress(routeProfile) ??
       message.receiver_sub_address ??
       null
-    const outboundRecipientCertificate = await withTransportExceptionCertificateScope(transportException,()=>resolveOutboundRecipientCertificate({
+    const recipientInput = {
       companyId: message.company_id,
       certificateId: effectiveCertificateId,
       receiverEdielId: routeProfile?.receiver_ediel_id ?? message.receiver_ediel_id ?? null,
@@ -578,13 +783,28 @@ export async function sendEdielMessageViaSmtp(
       environment: message.environment,
       certificateEnvironment: routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment),
       routeProfileId: routeProfile?.id ?? null,
-      smtpTo: message.receiver_email,
+      smtpTo: recipient,
       ownEdielId:
         (routeProfile as Record<string, unknown> | null)?.own_ediel_id as string | undefined ??
         (routeProfile as Record<string, unknown> | null)?.sender_ediel_id as string | undefined ??
         message.sender_ediel_id ??
         null,
-    }))
+    }
+    const routeId = message.communication_route_id
+    const routeSnapshot = structuredClone(routeProfile)
+    const outboundRecipientCertificate = await withTransportExceptionCertificateScope(transportException,
+      () => resolveOutboundRecipientCertificate(recipientInput))
+    const selectionKey = (selection: typeof outboundRecipientCertificate) => ({
+      primary: selection.id,
+      recipients: selection.recipientCertificates.map(leaf =>
+        leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort(),
+    })
+    const encryptedFor = selectionKey(outboundRecipientCertificate)
+    if (boundAck) verifyAckRecipients = async () => {
+      const current = await withTransportExceptionCertificateScope(transportException,
+        () => resolveOutboundRecipientCertificate(recipientInput))
+      return isDeepStrictEqual(selectionKey(current), encryptedFor)
+    }
     // OPS-04: check the actual resolved object immediately before consuming its PEMs.
     if (controlledBinding && (outboundRecipientCertificate.id !== controlledBinding.certificateId
       || typeof outboundRecipientCertificate.fingerprintSha256 !== 'string'
@@ -593,6 +813,8 @@ export async function sendEdielMessageViaSmtp(
     }
     const recipientCertificatePems = outboundRecipientCertificate.recipientCertificates.map(certificate => certificate.publicCertificatePem)
     usedReceiverCertificateId = outboundRecipientCertificate.id
+    if (checkE73) encryptedRecipients = outboundRecipientCertificate.recipientCertificates.map(leaf =>
+      leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort()
     const recipientCertPath = null
     const innerMime = buildInnerEdifactMimeForSmime({
       filename: fileName,
@@ -637,11 +859,39 @@ export async function sendEdielMessageViaSmtp(
     }
     const rawMime = buildOuterSmimeMime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       encryptedDer,
     })
+
+    // The CMS recipients and addresses are fixed once the encrypted MIME exists.
+    const wireHash = sha256(rawMime)
+    const verifyEncryptedRecipient: RecipientCheck = async actual => {
+      const hold = () => new EdielExecutionFailure(
+        { kind: 'security_quarantine', code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
+        'Sändning stoppad: mottagare, rutt eller certifikatsurval ändrades efter S/MIME-paketering.',
+      )
+      if (!isDeepStrictEqual(transportIdentity(), original) || actual.from !== from || actual.to !== recipientInput.smtpTo ||
+          actual.mode !== 'raw' || typeof actual.rawBase64 !== 'string' ||
+          sha256(Buffer.from(actual.rawBase64, 'base64')) !== wireHash) throw hold()
+      const currentRoute = routeId
+        ? await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId: recipientInput.companyId })
+        : null
+      if (!isDeepStrictEqual(currentRoute, routeSnapshot)) throw hold()
+      const crlInput = { message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId }
+      const current = await resolveOutboundRecipientCertificate(recipientInput).catch(async error => {
+        // Preserve the company alarm when expiry already stopped certificate resolution.
+        await assertCrlAllowsEncryptedSend({ ...crlInput, requireAuthority: true })
+        throw error
+      })
+      if (!isDeepStrictEqual(selectionKey(current), encryptedFor)) throw hold()
+      const decision = await assertCrlAllowsEncryptedSend({
+        ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
+      })
+      if (!decision?.assertStillCurrent || !isDeepStrictEqual(transportIdentity(), original)) throw hold()
+      return decision.assertStillCurrent
+    }
 
     rawMimePreview = safePreview(rawMime.toString('ascii'), 900)
     innerMimePreview = safePreview(innerMime.toString('ascii'), 900)
@@ -707,10 +957,10 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
-    })
+    }, transportException || isPrescribedEdielResponse(original) ? undefined : verifyEncryptedRecipient)
   } else if (mimeMode === 'ediel-multipart-validation-base64') {
     if (!isEdifactMessage(message)) {
       throw new Error('Multipart-diagnostikläget är endast avsett för EDIFACT/PRODAT-test.')
@@ -718,7 +968,7 @@ export async function sendEdielMessageViaSmtp(
 
     const rawMime = buildMultipartValidationBase64Mime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -754,14 +1004,14 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })
   } else if (mimeMode === 'ediel-singlepart-base64') {
     const rawMime = buildSinglePartEdielBase64Mime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -795,14 +1045,14 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })
   } else {
     const rawMime = buildSinglePartEdielMime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -815,7 +1065,7 @@ export async function sendEdielMessageViaSmtp(
     decodedPayloadPreview = safePreview(normalizedPayload, 900)
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })

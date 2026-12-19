@@ -73,7 +73,8 @@ beforeEach(() => {
     businessProcess: 'supplier_switch', direction: 'outbound', senderEdielId: '12345', receiverEdielId: '54321',
     applicationReference: '23-DDQ-PRODAT', routeProfileId: id(13), communicationRouteId: id(11), operationId: input.operationId,
     interchangeReference: 'OWN-INTERCHANGE', messageReference: '1', transactionReference: reference,
-    idempotencyKey: `bilateral-closure:${input.operationId}`, payload: { transactionSubtype: 'LK' }, validationStatus: 'validated',
+    idempotencyKey: `bilateral-closure:${input.operationId}`, customerId: id(6), customerSiteId: id(7), meteringPointId: id(8), gridAreaCode: 'TES',
+    payload: { transactionSubtype: 'LK', actorRole: 'supplier', bilateralClosureOperationId: input.operationId }, validationStatus: 'validated',
     renderStatus: 'not_rendered', outboxStatus: 'not_queued' }
   original = { id: id(15), company_id: input.companyId, environment: 'test', direction: 'outbound', status: 'draft',
     intent_id: intent.id, source_operation_id: input.operationId, outbound_request_id: id(12), message_family: 'PRODAT', message_code: 'Z08',

@@ -132,14 +132,15 @@ function query(table: string) {
       writes.push({ table, rows: structuredClone(written) })
       tables[table].push(...written)
     }
-    const rows = (written ?? tables[table]).filter(row => filters.every(filter => filter.exclude
-      ? !filter.values.includes(row[filter.column]) : filter.values.includes(row[filter.column]))).slice(0, limit)
+    const matches = (written ?? tables[table]).filter(row => filters.every(filter => filter.exclude
+      ? !filter.values.includes(row[filter.column]) : filter.values.includes(row[filter.column])))
+    const rows = matches.slice(0, limit)
     reads.push({ table, columns, filters: structuredClone(filters) })
     const projected = rows.map(row => columns === '*' ? structuredClone(row) : Object.fromEntries(columns.split(',').map(column => [column, row[column]])))
     if (single && (rows.length > 1 || !optional && rows.length !== 1)) {
       return { data: null, error: { code: 'PGRST116', message: 'Declared unit DB expected one row' } }
     }
-    return { data: single ? projected[0] ?? null : projected, error: null }
+    return { data: single ? projected[0] ?? null : projected, count: matches.length, error: null }
   }
   const chain = {
     select(value = '*') { columns = value; return chain },

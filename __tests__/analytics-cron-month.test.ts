@@ -74,9 +74,16 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET', undefined)
   ports.from.mockReset()
   roster([companyId])
-  ports.rpc.mockReset().mockImplementation(async (name: string) => {
+  ports.rpc.mockReset().mockImplementation(async (name: string, args: Record<string, unknown>) => {
     if (name === 'gridex_scan_data_quality_v1') return { data: { issues: 3 }, error: null }
     if (name === 'gridex_company_has_customer_data') return { data: true, error: null }
+    if (name === 'gridex_metering_daily_control_v1') return { data: {
+      companyId, measurementDay: args.p_measurement_day, created: 0, received: 0, requested: 0,
+      overdue: 0, open: 0, quarantinedValues: 0, openAttributionAnomalies: 0,
+    }, error: null }
+    if (name === 'gridex_close_permissions_at_day_boundary_v1') return {
+      data: { companyId, closedSites: 0, closedPermissions: 0 }, error: null,
+    }
     return { data: null, error: null }
   })
   ports.forecast.mockReset().mockResolvedValue({ forecastRunId: 'synthetic-run', items: 1, missing: 0 })

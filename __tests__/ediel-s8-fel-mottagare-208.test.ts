@@ -1,23 +1,25 @@
+import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 // ediel-defect: E-FEL-MOTTAGARE-208
-// Ägarbeslut: när NAD+DO är ett juridiskt id som inget bolag bakom ombudet har, svarar ombudet
-// (originalets UNB-mottagare, t.ex. 21660) med negativt APERAK 42/208 med vänd UNB (P-35; P 27.A r1
-// s. 90). Meddelandet ligger kvar i teknisk förvaring utan affärseffekt. Regeln
-// PRODAT-MOTT-208-FEL-MOTTAGARE startar i läget logg: svaret planeras och sparas, men skickas inte.
+// R44.3 B.Q22 overrides the historical PRODAT draft. UTILTS has a separate policy.
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { periodAt } from '@/lib/ediel/rules/registry'
 
-const io = vi.hoisted(() => ({ raw: '' }))
+const io = vi.hoisted(() => ({ raw: '', extra: {} as Record<string,unknown>, write:vi.fn(), guard:vi.fn(), stale:false }))
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn(), unresolved: vi.fn(), safe: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const result = () => table === 'inbound_email_messages'
       ? { data: { id: 'mail1', company_id: null, environment: 'test', mailbox_id: 'mb-shared', received_at: '2026-12-10T09:00:00.000Z', raw_email: null, body_text: 'Ediel', raw_edifact_payload: io.raw,
-        has_attachments: false, ediel_mailboxes: { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } } }, error: null }
+        has_attachments: false, ediel_mailboxes: { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } }, updated_at:AT, ...io.extra }, error: null }
       : table === 'inbound_email_attachments' ? { data: [], error: null } : { data: null, error: null }
     const query: Record<string, unknown> = {}
     for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is', 'update', 'insert']) query[method] = () => query
-    query.maybeSingle = async () => result()
+    let updating = false
+    query.update = (patch:unknown) => { updating = true; io.write(patch); return query }
+    for (const method of ['eq','is']) query[method] = (...args:unknown[]) => { if (updating) io.guard(method,...args); return query }
+    query.maybeSingle = async () => io.stale && io.write.mock.calls.length ? {data:null,error:null} : result()
     query.single = async () => result()
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
     return query
@@ -45,54 +47,58 @@ function wire(raw: string) {
   return { parsed, seg: (tag: string) => parsed.segments.filter(segment => segment.tag === tag) }
 }
 
-describe('E-FEL-MOTTAGARE-208: fel juridisk mottagare ger planerat APERAK 42/208 från ombudet', () => {
-  it('UNB vänds, FR/DO speglar originalet och varje anläggning får ERC 42 med A904 208', () => {
-    const plan = planFelMottagareAperak({ rawPayload: z04(), tenantStatus: 'unassigned', legalReceiverUnknown: true, receivedAt: AT, interchangeReference: 'GXREF1', createdAt: new Date(AT) })
-    expect(plan).toMatchObject({ status: 'planned', ruleId: 'PRODAT-MOTT-208-FEL-MOTTAGARE', mode: 'logg', sent: false, authorizesBusinessEffect: false,
-      legalReceiver: WRONG, sender: { id: '21660', qualifier: 'ZZ', subAddress: 'SUB1' }, receiver: { id: '7350000000001', qualifier: '14', subAddress: null } })
-    if (plan.status !== 'planned') throw new Error('planned')
-    const { parsed, seg } = wire(plan.rawPayload)
-    const unb = seg('UNB')[0]
-    expect(segmentComposite(unb, 2, parsed.una)).toEqual(['21660', 'ZZ', 'SUB1'])
-    expect(segmentComposite(unb, 3, parsed.una)[0]).toBe('7350000000001')
-    expect(segmentComposite(seg('UNH')[0], 2, parsed.una).slice(0, 4)).toEqual(['APERAK', 'D', '96A', 'UN'])
-    expect(segmentComposite(seg('BGM')[0], 3, parsed.una)[0]).toBe('27')
-    expect(seg('RFF').filter(s => segmentComposite(s, 1, parsed.una)[0] === 'ACW').map(s => segmentComposite(s, 1, parsed.una)[1])).toEqual(['DOC1'])
-    expect(seg('NAD').map(s => [segmentComposite(s, 1, parsed.una)[0], segmentComposite(s, 2, parsed.una)[0]])).toEqual([['FR', WRONG], ['DO', '7350000000001']])
-    expect(seg('ERC').map(s => segmentComposite(s, 1, parsed.una)[0])).toEqual(['42', '42'])
-    expect(seg('FTX').map(s => segmentComposite(s, 3, parsed.una)[0])).toEqual(['208', '208'])
-    expect(seg('RFF').filter(s => segmentComposite(s, 1, parsed.una)[0] === 'LI').map(s => segmentComposite(s, 1, parsed.una)[1])).toEqual(['OBJ1', 'OBJ2'])
-    expect(plan.rawPayloadSha256).toMatch(/^[0-9a-f]{64}$/)
-    expect(periodAt('PRODAT-MOTT-208-FEL-MOTTAGARE', AT).lage).toBe('logg')
+describe('B.Q22 – fel juridisk mottagare i PRODAT', () => {
+  it.each(['E2SE6A', 'E2SE7A'])('R06 holds negative APERAK for immediate code review without reply bytes %s', profile => {
+    const plan = planFelMottagareAperak({ rawPayload: z04().replace('E2SE6A', profile), tenantStatus: 'unassigned',
+      legalReceiverUnknown: true, receivedAt: AT, interchangeReference: 'GXREF1' })
+    expect(plan).toEqual({ status: 'held', reason: 'prodat_recipient_code_review', requiredResponse: 'negative_aperak',
+      sent: false, authorizesBusinessEffect: false })
   })
 
-  it('bara en entydig, korrekt formaterad mottagare som inget bolag har ger svaret', () => {
+  it('bara en entydig, korrekt formaterad mottagare som inget bolag har kräver kodprövning', () => {
     const plan = (raw: string, tenantStatus: string, legalReceiverUnknown = true) =>
       planFelMottagareAperak({ rawPayload: raw, tenantStatus, legalReceiverUnknown, receivedAt: AT, interchangeReference: 'GXREF1' }).status
     expect(plan(z04(), 'resolved')).toBe('not_applicable')
     // Ett bolag har id:t men transport, roll eller kontext är inte verifierade: hålls som förut, inget 42/208.
     expect(plan(z04(), 'unassigned', false)).toBe('not_applicable')
     expect(plan(z04(), 'ambiguous', false)).toBe('not_applicable')
+    expect(planFelMottagareAperak({ rawPayload: z04(), tenantStatus: 'ambiguous', legalReceiverUnknown: true,
+      receivedAt: AT, interchangeReference: 'GXREF1' })).toEqual({ status: 'held', reason: 'tenant_ambiguous' })
     expect(plan(z04('X'), 'unassigned')).toBe('held')
     expect(plan(z04().replace(`NAD+DO+${WRONG}::9+++++++SE'`, ''), 'unassigned')).toBe('held')
   })
 })
 
-describe('mottagningen sparar planen i teknisk förvaring utan affärseffekt', () => {
+describe('mottagningen sparar prövningsbehovet i teknisk förvaring utan affärseffekt', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.tenant.mockResolvedValue({ status: 'unassigned', companyId: null, reasons: ['Inget bolag har NAD+DO'], candidates: [], evidence: [],
       shared: { status: 'unresolved', companyId: null, legalReceiverUnknown: true } })
   })
 
-  it('tolkningsraden får den planerade kvittensen; inget bolag, inget original med affärseffekt', async () => {
+  it('behåller manuell granskning och B.Q22 vid obekräftad incidentregistrering', async () => {
+    io.raw = z04()
+    mocks.unresolved.mockResolvedValueOnce(null)
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor1' }))
+      .toMatchObject({ status: 'manual_review', companyId: null })
+    expect(mocks.status).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
+      status: 'manual_review', errorMessage: expect.stringMatching(/B.Q22.*Edieljouren.*A26.*incidentregistrering/) }))
+    expect(mocks.link).not.toHaveBeenCalled()
+    expect(mocks.safe).not.toHaveBeenCalled()
+  })
+
+  it('B.Q22 eskaleras direkt utan svarsbytes; inget bolag, inget original med affärseffekt', async () => {
     io.raw = z04()
     expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
     expect(mocks.parse).toHaveBeenCalledOnce()
     const parseInput = (mocks.parse.mock.calls[0] as unknown as [{ companyId: string | null; interchangeService: Record<string, unknown> }])[0]
     expect(parseInput.companyId).toBeNull()
-    expect(parseInput.interchangeService.felMottagareAperak).toMatchObject({ status: 'planned', mode: 'logg', sent: false, authorizesBusinessEffect: false,
-      dispatch: 'ombud_technical_endpoint', legalReceiver: WRONG })
+    expect(parseInput.interchangeService.felMottagareAperak).toEqual({ status: 'held', reason: 'prodat_recipient_code_review',
+      requiredResponse: 'negative_aperak', sent: false, authorizesBusinessEffect: false })
+    expect(mocks.status).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
+      status: 'manual_review', errorMessage: expect.stringMatching(/B.Q22.*Edieljouren.*A26/) }))
+    expect(mocks.unresolved).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
+      reasons: expect.arrayContaining([expect.stringMatching(/B.Q22.*Edieljouren.*A26/)]) }))
     expect(mocks.link).not.toHaveBeenCalled()
     expect(mocks.safe).not.toHaveBeenCalled()
     expect(mocks.unresolved).toHaveBeenCalledOnce()
@@ -139,5 +145,60 @@ describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå',
     const status = (raw: string, unknown: boolean) => planFelMottagareAperak({ rawPayload: raw, tenantStatus: 'unassigned', legalReceiverUnknown: unknown, receivedAt: AT, interchangeReference: 'X' }).status
     expect(status(e66(), false)).toBe('not_applicable')
     expect(status(e66().replace("NAD+MR+21661:SVK:260'", ''), true)).toBe('held')
+  })
+})
+
+const multiUtilts = "UNA:+.? 'UNB+UNOC:3+7350000000001:14+21660:ZZ:SUB1+261210:1000+ICREF1++23-DDQ-UTILTS'" +
+    [1,2].map(n => `UNH+M${n}+UTILTS:D:99A:UN:E2SE6A'BGM+E66+DOC${n}+9'UNT+3+M${n}'`).join('') + "UNZ+2+ICREF1'"
+it('PROV.A14 keeps one technical plan and holds a multi-UTILTS exchange before attribution', async () => {
+  vi.clearAllMocks()
+  io.raw = multiUtilts
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+  expect(mocks.tenant).not.toHaveBeenCalled()
+  expect(mocks.link).not.toHaveBeenCalled()
+  expect(io.guard).toHaveBeenCalledWith('eq','id','mail1')
+  expect(io.guard).toHaveBeenCalledWith('is','company_id',null)
+  expect(io.guard).toHaveBeenCalledWith('eq','updated_at',AT)
+  expect(io.write).toHaveBeenCalledOnce()
+  expect(io.write.mock.calls[0][0]).not.toHaveProperty('company_id')
+  expect(io.write).toHaveBeenCalledWith(expect.objectContaining({
+    match_status: 'utilts_packaging_review',
+    match_payload: expect.objectContaining({authorizesBusinessEffect:false,interchangeService:expect.objectContaining({
+      ombudContrl:expect.objectContaining({status:'planned',sent:false})
+    })})
+  }))
+})
+
+it.each(['bound','test','race'])('PROV.A14 protects existing attribution and origin during %s', async mode => {
+  vi.clearAllMocks()
+  io.raw = multiUtilts
+  io.stale = mode === 'race'
+  io.extra = mode === 'bound' ? {company_id:'bound'} : mode === 'test' ? {
+    company_id:'bound', mailbox_id:null, body_text:null, processing_status:'received',match_status:'test_center_raw_import',
+    match_payload:{source:'test_center_raw_edifact_import_v1',test_center_customer_id:'customer',
+      external_side_effects_allowed:false,sha256:createHash('sha256').update(io.raw).digest('hex')}
+  } : {}
+  try {
+    const run = processInboundEmailMessage({inboundEmailMessageId:'mail1',
+      testCenterTenantBinding:mode==='test'?{companyId:'bound',customerId:'customer'}:null})
+    if (mode === 'bound') expect(await run).toMatchObject({status:'manual_review',companyId:null})
+    else await expect(run).rejects.toThrow(mode === 'race' ? 'inbound_packaging_source_changed' : 'Test Center-underlaget väntar')
+    expect(mocks.status).not.toHaveBeenCalled()
+    expect(mocks.tenant).not.toHaveBeenCalled()
+    if (mode !== 'race') expect(io.write).not.toHaveBeenCalled()
+  } finally { io.stale=false; io.extra={} }
+})
+
+describe('B.Q3 packaging before routing', () => {
+  const prodat = (n: number) => multiUtilts.replace('UNH+M' + n + '+UTILTS', 'UNH+M' + n + '+PRODAT')
+  it.each([1, 2])('holds a mixed exchange when message %i is PRODAT', n => {
+    expect(requiresUtiltsPackagingReview(prodat(n))).toBe(true)
+  })
+  it('leaves PRODAT batching to the normal splitter', () => {
+    expect(requiresUtiltsPackagingReview(prodat(1).replace('UNH+M2+UTILTS', 'UNH+M2+PRODAT'))).toBe(false)
+  })
+  it('does not hold a single UTILTS for packaging', () => {
+    const single = multiUtilts.replace(/UNH\+M2.*?UNT\+3\+M2'/, '').replace('UNZ+2', 'UNZ+1')
+    expect(requiresUtiltsPackagingReview(single)).toBe(false)
   })
 })
