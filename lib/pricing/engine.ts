@@ -248,6 +248,45 @@ async function storedPreliminaryCredit(
   };
 }
 
+/**
+ * Owner decision 2026-12-19 (9): the customer's production in the period is
+ * shown on the consumption invoice. The line is information only: 0 kr, no
+ * VAT, and never part of the invoice amount.
+ */
+function productionInformationLines(
+  underlayRow: Record<string, unknown>,
+  vatRate: number,
+): UnfinalizedPricingLine[] {
+  const payload = isObject(underlayRow.payload) ? underlayRow.payload : {};
+  const information = isObject(payload.production_information) ? payload.production_information : null;
+  const produced = information?.produced_kwh;
+  if (!information || !isCanonicalUtiltsDecimal(produced) || produced.startsWith("-") || Number(produced) <= 0)
+    return [];
+  const net = information.series === "net_production";
+  const shown = produced.replace(".", ",");
+  return [{
+    lineType: "production_information",
+    description: net
+      ? `Din nettoproduktion (inmatad el) under perioden: ${shown} kWh (information, ingår inte i fakturans belopp)`
+      : `Din elproduktion under perioden: ${shown} kWh (information, ingår inte i fakturans belopp)`,
+    quantity: Number(produced),
+    unit: "kWh",
+    unitPriceExVat: null,
+    amountExVat: 0,
+    vatRate,
+    vatAmount: 0,
+    amountIncVat: 0,
+    sortOrder: 10_000,
+    metadata: {
+      informational: true,
+      production_series: net ? "net_production" : "production",
+      produced_kwh: produced,
+      period_start: stringValue(information.period_start),
+      period_end: stringValue(information.period_end),
+    },
+  }];
+}
+
 async function loadContract(
   companyId: string,
   underlay: Record<string, unknown>,
@@ -839,7 +878,11 @@ export async function calculatePricingPreviewForUnderlay(input: {
     lines:
       underlay.energyDirection === "consumption_correction"
         ? buildConsumptionCorrectionLines(calculatedLines)
-        : calculatedLines,
+        : [
+            ...calculatedLines,
+            ...(underlay.settlementType === "invoice"
+              ? productionInformationLines(underlayRow, config.vatRate) : []),
+          ],
     warnings,
     errors,
     vatRate: config.vatRate,

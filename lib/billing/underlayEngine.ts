@@ -1548,6 +1548,20 @@ async function generateBillingUnderlaysOnce(
         ]);
       }
 
+      // Owner decision 2026-12-19 (9): the customer's production in the segment
+      // is shown on the consumption invoice as information. A gross series is
+      // preferred; a net series is shown as such and is never billed here.
+      const productionRows = rowsByDirection.get("production") ?? [];
+      const grossProductionRows = productionRows.filter((row) => text(row.source_direction) !== "net_production");
+      const shownProductionRows = grossProductionRows.length ? grossProductionRows : productionRows;
+      const productionInformation = shownProductionRows.length ? {
+        produced_kwh: sumUtiltsDecimals(shownProductionRows.map(absoluteQuantity)),
+        series: grossProductionRows.length ? "production" : "net_production",
+        source_row_count: shownProductionRows.length,
+        period_start: entry.start,
+        period_end: entry.end,
+      } : null;
+
       for (const [energyDirection, segmentRows] of rowsByDirection) {
         const warnings: string[] = [];
         if (!customerId) warnings.push("Leveransperioden saknar kund.");
@@ -1880,6 +1894,8 @@ async function generateBillingUnderlaysOnce(
           missing_values_count: coverage.missing,
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
+            ...(productionInformation && energyDirection === "consumption"
+              ? { production_information: productionInformation } : {}),
             billing_month: input.billingMonth,
             source_row_ids: segmentRows.map((row) => text(row.id)),
             supply_period_id: text(period.id),
