@@ -260,7 +260,7 @@ async function processExplicitNonBillingOutcome(params: {
     edielMessageId: params.message.id,
     eventType: 'validated',
     eventStatus: agreementWarning?.eventStatus ?? (!runtime.validation.ok || internalReviewRequired ? 'warning' : 'success'),
-    message: manualReviewReason === 'E16' ? ackPlan.reason : bilateralReview
+    message: manualReviewReason === 'E16' || manualReviewReason === 'E33' ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
@@ -295,7 +295,7 @@ async function processExplicitNonBillingOutcome(params: {
   }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
-type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E31_BPI' }
+type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E33' | 'E31_BPI' }
 
 // U pp.53,121 and E16. Only a physical, disallowed UNB/0026 qualifies for
 // this warning. Without a selected policy and an original rule-pack receipt

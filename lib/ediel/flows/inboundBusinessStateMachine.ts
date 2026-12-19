@@ -29,7 +29,7 @@ export type InboundBusinessStateInput = {
   source?: string
   onSourceSwitchCommitted?: SourceSwitchCommitObserver
   utiltsInternalReviewRequired?: boolean
-  utiltsManualReviewReason?: 'E16' | 'E31_BPI'
+  utiltsManualReviewReason?: 'E16' | 'E33' | 'E31_BPI'
   /** The native supply apply already committed earlier in this reception. */
   committedSupplyResult?: SupplyMarketResult
 }
@@ -192,6 +192,11 @@ export async function applyInboundBusinessStateMachine(
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Kontrollera processkoden för E31 i fält 311 och bevaka kvittensfristen.',
       metadata: { reason: 'E31_BPI', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
+    if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E33') return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: 'Egen mottagning som balansansvarig är spärrad. Bevaka kvittensfristen.',
+      metadata: { reason: 'E33', sideEffectsApplied: false, billingConsumptionAllowed: false },
     }
     if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E16') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
