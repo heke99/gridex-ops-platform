@@ -23,7 +23,8 @@ import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { holdRestrictedInvoiceExports, INVOICE_RESTRICTED_REVIEW } from '@/lib/gdpr/invoiceExportRestriction'
 import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/billing/capway/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
-import { isConsumerInvoiceCustomer, paymentPeriodDays } from '@/lib/billing/invoicePaymentPeriod'
+import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
+import { capwayInvoiceDates } from '@/lib/billing/capwayInvoiceDates'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 import { assertInvoiceLinesReconcile } from '@/lib/billing/singleInvoiceLines'
 
@@ -68,12 +69,6 @@ function sha256(value: unknown) {
 
 export function approval(metadata: unknown): Row {
   return objectValue(objectValue(metadata).approval)
-}
-
-function addDays(iso: string, days: number) {
-  const date = new Date(iso)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString()
 }
 
 function configuredPaymentDays(config: Awaited<ReturnType<typeof resolveCapwayConnectionConfig>>, customer: Row) {
@@ -469,16 +464,16 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         ? await resolveCapwayIssuer(context.company, config, customer)
         : context.company
       const agreedPaymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
-      const invoiceDate = new Date().toISOString()
+      const sendInstant = new Date().toISOString()
       // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
-      const sendDate = stockholmDateForInstant(invoiceDate)
+      const sendDate = stockholmDateForInstant(sendInstant)
       // A documented deviation for the customer may skip only the move to the 28th; it is recorded at send.
       const invoiceId = text(context.invoice.id)
       if (!invoiceId) throw new Error('Fakturan saknar ID.')
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
-      const paymentDays = paymentPeriodDays(sendDate, dueDay)
-      const dueDate = addDays(invoiceDate, paymentDays)
+      // FK-04: invoice date and due date are the Swedish send day and the recorded due day, also at 00–02.
+      const { invoiceDate, dueDate, paymentDays } = capwayInvoiceDates({ sendInstant, sendDate, dueDay })
       const payload = buildCapwayInvoicePayload({
         config,
         company: issuer,

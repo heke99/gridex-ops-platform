@@ -876,3 +876,32 @@ it.each([[30, 'business'], [0, 'business'], [30, 'private'], [20, 'private']] as
   if (customerType === 'business') expect(expected).toBe(Math.max(days, 20))
   expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(expected * 86_400_000)
 })
+
+// masterplan: FK-04 (C2). A send at 00:30 Swedish time keeps the Swedish send day as invoice date and the
+// recorded due day as due date; a consumer due date on the 28th never becomes the 27th.
+it.each([
+  ['winter', '2026-01-14T23:30:00.000Z', '2026-01-15', '2026-02-28'],
+  ['summer', '2026-06-08T22:30:00.000Z', '2026-06-09', '2026-06-29'],
+  ['consumer 28th', '2026-01-02T23:30:00.000Z', '2026-01-03', '2026-01-28'],
+] as const)('sends Swedish calendar dates to Capway at 00:30 (%s)', async (_label, instant, sendDay, dueDay) => {
+  const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
+  tables.customers[0].customer_type = 'private'
+  tables.invoice_export_runs[0].financing_mode = 'invoice_service'
+  const snapshot = buildInvoiceApprovalSnapshot({ customer: tables.customers[0], site: null, meteringPoint: null, contract: null,
+    distribution: null, paymentTerms: { payment_days: 20, basis: 'company_settings' } })
+  const approval = { status: 'approved', approved_by: ids.actor, invoice_snapshot: snapshot, invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot) }
+  tables.invoice_export_items[0].metadata = { approval }
+  Object.assign(tables.customer_invoices[0], { customer_id: ids.customer, metadata: { approval: structuredClone(approval) } })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(instant))
+  try {
+    await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  } finally {
+    vi.useRealTimers()
+  }
+  const [payload] = port.payloads
+  expect(payload.invoiceDate).toBe(`${sendDay}T12:00:00.000Z`)
+  expect(payload.dueDate).toBe(`${dueDay}T12:00:00.000Z`)
+  // What the database stores with left(dueDate, 10) is the recorded Swedish due day.
+  expect(payload.dueDate.slice(0, 10)).toBe(dueDay)
+})
