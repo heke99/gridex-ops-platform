@@ -34,13 +34,13 @@ describe('external fullmakt request contract', () => {
 })
 
 describe('external fullmakt PDF', () => {
-  it('encodes accepted Swedish punctuation using actual WinAnsi bytes', () => {
-    const bytes = renderFullmaktPdf({ legalText: 'Fullmakt – ”exakt” godkänd text €' })
+  it('encodes accepted Swedish punctuation using actual WinAnsi bytes', async () => {
+    const bytes = await renderFullmaktPdf({ legalText: 'Fullmakt – ”exakt” godkänd text €' })
     expect(bytes.includes(Buffer.from([0x96, 0x20, 0x94]))).toBe(true)
     expect(bytes.includes(Buffer.from([0x80]))).toBe(true)
   })
-  it('refuses to silently corrupt unsupported legal text characters', () => {
-    expect(() => renderFullmaktPdf({ legalText: 'Undertecknare 客戶' })).toThrow(/tecken|unicode/i)
+  it('refuses to silently corrupt unsupported legal text characters', async () => {
+    await expect(renderFullmaktPdf({ legalText: 'Undertecknare 客戶' })).rejects.toThrow(/tecken|unicode/i)
   })
   const input = {
     reference: 'POA-SYNTHETIC-1', representativeName: 'Synthetic El AB',
@@ -59,9 +59,9 @@ describe('external fullmakt PDF', () => {
     expect(text).toMatch(/BankID.*inte verifierad/i)
   })
 
-  it('paginates the full accepted text and repeats the verification reference on every page', () => {
+  it('paginates the full accepted text and repeats the verification reference on every page', async () => {
     const legalText = Array.from({ length: 230 }, (_, i) => `ACCEPTED CLAUSE ${i + 1}`).join('\n')
-    const pdf = renderFullmaktPdf({ ...input, legalText })
+    const pdf = await renderFullmaktPdf({ ...input, legalText })
     expect(inspectPdfStructure(pdf)).toEqual({ ok: true })
     const source = pdf.toString('latin1')
     const pages = source.match(/\/Type \/Page\b/g) ?? []

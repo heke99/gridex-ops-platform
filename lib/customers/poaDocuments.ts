@@ -4,7 +4,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { renderFullmaktPdf, type FullmaktPdfInput, type FullmaktPdfProvenance } from '@/lib/email/fullmaktPdf'
-import { poaAcceptanceParties, poaApprovedValidity, poaEvidenceBinding, poaEvidenceFingerprintMatches, poaEvidenceFingerprintV2,
+import { poaAcceptanceParties, poaApprovedValidity, poaPrintedValidity, poaEvidenceBinding, poaEvidenceFingerprintMatches, poaEvidenceFingerprintV2,
   poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
@@ -246,7 +246,7 @@ export class PoaAcceptanceIdentityUncertainError extends Error {
 
 type PoaPdfParties = Pick<FullmaktPdfInput, 'customerName' | 'customerIdentity' | 'siteAddress' | 'sitePostalCode' | 'siteCity'
   | 'facilityId' | 'meteringPointId' | 'facilityReference' | 'representativeName' | 'representativeOrganizationNumber'
-  | 'executorName' | 'executorOrganizationNumber' | 'validFrom' | 'validTo'>
+  | 'executorName' | 'executorOrganizationNumber' | 'validFrom' | 'validTo' | 'validToRule'>
   & { provenance: Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance> }
 
 /** Render only from the database freeze at acceptance and the signing snapshot. */
@@ -262,14 +262,14 @@ function frozenPoaParties(poa: Row, frozen: Row): PoaPdfParties {
     ...(clean(facility.site_id) !== siteId || clean(meter.id) !== meterId || (siteId && facility.found !== true) || (meterId && meter.found !== true) ? ['anläggning'] : []),
   ]
   if (uncertain.length) throw new PoaAcceptanceIdentityUncertainError(uncertain)
-  const validity = poaApprovedValidity(poa)
+  const validity = poaPrintedValidity(poa)
   return {
     customerName, customerIdentity: clean(signed.identity) ?? clean(customer.identity),
     siteAddress: clean(facility.street), sitePostalCode: clean(facility.postal_code), siteCity: clean(facility.city),
     facilityId: clean(facility.facility_id) ?? clean(meter.site_facility_id), meteringPointId: clean(meter.metering_point_id), facilityReference: siteId ?? meterId,
     representativeName: clean(holder.name), representativeOrganizationNumber: clean(holder.organization_number),
     executorName: clean(executor.name), executorOrganizationNumber: clean(executor.organization_number),
-    validFrom: validity.validFrom, validTo: validity.validTo,
+    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule,
     provenance: { holder: 'acceptance', customer: 'acceptance', facility: 'acceptance', validity: 'acceptance' },
   }
 }
@@ -307,7 +307,7 @@ async function legacyPoaParties(poa: Row, scope: PoaDocumentScope): Promise<PoaP
   const profile = record(record(bundleResult.data).tenant_legal_profile_snapshot)
   const bundleHolder = clean(profile.legal_name) && clean(profile.organization_number)
   const signed = record(snapshot.customer)
-  const validity = poaApprovedValidity(poa)
+  const validity = poaPrintedValidity(poa), approved = poaApprovedValidity(poa)
   return {
     customerName: clean(signed.name) ?? clean(customer.company_name) ?? clean(customer.full_name),
     customerIdentity: clean(signed.identity) ?? clean(customer.org_number) ?? clean(customer.personal_number),
@@ -319,9 +319,9 @@ async function legacyPoaParties(poa: Row, scope: PoaDocumentScope): Promise<PoaP
     representativeOrganizationNumber: bundleHolder ? clean(profile.organization_number) : clean(owner.org_number) ?? clean(owner.organization_number),
     executorName: !bundleHolder && ownerId ? clean(company.name) : null,
     executorOrganizationNumber: null,
-    validFrom: validity.validFrom, validTo: validity.validTo,
+    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule,
     provenance: { holder: bundleHolder ? 'acceptance' : 'registry', customer: clean(signed.name) ? 'acceptance' : 'registry',
-      facility: siteId || meterId ? 'registry' : 'acceptance', validity: validity.frozen ? 'acceptance' : 'registry' },
+      facility: siteId || meterId ? 'registry' : 'acceptance', validity: approved.frozen ? 'acceptance' : 'registry' },
   }
 }
 
@@ -337,6 +337,13 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
       return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
     }
   }
+  const rendered = await renderPoaPdf(scope, poa, () => assertArchivePointer(previousPath, archive))
+  return savePoaPdfArchive(scope, rendered.pdf, evidenceFingerprint(poa), { identity: rendered.identity })
+}
+
+/** The document the current approval record renders to. Reads only; writes
+ * nothing. `beforeParties` runs once the approved text is established. */
+async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: () => void): Promise<{ pdf: Buffer; identity: PoaArchiveIdentity }> {
   // pending_verification holds the customer's captured acceptance; its PDF is
   // the evidence the manual verification reviews. Status still gates any use.
   if (!['signed', 'pending_verification', 'active', 'accepted', 'completed', 'expired', 'revoked', 'replaced', 'superseded'].includes(String(poa.status))) {
@@ -364,12 +371,12 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     }
   }
   if (!proof.legalText) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
-  assertArchivePointer(previousPath, archive)
+  beforeParties?.()
   // Parties, facility and validity come from the evidence frozen at acceptance.
   // A capture with that freeze never reads today's company or site registry.
   const frozen = poaAcceptanceParties(poa)
   const { provenance, ...parties } = frozen ? frozenPoaParties(poa, frozen) : await legacyPoaParties(poa, scope)
-  const pdf = renderFullmaktPdf({
+  const pdf = await renderFullmaktPdf({
     powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference, ...parties, provenance,
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
@@ -378,7 +385,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     signerIdentityNumber: clean(poa.signer_identity_number), method: clean(poa.method), source: clean(poa.source),
   })
   const unfrozen = Object.entries(provenance).filter(([, value]) => value === 'registry').map(([key]) => key).sort()
-  return savePoaPdfArchive(scope, pdf, evidenceFingerprint(poa), { identity: { source: frozen ? 'acceptance_parties' : 'legacy_capture', unfrozen } })
+  return { pdf, identity: { source: frozen ? 'acceptance_parties' : 'legacy_capture', unfrozen } }
 }
 
 export type PoaOriginalRead =
@@ -473,4 +480,83 @@ export async function restorePoaPdfArchive(scope: PoaDocumentScope, input: { act
   await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_restored', label: 'Fullmaktsarkiv skapat eller återställt',
     oldValues: previous, newValues: { document_path: archived.path, archive_sha256: sha256, outcome }, metadata: { reason } })
   return { outcome, path: archived.path, sha256 }
+}
+
+export type PoaArchiveRebindRefusal = 'not_archived' | 'original_upload' | 'integrity_failed' | 'already_current' | 'printed_content_changed'
+  | 'concurrent_change'
+
+/** The archive cannot be rebound. Nothing was written; the original is unchanged. */
+export class PoaArchiveRebindRefusedError extends Error {
+  readonly code = 'poa_archive_rebind_refused'
+  constructor(readonly reason: PoaArchiveRebindRefusal) {
+    super({
+      not_archived: 'Fullmakten har inget arkiverat original att koppla om. Skapa arkivet först.',
+      original_upload: 'Ett uppladdat original är alltid kopplat till sitt godkännande och kopplas inte om.',
+      integrity_failed: 'Det arkiverade originalet kunde inte verifieras och kan inte kopplas om.',
+      already_current: 'Arkivet är redan kopplat till det aktuella godkännandeunderlaget.',
+      printed_content_changed: 'Ändringen syns i PDF:en. Originalet kopplas inte om; skapa eller återställ arkivet så sparas en ny version och originalet behålls.',
+      concurrent_change: 'Fullmakten ändrades samtidigt. Läs om underlaget och försök igen.',
+    }[reason])
+    this.name = 'PoaArchiveRebindRefusedError'
+  }
+}
+
+/**
+ * Explicit staff decision (owner decision D16): the approval record changed only
+ * in fields the PDF does not print, so the archived original is bound to the
+ * current record. Allowed only when the current record renders byte for byte
+ * the same document as the verified stored original. The original object is
+ * never replaced or moved; the archive record gets a new revision and keeps the
+ * earlier binding in previous_bindings. The caller authorizes the role; the
+ * reason and before/after state are audited.
+ */
+export async function rebindPoaPdfArchive(scope: PoaDocumentScope, input: { actorUserId: string; reason: string }) {
+  const reason = input.reason.trim()
+  if (reason.length < 10 || reason.length > 1000) throw new Error('Ange ett skäl på 10–1000 tecken för att koppla om fullmaktens arkiv.')
+  const before = await readPoa(scope)
+  const metadata = record(before.metadata), archive = record(metadata.document_archive)
+  const path = clean(before.document_path), sha256 = clean(archive.sha256)
+  const audit = { companyId: scope.companyId, actorUserId: input.actorUserId, customerId: scope.customerId,
+    entityType: 'power_of_attorney', entityId: scope.powerOfAttorneyId, source: 'admin_api' }
+  const previous = { document_path: path, archive_sha256: sha256, evidence_sha256: clean(archive.evidence_sha256),
+    evidence_fingerprint_version: archive.evidence_fingerprint_version ?? null, revision: archive.revision ?? 1 }
+  await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_rebind_requested', label: 'Omkoppling av fullmaktsarkiv begärd',
+    oldValues: previous, metadata: { reason } })
+  const refuse = async (refusal: PoaArchiveRebindRefusal): Promise<never> => {
+    await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_rebind_refused', label: 'Fullmaktsarkiv ej omkopplat',
+      oldValues: previous, newValues: { outcome: refusal }, metadata: { reason } })
+    throw new PoaArchiveRebindRefusedError(refusal)
+  }
+
+  const original = await readPoaOriginal(scope)
+  if (original.status === 'missing') return refuse('not_archived')
+  if (original.status === 'original_upload' || archive.original_upload === true) return refuse('original_upload')
+  if (original.status !== 'verified' || original.path !== path || original.sha256 !== sha256) return refuse('integrity_failed')
+  if (original.evidence === 'current') return refuse('already_current')
+
+  const rendered = await renderPoaPdf(scope, before)
+  if (createHash('sha256').update(rendered.pdf).digest('hex') !== sha256) return refuse('printed_content_changed')
+
+  const binding = poaEvidenceBinding(before)
+  const reboundAt = new Date().toISOString()
+  const previousBindings = Array.isArray(archive.previous_bindings) ? [...archive.previous_bindings] : []
+  const nextArchive = {
+    ...archive,
+    evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version, evidence_customer_id: binding.customerId,
+    revision: Number(previous.revision) + 1, rebound_at: reboundAt, rebound_by: input.actorUserId, rebind_reason: reason,
+    previous_bindings: [...previousBindings, { path, sha256, evidence_sha256: previous.evidence_sha256,
+      evidence_fingerprint_version: previous.evidence_fingerprint_version, evidence_customer_id: archive.evidence_customer_id ?? null,
+      saved_at: archive.saved_at ?? null, rebound_at: archive.rebound_at ?? null, revision: previous.revision }],
+  }
+  let update = tenantUpdate(scope.companyId, 'powers_of_attorney', { metadata: { ...metadata, document_archive: nextArchive }, updated_at: reboundAt })
+    .eq('customer_id', scope.customerId).eq('id', scope.powerOfAttorneyId).eq('document_path', path!)
+  update = before.updated_at ? update.eq('updated_at', String(before.updated_at)) : update.is('updated_at', null)
+  const saved = await update.select('id').maybeSingle()
+  if (saved.error) throw saved.error
+  if (!saved.data) return refuse('concurrent_change')
+  const after = { document_path: path, archive_sha256: sha256, evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version,
+    revision: nextArchive.revision }
+  await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_rebound', label: 'Fullmaktsarkiv omkopplat',
+    oldValues: previous, newValues: after, metadata: { reason } })
+  return { outcome: 'rebound' as const, path: path!, sha256: sha256!, revision: nextArchive.revision }
 }

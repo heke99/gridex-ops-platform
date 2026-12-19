@@ -5,6 +5,7 @@ import type { RelationsResponse } from '@/components/admin/customers/document-ca
 import type { CustomerAuthorizationDocumentsCardProps } from '@/components/admin/customers/document-card/types'
 import UploadForm from '@/components/admin/customers/document-card/UploadForm'
 import DocumentHistoryList from '@/components/admin/customers/document-card/DocumentHistoryList'
+import { relationsFromResponse } from '@/components/admin/customers/document-card/helpers'
 
 export default function CustomerAuthorizationDocumentsCard({
  customerId,
@@ -32,19 +33,16 @@ export default function CustomerAuthorizationDocumentsCard({
  }
  )
 
- if (!response.ok) return
-
- const json = (await response.json()) as RelationsResponse
- if (!cancelled) {
- setRelations({
- gridOwnerDataRequests: json.gridOwnerDataRequests ?? [],
- outboundRequests: json.outboundRequests ?? [],
- switchRequests: json.switchRequests ?? [],
- documentAuditLogs: json.documentAuditLogs ?? [],
- })
+ if (!response.ok) {
+ if (!cancelled) setRelations(relationsFromResponse(null))
+ return
  }
+
+ const json = (await response.json()) as Partial<RelationsResponse>
+ // One request carries the chain too: manual e-mail and audit paging.
+ if (!cancelled) setRelations(relationsFromResponse(json))
  } catch {
- // tyst fallback
+ if (!cancelled) setRelations(relationsFromResponse(null))
  }
  }
 

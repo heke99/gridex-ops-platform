@@ -1,15 +1,21 @@
 // lib/email/fullmaktPdf.ts
 //
-// Dependency-free generator for a readable "fullmakt" (power of attorney) PDF
-// that can be attached to an EXTERNAL grid-owner e-mail. We never attach the raw
-// JSON snapshot externally; that snapshot stays internal audit. This builds a
-// minimal, valid paginated PDF (Helvetica + WinAnsiEncoding so Swedish
-// characters render) from the locked POA/legal snapshot.
+// Generator for a readable "fullmakt" (power of attorney) PDF that can be
+// attached to an EXTERNAL grid-owner e-mail. We never attach the raw JSON
+// snapshot externally; that snapshot stays internal audit.
+//
+// A document whose text fits WinAnsi is written as before: a minimal paginated
+// PDF in the standard Helvetica font, byte for byte the same as earlier
+// originals, so archive and rebind checks still compare equal bytes. Any other
+// character (for example "Łódź") is drawn with the embedded Noto Sans font
+// (SIL OFL, assets/fonts/noto-sans), subset per document. Only a character that
+// Noto Sans lacks is refused with FullmaktPdfUnsupportedCharactersError.
 //
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
-//
-// The output is a base64 string ready for the e-mail attachment payload.
+
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 /** Where a section's values come from. `acceptance` is evidence frozen when the
  * customer approved; `registry` marks a legacy capture read at archiving time. */
@@ -36,8 +42,10 @@ export type FullmaktPdfInput = {
   executorName?: string | null
   executorOrganizationNumber?: string | null
   validFrom?: string | null
-  /** Last valid day as approved (inclusive). */
+  /** Last valid day (inclusive): as approved, or by the 12-month rule. */
   validTo?: string | null
+  /** default_12_months: no end date was given and the 12-month rule applies. */
+  validToRule?: 'approved' | 'default_12_months' | null
   provenance?: Partial<Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance>>
   legalTextTitle?: string | null
   legalTextVersion?: string | null
@@ -55,14 +63,14 @@ export type FullmaktPdfInput = {
   bankidReference?: string | null
 }
 
-/** The standard WinAnsi font cannot show these characters. Nothing is replaced
- * or dropped: the approval stays as captured and archiving can be retried once a
- * Unicode font is available. */
+/** Neither the standard font nor the embedded Noto Sans can show these
+ * characters. Nothing is replaced or dropped: the approval stays as captured
+ * and archiving can be retried once a font that has them is available. */
 export class FullmaktPdfUnsupportedCharactersError extends Error {
   readonly code = 'poa_pdf_unsupported_characters'
   constructor(readonly codePoints: string[]) {
     super(`Fullmaktsunderlaget innehåller Unicode-tecken (${codePoints.join(', ')}) som kräver ett annat PDF-teckensnitt. `
-      + 'Godkännandet och originaltexten har inte ändrats. PDF:en kan skapas när ett Unicode-teckensnitt finns.')
+      + 'Godkännandet och originaltexten har inte ändrats. PDF:en kan skapas när ett teckensnitt med tecknen finns.')
     this.name = 'FullmaktPdfUnsupportedCharactersError'
   }
 }
@@ -162,7 +170,9 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     '',
     'Giltighet enligt godkännandet:',
     `  Giltig från: ${val(input.validFrom)}`,
-    `  Sista giltighetsdag: ${input.validTo?.trim() || 'ingen sista dag angavs vid godkännandet'}`,
+    `  Sista giltighetsdag: ${input.validTo?.trim()
+      ? `${input.validTo.trim()}${input.validToRule === 'default_12_months' ? ' (12 månader från godkännandet, ingen sista dag angavs)' : ''}`
+      : 'ingen sista dag angavs vid godkännandet'}`,
     '',
     'Omfattning:',
     ...(input.signedScopes?.length
@@ -194,15 +204,21 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
   return lines.flatMap((line) => (line ? wrap(line) : ['']))
 }
 
-// Builds a minimal valid PDF. Bytes for the content stream are written as
-// latin1 (WinAnsi) so å/ä/ö render in the standard Helvetica font.
-export function renderFullmaktPdf(input: FullmaktPdfInput): Buffer {
+const PER_PAGE = 47
+
+/** The document as a PDF. WinAnsi text keeps the standard-font bytes; anything
+ * else embeds Noto Sans. Every character is checked before a byte is produced. */
+export async function renderFullmaktPdf(input: FullmaktPdfInput): Promise<Buffer> {
   const lines = buildFullmaktPdfLines(input)
   const headerLines = [`Verifikatsnummer: ${val(input.verificationReference)}`, `Fullmaktsreferens: ${val(input.reference ?? input.powerOfAttorneyId)}`]
-  // Check every character before any byte is produced, and report them all at once.
-  const unsupported = unsupportedCodePoints([...headerLines, ...lines])
-  if (unsupported.length) throw new FullmaktPdfUnsupportedCharactersError(unsupported)
-  const perPage = 47
+  if (!unsupportedCodePoints([...headerLines, ...lines]).length) return renderStandardFontPdf(input, lines)
+  return renderEmbeddedFontPdf(headerLines, lines)
+}
+
+// Builds a minimal valid PDF. Bytes for the content stream are written as
+// latin1 (WinAnsi) so å/ä/ö render in the standard Helvetica font.
+function renderStandardFontPdf(input: FullmaktPdfInput, lines: string[]): Buffer {
+  const perPage = PER_PAGE
   const pageCount = Math.max(1, Math.ceil(lines.length / perPage))
   if (pageCount > 100) throw new Error('Fullmaktsunderlaget är för stort för automatisk PDF-generering.')
   const pageIds = Array.from({ length: pageCount }, (_, index) => 4 + index * 2)
@@ -239,6 +255,76 @@ export function renderFullmaktPdf(input: FullmaktPdfInput): Buffer {
   return Buffer.from(pdf, 'latin1')
 }
 
-export function renderFullmaktPdfBase64(input: FullmaktPdfInput): string {
-  return renderFullmaktPdf(input).toString('base64')
+/** Noto Sans Regular, SIL Open Font License 1.1 (assets/fonts/noto-sans/OFL.txt). */
+export const FULLMAKT_UNICODE_FONT_PATH = join(process.cwd(), 'assets', 'fonts', 'noto-sans', 'NotoSans-Regular.ttf')
+let unicodeFont: Promise<Uint8Array> | null = null
+function loadUnicodeFont(): Promise<Uint8Array> {
+  unicodeFont ??= readFile(FULLMAKT_UNICODE_FONT_PATH).then((bytes) => new Uint8Array(bytes), (error: unknown) => {
+    unicodeFont = null
+    throw error
+  })
+  return unicodeFont
+}
+
+const PAGE_WIDTH = 595, PAGE_HEIGHT = 842, MARGIN = 40, FONT_SIZE = 11, LEADING = 14
+
+/** Split a line by measured width; the standard font's 90-character wrap is
+ * not enough for wider glyphs. */
+function wrapByWidth(line: string, width: (text: string) => number, max: number): string[] {
+  if (!line || width(line) <= max) return [line]
+  const out: string[] = []
+  let current = ''
+  for (const word of line.split(' ')) {
+    const candidate = current ? `${current} ${word}` : word
+    if (width(candidate) <= max) { current = candidate; continue }
+    if (current) out.push(current)
+    // A single word wider than the line is broken by characters.
+    let piece = ''
+    for (const character of Array.from(word)) {
+      if (piece && width(piece + character) > max) { out.push(piece); piece = '' }
+      piece += character
+    }
+    current = piece
+  }
+  if (current) out.push(current)
+  return out
+}
+
+async function renderEmbeddedFontPdf(headerLines: string[], lines: string[]): Promise<Buffer> {
+  const [{ PDFDocument }, fontkitModule, fontBytes] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit'), loadUnicodeFont()])
+  // The CommonJS build arrives as the default export; an ES module build as named exports.
+  const fontkit: typeof fontkitModule.default = fontkitModule.default ?? fontkitModule
+  const clean = (line: string) => line.replace(/[\r\n\t]+/g, ' ').normalize('NFC')
+  // Check every character against the font before any byte is produced.
+  const face = fontkit.create(fontBytes)
+  const missing = new Set<string>()
+  for (const line of [...headerLines, ...lines]) for (const character of clean(line)) {
+    const point = character.codePointAt(0)!
+    if (point < 32 || !face.hasGlyphForCodePoint(point)) missing.add(`U+${point.toString(16).toUpperCase().padStart(4, '0')}`)
+  }
+  if (missing.size) throw new FullmaktPdfUnsupportedCharactersError([...missing].sort())
+
+  // No creation date or producer: the same input gives the same bytes.
+  const document = await PDFDocument.create({ updateMetadata: false })
+  document.registerFontkit(fontkit)
+  const font = await document.embedFont(fontBytes, { subset: true })
+  const width = (text: string) => font.widthOfTextAtSize(text, FONT_SIZE)
+  const max = PAGE_WIDTH - 2 * MARGIN
+  const body = lines.map(clean).flatMap((line) => wrapByWidth(line, width, max))
+  const header = headerLines.map(clean).flatMap((line) => wrapByWidth(line, width, max))
+  const pageCount = Math.max(1, Math.ceil(body.length / PER_PAGE))
+  if (pageCount > 100) throw new Error('Fullmaktsunderlaget är för stort för automatisk PDF-generering.')
+  for (let index = 0; index < pageCount; index += 1) {
+    const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT])
+    const pageLines = [...header, `Sida ${index + 1} av ${pageCount}`, '', ...body.slice(index * PER_PAGE, (index + 1) * PER_PAGE)]
+    pageLines.forEach((line, lineIndex) => {
+      if (line) page.drawText(line, { x: MARGIN, y: 800 - lineIndex * LEADING, size: FONT_SIZE, font })
+    })
+  }
+  // Classic cross-reference table: every object stays visible to the structure check.
+  return Buffer.from(await document.save({ useObjectStreams: false }))
+}
+
+export async function renderFullmaktPdfBase64(input: FullmaktPdfInput): Promise<string> {
+  return (await renderFullmaktPdf(input)).toString('base64')
 }

@@ -78,9 +78,9 @@ describe('V2 covers the whole immutable approval record', () => {
 
 describe('stored V1 bindings keep verifying', () => {
   let historicPdf: Buffer, historicPath: string
-  beforeEach(() => {
+  beforeEach(async () => {
     const poa = base()
-    historicPdf = renderFullmaktPdf({ reference: 'POA-1', legalText: 'Historic original bytes rendered before V2.' })
+    historicPdf = await renderFullmaktPdf({ reference: 'POA-1', legalText: 'Historic original bytes rendered before V2.' })
     const sha = createHash('sha256').update(historicPdf).digest('hex')
     historicPath = `companies/${A}/customers/${C}/powers-of-attorney/${P}/fullmakt-${sha}.pdf`
     poa.document_path = historicPath

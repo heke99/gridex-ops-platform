@@ -11,9 +11,30 @@ import type {
   DocumentRelationsBundle,
   ManualMailAttachment,
   ManualMailAttempt,
+  RelationsResponse,
   TimelineItem,
   TimelineLink,
 } from './types'
+
+export const RELATIONS_LOAD_ERROR = 'Kedjan kunde inte hämtas. Ladda om sidan för att försöka igen.'
+
+/** The card's relations state from one relations response, chain included
+ * (manual e-mail and audit paging), so the history list needs no request of its
+ * own. A failed load is shown as an incomplete chain, never as an empty one. */
+export function relationsFromResponse(json: Partial<RelationsResponse> | null): RelationsResponse {
+  if (!json) {
+    return { gridOwnerDataRequests: [], outboundRequests: [], switchRequests: [], documentAuditLogs: [],
+      manualMail: { visible: true, complete: false, attempts: [], error: RELATIONS_LOAD_ERROR } }
+  }
+  return {
+    gridOwnerDataRequests: json.gridOwnerDataRequests ?? [],
+    outboundRequests: json.outboundRequests ?? [],
+    switchRequests: json.switchRequests ?? [],
+    documentAuditLogs: json.documentAuditLogs ?? [],
+    ...(json.documentAuditPage ? { documentAuditPage: json.documentAuditPage } : {}),
+    ...(json.manualMail ? { manualMail: json.manualMail } : {}),
+  }
+}
 
 export function formatDateTime(value: string | null): string {
   if (!value) return '—'

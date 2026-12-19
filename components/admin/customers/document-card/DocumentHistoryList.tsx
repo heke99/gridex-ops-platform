@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
  archiveCustomerAuthorizationDocumentAction,
@@ -31,10 +31,10 @@ import {
  resolveDocumentRelations,
  statusBadgeClass,
 } from './helpers'
-import type { DocumentAuditPage, ManualMailAttempt, ManualMailChain, RelationsResponse } from './types'
+import type { DocumentAuditPage, ManualMailAttempt, RelationsResponse } from './types'
 import type { AuditLogRow } from '@/lib/masterdata/types'
 
-type ChainState = { manualMail?: ManualMailChain; documentAuditPage?: DocumentAuditPage; extraAuditLogs: AuditLogRow[] }
+type ChainState = { documentAuditPage?: DocumentAuditPage; extraAuditLogs: AuditLogRow[] }
 
 function relationsUrl(customerId: string, cursor?: string | null) {
  const params = new URLSearchParams({ customerId, view: 'chain' })
@@ -111,22 +111,8 @@ export default function DocumentHistoryList({
  const [loadingMore, setLoadingMore] = useState(false)
  const [loadError, setLoadError] = useState<string | null>(null)
 
- // Older callers pass relations without the chain fields; fetch them once.
- const needsChain = relations.manualMail === undefined || relations.documentAuditPage === undefined
- useEffect(() => {
- if (!needsChain) return
- let cancelled = false
- fetch(relationsUrl(customerId), { method: 'GET', cache: 'no-store' })
- .then(async (response) => {
- if (!response.ok) throw new Error('relations_failed')
- const json = (await response.json()) as Partial<RelationsResponse>
- if (!cancelled) setChain((current) => ({ ...current, manualMail: json.manualMail, documentAuditPage: json.documentAuditPage, extraAuditLogs: json.documentAuditLogs ?? [] }))
- })
- .catch(() => { if (!cancelled) setLoadError('Kedjan kunde inte hämtas. Ladda om sidan för att försöka igen.') })
- return () => { cancelled = true }
- }, [customerId, needsChain])
-
- const manualMail = relations.manualMail ?? chain.manualMail
+ // The card passes the chain from its one relations request; only older pages are fetched here.
+ const manualMail = relations.manualMail
  const auditPage = chain.documentAuditPage ?? relations.documentAuditPage
  const allAuditLogs = useMemo(() => {
  const seen = new Set<string>()
@@ -479,6 +465,7 @@ export default function DocumentHistoryList({
  <button type="submit" className="inline-flex items-center rounded-2xl bg-slate-800 px-3 py-2 font-medium text-white hover:bg-slate-700">
  Lämna ut kopia
  </button>
+ <p className="w-full text-slate-600">Till nätägare, elhandlare, myndighet eller i en tvist lämnas kopian bara ut medan dokumentets fullmakt är giltig.</p>
  </form>
 
  {documentRow.status !== 'active' ? (

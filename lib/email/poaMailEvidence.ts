@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import { createHash } from 'node:crypto'
-import { hasOnlineSignaturePoaArchive, poaCaptureSource } from '@/lib/customers/poaReadiness'
+import { defaultPowerOfAttorneyLastValidDay, hasOnlineSignaturePoaArchive, poaCaptureSource } from '@/lib/customers/poaReadiness'
 type Row = Record<string, unknown>
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
@@ -48,6 +48,22 @@ export function poaApprovedValidity(poa: Row): { validFrom: string | null; valid
     return { validFrom: clean(validity.valid_from), validTo: clean(validity.valid_to) ?? clean(validity.valid_until), frozen: true }
   }
   return { validFrom: clean(poa.valid_from), validTo: clean(poa.valid_to) ?? clean(poa.valid_until), frozen: false }
+}
+
+/** What the document prints. The approved last day when one was given; else the
+ * 12-month rule from the acceptance (owner decision D5), marked as the rule.
+ * Kept separate from poaApprovedValidity so stored evidence bindings never move. */
+export function poaPrintedValidity(poa: Row): { validFrom: string | null; validTo: string | null; validToRule: 'approved' | 'default_12_months' | null } {
+  const approved = poaApprovedValidity(poa)
+  const recorded = record(record(poa.evidence_payload).validity_default)
+  const acceptedAt = clean(poa.accepted_at) ?? clean(poa.signed_at)
+  if (approved.validTo) {
+    const byRule = recorded.schema === 'gridex_poa_default_validity_v1' && clean(recorded.valid_to) === approved.validTo
+      && approved.validTo === defaultPowerOfAttorneyLastValidDay(acceptedAt)
+    return { validFrom: approved.validFrom, validTo: approved.validTo, validToRule: byRule ? 'default_12_months' : 'approved' }
+  }
+  const byRule = defaultPowerOfAttorneyLastValidDay(acceptedAt)
+  return { validFrom: approved.validFrom, validTo: byRule, validToRule: byRule ? 'default_12_months' : null }
 }
 
 function canonical(value: unknown): unknown {
