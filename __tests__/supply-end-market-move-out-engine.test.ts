@@ -1,6 +1,7 @@
-// finding: ägarbeslut 2026-12-19 punkt 10 — leveransslut i underlagsmotorn
+// finding: ägarbeslut 2026-12-19 punkt 10 — leveransslut i underlagsmotorn (begränsat till avtalsslut)
 // The engine bills an ended supply to the Ediel-confirmed market end when that is later than the civil end, but
-// never after the customer's move-out day (site, customer, contract termination or planned move-out end).
+// never past the contract's end (billing end = min(market end, contract end)) and never after the customer's
+// move-out day (site, customer, contract termination or planned move-out end). Two companies are covered.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -64,6 +65,8 @@ const uuid = (n: number) => `5e100000-0000-4000-8000-${n.toString(16).padStart(1
 const C = uuid(1), CU = uuid(3), MP = uuid(4), SP = uuid(5), CT = uuid(6), SNAP = uuid(7), PV = uuid(8), SITE = uuid(10)
 // November 2026 is winter time. Civil end 10 November (billing to 10 Nov 23:00Z); market end 16 Nov 00:00 local.
 const START = '2026-10-31T23:00:00.000Z', CIVIL_END = '2026-11-10T23:00:00.000Z', MARKET_END = '2026-11-15T23:00:00.000Z'
+// Unless a case says otherwise the contract runs past the market end (to 20 November).
+const CONTRACT_END = '2026-11-20'
 
 function day(n: number) {
   const start = new Date(Date.parse(START) + n * 86_400_000).toISOString()
@@ -76,7 +79,10 @@ function day(n: number) {
   }
 }
 
-function seed(input: { siteMoveOut?: string | null; customerMovedOut?: string | null; terminationReason?: string; plannedEndReason?: string } = {}) {
+function seed(input: {
+  siteMoveOut?: string | null; customerMovedOut?: string | null; terminationReason?: string; plannedEndReason?: string
+  contractEnd?: string; contractEndedAt?: string | null; priceValidTo?: string | null
+} = {}) {
   stored.length = 0
   tables.customer_supply_periods = [{
     id: SP, company_id: C, customer_id: CU, metering_point_id: MP, contract_id: CT, site_id: SITE, customer_site_id: SITE,
@@ -85,14 +91,14 @@ function seed(input: { siteMoveOut?: string | null; customerMovedOut?: string | 
     metadata: input.plannedEndReason ? { planned_end_reason: input.plannedEndReason } : {},
   }]
   tables.customer_contracts = [{
-    id: CT, company_id: C, customer_id: CU, metering_point_id: MP, status: 'terminated', starts_at: '2026-01-01', ends_at: '2026-11-10',
-    ended_at: null, termination_reason: input.terminationReason ?? 'supply_end', site_id: SITE, customer_site_id: SITE,
+    id: CT, company_id: C, customer_id: CU, metering_point_id: MP, status: 'terminated', starts_at: '2026-01-01', ends_at: input.contractEnd ?? CONTRACT_END,
+    ended_at: input.contractEndedAt ?? null, termination_reason: input.terminationReason ?? 'supply_end', site_id: SITE, customer_site_id: SITE,
     energy_direction: 'consumption',
   }]
   tables.customer_sites = [{ id: SITE, company_id: C, move_out_date: input.siteMoveOut ?? null }]
   tables.customers = [{ id: CU, company_id: C, moved_out_at: input.customerMovedOut ?? null }]
   tables.contract_price_snapshots = [{
-    id: SNAP, company_id: C, contract_id: CT, price_plan_version_id: PV, valid_from: '2026-01-01', valid_to: null, pricing_model: 'spot',
+    id: SNAP, company_id: C, contract_id: CT, price_plan_version_id: PV, valid_from: '2026-01-01', valid_to: input.priceValidTo ?? null, pricing_model: 'spot',
     snapshot_json: { pricing_model: 'spot', price_area: 'SE3', interval_resolution: 'monthly', vat_rate: 25 },
   }]
   tables.normalized_metering_values = Array.from({ length: 30 }, (_, n) => day(n))
@@ -111,8 +117,8 @@ const lastItemEnd = (items: Row[]) => items.map(item => String(item.period_end))
 
 beforeEach(() => { vi.resetModules() })
 
-describe('supply end: the engine bills to the confirmed market end unless the customer moved out', () => {
-  it('bills up to the market end when it is later than the civil end', async () => {
+describe('supply end: the engine bills to the confirmed market end, capped at the contract end and the move-out', () => {
+  it('market end before the contract end: bills up to the market end when it is later than the civil end', async () => {
     seed()
     const { result, underlay, items, warnings } = await november()
     expect(warnings).toEqual([])
@@ -135,7 +141,7 @@ describe('supply end: the engine bills to the confirmed market end unless the cu
     expect(underlay.billing_period_end).toBe('2026-11-13T23:00:00.000Z')
   })
 
-  it('never bills after the civil end when the contract ended because of a move-out', async () => {
+  it('never bills after the civil end when the contract ended because of a move-out (even with a later contract end)', async () => {
     seed({ terminationReason: 'move_out' })
     const { underlay } = await november()
     expect(underlay.billing_period_end).toBe(CIVIL_END)
@@ -164,7 +170,7 @@ describe('supply end: the engine bills to the confirmed market end unless the cu
     seed()
     tables.customer_supply_periods[0].end_date = '2026-11-30'
     tables.customer_supply_periods[0].market_end_at = '2026-12-04T23:00:00.000Z'
-    tables.customer_contracts[0].ends_at = '2026-11-30'
+    tables.customer_contracts[0].ends_at = '2026-12-31'
     tables.normalized_metering_values = Array.from({ length: 35 }, (_, n) => day(30 + n))
     orFilters.length = 0
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
@@ -186,5 +192,69 @@ describe('supply end: the engine bills to the confirmed market end unless the cu
     const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-12' })
     expect(result.readyForPricing).toBe(0)
     expect(stored.filter(entry => entry.underlay.readiness_status === 'ready')).toEqual([])
+  })
+  it('market end after the contract end: stops at the contract end', async () => {
+    seed({ contractEnd: '2026-11-13' })
+    const { result, underlay, items, warnings } = await november()
+    expect(warnings).toEqual([])
+    expect(result.readyForPricing).toBe(1)
+    expect(underlay.billing_period_end).toBe('2026-11-13T23:00:00.000Z')
+    expect(lastItemEnd(items)).toBe('2026-11-13T23:00:00.000Z')
+  })
+
+  it('a terminated contract\'s earlier ended_at caps the billing at that Stockholm day', async () => {
+    seed({ contractEndedAt: '2026-11-12T09:00:00.000Z' })
+    const { underlay } = await november()
+    expect(underlay.billing_period_end).toBe('2026-11-12T23:00:00.000Z')
+  })
+
+  it('does not run past the civil end when the contract ends on it', async () => {
+    seed({ contractEnd: '2026-11-10' })
+    const { underlay } = await november()
+    expect(underlay.billing_period_end).toBe(CIVIL_END)
+  })
+
+  it('move-out earlier than both the market end and the contract end: stops at the move-out', async () => {
+    seed({ contractEnd: '2026-11-14', siteMoveOut: '2026-11-12' })
+    const { underlay } = await november()
+    expect(underlay.billing_period_end).toBe('2026-11-12T23:00:00.000Z')
+  })
+
+  it('a price snapshot ending on the contract end prices no day after it', async () => {
+    seed({ contractEnd: '2026-11-13', priceValidTo: '2026-11-13' })
+    const { result, underlay, items, warnings } = await november()
+    expect(warnings).toEqual([])
+    expect(result.readyForPricing).toBe(1)
+    expect(underlay.billing_period_end).toBe('2026-11-13T23:00:00.000Z')
+    expect(items.every(item => Date.parse(String(item.period_end)) <= Date.parse('2026-11-13T23:00:00.000Z'))).toBe(true)
+    expect(items.map(item => String(item.period_start)).sort().at(-1)).toBe('2026-11-12T23:00:00.000Z')
+  })
+
+  it('caps each of two companies at its own contract end', async () => {
+    // Company A: contract after the market end → market end. Company B: same supply shape, but its contract
+    // ends before the market end → contract end. Every id of company B is distinct.
+    seed({ contractEnd: '2026-11-20' })
+    const B = uuid(2)
+    const remap = (value: unknown): unknown =>
+      typeof value === 'string' && /^5e100000-0000-4000-8000-/.test(value) ? value.replace('5e100000', '5e200000') : value
+    const asCompanyB = (rows: Row[]) => rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) =>
+      [key, key === 'company_id' ? B : remap(value)])))
+    for (const table of ['customer_supply_periods', 'customer_contracts', 'customer_sites', 'customers',
+      'contract_price_snapshots', 'normalized_metering_values']) {
+      tables[table] = [...tables[table], ...asCompanyB(tables[table])]
+    }
+    tables.customer_contracts.find(row => row.company_id === B)!.ends_at = '2026-11-13'
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const a = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-11' })
+    const b = await generateBillingUnderlaysForMonth({ companyId: B, billingMonth: '2026-11' })
+    expect(a.readyForPricing).toBe(1)
+    expect(b.readyForPricing).toBe(1)
+    expect(stored).toHaveLength(2)
+    const [storedA, storedB] = stored
+    expect(storedA.underlay.customer_id).toBe(CU)
+    expect(storedA.underlay.billing_period_end).toBe(MARKET_END)
+    expect(storedB.underlay.customer_id).toBe(remap(CU))
+    expect(storedB.underlay.billing_period_end).toBe('2026-11-13T23:00:00.000Z')
+    expect(lastItemEnd(storedB.items)).toBe('2026-11-13T23:00:00.000Z')
   })
 })

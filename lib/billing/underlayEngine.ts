@@ -34,6 +34,7 @@ import {
   quantityKwh,
   segmentBounds,
   text,
+  type SegmentEndCaps,
   validateIntervalCoverage,
   type JsonRecord,
   type MonthBoundaryWindows,
@@ -280,13 +281,16 @@ function civilDate(value: unknown): string | null {
 }
 
 /**
- * Owner decision 2026-12-19 (10): the customer's move-out day for each period
- * whose confirmed market end is later than its civil end. A move-out is read
- * from the supply period's planned end, the contract's move-out termination,
- * the site and the customer, all within the company; the earliest day counts.
+ * Owner decision 2026-12-19: the billing caps for each period whose confirmed
+ * market end is later than its civil end. The contract's last day (the earlier
+ * of ends_at and ended_at of the contract terminated with supply_end; the same
+ * rule as contractCoversSegment) caps the extension: billing never runs past
+ * the contract end, and any other contract gives no extension. A move-out is read from the supply period's planned end, the
+ * contract's move-out termination, the site and the customer; the earliest day
+ * counts. Everything is read within the company.
  */
-async function loadMoveOutDates(companyId: string, periods: JsonRecord[]): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
+async function loadSupplyEndCaps(companyId: string, periods: JsonRecord[]): Promise<Map<string, SegmentEndCaps>> {
+  const result = new Map<string, SegmentEndCaps>();
   const extended = periods.filter((period) => {
     const marketEnd = text(period.market_end_at);
     const endDate = text(period.end_date);
@@ -306,7 +310,7 @@ async function loadMoveOutDates(companyId: string, periods: JsonRecord[]): Promi
     }
     return rows;
   };
-  const contracts = await read("customer_contracts", "id,customer_id,termination_reason,ends_at,ended_at,site_id,customer_site_id",
+  const contracts = await read("customer_contracts", "id,customer_id,status,termination_reason,ends_at,ended_at,site_id,customer_site_id",
     extended.map((period) => text(period.contract_id)).filter((id): id is string => Boolean(id)));
   const siteOf = (period: JsonRecord) => {
     const contract = contracts.get(String(period.contract_id));
@@ -325,7 +329,15 @@ async function loadMoveOutDates(companyId: string, periods: JsonRecord[]): Promi
       civilDate(sites.get(siteOf(period) ?? "")?.move_out_date),
       civilDate(customers.get(String(period.customer_id))?.moved_out_at),
     ].filter((date): date is string => Boolean(date)).sort();
-    if (candidates[0]) result.set(String(period.id), candidates[0]);
+    // Only an ordinary supply end (terminated with supply_end) is extended past
+    // the civil end, as in gridex_billing_source.ordinary_ended_supply_v1.
+    const ownContract = contract && text(contract.customer_id) === text(period.customer_id)
+      && contract.status === "terminated" && contract.termination_reason === "supply_end" ? contract : null;
+    const contractEnds = ownContract
+      ? [civilDate(ownContract.ends_at), civilDate(ownContract.ended_at)]
+        .filter((date): date is string => Boolean(date)).sort()
+      : [];
+    result.set(String(period.id), { moveOutDate: candidates[0] ?? null, contractEndDate: contractEnds[0] ?? null });
   }
   return result;
 }
@@ -1234,11 +1246,11 @@ async function generateBillingUnderlaysOnce(
     [...new Set(periods.map((period) => text(period.metering_point_id)).filter((meter): meter is string => Boolean(meter)))].sort(),
     boundaryWindows,
   );
-  const moveOutDates = await loadMoveOutDates(input.companyId, periods);
+  const supplyEndCaps = await loadSupplyEndCaps(input.companyId, periods);
   const periodSegments = new Map(periods.map((period) => {
     const meter = text(period.metering_point_id) ?? "";
     const planned = segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime,
-      moveOutDates.get(String(period.id)) ?? null);
+      supplyEndCaps.get(String(period.id)));
     return [period, {
       ...planned,
       ...alignSegmentToNeighbourMonths(planned, boundaryWindows, periodOwnStart(period), {
@@ -1337,8 +1349,6 @@ async function generateBillingUnderlaysOnce(
       period: JsonRecord;
       contract: JsonRecord | null;
       priceTimeline: PriceTimeline | null;
-      /** Civil supply end when the segment runs on to a later confirmed market end. */
-      coverageEnd?: string;
     }> = [];
     for (const entry of overlappingPeriods) {
       if (entry.missingMarketEnd) {
@@ -1381,7 +1391,7 @@ async function generateBillingUnderlaysOnce(
         };
       }
       if (windows?.length === 1) {
-        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline, coverageEnd: entry.coverageEnd });
+        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
         continue;
       }
       if (contractId) priceTimelineReviewContracts.add(contractId);
@@ -1415,7 +1425,7 @@ async function generateBillingUnderlaysOnce(
           sourceRows: scopedValues.length, warnings: [blocker] });
         continue;
       }
-      for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline, coverageEnd: entry.coverageEnd });
+      for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline });
     }
 
     for (const entry of pricedPeriods) {
@@ -1464,8 +1474,7 @@ async function generateBillingUnderlaysOnce(
           contract &&
           snapshot &&
           contractAreaContext.priceArea &&
-          contractCoversSegment(contract, entry.start,
-            entry.coverageEnd && Date.parse(entry.coverageEnd) < Date.parse(entry.end) ? entry.coverageEnd : entry.end)
+          contractCoversSegment(contract, entry.start, entry.end)
             ? await estimateMissingConsumption({
                 companyId: input.companyId,
                 meteringPointId,
@@ -1640,10 +1649,9 @@ async function generateBillingUnderlaysOnce(
         if (contract && text(contract.customer_id) !== customerId) {
           warnings.push("Avtalet tillhör inte leveransperiodens kund.");
         }
-        // A segment extended to the confirmed market end is covered by the
-        // contract up to its civil end; the supply itself ran to the market end.
-        if (!contractCoversSegment(contract, entry.start,
-          entry.coverageEnd && Date.parse(entry.coverageEnd) < Date.parse(entry.end) ? entry.coverageEnd : entry.end)) {
+        // A segment extended to the confirmed market end is capped at the
+        // contract end, so the contract must cover all of it.
+        if (!contractCoversSegment(contract, entry.start, entry.end)) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
