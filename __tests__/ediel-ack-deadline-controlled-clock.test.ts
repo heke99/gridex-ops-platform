@@ -8,6 +8,7 @@ type Row = Record<string, unknown>
 const port = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   event: vi.fn(),
+  historyRead: vi.fn(),
 }))
 
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: port.event }))
@@ -19,6 +20,10 @@ vi.mock('@/lib/supabase/service', () => ({
       let limit = Infinity
       let patch: Row | undefined
       function execute() {
+        if (table === 'ediel_message_events') {
+          const error = port.historyRead()
+          if (error) return { data: null, error }
+        }
         const rows = port.rows[table].filter(row => filters.every(filter => filter(row)))
           .sort((a, b) => {
             for (const field of orderBy) {
@@ -61,7 +66,7 @@ vi.mock('@/lib/supabase/service', () => ({
           return query
         },
         update: (value: Row) => { patch = value; return query },
-        maybeSingle: async () => ({ data: execute().data[0] ?? null, error: null }),
+        maybeSingle: async () => ({ data: execute().data?.[0] ?? null, error: null }),
         then: (resolve: (value: ReturnType<typeof execute>) => unknown) => resolve(execute()),
       }
       return query
@@ -82,6 +87,7 @@ const anchor = { receivedAt: source.message_received_at, anchorKind: 'local_ingr
 const lateContrl = { dueAt: plan.contrlDueAt, sentAt: later, acknowledgementId: 'ack' }
 
 beforeEach(() => {
+  port.historyRead.mockReset()
   port.event.mockReset().mockResolvedValue(null)
   port.rows = {
     ediel_sla_timers: [{
@@ -114,7 +120,12 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     await sweep('24:00.000500')
     expect(clock('contrl_due')?.status).toBe('warning')
     expect(clock('contrl_sender_due')?.status).toBe('warning')
-    await sweep('25:00.000000')
+    port.event.mockRejectedValueOnce(new Error('private detail'))
+    const senderAlarm = await sweep('25:00.000000')
+    expect(senderAlarm).toMatchObject({ critical: 1, historyFailures: [
+      { timerId: 'contrl_sender_due', companyId: 'tenant', stage: 'write' },
+    ] })
+    expect(JSON.stringify(senderAlarm)).not.toContain('private detail')
     expect(clock('contrl_sender_due')?.status).toBe('critical')
     expect(clock('contrl_due')?.status).toBe('warning')
     await sweep('29:00.000499')
@@ -191,9 +202,27 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     expect(port.event).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['read', 'rejected', 'recovery_write'])('reports %s failure during expiry recovery', async stage => {
+    port.rows.ediel_message_events = []
+    port.rows.ediel_messages = [source]
+    timer().status = 'expired'
+    if (stage === 'read') port.historyRead.mockReturnValueOnce(new Error('private detail'))
+    if (stage === 'rejected') port.historyRead.mockImplementationOnce(() => { throw new Error('private detail') })
+    if (stage === 'recovery_write') port.event.mockRejectedValueOnce(new Error('private detail'))
+    const result = await settle(later)
+    expect(result).toMatchObject({ updated: 0, expired: 0, historyFailures: [
+      { timerId: 'timer', companyId: 'tenant', stage: stage === 'rejected' ? 'read' : stage },
+    ] })
+    expect(JSON.stringify(result)).not.toContain('private detail')
+    expect(port.event).toHaveBeenCalledTimes(stage === 'recovery_write' ? 1 : 0)
+    expect(await settle(later)).not.toHaveProperty('historyFailures')
+    expect(port.event).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ recovered: true }) }))
+  })
+
   it('retains late evidence when the existing history write fails', async () => {
     port.event.mockRejectedValueOnce(new Error('synthetic history write failure'))
-    await expect(settle(later)).resolves.toMatchObject({ updated: 1, expired: 1 })
+    await expect(settle(later)).resolves.toMatchObject({ updated: 1, expired: 1,
+      historyFailures: [{ timerId: 'timer', companyId: 'tenant', stage: 'write' }] })
     expect(timer()).toMatchObject({ status: 'resolved', payload: { ...anchor, lateContrl } })
     await expect(settle(later)).resolves.toMatchObject({ updated: 0, expired: 0 })
     expect(port.event).toHaveBeenCalledTimes(1)
