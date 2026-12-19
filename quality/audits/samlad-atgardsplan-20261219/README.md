@@ -322,7 +322,8 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Gammal textkolumn för ändamål | Godtas (redan så: ett uttryckligt ändamål när signerad lista saknas; aldrig `all` eller standardvärdet) |
 | Fullmaktens 12 månader (öppna detaljer) | Sista dag = samma datum 12 månader senare (inklusive); räknas från godkännandet även om giltig-från är senare; dokument utan kopplad fullmakt nekas också utlämning till myndighet/tvist. Väntar på bekräftelse |
 | Svar 2v | Aktiebolag (och företag utan personnummer som organisationsnummer) har ingen ångerrätt. Sen ånger (efter 14 dagar) nekas, och kunden får ett mejl om att kontakta bolagets kundtjänst; mejlet är en mall per bolag med bolagets kundtjänstuppgifter. Företrädarfullmakt via e-postlänk gäller direkt. Nyaste fullmakten vinner över en platsbunden |
-| Öppna 2v | Kundövergripande fullmakt för avtalsbundna steg (Z03, Codex) och för leverantörsmejl; länkens giltighet 7 dagar; 12 månader räknat från godkännandet även om giltig-från är senare |
+| Svar 2v (forts.) | Fullmaktslänken gäller 7 dagar. Fullmaktens giltighet räknas från signeringsdatum, eller från den tidpunkt dokumentet anger. Nytt krav: när personal skickar avtal och/eller fullmakt väljer de att fullmakten gäller från i dag eller ett visst datum, och hur länge; valet speglas i fullmaktstexten och PDF:en som skickas ut |
+| Codex | Frågor om kundövergripande fullmakt i Z03, Ediel-testkrocken (AVT-102) och testkund-seeden ställda i #840: https://github.com/heke99/gridex-ops-platform/issues/840#issuecomment-7869183538 |
 | Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
 ---
