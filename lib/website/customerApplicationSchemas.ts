@@ -1354,6 +1354,8 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "ip_address",
     "userAgent",
     "user_agent",
+    // Optional validity choice (owner decision 2026-12-19), checked in normalizeStructuredPoa.
+    "validity",
   ]),
   power_of_attorney: new Set([
     "accepted",
@@ -1371,6 +1373,8 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "ip_address",
     "userAgent",
     "user_agent",
+    // Optional validity choice (owner decision 2026-12-19), checked in normalizeStructuredPoa.
+    "validity",
   ]),
 };
 

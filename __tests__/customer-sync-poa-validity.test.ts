@@ -4,14 +4,18 @@
 // and judged against the Stockholm acceptance day. Errors are 422
 // POWER_OF_ATTORNEY_VALIDITY_INVALID / _ELAPSED (the sync's upper-case codes).
 // valid_from/valid_to keep working; a validity that disagrees with them is
-// refused. Proved through the mounted POST /api/v1/customer/sync route, the real
-// tenant sync and the real portal error mapper, with two companies.
+// refused. A period that has already ended (last valid day before today in
+// Stockholm, owner decision 2026-12-19) is refused with _ELAPSED, also through
+// the older valid_to. Proved through the mounted POST /api/v1/customer/sync
+// route, the real tenant sync and the real portal error mapper, with two
+// companies and a pinned clock.
 // Declared ports: in-memory Supabase tables (unique reference index, revocation
 // stamp, write idempotency), a stubbed portal identity resolver, and stubbed
 // evidence, authorization-chain, archive and domain-event writers. The database
-// repeats the check (20261219510000, proved in poa-portal-sync-validity-sql).
+// repeats the check (20261219510000 and 20261219560000, proved in
+// poa-portal-sync-validity-sql and poa-api-validity-elapsed-sql).
 import { NextRequest } from 'next/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { normalizePoaValidityChoice } from '@/lib/customers/poaValidity'
@@ -22,7 +26,6 @@ const database = vi.hoisted(() => ({
   sideEffects: [] as Row[],
   authorize: null as null | ((...args: unknown[]) => Promise<unknown>),
   log: [] as Row[],
-  forceElapsed: false,
 }))
 
 function revocationStamp(row: Row) {
@@ -107,22 +110,6 @@ vi.mock('@/lib/legal/authorizationChain', () => ({
 vi.mock('@/lib/customers/poaDocuments', () => ({
   ensurePoaPdfArchive: async (input: Row) => { database.sideEffects.push({ kind: 'archive', ...input }) },
 }))
-// The shared parser itself, except that one case forces its elapsed refusal: a
-// choice the parser accepts always ends on or after its first day, so the
-// elapsed branch is unreachable with real input (asserted below).
-vi.mock('@/lib/customers/poaApiValidity', async (original) => {
-  const real = await original<typeof import('@/lib/customers/poaApiValidity')>()
-  return {
-    ...real,
-    resolveApiPoaValidity: (value: unknown, acceptedAt: string | null) => {
-      if (database.forceElapsed) {
-        throw new real.PoaApiValidityError('power_of_attorney_validity_elapsed', 'The chosen last day of the power of attorney has already passed.')
-      }
-      return real.resolveApiPoaValidity(value, acceptedAt)
-    },
-  }
-})
-
 const { POST } = await import('@/app/api/v1/customer/sync/route')
 const { handleCustomerPortalRouteError } = await import('@/lib/customer-portal/externalApi')
 const { syncTenantCustomerRecords } = await import('@/lib/customer-portal/tenantSync')
@@ -134,6 +121,7 @@ const B = { company: '00000000-0000-4000-8000-0000000000b1', customer: '00000000
   contract: '00000000-0000-4000-8000-0000000000b3', bundle: '00000000-0000-4000-8000-0000000000b4', module: '00000000-0000-4000-8000-0000000000b5' }
 type Tenant = typeof A
 const ACCEPTED_AT = '2026-12-18T10:00:00+01:00'
+const NOW = '2026-12-19T11:00:00Z'
 
 const clientOf = (tenant: Tenant) => ({
   id: `client-${tenant.company.slice(-2)}`, company_id: tenant.company, name: 'Synthetic client', status: 'active',
@@ -185,7 +173,9 @@ const otherCompanyRow = (): Row => ({
 beforeEach(() => {
   database.sideEffects = []
   database.log = []
-  database.forceElapsed = false
+  // Noon in Stockholm on 19 December 2026; ACCEPTED_AT is the day before.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(NOW))
   database.tables = {
     customer_portal_write_idempotency: [],
     customers: [
@@ -205,6 +195,8 @@ beforeEach(() => {
     powers_of_attorney: [otherCompanyRow()],
   }
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 const expectRefused = (result: { status: number; body: Row }, code: string) => {
   expect(result.status).toBe(422)
@@ -276,14 +268,6 @@ describe('customer sync refuses an invalid validity with 422 and stores nothing'
     expect(database.log).toContainEqual(expect.objectContaining({ statusCode: 422, errorCode: 'POWER_OF_ATTORNEY_VALIDITY_INVALID' }))
   })
 
-  it('an elapsed choice from the shared parser: POWER_OF_ATTORNEY_VALIDITY_ELAPSED', async () => {
-    database.forceElapsed = true
-    const result = await sync(A, { validity: { ends: 'months', months: 1 } }, { profile: { first_name: 'Efter' } })
-
-    expectRefused(result, 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED')
-    expectNothingStored()
-  })
-
   it.each<[string, Row]>([
     ['valid_to', { valid_to: '2027-12-31' }],
     ['valid_from', { valid_from: '2026-12-20' }],
@@ -347,5 +331,75 @@ describe('portal error mapper for the database validity check (20261219510000)',
     const response = map('poa_validity_elapsed')
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({ error: { code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field: 'power_of_attorney.validity' } })
+  })
+})
+
+describe('customer sync refuses a fullmakt period that has already ended (owner decision 2026-12-19)', () => {
+  const LONG_AGO = '2026-06-01T10:00:00+02:00'
+  const expectElapsed = (result: { status: number; body: Row }, field: string) => {
+    expect(result.status).toBe(422)
+    expect(result.body).toMatchObject({ error: { code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field } })
+  }
+
+  it('a chosen period that ended before today: 422 _ELAPSED and nothing stored, in either company', async () => {
+    const a = await sync(A, { accepted_at: LONG_AGO, validity: { starts: 'on_signing', ends: 'end_date', end_date: '2026-11-30' } },
+      { profile: { first_name: 'Efter' } })
+    expectElapsed(a, 'power_of_attorney.validity')
+    expectNothingStored()
+    expect(database.log).toContainEqual(expect.objectContaining({ statusCode: 422, errorCode: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED' }))
+
+    const b = await sync(B, { accepted_at: LONG_AGO, validity: { ends: 'months', months: 3 } })
+    expectElapsed(b, 'power_of_attorney.validity')
+    expect(database.tables.powers_of_attorney).toEqual([otherCompanyRow()])
+  })
+
+  it('a chosen period ending yesterday is refused; one ending today is stored for the calling company only', async () => {
+    expectElapsed(await sync(A, { accepted_at: LONG_AGO, validity: { ends: 'end_date', end_date: '2026-12-18' } }), 'power_of_attorney.validity')
+    expectNothingStored()
+
+    const result = await sync(B, { accepted_at: LONG_AGO, validity: { ends: 'end_date', end_date: '2026-12-19' } })
+    expect(result.status).toBe(200)
+    expect(poas(A)).toEqual([])
+    expect(poas(B).find(row => row.id !== 'b-poa')).toMatchObject({ company_id: B.company, customer_id: B.customer,
+      valid_from: '2026-06-01', valid_to: '2026-12-19', valid_until: '2026-12-19' })
+  })
+
+  it('the older valid_to before today: 422 _ELAPSED on power_of_attorney.valid_to, nothing stored', async () => {
+    const result = await sync(A, { accepted_at: LONG_AGO, valid_from: '2026-06-01', valid_to: '2026-12-18' }, { profile: { first_name: 'Efter' } })
+
+    expectElapsed(result, 'power_of_attorney.valid_to')
+    expectNothingStored()
+  })
+
+  it('the older valid_to of today is stored as sent; company A is untouched', async () => {
+    const result = await sync(B, { accepted_at: LONG_AGO, valid_from: '2026-06-01', valid_to: '2026-12-19' })
+
+    expect(result.status).toBe(200)
+    expect(poas(B).find(row => row.id !== 'b-poa')).toMatchObject({ valid_from: '2026-06-01', valid_to: '2026-12-19' })
+    expect(poas(A)).toEqual([])
+  })
+
+  it('the Stockholm day decides at midnight, for validity and for valid_to', async () => {
+    // 22:59:59 UTC is 23:59:59 on 19 December in Stockholm: the last day is still today.
+    vi.setSystemTime(new Date('2026-12-19T22:59:59Z'))
+    expect((await sync(A, { accepted_at: LONG_AGO, validity: { ends: 'end_date', end_date: '2026-12-19' } })).status).toBe(200)
+    expect(poas(A)).toHaveLength(1)
+
+    // 23:00:00 UTC is midnight, 20 December in Stockholm, although the UTC date is still the 19th.
+    vi.setSystemTime(new Date('2026-12-19T23:00:00Z'))
+    expectElapsed(await sync(B, { accepted_at: LONG_AGO, validity: { ends: 'end_date', end_date: '2026-12-19' } }), 'power_of_attorney.validity')
+    expectElapsed(await sync(B, { accepted_at: LONG_AGO, valid_to: '2026-12-19' }), 'power_of_attorney.valid_to')
+    expect(database.tables.powers_of_attorney.filter(row => row.company_id === B.company)).toEqual([otherCompanyRow()])
+    expect(poas(A)).toHaveLength(1)
+  })
+
+  it('a direct call without the route parser is refused before any write', async () => {
+    const payload = poaBody(A, { accepted_at: LONG_AGO, valid_to: '2026-11-30' }, { profile: { first_name: 'Efter' } })
+    const error = await syncTenantCustomerRecords({ client: clientOf(A), identity: identityOf(A) as never, payload: payload as never })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(ApiInputError)
+    expect(error).toMatchObject({ status: 422, code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED', field: 'power_of_attorney.valid_to' })
+    expectNothingStored()
   })
 })

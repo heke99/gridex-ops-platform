@@ -246,7 +246,15 @@ export async function processWebsiteCustomerApplication(input: {
 
   // A structured powerOfAttorney.accepted=true satisfies the POA legal consent so
   // the existing legal-acceptance gate and POA persistence run unchanged.
-  const structuredPoa = normalizeStructuredPoa(body);
+  // An invalid or ended validity choice is a 422 on the fullmakt stage, not an
+  // error thrown to the route (which would answer 500).
+  let structuredPoa: ReturnType<typeof normalizeStructuredPoa>;
+  try {
+    structuredPoa = normalizeStructuredPoa(body);
+  } catch (error) {
+    if (error instanceof WebsiteApplicationError) return failureResponse(error);
+    throw error;
+  }
   // If a structured powerOfAttorney object is supplied it must be accepted.
   // (Legacy callers may instead send consents.power_of_attorney=true without the
   // structured object — that remains valid and is not affected here.)
