@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({
   status: 'issued', amount: 950 as number | null, paidAt: null as string | null, providerStatus: null as string | null,
   credited: 0 as number | null, remaining: 950 as number | null,
+  deducted: undefined as number | undefined, toPay: undefined as number | undefined,
 }))
 
 vi.mock('next/link', () => ({
@@ -26,6 +27,7 @@ vi.mock('@/lib/customer-portal/db', () => ({
       source_system: 'file_export', amount_inc_vat: fixture.amount, amount_ex_vat: 760,
       vat_amount: 190, issued_at: '2026-11-01', paid_at: fixture.paidAt,
       credited_amount: fixture.credited, remaining_amount: fixture.remaining,
+      credit_deducted_amount: fixture.deducted, amount_to_pay: fixture.toPay,
     },
     lines: [], documents: [], invoiceFileAvailability: null, providerStatus: fixture.providerStatus,
   }),
@@ -66,16 +68,24 @@ describe('OPS-1711-57 portal invoice payment label', () => {
 
 // finding: BILLNEG01.04 — one line with credited and remaining amount on a credited invoice.
 describe('portal invoice credit line', () => {
-  async function renderCredited(credited: number | null, remaining: number | null, status = 'sent') {
-    Object.assign(fixture, { status, amount: 950, paidAt: null, providerStatus: null, credited, remaining })
+  async function renderCredited(credited: number | null, remaining: number | null, status = 'sent',
+    deduction: { deducted?: number; toPay?: number } = {}) {
+    Object.assign(fixture, { status, amount: 950, paidAt: null, providerStatus: null, credited, remaining,
+      deducted: deduction.deducted, toPay: deduction.toPay })
     return renderToStaticMarkup(await InvoicePage({ params: Promise.resolve({ id: 'test-invoice' }) }))
   }
-  it('shows credited and remaining amount after a partial credit', async () => {
-    const html = await renderCredited(200, 750)
-    expect(html).toMatch(/data-testid="invoice-credit-line"[^>]*>Krediterat: 200,00\s*kr · Kvar att betala: 750,00\s*kr</)
+  // QB8-1 (owner decision 2026-12-19): a credit note never reduces, nor is shown on, the invoice it was issued
+  // against; the read model keeps remaining_amount at the invoice's own amount to pay.
+  it('shows no credit line and the full amount to pay on a partly credited original', async () => {
+    const html = await renderCredited(200, 950)
+    expect(html).not.toContain('invoice-credit-line')
+    expect(html).not.toMatch(/Krediterat|Kvar att betala/)
+    expect(html).toContain('>Att betala<')
+    expect(html).toMatch(/text-3xl font-bold text-slate-950">950,00\u00a0kr</)
   })
-  it('shows remaining 0 after a full credit', async () => {
-    expect(await renderCredited(950, 0, 'credited')).toMatch(/Krediterat: 950,00\s*kr · Kvar att betala: 0,00\s*kr/)
+  it('shows the deducted credit notes and amount to pay on the invoice where they were deducted', async () => {
+    const html = await renderCredited(0, 750, 'sent', { deducted: 200, toPay: 750 })
+    expect(html).toMatch(/data-testid="invoice-credit-line"[^>]*>Avdragna kreditnotor: 200,00\s*kr · Att betala: 750,00\s*kr</)
   })
   it.each([[0, 950], [null, null]])('shows no credit line when credited_amount is %s', async (credited, remaining) => {
     expect(await renderCredited(credited, remaining)).not.toContain('Krediterat:')

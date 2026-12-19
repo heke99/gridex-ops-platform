@@ -65,7 +65,10 @@ function serialized<T>(work: () => Promise<T>): Promise<T> {
 export function callNative(db: PGlite, caller: NativeCaller, name: string, args: Record<string, unknown> = {}): Promise<NativeResult> {
   return serialized(async () => {
     const keys = Object.keys(args)
-    const signature = (await signaturesOf(db, name)).find(candidate => keys.every(key => candidate.names.includes(key)))
+    const candidates = await signaturesOf(db, name)
+    // A function the captured schema does not have yet answers as PostgREST does for an undeployed one.
+    if (candidates.length === 0) return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } }
+    const signature = candidates.find(candidate => keys.every(key => candidate.names.includes(key)))
     if (!signature) throw new Error(`No public.${name} accepts ${keys.join(', ')}`)
     const values = keys.map(key => {
       const value = args[key]

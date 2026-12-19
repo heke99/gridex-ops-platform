@@ -85,7 +85,7 @@ beforeEach(() => {
   io.rest = createRestHarness()
   io.rest.rpc = (name: string, args: Row) => {
     if (name === 'ediel_require_portal_retention_access_v1') return null
-    if (name === 'gridex_invoice_credit_totals_v1') return []
+    if (name === 'gridex_invoice_credit_totals_v1' || name === 'gridex_invoice_credit_totals_v2') return []
     // No confirmed supply window: the metering-values section is empty for either tenant.
     if (name === 'gridex_portal_consumption_authority_v1') return { points: [], point_count: 0, periods: [], period_count: 0 }
     if (name === 'gridex_portal_invoice_document_availability_v1') return (args.p_document_ids as string[]).map(documentId => ({ document_id: documentId, retired: false }))
