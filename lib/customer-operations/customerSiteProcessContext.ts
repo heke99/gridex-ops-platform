@@ -285,6 +285,7 @@ export async function isContractOperationallyReadyForSite(input: {
   const siteId = requireUuid(input.siteId, 'customer_site_id')
   const blockers: ProcessBlocker[] = []
 
+  const requestedContractId = clean(input.contractId) ? requireUuid(input.contractId, 'customer_contract_id') : null
   let query = supabaseService
     .from('customer_contracts')
     .select('id,status,signed_at,requested_start_date,starts_at,customer_site_id,site_id,legal_readiness_status,metadata')
@@ -292,10 +293,13 @@ export async function isContractOperationallyReadyForSite(input: {
     .eq('customer_id', customerId)
     .or(`customer_site_id.eq.${siteId},site_id.eq.${siteId}`)
     .in('status', ['signed', 'active'])
+  if (requestedContractId) query = query.eq('id', requestedContractId)
+  // Without a caller-given contract, read two rows: a second signed/active
+  // contract on the same facility makes the choice ambiguous.
+  const candidate = await query
     .order('signed_at', { ascending: false, nullsFirst: false })
-    .limit(1)
-  if (input.contractId) query = query.eq('id', requireUuid(input.contractId, 'customer_contract_id'))
-  const candidate = await query.maybeSingle()
+    .order('id', { ascending: false })
+    .limit(requestedContractId ? 1 : 2)
   if (candidate.error) {
     if (missingSchema(candidate.error)) {
       return {
@@ -310,7 +314,8 @@ export async function isContractOperationallyReadyForSite(input: {
     throw candidate.error
   }
 
-  const contract = candidate.data as JsonRecord | null
+  const candidates = (candidate.data ?? []) as JsonRecord[]
+  const contract = candidates[0] ?? null
   const contractId = clean(contract?.id)
   if (!contractId) {
     return {
@@ -321,6 +326,15 @@ export async function isContractOperationallyReadyForSite(input: {
       blockers: [{ code: 'contract_missing', message: 'Inget signerat avtal är kopplat till exakt denna anläggning.', source: 'contract' }],
       evidence: { company_id: companyId, customer_id: customerId, site_id: siteId },
     }
+  }
+
+  if (!requestedContractId && candidates.length > 1) {
+    // The newest id is kept only as evidence/process input; the result is not ready.
+    blockers.push({ code: 'contract_ambiguous_for_site', message: 'Flera signerade/aktiva avtal finns på anläggningen. Ange vilket avtal ärendet gäller.', source: 'contract' })
+  }
+  const contractSite = linkedValue(contract ?? {}, ['customer_site_id', 'site_id'])
+  if (contractSite.conflict || contractSite.value !== siteId) {
+    blockers.push({ code: 'contract_site_link_conflict', message: 'Avtalets anläggningsfält är motstridiga.', source: 'contract' })
   }
 
   if (!clean(contract?.signed_at)) {
@@ -358,6 +372,7 @@ export async function isContractOperationallyReadyForSite(input: {
     blockers,
     evidence: {
       contract_id: contractId,
+      candidate_contract_ids: candidates.map((row) => clean(row.id)),
       contract_status: clean(contract?.status),
       site_id: siteId,
       agreement_ready: readiness.data ? (readiness.data as JsonRecord).agreement_ready === true : false,
