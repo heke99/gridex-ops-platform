@@ -4,6 +4,9 @@ import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
 import { resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
 import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
+import {
+  resolveSupplyStartWithdrawalFloor, supplyStartWithdrawalEvidence, SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
+} from "@/lib/customer-operations/supplyStartWithdrawalHold"
 import { strictIsoDate } from "@/lib/time/stockholm"
 import {
   getSupplierSwitchActivationReadiness, getVerifiedSupplierSwitchActivationReadiness, stockholmMarketDate,
@@ -643,6 +646,18 @@ export async function createSupplierSwitchRequest(
       if (!confirmedEarliestStart) manualSupplierTerms = null;
     }
   }
+  // Owner decision 2026-12-19 (samlad åtgärdsplan 8.1): without an explicit
+  // early-start request at signing, supply to a consumer or sole trader starts
+  // no earlier than the day after the withdrawal period. Every creator of a
+  // switch request passes here, so the start is moved, never refused, and the
+  // reason is stored. Unreadable facts never give an earlier start: the request
+  // is created on hold (a managed blocker the next reconcile releases).
+  const withdrawalFloor = await resolveSupplyStartWithdrawalFloor({
+    companyId: switchCompanyId,
+    customerId: params.readiness.customerId,
+    siteId: params.site.id,
+    contractId: params.contractId ?? null,
+  });
   const startDateCalculation = calculateEarliestSwitchStartDate({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
@@ -651,8 +666,14 @@ export async function createSupplierSwitchRequest(
     earliestSupplierStartDate: supplierStartFloor,
     moveInDate: switchSite.move_in_date ?? null,
     marketLeadDays: switchPolicy.marketLeadDays,
+    withdrawalEarliestStartDate: withdrawalFloor.earliestStartDay,
   });
   const effectiveRequestedStartDate = startDateCalculation.effectiveStartDate;
+  const supplyStartWithdrawalHold = supplyStartWithdrawalEvidence({
+    floor: withdrawalFloor,
+    requestedStartDate: params.requestedStartDate,
+    effectiveStartDate: effectiveRequestedStartDate,
+  });
 
   // The authorization chain must not be dropped at switch creation: when the
   // caller does not pass an authorization document explicitly, resolve it from
@@ -671,10 +692,14 @@ export async function createSupplierSwitchRequest(
     }).catch(() => null);
   }
 
-  const businessBlockers = params.businessBlockers ?? [];
+  const businessBlockers = [...(params.businessBlockers ?? [])];
+  if (withdrawalFloor.unavailable && !businessBlockers.some((blocker) => blocker.code === SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE)) {
+    businessBlockers.push({ code: SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE, message: withdrawalFloor.reason });
+  }
   const primaryBusinessBlocker = businessBlockers[0] ?? null;
-  const initialStatus: SupplierSwitchRequestStatus =
-    params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
+  const initialStatus: SupplierSwitchRequestStatus = withdrawalFloor.unavailable
+    ? "manual_followup_required"
+    : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
 
   const insertPayload = {
     customer_id: params.readiness.customerId,
@@ -729,10 +754,11 @@ export async function createSupplierSwitchRequest(
       },
       manualSupplierTerms,
       startDateCalculation,
+      supplyStartWithdrawalHold,
       currentSupplierInformationUnavailable,
       businessBlockers,
     },
-    lifecycle_blocked: params.lifecycleBlocked ?? Boolean(primaryBusinessBlocker),
+    lifecycle_blocked: withdrawalFloor.unavailable || (params.lifecycleBlocked ?? Boolean(primaryBusinessBlocker)),
     lifecycle_block_source: params.lifecycleBlockSource ?? primaryBusinessBlocker?.code ?? null,
     automation_origin: params.automationOrigin ?? null,
     automation_key: params.automationKey ?? null,
@@ -741,6 +767,7 @@ export async function createSupplierSwitchRequest(
       ...(params.metadata ?? {}),
       supplier_switch_blockers: businessBlockers,
       pending_review_reason: primaryBusinessBlocker?.code ?? null,
+      supply_start_withdrawal_hold: supplyStartWithdrawalHold,
     },
     created_by: actorId,
     updated_by: actorId,
@@ -761,6 +788,8 @@ export async function createSupplierSwitchRequest(
       payload: {
       requestType: params.requestType,
       requestedStartDate: params.requestedStartDate,
+      effectiveStartDate: effectiveRequestedStartDate,
+      supplyStartWithdrawalHold,
       incomingSupplierName,
       incomingSupplierOrgNumber,
       ownSupplierResolution: ownSupplierLookup.resolution,
