@@ -18,12 +18,27 @@ export async function currentGridAgreement(input: {
   if (error || !data || data.id !== documentId || data.document_type !== 'complete_agreement'
     || data.power_of_attorney_id !== null || !['active','signed'].includes(data.status)
     || (data.customer_contract_id && data.customer_contract_id !== contractId)) return null
+  return await hasGridScope({companyId,customerId,siteId},pointId,documentId)
+    ? { contractId: data.customer_contract_id } : null
+}
+
+// The site resolver selects an ID. Check the signed scope and both site
+// and contract links against the same document, even on a worker retry.
+async function hasGridScope(
+  { companyId, customerId, siteId }: {companyId:string; customerId:string; siteId:string},
+  pointId: string | null, documentId: string,
+) {
   const {resolveCurrentInfoRequestScopeAuthorization} = await import('@/lib/onboarding/infoRequestAuthorization')
   const current = await resolveCurrentInfoRequestScopeAuthorization({
     company_id:companyId,customer_id:customerId,site_id:siteId,metering_point_id:pointId,
   })
   return current.scopes.some(row => row.authorization_document_id === documentId && row.covers_grid_owner_data === true)
-    ? { contractId: data.customer_contract_id } : null
+}
+
+export async function assertGridScope(
+  scope: {companyId:string; customerId:string; siteId:string}, pointId: string | null, documentId: string,
+) {
+  if (!await hasGridScope(scope, pointId, documentId)) hold()
 }
 
 function basis(m: EdielMessageRow) {
@@ -62,6 +77,7 @@ async function recheckLookup(saved: ReturnType<typeof basis>) {
   if (saved.requiresPoa || poa != null || document != null) {
     const current = await resolveAuthorizationForOperation({...scope, requiredScope:'facility_information'})
     if (!poa || !document || !current.allowed || current.authorizationId !== document || current.powerOfAttorneyId !== poa) hold()
+    await assertGridScope(scope, null, current.authorizationId)
   } else {
     if (typeof contract !== 'string' || !contract || (scope.contractId && scope.contractId !== contract)) hold()
     const current = await isContractOperationallyReadyForSite({...scope, contractId: contract})
@@ -109,6 +125,7 @@ export function z01SendAuthority(message: EdielMessageRow) {
       if (!document || !poa) hold()
       const current = await resolveAuthorizationForOperation({...scope, requiredScope: 'facility_information'})
       if (!current.allowed || current.authorizationId !== document || current.powerOfAttorneyId !== poa) hold()
+      await assertGridScope(scope, saved.pointId, current.authorizationId)
     } else {
       if (!contract || poa !== null) hold()
       const current = await isContractOperationallyReadyForSite(scope)

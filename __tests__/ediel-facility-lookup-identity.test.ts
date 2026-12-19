@@ -7,6 +7,11 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc, fro
 }}}))
 vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:state.siteCountry,move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
 const lookupGrant = vi.hoisted(() => vi.fn(async () => ({ allowed:true, authorizationId:'DOC-ID',powerOfAttorneyId:'POA' })))
+vi.mock('@/lib/onboarding/infoRequestAuthorization', () => ({
+  resolveCurrentInfoRequestScopeAuthorization: async () => ({ scopes: [
+    {authorization_document_id:'DOC-ID', covers_grid_owner_data:true},
+  ] }),
+}))
 vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveAuthorizationForOperation:lookupGrant,isContractOperationallyReadyForSite:async()=>({ready:true,contractId:"CONTRACT"}),resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'00000000-0000-4000-8000-000000000123',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
 vi.mock('@/lib/ediel/core/versionRegistry',()=>({resolveCanonicalOutboundVersion:vi.fn(async()=> 'E2SE6A')}))
 vi.mock('@/lib/ediel/messages',async(importActual)=>{const actual=await importActual<typeof import('@/lib/ediel/messages')>();return {buildEdifactEnvelope:vi.fn((input)=>{state.envelope=input;return state.realEnvelope?actual.buildEdifactEnvelope(input):{raw:'WIRE',interchangeReference:'I',payloadPreflight:{}}})}})

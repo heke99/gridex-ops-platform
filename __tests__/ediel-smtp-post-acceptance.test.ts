@@ -6,6 +6,11 @@ import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 const authority = vi.hoisted(() => ({ grant: vi.fn(), contract: vi.fn(), request: vi.fn(), provider: vi.fn() }))
+vi.mock('@/lib/onboarding/infoRequestAuthorization', () => ({
+  resolveCurrentInfoRequestScopeAuthorization: async () => ({ scopes: [
+    {authorization_document_id:'00000000-0000-4000-8000-000000000009', covers_grid_owner_data:true},
+  ] }),
+}))
 vi.mock('@/lib/customer-operations/customerSiteProcessContext', () => ({
   resolveAuthorizationForOperation: authority.grant, isContractOperationallyReadyForSite: authority.contract,
 }))

@@ -184,6 +184,9 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       requiredScope: 'facility_information',
     })
     if (grant.allowed && grant.authorizationId === input.dataRequest.authorization_document_id && grant.powerOfAttorneyId) {
+      const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+      await assertGridScope({companyId,customerId:input.dataRequest.customer_id,siteId:input.dataRequest.site_id},
+        input.dataRequest.metering_point_id, input.dataRequest.authorization_document_id)
       verifiedPoa = grant.powerOfAttorneyId
       if (requestedPoa && requestedPoa !== verifiedPoa) throw new Error('Z01 har motstridiga fullmakter.')
     } else {

@@ -104,6 +104,8 @@ export async function buildFacilityLookupZ01Draft(input: {
   let poaId: string | null = null
   if (typeof input.request.requires_poa !== 'boolean') throw new Error('Anläggningsfrågan saknar fullmaktskrav.')
   if (grant.allowed && grant.authorizationId && grant.powerOfAttorneyId) {
+    const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+    await assertGridScope(scope, null, grant.authorizationId)
     documentId = grant.authorizationId
     poaId = grant.powerOfAttorneyId
     if (input.request.poa_id != null && poaId !== input.request.poa_id) throw new Error('Anläggningsfrågan avser en annan fullmakt.')

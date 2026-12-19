@@ -144,8 +144,8 @@ class FiniteBoundary {
     this.rows.metering_points.push({ ...scope, id: ns.point, site_id: ns.site, customer_site_id: ns.site, ediel_reference: external, meter_point_id: external, grid_area_code: ns.gridArea, grid_owner_id: n.grid, status: 'active', annual_consumption_kwh: annual + 1, created_at: created })
     this.rows.customer_contracts.push({ ...scope, id: ns.contract, customer_site_id: ns.site, site_id: ns.site, status: 'signed', signed_at: created, created_at: created, metadata, requested_start_date: '2027-07-16', starts_at: '2027-07-16T00:00:00Z' })
     this.rows.customer_contract_lifecycle_readiness_v.push({ ...scope, customer_site_id: ns.site, customer_contract_id: ns.contract, agreement_ready: true, agreement_signed: true, active: false, lifecycle_stage: 'signed', blockers: [] })
-    this.rows.powers_of_attorney.push({ ...scope, id: ns.poa, site_id: ns.site, customer_site_id: ns.site, customer_contract_id: ns.contract, scope: 'supplier_switch', status: 'signed', signed_at: created, valid_from: '2026-01-01', valid_to: null, valid_until: null, revoked_at: null, document_id: ns.authorization, signed_scope_snapshot: { supplier_switch: true }, created_at: created })
-    this.rows.customer_authorization_documents.push({ ...scope, id: ns.authorization, site_id: ns.site, power_of_attorney_id: ns.poa, customer_contract_id: ns.contract, status: 'active' })
+    this.rows.powers_of_attorney.push({ ...scope, id: ns.poa, site_id: ns.site, customer_site_id: ns.site, customer_contract_id: ns.contract, scope: 'supplier_switch', status: 'signed', signed_at: created, valid_from: '2026-01-01', valid_to: null, valid_until: null, revoked_at: null, document_id: ns.authorization, signed_scope_snapshot: ['supplier_switch'], created_at: created })
+    this.rows.customer_authorization_documents.push({ ...scope, id: ns.authorization, document_type:'power_of_attorney', site_id: ns.site, power_of_attorney_id: ns.poa, customer_contract_id: ns.contract, status: 'active' })
     this.rows.authorization_scopes.push({ ...scope, id: ns.scope, authorization_document_id: ns.authorization, status: 'active', revoked_at: null, valid_from: '2026-01-01', valid_to: null, covers_grid_owner_data: true, covers_current_supplier_contract: true, covers_metering_data: false })
     this.rows.supplier_switch_requests.push({ ...scope, id: ns.switch, customer_contract_id: ns.contract, site_id: ns.site, customer_site_id: ns.site, metering_point_id: ns.point, request_type: process === 'move_in' ? 'move_in' : 'switch', metadata, requested_start_date: requested, status: 'draft', confirmed_start_date: null, created_at: created })
     this.rows.customer_supply_periods.push({ ...scope, id: ns.supply, customer_contract_id: ns.contract, metering_point_id: ns.point, status: 'draft', start_date: '2031-01-01', actual_start_date: null, market_start_at: null, market_state_version: 0, source_message_id: null })
@@ -534,6 +534,47 @@ describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer',
     boundary.snapshot()
     expect((await run()).prepared).toBe(false)
     assertNoPhysicalEffects()
+  })
+
+  it.each(['site', 'contract', 'point', 'scope', 'document'])('rejects a contradictory POA %s before queue and before dispatch', async kind => {
+    setup(profile)
+    const n = boundary.own
+    const corrupt = () => {
+      const row = boundary.rows.powers_of_attorney.find(row => row.id === n.poa)!
+      if (kind === 'site') row.site_id = boundary.sibling.site
+      if (kind === 'contract') row.contract_id = boundary.sibling.contract
+      if (kind === 'point') row.metering_point_id = boundary.sibling.point
+      if (kind === 'scope') {
+        row.scope_summary = { scopes: ['supplier_switch'] }
+        row.signed_scope_snapshot = ['metering_data']
+      }
+      if (kind === 'document') row.document_id = boundary.sibling.authorization
+    }
+    expect((await run()).prepared).toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    await check!()
+    corrupt()
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+    ports.rpc.mockClear()
+    setup(profile)
+    corrupt()
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it('requires a verified point for a point-bound grant, including facility lookup', async () => {
+    setup(profile)
+    const n = boundary.own
+    const scope = { companyId:n.company, customerId:n.customer, siteId:n.site }
+    const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+    await assertGridScope(scope, null, n.authorization)
+    boundary.rows.powers_of_attorney.find(row => row.id === n.poa)!.metering_point_id = n.point
+    await expect(assertGridScope(scope, null, n.authorization)).rejects.toThrow('Z01 stoppades')
+    await expect(assertGridScope(scope, boundary.sibling.point, n.authorization)).rejects.toThrow('Z01 stoppades')
+    await assertGridScope(scope, n.point, n.authorization)
   })
 
   it('stores its own physical tuple and queues the same source-bound message without business effects', async () => {
