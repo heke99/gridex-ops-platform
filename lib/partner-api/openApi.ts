@@ -425,7 +425,8 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
         type: 'object',
         additionalProperties: false,
         description: 'Optional. How long the power of attorney is valid. Omitted: from the acceptance day for 12 months, through the day before the same date 12 months later. '
-          + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a chosen last day that has passed 422 power_of_attorney_validity_elapsed, and nothing is stored.',
+          + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a period that has already ended (its last valid day is before today, Europe/Stockholm; a period ending today is accepted) 422 power_of_attorney_validity_elapsed, and nothing is stored. '
+          + 'The default period is refused the same way when it has already ended (field accepted_at). A retry with the same Idempotency-Key replays its original answer.',
         properties: {
           starts: { type: 'string', enum: ['on_signing', 'fixed_date'], default: 'on_signing', description: 'on_signing: the acceptance day. fixed_date: start_date.' },
           start_date: { type: 'string', format: 'date', description: 'Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm).' },

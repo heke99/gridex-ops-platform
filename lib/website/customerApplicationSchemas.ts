@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { IDEMPOTENCY_KEY_MAX_LENGTH, IDEMPOTENCY_KEY_MIN_LENGTH, isValidIdempotencyKey } from "@/lib/api/idempotencyKey";
 import { WebsiteApplicationError, calculatedEarliestStartDate, clean, isObject, stage, validationError } from "./customerApplicationShared";
-import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from "@/lib/customers/poaApiValidity";
+import { PoaApiValidityError, apiPoaPeriodEnded, poaApiValidityElapsedError, resolveApiPoaValidity, type PoaApiValidity, type PoaApiValidityOptions } from "@/lib/customers/poaApiValidity";
 import {
   ELECTRICITY_INVOICE_FEE_FORBIDDEN,
   ELECTRICITY_INVOICE_FEE_INVALID,
@@ -342,8 +342,11 @@ const WEBSITE_POWER_OF_ATTORNEY_SCOPES = new Set([
 ]);
 
 // Normalizes the structured powerOfAttorney object (camel or snake case).
+// options.today null: the validity is not judged against today here (the
+// application does it after its idempotency lookup, websitePoaPeriodEndedError).
 export function normalizeStructuredPoa(
   body: ApplicationInput,
+  options: PoaApiValidityOptions = {},
 ): NormalizedStructuredPoa | null {
   const raw = (body.powerOfAttorney ?? body.power_of_attorney) as
     StructuredPowerOfAttorney | undefined;
@@ -375,19 +378,19 @@ export function normalizeStructuredPoa(
     textVersionId: pick(raw.textVersionId, raw.text_version_id),
     ipAddress: pick(raw.ipAddress, raw.ip_address),
     userAgent: pick(raw.userAgent, raw.user_agent),
-    validity: websitePoaValidity(raw.validity, pick(raw.acceptedAt, raw.accepted_at)),
+    validity: websitePoaValidity(raw.validity, pick(raw.acceptedAt, raw.accepted_at), options),
   };
 }
 
 /** The optional fullmakt validity of a website application, validated on the server. */
-function websitePoaValidity(value: unknown, acceptedAt: string | null): PoaApiValidity | null {
+function websitePoaValidity(value: unknown, acceptedAt: string | null, options: PoaApiValidityOptions): PoaApiValidity | null {
   try {
-    return resolveApiPoaValidity(value, acceptedAt);
+    return resolveApiPoaValidity(value, acceptedAt, options);
   } catch (error) {
     if (!(error instanceof PoaApiValidityError)) throw error;
     throw new WebsiteApplicationError({
       message: error.code === "power_of_attorney_validity_elapsed"
-        ? "Fullmaktens valda sista giltighetsdag har redan passerat."
+        ? WEBSITE_POA_ELAPSED_MESSAGE
         : `Fullmaktens giltighet är ogiltig. ${error.message.replace(/^validity is invalid: /, "")}`,
       status: 422,
       code: error.code,
@@ -396,6 +399,33 @@ function websitePoaValidity(value: unknown, acceptedAt: string | null): PoaApiVa
       hint: "Utelämna validity för 12 månader från godkännandet, eller ange starts (on_signing|fixed_date), start_date, ends (months|end_date), months (1-36) och end_date.",
     });
   }
+}
+
+const WEBSITE_POA_ELAPSED_MESSAGE = "Fullmaktens giltighetstid har redan löpt ut: sista giltighetsdagen är före i dag (svensk tid).";
+
+/**
+ * 422 power_of_attorney_validity_elapsed when an accepted structured fullmakt
+ * has a period that has already ended (owner decision 2026-12-19): the chosen
+ * last day, or without a choice the default last day from the Stockholm
+ * acceptance day (acceptance day and 12 months), is before `today` in
+ * Stockholm. null otherwise. Judged for a new application only, after the
+ * idempotency lookup.
+ */
+export function websitePoaPeriodEndedError(
+  poa: NormalizedStructuredPoa | null,
+  today?: string,
+): WebsiteApplicationError | null {
+  if (poa?.accepted !== true) return null;
+  const basis = apiPoaPeriodEnded({ validity: poa.validity ?? null, acceptedAt: poa.acceptedAt }, today);
+  if (!basis) return null;
+  return new WebsiteApplicationError({
+    message: WEBSITE_POA_ELAPSED_MESSAGE,
+    status: 422,
+    code: poaApiValidityElapsedError().code,
+    field: basis === "validity" ? "powerOfAttorney.validity" : "powerOfAttorney.acceptedAt",
+    stage: "power_of_attorney",
+    hint: "Kunden behöver godkänna en ny fullmakt med en giltighetstid som inte har löpt ut.",
+  });
 }
 
 export function structuredPoaIsExternallySendable(
@@ -1354,6 +1384,8 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "ip_address",
     "userAgent",
     "user_agent",
+    // Optional validity choice (owner decision 2026-12-19), checked in normalizeStructuredPoa.
+    "validity",
   ]),
   power_of_attorney: new Set([
     "accepted",
@@ -1371,6 +1403,8 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "ip_address",
     "userAgent",
     "user_agent",
+    // Optional validity choice (owner decision 2026-12-19), checked in normalizeStructuredPoa.
+    "validity",
   ]),
 };
 

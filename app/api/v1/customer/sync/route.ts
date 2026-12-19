@@ -11,6 +11,7 @@ import {
 } from '@/lib/customer-portal/externalApi'
 import { syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
 import { parseTenantCustomerSyncPayload } from '@/lib/customer-portal/customerSyncContract'
+import { syncPoaPeriodEndedError } from '@/lib/customer-portal/syncPoaValidity'
 import { publicReference } from '@/lib/integrations/publicReferences'
 
 export const runtime = 'nodejs'
@@ -41,6 +42,9 @@ async function syncCustomer(request: NextRequest) {
       customerId: context.identity.customer_id,
       operation: '/api/v1/customer/sync',
       payload: body,
+      // A fullmakt period that has already ended (owner decision 2026-12-19) is
+      // refused for a new request only: a completed request with this key replays.
+      invalidRequest: body.power_of_attorney ? syncPoaPeriodEndedError(body.power_of_attorney) ?? undefined : undefined,
       execute: async () => {
         const result = await syncTenantCustomerRecords({ client: context.client, identity: context.identity, payload: body })
         return {
