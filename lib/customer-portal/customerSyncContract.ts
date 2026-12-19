@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ApiInputError, requireIsoDate } from '@/lib/api/strictRequest'
 import type { TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
+import { resolveSyncPoaValidity } from '@/lib/customer-portal/syncPoaValidity'
 
 const optionalText = (max: number) =>
   z.string().trim().min(1).max(max).optional()
@@ -74,6 +75,9 @@ const powerOfAttorney = z.object({
   user_agent: optionalText(2_000),
   valid_from: optionalText(10),
   valid_to: optionalText(10),
+  // The website/partner validity choice; its shape and rule are checked by the
+  // shared parser below (syncPoaValidity.ts), not by a second schema here.
+  validity: z.unknown().optional(),
   metadata,
 }).strict().superRefine((value, context) => {
   const scopes: string[] = Array.from(
@@ -177,6 +181,7 @@ export function parseTenantCustomerSyncPayload(
       parsed.data.power_of_attorney.valid_to,
       'power_of_attorney.valid_to',
     )
+    resolveSyncPoaValidity(parsed.data.power_of_attorney)
   }
   return parsed.data as TenantCustomerSyncPayload
 }

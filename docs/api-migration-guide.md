@@ -55,7 +55,7 @@ This release documents behaviour the API already has. The default wire represent
 ### Customer Portal
 
 - `remaining_amount` on an invoice is the invoice's own amount to pay (owner decision 2026-12-19): `amount_to_pay` when credit notes were deducted on it, otherwise `amount_inc_vat`. A credit note issued against an invoice never reduces that invoice; the credit is deducted on a later invoice and shown there. Earlier documents described `remaining_amount` as `amount_inc_vat` minus `credited_amount`; a client that used it as the outstanding amount of a credited original must read the later invoice instead.
-- Powers of attorney carry `validity_status` (documented as `CustomerPowerOfAttorney`). The sync endpoints document `409 POWER_OF_ATTORNEY_REFERENCE_CONFLICT`, `POWER_OF_ATTORNEY_IMMUTABLE`, `POA_ACCEPTANCE_IDENTITY_UNCERTAIN` and `POA_PDF_UNSUPPORTED_CHARACTERS`.
+- Powers of attorney carry `validity_status` (documented as `CustomerPowerOfAttorney`). The sync endpoints document `409 POWER_OF_ATTORNEY_REFERENCE_CONFLICT`, `POWER_OF_ATTORNEY_IMMUTABLE`, `POA_ACCEPTANCE_IDENTITY_UNCERTAIN` and `POA_PDF_UNSUPPORTED_CHARACTERS`. `POST /api/v1/customer/sync` accepts the optional `power_of_attorney.validity` (same shape as the website and partner APIs); `valid_from`/`valid_to` keep working and must equal the resolved period when sent with it. Refusals are `422 POWER_OF_ATTORNEY_VALIDITY_INVALID` and `422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED`.
 - An invoice where credit notes were deducted carries the additive optional `credit_deducted_amount`, `amount_to_pay` and `deducted_credit_notes` (`credit_number`, `original_invoice_number`, `amount_inc_vat`, `released`). Required fields are unchanged.
 
 ### Staff and POA archive

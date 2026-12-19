@@ -12,6 +12,8 @@
 //   powerOfAttorney.validity, the stored period on the public power_of_attorney, the validity
 //   refusals and archive-failure conflicts; the sync conflicts and archive failures, and
 //   validity_status on the portal power of attorney.
+// - Sync fullmakt validity (owner decision 2026-12-19): POST /api/v1/customer/sync accepts the
+//   same optional power_of_attorney.validity, with the sync's upper-case 422 codes.
 // - Staff and POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
 // immutable artifact is preserved byte for byte. Idempotent: running it again on the prepared
@@ -200,9 +202,52 @@ function documentPortalPoaValidity(spec) {
     : [list.description, note].filter(Boolean).join(' ')
 }
 
+// lib/customer-portal/syncPoaValidity.ts, customerSyncContract.ts, tenantSync.ts and externalApi.ts;
+// the database repeats the check (20261219510000). The same shape as the website and partner APIs.
+const SYNC_VALIDITY_INPUT = {
+  ...structuredClone(VALIDITY_INPUT),
+  description: 'Optional. How long the power of attorney is valid, judged against the acceptance day of accepted_at (Europe/Stockholm). '
+    + 'Omitted: valid_from/valid_to as sent, or without them from the acceptance day for 12 months, through the day before the same date 12 months later. '
+    + 'Sent together with valid_from or valid_to, those must equal the resolved period. '
+    + 'Validated on the server; an invalid or disagreeing choice returns 422 POWER_OF_ATTORNEY_VALIDITY_INVALID, a chosen last day that has passed 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED, and nothing is stored.',
+}
+const SYNC_VALIDITY_422 = [
+  'POWER_OF_ATTORNEY_VALIDITY_INVALID: power_of_attorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months, last day not after the first) or disagrees with valid_from/valid_to.',
+  'POWER_OF_ATTORNEY_VALIDITY_ELAPSED: the chosen last day has already passed. field is power_of_attorney.validity; nothing is stored.',
+].join(' ')
+const SYNC_DATE_NOTE = 'With validity, optional and equal to the resolved period.'
+
+function documentSyncPoaValidity(spec) {
+  const poa = spec.components?.schemas?.CustomerSyncRequest?.properties?.power_of_attorney
+  if (!poa?.properties?.valid_from || !poa.properties.valid_to || poa.additionalProperties !== false) {
+    throw new Error('CustomerSyncRequest.power_of_attorney missing')
+  }
+  spec.components.schemas.CustomerSyncPowerOfAttorneyValidityInput = structuredClone(SYNC_VALIDITY_INPUT)
+  // Inserted after valid_to; not required.
+  const properties = {}
+  for (const [key, value] of Object.entries(poa.properties)) {
+    if (key === 'validity') continue
+    properties[key] = value
+    if (key === 'valid_to') {
+      properties.validity = { $ref: '#/components/schemas/CustomerSyncPowerOfAttorneyValidityInput' }
+    }
+  }
+  poa.properties = properties
+  for (const key of ['valid_from', 'valid_to']) {
+    const field = poa.properties[key]
+    field.description = typeof field.description === 'string' && field.description.includes(SYNC_DATE_NOTE) ? field.description
+      : [field.description, SYNC_DATE_NOTE].filter(Boolean).join(' ')
+  }
+  const sync = spec.paths['/api/v1/customer/sync']?.post
+  if (sync?.requestBody?.content?.['application/json']?.schema?.$ref !== '#/components/schemas/CustomerSyncRequest') {
+    throw new Error('customer sync request missing')
+  }
+  appendDescription(sync.responses?.['422'], SYNC_VALIDITY_422, '/api/v1/customer/sync 422')
+}
+
 const documenters = {
   'website-integration-v1': [documentWebsitePoaValidity],
-  'customer-portal-v1': [documentInvoiceAmountToPay, documentPortalPoaValidity],
+  'customer-portal-v1': [documentInvoiceAmountToPay, documentPortalPoaValidity, documentSyncPoaValidity],
   'staff-v1': [],
   'poa-archive-v1': [],
 }

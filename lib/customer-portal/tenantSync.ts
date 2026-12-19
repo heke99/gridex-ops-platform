@@ -22,6 +22,8 @@ import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
 import { powerOfAttorneyHasEnded } from '@/lib/customers/poaReadiness'
+import type { PoaApiValidity } from '@/lib/customers/poaApiValidity'
+import { resolveSyncPoaValidity } from '@/lib/customer-portal/syncPoaValidity'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 
 type JsonRecord = Record<string, unknown>
@@ -65,6 +67,8 @@ type TenantPowerOfAttorneyInput = {
   user_agent?: string
   valid_from?: string
   valid_to?: string
+  /** The website/partner validity choice (syncPoaValidity.ts); null or absent: none. */
+  validity?: unknown
   metadata?: JsonRecord
 }
 
@@ -999,6 +1003,8 @@ async function writePowerOfAttorney(input: {
   identity: LinkedPortalIdentity
   refs: SyncRefs
   poa: TenantPowerOfAttorneyInput
+  /** The resolved validity choice, checked before any write of the sync. */
+  validity: PoaApiValidity | null
   baseMetadata: JsonRecord
 }): Promise<{ result: 'created' | 'updated' | 'skipped'; signed: boolean }> {
   if (input.poa.accepted !== true) return { result: 'skipped', signed: false }
@@ -1028,8 +1034,12 @@ async function writePowerOfAttorney(input: {
   const acceptedAt = input.poa.accepted_at
   const now = new Date().toISOString()
   const status = externallySendable ? 'signed' : 'draft'
-  const validFrom = clean(input.poa.valid_from) ?? acceptedAt.slice(0, 10)
-  const validTo = clean(input.poa.valid_to)
+  // A validity choice gives the period resolved from the Stockholm acceptance
+  // day (it agrees with any valid_from/valid_to sent); otherwise the sent dates.
+  const validity = input.validity
+  const validFrom = validity?.validFrom ?? clean(input.poa.valid_from) ?? acceptedAt.slice(0, 10)
+  const validTo = validity?.validTo ?? clean(input.poa.valid_to)
+  const validityColumns = validity ? { valid_until: validity.validTo } : {}
   const captureType = externallySendable
     ? 'structured_complete'
     : 'legacy_weak_consent'
@@ -1060,6 +1070,7 @@ async function writePowerOfAttorney(input: {
     legal_bundle_version_document_id: poaModule.id,
     scopes,
     accepted_at: acceptedAt,
+    ...(validity ? { validity: validity.choice, valid_from: validity.validFrom, valid_to: validity.validTo } : {}),
   }
   const evidencePayload = {
     accepted: true,
@@ -1085,6 +1096,8 @@ async function writePowerOfAttorney(input: {
     externally_sendable_at_capture: externallySendable,
     requires_completion: !externallySendable,
     capture_type: captureType,
+    // Read by gridex_poa_portal_sync_validity_v1 (20261219510000), which repeats the check.
+    ...(validity ? { validity_choice: validity.choice } : {}),
   }
 
   const existingRows = await listExistingPowerOfAttorneys({
@@ -1130,6 +1143,7 @@ async function writePowerOfAttorney(input: {
     accepted_at: acceptedAt,
     valid_from: validFrom,
     valid_to: validTo,
+    ...validityColumns,
     legal_text_version_id: poaModule.legalTextVersionId,
     signed_scope_snapshot: scopes,
     fullmakt_snapshot: fullmaktSnapshot,
@@ -1168,6 +1182,7 @@ async function writePowerOfAttorney(input: {
     signed_at: null,
     valid_from: validFrom,
     valid_to: validTo,
+    ...validityColumns,
     reference,
     scope_summary: { scopes },
     fullmakt_snapshot: fullmaktSnapshot,
@@ -1687,6 +1702,10 @@ export async function syncTenantCustomerRecords(input: {
     ...(input.payload.metadata ?? {}),
   }
 
+  // The fullmakt validity is judged before anything is written, so a refused
+  // choice leaves the profile, acceptances and documents of the request unsaved.
+  const poaValidity = input.payload.power_of_attorney ? resolveSyncPoaValidity(input.payload.power_of_attorney) : null
+
   const acceptances = Array.isArray(input.payload.legal_acceptances) ? input.payload.legal_acceptances : []
   const legalPreflight = acceptances.length > 0
     ? await preflightLegalAcceptances({ client: input.client, identity: input.identity, acceptances })
@@ -1714,7 +1733,7 @@ export async function syncTenantCustomerRecords(input: {
 
   if (input.payload.power_of_attorney) {
     const poa = input.payload.power_of_attorney
-    const poaResult = await writePowerOfAttorney({ client: input.client, identity: input.identity, refs, poa, baseMetadata })
+    const poaResult = await writePowerOfAttorney({ client: input.client, identity: input.identity, refs, poa, validity: poaValidity, baseMetadata })
     summary.powers_of_attorney[poaResult.result === 'created' ? 'created' : poaResult.result === 'updated' ? 'updated' : 'skipped']++
     if (poaResult.signed) {
       await emitSyncEvent({ client: input.client, identity: input.identity, type: 'power_of_attorney.signed', refs, events: summary.events })

@@ -6903,7 +6903,7 @@
             }
           },
           "422": {
-            "description": "Affärsvalidering misslyckades.",
+            "description": "Affärsvalidering misslyckades. POWER_OF_ATTORNEY_VALIDITY_INVALID: power_of_attorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months, last day not after the first) or disagrees with valid_from/valid_to. POWER_OF_ATTORNEY_VALIDITY_ELAPSED: the chosen last day has already passed. field is power_of_attorney.validity; nothing is stored.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -16306,11 +16306,16 @@
               },
               "valid_from": {
                 "type": "string",
-                "format": "date"
+                "format": "date",
+                "description": "With validity, optional and equal to the resolved period."
               },
               "valid_to": {
                 "type": "string",
-                "format": "date"
+                "format": "date",
+                "description": "With validity, optional and equal to the resolved period."
+              },
+              "validity": {
+                "$ref": "#/components/schemas/CustomerSyncPowerOfAttorneyValidityInput"
               },
               "metadata": {
                 "type": "object"
@@ -17689,6 +17694,47 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CustomerSyncPowerOfAttorneyValidityInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional. How long the power of attorney is valid, judged against the acceptance day of accepted_at (Europe/Stockholm). Omitted: valid_from/valid_to as sent, or without them from the acceptance day for 12 months, through the day before the same date 12 months later. Sent together with valid_from or valid_to, those must equal the resolved period. Validated on the server; an invalid or disagreeing choice returns 422 POWER_OF_ATTORNEY_VALIDITY_INVALID, a chosen last day that has passed 422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED, and nothing is stored.",
+        "properties": {
+          "starts": {
+            "type": "string",
+            "enum": [
+              "on_signing",
+              "fixed_date"
+            ],
+            "default": "on_signing",
+            "description": "on_signing: the acceptance day. fixed_date: start_date."
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm)."
+          },
+          "ends": {
+            "type": "string",
+            "enum": [
+              "months",
+              "end_date"
+            ],
+            "default": "months"
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36,
+            "default": 12,
+            "description": "With ends=months: valid through the day before the same date this many months after the start."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required with ends=end_date: the last valid day (inclusive), within 36 months of the start."
           }
         }
       }
