@@ -317,7 +317,11 @@ describe.sequential('invoice chain on the owned native stack', () => {
     // billed month is refused and writes nothing. The single-invoice credit flow is not activated in the product
     // (POST /api/internal/invoices/[id]/credit answers 409), so credit + rebill stays blocked here.
     const underlaysBefore = sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'kwh',total_kwh) ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(f.companyId)}`)
-    await expect(generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+    // FK-05: the refusal holds only that underlay for review instead of failing the company's run.
+    const regenerated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
+    expect(regenerated.readyForPricing).toBe(0)
+    expect(regenerated.results.some(row => row.status === 'needs_review' && row.underlayId === null &&
+      row.warnings.some(warning => warning.startsWith('billing_source_correction_required:')))).toBe(true)
     expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'kwh',total_kwh) ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(f.companyId)}`)).toEqual(underlaysBefore)
     expect(frozen()).toEqual(before)
   })

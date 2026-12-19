@@ -811,6 +811,17 @@ function isPriceBasisRefusal(issue: JsonRecord): boolean {
   return issue.code === "23514" && issue.message === "billing_underlay_supply_contract_price_basis_required";
 }
 
+const SOURCE_CORRECTION_WARNING =
+  "billing_source_correction_required: Mätvärdena för ett redan låst underlag har ändrats. Rättelse krävs innan underlaget kan faktureras.";
+
+// FK-05: a changed source behind a finalized underlay, or a source that moved
+// between planning and the write. Both refuse exactly one store command.
+function isSourceCorrectionRefusal(error: unknown): boolean {
+  const issue = object(error);
+  return (issue.code === "55000" && issue.message === "billing_source_finalized_underlay_requires_correction") ||
+    (issue.code === "23514" && issue.message === "billing_underlay_qualified_source_mismatch");
+}
+
 function refusedPriceBasisContract(error: unknown, companyId: string): string | null {
   return isPriceBasisRefusal(object(error)) ? scopedContract(error, companyId) : null;
 }
@@ -1633,9 +1644,82 @@ async function generateBillingUnderlaysOnce(
       ],
   }] : [];
 
-  // After one full replan, omit only contracts named by the transactional writer.
+  // After one full replan, omit only contracts named by the transactional writer;
+  // source corrections are isolated per command below (FK-05).
   // Each refusal rolls back the whole attempt and removes at least one planned command.
   let eligibleStores = pendingStores;
+  type PendingStore = (typeof pendingStores)[number];
+  const settledStores = new Set<PendingStore>();
+
+  const storeBatch = async (stores: PendingStore[]): Promise<void> => {
+    const onlyStore = stores.length === 1 ? stores[0] : undefined;
+    let scopedResult;
+    if (
+      input.automationRun &&
+      onlyStore?.result.status === "ready_for_pricing" &&
+      onlyStore.items.length > 2000 &&
+      onlyStore.items.length <= 3000
+    ) {
+      scopedResult = await supabaseService.rpc(
+        "gridex_store_e66_monthly_underlay_for_run_v1",
+        {
+          p_company_id: input.companyId,
+          p_automation_run_id: input.automationRun.id,
+          p_lock_token: input.automationRun.lockToken,
+          p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
+        },
+      );
+      // Only a pre-write scope rejection may use the ordinary statement budget.
+      if (
+        scopedResult.error?.code === "22023" &&
+        scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
+      ) {
+        scopedResult = undefined;
+      }
+    }
+    const { data, error } = scopedResult ?? await supabaseService.rpc(
+      "gridex_store_billing_underlay_batch",
+      {
+        p_company_id: input.companyId,
+        p_commands: stores.map(({ underlay, items }) => ({ underlay, items })),
+        p_actor_user_id: input.createdBy ?? null,
+      },
+    );
+    if (error) throw error;
+    const storedIds = Array.isArray(data) ? data.map(String) : [];
+    if (storedIds.length !== stores.length)
+      throw new Error("billing_underlay_batch_result_count_mismatch");
+    stores.forEach((entry, index) => {
+      settledStores.add(entry);
+      results.push({ underlayId: storedIds[index] ?? null, ...entry.result });
+    });
+  };
+
+  // FK-05: the store refuses a finalized underlay whose source changed without
+  // naming it, and the refusal rolls back the whole batch. Split the batch until
+  // the refused command stands alone; every other half commits atomically.
+  const storeIsolatingCorrections = async (stores: PendingStore[]): Promise<void> => {
+    try {
+      await storeBatch(stores);
+    } catch (error) {
+      if (!isSourceCorrectionRefusal(error)) throw error;
+      if (stores.length === 1) {
+        const [{ result }] = stores;
+        settledStores.add(stores[0]);
+        results.push({
+          ...result,
+          underlayId: null,
+          status: "needs_review",
+          warnings: [...result.warnings, SOURCE_CORRECTION_WARNING],
+        });
+        return;
+      }
+      const middle = Math.ceil(stores.length / 2);
+      await storeIsolatingCorrections(stores.slice(0, middle));
+      await storeIsolatingCorrections(stores.slice(middle));
+    }
+  };
+
   for (;;) {
     try {
       const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
@@ -1675,52 +1759,11 @@ async function generateBillingUnderlaysOnce(
         return await storeUnderlayGenerationReceipt(intent, plan);
       }
 
-      if (eligibleStores.length > 0) {
-        let scopedResult;
-        if (
-          input.automationRun &&
-          onlyStore?.result.status === "ready_for_pricing" &&
-          onlyStore.items.length > 2000 &&
-          onlyStore.items.length <= 3000
-        ) {
-          scopedResult = await supabaseService.rpc(
-            "gridex_store_e66_monthly_underlay_for_run_v1",
-            {
-              p_company_id: input.companyId,
-              p_automation_run_id: input.automationRun.id,
-              p_lock_token: input.automationRun.lockToken,
-              p_commands: [{ underlay: onlyStore.underlay, items: onlyStore.items.map(compactE66SourceMetadata) }],
-            },
-          );
-          // Only a pre-write scope rejection may use the ordinary statement budget.
-          if (
-            scopedResult.error?.code === "22023" &&
-            scopedResult.error.message === "monthly_e66_single_qualified_scope_required"
-          ) {
-            scopedResult = undefined;
-          }
-        }
-        const { data, error } = scopedResult ?? await supabaseService.rpc(
-          "gridex_store_billing_underlay_batch",
-          {
-            p_company_id: input.companyId,
-            p_commands: commands,
-            p_actor_user_id: input.createdBy ?? null,
-          },
-        );
-        if (error) throw error;
-        const storedIds = Array.isArray(data) ? data.map(String) : [];
-        if (storedIds.length !== eligibleStores.length)
-          throw new Error("billing_underlay_batch_result_count_mismatch");
-        eligibleStores.forEach((entry, index) => {
-          results.push({
-            underlayId: storedIds[index] ?? null,
-            ...entry.result,
-          });
-        });
-      }
+      if (eligibleStores.length > 0) await storeIsolatingCorrections(eligibleStores);
       break;
     } catch (error) {
+      // Sub-batches that already committed (or were held for correction) are final.
+      eligibleStores = eligibleStores.filter((store) => !settledStores.has(store));
       // A refused price basis is isolated on every pass: only that contract is
       // held for review and the remaining commands are re-sent as a new batch.
       const basisContractId = refusedPriceBasisContract(error, input.companyId);
