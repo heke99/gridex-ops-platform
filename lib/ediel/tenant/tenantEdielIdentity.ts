@@ -153,8 +153,8 @@ export async function resolveCanonicalTenantEdielIdentity(input: TenantIdentityI
 
 /** Current database records evaluated at an instant, never proof that the rows
  * were known then. This adds provenance, not inbound source approval. */
-export async function resolveCanonicalTenantEdielIdentityWithEvidence(input: TenantIdentityInput & {requireExactCounts?: boolean}): Promise<{identity: CanonicalTenantEdielIdentity; evidence: TenantIdentityEvidence}> {
-  const evaluation = createIdentityEvaluation(input.asOf, true, input.requireExactCounts === true)
+export async function resolveCanonicalTenantEdielIdentityWithEvidence(input: TenantIdentityInput & {requireExactCounts?: boolean; transportCalendar?: 'E73'}): Promise<{identity: CanonicalTenantEdielIdentity; evidence: TenantIdentityEvidence}> {
+  const evaluation = createIdentityEvaluation(input.asOf, true, input.requireExactCounts === true, input.transportCalendar)
   const identity = await resolveIdentity(input, evaluation)
   if (evaluation.exactCounts) {
     evaluation.evidence.completeness = 'exact_count'
@@ -232,7 +232,8 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
     legalEdielId,
     transportActorId,
     transportEdielId,
-    roleCodes,
+    // Registry evidence retains every held role. The agent may only use mandated roles.
+    roleCodes: roleCodes.filter(role => mandateRoles.includes(role.toUpperCase())),
     representedByTransportAgent: true,
     transportRelationId: clean(relation.id),
   }

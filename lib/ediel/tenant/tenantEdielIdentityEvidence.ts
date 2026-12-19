@@ -1,3 +1,4 @@
+import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 
 type Row = Record<string, unknown>
@@ -22,9 +23,21 @@ export type IdentityEvaluation = {
   active: (row: Row, dateBounds?: boolean) => boolean
 }
 
+// E73 platform identifier dates are half-open Swedish calendar days. Leave
+// timestamp columns (including mandate instants) at their original precision.
+function transportBound(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const [year, month, day] = value.split('-').map(Number)
+  try {
+    return stockholmLocalToUtc({year, month, day}).toISOString()
+  } catch {
+    throw new Error('tenant_ediel_evidence_validity_invalid')
+  }
+}
+
 /** One instant for every read. Half-open validity follows the existing tenant
  * identity and priorPermissionScope owners. No historical knowledge is inferred. */
-export function createIdentityEvaluation(asOf: string | undefined, collect: boolean, exactCounts = false): IdentityEvaluation {
+export function createIdentityEvaluation(asOf: string | undefined, collect: boolean, exactCounts = false, transportCalendar?: 'E73'): IdentityEvaluation {
   const observedAt = new Date().toISOString()
   const evaluatedAt = asOf === undefined ? observedAt : asOf
   const instant = parseSourceReceiptInstant(evaluatedAt)
@@ -39,7 +52,12 @@ export function createIdentityEvaluation(asOf: string | undefined, collect: bool
       const to = row.valid_to ? Date.parse(String(row.valid_to)) : Number.POSITIVE_INFINITY
       return !Number.isNaN(from) && !Number.isNaN(to) && from <= Date.parse(evaluatedAt) && to > Date.parse(evaluatedAt)
     }
-    const bound = (value: unknown) => parseSourceReceiptInstant(dateBounds && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value)
+    const bound = (value: unknown) => {
+      if (!dateBounds) return parseSourceReceiptInstant(value)
+      // E73 follows the Stockholm day used by source_scope and dgi_e73_authorized_v1.
+      if (transportCalendar === 'E73') return parseSourceReceiptInstant(transportBound(value))
+      return parseSourceReceiptInstant(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value)
+    }
     const from = row.valid_from == null && dateBounds ? null : bound(row.valid_from)
     const to = row.valid_to == null ? null : bound(row.valid_to)
     if ((from === null && !(dateBounds && row.valid_from == null)) || (row.valid_to != null && to === null)
