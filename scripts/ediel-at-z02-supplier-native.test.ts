@@ -1433,9 +1433,18 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     expect((await validateIncoming(f, rawPayload)).ok).toBe(true)
     const baseline = await actualNamespaceBaseline(f, original, reply(f, original))
     const baselineOriginal = frozen(baseline.baseline.id!)
-    expect(sql<number>(`WITH changed AS (UPDATE public.tenant_actor_roles SET valid_to=clock_timestamp()
+    // Place the test boundary on the same millisecond grid as the application clock.
+    const expired = sql<{ count: number; cutoff: string }>(`WITH changed AS (
+      UPDATE public.tenant_actor_roles SET valid_to=date_trunc('milliseconds',clock_timestamp())
       WHERE company_id=${literal(f.companyId)} AND environment='test' AND actor_id=${literal(f.actorUserId)}
-      AND role_code='electricity_supplier' AND (valid_to IS NULL OR valid_to>clock_timestamp()) RETURNING actor_id) SELECT to_jsonb(count(*)) FROM changed`)).toBe(1)
+      AND role_code='electricity_supplier' AND (valid_to IS NULL OR valid_to>clock_timestamp()) RETURNING valid_to)
+      SELECT jsonb_build_object('count',count(*),'cutoff',max(valid_to)) FROM changed`)
+    expect(expired.count).toBe(1)
+    // Assert the exclusive endpoint exactly. PostgreSQL retains microseconds while Date uses milliseconds.
+    await expect(resolveCanonicalTenantEdielIdentityWithEvidence({ companyId: f.companyId, environment: 'test',
+      requireExactCounts: true, asOf: expired.cutoff })).rejects.toThrow(`tenant_market_roles_missing:${f.companyId}:test`)
+    // Preserve the fresh current-time assertion and the downstream ingress path. Never retry a role decision.
+    expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(expired.cutoff))
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence({ companyId: f.companyId, environment: 'test', requireExactCounts: true }))
       .rejects.toThrow(`tenant_market_roles_missing:${f.companyId}:test`)
     expect(baseline.supplier.identity.legalEdielId).toBe(original.wire.parties.legalSender.id)
