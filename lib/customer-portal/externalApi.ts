@@ -454,6 +454,23 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Fullmakten är avslutad eller redan signerad, och dess signeringsuppgifter kan inte ändras. Skicka en ny fullmakt med en ny referens.',
     },
     {
+      // gridex_poa_portal_sync_validity_v1 (20261219510000) repeats the sync's
+      // validity check: the chosen validity does not hold for the acceptance day
+      // or disagrees with the stored dates.
+      pattern: /^poa_validity_(invalid|mismatch|start_in_past|months_invalid|end_before_start|too_long)$/,
+      status: 422,
+      code: 'POWER_OF_ATTORNEY_VALIDITY_INVALID',
+      message: 'Fullmaktens giltighet är ogiltig för godkännandedagen.',
+      field: 'power_of_attorney.validity',
+    },
+    {
+      pattern: /^poa_validity_elapsed$/,
+      status: 422,
+      code: 'POWER_OF_ATTORNEY_VALIDITY_ELAPSED',
+      message: 'Fullmaktens valda sista giltighetsdag har redan passerat.',
+      field: 'power_of_attorney.validity',
+    },
+    {
       pattern: /FACILITY_REFERENCE_NOT_FOUND/i,
       status: 404,
       code: 'RESOURCE_NOT_FOUND',
@@ -521,6 +538,7 @@ export function handleCustomerPortalRouteError(input: {
         code: mappedDatabaseError.code,
         message: mappedDatabaseError.message,
         requestId: randomUUID(),
+        ...('field' in mappedDatabaseError ? { field: mappedDatabaseError.field } : {}),
       }),
       { status: mappedDatabaseError.status },
     )
