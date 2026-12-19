@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({ db: null as unknown as FakeDb,
   guard: { companyId: '', isPlatformAdmin: false, userId: 'user-1', permissions: ['poa.read'], roles: [], email: null, isAdmin: true }, denied: false,
   writable: true,
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => io.guard, requireAdminPageKeyAccess: async () => io.guard }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
