@@ -293,11 +293,25 @@ export async function savePowerOfAttorney(
 
     // An ended fullmakt may only be saved in its own ended status (for example
     // a note on a revoked fullmakt). Anything else would put it back in force
-    // or, for a revoked one, drop the time of revocation.
+    // or, for a revoked one, drop the time of revocation. The database refuses
+    // any status change out of an ended status as well (20261219110000).
     if (existingTerminal) {
-      const allowedStatus = TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(existingStatus)
-        ? savedStatus === existingStatus
-        : TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(savedStatus);
+      let allowedStatus: boolean;
+      if (ENDED_STORED_POWER_OF_ATTORNEY_STATUSES.has(existingStatus)) {
+        allowedStatus = savedStatus === existingStatus;
+        if (
+          !allowedStatus &&
+          !SAVEABLE_POWER_OF_ATTORNEY_STATUSES.has(existingStatus) &&
+          ENDED_STORED_POWER_OF_ATTORNEY_STATUSES.has(savedStatus)
+        ) {
+          // The form cannot choose this ended status (replaced, rejected and
+          // so on), so a note saved with another ended status keeps it.
+          payload.status = existing.status;
+          allowedStatus = true;
+        }
+      } else {
+        allowedStatus = TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(savedStatus);
+      }
       if (
         !allowedStatus ||
         !powerOfAttorneyIsTerminal({ ...existing, ...payload } as PowerOfAttorneyRow)
@@ -383,6 +397,13 @@ export async function revokePowerOfAttorney(
     throw new Error("Fullmakten hittades inte");
   }
 
+  // A fullmakt that has already ended in another way (expired, replaced,
+  // rejected) keeps that status; the database refuses the change as well.
+  const endedState = terminalPowerOfAttorneyState(existing);
+  if (endedState && endedState !== "revoked") {
+    throw new Error(`Fullmakten är redan avslutad (${endedState}) och kan inte återkallas.`);
+  }
+
   const { data, error } = await supabase
     .from("powers_of_attorney")
     .update({
@@ -422,10 +443,32 @@ export function powerOfAttorneyIsTerminal(
   return terminalPowerOfAttorneyState(poa, now) !== null;
 }
 
+// Ended statuses a fullmakt that has ended only by its lifecycle (a revocation
+// time, a replacement or a passed validity end) may be saved with.
 const TERMINAL_POWER_OF_ATTORNEY_STATUSES = new Set([
   "revoked",
   "expired",
   "rejected",
+]);
+
+// Stored statuses that end a fullmakt for good. The database keeps a row in
+// these statuses (gridex_power_of_attorney_terminal_guard_v1).
+const ENDED_STORED_POWER_OF_ATTORNEY_STATUSES = new Set([
+  "revoked",
+  "annulled",
+  "replaced",
+  "superseded",
+  "expired",
+  "rejected",
+]);
+
+// The statuses savePowerOfAttorney callers (the admin form) can send.
+const SAVEABLE_POWER_OF_ATTORNEY_STATUSES = new Set([
+  "draft",
+  "sent",
+  "signed",
+  "expired",
+  "revoked",
 ]);
 
 // Recorded when the fullmakt was signed. A later save may fill in a value that

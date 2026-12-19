@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 vi.mock('@/lib/supabase/publicResourceReference', () => ({ mintPublicResourceReference: async () => 'poa_ref_new' }))
 
-import { restorePowerOfAttorneyIfRevoked, savePowerOfAttorney, setCustomerAuthorizationDocumentAsActive } from '@/lib/operations/db.part-1'
+import { restorePowerOfAttorneyIfRevoked, revokePowerOfAttorney, savePowerOfAttorney, setCustomerAuthorizationDocumentAsActive } from '@/lib/operations/db.part-1'
 
 type Row = Record<string, unknown>
 type Write = { table: string; op: 'update' | 'insert'; id: unknown; payload: Row }
@@ -428,5 +428,67 @@ describe('steg 2: granskningens tillägg', () => {
     // Endast själva insättningen; ingen läsning av en befintlig fullmakt.
     expect(reads.filter((t) => t === 'powers_of_attorney')).toHaveLength(1)
     expect(writes.some((w) => w.op === 'insert' && w.table === 'powers_of_attorney')).toBe(true)
+  })
+})
+
+// Databasspärren 20261219110000 vägrar varje statusbyte ut ur ett slutläge.
+// Formuläret kan bara skicka draft, sent, signed, expired eller revoked, så en
+// anteckning på en ersatt eller avvisad fullmakt behåller sin lagrade status i
+// stället för att byta till en annan slutstatus.
+describe('slutläge som formuläret inte kan välja behålls vid en anteckning', () => {
+  it.each([
+    ['ersatt', 'replaced', { ...SIGNED, status: 'replaced' }],
+    ['ersatt (superseded)', 'superseded', { ...SIGNED, status: 'superseded' }],
+    ['annullerad', 'annulled', { ...SIGNED, status: 'annulled' }],
+    ['avvisad', 'rejected', { status: 'rejected', signed_at: null }],
+  ])('en %s fullmakt får en anteckning och behåller sin status', async (_label, status, poa) => {
+    seed(poa)
+
+    const saved = await savePowerOfAttorney(client(), formSave({ status: 'revoked', signed_at: null }))
+
+    expect(saved.status).toBe(status)
+    expect(poaRow()).toMatchObject({ status, notes: 'Ny anteckning' })
+    expect(poaWrites().map((w) => w.payload.status)).toEqual([status])
+  })
+
+  it.each([
+    ['ersatt', { ...SIGNED, status: 'replaced' }, 'signed' as const],
+    ['avvisad', { status: 'rejected', signed_at: null }, 'draft' as const],
+  ])('en %s fullmakt kan fortfarande inte sparas tillbaka i kraft', async (_label, poa, status) => {
+    seed(poa)
+
+    await expect(savePowerOfAttorney(client(), formSave({ status }))).rejects.toThrow(/ny fullmakt krävs/i)
+    expect(writes).toEqual([])
+  })
+})
+
+describe('återkallelse av en fullmakt', () => {
+  it('en signerad fullmakt återkallas med tidpunkt', async () => {
+    seed(SIGNED)
+
+    const revoked = await revokePowerOfAttorney(client(), { powerOfAttorneyId: POA, reason: 'Kunden återkallade' })
+
+    expect(revoked.status).toBe('revoked')
+    expect(revoked.revoked_at).toEqual(expect.any(String))
+  })
+
+  it('en redan återkallad fullmakt behåller sin återkallelsetid', async () => {
+    seed({ ...SIGNED, status: 'revoked', revoked_at: '2026-11-15T10:00:00Z' })
+
+    const revoked = await revokePowerOfAttorney(client(), { powerOfAttorneyId: POA, reason: 'Ny anteckning' })
+
+    expect(revoked).toMatchObject({ status: 'revoked', revoked_at: '2026-11-15T10:00:00Z' })
+  })
+
+  it.each([
+    ['utgången', { ...SIGNED, status: 'expired' }, 'expired'],
+    ['ersatt', { ...SIGNED, status: 'replaced' }, 'replaced'],
+    ['avvisad', { status: 'rejected', signed_at: null }, 'rejected'],
+  ])('en %s fullmakt är redan avslutad: inget skrivs och felet säger varför', async (_label, poa, state) => {
+    seed(poa)
+
+    await expect(revokePowerOfAttorney(client(), { powerOfAttorneyId: POA }))
+      .rejects.toThrow(new RegExp(`redan avslutad \\(${state}\\)`))
+    expect(writes).toEqual([])
   })
 })
