@@ -6,9 +6,14 @@
 import {
   readCustomerCreditBalance,
   type CustomerCreditBalance,
-  type CustomerCreditNoteBalance,
 } from '@/lib/billing/customerCreditBalance'
-import { formatSek } from '@/lib/customer-portal/format'
+import {
+  PENDING_CREDIT_REMAINING_LABEL,
+  PENDING_CREDIT_TITLE,
+  pendingCreditAllocationText,
+  pendingCreditStatusText,
+} from '@/lib/billing/creditDisplay'
+import { formatSek } from '@/lib/format/money'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { SectionCard } from './billing-metering/shared'
 
@@ -22,19 +27,13 @@ type CardProps = {
 
 type ViewState = { kind: 'ready'; balance: CustomerCreditBalance } | { kind: 'unavailable' } | { kind: 'failed' }
 
-function noteStatus(note: CustomerCreditNoteBalance): string {
-  if (note.remainingIncVat <= 0) return 'Helt avdragen'
-  if (!note.deductible) return 'Dras inte av automatiskt (originalfakturan skickades inte via Capway)'
-  return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
-}
-
 /** Presentational part, rendered from an already scoped read. */
 export function CustomerPendingCreditView({ state }: { state: ViewState }) {
   const description = 'Kreditnotor dras av på kundens nästa faktura. Originalfakturan visar alltid sitt fulla belopp för kunden.'
   if (state.kind !== 'ready') {
     return (
       <section data-testid="customer-pending-credit">
-        <SectionCard title="Kredit till nästa faktura" description={description}>
+        <SectionCard title={PENDING_CREDIT_TITLE} description={description}>
           <p className="text-sm text-slate-700" role="status">
             {state.kind === 'unavailable' ? 'Kreditsaldot är inte tillgängligt ännu.' : 'Kreditsaldot kunde inte läsas just nu.'}
           </p>
@@ -45,7 +44,7 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
   const { notes, pendingIncVat } = state.balance
   return (
     <section data-testid="customer-pending-credit">
-      <SectionCard title="Kredit till nästa faktura" description={description}>
+      <SectionCard title={PENDING_CREDIT_TITLE} description={description}>
         <div className="space-y-4">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">Dras på nästa faktura</div>
@@ -62,7 +61,7 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
                     <th scope="col" className="py-2 pr-4">Datum</th>
                     <th scope="col" className="py-2 pr-4">Originalfaktura</th>
                     <th scope="col" className="py-2 pr-4 text-right">Belopp</th>
-                    <th scope="col" className="py-2 pr-4 text-right">Kvar att dra av</th>
+                    <th scope="col" className="py-2 pr-4 text-right">{PENDING_CREDIT_REMAINING_LABEL}</th>
                     <th scope="col" className="py-2">Status och avdrag</th>
                   </tr>
                 </thead>
@@ -75,14 +74,16 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
                       <td className="py-2 pr-4 text-right tabular-nums">{formatSek(note.noteAmountIncVat)}</td>
                       <td className="py-2 pr-4 text-right font-semibold tabular-nums">{formatSek(note.remainingIncVat)}</td>
                       <td className="py-2">
-                        <div>{noteStatus(note)}</div>
+                        <div>{pendingCreditStatusText(note)}</div>
                         {note.allocations.length > 0 ? (
                           <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
                             {note.allocations.map(allocation => (
                               <li key={`${allocation.targetInvoiceId}-${allocation.allocatedAt}`}>
-                                {allocation.releasedAt
-                                  ? `Frigjord ${stockholmDateForInstant(allocation.releasedAt)}: ${formatSek(allocation.amountIncVat)} från faktura ${allocation.targetInvoiceNumber ?? 'utan nummer'} (makulerad)`
-                                  : `Avdragen ${stockholmDateForInstant(allocation.allocatedAt)}: ${formatSek(allocation.amountIncVat)} på faktura ${allocation.targetInvoiceNumber ?? 'utan nummer'}`}
+                                {pendingCreditAllocationText({
+                                  targetInvoiceNumber: allocation.targetInvoiceNumber, amountIncVat: allocation.amountIncVat,
+                                  date: stockholmDateForInstant(allocation.releasedAt ?? allocation.allocatedAt),
+                                  released: allocation.releasedAt !== null,
+                                })}
                               </li>
                             ))}
                           </ul>

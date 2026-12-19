@@ -84,7 +84,7 @@ describe('QB6-4 avdragna kreditnotor och belopp att betala visas', () => {
       deducted: 355, amountToPay: 145, notes: [
         { creditNumber: 'KR-000001', originalInvoiceNumber: 'F-1001', amountIncVat: 145, released: false },
         { creditNumber: 'KR-000002', originalInvoiceNumber: 'F-1001', amountIncVat: 210, released: false },
-      ] })
+      ], credited: 0, maxCreditable: 145 })
     expect(rpc.calls[0].args).toEqual({ p_company_id: COMPANY, p_invoice_ids: [INVOICE] })
   })
 

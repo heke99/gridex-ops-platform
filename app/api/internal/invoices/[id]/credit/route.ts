@@ -5,7 +5,8 @@ import { ApiInputError, readJsonObject } from '@/lib/api/strictRequest'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
 import { supabaseService } from '@/lib/supabase/service'
-import { readSingleCreditCap, singleCreditExceedsAmountToPay } from '@/lib/billing/invoiceCreditDeduction'
+import { readSingleCreditCap, singleCreditExceedsAmountToPay, singleCreditMaxCreditable } from '@/lib/billing/invoiceCreditDeduction'
+import { creditCapExceededMessage } from '@/lib/billing/creditDisplay'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -84,9 +85,13 @@ const singleCreditReceiptSchema = z.object({
   }).strict()).min(1),
 }).strict()
 // QB8-3: a credit on an invoice with deducted credit notes never exceeds what the customer was charged.
-const singleCreditExceedsAmountToPayFault = {
-  status: 409, code: 'single_credit_exceeds_amount_to_pay',
-  error: 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor.',
+// The message names the maximum creditable amount when it is known (shared wording: lib/billing/creditDisplay).
+function singleCreditExceedsAmountToPayResponse(maxCreditable: number | null) {
+  return NextResponse.json({
+    code: 'single_credit_exceeds_amount_to_pay',
+    error: creditCapExceededMessage(maxCreditable),
+    ...(maxCreditable === null ? {} : { max_creditable_inc_vat: maxCreditable.toFixed(2) }),
+  }, { status: 409, headers })
 }
 const singleCreditFaults = new Map([
   ['42501:single_invoice_credit_forbidden',
@@ -101,7 +106,6 @@ const singleCreditFaults = new Map([
     { status: 409, code: 'single_credit_exceeds_remaining', error: 'Krediten överstiger kvarvarande krediterbart belopp.' }],
   ['23514:single_invoice_credit_line_invalid',
     { status: 409, code: 'single_credit_exceeds_remaining', error: 'Krediten överstiger kvarvarande krediterbart belopp.' }],
-  ['23514:single_invoice_credit_exceeds_amount_to_pay', singleCreditExceedsAmountToPayFault],
   ['23505:single_invoice_credit_idempotency_conflict',
     { status: 409, code: 'single_credit_idempotency_conflict', error: 'Idempotensnyckeln har redan använts för en annan kredit.' }],
 ])
@@ -130,9 +134,9 @@ async function issueSingleCredit(request: NextRequest, id: string) {
     }
     const companyId = await requireAdminOperationalCompany(access.guard)
     // QB8-3: refuse early what certainly exceeds the amount to pay; the database enforces the cap itself.
-    if (singleCreditExceedsAmountToPay(await readSingleCreditCap(companyId, invoiceId), input.data.lines)) {
-      const fault = singleCreditExceedsAmountToPayFault
-      return NextResponse.json({ code: fault.code, error: fault.error }, { status: fault.status, headers })
+    const cap = await readSingleCreditCap(companyId, invoiceId)
+    if (singleCreditExceedsAmountToPay(cap, input.data.lines)) {
+      return singleCreditExceedsAmountToPayResponse(singleCreditMaxCreditable(cap))
     }
     const { data, error } = await supabaseService.rpc('gridex_issue_single_invoice_credit_v1', {
       p_company_id: companyId,
@@ -143,6 +147,11 @@ async function issueSingleCredit(request: NextRequest, id: string) {
       p_lines: input.data.lines?.map(line => ({ line_id: line.line_id.toLowerCase(), amount_ex_vat: line.amount_ex_vat ?? null })) ?? [],
     })
     if (error) {
+      if (`${error.code}:${error.message}` === '23514:single_invoice_credit_exceeds_amount_to_pay') {
+        // The database names the maximum in the error detail ("300.00").
+        const detail = typeof error.details === 'string' && /^[0-9]{1,12}\.[0-9]{2}$/.test(error.details) ? Number(error.details) : null
+        return singleCreditExceedsAmountToPayResponse(detail ?? singleCreditMaxCreditable(cap))
+      }
       const fault = singleCreditFaults.get(`${error.code}:${error.message}`) ??
         (error.code === '23514' ? singleCreditRejected : undefined)
       if (fault) return NextResponse.json({ code: fault.code, error: fault.error }, { status: fault.status, headers })

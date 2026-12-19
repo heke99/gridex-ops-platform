@@ -58,24 +58,44 @@ export function invoiceAmountToPay(invoice: { amount_inc_vat?: unknown; amount_t
   return amount(invoice.amount_to_pay_inc_vat) ?? amount(invoice.amount_inc_vat)
 }
 
+/** QB8-3: the invoice's stored amount to pay and what is already credited on it (inc. VAT). */
+export type SingleCreditCap = {
+  amount_inc_vat: number | string | null
+  amount_to_pay_inc_vat: number | string | null
+  /** Credited on the invoice so far; null when not read (no deduction) or not readable. */
+  credited_amount_inc_vat?: number | null
+}
+
 /**
- * QB8-3 (owner decision 2026-12-19): a credit note on an invoice with deducted credit notes is capped at
- * the amount to pay; crediting more would hand the earlier deduction back a second time. The database
- * enforces the cap (20261219380000). True when a single-invoice credit request certainly exceeds what the customer was charged on an
- * invoice with deducted credit notes. Only decidable cases are refused here (nothing left to pay, or the
- * requested amounts ex. VAT alone exceed the amount to pay); the database decides the rest.
+ * QB8-3 (owner decision 2026-12-19): the most a new credit note may take back on an invoice with deducted
+ * credit notes: its amount to pay minus what is already credited, never below 0. Null when the invoice has
+ * no deduction (the database's ordinary per-line and total caps apply) or the credited sum is unknown.
+ */
+export function singleCreditMaxCreditable(invoice: SingleCreditCap | null | undefined): number | null {
+  const toPay = amount(invoice?.amount_to_pay_inc_vat)
+  if (toPay === null) return null
+  if (toPay <= 0) return 0
+  const credited = amount(invoice?.credited_amount_inc_vat)
+  return credited === null ? null : Math.max(Math.round((toPay - credited) * 100), 0) / 100
+}
+
+/**
+ * QB8-3: true when a single-invoice credit request certainly exceeds what the customer was charged on an
+ * invoice with deducted credit notes. The database enforces the cap (20261219380000); only decidable cases
+ * are refused here (nothing left to credit, or the requested amounts ex. VAT alone exceed the maximum).
  */
 export function singleCreditExceedsAmountToPay(
-  invoice: { amount_inc_vat?: unknown; amount_to_pay_inc_vat?: unknown } | null | undefined,
+  invoice: SingleCreditCap | null | undefined,
   lines: ReadonlyArray<{ amount_ex_vat?: string | null }> | undefined,
 ): boolean {
   const toPay = amount(invoice?.amount_to_pay_inc_vat)
   if (toPay === null) return false
-  if (toPay <= 0) return true
+  const max = singleCreditMaxCreditable(invoice) ?? toPay
+  if (max <= 0) return true
   const requested = (lines ?? []).map(line => amount(line.amount_ex_vat))
   if (requested.length === 0 || requested.some(value => value === null)) return false
   const requestedCents = requested.reduce<number>((sum, value) => sum + Math.round((value as number) * 100), 0)
-  return requestedCents > Math.round(toPay * 100)
+  return requestedCents > Math.round(max * 100)
 }
 
 type CreditCapRow = { id: string; amount_inc_vat: number | string | null; amount_to_pay_inc_vat: number | string | null }
@@ -85,13 +105,18 @@ type CreditCapSelect = {
   }
 }
 
-/** QB8-3: the invoice's own total and stored amount to pay, read within one company; null when not found there. */
-export async function readSingleCreditCap(companyId: string, invoiceId: string): Promise<CreditCapRow | null> {
+/**
+ * QB8-3: the invoice's own total and stored amount to pay, read within one company, and, when credit notes
+ * were deducted on it, what is already credited (company-scoped v2 read). Null when not found there.
+ */
+export async function readSingleCreditCap(companyId: string, invoiceId: string): Promise<(CreditCapRow & SingleCreditCap) | null> {
   const select = tenantDb(companyId).from('customer_invoices')
     .select('id,amount_inc_vat,amount_to_pay_inc_vat') as CreditCapSelect
   const { data, error } = await select.eq('id', invoiceId).maybeSingle()
   if (error) throw error
-  return data
+  if (!data || amount(data.amount_to_pay_inc_vat) === null) return data
+  const totals = await readInvoiceCreditTotalsV2(companyId, [invoiceId])
+  return { ...data, credited_amount_inc_vat: totals?.get(invoiceId)?.credited_amount ?? null }
 }
 
 export function parseInvoiceCreditTotalsRow(row: Row): InvoiceCreditTotalsV2 | null {

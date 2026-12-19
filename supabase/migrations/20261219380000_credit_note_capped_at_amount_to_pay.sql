@@ -16,7 +16,8 @@
 --     egen proportion på öret. Rader med negativt belopp tas först, så att
 --     helkrediten alltid blir exakt taket;
 --   * en rad- eller beloppskredit som skulle överstiga taket nekas med
---     single_invoice_credit_exceeds_amount_to_pay (23514);
+--     single_invoice_credit_exceeds_amount_to_pay (23514); felets DETAIL är
+--     det som högst kan krediteras ("300.00") så att meddelandet kan ange det;
 --   * fakturan blir 'credited' när det som återstår under taket är 0,00;
 --   * kvittots kvarvarande belopp räknas mot taket.
 -- Totalvakten vid commit prövar samma tak, så även en skrivare som går förbi
@@ -231,7 +232,7 @@ BEGIN
   credit_cap := coalesce(invoice.amount_to_pay_inc_vat, invoice.amount_inc_vat);
   cap_left := credit_cap - credited_total;
   IF capped AND cap_left <= 0 THEN
-    RAISE EXCEPTION 'single_invoice_credit_exceeds_amount_to_pay' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'single_invoice_credit_exceeds_amount_to_pay' USING ERRCODE = '23514', DETAIL = '0.00';
   END IF;
 
   FOR line IN
@@ -292,7 +293,8 @@ BEGIN
     RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
   END IF;
   IF capped AND credited_total - (total_ex + total_vat) > credit_cap THEN
-    RAISE EXCEPTION 'single_invoice_credit_exceeds_amount_to_pay' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'single_invoice_credit_exceeds_amount_to_pay' USING ERRCODE = '23514',
+      DETAIL = round(credit_cap - credited_total, 2)::numeric(14,2)::text;
   END IF;
 
   INSERT INTO gridex_invoice_groups.single_credit_series AS s (company_id, last_value) VALUES (p_company_id, 1)

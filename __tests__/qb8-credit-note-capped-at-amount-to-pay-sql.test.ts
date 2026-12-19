@@ -142,7 +142,7 @@ describe('QB8-3 kredit av en faktura med avdragna kreditnotor', () => {
     const a = await deductedNextInvoice()
     // 250 kr exkl. moms = 312,50 kr: inom radens belopp men över de 300 kr kunden debiterades.
     await expect(issue(companyA, a.next, 'next-amount-a1', [{ line_id: a.energy, amount_ex_vat: '250' }]))
-      .rejects.toThrow('single_invoice_credit_exceeds_amount_to_pay')
+      .rejects.toMatchObject({ message: 'single_invoice_credit_exceeds_amount_to_pay', code: '23514', detail: '300.00' })
     expect(await creditedOn(a.next)).toBe('0.00')
     const fee = await issue(companyA, a.next, 'next-lines-a1', [{ line_id: a.fee }])
     expect(fee).toMatchObject({ amountIncVat: '-125.00', originalStatus: 'sent', creditedAmountIncVat: '125.00',
@@ -157,7 +157,8 @@ describe('QB8-3 kredit av en faktura med avdragna kreditnotor', () => {
     const note = await issue(companyA, a.original, 'original-credit-a2', [{ line_id: a.originalLine, amount_ex_vat: '400' }])
     await deduct(companyA, note, a.next)
     expect(await invoice(a.next)).toMatchObject({ deducted: '500.00', to_pay: '0.00' })
-    await expect(issue(companyA, a.next, 'next-full-credit-a4')).rejects.toThrow('single_invoice_credit_exceeds_amount_to_pay')
+    await expect(issue(companyA, a.next, 'next-full-credit-a4')).rejects.toMatchObject({
+      message: 'single_invoice_credit_exceeds_amount_to_pay', detail: '0.00' })
     await expect(issue(companyA, a.next, 'next-lines-a2', [{ line_id: a.fee }])).rejects.toThrow('single_invoice_credit_exceeds_amount_to_pay')
   })
 

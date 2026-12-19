@@ -1,25 +1,13 @@
 import type { CustomerConsumptionReviewReason } from '@/lib/customer-portal/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { creditDeductionLineText, creditDeductionSummaryText, type DeductionNoteText } from '@/lib/billing/creditDisplay'
 
 /** Established customer-visible invoice statuses shared by web and API readers. */
 export const PORTAL_PUBLISHED_INVOICE_STATUSES = [
   'issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited',
 ] as const
 
-export function formatSek(value: number | null | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('sv-SE', {
-    style: 'currency',
-    currency: 'SEK',
-    maximumFractionDigits: 2,
-  }).format(value)
-}
-
-export function formatInvoiceMoney(value: number | null | undefined, currency: string | null | undefined): string {
-  if (currency == null || currency === 'SEK') return formatSek(value)
-  if (typeof value !== 'number' || !Number.isFinite(value) || !/^[A-Z]{3}$/.test(currency)) return '—'
-  return new Intl.NumberFormat('sv-SE', { style: 'currency', currency }).format(value)
-}
+export { formatInvoiceMoney, formatSek } from '@/lib/format/money'
 
 /**
  * The credit line shown on a portal invoice. QB8-1 (owner decision 2026-12-19): a credit note issued against
@@ -37,14 +25,13 @@ export function portalInvoiceCreditLine(invoice: {
 /**
  * QB6-4: one line per credit note deducted on the invoice, e.g.
  * "Avdrag kreditnota KR-000001 (faktura F-1001): −145,00 kr". Released deductions (cancelled invoice) are marked.
+ * Same text as the staff invoice view (lib/billing/creditDisplay).
  */
 export function portalInvoiceDeductionLines(invoice: {
-  deducted_credit_notes?: Array<{ creditNumber: string; originalInvoiceNumber: string; amountIncVat: number; released: boolean }> | null
+  deducted_credit_notes?: ReadonlyArray<DeductionNoteText> | null
   currency: string | null | undefined
 }): string[] {
-  return (invoice.deducted_credit_notes ?? []).map(note =>
-    `Avdrag kreditnota ${note.creditNumber} (faktura ${note.originalInvoiceNumber}): −${formatInvoiceMoney(note.amountIncVat, invoice.currency)}`
-    + (note.released ? ' · frigjord, dras på en senare faktura' : ''))
+  return (invoice.deducted_credit_notes ?? []).map(note => creditDeductionLineText(note, invoice.currency))
 }
 
 /** QB6-4: "Avdragna kreditnotor: … · Att betala: …" when credit notes were deducted, otherwise null. */
@@ -53,11 +40,7 @@ export function portalInvoiceDeductionSummary(invoice: {
   amount_to_pay?: number | null
   currency: string | null | undefined
 }): string | null {
-  const deducted = invoice.credit_deducted_amount
-  const toPay = invoice.amount_to_pay
-  if (typeof deducted !== 'number' || !Number.isFinite(deducted) || deducted <= 0
-    || typeof toPay !== 'number' || !Number.isFinite(toPay)) return null
-  return `Avdragna kreditnotor: ${formatInvoiceMoney(deducted, invoice.currency)} · Att betala: ${formatInvoiceMoney(toPay, invoice.currency)}`
+  return creditDeductionSummaryText(invoice.credit_deducted_amount, invoice.amount_to_pay, invoice.currency)
 }
 
 export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
