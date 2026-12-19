@@ -5,6 +5,8 @@ import { unstable_rethrow } from 'next/navigation'
 import { isPlatformAdminContext, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { CompanyFTaxError, parseCompanyFTaxForm, saveCompanyFTax } from '@/lib/tenant/companyFTax'
+import { CompanySenderSettingsError, parseCompanySenderForm, saveCompanySenderSettings } from '@/lib/email/companyEmailSettings'
+import { checkDomainVerification, startDomainVerification } from '@/lib/email/domainVerification'
 
 export type CompanySenderTaxActionState = { ok: boolean; message: string }
 
@@ -29,7 +31,7 @@ async function requireCompanySettingsWrite(companyId: string) {
 
 function failure(error: unknown, fallback: string): CompanySenderTaxActionState {
   unstable_rethrow(error)
-  if (error instanceof CompanyFTaxError) return { ok: false, message: error.message }
+  if (error instanceof CompanyFTaxError || error instanceof CompanySenderSettingsError) return { ok: false, message: error.message }
   if (error instanceof Error && /behörighet|Forbidden|Unauthorized|pausat/.test(error.message)) {
     return { ok: false, message: 'Du saknar behörighet att ändra bolagets inställningar.' }
   }
@@ -67,4 +69,84 @@ export async function saveCompanyFTaxAction(
   } catch (error) {
     return failure(error, 'F-skatteuppgiften kunde inte sparas.')
   }
+}
+
+export async function saveCompanySenderAction(
+  _state: CompanySenderTaxActionState,
+  formData: FormData,
+): Promise<CompanySenderTaxActionState> {
+  const companyId = companyIdFrom(formData)
+  try {
+    if (!companyId) return { ok: false, message: 'Bolag saknas.' }
+    const admin = await requireCompanySettingsWrite(companyId)
+    const input = parseCompanySenderForm(formData)
+    const { before, after, verificationReset } = await saveCompanySenderSettings(companyId, input)
+    await logAdminActionAndUsage({
+      companyId,
+      actorUserId: admin.userId,
+      entityType: 'company_email_settings',
+      entityId: companyId,
+      action: 'company_email_sender_saved',
+      label: 'Bolagets e-postavsändare sparad',
+      oldValues: before ? { sender_name: before.sender_name, sender_email: before.sender_email, reply_to_email: before.reply_to_email,
+        support_email: before.support_email, domain: before.domain, verification_status: before.verification_status } : null,
+      newValues: { sender_name: after.sender_name, sender_email: after.sender_email, reply_to_email: after.reply_to_email,
+        support_email: after.support_email, domain: after.domain, verification_status: after.verification_status },
+      source: 'company_settings',
+    }).catch(() => undefined)
+    revalidatePath(PAGE_PATH)
+    return {
+      ok: true,
+      message: verificationReset
+        ? 'Avsändaren sparades. Verifiera domänen; tills dess skickas e-post från plattformens avsändare.'
+        : 'Avsändaren sparades. Domänen är fortsatt verifierad.',
+    }
+  } catch (error) {
+    return failure(error, 'Avsändaren kunde inte sparas.')
+  }
+}
+
+async function runVerification(formData: FormData, step: 'start' | 'check'): Promise<CompanySenderTaxActionState> {
+  const companyId = companyIdFrom(formData)
+  try {
+    if (!companyId) return { ok: false, message: 'Bolag saknas.' }
+    const admin = await requireCompanySettingsWrite(companyId)
+    const result = step === 'start' ? await startDomainVerification(companyId) : await checkDomainVerification(companyId)
+    await logAdminActionAndUsage({
+      companyId,
+      actorUserId: admin.userId,
+      entityType: 'company_email_settings',
+      entityId: companyId,
+      action: step === 'start' ? 'company_email_domain_verification_started' : 'company_email_domain_verification_checked',
+      label: step === 'start' ? 'Domänverifiering startad' : 'Domänverifiering kontrollerad',
+      newValues: { status: result.status },
+      source: 'company_settings',
+    }).catch(() => undefined)
+    revalidatePath(PAGE_PATH)
+    return {
+      ok: true,
+      message: result.status === 'verified'
+        ? 'Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare.'
+        : 'Domänen är inte verifierad ännu. Lägg in DNS-posterna hos domänleverantören och kontrollera igen.',
+    }
+  } catch (error) {
+    if (error instanceof Error && /^(Ange en giltig domän|Avsändarmail måste|E-postinställningar saknas)/.test(error.message)) {
+      return { ok: false, message: error.message }
+    }
+    return failure(error, 'Domänen kunde inte kontrolleras. Försök igen senare.')
+  }
+}
+
+export async function startCompanySenderVerificationAction(
+  _state: CompanySenderTaxActionState,
+  formData: FormData,
+): Promise<CompanySenderTaxActionState> {
+  return runVerification(formData, 'start')
+}
+
+export async function checkCompanySenderVerificationAction(
+  _state: CompanySenderTaxActionState,
+  formData: FormData,
+): Promise<CompanySenderTaxActionState> {
+  return runVerification(formData, 'check')
 }

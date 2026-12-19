@@ -8,6 +8,7 @@ import {
 import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
+import { assertOutboxSenderAllowed } from "./companyEmailSettings";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from "@/lib/gdpr/restriction";
 
@@ -589,6 +590,8 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     throw new Error("Ämnesrad saknas för e-postutskicket.");
   if (!clean(row.html_body))
     throw new Error("Mallinnehåll saknas för e-postutskicket.");
+  // Owner decision B: only the platform sender or this company's own still verified sender.
+  await assertOutboxSenderAllowed(row.company_id, row.from_email!);
 
   if (row.email_type === SIGNATURE_EMAIL_TYPE) await requireCurrentSignatureEmail(row);
   const customerResend = row.branding_snapshot?.customer_card_resend === true;

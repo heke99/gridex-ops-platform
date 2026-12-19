@@ -305,6 +305,7 @@ beforeEach(() => {
   io.rows.company_email_settings = [{
     id: id(60), company_id: COMPANY, verification_status: 'verified', is_active: true,
     sender_name: 'Synthetic electricity', sender_email: 'sender@example.invalid', sender_mode: 'verified_domain',
+    domain: 'example.invalid',
   }]
   io.rows.company_email_templates = DEFAULT_EMAIL_TEMPLATES.map((row, index) => ({ id: id(100 + index), company_id: COMPANY, language: 'sv', is_active: true, ...row }))
   io.rows.email_event_rules = DEFAULT_EMAIL_EVENT_RULES.map(row => ({ company_id: COMPANY, enabled: true, is_active: true, ...row }))

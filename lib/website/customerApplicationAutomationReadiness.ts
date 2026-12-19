@@ -55,7 +55,7 @@ function templateRenderCheck(
 export async function evaluateCustomerApplicationAutomationReadiness(companyId: string): Promise<CustomerApplicationAutomationReadiness> {
   const [automationUser, sender, templates, rules, manualMailbox, contacts, runtimeContract] = await Promise.all([
     validateAutomationUserConfig(),
-    supabaseService.from('company_email_settings').select('verification_status,is_active,sender_mode,fallback_allowed,sender_email,sender_name').eq('company_id', companyId).in('verification_status', ['verified', 'completed', 'active']).limit(1),
+    supabaseService.from('company_email_settings').select('verification_status,is_active,sender_mode,fallback_allowed,sender_email,sender_name,domain').eq('company_id', companyId).in('verification_status', ['verified', 'completed', 'active']).limit(1),
     supabaseService.from('company_email_templates').select('id,company_id,template_key,name,subject,body_html,body_text,language,is_active,created_at,updated_at').eq('company_id', companyId).eq('language', 'sv'),
     supabaseService.from('email_event_rules').select('event_key,template_key,enabled,is_active').eq('company_id', companyId),
     supabaseService.from('manual_communication_mailboxes').select('id,company_id').eq('environment', 'production').eq('is_active', true).eq('is_verified', true).or(`company_id.is.null,company_id.eq.${companyId}`).limit(1),
