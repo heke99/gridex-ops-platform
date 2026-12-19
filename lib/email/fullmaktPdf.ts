@@ -6,7 +6,14 @@
 // minimal, valid paginated PDF (Helvetica + WinAnsiEncoding so Swedish
 // characters render) from the locked POA/legal snapshot.
 //
+// The bytes record the approval only: parties, facility, approved validity,
+// text and consent proof. Today's lifecycle status never enters the document.
+//
 // The output is a base64 string ready for the e-mail attachment payload.
+
+/** Where a section's values come from. `acceptance` is evidence frozen when the
+ * customer approved; `registry` marks a legacy capture read at archiving time. */
+export type FullmaktPdfProvenance = 'acceptance' | 'registry'
 
 export type FullmaktPdfInput = {
   caseReference?: string | null
@@ -17,8 +24,21 @@ export type FullmaktPdfInput = {
   siteAddress?: string | null
   sitePostalCode?: string | null
   siteCity?: string | null
+  /** Anläggnings-ID known at approval. Unknown is stated, never left blank. */
+  facilityId?: string | null
+  meteringPointId?: string | null
+  /** Immutable OPS reference that tells two facilities at one address apart. */
+  facilityReference?: string | null
+  /** The legal fullmakt holder (fullmaktshavare). */
   representativeName?: string | null
   representativeOrganizationNumber?: string | null
+  /** A separate workspace that performs the work for the holder, if any. */
+  executorName?: string | null
+  executorOrganizationNumber?: string | null
+  validFrom?: string | null
+  /** Last valid day as approved (inclusive). */
+  validTo?: string | null
+  provenance?: Partial<Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance>>
   legalTextTitle?: string | null
   legalTextVersion?: string | null
   legalTextVersionId?: string | null
@@ -33,6 +53,18 @@ export type FullmaktPdfInput = {
   signerIpAddress?: string | null
   bankidVerified?: boolean
   bankidReference?: string | null
+}
+
+/** The standard WinAnsi font cannot show these characters. Nothing is replaced
+ * or dropped: the approval stays as captured and archiving can be retried once a
+ * Unicode font is available. */
+export class FullmaktPdfUnsupportedCharactersError extends Error {
+  readonly code = 'poa_pdf_unsupported_characters'
+  constructor(readonly codePoints: string[]) {
+    super(`Fullmaktsunderlaget innehåller Unicode-tecken (${codePoints.join(', ')}) som kräver ett annat PDF-teckensnitt. `
+      + 'Godkännandet och originaltexten har inte ändrats. PDF:en kan skapas när ett Unicode-teckensnitt finns.')
+    this.name = 'FullmaktPdfUnsupportedCharactersError'
+  }
 }
 
 const TITLE = 'Fullmakt och godkännandeverifikat'
@@ -50,15 +82,26 @@ function pdfEscape(value: string): string {
     .replace(/[\r\n\t]+/g, ' ')
 }
 
+const WIN_ANSI: Record<number, number> = { 8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135,
+  710: 136, 8240: 137, 352: 138, 8249: 139, 338: 140, 381: 142, 8216: 145, 8217: 146, 8220: 147, 8221: 148,
+  8226: 149, 8211: 150, 8212: 151, 732: 152, 8482: 153, 353: 154, 8250: 155, 339: 156, 382: 158, 376: 159 }
+const winAnsiSupported = (point: number) => point >= 32 && point <= 126 || point >= 160 && point <= 255 || Boolean(WIN_ANSI[point])
+
+function unsupportedCodePoints(lines: string[]): string[] {
+  const found = new Set<string>()
+  for (const line of lines) for (const character of pdfEscape(line).normalize('NFC')) {
+    const point = character.codePointAt(0)!
+    if (!winAnsiSupported(point)) found.add(`U+${point.toString(16).toUpperCase().padStart(4, '0')}`)
+  }
+  return [...found].sort()
+}
+
 function winAnsi(value: string): string {
-  const mappings: Record<number, number> = { 8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135,
-    710: 136, 8240: 137, 352: 138, 8249: 139, 338: 140, 381: 142, 8216: 145, 8217: 146, 8220: 147, 8221: 148,
-    8226: 149, 8211: 150, 8212: 151, 732: 152, 8482: 153, 353: 154, 8250: 155, 339: 156, 382: 158, 376: 159 }
   return Array.from(value.normalize('NFC'), (character) => {
     const point = character.codePointAt(0)!
     if (point >= 32 && point <= 126 || point >= 160 && point <= 255) return character
-    if (mappings[point]) return String.fromCharCode(mappings[point])
-    throw new Error('Fullmaktstexten innehåller Unicode-tecken som kräver ett annat PDF-teckensnitt. Originaltexten har inte ändrats.')
+    if (WIN_ANSI[point]) return String.fromCharCode(WIN_ANSI[point])
+    throw new FullmaktPdfUnsupportedCharactersError([`U+${point.toString(16).toUpperCase().padStart(4, '0')}`])
   }).join('')
 }
 
@@ -80,10 +123,18 @@ function wrap(line: string, maxChars = 90): string[] {
   return out
 }
 
+const SECTION_NAMES = { holder: 'fullmaktshavare', customer: 'kund', facility: 'anläggning', validity: 'giltighet' } as const
+
 export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
   const address = [val(input.siteAddress), [val(input.sitePostalCode), val(input.siteCity)].filter((p) => p !== '-').join(' ')]
     .filter((p) => p && p !== '-')
     .join(', ')
+  const facilityId = input.facilityId?.trim() || null
+  const meteringPointId = input.meteringPointId?.trim() || null
+  const hasFacility = Boolean(address || facilityId || meteringPointId || input.facilityReference?.trim())
+  const executor = input.executorName?.trim() || null
+  const unfrozen = (Object.keys(SECTION_NAMES) as Array<keyof typeof SECTION_NAMES>)
+    .filter((section) => input.provenance?.[section] === 'registry').map((section) => SECTION_NAMES[section])
 
   const lines = [
     TITLE,
@@ -95,11 +146,23 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     'Fullmaktsgivare (kund):',
     `  Namn: ${val(input.customerName)}`,
     `  Person-/organisationsnummer: ${val(input.customerIdentity)}`,
-    `  Anläggningsadress: ${address || '-'}`,
+    '',
+    'Anläggning:',
+    ...(hasFacility ? [
+      `  Anläggningsadress: ${address || 'saknades vid godkännandet'}`,
+      `  Anläggnings-ID: ${facilityId ?? 'okänt vid godkännandet'}`,
+      ...(meteringPointId && meteringPointId !== facilityId ? [`  Mätpunkts-ID: ${meteringPointId}`] : []),
+      `  Anläggningsreferens: ${val(input.facilityReference)}`,
+    ] : ['  Ingen enskild anläggning angavs vid godkännandet.']),
     '',
     'Befullmäktigad (ombud):',
     `  ${val(input.representativeName)} företräder kunden gentemot nätägaren.`,
     `  Organisationsnummer: ${val(input.representativeOrganizationNumber)}`,
+    ...(executor ? [`  Utförs av: ${executor}${input.executorOrganizationNumber?.trim() ? ` (org.nr ${input.executorOrganizationNumber.trim()})` : ''} för fullmaktshavarens räkning.`] : []),
+    '',
+    'Giltighet enligt godkännandet:',
+    `  Giltig från: ${val(input.validFrom)}`,
+    `  Sista giltighetsdag: ${input.validTo?.trim() || 'ingen sista dag angavs vid godkännandet'}`,
     '',
     'Omfattning:',
     ...(input.signedScopes?.length
@@ -124,6 +187,8 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     `  BankID-signatur: ${input.bankidVerified ? 'verifierad' : 'inte verifierad'}`,
     ...(input.bankidVerified && input.bankidReference ? [`  BankID-referens: ${input.bankidReference}`] : []),
     '  Ett registrerat formulärgodkännande innebär inte i sig BankID-signering.',
+    ...(unfrozen.length ? ['', 'Uppgifternas ursprung:',
+      `  Uppgifter om ${unfrozen.join(', ')} frystes inte vid godkännandet. De lästes ur registret när dokumentet skapades och ska kontrolleras mot den godkända texten.`] : []),
   ]
 
   return lines.flatMap((line) => (line ? wrap(line) : ['']))
@@ -133,6 +198,10 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
 // latin1 (WinAnsi) so å/ä/ö render in the standard Helvetica font.
 export function renderFullmaktPdf(input: FullmaktPdfInput): Buffer {
   const lines = buildFullmaktPdfLines(input)
+  const headerLines = [`Verifikatsnummer: ${val(input.verificationReference)}`, `Fullmaktsreferens: ${val(input.reference ?? input.powerOfAttorneyId)}`]
+  // Check every character before any byte is produced, and report them all at once.
+  const unsupported = unsupportedCodePoints([...headerLines, ...lines])
+  if (unsupported.length) throw new FullmaktPdfUnsupportedCharactersError(unsupported)
   const perPage = 47
   const pageCount = Math.max(1, Math.ceil(lines.length / perPage))
   if (pageCount > 100) throw new Error('Fullmaktsunderlaget är för stort för automatisk PDF-generering.')

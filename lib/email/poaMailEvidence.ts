@@ -29,9 +29,92 @@ export function poaMailEvidence(poa: Row) {
   }
 }
 
-export function poaMailEvidenceFingerprint(poa: Row): string {
+/** Written only by the database at the moment of acceptance (see
+ * 20261219130000_freeze_poa_acceptance_parties.sql). Never derived from today's registry. */
+export const POA_ACCEPTANCE_PARTIES_SCHEMA = 'gridex_poa_acceptance_parties_v1'
+export function poaAcceptanceParties(poa: Row): Row | null {
+  const frozen = record(record(poa.evidence_payload).acceptance_parties)
+  return frozen.schema === POA_ACCEPTANCE_PARTIES_SCHEMA && frozen.captured_by === 'database_trigger' ? frozen : null
+}
+
+/** The validity the customer approved: the signing snapshot or the database
+ * freeze at acceptance. Only a legacy capture without either falls back to the row. */
+export function poaApprovedValidity(poa: Row): { validFrom: string | null; validTo: string | null; frozen: boolean } {
+  const snapshot = record(poa.fullmakt_snapshot)
+  if (clean(snapshot.valid_from) || clean(snapshot.valid_to)) return { validFrom: clean(snapshot.valid_from), validTo: clean(snapshot.valid_to), frozen: true }
+  const frozen = poaAcceptanceParties(poa)
+  if (frozen) {
+    const validity = record(frozen.validity)
+    return { validFrom: clean(validity.valid_from), validTo: clean(validity.valid_to) ?? clean(validity.valid_until), frozen: true }
+  }
+  return { validFrom: clean(poa.valid_from), validTo: clean(poa.valid_to) ?? clean(poa.valid_until), frozen: false }
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value as Row).sort().map((key) => [key, canonical((value as Row)[key])]))
+  }
+  return value === undefined ? null : value
+}
+const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+
+/** V1 covers only the consent proof. Kept unchanged so every stored V1 binding still verifies. */
+export function poaEvidenceFingerprintV1(poa: Row): string {
   return createHash('sha256').update(JSON.stringify({ ...poaMailEvidence(poa), accepted_at: poa.accepted_at,
     signed_at: poa.signed_at, signer_name: poa.signer_name, signer_identity_number: poa.signer_identity_number, method: poa.method })).digest('hex')
+}
+
+/** The customer who approved. A verified canonical merge moves the POA row, not
+ * its approval: frozen evidence, then the archived binding, then the row. */
+export function poaEvidenceCustomerId(poa: Row): string | null {
+  const frozen = record(poaAcceptanceParties(poa)?.customer)
+  const archive = record(record(poa.metadata).document_archive)
+  return clean(frozen.customer_id) ?? clean(record(poa.fullmakt_snapshot).customer_id)
+    ?? (archive.evidence_fingerprint_version === 2 ? clean(archive.evidence_customer_id) : null) ?? clean(poa.customer_id)
+}
+
+/** V2 covers the whole immutable approval record: party and object references,
+ * text and version, approved validity, signer, scope and consent proof. Lifecycle
+ * fields (status, revocation, archive pointers, notes) are deliberately excluded. */
+export function poaEvidenceFingerprintV2(poa: Row, customerId: string | null = poaEvidenceCustomerId(poa)): string {
+  const evidence = record(poa.evidence_payload), validity = poaApprovedValidity(poa)
+  return sha256({
+    schema: 'gridex_poa_evidence_v2', power_of_attorney_id: clean(poa.id), company_id: clean(poa.company_id), customer_id: customerId,
+    facility: { customer_site_id: clean(poa.customer_site_id) ?? clean(poa.site_id), metering_point_id: clean(poa.metering_point_id) },
+    proof: poaMailEvidence(poa), source: clean(poa.source), scope: clean(poa.scope),
+    legal_text_version_id: clean(poa.legal_text_version_id), legal_bundle_version_document_id: clean(poa.legal_bundle_version_document_id),
+    approved_validity: { valid_from: validity.validFrom, valid_to: validity.validTo },
+    // The consent instant shown on the original. A later verification time is lifecycle, not approval.
+    accepted_at: clean(poa.accepted_at) ?? clean(poa.signed_at),
+    signer_name: clean(poa.signer_name), signer_identity_number: clean(poa.signer_identity_number), method: clean(poa.method),
+    fullmakt_snapshot: record(poa.fullmakt_snapshot), acceptance_parties: poaAcceptanceParties(poa),
+    original: { signature_request_id: clean(evidence.signature_request_id), signature_snapshot_sha256: clean(evidence.signature_snapshot_sha256),
+      capture_source: clean(evidence.capture_source), legal_bundle_version_id: clean(evidence.legal_bundle_version_id),
+      legal_bundle_version_document_id: clean(evidence.legal_bundle_version_document_id), legal_document_sha256: clean(evidence.legal_document_sha256) },
+  })
+}
+
+export const POA_EVIDENCE_FINGERPRINT_VERSION = 2 as const
+/** What a new archive or reservation binds to. */
+export function poaEvidenceBinding(poa: Row) {
+  const customerId = poaEvidenceCustomerId(poa)
+  return { version: POA_EVIDENCE_FINGERPRINT_VERSION, sha256: poaEvidenceFingerprintV2(poa, customerId), customerId }
+}
+
+/** Dispatch on the version stored with the hash. A hash without a version is V1. */
+export function poaEvidenceFingerprintMatches(poa: Row, stored: { sha256: unknown; version?: unknown }): boolean {
+  const hash = clean(stored.sha256)
+  if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return false
+  return stored.version === 2 ? hash === poaEvidenceFingerprintV2(poa) : stored.version == null && hash === poaEvidenceFingerprintV1(poa)
+}
+
+/** The fingerprint this POA's evidence is bound under: the version of its
+ * existing archive (a historic V1 archive keeps verifying as V1), else V2. */
+export function poaMailEvidenceFingerprint(poa: Row): string {
+  const archive = record(record(poa.metadata).document_archive)
+  return clean(archive.evidence_sha256) && archive.evidence_fingerprint_version !== 2
+    ? poaEvidenceFingerprintV1(poa) : poaEvidenceFingerprintV2(poa)
 }
 
 // Electronic consent exported through the API needs an auditable verification

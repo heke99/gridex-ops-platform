@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
-import { renderFullmaktPdf } from '@/lib/email/fullmaktPdf'
-import { poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
+import { renderFullmaktPdf, type FullmaktPdfInput, type FullmaktPdfProvenance } from '@/lib/email/fullmaktPdf'
+import { poaAcceptanceParties, poaApprovedValidity, poaEvidenceBinding, poaEvidenceFingerprintMatches, poaEvidenceFingerprintV2,
+  poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { ensurePoaVerificationReference } from './poaEvidenceCompletion'
 
 type Row = Record<string, unknown>
@@ -129,11 +131,17 @@ function assertArchivePointer(path: string | null, archive: Row) {
   }
 }
 
+/** Which parts of a generated PDF came from evidence frozen at acceptance. */
+export type PoaArchiveIdentity = { source: 'acceptance_parties' | 'legacy_capture'; unfrozen: string[] }
+
 // No overwrite: a signed/uploaded original and its bytes survive later edits
 // to the customer, tenant profile or email templates. New consent gets a new POA.
-export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string) {
+export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string,
+  options: { identity?: PoaArchiveIdentity } = {}) {
   const poa = await readPoa(scope)
   if (evidenceFingerprint(poa) !== expectedEvidenceFingerprint) throw new Error('Fullmaktens underlag ändrades under PDF-genereringen. Läs om underlaget.')
+  // New archives and reservations bind the versioned V2 record; historic V1 hashes are never rewritten.
+  const binding = poaEvidenceBinding(poa)
   const previousPath = clean(poa.document_path)
   const previousArchive = record(record(poa.metadata).document_archive)
   assertArchivePointer(previousPath, previousArchive)
@@ -169,7 +177,8 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
     if (digest !== sha256) {
       const firstPath = archivePrefix + 'fullmakt-' + digest + '.pdf'
       const first = await downloadVerifiedArchive(firstPath, scope, digest)
-      if (pending.evidence_sha256 === expectedEvidenceFingerprint) {
+      // A reservation made before V2 carries an unversioned V1 hash.
+      if (poaEvidenceFingerprintMatches(poa, { sha256: pending.evidence_sha256, version: pending.evidence_fingerprint_version })) {
         archivePath = firstPath
         original = first
       } else {
@@ -179,7 +188,7 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
     }
   } else if (!previousPath) {
     let claim = tenantUpdate(scope.companyId, 'powers_of_attorney', {
-      metadata: { ...metadata, pending_pdf_archive: { sha256, evidence_sha256: expectedEvidenceFingerprint } },
+      metadata: { ...metadata, pending_pdf_archive: { sha256, evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version } },
       updated_at: new Date().toISOString(),
     }).eq('customer_id', scope.customerId).eq('id', scope.powerOfAttorneyId).is('document_path', null)
     claim = version ? claim.eq('updated_at', String(version)) : claim.is('updated_at', null)
@@ -198,7 +207,10 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   delete metadata.pending_pdf_archive
   const archive = { storage_bucket: BUCKET, path: archivePath, sha256: createHash('sha256').update(original).digest('hex'),
     saved_at: new Date().toISOString(), verification_number: poaMailEvidence(poa).verificationReference,
-    evidence_sha256: evidenceFingerprint(poa),
+    evidence_sha256: binding.sha256, evidence_fingerprint_version: binding.version, evidence_customer_id: binding.customerId,
+    // A copied original keeps the provenance recorded when it was generated.
+    ...(options.identity ? { acceptance_identity: options.identity }
+      : !originalUpload && previousArchive.acceptance_identity ? { acceptance_identity: previousArchive.acceptance_identity } : {}),
     ...(originalUpload ? { source_path: previousPath, original_upload: true } :
       previousArchive.original_upload ? { source_path: previousArchive.source_path, original_upload: true } : {}),
     previous_paths: [...previousPaths, ...(previousPath && previousPath !== archivePath ? [previousPath] : [])],
@@ -213,12 +225,104 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   if (!saved.data) {
     const current = await readPoa(scope)
     const currentPath = clean(current.document_path)
-    if (!currentPath || currentPath !== archivePath || evidenceFingerprint(current) !== evidenceFingerprint(poa)) {
+    if (!currentPath || currentPath !== archivePath || poaEvidenceFingerprintV2(current) !== binding.sha256) {
       throw new Error('Fullmakten ändrades samtidigt. Läs om underlaget före arkivering eller utskick.')
     }
     return { path: currentPath, pdf: await downloadVerifiedArchive(currentPath, scope, archive.sha256) }
   }
   return { path: archivePath, pdf: original }
+}
+
+/** The parties at acceptance cannot be established from frozen evidence. No
+ * PDF is generated and the POA must not be used externally until resolved. */
+export class PoaAcceptanceIdentityUncertainError extends Error {
+  readonly code = 'poa_acceptance_identity_uncertain'
+  constructor(readonly uncertain: string[]) {
+    super(`Fullmaktens ${uncertain.join(', ')} vid godkännandet kan inte fastställas ur det frysta underlaget. `
+      + 'Ingen PDF skapas och fullmakten får inte användas externt förrän uppgifterna är utredda.')
+    this.name = 'PoaAcceptanceIdentityUncertainError'
+  }
+}
+
+type PoaPdfParties = Pick<FullmaktPdfInput, 'customerName' | 'customerIdentity' | 'siteAddress' | 'sitePostalCode' | 'siteCity'
+  | 'facilityId' | 'meteringPointId' | 'facilityReference' | 'representativeName' | 'representativeOrganizationNumber'
+  | 'executorName' | 'executorOrganizationNumber' | 'validFrom' | 'validTo'>
+  & { provenance: Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance> }
+
+/** Render only from the database freeze at acceptance and the signing snapshot. */
+function frozenPoaParties(poa: Row, frozen: Row): PoaPdfParties {
+  const holder = record(frozen.holder), executor = record(frozen.executor), customer = record(frozen.customer)
+  const facility = record(frozen.facility), meter = record(frozen.metering_point), signed = record(record(poa.fullmakt_snapshot).customer)
+  const customerName = clean(signed.name) ?? clean(customer.name)
+  const siteId = clean(poa.customer_site_id) ?? clean(poa.site_id), meterId = clean(poa.metering_point_id)
+  const uncertain = [
+    ...(!clean(holder.name) || !clean(holder.organization_number) ? ['fullmaktshavare'] : []),
+    ...(!customerName ? ['kund'] : []),
+    // The POA now points at another facility, or its facility was not found when frozen.
+    ...(clean(facility.site_id) !== siteId || clean(meter.id) !== meterId || (siteId && facility.found !== true) || (meterId && meter.found !== true) ? ['anläggning'] : []),
+  ]
+  if (uncertain.length) throw new PoaAcceptanceIdentityUncertainError(uncertain)
+  const validity = poaApprovedValidity(poa)
+  return {
+    customerName, customerIdentity: clean(signed.identity) ?? clean(customer.identity),
+    siteAddress: clean(facility.street), sitePostalCode: clean(facility.postal_code), siteCity: clean(facility.city),
+    facilityId: clean(facility.facility_id) ?? clean(meter.site_facility_id), meteringPointId: clean(meter.metering_point_id), facilityReference: siteId ?? meterId,
+    representativeName: clean(holder.name), representativeOrganizationNumber: clean(holder.organization_number),
+    executorName: clean(executor.name), executorOrganizationNumber: clean(executor.organization_number),
+    validFrom: validity.validFrom, validTo: validity.validTo,
+    provenance: { holder: 'acceptance', customer: 'acceptance', facility: 'acceptance', validity: 'acceptance' },
+  }
+}
+
+/** Captures made before the acceptance freeze. Frozen sources win (the accepted
+ * legal bundle's tenant profile, the signing snapshot); anything else is read
+ * now and marked as registry data in the PDF and the archive record. */
+async function legacyPoaParties(poa: Row, scope: PoaDocumentScope): Promise<PoaPdfParties> {
+  const snapshot = record(poa.fullmakt_snapshot)
+  const siteId = clean(poa.customer_site_id) ?? clean(poa.site_id), meterId = clean(poa.metering_point_id)
+  const bundleId = clean(snapshot.legal_bundle_version_id) ?? clean(record(snapshot.public_offer).legal_bundle_version_id)
+    ?? clean(record(poa.evidence_payload).legal_bundle_version_id)
+  const none = Promise.resolve({ data: null, error: null })
+  const [customerResult, companyResult, siteResult, meterResult, bundleResult] = await Promise.all([
+    tenantSelect(scope.companyId, 'customers').eq('id', scope.customerId).maybeSingle(),
+    // companies identifies the tenant by its own id, not a company_id column.
+    tenantDb(scope.companyId).unscoped().from('companies').select('*').eq('id', scope.companyId).maybeSingle(),
+    siteId ? tenantSelect(scope.companyId, 'customer_sites').eq('customer_id', scope.customerId).eq('id', siteId).maybeSingle() : none,
+    meterId ? tenantSelect(scope.companyId, 'metering_points', 'id,metering_point_id,meter_point_id,ediel_metering_point_id,site_facility_id').eq('id', meterId).maybeSingle() : none,
+    bundleId ? tenantSelect(scope.companyId, 'legal_bundle_versions', 'id,tenant_legal_profile_snapshot').eq('id', bundleId).maybeSingle() : none,
+  ])
+  for (const result of [customerResult, companyResult, siteResult, meterResult, bundleResult]) if (result.error) throw result.error
+  if (!customerResult.data || !companyResult.data || (siteId && !siteResult.data)) throw new Error('Fullmaktens kund-, tenant- eller anläggningskoppling kunde inte verifieras.')
+  const customer = customerResult.data as Row, company = companyResult.data as Row, site = record(siteResult.data), meter = record(meterResult.data)
+  // A workspace acts for its legal company: the legal company holds the authority.
+  let owner = company
+  const ownerId = clean(company.legal_company_id)
+  if (ownerId) {
+    const ownerResult = await tenantDb(scope.companyId).unscoped().from('companies').select('*').eq('id', ownerId)
+      .eq('normalized_org_number', String(company.normalized_org_number ?? '')).is('legal_company_id', null).maybeSingle()
+    if (ownerResult.error) throw ownerResult.error
+    if (!ownerResult.data) throw new Error('Arbetsytans juridiska bolag kunde inte verifieras för fullmakten.')
+    owner = ownerResult.data as Row
+  }
+  const profile = record(record(bundleResult.data).tenant_legal_profile_snapshot)
+  const bundleHolder = clean(profile.legal_name) && clean(profile.organization_number)
+  const signed = record(snapshot.customer)
+  const validity = poaApprovedValidity(poa)
+  return {
+    customerName: clean(signed.name) ?? clean(customer.company_name) ?? clean(customer.full_name),
+    customerIdentity: clean(signed.identity) ?? clean(customer.org_number) ?? clean(customer.personal_number),
+    siteAddress: clean(site.street), sitePostalCode: clean(site.postal_code), siteCity: clean(site.city),
+    facilityId: clean(site.facility_id) ?? clean(meter.site_facility_id),
+    meteringPointId: clean(meter.metering_point_id) ?? clean(meter.meter_point_id) ?? clean(meter.ediel_metering_point_id),
+    facilityReference: siteId ?? meterId,
+    representativeName: bundleHolder ? clean(profile.legal_name) : clean(owner.legal_name) ?? clean(owner.name),
+    representativeOrganizationNumber: bundleHolder ? clean(profile.organization_number) : clean(owner.org_number) ?? clean(owner.organization_number),
+    executorName: !bundleHolder && ownerId ? clean(company.name) : null,
+    executorOrganizationNumber: null,
+    validFrom: validity.validFrom, validTo: validity.validTo,
+    provenance: { holder: bundleHolder ? 'acceptance' : 'registry', customer: clean(signed.name) ? 'acceptance' : 'registry',
+      facility: siteId || meterId ? 'registry' : 'acceptance', validity: validity.frozen ? 'acceptance' : 'registry' },
+  }
 }
 
 export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
@@ -261,28 +365,92 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   }
   if (!proof.legalText) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
   assertArchivePointer(previousPath, archive)
-  const siteId = clean(poa.customer_site_id) ?? clean(poa.site_id)
-  const [customerResult, companyResult, siteResult] = await Promise.all([
-    tenantSelect(scope.companyId, 'customers').eq('id', scope.customerId).maybeSingle(),
-    // companies identifies the tenant by its own id, not a company_id column.
-    tenantDb(scope.companyId).unscoped().from('companies').select('*').eq('id', scope.companyId).maybeSingle(),
-    siteId ? tenantSelect(scope.companyId, 'customer_sites').eq('customer_id', scope.customerId).eq('id', siteId).maybeSingle() : Promise.resolve({ data: null, error: null }),
-  ])
-  for (const result of [customerResult, companyResult, siteResult]) if (result.error) throw result.error
-  if (!customerResult.data || !companyResult.data || (siteId && !siteResult.data)) throw new Error('Fullmaktens kund-, tenant- eller anläggningskoppling kunde inte verifieras.')
-  const customer = customerResult.data as Row, company = companyResult.data as Row, site = record(siteResult.data)
-  const frozen = record(record(poa.fullmakt_snapshot).customer)
+  // Parties, facility and validity come from the evidence frozen at acceptance.
+  // A capture with that freeze never reads today's company or site registry.
+  const frozen = poaAcceptanceParties(poa)
+  const { provenance, ...parties } = frozen ? frozenPoaParties(poa, frozen) : await legacyPoaParties(poa, scope)
   const pdf = renderFullmaktPdf({
-    powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference,
-    customerName: clean(frozen.name) ?? clean(customer.company_name) ?? clean(customer.full_name),
-    customerIdentity: clean(frozen.identity) ?? clean(customer.org_number) ?? clean(customer.personal_number),
-    siteAddress: clean(site.street), sitePostalCode: clean(site.postal_code), siteCity: clean(site.city),
-    representativeName: clean(company.legal_name) ?? clean(company.name), representativeOrganizationNumber: clean(company.org_number),
+    powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference, ...parties, provenance,
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
     signerIpAddress: proof.signerIpAddress, bankidVerified: proof.bankidVerified, bankidReference: proof.bankidReference,
     acceptedAt: clean(poa.accepted_at) ?? clean(poa.signed_at), signerName: clean(poa.signer_name),
     signerIdentityNumber: clean(poa.signer_identity_number), method: clean(poa.method), source: clean(poa.source),
   })
-  return savePoaPdfArchive(scope, pdf, evidenceFingerprint(poa))
+  const unfrozen = Object.entries(provenance).filter(([, value]) => value === 'registry').map(([key]) => key).sort()
+  return savePoaPdfArchive(scope, pdf, evidenceFingerprint(poa), { identity: { source: frozen ? 'acceptance_parties' : 'legacy_capture', unfrozen } })
+}
+
+export type PoaOriginalRead =
+  | { status: 'verified'; archived: true; path: string; sha256: string; pdf: Buffer; evidence: 'current' | 'changed_since_archive' }
+  | { status: 'original_upload'; archived: false; path: string; sha256: string; pdf: Buffer }
+  | { status: 'missing'; reason: 'not_archived' | 'stored_object_missing' }
+  | { status: 'integrity_failed'; reason: 'archive_pointer_missing' | 'archive_record_mismatch' | 'checksum_mismatch' | 'unreadable_pdf' | 'foreign_path' }
+
+/** Storage read only. A missing object is null; any other storage error is thrown. */
+async function readStoredObject(path: string): Promise<Buffer | null> {
+  const { data, error } = await supabaseService.storage.from(BUCKET).download(path)
+  if (error) {
+    const status = String((error as { statusCode?: unknown; status?: unknown }).statusCode ?? (error as { status?: unknown }).status ?? '')
+    if (['400', '404'].includes(status) || /not.?found/i.test(String((error as { message?: unknown }).message ?? ''))) return null
+    throw error
+  }
+  return data ? Buffer.from(await data.arrayBuffer()) : null
+}
+
+/** View the original: no evidence completion, rendering, upload, reservation or
+ * archive write. A missing original is reported as missing, never created. */
+export async function readPoaOriginal(scope: PoaDocumentScope): Promise<PoaOriginalRead> {
+  const poa = await readPoa(scope)
+  const path = clean(poa.document_path)
+  const archive = record(record(poa.metadata).document_archive)
+  if (!path) return clean(archive.path) || clean(archive.sha256)
+    ? { status: 'integrity_failed', reason: 'archive_pointer_missing' } : { status: 'missing', reason: 'not_archived' }
+  const ownPrefix = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`
+  const owner = archiveOwner(path, scope)
+  if (path.startsWith(ownPrefix) || owner) {
+    const sha256 = clean(archive.sha256)
+    if (!owner || !sha256 || owner.sha256 !== sha256 || archive.path !== path || archive.storage_bucket !== BUCKET) {
+      return { status: 'integrity_failed', reason: 'archive_record_mismatch' }
+    }
+    if (owner.customerId !== scope.customerId && !(await verifiedMergedArchive(path, scope, poa))) return { status: 'integrity_failed', reason: 'foreign_path' }
+    const pdf = await readStoredObject(path)
+    if (!pdf) return { status: 'missing', reason: 'stored_object_missing' }
+    if (createHash('sha256').update(pdf).digest('hex') !== sha256) return { status: 'integrity_failed', reason: 'checksum_mismatch' }
+    if (!inspectPdfStructure(pdf).ok) return { status: 'integrity_failed', reason: 'unreadable_pdf' }
+    // The original stays as archived; staff are told when the record has since changed.
+    const current = archive.original_upload === true
+      || poaEvidenceFingerprintMatches(poa, { sha256: archive.evidence_sha256, version: archive.evidence_fingerprint_version })
+    return { status: 'verified', archived: true, path, sha256, pdf, evidence: current ? 'current' : 'changed_since_archive' }
+  }
+  // An uploaded original not yet copied into the archive is shown as it is.
+  const partnerOriginal = poa.source === 'partner_api' && path.startsWith(`partner-api/${scope.companyId}/`) && /^partner-api\/[^/]+\/[A-Za-z0-9_-]+\.pdf$/.test(path)
+  if (!partnerOriginal) {
+    try { assertPoaDocumentPath(path, scope) } catch { return { status: 'integrity_failed', reason: 'foreign_path' } }
+  }
+  const pdf = await readStoredObject(path)
+  if (!pdf) return { status: 'missing', reason: 'stored_object_missing' }
+  if (!inspectPdfStructure(pdf).ok) return { status: 'integrity_failed', reason: 'unreadable_pdf' }
+  return { status: 'original_upload', archived: false, path, sha256: createHash('sha256').update(pdf).digest('hex'), pdf }
+}
+
+/** Create or restore the archive as an explicit, audited staff action. The
+ * caller authorizes the role; the reason and before/after state are recorded
+ * before and after the write. An existing original is never replaced. */
+export async function restorePoaPdfArchive(scope: PoaDocumentScope, input: { actorUserId: string; reason: string }) {
+  const reason = input.reason.trim()
+  if (reason.length < 10 || reason.length > 1000) throw new Error('Ange ett skäl på 10–1000 tecken för att skapa eller återställa fullmaktens arkiv.')
+  const before = await readPoa(scope)
+  const beforeArchive = record(record(before.metadata).document_archive)
+  const audit = { companyId: scope.companyId, actorUserId: input.actorUserId, customerId: scope.customerId,
+    entityType: 'power_of_attorney', entityId: scope.powerOfAttorneyId, source: 'admin_api' }
+  const previous = { document_path: clean(before.document_path), archive_sha256: clean(beforeArchive.sha256) }
+  await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_restore_requested', label: 'Fullmaktsarkiv begärt',
+    oldValues: previous, metadata: { reason } })
+  const archived = await ensurePoaPdfArchive(scope)
+  const sha256 = createHash('sha256').update(archived.pdf).digest('hex')
+  const outcome = previous.document_path === archived.path && previous.archive_sha256 === sha256 ? 'already_archived' as const : 'archived' as const
+  await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_restored', label: 'Fullmaktsarkiv skapat eller återställt',
+    oldValues: previous, newValues: { document_path: archived.path, archive_sha256: sha256, outcome }, metadata: { reason } })
+  return { outcome, path: archived.path, sha256 }
 }
