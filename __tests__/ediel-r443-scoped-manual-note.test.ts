@@ -51,10 +51,10 @@ for (const flow of ['send', 'aperak']) {
     expect(filters).toEqual({ id: owner.id, company_id: owner.company_id })
     if (!allowed) expect(insert).not.toHaveBeenCalled()
     else expect(insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      company_id: owner.company_id, ediel_message_id: owner.id, event_type: 'manual_note',
+      company_id: owner.company_id, ediel_message_id: owner.id, message_id: owner.id, event_type: 'manual_note',
       event_status: flow === 'send' ? 'error' : 'warning',
       payload: flow === 'send' ? expect.objectContaining({ phase: 'send_context_consistency' }) : expect.objectContaining({ ruleKey: expect.any(String) }),
-      ...(flow === 'send' ? { created_by: 'actor', message_id: owner.id } : {}),
+      ...(flow === 'send' ? { created_by: 'actor' } : {}),
     }))
   })
 }
