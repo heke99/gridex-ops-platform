@@ -346,7 +346,9 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 |---|---|
 | 2026-12-19 | Granskningen och alla fem grenar lästa. #1546 och `28ec4538` sammanslagna i `claude/quirky-bell-lr6qc0`. Baslinjen grön lokalt (7 testfiler, 97 tester). Delspår 1–5 startade |
 | 2026-12-19 | Avsnitt 3.2 tillagt: relaterade fel och det som påverkas rättas i samma arbete. Instruktionen skickad till alla fem delspår |
-| 2026-12-19 | Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
+| 2026-12-19 | Ägaren: #1546 mergad (`05604050`). Tolv gamla lås frisläppta skriftligt i #840 (proxyn nekar borttagning av taggar). Delspår 6–8 startade: manuella mejl, fullmakt och ärende per avtal, kundkort och samtycke |
+| 2026-12-19 | Delspår 2 klart och sammanslaget (5 commits, 649 tester gröna, typkontroller gröna) |
+| 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
 
@@ -356,4 +358,8 @@ Fylls i av samordnaren när delspåren rapporterar.
 
 | Delspår | Fel | Fil | Åtgärd |
 |---|---|---|---|
-| – | – | – | – |
+| 2 | Portalen visar raka fristen (19 dec) medan PDF och mejl visar 21 dec | `app/portal/avtal/page.tsx:194,201` | Skickat till delspår 1 |
+| 2 | Signeringssidan listar en avböjd fullmakt bland villkoren efter signering | `app/sign/contract/[token]/page.tsx:179-184` | Kö. Kräver att kvittots RPC returnerar fullmaktsvalet |
+| 2 | Webbens mejl påstår att PDF:en innehåller bevisinformation | `lib/website/customerApplicationCommunication.ts:83-84` | Kö. Samma text som i `onlineSigning.ts` |
+| 2 | Bekräftelsemejlet visar teknisk referens och rubriken "Juridiska versioner:" | `lib/email/emailTemplates.ts:49-50`, standardmall i `20260716223000…sql:855` | Kö. Föreslås "Villkor och information:" |
+| 2 | Redan arkiverade PDF:er visar avböjd fullmakt som lämnad och rak frist | Arkiverade original | Beslut: rättad information till berörda kunder. Original ändras aldrig |
