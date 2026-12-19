@@ -9,9 +9,10 @@
 // - läge logg: utfallet mäts och sparas med regel-id och utgåva men styr inget.
 // Inga egna kodlistor finns här.
 
-import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentUntrimmedRaw, segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
+import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents, type EdifactTimezoneOffset } from '@/lib/ediel/utilts/timezone'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -153,6 +154,26 @@ function observationerIPeriod(period: string, antalPerSteg: string, enhet: strin
   return Number.isInteger(steg) && steg > 0 ? steg : null
 }
 
+// SG11 F530a/b uses only its own message's unique header DTM+735.
+function readingZones(segments: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice) {
+  const zones = new Map<EdifactTokenizedSegment, EdifactTimezoneOffset>()
+  let start = -1
+  for (const [index, segment] of segments.entries()) {
+    if (segment.tag === 'UNH') start = index + 1
+    if (segment.tag === 'UNB' || segment.tag === 'UNZ') start = -1
+    if (segment.tag !== 'UNT' || start < 0) continue
+    const message = segments.slice(start, index)
+    start = -1
+    const offsets = message.filter(s => s.tag === 'DTM' && element(s, 1, 0, una) === '735')
+    const [zone] = offsets
+    if (offsets.length !== 1 || zone.elements.length !== 2 || segmentUntrimmedRaw(zone).trimStart() !== zone.raw) continue
+    const offset = parseEdifactTimezoneOffsetFromComponents(segmentComposite(zone, 1, una))
+    if (!offset || message.indexOf(zone) >= message.findIndex(s => s.tag === 'IDE')) continue
+    for (const item of message) if (item.tag === 'IDE') zones.set(item, offset)
+  }
+  return zones
+}
+
 function utcOffset(huvud: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): string | null {
   const dtm = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '735')
   return dtm ? element(dtm, 1, 1, una) : null
@@ -169,7 +190,7 @@ type Las = {
 }
 
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
-function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<string, unknown> | null {
+function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las, readingZone: EdifactTimezoneOffset | null): Record<string, unknown> | null {
   const kontroll = rule.utvardering.kontroll
   const { una } = las
   if (utdrag.namngivet === 'underordnadRoll') return { varden: underordnadeRoller(las.huvud, una) }
@@ -298,15 +319,28 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
   }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
-    const offset = utcOffset(las.huvud, una)
+    const offset = utdrag.efterQty ? null : utcOffset(las.huvud, una)
     const komponent = utdrag.komponent ?? 1
     const tider: string[] = []
+    let ownQuantity = false
     for (const s of delar(omfang.segment, utdrag.del)) {
+      // Only consecutive DTM children can belong to this QTY.
+      if (utdrag.efterQty && s.tag !== 'DTM') {
+        ownQuantity = s.tag === 'QTY' && segmentComposite(s, 1, una)[0] === utdrag.efterQty
+        continue
+      }
       if (s.tag !== utdrag.segment || !harKval(s, utdrag.kval, una)) continue
       if (utdrag.efterQty) {
-        const fore = delar(omfang.segment, utdrag.del)
-        const qty = fore.slice(0, fore.indexOf(s)).reverse().find((x) => x.tag === 'QTY' || x.tag === 'SEQ')
-        if (!qty || qty.tag !== 'QTY' || element(qty, 1, 0, una) !== utdrag.efterQty) continue
+        const parts = segmentComposite(s, 1, una)
+        if (!ownQuantity || s.elements.length !== 2 || segmentUntrimmedRaw(s).trimStart() !== s.raw
+          || parts.length !== 3 || parts[0] !== '597' || parts[2] !== '203' || !/^\d{12}$/.test(parts[1])) continue
+        if (!readingZone) continue
+        const time = parts[1]
+        const local = time.slice(0, 4) + '-' + time.slice(4, 6) + '-' + time.slice(6, 8) + 'T' + time.slice(8, 10) + ':' + time.slice(10)
+        const utc = localEdifactDateTimeToUtc(local, readingZone)
+        // The register evaluator accepts four-digit years only, including after conversion.
+        if (utc && /^\d{4}-/.test(utc)) tider.push(utc)
+        continue
       }
       const tid = zonadTid(element(s, 1, komponent, una) ?? '', element(s, 1, komponent + 1, una) ?? '', offset)
       if (tid) tider.push(tid)
@@ -356,6 +390,7 @@ export function utiltsRegisterKontroll(input: {
   const wire = tokenizeEdifact(raw)
   const forstaIde = wire.segments.findIndex((s) => s.tag === 'IDE')
   const huvud = forstaIde < 0 ? wire.segments.filter((s) => s.tag !== 'UNT' && s.tag !== 'UNZ') : wire.segments.slice(0, forstaIde)
+  const zones = readingZones(wire.segments, wire.una)
   const regler = new Map<string, Regel>()
   // Bara regler med en körbar utvärdering (utiltsfaltkontroll) kan pröva ett fält. De är
   // handskrivna: genererade regler har utvärderaren matrisrad (utfallet pending), och
@@ -379,7 +414,7 @@ export function utiltsRegisterKontroll(input: {
     const params = period.params as { falt: string; niva: 'huvud' | 'transaktion'; utdrag: Utdrag }
     const omfang: readonly Omfang[] = params.niva === 'huvud' ? [{ segment: huvud, transaktion: null }] : omfangTransaktion
     for (const o of omfang) {
-      const f = fakta(rule, params.utdrag, o, las)
+      const f = fakta(rule, params.utdrag, o, las, zones.get(o.segment[0]) ?? null)
       if (!f) continue
       const resultat = evaluateRule(rule.id, f, input.at)
       if (resultat.period.lage !== 'aktiv') bedomdaLogg.add(rule.id)
