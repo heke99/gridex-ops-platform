@@ -6,6 +6,7 @@ import { readPoaRegister, type PoaRegisterFilters } from '@/lib/customers/poaReg
 import { derivePowerOfAttorneyLifecycleStatus, hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { resolvePoaReplyAction } from './actions'
+import PoaArchiveActions from './PoaArchiveActions'
 
 export const dynamic = 'force-dynamic'
 const text = (value: unknown) => typeof value === 'string' ? value : ''
@@ -23,6 +24,8 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   const client = await createSupabaseServerClient()
   const result = await readPoaRegister(client, admin, filters)
   const canReview = admin.isPlatformAdmin || admin.permissions.some((permission) => ['poa.write', 'customers.write'].includes(permission))
+  // The document route requires both; it also checks the tenant and records the reason.
+  const canArchive = admin.isPlatformAdmin || ['poa.write', 'documents.write'].every((permission) => admin.permissions.includes(permission))
   const pageHref = (page: number) => {
     const next = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value && key !== 'page' && (key !== 'company' || admin.isPlatformAdmin)) next.set(key, value)
@@ -72,7 +75,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                   })}
                 </td>
                 <td className="px-5 py-4"><div className="font-semibold">{labels[status] ?? status}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
-                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}</td>
+                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}{canArchive && status !== 'awaiting_signature' ? <PoaArchiveActions documentUrl={documentUrl} /> : null}</td>
               </tr>
             })}
           </tbody>
