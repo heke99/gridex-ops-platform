@@ -7,8 +7,10 @@ import {
 } from '@/lib/admin/apiGuards'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { internalApiError } from '@/lib/http/apiError'
+import { derivePowerOfAttorneyLifecycleStatus, type PowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import {
   isCompanyPrefixedStorageObject,
   legacyCustomerRootSegment,
@@ -56,7 +58,7 @@ export async function GET(
 
   const { data: document, error } = await supabaseService
     .from('customer_authorization_documents')
-    .select('id, customer_id, company_id, storage_bucket, file_path, file_name, mime_type, file_checksum, status, updated_at')
+    .select('id, customer_id, company_id, power_of_attorney_id, storage_bucket, file_path, file_name, mime_type, file_checksum, status, updated_at')
     .eq('id', documentId)
     .maybeSingle()
 
@@ -91,6 +93,10 @@ export async function GET(
     // Current authority: issuing bytes needs document rights in this company now, not only customer read access.
     if (!access.guard.isPlatformAdmin && !access.guard.permissions.includes('documents.read')) {
       return jsonError('Saknar behörighet att ladda ner eller lämna ut dokument.', 403)
+    }
+    if (mode === 'handout' && isThirdPartyPurpose(requested.purpose)) {
+      const refused = await refuseHandoutWithoutValidPoa(document, trace)
+      if (refused) return refused
     }
     return streamVerifiedDocument({ objectName, trace })
   }
@@ -128,6 +134,55 @@ type DocumentAccess = 'preview' | 'link' | 'verified' | 'handout'
 const HANDOUT_PURPOSES = ['customer_request', 'authority_request', 'dispute', 'grid_owner', 'current_supplier', 'internal_review'] as const
 /** How the copy leaves the company. */
 const HANDOUT_CHANNELS = ['email', 'postal', 'portal', 'in_person', 'secure_link'] as const
+
+/** The customer and internal review are not third parties (owner decision D15). */
+const FIRST_PARTY_PURPOSES: ReadonlySet<string> = new Set(['customer_request', 'internal_review'])
+function isThirdPartyPurpose(purpose: string | null): boolean {
+  return purpose !== null && !FIRST_PARTY_PURPOSES.has(purpose)
+}
+
+const POA_HANDOUT_REFUSAL: Record<Exclude<PowerOfAttorneyLifecycleStatus, 'valid'>, string> = {
+  missing: 'Dokumentet saknar en giltig fullmakt för kunden.',
+  awaiting_signature: 'Fullmakten är inte godkänd.',
+  signed: 'Fullmakten gäller inte ännu.',
+  expired: 'Fullmakten har gått ut.',
+  revoked: 'Fullmakten är återkallad.',
+  replaced: 'Fullmakten är ersatt.',
+}
+
+/**
+ * Owner decision D15: a copy goes to a third party (grid owner, current
+ * supplier, authority, dispute) only while the document's linked fullmakt is
+ * valid now. Ended, expired, not yet valid, unapproved or missing refuses, and
+ * the refusal is logged. The fullmakt is read in the document's own company and
+ * customer only.
+ */
+async function refuseHandoutWithoutValidPoa(
+  document: { company_id: string; customer_id: string | null; power_of_attorney_id?: string | null },
+  trace: DocumentAccessTrace,
+): Promise<Response | null> {
+  let lifecycle: PowerOfAttorneyLifecycleStatus = 'missing'
+  if (document.power_of_attorney_id && document.customer_id) {
+    const { data, error } = await tenantSelect(document.company_id, 'powers_of_attorney',
+      'id,company_id,customer_id,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,legal_text_version_id,evidence_payload,fullmakt_snapshot')
+      .eq('id', document.power_of_attorney_id).eq('customer_id', document.customer_id).maybeSingle()
+    if (error) {
+      return internalApiError({ context: 'customer-document-handout-poa', error, code: 'customer_document_handout_poa_unverified', message: 'Fullmakten kunde inte kontrolleras och dokumentet lämnas inte ut.' })
+    }
+    const poa = data as Record<string, unknown> | null
+    if (poa && poa.company_id === document.company_id && poa.customer_id === document.customer_id) {
+      lifecycle = derivePowerOfAttorneyLifecycleStatus(poa)
+    }
+  }
+  if (lifecycle === 'valid') return null
+  try {
+    await recordDocumentAccess(trace, 'copy_handout_rejected', { outcome: 'power_of_attorney_not_valid', powerOfAttorneyId: document.power_of_attorney_id ?? null, powerOfAttorneyLifecycle: lifecycle })
+  } catch (auditError) {
+    console.error('[customer-document] access trace failed', { code: 'customer_document_access_trace_failed', documentId: trace.documentId, error: auditError instanceof Error ? auditError.message : 'unknown' })
+  }
+  return NextResponse.json({ error: `${POA_HANDOUT_REFUSAL[lifecycle]} En kopia lämnas inte ut till tredje part.`,
+    code: 'customer_document_handout_poa_not_valid', powerOfAttorneyLifecycle: lifecycle }, { status: 409 })
+}
 
 type DocumentAccessRequest =
   | { ok: true; access: DocumentAccess; purpose: string | null; channel: string | null }

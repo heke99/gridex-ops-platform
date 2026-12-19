@@ -212,7 +212,8 @@ describe('utlämnad kopia', () => {
 
   it('en avbruten kopia är inte utlämnad', async () => {
     actAs(companyA)
-    const response = await call('?mode=handout&purpose=authority_request&channel=postal')
+    // A third-party purpose also needs a valid fullmakt (customer-document-handout-poa-validity.test.ts).
+    const response = await call('?mode=handout&purpose=internal_review&channel=postal')
     await response.body!.cancel()
     expect(events()).toEqual([
       ['customer_document.copy_handout_started', 'started'],
