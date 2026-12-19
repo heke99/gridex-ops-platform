@@ -1,3 +1,4 @@
+import { outboundEnvelopeExclusions } from '@/lib/ediel/core/outboundEnvelopeExclusions'
 // lib/ediel/core/ackPreflight.ts
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -5,6 +6,7 @@ import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { canonicalUtiltsTransactions } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {utiltsErrSourceCopyViolations} from '@/lib/ediel/utilts/errSourceCopy'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
+import { checkUtiltsErrHeader, hasUtiltsSubaddress, matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
 
 export type EdielAckPreflightIssue = {
   severity: 'error' | 'warning'
@@ -101,7 +103,7 @@ function isUtiltsContext(ackMessage: EdielMessageRow, sourceMessage: EdielMessag
   )
 }
 
-function validateNoProdatSubaddressForUtilts(params: {
+function validateUtiltsAckRoute(params: {
   ackMessage: EdielMessageRow
   sourceMessage: EdielMessageRow
 }): EdielAckPreflightIssue[] {
@@ -109,16 +111,21 @@ function validateNoProdatSubaddressForUtilts(params: {
 
   const rawPayload = payload(params.ackMessage)
   const wire = tokenizeEdifact(rawPayload)
-  if (!wire.segments.some(segment => segment.tag === 'UNB' && [2, 3].some(index => {
-    const party = segmentComposite(segment, index, wire.una)
-    return party[1] === 'ZZ' && party[2] === 'PRODAT'
-  }))) return []
+  if (params.ackMessage.message_family === 'CONTRL') {
+    // Preserve the existing specific PRODAT check for technical receipts.
+    if (!wire.segments.some(segment => segment.tag === 'UNB' && [2, 3].some(index => {
+      const party = segmentComposite(segment, index, wire.una)
+      return party[1] === 'ZZ' && party[2] === 'PRODAT'
+    }))) return []
+  } else if (!hasUtiltsSubaddress(wire) && !hasUtiltsSubaddress(tokenizeEdifact(params.sourceMessage.raw_payload))) {
+    return []
+  }
 
   return [
     issue(
       'error',
       'utilts_prodat_subaddress_blocked',
-      'UTILTS/UTILTS-APERAK/UTILTS-ERR får inte skickas med PRODAT-subadress i UNB.'
+      'Kontrollera subadress i UNB och originalets returväg för UTILTS.'
     ),
   ]
 }
@@ -215,7 +222,7 @@ function validateContrlPreflight(params: {
     issues.push(issue('warning', 'negative_contrl_on_syntax_ok', 'Källmeddelandet ser syntaktiskt OK ut; kontrollera manuellt innan negativ CONTRL skickas.'))
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }
@@ -297,7 +304,7 @@ function validateAperakPreflight(params: {
     issues.push(issue('error', 'utilts_aperak_doc_missing_svk', 'UTILTS-APERAK DOC måste ha kodlistekvalificerare SVK:260.'))
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }
@@ -325,6 +332,13 @@ function validateUtiltsErrPreflight(params: {
 
   if (!hasComposite(rawPayload, 'UNH', 2, ['UTILTS', 'D', '02B', 'UN', 'E5SE5A'])) {
     issues.push(issue('error', 'utilts_err_wrong_unh', 'UTILTS-ERR ska använda UNH+1+UTILTS:D:02B:UN:E5SE5A.'))
+  }
+
+  const reply = tokenizeEdifact(rawPayload)
+  const source = tokenizeEdifact(sourceMessage.raw_payload)
+  checkUtiltsErrHeader(reply, source, (code, description) => issues.push(issue('error', code, description)))
+  if (!matchesAckRoute(reply, source)) {
+    issues.push(issue('error', 'ACK_ORIGINAL_TECHNICAL_ROUTE_MISMATCH', 'ERR ska spegla originalets tekniska parter, applikation och miljö.'))
   }
 
   if (!hasUtiltsErrDocument(rawPayload)) {
@@ -359,7 +373,7 @@ function validateUtiltsErrPreflight(params: {
     }
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }
@@ -373,6 +387,12 @@ function validateParsedAckPreflight(params: {
 
   if (ackMessage.direction !== 'outbound') {
     issues.push(issue('error', 'ack_not_outbound', 'Endast outbound-kvittenser kan skickas.'))
+  }
+
+  if (ackMessage.direction === 'outbound') {
+    for (const field of outboundEnvelopeExclusions(ackMessage.raw_payload ?? '')) {
+      issues.push(issue('error', 'outbound_excluded_field', `Fält ${field} får inte skickas.`))
+    }
   }
 
   if (ackMessage.related_message_id !== sourceMessage.id) {

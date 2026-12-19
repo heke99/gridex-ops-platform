@@ -51,11 +51,14 @@ function seed(): FakeDb {
 }
 
 let db: FakeDb
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-18T12:00:00Z'))
   vi.stubEnv('VERCEL_ENV', 'production'); vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', '')
   vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', '')
   db = seed(); port.db = db; port.sends = []
+  // Load the real notification dependency after installing the fake database.
+  // Its initial transform belongs to setup, not the timed review transition.
+  await import("@/lib/customer-operations/supplierSwitchOrchestration")
   // Finite external RPC port for these outbox/review tests. The real SQL
   // authentication, locking and ordering are exercised by the hold SQL suite.
   Object.assign(db.client, { rpc: async (name: string, args: Row) => {

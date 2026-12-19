@@ -1,4 +1,6 @@
 import { tgtCompany, tgtOtherCompany, tgtActor, tgtRun, tgtDraftInput, tgtSourcePort } from './fixtures/ediel-tgt-orchestration-source-port'
+import { msg } from './fixtures/prodat-prior-flow'
+import { getEdielTgtTestCaseByCode, originalZ14Variant } from '@/lib/ediel/testing/tgtRegistry.part-4'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from '@/lib/ediel/testing/tgtRegistry'
@@ -212,4 +214,90 @@ describe('linking imported register messages to tenant-owned test runs', () => {
     expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: incoming({ message_family: 'APERAK', message_code: 'APERAK', ack_outcome: 'negative' }) })).toBeNull()
     expect(io.attach).not.toHaveBeenCalled()
   })
+})
+
+describe('eligibility before automatic portal linkage', () => {
+  it.each([{company_id: tgtOtherCompany}, {environment: 'production'}, {environment_type: 'production'}])('skips an out-of-scope active run %j', async patch => {
+    evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+    io.runs.mockResolvedValue([{ ...run, ...patch, id: 'excluded' }, run])
+    const result = await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: incoming() })
+    expect(result?.testRunId).toBe(run.id)
+    expect(io.evaluate).toHaveBeenCalledTimes(1)
+    expect(io.evaluate).toHaveBeenCalledWith(run, expect.any(Array))
+  })
+  it.each([{resolved_company_id: tgtOtherCompany}, {tenant_resolution_status: 'tenant_ambiguous'}, {tenant_resolution_status: 'tenant_not_found'}])('does not persist unresolved evidence %j', async patch => {
+    evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+    const edielMessage = { ...incoming(), ...patch } as EdielMessageRow
+    expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toBeNull()
+    expect(io.attach).not.toHaveBeenCalled()
+  })
+})
+
+it('links only the matching F223 variant for the explicit E6 portal step', async () => {
+  const esco = { ...run, role_code: 'esco', test_case_code: 'E6' }
+  io.runs.mockResolvedValue([esco])
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')
+  for (const reason of ['S17', 'S18', 'Z96']) {
+    const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', reason).raw_payload })
+    const result = await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: 'E6' })
+    if (reason === 'Z96') expect(result?.action).toBe('linked_imported_message')
+    else expect(result).toBeNull()
+  }
+  expect(io.attach).toHaveBeenCalledTimes(1)
+})
+
+it('requires a case choice if active Z14 runs share a variant with opposite ACK expectations', async () => {
+  const runs = ['8.1.2', 'E6'].map(code => ({ ...run, role_code: 'esco', test_case_code: code, id: code }))
+  io.evaluate.mockImplementation((testRun: EdielTestRunRow) => ({
+    ...evaluation, definition: getEdielTgtTestCaseByCode('PRODAT', 'esco', testRun.test_case_code),
+  }))
+  const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', 'Z96').raw_payload })
+  for (const order of [runs, [...runs].reverse()]) {
+    io.runs.mockResolvedValue(order)
+    expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toBeNull()
+  }
+  expect(io.attach).not.toHaveBeenCalled()
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: 'E6' })).toMatchObject({ testRunId: 'E6' })
+  expect(io.attach).toHaveBeenCalledTimes(1)
+})
+
+it('skips cancelled evidence before linking', async () => {
+  evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: incoming({status: 'cancelled'}) })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+})
+
+it('does not store a Z14 mock when the actual run is for a different case', async () => {
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', '8.1.2')
+  expect(await createMockPortalMessageForNextStep(args)).toMatchObject({ action: 'blocked' })
+  expect(io.create).not.toHaveBeenCalled()
+  expect(io.attach).not.toHaveBeenCalled()
+})
+
+it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])('qualifies the synthetic %s portal response from the registered step', async (code, expected) => {
+  const esco = { ...run, role_code: 'esco', test_case_code: code } as EdielTestRunRow
+  io.runs.mockResolvedValue([esco])
+  evaluation.testRun = esco
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', code)
+  const portal = evaluation.definition!.expectedSteps.find(s => s.code === 'Z14')!
+  io.next.mockReturnValue({ kind: 'wait_for_portal', stepNo: portal.stepNo })
+  await createMockPortalMessageForNextStep(args)
+  expect(io.create).toHaveBeenCalledTimes(1)
+  const input = io.create.mock.calls[0][0]
+  expect(input.parsedPayload.mockOnly).toBe(true)
+  expect(originalZ14Variant(incoming({ message_code: 'Z14', raw_payload: input.rawPayload }))).toBe(expected)
+  expect(io.attach).toHaveBeenCalledTimes(1)
+})
+
+it('cannot import another active run’s synthetic Z14N even with an explicit destination', async () => {
+  const runs = ['8.1.2', 'E6'].map(code => ({ ...run, role_code: 'esco', test_case_code: code, id: code }))
+  io.runs.mockResolvedValue(runs)
+  io.evaluate.mockImplementation((testRun: EdielTestRunRow) => ({
+    ...evaluation, definition: getEdielTgtTestCaseByCode('PRODAT', 'esco', testRun.test_case_code),
+  }))
+  const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', 'Z96').raw_payload,
+    parsed_payload: { mockOnly: true, testRunId: 'E6', testCaseCode: 'E6', stepNo: 1 } })
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: '8.1.2' })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toMatchObject({ testRunId: 'E6' })
 })

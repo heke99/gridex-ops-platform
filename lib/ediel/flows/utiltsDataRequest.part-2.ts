@@ -142,6 +142,19 @@ async function processInboundUtiltsMessageOnce(params: {
   }
 
   if(!message.company_id) throw new Error('UTILTS-meddelandet saknar tenantkoppling.')
+  // Internal callers can reach this entry directly. Keep S07 on the same
+  // non-billing path as the public dispatcher, including genuine rejections.
+  // Never run an E66 callback, match a permission or link a request for S07.
+  if (message.message_code === 'S07') {
+    const expectedS07Source = {
+      id: message.id, company_id: message.company_id, environment: message.environment, raw_payload: message.raw_payload,
+    }
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('./utiltsInboundPolicyProcessor')
+    return processInboundUtiltsMessageByCanonicalPolicy({
+      actorUserId, edielMessageId: params.edielMessageId, testCaseCode: params.testCaseCode,
+      canonicalPolicy: params.canonicalPolicy, canonicalDecision: params.canonicalDecision, expectedS07Source,
+    })
+  }
   const technicalAckId = await params.tryDurableE66TechnicalRejection?.(message)
   if (technicalAckId) {
     return {

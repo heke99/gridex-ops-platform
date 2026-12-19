@@ -28,6 +28,7 @@ async function loadRuntime() {
   const effects = []
   const deny = name => () => { effects.push(name); throw new Error(`Unexpected external operation: ${name}`) }
   const context = createContext({ Date: FixedDate, console, Buffer, URL, TextEncoder, TextDecoder, structuredClone,
+    crypto: Object.freeze({ randomUUID: require('node:crypto').randomUUID }),
     // The rule register reads its generated data files lazily (lib/ediel/rules/generatedFs.ts):
     // read-only file access to the working directory, nothing else of the host process.
     process: { env: { NODE_ENV: 'test' }, cwd: () => process.cwd(),

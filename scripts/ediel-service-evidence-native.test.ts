@@ -1,3 +1,4 @@
+import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from './helpers/originalMailboxNative'
 import {registerUtiltsIssuer,seedUtiltsIssuerHistoryGround} from './helpers/utiltsConsumptionParties'
 import {execFileSync,spawn} from 'node:child_process'
 import {nativeLockProcess,nativeLockProcessEnv} from './helpers/native-lock-process'
@@ -63,10 +64,10 @@ async function seed(mode:'V'|'VH'='V',period?:{start?:string;end?:string|null}){
  const current=()=>sql<{version:number;basis:number;scope:Record<string,unknown>;hash:string}>(`SELECT jsonb_build_object('version',version,'basis',scope_basis_version,'scope',gridex_service_administration.scope_v1(a),'hash',encode(sha256(convert_to(gridex_service_administration.scope_v1(a)::text,'UTF8')),'hex')) FROM public.ediel_service_assignments a WHERE company_id=${lit(ids.company)} AND id=${lit(assignment)}`)
  // profileKey pins the enabled registry profile when code/date inference is
  // ambiguous (e.g. Z14 V, VH and N), as every native source fixture does.
- const insert=async(raw:string,family:'PRODAT'|'UTILTS',code:string,profileKey?:string)=>{
+ const insert=async(raw:string,family:'PRODAT'|'UTILTS',code:string,profileKey?:string,mail?:{inboundEmailMessageId:string})=>{
   const envelope=EdifactEnvelopeCodec.decode(raw),id=randomUUID()
-  const values=`${lit(id)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.point)},${lit(ids.grid)},'test','inbound','edifact',${lit(family)},${lit(code)},'received',${lit(raw)},'{}','{}',clock_timestamp(),'{}',${lit(envelope.applicationReference)},${lit(envelope.sender)},${lit(envelope.receiver)},${lit(envelope.interchangeReference)}`
-  const columns='id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,validation_report,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference'
+  const values=`${lit(id)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.point)},${lit(ids.grid)},'test','inbound','edifact',${lit(family)},${lit(code)},'received',${lit(raw)},'{}','{}',clock_timestamp(),'{}',${lit(envelope.applicationReference)},${lit(envelope.sender)},${lit(envelope.receiver)},${lit(envelope.interchangeReference)}${mail?`,${lit(mail.inboundEmailMessageId)},${lit(mail.inboundEmailMessageId)}`:""}`
+  const columns='id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,validation_report,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference'+(mail?',inbound_email_message_id,mailbox_message_id':'')
   sql(profileKey?`INSERT INTO public.ediel_messages(${columns},canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot) SELECT ${values},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.profile_key=${lit(profileKey)} AND profile.is_enabled`
    :`INSERT INTO public.ediel_messages(${columns}) VALUES(${values})`)
   const source=await getEdielMessageById(id);expect(source).not.toBeNull();return source!
@@ -77,7 +78,12 @@ async function seed(mode:'V'|'VH'='V',period?:{start?:string;end?:string|null}){
   registerUtiltsIssuer(sql,lit,receiver,ids.actor)
   const physical=utiltsErrGatewayFixture({company:ids.company,receiver:sender,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('91100',receiver).replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replace("NAD+DDQ'","NAD+DGI'").replace("STS+7++E88::260'","STS+7++E23::260'")
    // Field 203 is unique per issuer over time: each source has its own document number.
-   .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID()),source=await insert(fresh.raw,'UTILTS','E66')
+   .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID())
+  const mail=await seedOriginalMailboxNative(sql,lit,{companyId:ids.company,environment:'test',
+   raw:fresh.raw,parsed:fresh.parsed,smtpFrom:'esco-native@example.invalid',senderEmail:'dso-native@example.invalid',reuseCompanyMailbox:true})
+  const source=await insert(fresh.raw,'UTILTS','E66',undefined,mail)
+  expect(source).toMatchObject({company_id:ids.company,inbound_email_message_id:mail.inboundEmailMessageId,mailbox_message_id:mail.inboundEmailMessageId})
+  await recordOriginalMailboxNativeReception({...mail,companyId:ids.company,sourceMessageId:source.id,actorUserId:ids.actor})
   seedUtiltsIssuerHistoryGround(sql,lit,source.id,ids.actor)
   const initial=await initialCanonicalUtiltsDecision(source),issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initial,message:source})??undefined,periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:initial,message:source})??undefined,qualified=await qualifyReceivedUtiltsStructure({message:source,canonicalPolicy:initial.policy,issuerIdentityAuthority,periodicReasonAuthority,runtime:runUtiltsRuntimeForMessage(source,{canonicalPolicy:initial.policy,issuerIdentityAuthority,periodicReasonAuthority})})
   expect(qualified.runtime.transactionDispositions.map(x=>x.disposition)).toEqual([expected])

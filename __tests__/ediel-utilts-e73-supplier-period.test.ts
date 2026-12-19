@@ -7,6 +7,9 @@ import { stockholmMonthBounds } from '@/lib/time/stockholm'
 const probe = vi.hoisted(() => {
   const state = { start: '' as string | null, end: '' as string | null, legalCompany: 'tenant-1', storedRequest: null as Record<string, unknown> | null, applicationReference: '23-DDQ-E66-T' }
   const effects = {
+    agreement: vi.fn<(_input: { stage: string }) => Promise<unknown>>(),
+    actor: vi.fn(async () => undefined),
+    original: vi.fn<(_method: string, _args: Record<string, unknown>) => Promise<unknown>>(),
     governance: vi.fn(async () => {}),
     request: vi.fn(async () => ({
       requested_at: '2026-11-19T12:00:00Z',
@@ -38,13 +41,22 @@ const probe = vi.hoisted(() => {
   return { state, effects }
 })
 const {state, effects} = probe
+// AV07. The request boundary and the disagreement outcomes are simulated.
+// The agreement reader has separate tests against the selected bilateral row.
+vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ assertE73RequestAgreement: probe.effects.agreement }))
+vi.mock('@/lib/ediel/services/authorization', () => ({ assertEdielTenantActor: probe.effects.actor }))
 vi.mock('@/lib/supabase/service', () => {
   const query = {
     select: () => query,
     eq: () => query,
-    limit: async () => ({ data: [{ id: 'cap-e73' }], error: null }),
+    ilike: () => query,
+    lte: () => query,
+    or: () => query,
+    limit: async () => ({ data: [{ id: 'cap-e73' }], count: 1, error: null }),
   }
-  return { supabaseService: { from: () => query, rpc: probe.effects.queue } }
+  return { supabaseService: { from: () => query, rpc: (method: string, args: Record<string, unknown>) =>
+    method === 'gridex_read_customer_calendar_e73_original_v1'
+      ? probe.effects.original(method, args) : probe.effects.queue(method, args) } }
 })
 vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: async () => 'E5SE5A' }))
 vi.mock('@/lib/masterdata/db', () => ({
@@ -77,6 +89,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-19T12:00:00Z'))
   vi.clearAllMocks()
+  effects.agreement.mockReset().mockResolvedValue(undefined)
+  effects.original.mockReset().mockRejectedValue(new Error('Unexpected customer calendar lookup'))
   state.legalCompany = 'tenant-1'
   state.storedRequest = null
   state.applicationReference = '23-DDQ-E66-T'
@@ -88,6 +102,7 @@ afterEach(() => {
 })
 
 function expectNoRequestEffects() {
+  expect(effects.original).not.toHaveBeenCalled()
   for (const effect of [effects.intent, effects.makeOutbound, effects.finalize, effects.link, effects.queue, effects.status, effects.event]) {
     expect(effect).not.toHaveBeenCalled()
   }
@@ -232,4 +247,154 @@ it('leaves a conflicting earlier original and request status with the canonical 
   for (const effect of [effects.link, effects.queue, effects.status, effects.event]) {
     expect(effect).not.toHaveBeenCalled()
   }
+})
+
+it.each([
+  { requestedMessageCode: 'E66', requested_message_code: 'S02' },
+  { requestedMessageCode: 'E66', requestedApplication: 'S02' },
+  { requested_message_code: 'E66', requestedApplication: 'S02' },
+  { requestedMessageCode: 'S02', requested_message_code: 's02', requestedApplication: 'E66' },
+])('rejects conflicting E73 source declarations before route selection %j', async request_payload => {
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, request_payload }
+  await expect(run(null, null)).rejects.toThrow('canonical_route_payload_conflict:requestedMessageCode')
+  expect(effects.route).not.toHaveBeenCalled()
+  expect(effects.structure).not.toHaveBeenCalled()
+  expectNoRequestEffects()
+})
+
+it.each([
+  { requestedMessageCode: '', requestedApplication: 'S02' },
+  { requestedMessageCode: ['E66'] },
+  { requestedMessageCode: 'E66', requestedApplication: null },
+  { requested_message_code: '  ' },
+  { requestedApplication: false },
+  ['E66'],
+  null,
+])('never infers E66 from a malformed E73 declaration %j', async request_payload => {
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, request_payload }
+  await expect(run(null, null)).rejects.toThrow('utilts_e73_requested_message_required')
+  expect(effects.route).not.toHaveBeenCalled()
+  expectNoRequestEffects()
+})
+
+it.each(['customer_document_e73_calendar_v1', 'metering_market_data_autopilot_v1', 'staff_bulk_metering_v1'])(
+  'checks the E73 target before automated original lookup or dispatch for %s', async automation_origin => {
+    const row = storedMonthlyRequest('2028-07')
+    state.storedRequest = { ...row, automation_origin, request_payload: {
+      ...row.request_payload, ediel_environment: 'test', requestedMessageCode: 'E66', requestedApplication: 'S02',
+    } }
+    await expect(run(null, null)).rejects.toThrow('canonical_route_payload_conflict:requestedMessageCode')
+    expect(effects.route).not.toHaveBeenCalled()
+    expectNoRequestEffects()
+  },
+)
+
+it.each(['E66', 'S02'])('preserves matching E73 target aliases for %s on the wire', async code => {
+  state.applicationReference = code === 'E66' ? '23-DDQ-E66-T' : '23-DDQ-S02-S'
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null,
+    request_payload: { requestedMessageCode: code, requested_message_code: code.toLowerCase(), requestedApplication: ' ' + code } }
+  await expect(run(null, null)).resolves.toHaveProperty('id', 'message-1')
+  expect(effects.finalize.mock.calls[0][0].draft.rawPayload).toContain('RFF+' + code + "'")
+})
+
+it('rejects S02 before looking for a customer calendar E66 original', async () => {
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: 'customer_document_e73_calendar_v1',
+    authorization_document_id: 'doc', requested_period_start: '2028-07-01', requested_period_end: '2028-07-01',
+    request_payload: { requestedApplication: 'S02', ediel_environment: 'test',
+      delivery_period_start: '2028-06-30T22:00:00.000Z', delivery_period_end: '2028-07-01T22:00:00.000Z' } }
+  await expect(run(null, null)).rejects.toThrow('utilts_e73_customer_period_source_mismatch')
+  expect(effects.route).not.toHaveBeenCalled()
+  expectNoRequestEffects()
+})
+
+it.each([
+  ['billing_underlay', {}],
+  ['meter_values', { ediel_environment: 'production' }],
+  ['meter_values', { ediel_environment: null }],
+])('checks manual E73 scope %s and declared environment %j before creating drafts', async (request_scope, extra) => {
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, request_scope,
+    request_payload: { requestedMessageCode: 'E66', ...extra } }
+  await expect(run(null, null)).rejects.toThrow('supplier_e73_queue_source_mismatch')
+  expect(effects.route).not.toHaveBeenCalled()
+  expectNoRequestEffects()
+})
+
+it.each(['prepare', 'draft', 'queue'])('AV07 stops a manual E73 denial at %s before the next write', async stage => {
+  effects.agreement.mockImplementation(async input => {
+    if (input.stage === stage) throw new Error('fixture agreement held at ' + stage)
+  })
+  await expect(run('2026-07-01', '2026-07-02')).rejects.toThrow('fixture agreement held at ' + stage)
+  const stages = ['prepare', 'draft', 'queue']
+  expect(effects.agreement.mock.calls.map(([input]) => input.stage)).toEqual(stages.slice(0, stages.indexOf(stage) + 1))
+  expect(effects.intent).toHaveBeenCalledTimes(stage === 'prepare' ? 0 : 1)
+  expect(effects.makeOutbound).toHaveBeenCalledTimes(stage === 'prepare' ? 0 : 1)
+  expect(effects.finalize).toHaveBeenCalledTimes(stage === 'queue' ? 1 : 0)
+  for (const effect of [effects.queue, effects.original, effects.link, effects.status, effects.event]) {
+    expect(effect).not.toHaveBeenCalled()
+  }
+})
+
+function calendarRequest() {
+  return { ...storedMonthlyRequest('2028-07'), automation_origin: 'customer_document_e73_calendar_v1',
+    authorization_document_id: 'doc', requested_period_start: '2028-07-01', requested_period_end: '2028-07-01',
+    request_payload: { requestedMessageCode: 'E66', ediel_environment: 'test',
+      delivery_period_start: '2028-06-30T22:00:00.000Z', delivery_period_end: '2028-07-01T22:00:00.000Z' } }
+}
+
+it('AV07 reuses an existing customer calendar original without a new agreement decision or write', async () => {
+  state.storedRequest = calendarRequest()
+  effects.original.mockResolvedValueOnce({ data: null, error: null })
+  await run(null, null)
+  const raw = effects.finalize.mock.calls[0][0].draft.rawPayload
+  expect(raw).toContain('DTM+324:202806302300202807012300:719')
+  expect(effects.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['prepare', 'draft', 'queue'])
+  const original = { id: 'message-1', raw_payload: raw }
+  vi.clearAllMocks()
+  effects.original.mockResolvedValueOnce({ data: original, error: null })
+  await expect(run(null, null)).resolves.toEqual(original)
+  expect(effects.original).toHaveBeenCalledOnce()
+  expect(effects.actor).toHaveBeenCalledWith({ companyId: 'tenant-1', actorUserId: 'actor-auth', permission: 'communication.write' })
+  for (const effect of [effects.agreement, effects.route, effects.intent, effects.makeOutbound, effects.finalize,
+    effects.queue, effects.link, effects.status, effects.event]) expect(effect).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('AV07 checks the sealed original before customer E73 queue recovery, held=%s', async held => {
+  state.storedRequest = calendarRequest()
+  effects.original.mockResolvedValueOnce({ data: null,
+    error: { code: 'PT409', message: 'utilts_e73_original_queue_recovery_required' } })
+  if (held) effects.agreement.mockRejectedValueOnce(new Error('fixture recovery denied'))
+  if (held) await expect(run(null, null)).rejects.toThrow('fixture recovery denied')
+  else await expect(run(null, null)).resolves.toMatchObject({ id: 'message-1' })
+  const scope = { p_company_id: 'tenant-1', p_actor_user_id: 'actor-auth', p_request_id: 'request-1', p_environment: 'test' }
+  expect(effects.original).toHaveBeenCalledExactlyOnceWith('gridex_read_customer_calendar_e73_original_v1',
+    { ...scope, p_expected_route_id: null })
+  expect(effects.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['recovery'])
+  expect(effects.original.mock.invocationCallOrder[0]).toBeLessThan(effects.agreement.mock.invocationCallOrder[0])
+  if (held) expect(effects.queue).not.toHaveBeenCalled()
+  else {
+    expect(effects.queue).toHaveBeenCalledExactlyOnceWith('gridex_queue_prepared_supplier_e73_v1', { ...scope, p_message_id: null })
+    expect(effects.agreement.mock.invocationCallOrder[0]).toBeLessThan(effects.queue.mock.invocationCallOrder[0])
+  }
+  for (const effect of [effects.route, effects.intent, effects.makeOutbound, effects.finalize, effects.link,
+    effects.status, effects.event]) expect(effect).not.toHaveBeenCalled()
+})
+
+it('renders an independently qualified DGI structure with the legal parties, never the transport agent',async()=>{
+  state.applicationReference='23-DGI-E66-T'
+  const source={kind:'z14',sourceMessageId:'z14',sourceHash:'a'.repeat(64)}
+  effects.agreement.mockResolvedValue({dgi:{legalSender:'33333',legalNetwork:'44444',resolution:'60',
+    fields:{measurementMethod:'Z02',reportingFrequency:'D',productCode:'8716867000030'},source}})
+  await run('2026-07-01','2026-07-02')
+  expect(effects.structure).not.toHaveBeenCalled()
+  const draft=effects.finalize.mock.calls[0][0].draft
+  expect(draft.rawPayload).toContain("NAD+MS+33333:SVK:260'NAD+MR+44444:SVK:260'NAD+DGI'")
+  expect(draft.rawPayload).toContain('STS+7++E23::260')
+  expect(draft).toMatchObject({parsedPayload:{structuralSource:source,resolution:'60',measurementMethod:'Z02'}})
+  expect(effects.agreement.mock.calls[1][0]).toMatchObject({stage:'draft',dgiSource:source})
+})
+it('stops a DGI request before intent when the Z14 structure is missing',async()=>{
+  state.applicationReference='23-DGI-E66-T'
+  await expect(run('2026-07-01','2026-07-02')).rejects.toThrow('utilts_e73_agreement_required')
+  expect(effects.structure).not.toHaveBeenCalled()
+  expectNoRequestEffects()
 })
