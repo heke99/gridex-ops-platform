@@ -63,7 +63,10 @@ describe('AVT-032/033: consent bound to the attempt', () => {
 
 describe('6B: SIGNATURE_EVIDENCE_SECRET', () => {
   it('uses the configured secret', () => {
-    expect(signatureEvidenceSecret({ SIGNATURE_EVIDENCE_SECRET: ' own-secret ', VERCEL_ENV: 'production' })).toBe('own-secret')
+    const own = 'own-signature-evidence-secret-0123456789'
+    expect(signatureEvidenceSecret({ SIGNATURE_EVIDENCE_SECRET: ` ${own} `, VERCEL_ENV: 'production' })).toBe(own)
+    // Production requires at least 32 characters, as lib/security/signatureEvidence.ts.
+    expect(() => signatureEvidenceSecret({ SIGNATURE_EVIDENCE_SECRET: 'own-secret', VERCEL_ENV: 'production' })).toThrow('signature_evidence_secret_missing')
   })
   it('production refuses to fall back to the service-role key', () => {
     expect(() => signatureEvidenceSecret({ VERCEL_ENV: 'production' })).toThrow('signature_evidence_secret_missing')

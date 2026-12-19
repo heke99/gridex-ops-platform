@@ -219,14 +219,33 @@ export function hashOnlineSignatureToken(token: string): string {
  */
 export function signatureEvidenceSecret(env: Record<string, string | undefined> = process.env): string {
   const secret = env.SIGNATURE_EVIDENCE_SECRET?.trim();
-  if (secret) return secret;
-  if (env.VERCEL_ENV?.trim().toLowerCase() === 'production') {
+  if (isProductionEvidenceEnv(env)) {
+    // Same rule as lib/security/signatureEvidence.ts: at least 32 characters.
+    if (secret && secret.length >= MIN_EVIDENCE_SECRET_LENGTH) return secret;
     throw new Error('signature_evidence_secret_missing');
   }
+  if (secret) return secret;
   return getSupabaseServiceEnv().serviceRoleKey;
 }
 
-/** HMAC of the client IP for evidence (the raw IP is never stored). Shared by signing and approvals. */
+const MIN_EVIDENCE_SECRET_LENGTH = 32;
+function isProductionEvidenceEnv(env: Record<string, string | undefined>) {
+  return env.VERCEL_ENV?.trim().toLowerCase() === 'production';
+}
+
+/**
+ * 6B: production refuses signing without its own evidence secret, also when
+ * the request carries no IP, and before any consent or choice is stored.
+ */
+export function assertSignatureEvidenceReady(env: Record<string, string | undefined> = process.env): void {
+  if (isProductionEvidenceEnv(env)) signatureEvidenceSecret(env);
+}
+
+/**
+ * HMAC of the client IP for evidence. Shared by signing and approvals. The
+ * contract and the fullmakt also keep the raw IP as evidence (6B); this hash
+ * is stored next to it.
+ */
 export function evidenceIpHash(ipAddress: string | null | undefined): string | null {
   const ip = ipAddress?.trim();
   if (!ip) return null;
@@ -242,7 +261,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid'];
+  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', 'signature_evidence_secret_missing'];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -1070,6 +1089,8 @@ export async function finalizeOnlineContractSignature(input: {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen, bundet till just detta försök
   // (AVT-033), så ett samtycke från ett annat försök aldrig räknas.
+  // 6B: without its own evidence secret production signs nothing and stores nothing.
+  assertSignatureEvidenceReady();
   const pending = await loadOnlineSignatureReceipt(input.token);
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
@@ -1093,7 +1114,8 @@ export async function finalizeOnlineContractSignature(input: {
       p_token_hash: hashOnlineSignatureToken(input.token),
       p_signed_ip_hash: evidenceIpHash(input.ipAddress),
       p_signed_user_agent: input.userAgent?.slice(0, 1000) ?? null,
-      p_signer_ip: input.ipAddress ?? null,
+      // 6B: the raw IP is stored as evidence for the contract (and the fullmakt) next to the HMAC.
+      p_signer_ip: input.ipAddress?.trim() || null,
       p_poa_accepted: input.powerOfAttorneyAccepted === true,
       p_poa_scopes: input.powerOfAttorneyAccepted === true ? ONLINE_POA_SCOPES : [],
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,

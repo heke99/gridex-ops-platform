@@ -1,0 +1,57 @@
+diff --git a/app/sign/contract/[token]/page.tsx b/app/sign/contract/[token]/page.tsx
+index c64ec1b..c62dd2f 100644
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -12,6 +12,8 @@ import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureRecei
+ import { loadVerifiedCompanySupportMailto } from './companyContact'
+ import { signContractAction } from './actions'
+ import SignSubmitButton from './SignSubmitButton'
++import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, SigningIdentityStopped } from './SigningIdentityCheck'
++import { loadSigningIdentityView } from '@/lib/customer-contracts/signingIdentity'
+ import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+ import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
+ 
+@@ -69,10 +71,12 @@ export default async function ContractSigningPage({
+   searchParams,
+ }: {
+   params: Promise<{ token: string }>
+-  searchParams?: Promise<{ error?: string }>
++  searchParams?: Promise<{ error?: string; identity?: string }>
+ }) {
+   const { token } = await params
+-  const errorParam = (searchParams ? await searchParams : {}).error
++  const query: { error?: string; identity?: string } = searchParams ? await searchParams : {}
++  const errorParam = query.error
++  const identityParam = query.identity
+   const signError = errorParam === 'not_signed'
+   const outcomeUnknown = errorParam === 'outcome_unknown'
+ 
+@@ -80,6 +84,8 @@ export default async function ContractSigningPage({
+   try {
+     receipt = await loadOnlineSignatureReceipt(token)
+   } catch (error) {
++    // 6B: the customer stopped this link with "Stämmer inte" (the read proves it is revoked).
++    if (showsSigningIdentityStop(identityParam, error)) return <SigningIdentityStopped />
+     const rejectedLink = isRejectedSignatureLink(error)
+     return (
+       <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-950">
+@@ -114,6 +120,8 @@ export default async function ContractSigningPage({
+     : null
+   const legalVersions = receipt.legal_versions
+   const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
++  // 6B: only the masked personal number reaches the page; unreadable shows nothing.
++  const identityView = await loadSigningIdentityView(receipt).catch(() => null)
+ 
+   return (
+     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
+@@ -168,6 +176,10 @@ export default async function ContractSigningPage({
+           </dl>
+         </section>
+ 
++        {identityView ? (
++          <SigningIdentityCheck token={token} view={identityView} notice={signingIdentityNotice(identityParam)} />
++        ) : null}
++
+         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+           <h2 className="text-lg font-semibold">Pris som gäller för avtalet</h2>
+           <p className="mt-3 text-sm leading-6 text-slate-800">
