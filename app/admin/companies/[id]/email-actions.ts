@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
-import { getEffectiveSender, upsertCompanyEmailSettings } from '@/lib/email/companyEmailSettings'
+import { getEffectiveSender, parseCompanySenderForm, saveCompanySenderSettings } from '@/lib/email/companyEmailSettings'
 import { createCommunicationLog, markCommunicationFailed } from '@/lib/email/communicationLogs'
 import { checkDomainVerification, startDomainVerification } from '@/lib/email/domainVerification'
 import { updateEmailEventRule } from '@/lib/email/emailEvents'
@@ -45,9 +45,7 @@ function actionErrorMessage(error: unknown, fallback: string) {
   return fallback
 }
 
-function isValidDomain(value: string) {
-  return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)
-}
+const SENDER_SETTINGS_PATH = '/admin/company-settings/avsandare-och-f-skatt'
 
 function assertTemplateKey(value: string) {
   if (!DEFAULT_EMAIL_TEMPLATES.some((template) => template.template_key === value)) {
@@ -55,6 +53,14 @@ function assertTemplateKey(value: string) {
   }
 }
 
+/**
+ * QB7 (owner decision 2026-12-19): the company card no longer sets an arbitrary sender. It runs the
+ * same validated logic as /admin/company-settings/avsandare-och-f-skatt (parseCompanySenderForm +
+ * saveCompanySenderSettings), scoped to the posted company and only for platform admins: the
+ * sender address must lie on the domain, another company's domain is refused, a changed domain
+ * restarts the verification and nothing here can mark a domain verified. Until the domain is
+ * verified, mail goes from the platform sender with the company's reply-to.
+ */
 export async function saveCompanyEmailSettingsAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData.get('company_id'))
@@ -62,40 +68,8 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
   try {
     if (!companyId) throw new Error('Bolag saknas.')
 
-    const senderName = text(formData.get('sender_name'))
-    const senderEmail = email(formData.get('sender_email'))
-    const replyToEmail = email(formData.get('reply_to_email'))
-    const supportEmail = email(formData.get('support_email'))
-    const domain = text(formData.get('domain')).toLowerCase()
-
-    if (!senderName) throw new Error('Avsändarnamn krävs.')
-    if (senderEmail && !isValidEmail(senderEmail)) throw new Error('Avsändarmail har ogiltigt format.')
-    if (replyToEmail && !isValidEmail(replyToEmail)) throw new Error('Reply-to har ogiltigt format.')
-    if (supportEmail && !isValidEmail(supportEmail)) throw new Error('Kontaktmail har ogiltigt format.')
-    if (domain && !isValidDomain(domain)) throw new Error('Domänen har ogiltigt format.')
-    if (senderEmail && domain && !senderEmail.endsWith(`@${domain}`)) {
-      throw new Error('Avsändarmail måste ligga på samma domän som domänverifieringen.')
-    }
-
-    await upsertCompanyEmailSettings(companyId, {
-      senderName,
-      senderEmail,
-      replyToEmail,
-      supportEmail,
-      domain,
-      isActive: true,
-      providerDomainId: null,
-      verificationStatus: 'not_started',
-      verifiedAt: null,
-      senderMode: 'fallback_platform_sender',
-      dkimStatus: null,
-      spfStatus: null,
-      dmarcStatus: null,
-      readinessStatus: 'not_ready',
-      readinessNotes: ['Domänen behöver verifieras innan bolagets avsändare används.'],
-      lastVerificationCheckedAt: null,
-      blockLegalMailWhenUnverified: true,
-    })
+    const input = parseCompanySenderForm(formData)
+    const { before, after, verificationReset } = await saveCompanySenderSettings(companyId, input)
 
     await supabaseService.from('audit_logs').insert({
       company_id: companyId,
@@ -103,11 +77,17 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
       action: 'SUPERADMIN_COMPANY_EMAIL_SETTINGS_SAVED',
       entity_type: 'company_email_settings',
       entity_id: companyId,
-      new_values: { senderEmail, replyToEmail, supportEmail, domain },
+      old_values: before ? { senderEmail: before.sender_email, replyToEmail: before.reply_to_email, supportEmail: before.support_email,
+        domain: before.domain, verificationStatus: before.verification_status } : null,
+      new_values: { senderEmail: after.sender_email, replyToEmail: after.reply_to_email, supportEmail: after.support_email,
+        domain: after.domain, verificationStatus: after.verification_status },
     }).then(() => null)
 
     revalidatePath(`/admin/companies/${companyId}`)
-    redirectBack(companyId, { success: 'E-postinställningarna sparades.' })
+    revalidatePath(SENDER_SETTINGS_PATH)
+    redirectBack(companyId, { success: verificationReset
+      ? 'Avsändaren sparades. Verifiera domänen; tills dess skickas e-post från plattformens avsändare med bolagets svarsadress.'
+      : 'Avsändaren sparades. Domänen är fortsatt verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
     redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'E-postinställningarna kunde inte sparas.' })

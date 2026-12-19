@@ -310,8 +310,12 @@ export async function loadTenantWebsiteFlowReadiness(input: {
   if (!checks.withdrawal_present) push(blockers, 'withdrawal_text_missing', 'legal', 'Publicerad ångerrättstext saknas.')
   if (!checks.power_of_attorney_text_present) push(blockers, 'power_of_attorney_text_missing', 'legal', 'Publicerad fullmaktstext saknas.')
   if (!checks.price_terms_present) push(blockers, 'price_terms_missing', 'legal', 'Publicerade prisvillkor saknas.')
-  if (!checks.verified_sender_present) push(blockers, 'verified_email_sender_missing', 'email', 'Verifierad tenantavsändare för kundmail saknas.')
-  else if (!checks.required_email_sender_queueable) push(blockers, 'verified_email_sender_not_queueable', 'email', 'Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.')
+  // QB7 (owner decision 2026-12-19): an unverified domain is no blocker while the platform sender can
+  // queue the required mail with the company's reply-to; the automation readiness warns about it.
+  if (!checks.required_email_sender_queueable) {
+    if (!checks.verified_sender_present) push(blockers, 'verified_email_sender_missing', 'email', 'Ingen avsändare kan köa obligatoriska kundmail: bolagets domän är inte verifierad och plattformens avsändare är avstängd eller saknas.')
+    else push(blockers, 'verified_email_sender_not_queueable', 'email', 'Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.')
+  }
   if (!checks.required_email_templates_present) push(blockers, 'required_email_templates_missing', 'email', 'Obligatoriska kundmailmallar saknas eller är inaktiva.')
   if (!checks.required_email_rules_present) push(blockers, 'required_email_rules_missing', 'email', 'Obligatoriska kundmailregler saknas eller är inaktiva.')
   if (!checks.automation_user_ready) push(blockers, 'automation_user_not_ready', 'automation', 'Kundautomationens verifierade systemanvändare är inte redo.')

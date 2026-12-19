@@ -133,12 +133,75 @@ describe('bolagets egen kundtjänstavsändare', () => {
     expect(sender.senderEmail).toBe('noreply@plattform.example')
   })
 
-  it('juridiskt utskick utan verifierad domän stoppas fortsatt (befintlig regel)', async () => {
-    Object.assign(settingsOf(A), { verification_status: 'not_started' })
+  it('juridiskt utskick utan verifierad domän går från plattformens avsändare med bolagets namn och svarsadress', async () => {
+    Object.assign(settingsOf(A), { verification_status: 'not_started', sender_mode: 'fallback_platform_sender' })
+    const { sendCompanyEmail } = await import('@/lib/email/sendCompanyEmail')
+    const sent = await sendCompanyEmail({ companyId: A, customerId: 'c-a', eventKey: 'withdrawal.portal_late_notice',
+      templateKey: 'withdrawal.portal_late_notice', to: 'kund@example.test' })
+    expect(sent).toMatchObject({ ok: true, senderMode: 'fallback' })
+    expect(io.enqueued[0]).toMatchObject({ companyId: A, from: 'Elbolaget A via Plattformen <noreply@plattform.example>', replyTo: 'svar@bolaget-a.se' })
+    expect(JSON.stringify(io.enqueued[0])).not.toMatch(/kundtjanst@bolaget-a\.se|bolaget-b/)
+  })
+
+  it('två bolag: det overifierade får plattformens avsändare, det verifierade sin egen, ingen får den andras', async () => {
+    Object.assign(settingsOf(A), { verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender' })
+    const { getEffectiveSender } = await lib()
+    const [a, b] = await Promise.all([
+      getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true }),
+      getEffectiveSender(B, { legalOrCritical: true, requireSendReady: true }),
+    ])
+    expect(a).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example', replyTo: 'svar@bolaget-a.se', fromName: 'Elbolaget A via Plattformen' })
+    expect(b).toMatchObject({ mode: 'verified_domain', from: 'Kundtjänst B <kundtjanst@bolaget-b.se>', replyTo: 'hjalp@bolaget-b.se' })
+    expect(JSON.stringify(a)).not.toMatch(/bolaget-b|kundtjanst@bolaget-a/)
+    expect(JSON.stringify(b)).not.toContain('bolaget-a')
+  })
+
+  it('ett annat bolags verifierade adress på det overifierade bolagets rad används inte ens för juridiska mejl', async () => {
+    Object.assign(settingsOf(A), { verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender',
+      sender_email: 'kundtjanst@bolaget-b.se', domain: 'bolaget-b.se' })
+    const { getEffectiveSender } = await lib()
+    const sender = await getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true })
+    expect(sender).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example' })
+    expect(sender.from).not.toContain('bolaget-b')
+  })
+
+  it.each([
+    ['avstängd avsändare', { sender_mode: 'disabled' }],
+    ['inaktiva inställningar', { is_active: false }],
+    ['avstängd plattformsavsändare för bolaget', { sender_mode: 'fallback_platform_sender', fallback_allowed: false }],
+  ])('juridiskt utskick stoppas fortsatt vid %s', async (_label, extra) => {
+    Object.assign(settingsOf(A), { verification_status: 'not_started', ...extra })
     const { sendCompanyEmail } = await import('@/lib/email/sendCompanyEmail')
     const sent = await sendCompanyEmail({ companyId: A, eventKey: 'withdrawal.portal_late_notice', templateKey: 'withdrawal.portal_late_notice', to: 'kund@example.test' })
     expect(sent).toMatchObject({ ok: false, senderMode: 'missing_sender' })
     expect(io.enqueued).toEqual([])
+  })
+
+  it('obligatoriska mejl kan köas utan verifierad domän men inte när bolaget stängt av avsändaren', async () => {
+    const { canQueueLegalCompanyEmail } = await lib()
+    const base = { is_active: true, sender_mode: 'fallback_platform_sender' as const, fallback_allowed: true, verification_status: 'pending_dns' as const,
+      sender_email: 'kundtjanst@bolaget-a.se', sender_name: 'Kundtjänst A', domain: 'bolaget-a.se' }
+    expect(canQueueLegalCompanyEmail(base)).toBe(true)
+    expect(canQueueLegalCompanyEmail(null)).toBe(true)
+    expect(canQueueLegalCompanyEmail({ ...base, fallback_allowed: false })).toBe(false)
+    expect(canQueueLegalCompanyEmail({ ...base, sender_mode: 'disabled' })).toBe(false)
+  })
+
+  it('utan plattformsavsändare i miljön stoppas juridiska mejl för bolag utan verifierad domän', async () => {
+    vi.resetModules()
+    vi.stubEnv('PLATFORM_FALLBACK_FROM_EMAIL', '')
+    vi.stubEnv('DEFAULT_FROM_EMAIL', '')
+    vi.stubEnv('RESEND_FROM_EMAIL', '')
+    try {
+      Object.assign(settingsOf(A), { verification_status: 'not_started', sender_mode: 'fallback_platform_sender' })
+      const { getEffectiveSender, canQueueLegalCompanyEmail } = await lib()
+      await expect(getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true })).rejects.toThrow(/Fallback-avsändare saknas/)
+      await expect(getEffectiveSender(B, { legalOrCritical: true, requireSendReady: true })).resolves.toMatchObject({ mode: 'verified_domain' })
+      expect(canQueueLegalCompanyEmail(null)).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
   })
 })
 

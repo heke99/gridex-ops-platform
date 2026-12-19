@@ -10,6 +10,7 @@ const io = vi.hoisted(() => ({
   saved: [] as unknown[][],
   verifications: [] as string[],
   audits: [] as Row[],
+  checkStatus: 'verified' as string,
 }))
 
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
@@ -26,7 +27,7 @@ vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: async (inpu
 vi.mock('@/lib/tenant/companyFTax', () => ({ CompanyFTaxError: class extends Error {}, parseCompanyFTaxForm: () => ({}), saveCompanyFTax: async () => ({}) }))
 vi.mock('@/lib/email/domainVerification', () => ({
   startDomainVerification: async (companyId: string) => { io.verifications.push(`start:${companyId}`); return { status: 'pending_dns' } },
-  checkDomainVerification: async (companyId: string) => { io.verifications.push(`check:${companyId}`); return { status: 'verified' } },
+  checkDomainVerification: async (companyId: string) => { io.verifications.push(`check:${companyId}`); return { status: io.checkStatus } },
 }))
 vi.mock('@/lib/email/companyEmailSettings', async (original) => {
   const actual = await original<typeof import('@/lib/email/companyEmailSettings')>()
@@ -58,6 +59,7 @@ beforeEach(() => {
   io.saved = []
   io.verifications = []
   io.audits = []
+  io.checkStatus = 'verified'
 })
 
 describe('bolagets avsändare i bolagsinställningarna', () => {
@@ -100,5 +102,17 @@ describe('bolagets avsändare i bolagsinställningarna', () => {
     const result = await saveCompanySenderAction({ ok: false, message: '' }, form({ company_id: 'company-a', ...senderForm, sender_email: 'kundtjanst@annan.se' }))
     expect(result).toEqual({ ok: false, message: 'Avsändaradressen måste ligga på domänen som verifieras.' })
     expect(io.saved).toEqual([])
+  })
+
+  it('QB7: meddelandena säger vad som händer och att plattformens avsändare används tills domänen är verifierad', async () => {
+    const { startCompanySenderVerificationAction, checkCompanySenderVerificationAction } = await actions()
+    const started = await startCompanySenderVerificationAction({ ok: false, message: '' }, form({ company_id: 'company-a' }))
+    expect(started).toMatchObject({ ok: true, message: expect.stringMatching(/steg 2[\s\S]*Kontrollera[\s\S]*plattformens avsändare/) })
+    io.checkStatus = 'pending_dns'
+    expect(await checkCompanySenderVerificationAction({ ok: false, message: '' }, form({ company_id: 'company-a' })))
+      .toMatchObject({ ok: true, message: expect.stringMatching(/syns inte ännu[\s\S]*plattformens avsändare/) })
+    io.checkStatus = 'failed'
+    expect(await checkCompanySenderVerificationAction({ ok: false, message: '' }, form({ company_id: 'company-a' })))
+      .toMatchObject({ ok: false, message: expect.stringMatching(/misslyckades[\s\S]*Domänstatus/) })
   })
 })

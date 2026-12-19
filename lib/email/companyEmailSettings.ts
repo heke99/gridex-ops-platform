@@ -184,13 +184,21 @@ export async function seedDefaultCompanyEmailSettings(companyId: string) {
     fallbackAllowed: Boolean(DEFAULT_FROM_EMAIL),
     blockLegalMailWhenUnverified: true,
     readinessStatus: 'not_ready',
-    readinessNotes: ['Bolagets domän och avsändare behöver verifieras innan juridiska eller kritiska kundmail skickas.'],
+    readinessNotes: ['Bolagets domän är inte verifierad. Kundmail skickas från plattformens avsändare med bolagets svarsadress tills domänen verifieras.'],
   })
 }
 
 export type CompanyEmailSenderConfiguration = Pick<CompanyEmailSettings,
   'is_active' | 'sender_mode' | 'fallback_allowed' | 'verification_status' | 'sender_email' | 'sender_name' | 'domain'>
 
+/**
+ * Owner decision 2026-12-19 (QB7): legal and critical mail follows the same sender rule as other
+ * customer mail. Without a verified company domain it goes from the platform sender with the
+ * company's name and reply-to; it is never sent from an unverified or another company's address.
+ * `legalOrCritical` is kept so callers still state the mail class; it no longer requires a
+ * verified domain. Disabled senders, a company that turned the platform sender off and a missing
+ * platform sender still stop every mail.
+ */
 type CompanyEmailSenderRequirement = { legalOrCritical?: boolean; requireSendReady?: boolean }
 
 /** The domain part of an address, lower case; '' when it is not one address. */
@@ -220,10 +228,6 @@ function companyEmailSenderBlocker(settings: CompanyEmailSenderConfiguration | n
     return 'Fallback-avsändare är avstängd för bolaget. Verifiera domänen innan utskick.'
   }
 
-  if (options.legalOrCritical && settings?.verification_status !== 'verified') {
-    return 'Bolagets domän måste vara verifierad innan juridiska eller kritiska kundmail skickas.'
-  }
-
   if (options.requireSendReady && !hasVerifiedSenderIdentity(settings) && !DEFAULT_FROM_EMAIL) {
     return missingFallbackSenderMessage()
   }
@@ -231,7 +235,8 @@ function companyEmailSenderBlocker(settings: CompanyEmailSenderConfiguration | n
   return null
 }
 
-export function canQueueLegalCompanyEmail(settings: CompanyEmailSenderConfiguration) {
+/** True when a legal or critical customer mail can be queued now (own verified sender or the platform sender). */
+export function canQueueLegalCompanyEmail(settings: CompanyEmailSenderConfiguration | null) {
   return companyEmailSenderBlocker(settings, { legalOrCritical: true, requireSendReady: true }) === null
 }
 

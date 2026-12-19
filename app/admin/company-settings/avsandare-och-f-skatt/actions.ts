@@ -123,12 +123,14 @@ async function runVerification(formData: FormData, step: 'start' | 'check'): Pro
       source: 'company_settings',
     }).catch(() => undefined)
     revalidatePath(PAGE_PATH)
-    return {
-      ok: true,
-      message: result.status === 'verified'
-        ? 'Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare.'
-        : 'Domänen är inte verifierad ännu. Lägg in DNS-posterna hos domänleverantören och kontrollera igen.',
+    if (result.status === 'verified') return { ok: true, message: 'Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare.' }
+    if (step === 'start') {
+      return { ok: true, message: 'DNS-posterna visas i steg 2. Lägg in dem hos er domänleverantör och klicka sedan på Kontrollera. Tills dess skickas e-post från plattformens avsändare.' }
     }
+    if (result.status === 'failed') {
+      return { ok: false, message: 'Verifieringen misslyckades. Orsaken står under Domänstatus. Rätta DNS-posterna och klicka på Kontrollera igen. Tills dess skickas e-post från plattformens avsändare.' }
+    }
+    return { ok: true, message: 'DNS-posterna syns inte ännu. Det kan ta upp till ett dygn; klicka på Kontrollera igen senare. Tills dess skickas e-post från plattformens avsändare.' }
   } catch (error) {
     if (error instanceof Error && /^(Ange en giltig domän|Avsändarmail måste|E-postinställningar saknas)/.test(error.message)) {
       return { ok: false, message: error.message }

@@ -6,6 +6,8 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { readCompanyFTax } from '@/lib/tenant/companyFTax'
 import { getCompanyEmailSettings, getEffectiveSender } from '@/lib/email/companyEmailSettings'
 import { getCompanyDnsRecords } from '@/lib/email/dnsRecords'
+import { DNS_RECORD_STATUS_LABEL, describeCompanySenderStatus, describeSenderInUse } from '@/lib/email/companySenderStatus'
+import { CopyButton, CopyDnsRecordsButton } from '@/components/admin/email/CopyButtons'
 import {
   checkCompanySenderVerificationAction,
   saveCompanyFTaxAction,
@@ -13,22 +15,24 @@ import {
   startCompanySenderVerificationAction,
 } from './actions'
 
-const VERIFICATION_LABEL: Record<string, string> = {
-  not_started: 'Inte påbörjad',
-  pending_dns: 'Väntar på DNS',
-  verified: 'Verifierad',
-  failed: 'Misslyckades',
-  disabled: 'Avstängd',
-}
-
 async function currentSender(companyId: string) {
   try {
     const sender = await getEffectiveSender(companyId)
-    return { from: sender.from, replyTo: sender.replyTo ?? null, own: sender.mode === 'verified_domain', error: null }
+    return { ...describeSenderInUse(sender), error: null }
   } catch (error) {
-    return { from: null, replyTo: null, own: false, error: error instanceof Error ? error.message : 'Avsändaren kunde inte läsas.' }
+    return { from: null, kind: null, replyTo: null, error: error instanceof Error ? error.message : 'Avsändaren kunde inte läsas.' }
   }
 }
+
+const STATUS_TONE: Record<string, string> = {
+  not_started: 'border-slate-300 bg-white text-slate-800',
+  pending_dns: 'border-amber-300 bg-amber-50 text-amber-950',
+  verified: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+  failed: 'border-rose-300 bg-rose-50 text-rose-950',
+  disabled: 'border-slate-300 bg-slate-100 text-slate-800',
+}
+
+const STATUS_SYMBOL: Record<string, string> = { not_started: '○', pending_dns: '…', verified: '✓', failed: '✕', disabled: '–' }
 
 export const dynamic = 'force-dynamic'
 
@@ -48,6 +52,7 @@ export default async function CompanySenderAndFTaxPage() {
   const [emailSettings, dnsRecords, sender] = companyId && fTax
     ? await Promise.all([getCompanyEmailSettings(companyId), getCompanyDnsRecords(companyId), currentSender(companyId)])
     : [null, [], null]
+  const status = describeCompanySenderStatus(emailSettings, dnsRecords)
 
   return (
     <div className="min-h-screen">
@@ -66,73 +71,145 @@ export default async function CompanySenderAndFTaxPage() {
           </section>
         ) : (
           <>
-          <section id="avsandare" className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h2 className="text-lg font-semibold text-slate-950">Kundtjänstavsändare för e-post</h2>
+          <section id="avsandare" aria-labelledby="avsandare-rubrik" className="rounded-2xl border border-slate-200 bg-white p-4">
+            <h2 id="avsandare-rubrik" className="text-lg font-semibold text-slate-950">Kundtjänstavsändare för e-post</h2>
             <p className="mt-1 text-sm text-slate-700">
-              E-post till kunder (bekräftelser, ångermeddelanden, avtalsutskick m.m.) skickas från bolagets egen avsändare när domänen är
-              verifierad. Innan dess, eller om verifieringen upphör, skickas de från plattformens avsändare med bolagets svarsadress.
+              E-post till kunder skickas från bolagets egen avsändare när bolagets domän är verifierad.
             </p>
-            <dl className="mt-3 grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 md:grid-cols-3">
-              <div><dt className="font-semibold">Används nu</dt><dd>{sender?.from ?? sender?.error ?? '–'}</dd></div>
-              <div><dt className="font-semibold">Svarsadress</dt><dd>{sender?.replyTo ?? 'Ingen'}</dd></div>
-              <div><dt className="font-semibold">Domänstatus</dt><dd>{VERIFICATION_LABEL[emailSettings?.verification_status ?? 'not_started'] ?? emailSettings?.verification_status}{sender?.own ? ' – bolagets avsändare används' : ''}</dd></div>
+            <p className="mt-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+              <strong>Tills domänen är verifierad</strong> skickas all e-post till kunderna – även avtalsbekräftelser, ångermeddelanden och
+              andra juridiska utskick – från plattformens avsändare med bolagets namn och bolagets svarsadress. Kunderna kan alltså svara
+              direkt till er. E-post skickas aldrig från en adress som inte är verifierad.
+            </p>
+            <dl className="mt-3 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 md:grid-cols-3">
+              <div>
+                <dt className="font-semibold">Domänstatus</dt>
+                <dd data-status={status.key}>
+                  <span className={`mr-2 inline-block rounded-full border px-2 py-0.5 text-xs font-bold ${STATUS_TONE[status.key]}`}>
+                    <span aria-hidden="true">{STATUS_SYMBOL[status.key]} </span>{status.label}
+                  </span>
+                  {emailSettings?.domain ? <span className="font-mono text-xs">{emailSettings.domain}</span> : null}
+                  <p className="mt-1 text-slate-700">{status.explanation}</p>
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Avsändare som används nu</dt>
+                <dd>
+                  {sender?.from ? (<><span className="break-all font-mono text-xs">{sender.from}</span><br /><span className="text-slate-700">{sender.kind}</span></>) : (sender?.error ?? '–')}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Svarsadress</dt>
+                <dd className="break-all">{sender?.replyTo ?? 'Ingen svarsadress angiven'}</dd>
+              </div>
             </dl>
-            <CompanySettingsActionForm action={saveCompanySenderAction} canWrite={canWrite} className="mt-4 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-              <input type="hidden" name="company_id" value={companyId} />
-              <label className="grid gap-1 text-sm font-medium text-slate-800">
-                Avsändarnamn
-                <input type="text" name="sender_name" required maxLength={120} defaultValue={emailSettings?.sender_name ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-slate-800">
-                Avsändaradress
-                <input type="email" name="sender_email" defaultValue={emailSettings?.sender_email ?? ''} placeholder="kundtjanst@ertbolag.se" className="rounded-xl border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-slate-800">
-                Domän som verifieras
-                <input type="text" name="domain" defaultValue={emailSettings?.domain ?? ''} placeholder="ertbolag.se" className="rounded-xl border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-slate-800">
-                Svarsadress (reply-to)
-                <input type="email" name="reply_to_email" defaultValue={emailSettings?.reply_to_email ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="grid gap-1 text-sm font-medium text-slate-800">
-                Kundtjänstens e-post
-                <input type="email" name="support_email" defaultValue={emailSettings?.support_email ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
-              </label>
-              <div className="col-span-full">
-                <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Spara avsändare</button>
-              </div>
-            </CompanySettingsActionForm>
-            {emailSettings?.domain ? (
-              <div className="mt-4 flex flex-wrap gap-3">
-                <CompanySettingsActionForm action={startCompanySenderVerificationAction} canWrite={canWrite}>
-                  <input type="hidden" name="company_id" value={companyId} />
-                  <button type="submit" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50">Starta domänverifiering</button>
-                </CompanySettingsActionForm>
-                <CompanySettingsActionForm action={checkCompanySenderVerificationAction} canWrite={canWrite}>
-                  <input type="hidden" name="company_id" value={companyId} />
-                  <button type="submit" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50">Kontrollera DNS</button>
-                </CompanySettingsActionForm>
+            {status.reasons.length > 0 ? (
+              <div role="alert" className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                <p className="font-semibold">Därför misslyckades verifieringen</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {status.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                </ul>
               </div>
             ) : null}
-            {dnsRecords.length > 0 ? (
-              <div className="mt-4 overflow-x-auto">
-                <table className="min-w-full text-left text-sm text-slate-800">
-                  <caption className="sr-only">DNS-poster för domänverifiering</caption>
-                  <thead><tr><th scope="col" className="pr-3">Typ</th><th scope="col" className="pr-3">Namn</th><th scope="col" className="pr-3">Värde</th><th scope="col">Status</th></tr></thead>
-                  <tbody>
-                    {dnsRecords.map((record) => (
-                      <tr key={record.id} className="border-t border-slate-200 align-top">
-                        <td className="pr-3">{record.record_type}</td>
-                        <td className="break-all pr-3 font-mono text-xs">{record.name}</td>
-                        <td className="break-all pr-3 font-mono text-xs">{record.value}</td>
-                        <td>{record.status === 'verified' ? 'Verifierad' : record.status === 'failed' ? 'Misslyckades' : 'Väntar'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
+
+            <ol className="mt-4 space-y-4" aria-label="Så verifierar ni domänen">
+              <li className="rounded-2xl border border-slate-200 p-3">
+                <h3 className="text-base font-semibold text-slate-950">Steg 1. Ange domän och avsändare</h3>
+                <p className="mt-1 text-sm text-slate-700">
+                  Domänen är den del av e-postadressen som står efter @, till exempel <span className="font-mono">ertbolag.se</span>.
+                  Avsändaradressen måste ligga på den domänen. Byter ni domän börjar verifieringen om.
+                </p>
+                <CompanySettingsActionForm action={saveCompanySenderAction} canWrite={canWrite} className="mt-3 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+                  <input type="hidden" name="company_id" value={companyId} />
+                  <label className="grid gap-1 text-sm font-medium text-slate-800">
+                    Domän som verifieras
+                    <input type="text" name="domain" defaultValue={emailSettings?.domain ?? ''} placeholder="ertbolag.se" autoComplete="off" aria-describedby="domain-hint" className="rounded-xl border border-slate-300 px-3 py-2" />
+                    <span id="domain-hint" className="text-xs font-normal text-slate-600">Utan https:// och www.</span>
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-800">
+                    Avsändaradress
+                    <input type="email" name="sender_email" defaultValue={emailSettings?.sender_email ?? ''} placeholder="kundtjanst@ertbolag.se" className="rounded-xl border border-slate-300 px-3 py-2" />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-800">
+                    Avsändarnamn
+                    <input type="text" name="sender_name" required maxLength={120} defaultValue={emailSettings?.sender_name ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-800">
+                    Svarsadress (reply-to)
+                    <input type="email" name="reply_to_email" defaultValue={emailSettings?.reply_to_email ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium text-slate-800">
+                    Kundtjänstens e-post
+                    <input type="email" name="support_email" defaultValue={emailSettings?.support_email ?? ''} className="rounded-xl border border-slate-300 px-3 py-2" />
+                  </label>
+                  <div className="col-span-full">
+                    <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Spara avsändare</button>
+                  </div>
+                </CompanySettingsActionForm>
+              </li>
+
+              <li className="rounded-2xl border border-slate-200 p-3">
+                <h3 className="text-base font-semibold text-slate-950">Steg 2. Lägg in DNS-posterna hos er domänleverantör</h3>
+                {!emailSettings?.domain ? (
+                  <p className="mt-1 text-sm text-slate-700">Spara domänen i steg 1 först.</p>
+                ) : dnsRecords.length === 0 ? (
+                  <>
+                    <p className="mt-1 text-sm text-slate-700">Hämta posterna som ska läggas in för <span className="font-mono">{emailSettings.domain}</span>.</p>
+                    <CompanySettingsActionForm action={startCompanySenderVerificationAction} canWrite={canWrite} className="mt-2">
+                      <input type="hidden" name="company_id" value={companyId} />
+                      <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Visa DNS-poster</button>
+                    </CompanySettingsActionForm>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-1 text-sm text-slate-700">
+                      Logga in hos den som hanterar domänen (till exempel Loopia, One.com eller Binero) och skapa varje post nedan med exakt
+                      den typ, det namn och det värde som visas. Använd kopieringsknapparna eller markera texten.
+                    </p>
+                    <div className="mt-2"><CopyDnsRecordsButton records={dnsRecords.map((record) => ({ type: record.record_type, name: record.name, value: record.value, priority: record.priority }))} /></div>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="min-w-full text-left text-sm text-slate-800">
+                        <caption className="sr-only">DNS-poster som ska läggas in för {emailSettings.domain}</caption>
+                        <thead><tr><th scope="col" className="pr-3">Typ</th><th scope="col" className="pr-3">Namn</th><th scope="col" className="pr-3">Värde</th><th scope="col" className="pr-3">Prioritet</th><th scope="col">Status</th></tr></thead>
+                        <tbody>
+                          {dnsRecords.map((record) => (
+                            <tr key={record.id} className="border-t border-slate-200 align-top">
+                              <td className="py-2 pr-3 font-semibold">{record.record_type}</td>
+                              <td className="py-2 pr-3">
+                                <code className="block select-all break-all rounded bg-slate-100 px-1 font-mono text-xs">{record.name}</code>
+                                <CopyButton value={record.name} label="Kopiera namn" ariaLabel={`Kopiera namnet för ${record.record_type}-posten ${record.name}`} />
+                              </td>
+                              <td className="py-2 pr-3">
+                                <code className="block select-all break-all rounded bg-slate-100 px-1 font-mono text-xs">{record.value}</code>
+                                <CopyButton value={record.value} label="Kopiera värde" ariaLabel={`Kopiera värdet för ${record.record_type}-posten ${record.name}`} />
+                              </td>
+                              <td className="py-2 pr-3">{record.priority ?? '–'}</td>
+                              <td className="py-2">{DNS_RECORD_STATUS_LABEL[record.status] ?? record.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </li>
+
+              <li className="rounded-2xl border border-slate-200 p-3">
+                <h3 className="text-base font-semibold text-slate-950">Steg 3. Klicka på Kontrollera</h3>
+                <p className="mt-1 text-sm text-slate-700">
+                  Det kan ta från några minuter upp till ett dygn innan nya DNS-poster syns. Kontrollen görs av servern mot e-postleverantören;
+                  först när den godkänner domänen används bolagets egen avsändare.
+                </p>
+                {emailSettings?.domain && dnsRecords.length > 0 ? (
+                  <CompanySettingsActionForm action={checkCompanySenderVerificationAction} canWrite={canWrite} className="mt-2">
+                    <input type="hidden" name="company_id" value={companyId} />
+                    <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Kontrollera</button>
+                  </CompanySettingsActionForm>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-600">Knappen visas när DNS-posterna i steg 2 är framtagna.</p>
+                )}
+              </li>
+            </ol>
           </section>
           <section id="f-skatt" className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 className="text-lg font-semibold text-slate-950">F-skatt</h2>

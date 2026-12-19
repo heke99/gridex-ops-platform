@@ -55,7 +55,9 @@ contains('lib/website/customerApplicationOnboarding.ts', /public_contract_offer_
 contains('lib/website/customerApplicationProcess.ts', /resolvePublicContractOffer\(\{[\s\S]*offerReference:\s*selectedOfferReference/, 'Kundteckning kan lösa publicerat avtal via offer_reference')
 const companyEmailSettings = read('lib/email/companyEmailSettings.ts')
 assert(!/noreply@gridex\.se|support@gridex\.se/.test(companyEmailSettings), 'Fallback-avsändare är miljöstyrd och inte hårdkodad till Gridex')
-assert(/legalOrCritical[\s\S]*verification_status !== 'verified'/.test(companyEmailSettings), 'Juridiska/kritiska kundmail blockeras utan verifierad bolagsdomän')
+// QB7 (owner decision 2026-12-19): legal/critical mail uses the platform sender until the company's domain is verified.
+assert(!/legalOrCritical\s*&&\s*settings\?\.verification_status !== 'verified'/.test(companyEmailSettings), 'Juridiska/kritiska kundmail går via plattformens avsändare tills bolagets domän är verifierad')
+assert(/function hasVerifiedSenderIdentity[\s\S]*verification_status === 'verified'[\s\S]*emailAddressDomain\(settings\.sender_email\) === settings\.domain/.test(companyEmailSettings), 'Bolagets egen avsändare används bara på verifierad domän')
 
 if (process.exitCode) process.exit(process.exitCode)
 console.log('Gridex platform tenant contracts/API/mail regression passed.')

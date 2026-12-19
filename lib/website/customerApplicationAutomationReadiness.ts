@@ -4,6 +4,7 @@ import { DEFAULT_EMAIL_TEMPLATES, type CompanyEmailTemplate } from '@/lib/email/
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 import { sampleEmailVariablesForEvent } from '@/lib/email/eventVariableContracts'
 import { canQueueLegalCompanyEmail, type CompanyEmailSenderConfiguration } from '@/lib/email/companyEmailSettings'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
 
 export type CustomerApplicationAutomationReadiness = {
@@ -21,6 +22,8 @@ function schemaMissing(error: unknown): boolean {
   const row = error as { code?: string; message?: string } | null
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(row?.code ?? '') || /does not exist|schema cache|column .* does not exist/i.test(row?.message ?? '')
 }
+
+const VERIFIED_SENDER_STATUSES = new Set(['verified', 'completed', 'active'])
 
 const MANDATORY_EMAIL_KEYS = new Set([
   'contract.application_received',
@@ -55,7 +58,8 @@ function templateRenderCheck(
 export async function evaluateCustomerApplicationAutomationReadiness(companyId: string): Promise<CustomerApplicationAutomationReadiness> {
   const [automationUser, sender, templates, rules, manualMailbox, contacts, runtimeContract] = await Promise.all([
     validateAutomationUserConfig(),
-    supabaseService.from('company_email_settings').select('verification_status,is_active,sender_mode,fallback_allowed,sender_email,sender_name,domain').eq('company_id', companyId).in('verification_status', ['verified', 'completed', 'active']).limit(1),
+    // QB7: the company's sender row whatever its verification state; the platform sender covers an unverified domain.
+    tenantSelect(companyId, 'company_email_settings', 'verification_status,is_active,sender_mode,fallback_allowed,sender_email,sender_name,domain').limit(1),
     supabaseService.from('company_email_templates').select('id,company_id,template_key,name,subject,body_html,body_text,language,is_active,created_at,updated_at').eq('company_id', companyId).eq('language', 'sv'),
     supabaseService.from('email_event_rules').select('event_key,template_key,enabled,is_active').eq('company_id', companyId),
     supabaseService.from('manual_communication_mailboxes').select('id,company_id').eq('environment', 'production').eq('is_active', true).eq('is_verified', true).or(`company_id.is.null,company_id.eq.${companyId}`).limit(1),
@@ -67,6 +71,7 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
     if (result.error && !schemaMissing(result.error)) throw result.error
   }
 
+  const senderRow = (((sender.data ?? []) as CompanyEmailSenderConfiguration[])[0] ?? null)
   const runtimeContractData = runtimeContract.error
     ? null
     : runtimeContract.data as { ready?: boolean; checks?: Record<string, boolean> } | null
@@ -87,8 +92,8 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
     automation_user_verified: automationUser.ok,
     cron_secret_configured: Boolean(process.env.CUSTOMER_OPERATION_CRON_SECRET?.trim() || process.env.CRON_SECRET?.trim()),
     runtime_contract_ready: runtimeContractData?.ready === true,
-    verified_customer_email_sender: Boolean(sender.data?.length),
-    required_email_sender_queueable: ((sender.data ?? []) as CompanyEmailSenderConfiguration[]).some(canQueueLegalCompanyEmail),
+    verified_customer_email_sender: Boolean(senderRow && VERIFIED_SENDER_STATUSES.has(String(senderRow.verification_status))),
+    required_email_sender_queueable: canQueueLegalCompanyEmail(senderRow),
     required_email_templates_active: requiredTemplateKeys.every((key) => activeTemplateKeys.has(key)),
     required_email_rules_active: requiredRulePairs.every((key) => activeRulePairs.has(key)),
     required_email_templates_renderable: requiredRender.ok,
@@ -105,8 +110,13 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
   else if (!checks.automation_user_verified) blockers.push(automationUser.message ?? 'GRIDEX_AUTOMATION_USER_ID kunde inte verifieras mot auth.users.')
   if (!checks.cron_secret_configured) blockers.push('CUSTOMER_OPERATION_CRON_SECRET eller CRON_SECRET saknas; kundautomationens workers kan inte skyddas eller köras.')
   if (!checks.runtime_contract_ready) blockers.push('Produktionsdatabasens runtime-kontrakt för kundautomation är inte komplett; automatisk fortsättning stoppas tills schema, routes, pgcrypto och integritetstriggers är verifierade.')
-  if (!checks.verified_customer_email_sender) blockers.push('Verifierad avsändaridentitet för obligatoriska kundmail saknas.')
-  else if (!checks.required_email_sender_queueable) blockers.push('Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.')
+  if (!checks.required_email_sender_queueable) {
+    blockers.push(checks.verified_customer_email_sender
+      ? 'Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.'
+      : 'Ingen avsändare kan köa obligatoriska kundmail: bolagets domän är inte verifierad och plattformens avsändare är avstängd eller saknas.')
+  } else if (!checks.verified_customer_email_sender) {
+    warnings.push('Bolagets domän är inte verifierad. Kundmail, även juridiska och kritiska, skickas från plattformens avsändare med bolagets namn och svarsadress tills domänen verifieras.')
+  }
   if (!checks.required_email_templates_active) blockers.push('En eller flera obligatoriska kundmailmallar saknas eller är inaktiva.')
   if (!checks.required_email_rules_active) blockers.push('En eller flera obligatoriska kundmailregler saknas eller är inaktiva.')
   if (!checks.required_email_templates_renderable) blockers.push(`En eller flera obligatoriska kundmailmallar bryter mot eventets variabelkontrakt: ${requiredRender.failures.join(' | ')}`)

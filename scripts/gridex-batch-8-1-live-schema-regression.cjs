@@ -187,11 +187,16 @@ assertContains('lib/email/providers/resendProvider.ts', [
   'Resend API-nyckel saknas',
 ])
 
+// QB7: the company card delegates to the validated sender logic, which resets the verification on a new domain.
 assertContains('app/admin/companies/[id]/email-actions.ts', [
+  'parseCompanySenderForm(formData)',
+  'saveCompanySenderSettings(companyId, input)',
+  'error instanceof Error ? error.message',
+])
+assertContains('lib/email/companyEmailSettings.ts', [
   "providerDomainId: null",
   "verificationStatus: 'not_started'",
   "senderMode: 'fallback_platform_sender'",
-  'error instanceof Error ? error.message',
 ])
 
 console.log('Gridex Batch 8.1 live schema regression passed.')
