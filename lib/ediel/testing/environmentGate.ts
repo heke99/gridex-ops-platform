@@ -67,11 +67,17 @@ export async function evaluateEdielEnvironmentGate(input: {
       .eq('environment_type', 'tgt_test')
       .eq('role_code', input.actorRole)
       .eq('message_family', input.messageFamily)
-      .in('status', ['approved', 'passed', 'completed', 'success'])
+      // A completed run alone does not establish a successful system test.
+      // Filter before limiting so stale runs cannot hide a current result.
+      .eq('environment', 'test')
+      .eq('status', 'passed')
+      .eq('is_stale', false)
+      .not('completed_at', 'is', null)
+      .is('failure_reason', null)
       .limit(1)
 
     if (tgtError && !isSchemaCompatibilityError(tgtError)) throw tgtError
-    if ((tgtRuns ?? []).length === 0) {
+    if (tgtError || !Array.isArray(tgtRuns) || tgtRuns.length === 0) {
       blockingIssues.push('TGT/systemkombination måste vara godkänd innan AGT kan starta.')
     }
   }
