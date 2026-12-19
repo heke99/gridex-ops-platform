@@ -16,6 +16,7 @@ import { renderManualEmailTemplate, type ManualEmailTemplateVariables } from '@/
 import {
   resolveManualOperationsMailbox,
   resolveManualMailboxEnvironment,
+  manualSenderBinding,
   type ManualMailboxChannelType,
 } from '@/lib/email/manualOperationsMailbox'
 import {
@@ -283,6 +284,8 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
         ...(partialReply ? { follow_up_reply_source_hash: parsed.sourceHash } : {}),
         template_key: rendered.templateKey,
         template_version: rendered.templateVersion,
+        // AVT-081: the worker re-checks this exact sender identity at handover.
+        sender_binding: manualSenderBinding({ mailbox, channelType, environment: resolveManualMailboxEnvironment(), companyId, organizationNumber: company.organizationNumber }),
       },
     })
     .select('id')

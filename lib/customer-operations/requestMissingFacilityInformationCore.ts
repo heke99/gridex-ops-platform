@@ -32,6 +32,7 @@ import {
 import {
   resolveManualOperationsMailbox,
   resolveManualMailboxEnvironment,
+  manualSenderBinding,
   type ManualOperationsMailbox,
 } from '@/lib/email/manualOperationsMailbox'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
@@ -46,6 +47,7 @@ import {
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   poaScopeAllows,
+  manualPoaSiteFieldsIssue,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 
 type JsonRecord = Record<string, unknown>
@@ -297,7 +299,10 @@ async function findValidPowerOfAttorney(input: {
     if (!last) return null
     const match = rows.find((row) => {
       const rowSite = clean(row.site_id) ?? clean(row.customer_site_id)
-      return rowSite === siteId && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
+      // AVT-075: both facility columns must agree with the case; a row whose
+      // site_id and customer_site_id disagree is never selected.
+      return rowSite === siteId && !manualPoaSiteFieldsIssue(siteId, row)
+        && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
     })
     if (!cursor && match) return match
 
@@ -452,6 +457,8 @@ type ManualEmailAttachment = {
   poa_id: string | null
   poa_document_path?: string | null
   poa_evidence_fingerprint?: string
+  expected_sha256: string
+  size_bytes: number
 }
 
 // Builds the EXTERNAL fullmakt attachment. Never attaches raw JSON: attaches an
@@ -484,6 +491,10 @@ async function buildPoaAttachment(
       poa_id: clean(poa.id),
       poa_document_path: archived.path,
       poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+      // AVT-078: lock the exact archive bytes at queueing; the worker verifies
+      // them against this hash and the fullmakt's archive record at handover.
+      expected_sha256: createHash('sha256').update(archived.pdf).digest('hex'),
+      size_bytes: archived.pdf.length,
     },
   ]
 }
@@ -1152,7 +1163,10 @@ export async function requestMissingFacilityInformation(
       external_delivery: true,
       next_attempt_at: now,
       queued_at: now,
-      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt },
+      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt,
+        // AVT-081: the worker re-checks this exact sender identity at handover.
+        sender_binding: manualSenderBinding({ mailbox: manualMailbox, channelType, environment: resolveManualMailboxEnvironment(),
+          companyId: input.companyId, organizationNumber: tenantCompany.organizationNumber }) },
     }
     const queued = await supabaseService
       .from('manual_email_outbox')
@@ -1242,23 +1256,53 @@ export async function requestMissingFacilityInformation(
 
   // Archive checksums and versions are persisted by the archive service.
   // Record attachment to this delivery separately, only on a fresh queue.
+  // AVT-083: the event is required evidence. A failed write or a missing
+  // readback stops the fresh, still-unclaimed queue row instead of sending a
+  // fullmakt whose attachment was never recorded.
   if (!alreadyQueued && clean(poa.id)) {
     const attachmentKind = attachments[0]?.kind ?? null
-    await supabaseService.from('power_of_attorney_events').insert({
-      company_id: input.companyId,
-      power_of_attorney_id: poa.id,
-      event_type: 'attached_to_email',
-      payload: {
-        case_reference: caseReference,
-        request_id: requestId,
-        channel: 'manual_email',
-        to_email: selectedToEmail,
-        recipient_contact_channel_id: contact.contactChannelId,
-        email_outbox_id: emailOutboxId,
-        attachment_kind: attachmentKind,
-      },
-      created_by: clean(input.actorUserId),
-    }).then(() => undefined, () => undefined)
+    const eventPayload = {
+      case_reference: caseReference,
+      request_id: requestId,
+      channel: 'manual_email',
+      to_email: selectedToEmail,
+      recipient_contact_channel_id: contact.contactChannelId,
+      email_outbox_id: emailOutboxId,
+      attachment_kind: attachmentKind,
+      attachment_sha256: attachments[0]?.expected_sha256 ?? null,
+      attachment_path: attachments[0]?.poa_document_path ?? null,
+    }
+    let recorded = false
+    try {
+      const event = await supabaseService.from('power_of_attorney_events').insert({
+        company_id: input.companyId,
+        power_of_attorney_id: poa.id,
+        event_type: 'attached_to_email',
+        payload: eventPayload,
+        created_by: clean(input.actorUserId),
+      }).select('id').maybeSingle()
+      if (!event.error && clean(event.data?.id)) {
+        const readback = await supabaseService.from('power_of_attorney_events').select('id,company_id,power_of_attorney_id,event_type')
+          .eq('company_id', input.companyId).eq('id', String(event.data?.id)).maybeSingle()
+        recorded = !readback.error && readback.data?.power_of_attorney_id === poa.id && readback.data?.event_type === 'attached_to_email'
+      }
+    } catch {
+      recorded = false
+    }
+    if (!recorded) {
+      const stopped = emailOutboxId ? await supabaseService.from('manual_email_outbox').update({
+        status: 'failed', last_error_code: 'poa_attachment_event_not_recorded', next_attempt_at: null,
+        last_error: 'Fullmaktens bilagehändelse kunde inte sparas. Utskicket stoppades.',
+        attachments: attachments.map((attachment) => { const audit: JsonRecord = { ...attachment }; delete audit.content; return audit }),
+        updated_at: new Date().toISOString(),
+      }).eq('company_id', input.companyId).eq('request_id', requestId).eq('id', emailOutboxId).eq('status', 'queued').select('id').maybeSingle() : null
+      if (stopped?.error) throw stopped.error
+      const message = 'Fullmaktens bilagehändelse kunde inte sparas och verifieras. Utskicket stoppades; köa om ärendet.'
+      await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: 'poa_attachment_event_not_recorded',
+        lastErrorMessage: message, missingFields: [], baseMetadata: { ...((request.metadata as JsonRecord | null) ?? {}), recipient_resolution: recipientResolution } })
+      return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId, poaId: clean(poa.id),
+        nextAction: { code: 'poa_attachment_event_not_recorded', message }, blockers: [{ code: 'poa_attachment_event_not_recorded', message }] }
+    }
   }
 
   const nextAction = {

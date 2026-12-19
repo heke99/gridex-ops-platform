@@ -8,7 +8,7 @@ import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError } from '@/lib/customers/poaDocuments'
 import { poaMailEvidence, poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
-import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
+import { manualSenderBinding, resolveManualMailboxEnvironment, resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { resolveManualRecipient } from './requestMissingFacilityInformationCore'
 import { renderManualEmailTemplate } from '@/lib/email/manualGridOwnerTemplates'
 
@@ -65,13 +65,18 @@ export async function queueManualSupplierInformationRequest(input: {
     tenantSelect(input.companyId, 'customer_sites', '*').eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle(),
     tenantSelect(input.companyId, 'customers', '*').eq('company_id', input.companyId).eq('id', input.customerId).maybeSingle(),
     tenantDb(input.companyId).unscoped().from('companies').select('*').eq('id', input.companyId).maybeSingle(),
-    findCurrentSupplierManualContact(input),
+    findCurrentSupplierManualContact({ ...input, forFullmaktSend: true }),
     resolveCurrentInfoRequestScopeAuthorization(cir),
   ])
   for (const response of [siteResult, customerResult, companyResult]) if (response.error) throw response.error
   const site = siteResult.data as Row | null, customer = customerResult.data as Row | null, company = companyResult.data as Row | null
   if (!site || !customer || site.protected_identity === true || customer.protected_identity === true) return fail('supplier_customer_context_invalid', 'Kundens anläggning saknas eller kräver skyddad handläggning.')
-  if (!contact) return fail('supplier_contact_not_verified', 'Nuvarande elhandlare saknar entydig, giltig och verifierad kontaktväg för fullmaktsärenden.')
+  if (!contact) {
+    // AVT-080: a general address alone needs manual verification before it may receive a fullmakt.
+    const generalOnly = await findCurrentSupplierManualContact(input)
+    if (generalOnly) return fail('supplier_contact_general_requires_manual_verification', 'Nuvarande elhandlare har bara en allmän kontaktadress. Verifiera manuellt en adress för fullmaktsärenden innan förfrågan skickas.')
+    return fail('supplier_contact_not_verified', 'Nuvarande elhandlare saknar entydig, giltig och verifierad kontaktväg för fullmaktsärenden.')
+  }
   const documentId = clean(cir.authorization_document_id) ?? authority.supplierDocumentId
   if (!documentId || !authority.scopes.some((scope) => scope.authorization_document_id === documentId && scope.covers_current_supplier_contract)) {
     return fail('supplier_contract_authorization_missing', 'Giltig fullmakt med uttrycklig behörighet för nuvarande elhandelsavtal saknas.')
@@ -223,9 +228,12 @@ export async function queueManualSupplierInformationRequest(input: {
   const queued = await tenantInsert(input.companyId, 'manual_email_outbox', { company_id: input.companyId, request_id: request.id,
     to_email: context.contact.email, actual_recipient_email: context.contact.email, from_email: mailbox.fromEmail, reply_to: mailbox.replyToEmail ?? mailbox.fromEmail,
     subject: rendered.subject, body_html: rendered.bodyHtml, body_text: rendered.bodyText,
-    attachments: [{ filename: `fullmakt-${request.case_reference}.pdf`, content: archive.pdf.toString('base64'), contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: poa.id, poa_document_path: archive.path, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa) }],
+    attachments: [{ filename: `fullmakt-${request.case_reference}.pdf`, content: archive.pdf.toString('base64'), contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: poa.id, poa_document_path: archive.path, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+      // AVT-078: the exact archive bytes are locked here and verified at handover.
+      expected_sha256: createHash('sha256').update(archive.pdf).digest('hex'), size_bytes: archive.pdf.length }],
     status: 'queued', provider: 'resend', idempotency_key: idempotencyKey, provider_idempotency_key: idempotencyKey, external_delivery: true,
     next_attempt_at: new Date().toISOString(), queued_at: new Date().toISOString(), recipient_resolution: { ...recipient, supplier_id: contact.supplierId, supplier_actor_id: contact.actorId, supplier_contact_id: contact.contactChannelId, contact_channel_type: 'supplier_switch_manual',
+      sender_binding: manualSenderBinding({ mailbox, channelType: 'supplier_switch_manual', environment: resolveManualMailboxEnvironment(), companyId: input.companyId, organizationNumber: clean(company?.org_number) }),
       ...(review ? { review_resolution_key: review.key } : {}) },
   }).select('id').maybeSingle()
   if (queued.error) {

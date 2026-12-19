@@ -33,16 +33,42 @@ export async function requeueUncertainEmailAction(formData: FormData): Promise<v
   if (!companyId) throw new Error('company_id saknas')
   if (outboxKind !== 'tenant' && outboxKind !== 'manual') throw new Error('Okänd outbox-typ.')
 
-  const result =
-    outboxKind === 'tenant'
-      ? await requeueUncertainTenantEmail({ outboxId, companyId, actorUserId: userId, reviewedWithdrawalAttemptId })
-      : await requeueUncertainManualEmail({ outboxId, companyId, actorUserId: userId })
+  if (outboxKind === 'manual') {
+    // AVT-084: the manual re-queue needs a documented provider check, an
+    // explicit decision and a reason. They are written onto the outbox row
+    // together with the actor before the row is released, and a failing
+    // audit log is reported instead of swallowed.
+    const checkResult = String(formData.get('check_result') ?? '').trim()
+    const decision = String(formData.get('decision') ?? '').trim()
+    const reason = String(formData.get('reason') ?? '').trim()
+    const manual = await requeueUncertainManualEmail({ outboxId, companyId, actorUserId: userId, checkResult, decision, reason })
+    if (!manual.ok) throw new Error(manual.error)
+    try {
+      await logAdminActionAndUsage({
+        actorUserId: userId,
+        companyId,
+        entityType: 'manual_email_outbox',
+        entityId: outboxId,
+        action: 'email_delivery_uncertain_requeued',
+        label: 'Osäker leverans köades om efter granskning',
+        source: 'system_health',
+        metadata: { check_result: checkResult, decision, reason },
+      })
+    } catch (logError) {
+      revalidatePath('/admin/system-health')
+      throw new Error(`Utskicket köades om och beslutet sparades på köposten, men adminloggen kunde inte skrivas: ${logError instanceof Error ? logError.message : String(logError)}`)
+    }
+    revalidatePath('/admin/system-health')
+    return
+  }
+
+  const result = await requeueUncertainTenantEmail({ outboxId, companyId, actorUserId: userId, reviewedWithdrawalAttemptId })
 
   if (!result.ok) throw new Error(result.error)
 
   await logAdminActionAndUsage({
     actorUserId: userId,
-    entityType: outboxKind === 'tenant' ? 'tenant_email_outbox' : 'manual_email_outbox',
+    entityType: 'tenant_email_outbox',
     entityId: outboxId,
     action: 'email_delivery_uncertain_requeued',
     label: 'Osäker leverans köades om efter granskning',

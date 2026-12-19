@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
 import type { EmailAttachment } from '@/lib/email/providers/types'
-import { isEdielReservedSender, resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
+import { MANUAL_SENDER_AGENT_ROLE, isEdielReservedSender, resolveManualMailboxEnvironment, resolveManualOperationsMailbox, type ManualMailboxChannelType } from '@/lib/email/manualOperationsMailbox'
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
   findGridOwnerManualContact,
@@ -10,6 +10,11 @@ import {
   isManualSupplierInformationRequest,
   readManualSupplierSendContext,
   isPartialManualSupplierReply,
+  manualRequestStateIssue,
+  readManualPoaBindingIssue,
+  manualPoaPurposeIssue,
+  verifyManualAttachments,
+  type ManualSendIssue,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
@@ -33,17 +38,6 @@ export type ProcessManualEmailOutboxResult = {
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function toAttachments(value: unknown): EmailAttachment[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((entry) => {
-    const row = entry as JsonRecord
-    const filename = clean(row.filename)
-    const content = clean(row.content)
-    if (!filename || !content) return []
-    return [{ filename, content, contentType: clean(row.contentType) ?? clean(row.content_type) ?? null } as EmailAttachment]
-  })
 }
 
 function fairRows(rows: JsonRecord[], limit: number): JsonRecord[] {
@@ -164,12 +158,14 @@ async function markLinkedRequestFailed(input: {
   requestId: string | null
   errorCode: string
   message: string
+  outboxId?: string | null
 }) {
   if (!input.requestId) return
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) return
   const now = new Date().toISOString()
   const baseMetadata = current.metadata && typeof current.metadata === 'object' ? current.metadata as JsonRecord : {}
+  const previousStatus = String(current.status ?? '')
   const result = await supabaseService
     .from('grid_owner_information_requests')
     .update({
@@ -177,11 +173,14 @@ async function markLinkedRequestFailed(input: {
       dispatch_status: 'failed',
       dispatch_error_code: input.errorCode,
       dispatch_error_message: input.message.slice(0, 500),
-      metadata: { ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode },
+      // AVT-084: the documented re-queue restores exactly this state.
+      metadata: { ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode,
+        manual_email_failed_previous_status: previousStatus, manual_email_failed_outbox_id: input.outboxId ?? null },
       updated_at: now,
     })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
+    .eq('status', previousStatus)
     .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response'])
     .select('id')
   if (result.error) throw result.error
@@ -211,19 +210,76 @@ async function recoverStaleManualSendingRows(companyId: string | null): Promise<
     await markLinkedRequestFailed({
       companyId: String(row.company_id),
       requestId: clean(row.request_id),
+      outboxId: clean(row.id),
       errorCode: 'delivery_uncertain',
       message: 'Det är oklart om e-postmeddelandet skickades. Kontrollera providerstatus före återköning.',
     })
   }
 }
 
+// AVT-084: a delivery_uncertain row is only re-queued on a documented
+// operator decision. The provider check result, decision, actor and reason
+// are written atomically onto the row together with a copy of the uncertain
+// attempt, and the linked case returns to exactly the state it had before
+// the uncertain attempt (or the re-queue is refused).
+export const MANUAL_REQUEUE_CHECK_RESULTS = ['provider_has_no_record', 'provider_reports_not_delivered'] as const
+export type ManualRequeueCheckResult = typeof MANUAL_REQUEUE_CHECK_RESULTS[number]
+
 export async function requeueUncertainManualEmail(input: {
   outboxId: string
   companyId: string
   actorUserId: string
+  checkResult?: string | null
+  decision?: string | null
+  reason?: string | null
 }) {
+  const actorUserId = clean(input.actorUserId)
+  const checkResult = clean(input.checkResult)
+  const reason = clean(input.reason)
+  if (!actorUserId) return { ok: false as const, error: 'Granskande administratör saknas.' }
+  if (!checkResult || !(MANUAL_REQUEUE_CHECK_RESULTS as readonly string[]).includes(checkResult)) {
+    return { ok: false as const, error: 'Dokumenterat resultat av providerkontrollen saknas.' }
+  }
+  if (clean(input.decision) !== 'requeue') return { ok: false as const, error: 'Beslut om återköning saknas.' }
+  if (!reason || reason.length < 10) return { ok: false as const, error: 'Ange en motivering (minst 10 tecken) för återköningen.' }
+
+  const current = await supabaseService
+    .from('manual_email_outbox')
+    .select('*')
+    .eq('company_id', input.companyId)
+    .eq('id', input.outboxId)
+    .eq('status', 'delivery_uncertain')
+    .maybeSingle()
+  if (current.error) throw current.error
+  const row = current.data as JsonRecord | null
+  if (!row) return { ok: false as const, error: 'Utskicket är inte längre i osäkert leveransläge.' }
+  if (clean(row.provider_message_id) && checkResult !== 'provider_reports_not_delivered') {
+    return { ok: false as const, error: 'Providern har ett meddelande-ID för försöket. Återköning kräver att providern visar att det inte levererades.' }
+  }
+  const requestId = clean(row.request_id)
+  const request = requestId ? await readRequest(input.companyId, requestId) : null
+  const requestMetadata = jsonObject(request?.metadata) ?? {}
+  const restoreStatus = clean(requestMetadata.manual_email_failed_previous_status)
+  const followUp = Boolean(clean(jsonObject(row.recipient_resolution)?.follow_up_kind))
+  const allowedRestore = followUp ? ['waiting_manual_response'] : ['manual_email_queued', 'ready_to_send_manual_email']
+  if (!request || request.status !== 'needs_review' || clean(request.dispatch_error_code) !== 'delivery_uncertain'
+    || clean(requestMetadata.manual_email_failed_outbox_id) !== input.outboxId || !restoreStatus || !allowedRestore.includes(restoreStatus)
+    || jsonObject(requestMetadata.counterparty_reply)?.requires_review === true) {
+    return { ok: false as const, error: 'Ärendet har ändrats sedan det osäkra försöket (svar, avbrott eller annan granskning). Hantera ärendet innan återköning.' }
+  }
+
   const now = new Date().toISOString()
-  const { data, error } = await supabaseService
+  const resolution = jsonObject(row.recipient_resolution) ?? {}
+  const history = Array.isArray(resolution.requeue_history) ? resolution.requeue_history : []
+  const decisionRecord = {
+    actor_user_id: actorUserId, check_result: checkResult, decision: 'requeue', reason: reason.slice(0, 1000), decided_at: now,
+    previous_attempt: {
+      attempts: row.attempts ?? null, provider_message_id: row.provider_message_id ?? null, last_error: row.last_error ?? null,
+      last_error_code: row.last_error_code ?? null, delivery_uncertain_at: row.delivery_uncertain_at ?? null,
+      rfc_message_id: resolution.rfc_message_id ?? null, updated_at: row.updated_at ?? null,
+    },
+  }
+  let requeue = supabaseService
     .from('manual_email_outbox')
     .update({
       status: 'queued',
@@ -234,16 +290,43 @@ export async function requeueUncertainManualEmail(input: {
       next_attempt_at: now,
       locked_at: null,
       locked_by: null,
+      recipient_resolution: { ...resolution, requeue_history: [...history, decisionRecord] },
       updated_at: now,
     })
     .eq('company_id', input.companyId)
     .eq('id', input.outboxId)
     .eq('status', 'delivery_uncertain')
-    .select('id')
-    .maybeSingle()
+  requeue = clean(row.updated_at) ? requeue.eq('updated_at', String(row.updated_at)) : requeue.is('updated_at', null)
+  const { data, error } = await requeue.select('id').maybeSingle()
   if (error) throw error
-  if (!data) return { ok: false as const, error: 'Utskicket är inte längre i osäkert leveransläge.' }
-  return { ok: true as const, outboxId: String(data.id) }
+  if (!data) return { ok: false as const, error: 'Utskicket ändrades samtidigt. Läs om posten och granska igen.' }
+
+  const restored = await supabaseService
+    .from('grid_owner_information_requests')
+    .update({
+      status: restoreStatus,
+      dispatch_status: restoreStatus === 'waiting_manual_response' ? 'waiting_response' : 'queued',
+      dispatch_error_code: null,
+      dispatch_error_message: null,
+      metadata: { ...requestMetadata, manual_email_requeue: { outbox_id: input.outboxId, actor_user_id: actorUserId, check_result: checkResult, decided_at: now } },
+      updated_at: now,
+    })
+    .eq('company_id', input.companyId)
+    .eq('id', String(request.id))
+    .eq('status', 'needs_review')
+    .eq('metadata', JSON.stringify(requestMetadata))
+    .select('id')
+  if (restored.error || !restored.data?.length) {
+    // Put the row back: without the restored case the worker would stop it.
+    const reverted = await supabaseService.from('manual_email_outbox')
+      .update({ status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_uncertain_at: row.delivery_uncertain_at ?? now,
+        last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null, updated_at: new Date().toISOString() })
+      .eq('company_id', input.companyId).eq('id', input.outboxId).eq('status', 'queued').is('locked_by', null).select('id').maybeSingle()
+    if (restored.error) throw restored.error
+    if (reverted.error) throw reverted.error
+    return { ok: false as const, error: 'Ärendet ändrades samtidigt. Återköningen har ångrats; granska ärendet igen.' }
+  }
+  return { ok: true as const, outboxId: String(data.id), decision: decisionRecord }
 }
 
 // A send that must never be retried automatically (stale POA, removed
@@ -251,11 +334,17 @@ export async function requeueUncertainManualEmail(input: {
 // linked request goes to needs_review with the reason code.
 export class PermanentManualSendError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly detail: JsonRecord | null
+  constructor(code: string, message: string, detail: JsonRecord | null = null) {
     super(message)
     this.name = 'PermanentManualSendError'
     this.code = code
+    this.detail = detail
   }
+}
+
+function permanentFromIssue(issue: ManualSendIssue): PermanentManualSendError {
+  return new PermanentManualSendError(issue.code, issue.message, issue.detail ?? null)
 }
 
 function isCheckViolation(error: unknown): boolean {
@@ -300,8 +389,64 @@ export function manualOutboxRfcMessageId(input: { outboxId: string; requestId: s
   return requestHex ? `<GX-FIR-${requestHex}-${outboxHex}@${domain}>` : `<GX-MAIL-${outboxHex}@${domain}>`
 }
 
+// AVT-082: content fingerprint of one attempt. Recorded with the provider
+// acceptance so the audit says exactly which version left the platform.
+export function manualOutboxAttemptFingerprint(row: JsonRecord): string {
+  const attachments = (Array.isArray(row.attachments) ? row.attachments : []).map((entry) => {
+    const attachment = jsonObject(entry) ?? {}
+    const content = clean(attachment.content)
+    return {
+      filename: attachment.filename ?? null, kind: attachment.kind ?? null, poa_id: attachment.poa_id ?? null,
+      sha256: content ? createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex') : attachment.sha256 ?? null,
+    }
+  })
+  return createHash('sha256').update(JSON.stringify({
+    from: row.from_email ?? null, reply_to: row.reply_to ?? null, to: row.to_email ?? null, subject: row.subject ?? null,
+    html: row.body_html ?? null, text: row.body_text ?? null, attachments,
+  })).digest('hex')
+}
+
 export function normalizeRfcMessageId(value: string): string {
   return value.replace(/^<|>$/g, '').trim().toLowerCase()
+}
+
+// AVT-081: the sender profile, from/reply-to, agent and environment are bound
+// to the attempt at queueing and re-checked at handover. A changed or
+// deactivated mailbox, another environment or another acting company stops
+// the row instead of sending under a different identity.
+const MAILBOX_CHANNEL_TYPES = new Set(['facility_information_request', 'supplier_switch_manual', 'power_of_attorney', 'ai_list', 'escalation'])
+
+async function manualSenderBindingIssue(input: { companyId: string; row: JsonRecord; resolution: JsonRecord; environment: 'test' | 'production' }): Promise<ManualSendIssue | null> {
+  const binding = jsonObject(input.resolution.sender_binding)
+  const stop = (code: string, message: string, detail?: JsonRecord): ManualSendIssue => ({ code, message, ...(detail ? { detail } : {}) })
+  if (!binding) return stop('sender_binding_missing', 'Utskicket saknar bunden avsändarprofil. Skapa om utskicket.')
+  const from = clean(input.row.from_email)?.toLowerCase() ?? null
+  const replyTo = clean(input.row.reply_to)?.toLowerCase() ?? null
+  const channelType = clean(binding.channel_type)
+  if (clean(binding.environment) !== input.environment) {
+    return stop('sender_environment_changed', 'Utskicket köades i en annan miljö. Det skickas inte härifrån.', { bound: binding.environment ?? null, current: input.environment })
+  }
+  if (clean(binding.agent_company_id) !== input.companyId || (binding.agent_role != null && binding.agent_role !== MANUAL_SENDER_AGENT_ROLE)) {
+    return stop('sender_agent_mismatch', 'Utskickets ombud är inte detta bolag. Utskicket stoppades.')
+  }
+  if (!from || clean(binding.from_email)?.toLowerCase() !== from || clean(binding.reply_to)?.toLowerCase() !== replyTo) {
+    return stop('sender_binding_mismatch', 'Avsändare eller svarsadress ändrades efter köläggning. Utskicket stoppades.')
+  }
+  if (!channelType || !MAILBOX_CHANNEL_TYPES.has(channelType)) return stop('sender_binding_missing', 'Utskickets avsändarprofil saknar kanal. Skapa om utskicket.')
+  const mailbox = await resolveManualOperationsMailbox({ companyId: input.companyId, channelType: channelType as ManualMailboxChannelType, environment: input.environment })
+  if (!mailbox || mailbox.id !== clean(binding.mailbox_id) || mailbox.fromEmail.toLowerCase() !== from
+    || (mailbox.replyToEmail ?? mailbox.fromEmail).toLowerCase() !== replyTo) {
+    return stop('sender_profile_changed', 'Den verifierade avsändarbrevlådan har ändrats eller inaktiverats. Skapa om utskicket.')
+  }
+  const company = await supabaseService.from('companies').select('*').eq('id', input.companyId).maybeSingle()
+  if (company.error) throw company.error
+  const companyRow = (company.data as JsonRecord | null) ?? {}
+  // Same aliases as the queue producers read.
+  const organizationNumber = clean(companyRow.org_number) ?? clean(companyRow.organization_number) ?? clean(companyRow.organisation_number)
+  if (!organizationNumber || organizationNumber !== clean(binding.agent_organization_number)) {
+    return stop('sender_agent_changed', 'Ombudets organisationsnummer har ändrats sedan utskicket köades. Skapa om utskicket.')
+  }
+  return null
 }
 
 async function readRequestForSend(companyId: string, requestId: string) {
@@ -334,11 +479,13 @@ async function markClaimedRowFailed(input: {
   attempts: number
   errorCode: string
   message: string
+  finalCheck?: JsonRecord | null
 }) {
   const now = new Date().toISOString()
   let query = supabaseService
     .from('manual_email_outbox')
     .update({
+      ...(input.finalCheck ? { recipient_resolution: { ...(jsonObject(input.row.recipient_resolution) ?? {}), final_check_failure: { ...input.finalCheck, at: now } } } : {}),
       status: 'failed',
       delivery_status: 'failed',
       attempts: input.attempts,
@@ -385,7 +532,10 @@ export async function processManualEmailOutbox(input?: {
   const provider = getEmailProvider()
   const environment = resolveManualMailboxEnvironment()
 
-  for (const row of rows) {
+  for (const scanned of rows) {
+    // AVT-082: the scan is only a candidate list. Everything sent below comes
+    // from the row returned by the atomic reservation.
+    let row: JsonRecord = scanned
     const id = String(row.id)
     const companyId = clean(row.company_id)
     if (!companyId) {
@@ -426,7 +576,7 @@ export async function processManualEmailOutbox(input?: {
       .eq('id', id)
       .eq('status', 'queued')
       .eq('external_delivery', true)
-      .select('id')
+      .select('*')
       .maybeSingle()
     if (claim.error) {
       const attempts = Number(row.attempts ?? 0) + 1
@@ -439,7 +589,7 @@ export async function processManualEmailOutbox(input?: {
         const failed = await markClaimedRowFailed({ companyId, id, workerId: null, row, attempts, errorCode, message })
         if (failed.error) result.errors.push(`failure-update ${id}: ${failed.error.message}`)
         else if (!failed.data) result.errors.push(`failure-update ${id}: row_no_longer_queued`)
-        await markLinkedRequestFailed({ companyId, requestId, errorCode, message }).catch((linkedError) => {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode, message, outboxId: id }).catch((linkedError) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(linkedError)}`)
         })
         result.failed += 1
@@ -464,6 +614,10 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
     result.claimed += 1
+    // Re-read: the reserved row is the version this attempt may send.
+    row = claim.data as JsonRecord
+    recipientResolution = jsonObject(row.recipient_resolution) ?? {}
+    const reservedVersion = { reserved_updated_at: clean(row.updated_at), attempt_fingerprint: manualOutboxAttemptFingerprint(row) }
 
     try {
       let toEmail = clean(row.to_email)
@@ -533,21 +687,23 @@ export async function processManualEmailOutbox(input?: {
         continue
       }
 
-      // Re-check the power of attorney right before the provider call: it may
-      // have been revoked, replaced or expired since the row was queued.
-      const request = requestId ? await readRequestForSend(companyId, requestId) : null
-      if (clean(recipientResolution.follow_up_kind)) {
-        const partial = request && isPartialManualSupplierReply(request)
-        const samePartialReply = partial && clean(recipientResolution.follow_up_reply_source_hash) === clean(jsonObject(request.parsed_payload)?.sourceHash)
-        if (request?.status !== 'waiting_manual_response' && !samePartialReply) {
-          throw new PermanentManualSendError('manual_follow_up_no_longer_waiting', 'Ett nytt svar eller en åtgärd har registrerats. Den köade uppföljningen skickas inte.')
-        }
-      }
-      let validatedPoa: JsonRecord | null = null
-      if (clean(recipientResolution.resolution_mode) === 'real_current_supplier_contact' && (!request || !isManualSupplierInformationRequest(request))) {
+      // Final check right before handover (AVT-075..079). Every queued row is
+      // bound to a case in this tenant; the case, its fullmakt, the fullmakt's
+      // facility/customer/contract binding, its signed purpose and the exact
+      // attachment bytes are re-read and compared now, never trusted from the
+      // queue row. A contradiction stops the row and puts the case on review.
+      const followUpKind = clean(recipientResolution.follow_up_kind)
+      if (!requestId) throw new PermanentManualSendError('manual_request_missing', 'Utskicket saknar kopplat ärende. Utskicket stoppades.')
+      const request = await readRequestForSend(companyId, requestId)
+      if (request && clean(recipientResolution.resolution_mode) === 'real_current_supplier_contact' && !isManualSupplierInformationRequest(request)) {
         throw new PermanentManualSendError('supplier_request_missing', 'Handelsutskicket saknar ett korrekt bundet kundärende.')
       }
-      if (request && isManualSupplierInformationRequest(request)) {
+      const stateIssue = manualRequestStateIssue({ request, followUpKind, followUpReplySourceHash: clean(recipientResolution.follow_up_reply_source_hash) })
+      if (stateIssue || !request) throw permanentFromIssue(stateIssue ?? { code: 'manual_request_missing', message: 'Det kopplade ärendet saknas.' })
+      const senderIssue = await manualSenderBindingIssue({ companyId, row, resolution: recipientResolution, environment })
+      if (senderIssue) throw permanentFromIssue(senderIssue)
+      let validatedPoa: JsonRecord | null = null
+      if (isManualSupplierInformationRequest(request)) {
         const supplierContext = await readManualSupplierSendContext({ companyId, request })
         if (!supplierContext) throw new PermanentManualSendError('supplier_authority_or_route_changed', 'Fullmakt, nuvarande elhandlare eller verifierad handelskontakt har ändrats. Utskicket stoppades.')
         validatedPoa = supplierContext.poa
@@ -565,26 +721,20 @@ export async function processManualEmailOutbox(input?: {
           toEmail = contact.email
         }
       }
-      if (request) {
-        const counterpartyReply = jsonObject(jsonObject(request.metadata)?.counterparty_reply)
-        if (counterpartyReply?.requires_review === true) {
-          throw new PermanentManualSendError('counterparty_reply_requires_review', 'Motparten har begärt komplettering eller nekat fullmakten. Granska ärendet innan nytt utskick.')
-        }
-        const poaId = clean(request.poa_id)
-        if (poaId) {
-          const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
-          validatedPoa = poa
-          const sameCustomer = !clean(poa?.customer_id) || !clean(request.customer_id) || clean(poa?.customer_id) === clean(request.customer_id)
-          if (!poa || !sameCustomer || !manualPoaIsCurrentlyValid(poa)) {
-            throw new PermanentManualSendError(
-              'poa_not_valid',
-              'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket till nätägaren stoppades.',
-            )
-          }
-        } else if (request.requires_poa === true) {
-          throw new PermanentManualSendError('poa_missing', 'Fullmakt saknas på nätägarärendet. Utskicket till nätägaren stoppades.')
-        }
+      const poaId = clean(request.poa_id)
+      if (!poaId) throw new PermanentManualSendError('poa_missing', 'Fullmakt saknas på ärendet. Utskicket stoppades.')
+      const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
+      if (!poa || !manualPoaIsCurrentlyValid(poa) || (validatedPoa && clean(validatedPoa.id) !== poaId)) {
+        throw new PermanentManualSendError(
+          'poa_not_valid',
+          'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket stoppades.',
+        )
       }
+      validatedPoa = poa
+      const bindingIssue = await readManualPoaBindingIssue({ companyId, request, poa })
+      if (bindingIssue) throw permanentFromIssue(bindingIssue)
+      const purposeIssue = manualPoaPurposeIssue({ request, poa })
+      if (purposeIssue) throw permanentFromIssue(purposeIssue)
 
       // Re-resolve the real grid-owner recipient: a contact change after
       // queueing must not send to the old address.
@@ -637,18 +787,20 @@ export async function processManualEmailOutbox(input?: {
         }
       }
 
-      if (validatedPoa) {
-        const issues = poaMailEvidenceIssues(validatedPoa)
-        if (issues.length) throw new PermanentManualSendError(issues[0].code, issues[0].message)
-        const attachments = Array.isArray(row.attachments) ? row.attachments as JsonRecord[] : []
-        const poaAttachments = attachments.filter((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney'))
-        const apiPoa = ['website_api', 'customer_portal_api'].includes(String(validatedPoa.source))
-        if (poaAttachments.some((attachment) => (attachment.poa_id && attachment.poa_id !== validatedPoa!.id)
-          || (attachment.poa_document_path && attachment.poa_document_path !== validatedPoa!.document_path)
-          || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(validatedPoa!))
-          || (apiPoa && !attachment.poa_evidence_fingerprint))) {
-          throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
-        }
+      const evidenceIssues = poaMailEvidenceIssues(validatedPoa)
+      if (evidenceIssues.length) throw new PermanentManualSendError(evidenceIssues[0].code, evidenceIssues[0].message)
+      const verifiedAttachments = verifyManualAttachments({
+        attachments: row.attachments,
+        followUpKind,
+        poa: validatedPoa,
+        expectedEvidenceFingerprint: poaMailEvidenceFingerprint(validatedPoa),
+      })
+      if (!verifiedAttachments.ok) throw permanentFromIssue(verifiedAttachments.issue)
+      if (verifiedAttachments.attachments.length) {
+        // Evidence without content: which exact file was handed over.
+        console.info('[manual-email-outbox] attachment verified before handover', {
+          outboxId: id, requestId, sha256: verifiedAttachments.attachments.map((attachment) => attachment.sha256),
+        })
       }
       rfcMessageId = manualOutboxRfcMessageId({ outboxId: id, requestId, fromEmail })
       const sent = await provider.sendEmail({
@@ -658,7 +810,7 @@ export async function processManualEmailOutbox(input?: {
         subject: String(row.subject ?? ''),
         html: String(row.body_html ?? ''),
         text: clean(row.body_text) ?? undefined,
-        attachments: toAttachments(row.attachments),
+        attachments: verifiedAttachments.attachments.map(({ filename, content, contentType }) => ({ filename, content, contentType }) as EmailAttachment),
         // The provider key is bound to the actual recipient: after a contact
         // change at send time Resend must not return the earlier send.
         idempotencyKey: (() => {
@@ -682,7 +834,7 @@ export async function processManualEmailOutbox(input?: {
           sent_at: sentAt, attempts: Number(row.attempts ?? 0) + 1,
           last_error: null, last_error_code: null, delivery_uncertain_at: null,
           attachments: purgeAttachmentContent(row.attachments, sentAt),
-          recipient_resolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId },
+          recipient_resolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId, sent_version: reservedVersion },
           locked_at: null, locked_by: null, updated_at: sentAt,
         })
         .eq('company_id', companyId)
@@ -717,6 +869,7 @@ export async function processManualEmailOutbox(input?: {
         await markLinkedRequestFailed({
           companyId,
           requestId,
+          outboxId: id,
           errorCode: 'post_send_projection_failed',
           message: `E-postmeddelandet skickades men det länkade ärendet kunde inte uppdateras: ${linkedMessage}`,
         }).catch((error) => {
@@ -761,6 +914,7 @@ export async function processManualEmailOutbox(input?: {
         await markLinkedRequestFailed({
           companyId,
           requestId,
+          outboxId: id,
           errorCode: 'delivery_uncertain',
           message: 'E-postprovidern accepterade utskicket men lokal slutstatus kunde inte bekräftas. Kontrollera providerstatus före återköning.',
         }).catch((error) => {
@@ -776,8 +930,12 @@ export async function processManualEmailOutbox(input?: {
         : isCheckViolation(sendError) ? 'outbox_guard_rejected' : null
       const permanentlyFailed = Boolean(permanentCode) || attempts >= MAX_ATTEMPTS || /inte verifierad|Ediel-brevlådan|fryst/i.test(message)
       const errorCode = permanentCode ?? (permanentlyFailed ? 'send_failed' : 'send_retry')
+      const finalCheck = sendError instanceof PermanentManualSendError
+        ? { code: sendError.code, ...(sendError.detail ? { detail: sendError.detail } : {}) }
+        : null
+      if (finalCheck?.detail) console.warn('[manual-email-outbox] final check stopped send', { outboxId: id, requestId, ...finalCheck })
       let failureUpdate = permanentlyFailed
-        ? await markClaimedRowFailed({ companyId, id, workerId, row, attempts, errorCode, message })
+        ? await markClaimedRowFailed({ companyId, id, workerId, row: { ...row, recipient_resolution: recipientResolution }, attempts, errorCode, message, finalCheck })
         : await supabaseService
           .from('manual_email_outbox')
           .update({
@@ -809,7 +967,7 @@ export async function processManualEmailOutbox(input?: {
       if (failureUpdate.error) result.errors.push(`failure-update ${id}: ${failureUpdate.error.message}`)
       else if (!failureUpdate.data) result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
       if (terminal) {
-        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message }).catch((error) => {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, outboxId: id }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)
         })
       }
