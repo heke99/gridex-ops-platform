@@ -57,6 +57,15 @@ export type ExternalContractResult = {
   caseId: string | null;
 };
 
+// Review texts recorded on an intake whose identity matched existing customers.
+// gridex_decide_customer_match_review_case_v1 (supabase/migrations/
+// 20261219120000_customer_match_review_decision.sql) removes exactly these texts
+// once an operator has decided the case; change both together.
+export const AMBIGUOUS_MATCH_ISSUE_SINGLE =
+  "Uppgifterna matchar en befintlig kund. Ingenting kopplades automatiskt till kunden; ansökan granskas.";
+export const AMBIGUOUS_MATCH_ISSUE_MULTIPLE =
+  "Flera möjliga kunder hittades. Ingen kund eller avtal länkades automatiskt.";
+
 function clean(value: FormDataEntryValue | null): string | null {
   const normalized = String(value ?? "").trim();
   return normalized || null;
@@ -514,8 +523,8 @@ export async function createExternalContractIntake(
         .maybeSingle();
       const caseId = reviewCase?.id ? String(reviewCase.id) : null;
       const ambiguityIssue = result.candidate_customer_ids.length > 1
-        ? "Flera möjliga kunder hittades. Ingen kund eller avtal länkades automatiskt."
-        : "Uppgifterna matchar en befintlig kund. Ingenting kopplades automatiskt till kunden; ansökan granskas.";
+        ? AMBIGUOUS_MATCH_ISSUE_MULTIPLE
+        : AMBIGUOUS_MATCH_ISSUE_SINGLE;
       const { error: updateError } = await supabaseService
         .from("external_contract_intakes")
         .update({
