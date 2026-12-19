@@ -19,6 +19,8 @@ import {
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { readTenantCompanyIdentity } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
@@ -244,10 +246,7 @@ export async function requeueUncertainManualEmail(input: {
   if (clean(input.decision) !== 'requeue') return { ok: false as const, error: 'Beslut om återköning saknas.' }
   if (!reason || reason.length < 10) return { ok: false as const, error: 'Ange en motivering (minst 10 tecken) för återköningen.' }
 
-  const current = await supabaseService
-    .from('manual_email_outbox')
-    .select('*')
-    .eq('company_id', input.companyId)
+  const current = await tenantSelect(input.companyId, 'manual_email_outbox', '*')
     .eq('id', input.outboxId)
     .eq('status', 'delivery_uncertain')
     .maybeSingle()
@@ -302,27 +301,24 @@ export async function requeueUncertainManualEmail(input: {
   if (error) throw error
   if (!data) return { ok: false as const, error: 'Utskicket ändrades samtidigt. Läs om posten och granska igen.' }
 
-  const restored = await supabaseService
-    .from('grid_owner_information_requests')
-    .update({
-      status: restoreStatus,
-      dispatch_status: restoreStatus === 'waiting_manual_response' ? 'waiting_response' : 'queued',
-      dispatch_error_code: null,
-      dispatch_error_message: null,
-      metadata: { ...requestMetadata, manual_email_requeue: { outbox_id: input.outboxId, actor_user_id: actorUserId, check_result: checkResult, decided_at: now } },
-      updated_at: now,
-    })
-    .eq('company_id', input.companyId)
+  const restored = await tenantUpdate(input.companyId, 'grid_owner_information_requests', {
+    status: restoreStatus,
+    dispatch_status: restoreStatus === 'waiting_manual_response' ? 'waiting_response' : 'queued',
+    dispatch_error_code: null,
+    dispatch_error_message: null,
+    metadata: { ...requestMetadata, manual_email_requeue: { outbox_id: input.outboxId, actor_user_id: actorUserId, check_result: checkResult, decided_at: now } },
+    updated_at: now,
+  })
     .eq('id', String(request.id))
     .eq('status', 'needs_review')
     .eq('metadata', JSON.stringify(requestMetadata))
     .select('id')
   if (restored.error || !restored.data?.length) {
     // Put the row back: without the restored case the worker would stop it.
-    const reverted = await supabaseService.from('manual_email_outbox')
-      .update({ status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_uncertain_at: row.delivery_uncertain_at ?? now,
-        last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null, updated_at: new Date().toISOString() })
-      .eq('company_id', input.companyId).eq('id', input.outboxId).eq('status', 'queued').is('locked_by', null).select('id').maybeSingle()
+    const reverted = await tenantUpdate(input.companyId, 'manual_email_outbox', {
+      status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_uncertain_at: row.delivery_uncertain_at ?? now,
+      last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null, updated_at: new Date().toISOString() })
+      .eq('id', input.outboxId).eq('status', 'queued').is('locked_by', null).select('id').maybeSingle()
     if (restored.error) throw restored.error
     if (reverted.error) throw reverted.error
     return { ok: false as const, error: 'Ärendet ändrades samtidigt. Återköningen har ångrats; granska ärendet igen.' }
@@ -439,11 +435,8 @@ async function manualSenderBindingIssue(input: { companyId: string; row: JsonRec
     || (mailbox.replyToEmail ?? mailbox.fromEmail).toLowerCase() !== replyTo) {
     return stop('sender_profile_changed', 'Den verifierade avsändarbrevlådan har ändrats eller inaktiverats. Skapa om utskicket.')
   }
-  const company = await supabaseService.from('companies').select('*').eq('id', input.companyId).maybeSingle()
-  if (company.error) throw company.error
-  const companyRow = (company.data as JsonRecord | null) ?? {}
-  // Same aliases as the queue producers read.
-  const organizationNumber = clean(companyRow.org_number) ?? clean(companyRow.organization_number) ?? clean(companyRow.organisation_number)
+  // Same company reader and aliases as the queue producers.
+  const { organizationNumber } = await readTenantCompanyIdentity(input.companyId)
   if (!organizationNumber || organizationNumber !== clean(binding.agent_organization_number)) {
     return stop('sender_agent_changed', 'Ombudets organisationsnummer har ändrats sedan utskicket köades. Skapa om utskicket.')
   }

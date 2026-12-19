@@ -11,6 +11,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 
 import { supabaseService } from "@/lib/supabase/service"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
 
 
@@ -401,10 +402,7 @@ const STAFF_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockhol
 async function openWithdrawalCaseMessage(companyId: string, customerId: string, contractId: string): Promise<string> {
   const base = "Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; fortsätt i det öppna ärendet.";
   try {
-    const { data, error } = await supabaseService
-      .from("customer_cases")
-      .select("id,title,created_at")
-      .eq("company_id", companyId)
+    const { data, error } = await tenantSelect(companyId, "customer_cases", "id,title,created_at")
       .eq("customer_id", customerId)
       .eq("customer_contract_id", contractId)
       .eq("case_type", "withdrawal")

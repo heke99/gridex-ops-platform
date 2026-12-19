@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireUuid } from '@/lib/validation/uuid'
 import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
@@ -186,10 +187,7 @@ async function meteringPointsOnSite(input: {
   siteId: string
   ids: string[]
 }): Promise<Set<string> | null> {
-  const result = await supabaseService
-    .from('metering_points')
-    .select('id,company_id,customer_id,site_id,customer_site_id')
-    .eq('company_id', input.companyId)
+  const result = await tenantSelect(input.companyId, 'metering_points', 'id,company_id,customer_id,site_id,customer_site_id')
     .eq('customer_id', input.customerId)
     .in('id', input.ids)
   if (result.error) {
@@ -423,10 +421,7 @@ export async function resolveAuthorizationForOperation(input: {
 
   let contractMeteringPointId: string | null = null
   if (contractId) {
-    const contractQuery = await supabaseService
-      .from('customer_contracts')
-      .select('id,customer_site_id,site_id,metering_point_id')
-      .eq('company_id', companyId)
+    const contractQuery = await tenantSelect(companyId, 'customer_contracts', 'id,customer_site_id,site_id,metering_point_id')
       .eq('customer_id', customerId)
       .eq('id', contractId)
       .maybeSingle()

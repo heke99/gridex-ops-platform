@@ -22,6 +22,7 @@
 
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { canonicalUuidOrText, postgrestEq, quotePostgrestValue, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
@@ -231,7 +232,7 @@ async function readCustomer(companyId: string, customerId: string) {
 
 // Signed POA with the correct scope. Scope is matched against scope_summary
 // (jsonb scopes), the scope text column and power_of_attorney_scopes rows.
-async function readTenantCompanyIdentity(companyId: string): Promise<{ name: string; organizationNumber: string | null }> {
+export async function readTenantCompanyIdentity(companyId: string): Promise<{ name: string; organizationNumber: string | null }> {
   const { data, error } = await supabaseService.from('companies').select('*').eq('id', companyId).maybeSingle()
   if (error) throw error
   const row = (data as JsonRecord | null) ?? null
@@ -1291,7 +1292,7 @@ export async function requestMissingFacilityInformation(
     }
     let recorded = false
     try {
-      const event = await supabaseService.from('power_of_attorney_events').insert({
+      const event = await tenantInsert(input.companyId, 'power_of_attorney_events', {
         company_id: input.companyId,
         power_of_attorney_id: poa.id,
         event_type: 'attached_to_email',
@@ -1299,20 +1300,21 @@ export async function requestMissingFacilityInformation(
         created_by: clean(input.actorUserId),
       }).select('id').maybeSingle()
       if (!event.error && clean(event.data?.id)) {
-        const readback = await supabaseService.from('power_of_attorney_events').select('id,company_id,power_of_attorney_id,event_type')
-          .eq('company_id', input.companyId).eq('id', String(event.data?.id)).maybeSingle()
-        recorded = !readback.error && readback.data?.power_of_attorney_id === poa.id && readback.data?.event_type === 'attached_to_email'
+        const readback = await tenantSelect(input.companyId, 'power_of_attorney_events', 'id,company_id,power_of_attorney_id,event_type')
+          .eq('id', String(event.data?.id)).maybeSingle()
+        const readbackRow = readback.data as JsonRecord | null
+        recorded = !readback.error && readbackRow?.power_of_attorney_id === poa.id && readbackRow?.event_type === 'attached_to_email'
       }
     } catch {
       recorded = false
     }
     if (!recorded) {
-      const stopped = emailOutboxId ? await supabaseService.from('manual_email_outbox').update({
+      const stopped = emailOutboxId ? await tenantUpdate(input.companyId, 'manual_email_outbox', {
         status: 'failed', last_error_code: 'poa_attachment_event_not_recorded', next_attempt_at: null,
         last_error: 'Fullmaktens bilagehändelse kunde inte sparas. Utskicket stoppades.',
         attachments: attachments.map((attachment) => { const audit: JsonRecord = { ...attachment }; delete audit.content; return audit }),
         updated_at: new Date().toISOString(),
-      }).eq('company_id', input.companyId).eq('request_id', requestId).eq('id', emailOutboxId).eq('status', 'queued').select('id').maybeSingle() : null
+      }).eq('request_id', requestId).eq('id', emailOutboxId).eq('status', 'queued').select('id').maybeSingle() : null
       if (stopped?.error) throw stopped.error
       const message = 'Fullmaktens bilagehändelse kunde inte sparas och verifieras. Utskicket stoppades; köa om ärendet.'
       await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: 'poa_attachment_event_not_recorded',
