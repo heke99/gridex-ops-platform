@@ -450,12 +450,15 @@ describe('Website operations: mounted routes against published contracts', () =>
       const firstResponse = await quotePOST(quoteRequestWithPreference())
       const first = await bodyContract(firstResponse, path, 'POST', 201)
       expect(firstResponse.headers.get('Preference-Applied')).toBe('earliest-switch-start')
-      expect(asRecord(asRecord(first.data).input).start_date).toBe('2026-12-14')
+      // A consumer without early start begins the day after the 14-day withdrawal
+      // period (signing 30 Nov, last day Mon 14 Dec), not at the market lead time.
+      expect(asRecord(asRecord(first.data).input).start_date).toBe('2026-12-15')
+      expect(asRecord(first.data).earliest_start).toMatchObject({ date: '2026-12-15', basis: 'withdrawal_period', market_earliest_date: '2026-12-14' })
       expect(asRecord(first.data).price_option_reference).toBe('fixed_standard')
       const replay = await quotePOST(quoteRequestWithPreference())
       expect(replay.headers.get('Preference-Applied')).toBe('earliest-switch-start')
       expect(replay.headers.get('Idempotency-Replayed')).toBe('true')
-      expect(asRecord(asRecord((await replay.json()).data).input).start_date).toBe('2026-12-14')
+      expect(asRecord(asRecord((await replay.json()).data).input).start_date).toBe('2026-12-15')
       expect(io.rows.website_contract_quotes).toHaveLength(1)
     } finally {
       vi.useRealTimers()

@@ -1,5 +1,7 @@
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { websiteSettlementForContract } from '@/lib/pricing/websiteSettlement'
+import { discountPeriodText } from '@/lib/pricing/contractPricingVersioning'
+import { publicWebsiteQuoteEarliestStart } from '@/lib/pricing/websiteQuoteStart'
 
 type JsonRecord = Record<string, unknown>
 
@@ -181,11 +183,45 @@ function publicMarketSources(value: unknown): JsonRecord[] {
   })
 }
 
+/**
+ * AVT-060: a time-limited discount line says how long it lasts and its
+ * campaign. A quote is made before delivery starts, so the period is the rule
+ * ("i N månader räknat från den månad leveransen startar"), never a date.
+ */
+function discountPeriod(row: JsonRecord): JsonRecord | undefined {
+  const metadata = record(row.metadata) ?? {}
+  const code = (text(row.component_code) ?? '').toLowerCase()
+  const calculation = (text(row.calculation_type) ?? '').toLowerCase()
+  const type = (text(metadata.component_type) ?? '').toLowerCase()
+  const isDiscount = code.includes('discount') || type.includes('discount') || calculation.startsWith('discount')
+    || metadata.discount_line === true
+  if (!isDiscount) return undefined
+  const lifecycle = text(metadata.lifecycle) ?? text(row.lifecycle)
+  const months = finite(metadata.duration_months)
+  const periodText = discountPeriodText({
+    durationMonths: months,
+    startsOnMode: metadata.starts_on_mode,
+    lifecycle,
+    unit: text(metadata.input_unit) ?? text(row.unit),
+  })
+  if (!periodText) return undefined
+  return cleanObject({
+    duration_months: months !== null && Number.isInteger(months) && months > 0 ? months : undefined,
+    once_per_contract: lifecycle === 'once_per_contract' || undefined,
+    starts_on_mode: text(metadata.starts_on_mode) ?? undefined,
+    campaign_name: text(metadata.campaign_name) ?? undefined,
+    campaign_code: text(metadata.campaign_code) ?? undefined,
+    text: periodText,
+  })
+}
+
 function publicLines(value: unknown): JsonRecord[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((entry) => {
     const row = record(entry)
     if (!row) return []
+    // Lines are public; a stored (replayed) line may already carry the period.
+    const period = discountPeriod(row) ?? (record(row.discount_period) ?? undefined)
     return [cleanObject({
       component_code: text(row.component_code) ?? undefined,
       name: text(row.name) ?? undefined,
@@ -197,6 +233,7 @@ function publicLines(value: unknown): JsonRecord[] {
       vat_rate: finite(row.vat_rate) ?? undefined,
       vat_amount: finite(row.vat_amount) ?? undefined,
       amount_inc_vat: finite(row.amount_inc_vat) ?? undefined,
+      discount_period: period,
     })]
   })
 }
@@ -216,6 +253,7 @@ function publicInput(value: unknown): JsonRecord {
     price_option_reference: text(row.price_option_reference) ?? undefined,
     invoice_delivery_method: text(row.invoice_delivery_method) ?? undefined,
     selected_component_references: strings(row.selected_component_references),
+    early_start_requested: typeof row.early_start_requested === 'boolean' ? row.early_start_requested : undefined,
   })
 }
 
@@ -356,6 +394,7 @@ export function projectPublicWebsiteQuoteData(value: unknown): PublicWebsiteQuot
     production_pricing: publicProductionPricing(source.production_pricing),
     market_reference: publicMarketReference(source.market_reference),
     is_binding: source.is_binding === true,
+    earliest_start: publicWebsiteQuoteEarliestStart(source.earliest_start) ?? undefined,
     market_data_timestamp: text(source.market_data_timestamp) ?? undefined,
     pricing_interval: text(source.pricing_interval) ?? undefined,
     settlement,

@@ -15,13 +15,13 @@ import {
   IntegrationWriteIdempotencyError,
   releaseIntegrationWriteIdempotency,
 } from '@/lib/integrations/writeIdempotency'
-import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
 import { calculateOfferQuote, OfferQuoteError } from '@/lib/pricing/offerQuote'
 import {
   projectPublicWebsiteQuoteEnvelope,
   PublicWebsiteQuoteProjectionError,
 } from '@/lib/pricing/publicWebsiteQuote'
 import { WebsiteQuoteValidationError } from '@/lib/pricing/websiteQuotes'
+import { websiteQuoteEarliestStart } from '@/lib/pricing/websiteQuoteStart'
 import { canonicalApiError } from '@/lib/api/apiError'
 import {
   INVOICE_DELIVERY_METHODS,
@@ -186,6 +186,7 @@ async function createQuote(request: NextRequest) {
       'invoice_delivery_method',
       'selected_component_references',
       'site_count',
+      'early_start_requested',
     ])
     const unknownFields = Object.keys(body).filter(
       (key) => !allowedFields.has(key),
@@ -250,6 +251,16 @@ async function createQuote(request: NextRequest) {
       )
     }
 
+    const earlyStartValue = body.early_start_requested
+    if (earlyStartValue !== undefined && typeof earlyStartValue !== 'boolean') {
+      throw new OfferQuoteError(
+        'early_start_requested måste vara true eller false.',
+        'invalid_early_start_requested',
+        400,
+        'early_start_requested',
+      )
+    }
+
     const quoteInput = {
       resolution_id: text(body, 'resolution_id'),
       offer_reference: text(body, 'offer_reference') ?? '',
@@ -265,7 +276,15 @@ async function createQuote(request: NextRequest) {
         'selected_component_references',
       ),
       site_count: numeric(body, 'site_count') ?? Number.NaN,
+      // Omitted from the idempotency payload when not sent, so earlier keys still match.
+      ...(typeof earlyStartValue === 'boolean' ? { early_start_requested: earlyStartValue } : {}),
     }
+    // A consumer without an early-start request starts no earlier than the day
+    // after the withdrawal period (signing today), not at the market lead time.
+    const earliestStart = websiteQuoteEarliestStart({
+      customerType: customerType === 'private' ? 'private' : 'business',
+      earlyStartRequested: earlyStartValue === true,
+    })
 
     const earliestSwitchStart = request.headers.get('prefer') === 'earliest-switch-start'
     const preferenceHeaders: Record<string, string> = earliestSwitchStart ? { 'Preference-Applied': 'earliest-switch-start' } : {}
@@ -320,9 +339,7 @@ async function createQuote(request: NextRequest) {
       sharePublicOfferRead: true,
       priceArea: null,
       annualConsumptionKwh: quoteInput.annual_consumption_kwh,
-      startDate: earliestSwitchStart
-        ? calculateEarliestSwitchStartDate({ requestType: "switch" }).earliestValidStartDate
-        : quoteInput.start_date,
+      startDate: earliestSwitchStart ? earliestStart.date : quoteInput.start_date,
       customerType: quoteInput.customer_type,
       gridAreaCode: null,
       postalCode: null,
@@ -332,8 +349,19 @@ async function createQuote(request: NextRequest) {
       siteCount: quoteInput.site_count,
     })
 
+    const requestedTooEarly = Boolean(quoteInput.start_date && !earliestSwitchStart && quoteInput.start_date < earliestStart.date)
     const responseBody = projectPublicWebsiteQuoteEnvelope(
-      { data: result, request_id: requestId },
+      {
+        data: {
+          ...result,
+          earliest_start: earliestStart,
+          warnings: [
+            ...(Array.isArray(result.warnings) ? result.warnings : []),
+            ...(requestedTooEarly ? [`Önskat startdatum ${quoteInput.start_date} är tidigare än tidigaste möjliga start ${earliestStart.date}. ${earliestStart.note}`] : []),
+          ],
+        },
+        request_id: requestId,
+      },
       requestId,
     )
     await completeIntegrationWriteIdempotency({
