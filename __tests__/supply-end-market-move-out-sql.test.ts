@@ -4,6 +4,8 @@
 // Skrivarens och grindens kroppar läses ur supabase/schema.sql och migreringen körs oförändrad. Den
 // kvalificerade avslutskontrollen (ordinary_ended_supply_v1) ersätts av en stubbe som bara jämför
 // marknadsgränserna; den har egna tester.
+// Detta testar migreringen 20261219341000 för sig. Taket vid avtalets slut (20261219390000) testas i
+// supply-end-market-contract-cap-sql.test.ts.
 import { PGlite } from '@electric-sql/pglite'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
