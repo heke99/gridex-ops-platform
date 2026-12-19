@@ -244,13 +244,26 @@ export function isPartialManualSupplierReply(request: JsonRecord): boolean {
     && parsed.complete === false && Boolean(clean(parsed.sourceHash))
 }
 
-export type ManualSupplierContact = ManualGridOwnerContact & { supplierId: string; actorId: string }
+export type ManualSupplierContact = ManualGridOwnerContact & { supplierId: string; actorId: string; contactType: string }
+
+// AVT-080: contact categories that count as a fullmakt address for the
+// current supplier, in priority order. 'poa' is the dedicated fullmakt
+// address; 'customer_service' and 'switching' are the supplier's published
+// handling addresses for customer/switch matters. A 'general' address alone is
+// NOT a fullmakt address: it is only reported so the case can be sent to
+// manual verification. Identity checks (verified actor, active supplier role,
+// verified e-mail, validity dates, exactly one per category) are unchanged.
+export const MANUAL_SUPPLIER_POA_CONTACT_TYPES = ['poa', 'customer_service', 'switching'] as const
+export const MANUAL_SUPPLIER_MANUAL_VERIFICATION_CONTACT_TYPES = ['general'] as const
 
 /** No name/email guessing: only the site's tenant-visible supplier actor and
  * one currently verified contact for the power-of-attorney purpose. */
 export async function findCurrentSupplierManualContact(input: {
   companyId: string; customerId: string; siteId: string
   expectedSupplierId?: string; expectedActorId?: string; expectedContactId?: string; now?: Date
+  /** Selecting or re-checking the address a fullmakt is SENT to (AVT-080).
+   * Reply-sender verification of an existing conversation leaves this unset. */
+  forFullmaktSend?: boolean
 }): Promise<ManualSupplierContact | null> {
   const siteResult = await supabaseService.from('customer_sites').select('id,company_id,customer_id,current_supplier_id,protected_identity')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle()
@@ -291,7 +304,8 @@ export async function findCurrentSupplierManualContact(input: {
   const contact = contacts[0]
   if (!contact || contacts.filter((row) => row.contact_type === contact.contact_type).length !== 1
     || (input.expectedContactId && input.expectedContactId !== contact.id)) return null
-  return { email: String(contact.email).trim(), source: clean(contact.source) ?? 'platform_actor_contacts', contactChannelId: String(contact.id), isVerified: true, supplierId, actorId }
+  if (input.forFullmaktSend && !(MANUAL_SUPPLIER_POA_CONTACT_TYPES as readonly string[]).includes(String(contact.contact_type))) return null
+  return { email: String(contact.email).trim(), source: clean(contact.source) ?? 'platform_actor_contacts', contactChannelId: String(contact.id), isVerified: true, supplierId, actorId, contactType: String(contact.contact_type) }
 }
 
 /** Re-evaluates the complete supplier-specific authority and frozen routing
@@ -320,7 +334,7 @@ export async function readManualSupplierSendContext(input: {
     .eq('company_id', input.companyId).eq('customer_id', customerId).eq('site_id', siteId).eq('id', documentId).maybeSingle()
   if (documentResult.error) throw documentResult.error
   if (!documentResult.data || documentResult.data.power_of_attorney_id !== request.poa_id || !['active', 'signed'].includes(String(documentResult.data.status))) return null
-  const contact = await findCurrentSupplierManualContact({ companyId: input.companyId, customerId, siteId, expectedSupplierId: supplierId, expectedActorId: actorId, expectedContactId: contactId, now: input.now })
+  const contact = await findCurrentSupplierManualContact({ companyId: input.companyId, customerId, siteId, expectedSupplierId: supplierId, expectedActorId: actorId, expectedContactId: contactId, now: input.now, forFullmaktSend: true })
   if (!contact) return null
   // Contact lookup awaits several registry reads. Never reuse the authority or
   // POA snapshot from before that IO: either can have been revoked meanwhile.

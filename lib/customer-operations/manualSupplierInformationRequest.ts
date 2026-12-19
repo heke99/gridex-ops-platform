@@ -65,13 +65,18 @@ export async function queueManualSupplierInformationRequest(input: {
     tenantSelect(input.companyId, 'customer_sites', '*').eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle(),
     tenantSelect(input.companyId, 'customers', '*').eq('company_id', input.companyId).eq('id', input.customerId).maybeSingle(),
     tenantDb(input.companyId).unscoped().from('companies').select('*').eq('id', input.companyId).maybeSingle(),
-    findCurrentSupplierManualContact(input),
+    findCurrentSupplierManualContact({ ...input, forFullmaktSend: true }),
     resolveCurrentInfoRequestScopeAuthorization(cir),
   ])
   for (const response of [siteResult, customerResult, companyResult]) if (response.error) throw response.error
   const site = siteResult.data as Row | null, customer = customerResult.data as Row | null, company = companyResult.data as Row | null
   if (!site || !customer || site.protected_identity === true || customer.protected_identity === true) return fail('supplier_customer_context_invalid', 'Kundens anläggning saknas eller kräver skyddad handläggning.')
-  if (!contact) return fail('supplier_contact_not_verified', 'Nuvarande elhandlare saknar entydig, giltig och verifierad kontaktväg för fullmaktsärenden.')
+  if (!contact) {
+    // AVT-080: a general address alone needs manual verification before it may receive a fullmakt.
+    const generalOnly = await findCurrentSupplierManualContact(input)
+    if (generalOnly) return fail('supplier_contact_general_requires_manual_verification', 'Nuvarande elhandlare har bara en allmän kontaktadress. Verifiera manuellt en adress för fullmaktsärenden innan förfrågan skickas.')
+    return fail('supplier_contact_not_verified', 'Nuvarande elhandlare saknar entydig, giltig och verifierad kontaktväg för fullmaktsärenden.')
+  }
   const documentId = clean(cir.authorization_document_id) ?? authority.supplierDocumentId
   if (!documentId || !authority.scopes.some((scope) => scope.authorization_document_id === documentId && scope.covers_current_supplier_contract)) {
     return fail('supplier_contract_authorization_missing', 'Giltig fullmakt med uttrycklig behörighet för nuvarande elhandelsavtal saknas.')
