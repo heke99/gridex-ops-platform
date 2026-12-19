@@ -158,12 +158,14 @@ async function markLinkedRequestFailed(input: {
   requestId: string | null
   errorCode: string
   message: string
+  outboxId?: string | null
 }) {
   if (!input.requestId) return
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) return
   const now = new Date().toISOString()
   const baseMetadata = current.metadata && typeof current.metadata === 'object' ? current.metadata as JsonRecord : {}
+  const previousStatus = String(current.status ?? '')
   const result = await supabaseService
     .from('grid_owner_information_requests')
     .update({
@@ -171,11 +173,14 @@ async function markLinkedRequestFailed(input: {
       dispatch_status: 'failed',
       dispatch_error_code: input.errorCode,
       dispatch_error_message: input.message.slice(0, 500),
-      metadata: { ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode },
+      // AVT-084: the documented re-queue restores exactly this state.
+      metadata: { ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode,
+        manual_email_failed_previous_status: previousStatus, manual_email_failed_outbox_id: input.outboxId ?? null },
       updated_at: now,
     })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
+    .eq('status', previousStatus)
     .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response'])
     .select('id')
   if (result.error) throw result.error
@@ -205,19 +210,76 @@ async function recoverStaleManualSendingRows(companyId: string | null): Promise<
     await markLinkedRequestFailed({
       companyId: String(row.company_id),
       requestId: clean(row.request_id),
+      outboxId: clean(row.id),
       errorCode: 'delivery_uncertain',
       message: 'Det är oklart om e-postmeddelandet skickades. Kontrollera providerstatus före återköning.',
     })
   }
 }
 
+// AVT-084: a delivery_uncertain row is only re-queued on a documented
+// operator decision. The provider check result, decision, actor and reason
+// are written atomically onto the row together with a copy of the uncertain
+// attempt, and the linked case returns to exactly the state it had before
+// the uncertain attempt (or the re-queue is refused).
+export const MANUAL_REQUEUE_CHECK_RESULTS = ['provider_has_no_record', 'provider_reports_not_delivered'] as const
+export type ManualRequeueCheckResult = typeof MANUAL_REQUEUE_CHECK_RESULTS[number]
+
 export async function requeueUncertainManualEmail(input: {
   outboxId: string
   companyId: string
   actorUserId: string
+  checkResult?: string | null
+  decision?: string | null
+  reason?: string | null
 }) {
+  const actorUserId = clean(input.actorUserId)
+  const checkResult = clean(input.checkResult)
+  const reason = clean(input.reason)
+  if (!actorUserId) return { ok: false as const, error: 'Granskande administratör saknas.' }
+  if (!checkResult || !(MANUAL_REQUEUE_CHECK_RESULTS as readonly string[]).includes(checkResult)) {
+    return { ok: false as const, error: 'Dokumenterat resultat av providerkontrollen saknas.' }
+  }
+  if (clean(input.decision) !== 'requeue') return { ok: false as const, error: 'Beslut om återköning saknas.' }
+  if (!reason || reason.length < 10) return { ok: false as const, error: 'Ange en motivering (minst 10 tecken) för återköningen.' }
+
+  const current = await supabaseService
+    .from('manual_email_outbox')
+    .select('*')
+    .eq('company_id', input.companyId)
+    .eq('id', input.outboxId)
+    .eq('status', 'delivery_uncertain')
+    .maybeSingle()
+  if (current.error) throw current.error
+  const row = current.data as JsonRecord | null
+  if (!row) return { ok: false as const, error: 'Utskicket är inte längre i osäkert leveransläge.' }
+  if (clean(row.provider_message_id) && checkResult !== 'provider_reports_not_delivered') {
+    return { ok: false as const, error: 'Providern har ett meddelande-ID för försöket. Återköning kräver att providern visar att det inte levererades.' }
+  }
+  const requestId = clean(row.request_id)
+  const request = requestId ? await readRequest(input.companyId, requestId) : null
+  const requestMetadata = jsonObject(request?.metadata) ?? {}
+  const restoreStatus = clean(requestMetadata.manual_email_failed_previous_status)
+  const followUp = Boolean(clean(jsonObject(row.recipient_resolution)?.follow_up_kind))
+  const allowedRestore = followUp ? ['waiting_manual_response'] : ['manual_email_queued', 'ready_to_send_manual_email']
+  if (!request || request.status !== 'needs_review' || clean(request.dispatch_error_code) !== 'delivery_uncertain'
+    || clean(requestMetadata.manual_email_failed_outbox_id) !== input.outboxId || !restoreStatus || !allowedRestore.includes(restoreStatus)
+    || jsonObject(requestMetadata.counterparty_reply)?.requires_review === true) {
+    return { ok: false as const, error: 'Ärendet har ändrats sedan det osäkra försöket (svar, avbrott eller annan granskning). Hantera ärendet innan återköning.' }
+  }
+
   const now = new Date().toISOString()
-  const { data, error } = await supabaseService
+  const resolution = jsonObject(row.recipient_resolution) ?? {}
+  const history = Array.isArray(resolution.requeue_history) ? resolution.requeue_history : []
+  const decisionRecord = {
+    actor_user_id: actorUserId, check_result: checkResult, decision: 'requeue', reason: reason.slice(0, 1000), decided_at: now,
+    previous_attempt: {
+      attempts: row.attempts ?? null, provider_message_id: row.provider_message_id ?? null, last_error: row.last_error ?? null,
+      last_error_code: row.last_error_code ?? null, delivery_uncertain_at: row.delivery_uncertain_at ?? null,
+      rfc_message_id: resolution.rfc_message_id ?? null, updated_at: row.updated_at ?? null,
+    },
+  }
+  let requeue = supabaseService
     .from('manual_email_outbox')
     .update({
       status: 'queued',
@@ -228,16 +290,43 @@ export async function requeueUncertainManualEmail(input: {
       next_attempt_at: now,
       locked_at: null,
       locked_by: null,
+      recipient_resolution: { ...resolution, requeue_history: [...history, decisionRecord] },
       updated_at: now,
     })
     .eq('company_id', input.companyId)
     .eq('id', input.outboxId)
     .eq('status', 'delivery_uncertain')
-    .select('id')
-    .maybeSingle()
+  requeue = clean(row.updated_at) ? requeue.eq('updated_at', String(row.updated_at)) : requeue.is('updated_at', null)
+  const { data, error } = await requeue.select('id').maybeSingle()
   if (error) throw error
-  if (!data) return { ok: false as const, error: 'Utskicket är inte längre i osäkert leveransläge.' }
-  return { ok: true as const, outboxId: String(data.id) }
+  if (!data) return { ok: false as const, error: 'Utskicket ändrades samtidigt. Läs om posten och granska igen.' }
+
+  const restored = await supabaseService
+    .from('grid_owner_information_requests')
+    .update({
+      status: restoreStatus,
+      dispatch_status: restoreStatus === 'waiting_manual_response' ? 'waiting_response' : 'queued',
+      dispatch_error_code: null,
+      dispatch_error_message: null,
+      metadata: { ...requestMetadata, manual_email_requeue: { outbox_id: input.outboxId, actor_user_id: actorUserId, check_result: checkResult, decided_at: now } },
+      updated_at: now,
+    })
+    .eq('company_id', input.companyId)
+    .eq('id', String(request.id))
+    .eq('status', 'needs_review')
+    .eq('metadata', JSON.stringify(requestMetadata))
+    .select('id')
+  if (restored.error || !restored.data?.length) {
+    // Put the row back: without the restored case the worker would stop it.
+    const reverted = await supabaseService.from('manual_email_outbox')
+      .update({ status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_uncertain_at: row.delivery_uncertain_at ?? now,
+        last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null, updated_at: new Date().toISOString() })
+      .eq('company_id', input.companyId).eq('id', input.outboxId).eq('status', 'queued').is('locked_by', null).select('id').maybeSingle()
+    if (restored.error) throw restored.error
+    if (reverted.error) throw reverted.error
+    return { ok: false as const, error: 'Ärendet ändrades samtidigt. Återköningen har ångrats; granska ärendet igen.' }
+  }
+  return { ok: true as const, outboxId: String(data.id), decision: decisionRecord }
 }
 
 // A send that must never be retried automatically (stale POA, removed
@@ -461,7 +550,7 @@ export async function processManualEmailOutbox(input?: {
         const failed = await markClaimedRowFailed({ companyId, id, workerId: null, row, attempts, errorCode, message })
         if (failed.error) result.errors.push(`failure-update ${id}: ${failed.error.message}`)
         else if (!failed.data) result.errors.push(`failure-update ${id}: row_no_longer_queued`)
-        await markLinkedRequestFailed({ companyId, requestId, errorCode, message }).catch((linkedError) => {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode, message, outboxId: id }).catch((linkedError) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(linkedError)}`)
         })
         result.failed += 1
@@ -739,6 +828,7 @@ export async function processManualEmailOutbox(input?: {
         await markLinkedRequestFailed({
           companyId,
           requestId,
+          outboxId: id,
           errorCode: 'post_send_projection_failed',
           message: `E-postmeddelandet skickades men det länkade ärendet kunde inte uppdateras: ${linkedMessage}`,
         }).catch((error) => {
@@ -783,6 +873,7 @@ export async function processManualEmailOutbox(input?: {
         await markLinkedRequestFailed({
           companyId,
           requestId,
+          outboxId: id,
           errorCode: 'delivery_uncertain',
           message: 'E-postprovidern accepterade utskicket men lokal slutstatus kunde inte bekräftas. Kontrollera providerstatus före återköning.',
         }).catch((error) => {
@@ -835,7 +926,7 @@ export async function processManualEmailOutbox(input?: {
       if (failureUpdate.error) result.errors.push(`failure-update ${id}: ${failureUpdate.error.message}`)
       else if (!failureUpdate.data) result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
       if (terminal) {
-        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message }).catch((error) => {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, outboxId: id }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)
         })
       }
