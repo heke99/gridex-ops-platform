@@ -16,6 +16,7 @@ import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { loadCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
 import { capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
@@ -490,6 +491,9 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
       // FK-04: invoice date and due date are the Swedish send day and the recorded due day, also at 00–02.
       const { invoiceDate, dueDate, paymentDays } = capwayInvoiceDates({ sendInstant, sendDate, dueDay })
+      // FK-02 (B1d): credit notes on earlier Capway invoices for this customer and contract are deducted
+      // here. Only the direct path settles them; the purchase path leaves them for a later invoice.
+      const creditDeductions = purchaseAfterCreate ? [] : await loadCapwayCreditDeductions(input.companyId, invoiceId)
       const payload = buildCapwayInvoicePayload({
         config,
         company: issuer,
@@ -502,6 +506,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         dueDate,
         paymentConditionDays: paymentDays,
         delivery,
+        creditDeductions,
       })
       const payloadHash = sha256(payload)
       const providerKey = text(context.item.provider_idempotency_key) ?? text(context.item.idempotency_key) ?? `invoice:${input.companyId}:${input.itemId}`
@@ -532,8 +537,11 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         const requiresWireBody = options.phase === 'create' && !purchaseAfterCreate
         const wireBody = options.wireBody
         if (requiresWireBody && !wireBody) throw new CapwayEntryUnavailable('capway_direct_invoice_request_unconfirmed')
+        // FK-02: v2 re-derives the deductions, checks the credit rows in the wire body and settles them.
+        const directReservation = creditDeductions.length > 0
+          ? 'gridex_reserve_direct_capway_invoice_v2' as const : 'gridex_reserve_direct_capway_invoice_v1' as const
         const { data, error } = requiresWireBody && wireBody
-          ? await supabaseService.rpc('gridex_reserve_direct_capway_invoice_v1', { ...required, p_wire_body: wireBody })
+          ? await supabaseService.rpc(directReservation, { ...required, p_wire_body: wireBody })
           : await supabaseService.rpc('gridex_reserve_capway_dispatch_entry_v1', {
             ...required, p_phase: options.phase, p_target_guid: options.targetGuid ?? null,
           })
@@ -543,6 +551,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         if (error?.code === '23514' && error.message === OUTBOUND_FREEZE_ERROR) {
           throw new CapwayEntryUnavailable(OUTBOUND_FREEZE_ERROR)
         }
+        if (error?.message?.startsWith('capway_credit_deduction_')) throw new CapwayEntryUnavailable(error.message)
         if (error || !text(data)) throw new CapwayEntryUnavailable('capway_dispatch_entry_unconfirmed')
         return String(data)
       }
@@ -672,6 +681,13 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
             ...(purchaseReserved ? purchaseReview : createReview),
             errorCode: error.code,
             error: 'Ett aktivt kundärende blockerar utskicket för det valda avtalet.',
+          }
+        }
+        if (error instanceof CapwayEntryUnavailable && error.code.startsWith('capway_credit_deduction_') && !createEntry) {
+          return {
+            ...createReview,
+            errorCode: error.code,
+            error: 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.',
           }
         }
         if (error instanceof CapwayEntryUnavailable && error.code === OUTBOUND_FREEZE_ERROR) {

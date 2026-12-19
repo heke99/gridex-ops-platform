@@ -1,6 +1,7 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
+import type { CapwayCreditDeduction } from '@/lib/integrations/billing/capway/creditDeductions'
 
 function moneyValue(value: unknown): number {
   if (value === null || value === undefined) return 0
@@ -117,6 +118,8 @@ export function buildCapwayInvoicePayload(input: {
   paymentConditionDays?: number | null
   /** FK-01: the frozen, validated delivery (capwayInvoiceDelivery); never read from live customer columns. */
   delivery: CapwayInvoiceDelivery
+  /** FK-02: credit notes deducted on this invoice, as listed by gridex_capway_credit_deductions_v1. */
+  creditDeductions?: CapwayCreditDeduction[]
 }): CapwayPutInvoice {
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -164,16 +167,45 @@ export function buildCapwayInvoicePayload(input: {
 
   assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: describedLines })
 
-  const totals = rowLines.reduce((sum, row) => ({
+  // FK-02: one negative row per credit note and VAT rate. The reservation checks these rows
+  // against the database's own list and settles the notes against this invoice.
+  const creditRows: CapwayInvoiceDebtRow[] = (input.creditDeductions ?? []).flatMap(note => note.rows.map(row => {
+    const amountExVat = amountInOre(row.amountExVat) / 100
+    return {
+      rowReference: row.rowReference,
+      itemReference: 'credit_note',
+      description: `Avdrag kreditnota ${note.creditNumber} för faktura ${note.originalInvoiceNumber}`,
+      itemCount: 1,
+      itemNetAmount: amountExVat,
+      rowPrincipalAmount: amountExVat,
+      includingVAT: false,
+      vatAmount: amountInOre(row.vatAmount) / 100,
+      vatCode: vatCodeForRate(row.vatRate),
+      extraFields: [
+        { name: 'gridex_line_type', value: ['credit_note'] },
+        { name: 'gridex_credit_note_id', value: [note.creditNoteId] },
+      ],
+    }
+  }))
+  const creditOre = creditRows.reduce((sum, row) => checkedOre(sum + amountInOre(row.rowPrincipalAmount) + amountInOre(row.vatAmount)), 0)
+
+  const invoiceTotals = rowLines.reduce((sum, row) => ({
     principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
     vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
   }), { principalOre: 0, vatOre: 0 })
-  const subtotalOre = checkedOre(totals.principalOre + totals.vatOre)
+  const invoiceSubtotalOre = checkedOre(invoiceTotals.principalOre + invoiceTotals.vatOre)
   // Preserve the existing zero-total fallback to the sum of the rows.
-  const totalOre = amountInOre(input.pricingRun.total_inc_vat) || subtotalOre
+  const invoiceTotalOre = amountInOre(input.pricingRun.total_inc_vat) || invoiceSubtotalOre
+  const rounding = checkedOre(invoiceTotalOre - invoiceSubtotalOre) / 100
+  const totals = creditRows.reduce((sum, row) => ({
+    principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
+    vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
+  }), invoiceTotals)
+  if (creditRows.length > 0 && checkedOre(invoiceTotalOre + creditOre) <= 0) {
+    throw new Error('Capway-export blockerad: kreditnotornas avdrag är större än fakturans belopp.')
+  }
   const principal = totals.principalOre / 100
   const vat = totals.vatOre / 100
-  const rounding = checkedOre(totalOre - subtotalOre) / 100
   const externalReference = stringValue(input.pricingRun.id) ?? `GRIDEX-${Date.now()}`
   const customerNumber = stringValue(input.customer.customer_number)
   const customerRef = customerNumber ?? stringValue(input.customer.external_customer_id) ?? stringValue(input.customer.id)
@@ -243,7 +275,7 @@ export function buildCapwayInvoicePayload(input: {
         receiverCity: delivery.city,
         receiverZipCode: delivery.postalCode,
         receiverCountryCode: delivery.country ?? 'SE',
-        debtRows: rowLines,
+        debtRows: [...rowLines, ...creditRows],
         extraFields: [
           { name: 'gridex_billing_underlay_id', value: [stringValue(input.pricingRun.billing_underlay_id) ?? ''] },
           { name: 'gridex_price_area', value: [priceArea] },
