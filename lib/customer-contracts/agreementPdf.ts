@@ -1,3 +1,4 @@
+import { CONTRACT_START_DATE_PENDING_TEXT } from '@/lib/email/contractStartDate'
 import type { EmailAttachment } from '@/lib/email/providers/types'
 import { customerLegalAcceptanceCategoryForModule } from '@/lib/legal/customerDocumentPackage'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
@@ -260,7 +261,8 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   lines.push({ text: `Kundnummer: ${input.customerNumber}` })
   lines.push({ text: `Avtalsnummer: ${input.contractNumber}` })
   if (contractTypeLabel) lines.push({ text: `Avtalstyp: ${contractTypeLabel}` })
-  lines.push({ text: `Önskat startdatum: ${formatDate(input.startsAt)}` })
+  // Signing may precede a known delivery start; say so as the confirmation e-mail does.
+  lines.push({ text: `Önskat startdatum: ${input.startsAt?.trim() ? formatDate(input.startsAt) : CONTRACT_START_DATE_PENDING_TEXT}` })
   lines.push({ text: `Bindningstid: ${monthLabel(input.bindingMonths)}` })
   lines.push({ text: `Uppsägningstid: ${monthLabel(input.noticeMonths)}` })
 
