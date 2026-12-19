@@ -99,11 +99,13 @@ tester `__tests__/contract-{pricing-chain,discount-billing,component-row-editor,
 | 11 | Visa kundens frysta rader på kundkortet | UI | #1546, #1525 | kundkort |
 | 12 | Partner-API: avtal saknar prisunderlag | API | #1468, #1469 | partner-API |
 | 13 | Extra avgifter från kundregistreringen försvinner | Fel (troligt) | #1525, #1546 | `app/admin/customers/*`, `CustomerIntakeForm.tsx` |
-| 14 | Rabatt per kund fungerar inte | Fel (troligt, ej bekräftat) | — | kundens avtalsfiler |
-| 15 | Kampanjfälten är bara etiketter | Fel (troligt, ej bekräftat) | — | avtalsformulär, prismotor |
+| 14 | Rabatt per kund fungerar inte | **Bekräftat 2026-12-19** (`claude/qb4-contract-pricing`): `prepareManualCanonicalBinding` (`lib/customer-contracts/db.ts`) lägger rabatten bara i kolumner och toppnivå, inte i `price_components`; resolvern läser bara frysta rader, så rabatten faktureras aldrig. Ej rättat: kräver regel för rabattens längd (formuläret saknar månader) och databasprov av bindnings-RPC:n | Ägarbeslut om längd; databasprov | `lib/customer-contracts/db.ts`, `ContractForms.tsx` |
+| 15 | Kampanjfälten är bara etiketter | **Bekräftat 2026-12-19**: kampanjnamn, -kod och -version ändrar inte det frysta priset (likadant snapshot med och utan). Formulärtexten påstår att fakturering använder dem. Ej rättat: produktbeslut (koppla till rabatt eller märka som referens) | Ägarbeslut | `ContractForms.tsx` |
 | 16 | Offert räknar anläggningsrader × antal, faktura per avtal; bevisa likhet eller rätta | Verifiering | PR2 | `offerQuote.ts`, `engine.ts` |
-| 17 | Exemplet för mixavtal med 0 % spot/portfölj (nit) | UI | — | `exampleInvoice.ts` |
+| 17 | Exemplet för mixavtal med 0 % spot/portfölj (nit) | **Klart lokalt** `6c139e2` | — | `exampleInvoice.ts`, `CommercialPricingEditor.tsx` |
 | 18 | Menyändringar för avtal | UI | samordning `lib/admin/navigation.ts` | navigation |
+| AVT-059 | Spärr mot separat fakturaavgift för el (P0) | **Klart lokalt** `9be8ff0`: kalkylatorn stoppar positiv fakturaavgift och rad per faktura i alla kanaler; sparning nekar fakturaavgift > 0, övrig avgift per faktura och egen rad per faktura eller per faktureringssätt. Ingen migrering. Kvar: kundkortets manuella avtal och intaget nekar först vid prissättning | — | `lib/pricing/electricityInvoiceFee.ts` m.fl. |
+| AVT-060 | Rabattens slut i pristexten | **Klart lokalt** `92778db`: offertens pristext och frysta prisrader anger längd, startregel och "därefter ordinarie pris"; sista dag när leveransstart är känd. Kvar: portal/faktura (Web) | — | `contractPricingVersioning.ts`, `frozenPriceDisplay.ts` |
 
 Föreslagen ordning: 1 → PR2 (2–8 och 16) → 9–11 → 12–15 → 17–18.
 
