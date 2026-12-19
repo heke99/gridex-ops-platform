@@ -22,6 +22,7 @@ import { ensureFacilityLookupAutomation } from '@/lib/customer-operations/facili
 import { evaluateSiteFacilityIdentity, resumeCustomerIntake } from '@/lib/customer-operations/customerIntakeOrchestrator'
 import type { MeteringPointRow } from '@/lib/masterdata/types'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
+import { payloadContractId } from '@/lib/customer-operations/payloadContract'
 import { makeCustomerOperationBlocker, routeIssueCodeToCustomerBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { canonicalAtomicZ02JobResult } from '@/lib/customer-operations/z02AtomicEvidence'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
@@ -129,16 +130,21 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
   // facility/metering identity must route to the manual grid-owner path and
   // stop. No customer_info_requests, grid_owner_data_requests or
   // outbound_requests may be created on this branch.
+  // The job's contract (set at enqueue) decides: only its own metering point
+  // counts, and a site with two contracts is no ambiguity stop.
+  const contractId = payloadContractId(job.payload)
   const facilityIdentity = await evaluateSiteFacilityIdentity({
     companyId: job.company_id,
     customerId: job.customer_id,
     siteId: job.customer_site_id,
+    contractId,
   })
   if (facilityIdentity.siteExists && !facilityIdentity.facilityReady) {
     const intakeDecision = await resumeCustomerIntake({
       companyId: job.company_id,
       customerId: job.customer_id,
       siteId: job.customer_site_id,
+      contractId,
       actorUserId,
     })
     const waiting = intakeDecision.nextAction === 'wait_for_grid_owner'

@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { resolveManualReplyReview } from '@/lib/inbound-mail/manualReplyReview'
+import { revokePowerOfAttorney } from '@/lib/customers/poaRevocation'
 
 export async function resolvePoaReplyAction(form: FormData) {
   const guard = await requireAdminActionAccess(['poa.write', 'customers.write'])
@@ -25,4 +26,27 @@ export async function resolvePoaReplyAction(form: FormData) {
   revalidatePath('/admin/powers-of-attorney')
   revalidatePath('/admin/manual-requests')
   if (data.customer_id) revalidatePath(`/admin/customers/${data.customer_id}`)
+}
+
+/**
+ * 6A: staff revoke one fullmakt with a reason. The fullmakt is read under the
+ * staff member's own access (RLS) to find its company; the company access and
+ * operate permission are verified before the database command runs.
+ */
+export async function revokePowerOfAttorneyAction(form: FormData) {
+  const guard = await requireAdminActionAccess(['poa.write', 'customers.write'])
+  const powerOfAttorneyId = String(form.get('poa_id') ?? '')
+  if (!guard.isPlatformAdmin && !guard.companyId) throw new Error('Bolagskoppling saknas.')
+  const client = await createSupabaseServerClient()
+  let query = client.from('powers_of_attorney').select('id,company_id,customer_id').eq('id', powerOfAttorneyId)
+  if (!guard.isPlatformAdmin) query = query.eq('company_id', guard.companyId!)
+  const { data, error } = await query.maybeSingle()
+  if (error) throw error
+  if (!data?.company_id || !data.customer_id) throw new Error('Fullmakten hittades inte.')
+  await assertCompanyAccessForGuard(data.company_id, guard)
+  await assertUserCanOperateCompany(guard.userId, data.company_id)
+  await revokePowerOfAttorney({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId,
+    actor: { kind: 'staff', userId: guard.userId, reason: String(form.get('revocation_reason') ?? '') } })
+  revalidatePath('/admin/powers-of-attorney')
+  revalidatePath(`/admin/customers/${data.customer_id}`)
 }

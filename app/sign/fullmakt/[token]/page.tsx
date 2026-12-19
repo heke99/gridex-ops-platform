@@ -1,5 +1,8 @@
 import type { Metadata } from 'next'
-import { completePoaSigningLinkFollowUp, openPoaSigningLink, type PoaSigningLinkRead } from '@/lib/customers/poaSigningLink'
+import {
+  completePoaSigningLinkFollowUp, openPoaSigningLink, readPoaSigningLinkFollowUp,
+  type PoaSigningLinkFollowUp, type PoaSigningLinkRead, type PoaSigningLinkView,
+} from '@/lib/customers/poaSigningLink'
 import { acceptFullmaktAction } from './actions'
 import AcceptFullmaktButton from './AcceptFullmaktButton'
 import {
@@ -24,6 +27,12 @@ function dateTime(value: string | null | undefined) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(date)
+}
+
+async function followUpOnView(view: PoaSigningLinkView): Promise<PoaSigningLinkFollowUp | null> {
+  const state = await readPoaSigningLinkFollowUp(view).catch(() => null)
+  if (state && state.archive === 'archived' && state.confirmation === 'queued') return state
+  return completePoaSigningLinkFollowUp(view).catch(() => null)
 }
 
 function Notice({ title, body, retryHref }: { title: string; body: string; retryHref?: string }) {
@@ -63,8 +72,9 @@ export default async function FullmaktSigningPage({
   const { view } = read
   const terms = view.terms
   const accepted = view.status === 'accepted'
-  // An accepted link retries its archive and confirmation (both idempotent).
-  const followUp = accepted ? await completePoaSigningLinkFollowUp(view).catch(() => null) : null
+  // An accepted link runs its archive and confirmation again only while one of
+  // them is still pending; a completed follow-up is only read (both are idempotent).
+  const followUp = accepted ? await followUpOnView(view) : null
   const submitError = accepted ? null : fullmaktSubmitErrorText(error)
   const holderName = terms.holder?.name ?? 'elhandlaren'
 

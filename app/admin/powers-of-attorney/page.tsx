@@ -3,15 +3,16 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { readPoaRegister, type PoaRegisterFilters } from '@/lib/customers/poaRegister'
-import { derivePowerOfAttorneyLifecycleStatus, hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
+import { hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
+import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
+import { companiesWithStalePoaConfirmationTemplate, POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING } from '@/lib/customers/poaConfirmationTemplate'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
-import { resolvePoaReplyAction } from './actions'
+import { resolvePoaReplyAction, revokePowerOfAttorneyAction } from './actions'
 import PoaArchiveActions from './PoaArchiveActions'
 
 export const dynamic = 'force-dynamic'
 const text = (value: unknown) => typeof value === 'string' ? value : ''
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
-const labels: Record<string, string> = { valid: 'Giltig', signed: 'Signerad, ännu inte giltig', expired: 'Utgången', revoked: 'Återkallad', replaced: 'Ersatt', awaiting_signature: 'Inväntar godkännande', missing: 'Saknas' }
 function date(value: unknown) {
   const parsed = new Date(text(value))
   return Number.isNaN(parsed.getTime()) ? '—' : new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(parsed)
@@ -23,6 +24,12 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   const filters: PoaRegisterFilters = Object.fromEntries(['company', 'customer', 'verification', 'page'].map((key) => [key, typeof params[key] === 'string' ? params[key] : undefined]))
   const client = await createSupabaseServerClient()
   const result = await readPoaRegister(client, admin, filters)
+  // Readiness: companies whose saved fullmakt confirmation still promises 12 months (read under the staff member's own access).
+  const companyIds = result.companies.map((company) => text(company.id)).filter(Boolean)
+  const templates = companyIds.length ? await client.from('company_email_templates').select('company_id,subject,body_html,body_text,is_active')
+    .eq('template_key', POA_CONFIRMATION_TEMPLATE_KEY).in('company_id', companyIds) : { data: [], error: null }
+  const staleCompanyIds = templates.error ? [] : companiesWithStalePoaConfirmationTemplate((templates.data ?? []) as Record<string, unknown>[])
+  const companyName = new Map(result.companies.map((company) => [text(company.id), text(company.legal_name) || text(company.name)]))
   const canReview = admin.isPlatformAdmin || admin.permissions.some((permission) => ['poa.write', 'customers.write'].includes(permission))
   // The document route requires both; it also checks the tenant and records the reason.
   const canArchive = admin.isPlatformAdmin || ['poa.write', 'documents.write'].every((permission) => admin.permissions.includes(permission))
@@ -35,6 +42,11 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   return <div className="min-h-screen bg-slate-50">
     <AdminHeader title="Fullmakter" subtitle={admin.isPlatformAdmin ? 'Sök fullmakter och originaldokument per bolag och kund.' : 'Era kunders fullmakter, godkännanden och originaldokument.'} userEmail={admin.email} />
     <main className="space-y-6 p-6 lg:p-8">
+      {staleCompanyIds.length > 0 ? <section role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
+        <h2 className="font-semibold">Mejlmall för fullmaktsbekräftelse behöver uppdateras</h2>
+        <p className="mt-1">{POA_CONFIRMATION_TEMPLATE_WARNING}</p>
+        <ul className="mt-2 list-disc pl-5">{staleCompanyIds.map((id) => <li key={id}>{companyName.get(id) || id}</li>)}</ul>
+      </section> : null}
       <form method="get" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
         {admin.isPlatformAdmin && <label className="text-sm font-semibold text-slate-700">Bolag
           <select name="company" defaultValue={filters.company ?? ''} className="mt-2 block w-full rounded-xl border border-slate-300 p-3">
@@ -55,7 +67,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
           <tbody className="divide-y divide-slate-200">{result.powers.length === 0 && <tr><td colSpan={admin.isPlatformAdmin ? 5 : 4} className="px-5 py-8 text-slate-600">Inga fullmakter matchar sökningen.</td></tr>}
             {result.powers.map((power) => {
               const poa = power as Record<string, unknown>, customer = object(power.customer), company = object(power.company)
-              const proof = poaMailEvidence(poa), status = derivePowerOfAttorneyLifecycleStatus(poa)
+              const proof = poaMailEvidence(poa), validity = poaValidityStatus(poa), status = validity.state
               const id = text(poa.id), documentUrl = `/api/admin/powers-of-attorney/${encodeURIComponent(id)}/document`
               return <tr key={id} className="align-top">
                 {admin.isPlatformAdmin ? <td className="px-5 py-4">{text(company.legal_name) || text(company.name) || '—'}</td> : null}
@@ -74,8 +86,16 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                     </details> : null
                   })}
                 </td>
-                <td className="px-5 py-4"><div className="font-semibold">{labels[status] ?? status}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
-                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}{canArchive && status !== 'awaiting_signature' ? <PoaArchiveActions documentUrl={documentUrl} /> : null}</td>
+                <td className="px-5 py-4"><div className="font-semibold">{validity.label}</div><div className="mt-1 text-slate-600">Giltig {validity.periodLabel}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
+                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}{canArchive && status !== 'awaiting_signature' ? <PoaArchiveActions documentUrl={documentUrl} /> : null}{canReview && ['valid', 'upcoming', 'not_yet_valid', 'awaiting_signature'].includes(validity.state) ? <details className="rounded-lg border border-slate-200 p-2 text-sm">
+                  <summary className="cursor-pointer font-semibold">Återkalla fullmakten</summary>
+                  <form action={revokePowerOfAttorneyAction} className="mt-2 space-y-2">
+                    <input type="hidden" name="poa_id" value={id} />
+                    <label className="block">Skäl (sparas i loggen)<textarea name="revocation_reason" required minLength={10} maxLength={1000} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
+                    <p className="text-xs text-slate-600">Återkallelsen gäller direkt och kan inte ångras. Behörigheter som bygger på fullmakten återkallas också.</p>
+                    <button type="submit" className="rounded-lg bg-red-700 px-3 py-2 font-semibold text-white">Återkalla</button>
+                  </form>
+                </details> : null}</td>
               </tr>
             })}
           </tbody>

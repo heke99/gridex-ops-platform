@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
+import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 
 /**
  * Shared tenant-scoped customer matching service.
@@ -12,8 +13,13 @@ import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
  *  - EDIEL inbound automation candidate lookup (lib/ediel/matching/customerMatcher.ts)
  *
  * Matching rules:
- *  - Private customer: normalized personal number → email/phone as candidate signals only
- *  - Company customer: normalized org number → email/phone as candidate signals only
+ *  - Private customer: legal identity key and normalized personal number → email/phone as candidate signals only
+ *  - Company customer: legal identity key and normalized org number → email/phone as candidate signals only
+ *  - customers.legal_identity_key (gridex_swedish_legal_identity_v1, set by a
+ *    trigger) is the same person or organisation whatever format was stored:
+ *    10 or 12 digits, with or without separator or 16 prefix. Customers found by
+ *    the key and by the digit-only column are both candidates, so a row without a
+ *    key (invalid or listed duplicate) still makes the result ambiguous.
  *  - Matching never crosses tenants (company_id is always required).
  *  - Multiple distinct customers on a strong signal → `ambiguous` (needs review),
  *    never silently merged.
@@ -90,6 +96,30 @@ export function normalizeIdentityDigits(value: unknown): string | null {
   return output || null
 }
 
+/**
+ * The legal identity key a customer with this one identity field would get:
+ * the TypeScript twin of gridex_normalize_swedish_identity per field (person:
+ * 12 digits, organisation: 10 digits). null when the value cannot be
+ * normalised; callers then rely on the digit-only comparison.
+ */
+export function legalIdentityKeyForField(
+  value: unknown,
+  kind: 'person' | 'organization',
+  today: Date = new Date(),
+): string | null {
+  if (typeof value !== 'string') return null
+  return normalizeSwedishIdentityNumber(value, kind, today)?.value ?? null
+}
+
+/** Two stored or entered values of one field are the same identity. */
+function sameIdentity(requested: unknown, stored: unknown, kind: 'person' | 'organization'): boolean {
+  const requestedDigits = normalizeIdentityDigits(requested)
+  const storedDigits = normalizeIdentityDigits(stored)
+  if (!requestedDigits || !storedDigits || requestedDigits === storedDigits) return true
+  const requestedKey = legalIdentityKeyForField(requested, kind)
+  return requestedKey !== null && requestedKey === legalIdentityKeyForField(stored, kind)
+}
+
 export function normalizeMatchEmail(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const output = value.trim().toLowerCase()
@@ -136,6 +166,7 @@ async function findCustomersBySignal(input: {
   signal: CustomerMatchSignal
   normalizedValue: string
   rawValue: string | null
+  identityKey: string | null
   select: string
 }): Promise<MatchedCustomerRow[]> {
   const limit = 5
@@ -147,6 +178,20 @@ async function findCustomersBySignal(input: {
   }
 
   const seen = new Map<string, MatchedCustomerRow>()
+  if (input.identityKey) {
+    // Kept together with the digit-only hits below: both are candidates.
+    const rows = await findCustomersByColumn({
+      companyId: input.companyId,
+      column: 'legal_identity_key',
+      value: input.identityKey,
+      select: input.select,
+      limit,
+    })
+    for (const row of rows) {
+      if (typeof row.id === 'string' && !seen.has(row.id)) seen.set(row.id, row)
+    }
+  }
+  const keyHits = seen.size
   for (const column of columnsBySignal[input.signal]) {
     const isNormalizedColumn = column.startsWith('normalized_')
     const value = isNormalizedColumn ? input.normalizedValue : (input.rawValue ?? input.normalizedValue)
@@ -163,7 +208,7 @@ async function findCustomersBySignal(input: {
     }
     // Normalized column resolved matches; raw column is only a fallback when
     // normalized columns yielded nothing (legacy rows / missing schema).
-    if (isNormalizedColumn && seen.size > 0) break
+    if (isNormalizedColumn && seen.size > keyHits) break
   }
   return Array.from(seen.values())
 }
@@ -187,18 +232,21 @@ export async function matchCustomerIdentity(input: CustomerMatchInput): Promise<
     signal: CustomerMatchSignal
     normalizedValue: string | null
     rawValue: string | null
+    identityKey?: string | null
     strength: CustomerMatchStrength
   }> = [
     {
       signal: 'personal_number',
       normalizedValue: normalizeIdentityDigits(input.personalNumber),
       rawValue: typeof input.personalNumber === 'string' ? input.personalNumber.trim() || null : null,
+      identityKey: legalIdentityKeyForField(input.personalNumber, 'person'),
       strength: 'strong',
     },
     {
       signal: 'org_number',
       normalizedValue: normalizeIdentityDigits(input.orgNumber),
       rawValue: typeof input.orgNumber === 'string' ? input.orgNumber.trim() || null : null,
+      identityKey: legalIdentityKeyForField(input.orgNumber, 'organization'),
       strength: 'strong',
     },
     {
@@ -219,7 +267,7 @@ export async function matchCustomerIdentity(input: CustomerMatchInput): Promise<
   let matchedCustomer: MatchedCustomerRow | null = null
   let matchedBy: CustomerMatchSignal | null = null
 
-  for (const { signal, normalizedValue, rawValue, strength } of signals) {
+  for (const { signal, normalizedValue, rawValue, identityKey, strength } of signals) {
     if (!normalizedValue) continue
     evaluatedSignals.push(signal)
 
@@ -228,6 +276,7 @@ export async function matchCustomerIdentity(input: CustomerMatchInput): Promise<
       signal,
       normalizedValue,
       rawValue,
+      identityKey: identityKey ?? null,
       select,
     })
     for (const row of rows) {
@@ -257,14 +306,11 @@ export async function matchCustomerIdentity(input: CustomerMatchInput): Promise<
     for (const candidate of strongCandidates) conflictingIdentifiers.add(candidate.matchedBy)
   }
   if (matchedCustomer) {
-    const requestedPersonal = normalizeIdentityDigits(input.personalNumber)
-    const storedPersonal = normalizeIdentityDigits(matchedCustomer.personal_number)
-    const requestedOrg = normalizeIdentityDigits(input.orgNumber)
-    const storedOrg = normalizeIdentityDigits(matchedCustomer.org_number)
-    if (requestedPersonal && storedPersonal && requestedPersonal !== storedPersonal) {
+    // A different format of the same identity (10 vs 12 digits, 16 prefix) is no conflict.
+    if (!sameIdentity(input.personalNumber, matchedCustomer.personal_number, 'person')) {
       conflictingIdentifiers.add('personal_number')
     }
-    if (requestedOrg && storedOrg && requestedOrg !== storedOrg) {
+    if (!sameIdentity(input.orgNumber, matchedCustomer.org_number, 'organization')) {
       conflictingIdentifiers.add('org_number')
     }
   }

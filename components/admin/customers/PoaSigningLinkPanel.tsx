@@ -65,7 +65,8 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
                       {link.delivery === 'send_failed' ? <span className="block text-xs text-red-700">E-post kunde inte köas</span> : null}</td>
                     <td className="py-2 pr-3">{expired ? 'Utgången' : STATUS_LABELS[link.status] ?? link.status}
                       {link.acceptedAt ? <span className="block text-xs text-slate-500">{dateTime(link.acceptedAt)}</span> : null}</td>
-                    <td className="py-2 pr-3">{link.validityLabel ?? '—'}</td>
+                    <td className="py-2 pr-3">{link.poaValidity ? <>{link.poaValidity.label}
+                      <span className="block text-xs text-slate-500">{link.poaValidity.periodLabel}</span></> : link.validityLabel ?? '—'}</td>
                     <td className="py-2 pr-3">{dateTime(link.createdAt)}</td>
                     <td className="py-2 pr-3">{dateTime(link.openedAt)}</td>
                     <td className="py-2 pr-3">{dateTime(link.expiresAt)}</td>

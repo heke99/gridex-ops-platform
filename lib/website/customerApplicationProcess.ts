@@ -2,7 +2,6 @@
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
-import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments";
 import { reserveApplicationNumber } from "@/lib/customer-numbers/customerNumbers";
 import { assessWebsiteApplicationReadiness } from "@/lib/website/applicationReview";
 import { patchMeteringPointEnergyContext } from "@/lib/energy/meteringPointContext";
@@ -19,7 +18,7 @@ import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pric
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
-import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
+import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, ensureWebsitePoaPdfArchive, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboarding";
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
@@ -453,7 +452,7 @@ export async function processWebsiteCustomerApplication(input: {
             const scope = { companyId: input.client.company_id, customerId: savedCustomerId, powerOfAttorneyId: savedPoaId };
             await completePoaCaptureEvidence(scope, { signerName: structuredPoa.signerName, signerIdentity: structuredPoa.signerIdentityNumber,
               method: structuredPoa.method, acceptedAt: structuredPoa.acceptedAt, signerIp: structuredPoa.ipAddress });
-            await ensurePoaPdfArchive(scope);
+            await ensureWebsitePoaPdfArchive(scope);
           });
         }
         return successResponse(

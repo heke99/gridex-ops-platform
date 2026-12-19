@@ -183,3 +183,68 @@ describe('matchCustomerIdentity', () => {
     }
   })
 })
+
+// masterplan: samlad-atgardsplan-20261219 4.2 (matchning på legal_identity_key i TS)
+describe('matching on the legal identity key', () => {
+  // The database trigger stores gridex_swedish_legal_identity_v1: SE2 12 digits, SE1 10 digits.
+  const keyed = (overrides: Partial<Row>) => customer({ ...overrides })
+
+  it('finds a person stored with 10 digits when 12 digits are entered, without a conflict', async () => {
+    state.tables.customers = [keyed({
+      id: 'customer-ten', personal_number: '750505-1235', normalized_personal_number: '7505051235', legal_identity_key: '197505051235',
+    })]
+
+    const decision = await matchCustomerIdentity({ companyId: 'company-1', personalNumber: '19750505-1235' })
+
+    expect(decision).toMatchObject({ outcome: 'matched', matchedBy: 'personal_number', needsReview: false, conflictingIdentifiers: [] })
+    expect(decision.customer?.id).toBe('customer-ten')
+  })
+
+  it('finds a person stored with 12 digits when 10 digits are entered', async () => {
+    state.tables.customers = [keyed({
+      id: 'customer-twelve', personal_number: '197505051235', normalized_personal_number: '197505051235', legal_identity_key: '197505051235',
+    })]
+
+    const decision = await matchCustomerIdentity({ companyId: 'company-1', personalNumber: '7505051235' })
+
+    expect(decision).toMatchObject({ outcome: 'matched', needsReview: false })
+    expect(decision.customer?.id).toBe('customer-twelve')
+  })
+
+  it('finds an organisation entered with the 16 prefix', async () => {
+    state.tables.customers = [keyed({
+      id: 'customer-org-key', personal_number: null, normalized_personal_number: null,
+      org_number: '556677-8899', normalized_org_number: '5566778899', legal_identity_key: '5566778899',
+    })]
+
+    const decision = await matchCustomerIdentity({ companyId: 'company-1', orgNumber: '16556677-8899' })
+
+    expect(decision).toMatchObject({ outcome: 'matched', matchedBy: 'org_number', needsReview: false })
+    expect(decision.customer?.id).toBe('customer-org-key')
+  })
+
+  it('is ambiguous when another customer of the same identity has no key (listed duplicate)', async () => {
+    state.tables.customers = [
+      keyed({ id: 'customer-keyed', personal_number: '750505-1235', normalized_personal_number: '7505051235', legal_identity_key: '197505051235' }),
+      keyed({ id: 'customer-unkeyed', personal_number: '197505051235', normalized_personal_number: '197505051235', legal_identity_key: null }),
+    ]
+
+    const decision = await matchCustomerIdentity({ companyId: 'company-1', personalNumber: '19750505-1235' })
+
+    expect(decision).toMatchObject({ outcome: 'ambiguous', needsReview: true, customer: null })
+    expect(decision.candidates.map((candidate) => candidate.customer.id).sort()).toEqual(['customer-keyed', 'customer-unkeyed'])
+  })
+
+  it('never matches the key in another company', async () => {
+    state.tables.customers = [keyed({
+      id: 'customer-foreign', company_id: 'company-2', personal_number: '750505-1235', normalized_personal_number: '7505051235', legal_identity_key: '197505051235',
+    })]
+
+    const decision = await matchCustomerIdentity({ companyId: 'company-1', personalNumber: '19750505-1235' })
+
+    expect(decision.outcome).toBe('no_match')
+    for (const call of state.calls.filter((entry) => entry.table === 'customers')) {
+      expect(call.filters.some((filter) => filter.method === 'eq' && filter.column === 'company_id' && filter.value === 'company-1')).toBe(true)
+    }
+  })
+})

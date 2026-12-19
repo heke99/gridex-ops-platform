@@ -3,6 +3,7 @@ import type { PermissionRequirement } from '@/lib/admin/accessModel'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { poaCountsForSigningLink, poaSigningLinkSignerKind } from './poaSigningLinkModel'
 import { poaValidityStaffLabel, storedPoaValidityChoice } from './poaValidity'
+import { poaValidityStatus, type PoaValidityStatus } from './poaValidityStatus'
 
 /** Starting or revoking a fullmakt signing link (owner decision 3). */
 export const POA_SIGNING_LINK_PERMISSIONS: PermissionRequirement = { allOf: ['poa.write', 'customers.read'] }
@@ -33,6 +34,8 @@ export type PoaSigningLinkCardLink = {
   validityLabel: string | null
   /** A pending link past its expiry: refused by the database, shown as expired. */
   expired: boolean
+  /** The fullmakt the accepted link created: its first and last day and status, from the one display rule. */
+  poaValidity: PoaValidityStatus | null
 }
 
 export type PoaSigningLinkCard = {
@@ -68,6 +71,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
   for (const result of [contracts, poas, links]) if (result.error) throw result.error
   // A site-bound fullmakt for this site or a valid, archived customer-wide one (same company and customer).
   const poaRows = (poas.data ?? []) as Row[]
+  const poaById = new Map(poaRows.map((poa) => [String(poa.id), poa]))
   const hasValidPoa = (siteId: string | null) => Boolean(siteId)
     && poaRows.some((poa) => poaCountsForSigningLink(poa, { companyId, customerId, siteId: siteId as string }, now))
   return {
@@ -91,6 +95,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
       delivery: clean((link.delivery as Row | null)?.outcome),
       validityLabel: validityLabel((link.terms_snapshot as Row | null)?.validity),
       expired: link.status === 'pending' && Date.parse(String(link.expires_at)) <= now.getTime(),
+      poaValidity: poaById.has(String(link.power_of_attorney_id)) ? poaValidityStatus(poaById.get(String(link.power_of_attorney_id)), now) : null,
     })),
   }
 }

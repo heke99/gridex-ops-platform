@@ -1,0 +1,46 @@
+diff -ru a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.part-2.ts
+--- a/app/admin/customers/actions.part-2.ts	2026-12-19 19:37:12.729863906 +0000
++++ b/app/admin/customers/actions.part-2.ts	2026-12-19 19:37:12.764769058 +0000
+@@ -1104,6 +1104,7 @@
+     companyId: params.companyId,
+     customerId: result.customer_id,
+     siteId: result.site_id,
++    contractId: result.contract_id,
+     actorUserId: params.actorUserId,
+   });
+ 
+diff -ru a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-applications/[id]/page.tsx
+--- a/app/admin/website-applications/[id]/page.tsx	2026-12-19 19:37:12.737765469 +0000
++++ b/app/admin/website-applications/[id]/page.tsx	2026-12-19 19:37:12.765037550 +0000
+@@ -26,6 +26,7 @@
+   energyResolutionStatusLabel,
+ } from '@/lib/customers/statusLabels'
+ import { createSupabaseServerClient } from '@/lib/supabase/server'
++import { matchReviewCaseHref } from '@/lib/customers/matchReviewCaseLink'
+ import { listGridOwners } from '@/lib/masterdata/db'
+ import { formatStatusLabel } from '@/lib/ui/format'
+ import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+@@ -327,6 +328,14 @@
+     return (
+       <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+         Den här ansökan kan inte ändras här. Fortsätt granskningen på kundkortet om en kund är kopplad, eller kontakta supporten.
++        {item.customer_match_review_case_id ? (
++          <p className="mt-2">
++            Ansökan liknar en befintlig kund.{' '}
++            <Link href={`/admin/customers/match-reviews#arende-${item.customer_match_review_case_id}`} className="font-semibold underline">
++              Kontrollera kund
++            </Link>
++          </p>
++        ) : null}
+       </div>
+     )
+   }
+@@ -566,7 +575,7 @@
+         {item.customer_info_request_id ? <ChainCard title="Kopplad uppgiftsbegäran" row={chain.customerInfoRequest} fields={[
+           ['Status', 'status'], ['Typ', 'request_type'], ['Behöver kompletteras', 'blocker_reason'],
+         ]} /> : null}
+-        {item.customer_match_review_case_id ? <ChainCard title="Dubblettgranskning" row={chain.matchReviewCase} fields={[
++        {item.customer_match_review_case_id ? <ChainCard title="Dubblettgranskning" row={chain.matchReviewCase} href={matchReviewCaseHref(chain.matchReviewCase) ?? undefined} fields={[
+           ['Status', 'status'], ['Granskningsnotering', 'resolution_note'],
+         ]} /> : null}
+         {item.customer_operation_task_id ? <ChainCard title="Kopplat driftärende" row={chain.operationTask} fields={[

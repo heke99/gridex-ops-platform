@@ -12,8 +12,33 @@ import type { NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, isObject, isUuid, missingSchema, schemaErrorDetail } from "./customerApplicationShared";
 import type { RequestAuditMetadata } from "./customerApplicationShared";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion';
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
+
+/**
+ * Archives the private PDF of a website fullmakt. A known cause (uncertain
+ * signer identity, characters no font can draw) keeps its own code, message and
+ * detail instead of a generic error: the signed fullmakt stays, and an
+ * identical retry cannot succeed until staff resolve it.
+ */
+export async function ensureWebsitePoaPdfArchive(scope: { companyId: string; customerId: string; powerOfAttorneyId: string }) {
+  try {
+    return await ensurePoaPdfArchive(scope);
+  } catch (error) {
+    const issue = poaArchiveFailureIssue(error);
+    if (!issue) throw error;
+    throw new WebsiteApplicationError({
+      message: issue.message,
+      status: 409,
+      code: issue.code,
+      field: "powerOfAttorney",
+      stage: "power_of_attorney",
+      action: "manual_review_required",
+      details: { power_of_attorney_id: scope.powerOfAttorneyId, ...(issue.detail ?? {}) },
+    });
+  }
+}
 
 export type WebsiteLegalAcceptanceVersion = {
   id: string;
@@ -847,13 +872,17 @@ export async function websitePowerOfAttorneyResponseState(input: {
   powerOfAttorneyId: string;
   structuredComplete: boolean;
 }) {
-  const { data, error } = await tenantSelect(input.companyId, "powers_of_attorney", "status")
+  const { data, error } = await tenantSelect(input.companyId, "powers_of_attorney", "status,valid_from,valid_to,valid_until")
     .eq("id", input.powerOfAttorneyId)
     .maybeSingle();
   if (error) throw error;
-  const status = clean((data as { status?: unknown } | null)?.status) ?? "draft";
+  const row = (data ?? null) as { status?: unknown; valid_from?: unknown; valid_to?: unknown; valid_until?: unknown } | null;
+  const status = clean(row?.status) ?? "draft";
   return {
     status,
+    // The stored period (owner decision 2026-12-19): the chosen validity, or acceptance day and 12 months.
+    valid_from: clean(row?.valid_from),
+    valid_until: clean(row?.valid_to) ?? clean(row?.valid_until),
     externally_sendable: input.structuredComplete && status === "signed",
     requires_completion: !input.structuredComplete,
     verification_required: status === "pending_verification",
@@ -1085,7 +1114,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
           source: "website_api",
         },
       });
-      await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: existingPowerOfAttorneyId });
+      await ensureWebsitePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: existingPowerOfAttorneyId });
       return existingPowerOfAttorneyId;
     }
   }
@@ -1124,6 +1153,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     application_id: input.applicationId,
     accepted_at: acceptedAt,
     scopes,
+    ...(poa?.validity ? { validity: poa.validity.choice, valid_from: poa.validity.validFrom, valid_to: poa.validity.validTo } : {}),
   };
 
   const evidencePayload = {
@@ -1148,6 +1178,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     capture_type: externallySendableAtCapture
       ? "structured_complete"
       : "legacy_weak_consent",
+    ...(poa?.validity ? { validity_choice: poa.validity.choice } : {}),
   };
 
   const row = {
@@ -1161,7 +1192,8 @@ export async function ensureWebsitePowerOfAttorney(input: {
     status: verification?.status ?? "draft",
     signed_at: null,
     accepted_at: acceptedAt,
-    valid_from: acceptedAt.slice(0, 10),
+    valid_from: poa?.validity?.validFrom ?? acceptedAt.slice(0, 10),
+    ...(poa?.validity ? { valid_to: poa.validity.validTo, valid_until: poa.validity.validTo } : {}),
     legal_text_version_id: legal.id,
     signed_scope_snapshot: scopes,
     fullmakt_snapshot: snapshot,
@@ -1326,7 +1358,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
   }
 
   if (powerOfAttorneyId && externallySendableAtCapture) {
-    await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId });
+    await ensureWebsitePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId });
   }
   return powerOfAttorneyId;
 }

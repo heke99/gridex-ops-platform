@@ -6,6 +6,7 @@ import { sampleEmailVariablesForEvent } from '@/lib/email/eventVariableContracts
 import { canQueueLegalCompanyEmail, type CompanyEmailSenderConfiguration } from '@/lib/email/companyEmailSettings'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
+import { POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING, poaConfirmationTemplateIsStale } from '@/lib/customers/poaConfirmationTemplate'
 
 export type CustomerApplicationAutomationReadiness = {
   ready: boolean
@@ -124,6 +125,8 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
   if (!checks.optional_email_rules_active) warnings.push('En eller flera valfria statusmailregler saknas eller är inaktiva.')
   if (!checks.optional_email_templates_renderable) warnings.push(`En eller flera valfria statusmailmallar kan inte renderas mot eventets variabelkontrakt: ${optionalRender.failures.join(' | ')}`)
   if (!checks.manual_operations_mailbox_ready) blockers.push('Verifierad production-mailbox för manuell nätägarkommunikation saknas.')
+  // A saved fullmakt confirmation that still promises a fixed 12 months is kept as saved; staff update it.
+  if (poaConfirmationTemplateIsStale(templatesByKey.get(POA_CONFIRMATION_TEMPLATE_KEY))) warnings.push(POA_CONFIRMATION_TEMPLATE_WARNING)
   if (!checks.grid_owner_email_contacts_available) warnings.push('Ingen aktiv nätägarkontakt via e-post hittades; berörda nätområden kommer kräva manuell granskning.')
 
   return { ready: blockers.length === 0, blockers, warnings, checks }

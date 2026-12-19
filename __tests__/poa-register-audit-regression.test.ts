@@ -102,7 +102,7 @@ it('keeps manual acceptance distinct from verified BankID', async () => {
 it.each([
   ['expired', { status: 'accepted', accepted_at: '2026-01-01T12:00:00Z', valid_to: '2026-01-02' }, 'Utgången'],
   ['revoked', { status: 'revoked', accepted_at: '2026-01-01T12:00:00Z' }, 'Återkallad'],
-  ['future', { status: 'accepted', accepted_at: '2026-01-01T12:00:00Z', valid_from: '2099-01-01' }, 'Signerad, ännu inte giltig'],
+  ['future', { status: 'accepted', accepted_at: '2026-01-01T12:00:00Z', valid_from: '2099-01-01' }, 'Kommande'],
 ])('preserves %s lifecycle and document access presentation', async (_name, properties, label) => {
   const html = await render([row(properties)])
   expect(html).toContain(label)

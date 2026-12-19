@@ -5,6 +5,7 @@ import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
+import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from '@/lib/customers/poaApiValidity'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import {
   ApiInputError,
@@ -565,11 +566,21 @@ async function createSite(request: NextRequest) {
   }
 }
 
+/** The optional validity choice of a partner fullmakt (owner decision 2026-12-19); null = acceptance day and 12 months. */
+function partnerPoaValidity(value: unknown, acceptedAt: string | null, field: string): PoaApiValidity | null {
+  try {
+    return resolveApiPoaValidity(value, acceptedAt)
+  } catch (error) {
+    if (error instanceof PoaApiValidityError) throw new PartnerApiError(error.message, error.code, 422, field)
+    throw error
+  }
+}
+
 function poaNormalized(body: Json) {
   ensureKeys(body, [
     'customer_reference', 'site_reference', 'contract_reference', 'accepted', 'accepted_at',
     'signer_name', 'signer_identity_number', 'poa_type', 'transaction_type',
-    'evidence_reference', 'file_base64', 'file_extension',
+    'evidence_reference', 'file_base64', 'file_extension', 'validity',
   ])
   if (bool(body.accepted) !== true) {
     throw new PartnerApiError('accepted must be true for a signed power of attorney.', 'power_of_attorney_not_accepted', 422, 'accepted')
@@ -582,11 +593,13 @@ function poaNormalized(body: Json) {
   if (!siteReference) throw new PartnerApiError('site_reference is required.', 'site_reference_required', 422)
   if (!signerName) throw new PartnerApiError('signer_name is required.', 'signer_name_required', 422)
   if (!evidenceReference) throw new PartnerApiError('evidence_reference is required.', 'evidence_reference_required', 422)
+  const acceptedAt = acceptedAtValue(body.accepted_at)
   return {
     customerReference,
     siteReference,
     contractReference: text(body.contract_reference),
-    acceptedAt: acceptedAtValue(body.accepted_at),
+    acceptedAt,
+    validity: partnerPoaValidity(body.validity, acceptedAt, 'validity'),
     signerName,
     signerIdentityNumber: digits(body.signer_identity_number),
     poaType: lower(body.poa_type) ?? 'web',
@@ -652,6 +665,9 @@ async function createPowerOfAttorney(request: NextRequest) {
             status: 'signed',
             signed_at: normalized.acceptedAt,
             accepted_at: normalized.acceptedAt,
+            // A validity choice is applied as resolved; the database verifies it (20261219420000).
+            ...(normalized.validity ? { valid_from: normalized.validity.validFrom, valid_to: normalized.validity.validTo,
+              valid_until: normalized.validity.validTo } : {}),
             signer_name: normalized.signerName,
             signer_identity_number: normalized.signerIdentityNumber,
             method: normalized.poaType,
@@ -662,15 +678,20 @@ async function createPowerOfAttorney(request: NextRequest) {
             evidence_payload: {
               evidence_reference: normalized.evidenceReference,
               transaction_type: normalized.transactionType,
+              ...(normalized.validity ? { validity_choice: normalized.validity.choice } : {}),
             },
             metadata: { source_channel: 'partner_api', api_client_id: context.client.id },
             customer_number: customer.customer_number,
             external_customer_id: customer.external_customer_id,
           })
-          .select('power_of_attorney_reference,status,signed_at,method')
+          .select('power_of_attorney_reference,status,signed_at,method,valid_from,valid_to,valid_until')
           .single())
         if (result.error) throw result.error
-        return { statusCode: 201, body: { data: result.data } }
+        const stored = record(result.data)
+        return { statusCode: 201, body: { data: {
+          power_of_attorney_reference: stored.power_of_attorney_reference, status: stored.status, signed_at: stored.signed_at,
+          method: stored.method, valid_from: stored.valid_from ?? null, valid_until: stored.valid_to ?? stored.valid_until ?? null,
+        } } }
       },
     })
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: write.statusCode, operation: 'power_of_attorney.create', id: context.id })
@@ -737,6 +758,7 @@ async function createContract(request: NextRequest) {
       }
     }
     let poaFile: PreparedPoaPdf | null = null
+    let poaValidity: PoaApiValidity | null = null
     const poa = record(body.power_of_attorney)
     if (Object.keys(poa).length) {
       if (bool(poa.accepted) !== true) throw new PartnerApiError('power_of_attorney.accepted must be true.', 'power_of_attorney_not_accepted', 422)
@@ -745,6 +767,10 @@ async function createContract(request: NextRequest) {
       }
       const file = preparePoaPdf(context.client.company_id, poa.file_base64, poa.file_extension)
       poaFile = file
+      if (poa.validity !== undefined && poa.validity !== null) {
+        poaValidity = partnerPoaValidity(poa.validity, text(poa.accepted_at) ? acceptedAtValue(poa.accepted_at) : null,
+          'power_of_attorney.validity')
+      }
       body.power_of_attorney = {
         ...poa,
         document_path: file?.path ?? null,
@@ -777,13 +803,18 @@ async function createContract(request: NextRequest) {
           siteType,
           field: 'site.electricity_type',
         })
-        const result = await withStoredPoaPdf(poaFile, () => supabaseService.rpc('gridex_create_partner_contract_v1', {
-          p_company_id: context.client.company_id,
-          p_api_client_id: context.client.id,
-          // Bind the native mutation to exactly the direction validated above.
-          // Keep the historical request hash unchanged for completed retries.
-          p_payload: { ...body, site: { ...record(body.site), electricity_type: siteType } },
-        }))
+        // Bind the native mutation to exactly the direction validated above.
+        // Keep the historical request hash unchanged for completed retries.
+        const payload = { ...body, site: { ...record(body.site), electricity_type: siteType } }
+        const result = await withStoredPoaPdf(poaFile, () => poaValidity
+          // The chosen fullmakt validity is applied and read back in the same transaction (20261219420000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_poa_validity_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
+            p_poa_validity: poaValidity.choice,
+          })
+          : supabaseService.rpc('gridex_create_partner_contract_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
+          }))
         if (result.error) throw result.error
         return { statusCode: 201, body: { data: result.data as unknown } }
       },

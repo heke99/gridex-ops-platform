@@ -9,7 +9,7 @@ import { canonicalIdempotencyKey, onboardCustomerGraph } from "@/lib/customers/c
 import { createTenantContext } from "@/lib/tenant/context";
 import { publicReference } from "@/lib/integrations/publicReferences";
 import { createHash } from 'node:crypto';
-import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { ensureWebsitePoaPdfArchive } from './customerApplicationLegal';
 import { type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { selectBaseComponentsForPriceArea } from "@/lib/pricing/fixedAreaPricing";
 import { fullName, selectedOfferFields, websiteLegalVersionsSnapshot } from "./customerApplicationCommunication";
@@ -500,12 +500,16 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           status: poaVerification.status,
           signed_at: null,
           accepted_at: input.structuredPoa.acceptedAt ?? now,
-          valid_from: (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
+          valid_from: input.structuredPoa.validity?.validFrom ?? (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
+          // A chosen validity is stored resolved; the database verifies it (20261219420000). Without one the default rule applies.
+          ...(input.structuredPoa.validity ? { valid_to: input.structuredPoa.validity.validTo, valid_until: input.structuredPoa.validity.validTo } : {}),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,
           fullmakt_snapshot: {
             legal_text: { id: poaLegal?.id ?? null, type: poaLegal?.type ?? 'power_of_attorney',
               title: poaLegal?.title ?? null, version: poaLegal?.version ?? null, body: poaLegal?.body ?? null },
             scopes: exactSignedScopes, accepted_at: input.structuredPoa.acceptedAt ?? now,
+            ...(input.structuredPoa.validity ? { validity: input.structuredPoa.validity.choice,
+              valid_from: input.structuredPoa.validity.validFrom, valid_to: input.structuredPoa.validity.validTo } : {}),
           },
           signer_name: input.structuredPoa.signerName,
           signer_identity_number: input.structuredPoa.signerIdentityNumber,
@@ -521,6 +525,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
             api_request_ip_hash: input.requestAudit?.ipHash ?? null,
             user_agent: input.structuredPoa.userAgent ?? input.requestAudit?.userAgent ?? null,
             externally_sendable_at_capture: true,
+            ...(input.structuredPoa.validity ? { validity_choice: input.structuredPoa.validity.choice } : {}),
           },
           source: "website_api",
           accepted_ip: input.structuredPoa.ipAddress ?? null,
@@ -590,7 +595,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
   }
 
   if (result.power_of_attorney_id) {
-    await ensurePoaPdfArchive({ companyId, customerId: result.customer_id, powerOfAttorneyId: result.power_of_attorney_id });
+    await ensureWebsitePoaPdfArchive({ companyId, customerId: result.customer_id, powerOfAttorneyId: result.power_of_attorney_id });
   }
   const customerRow = await supabaseService
     .from("customers")

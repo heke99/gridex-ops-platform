@@ -524,7 +524,10 @@ export async function createExternalContractIntake(
       // Never mark the intake for review without its case link; a failed
       // intake is retried on the same row and finds the same case again.
       if (reviewCaseError) throw reviewCaseError;
-      const caseId = reviewCase?.id ? String(reviewCase.id) : null;
+      // The core opens the case in the same transaction as the ambiguous
+      // result; no case means the link cannot be made, so fail and retry.
+      if (!reviewCase?.id) throw new Error("customer_match_review_case_missing");
+      const caseId = String(reviewCase.id);
       const ambiguityIssue = result.candidate_customer_ids.length > 1
         ? AMBIGUOUS_MATCH_ISSUE_MULTIPLE
         : AMBIGUOUS_MATCH_ISSUE_SINGLE;

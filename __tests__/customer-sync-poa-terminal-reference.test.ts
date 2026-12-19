@@ -18,6 +18,7 @@ const database = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   sideEffects: [] as string[],
   beforePoaUpdate: null as null | (() => void),
+  archiveError: null as Error | null,
 }))
 
 // gridex_power_of_attorney_revocation_stamp_v1: revoked stamps revoked_at,
@@ -54,6 +55,7 @@ function query(table: string) {
       if (table === 'powers_of_attorney' && database.beforePoaUpdate) {
         database.beforePoaUpdate()
         database.beforePoaUpdate = null
+  database.archiveError = null
       }
       return port
     },
@@ -103,8 +105,13 @@ vi.mock('@/lib/legal/authorizationChain', () => ({
   ensureAuthorizationDocumentFromPowerOfAttorney: async (input: Row) => { database.sideEffects.push(`authorization:${input.powerOfAttorneyId}`) },
 }))
 vi.mock('@/lib/customers/poaDocuments', () => ({
-  ensurePoaPdfArchive: async (input: Row) => { database.sideEffects.push(`archive:${input.powerOfAttorneyId}`) },
+  ensurePoaPdfArchive: async (input: Row) => {
+    if (database.archiveError) throw database.archiveError
+    database.sideEffects.push(`archive:${input.powerOfAttorneyId}`)
+  },
 }))
+
+import { ApiInputError } from '@/lib/api/strictRequest'
 
 const COMPANY = '00000000-0000-4000-8000-0000000000b1'
 const CUSTOMER = '00000000-0000-4000-8000-0000000000b2'
@@ -232,5 +239,24 @@ describe('tenant sync resend while the fullmakt is revoked at the same time', ()
     expect(powersOfAttorney()).toHaveLength(1)
     expect(powersOfAttorney()[0]).toMatchObject({ status: 'revoked', revoked_at: '2026-12-18T09:59:00.000Z' })
     expect(database.sideEffects).toEqual([])
+  })
+})
+
+describe('tenant sync when the fullmakt archive fails for a known cause (avsnitt 13 punkt 5)', () => {
+  it('answers with the specific status instead of a generic error; the signed fullmakt stays', async () => {
+    database.tables.powers_of_attorney = [endedPoa({ id: 'draft-poa', status: 'draft', signed_at: null })]
+    database.archiveError = Object.assign(new Error('Fullmaktens kund vid godkännandet kan inte fastställas.'),
+      { code: 'poa_acceptance_identity_uncertain', uncertain: ['kund'] })
+    const error = await syncTenantCustomerRecords({ client, identity, payload: payload() }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ApiInputError)
+    expect(error).toMatchObject({ status: 409, code: 'POA_ACCEPTANCE_IDENTITY_UNCERTAIN', field: 'power_of_attorney',
+      message: 'Fullmaktens kund vid godkännandet kan inte fastställas.' })
+    expect(powersOfAttorney()[0]).toMatchObject({ id: 'draft-poa', company_id: COMPANY, status: 'signed' })
+  })
+
+  it('passes any other archive failure through unchanged', async () => {
+    database.tables.powers_of_attorney = [endedPoa({ id: 'draft-poa', status: 'draft', signed_at: null })]
+    database.archiveError = new Error('storage down')
+    await expect(syncTenantCustomerRecords({ client, identity, payload: payload() })).rejects.toThrow('storage down')
   })
 })

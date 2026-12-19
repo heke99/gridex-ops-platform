@@ -45,8 +45,13 @@ const seed = (poa: Row) => createFakeDb({
   customers: [{ id: 'customer-a', company_id: A, full_name: 'Synthetic Alpha', personal_number: '19900101-0000' }],
   customer_sites: [], powers_of_attorney: [poa],
 })
-const printedLine = async (companyId = A) => (await ensurePoaPdfArchive({ companyId, customerId: 'customer-a', powerOfAttorneyId: P })).pdf
-  .toString('latin1').split('\n').find((line) => line.includes('Sista giltighetsdag'))?.replace(/\\([()])/g, '$1')
+const printedText = async (companyId = A) => (await ensurePoaPdfArchive({ companyId, customerId: 'customer-a', powerOfAttorneyId: P })).pdf
+  .toString('latin1').replace(/\\([()])/g, '$1')
+// The PDF wraps long lines into separate text operators; join them back to read the sentence.
+const printedSentence = async (companyId = A) => [...(await printedText(companyId)).matchAll(/\((.*)\) Tj/g)].map((m) => m[1].trim()).join(' ')
+const printedLine = async (companyId = A) => (await printedText(companyId)).split('\n').find((line) => line.includes('Sista giltighetsdag'))
+const COUNTED_NO_START = 'Fullmakten g\xe4ller i 12 m\xe5nader fr\xe5n godk\xe4nnandet, till och med dagen f\xf6re samma datum (till och med 2027-09-30).'
+const COUNTED = 'Fullmakten g\xe4ller i 12 m\xe5nader fr\xe5n godk\xe4nnandet, till och med dagen f\xf6re samma datum (fr\xe5n och med 2026-10-01 till och med 2027-09-30).'
 
 beforeEach(() => { io.db = seed(poaRow()) })
 
@@ -80,16 +85,19 @@ describe('the PDF prints the last valid day', () => {
   it('prints the day stored by the database rule and says it is the 12-month rule', async () => {
     io.db = seed(poaRow({ valid_to: '2027-09-30', valid_until: '2027-09-30' },
       { validity_default: RULE, acceptance_parties: frozen({ valid_from: null, valid_to: '2027-09-30', valid_until: '2027-09-30' }) }))
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader fr\xe5n godk\xe4nnandet, ingen sista dag angavs)')
+    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30')
+    expect(await printedLine()).not.toContain('ingen sista dag angavs')
+    expect(await printedSentence()).toContain(COUNTED_NO_START)
   })
 
   it('computes the day for an acceptance frozen without an end date', async () => {
     io.db = seed(poaRow({}, { acceptance_parties: frozen({ valid_from: '2026-10-01', valid_to: null, valid_until: null }) }))
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader')
+    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30')
+    expect(await printedSentence()).toContain(COUNTED)
   })
 
   it('computes the day for a legacy capture and a signing snapshot without an end', async () => {
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader')
+    expect(await printedSentence()).toContain(COUNTED_NO_START)
     const snapshot = poaRow({ fullmakt_snapshot: { valid_from: '2026-10-01', legal_text: { body: 'Text.', title: 'Fullmakt', version: 'v1' } } })
     expect(poaPrintedValidity(snapshot)).toEqual({ validFrom: '2026-10-01', validTo: '2027-09-30', validToRule: 'default_12_months' })
   })
@@ -99,6 +107,7 @@ describe('the PDF prints the last valid day', () => {
     const line = await printedLine()
     expect(line).toContain('Sista giltighetsdag: 2027-03-31')
     expect(line).not.toContain('12 m\xe5nader')
+    expect(await printedSentence()).not.toContain('12 m\xe5nader')
     // A forged rule record that does not match the rule is not believed.
     expect(poaPrintedValidity(poaRow({ valid_to: '2027-03-31' }, { validity_default: { ...RULE, valid_to: '2027-03-31' } })).validToRule).toBe('approved')
   })
@@ -106,6 +115,9 @@ describe('the PDF prints the last valid day', () => {
   it('without an acceptance there is no rule to print', () => {
     expect(poaPrintedValidity(poaRow({ accepted_at: null, signed_at: null }))).toMatchObject({ validTo: null, validToRule: null })
     expect(buildFullmaktPdfLines({ validTo: null }).join('\n')).toContain('Sista giltighetsdag: ingen sista dag angavs vid godk\xe4nnandet')
+    // Layout 1 is kept byte-for-byte so archives rendered before the period text was added still rebind.
+    expect(buildFullmaktPdfLines({ validTo: '2027-09-30', validToRule: 'default_12_months', layout: 1 }).join('\n'))
+      .toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader fr\xe5n godk\xe4nnandet, ingen sista dag angavs)')
   })
 
   it('does not move the stored evidence binding', () => {

@@ -181,10 +181,37 @@ export function poaValidityCustomerText(choice: PoaValidityChoice | null): strin
   if (!value.start_date) {
     return value.ends === 'end_date'
       ? `Fullmakten gäller från den dag du signerar till och med ${value.end_date}.`
-      : `Fullmakten gäller från den dag du signerar och ${monthsText(value.months ?? POA_VALIDITY_DEFAULT_MONTHS)} framåt.`
+      : `Fullmakten gäller i ${monthsText(value.months ?? POA_VALIDITY_DEFAULT_MONTHS)} från godkännandet, till och med dagen före samma datum.`
   }
   return `Fullmakten gäller från och med ${value.start_date} till och med ${poaValidityFixedEnd(value)}. `
     + 'Signerar du senare än startdagen gäller den från den dag du signerar.'
+}
+
+/**
+ * The period of a signed fullmakt in the words of its PDF and confirmation
+ * e-mail (owner decision 2026-12-19). `choice` is the validity frozen at
+ * signing; `byDefaultRule` marks an end date set by the 12-month default rule
+ * (no choice was recorded). When the fullmakt starts on the signing day and the
+ * end was counted in months from it, the sentence says so and names both
+ * dates; otherwise it names the chosen first and last day.
+ */
+export function poaValidityPeriodText(input: {
+  validFrom: string | null
+  validTo: string | null
+  choice?: PoaValidityChoice | null
+  byDefaultRule?: boolean
+}): string {
+  const { validFrom, validTo, choice } = input
+  if (!validFrom && !validTo) return ''
+  if (!validTo) return `Fullmakten gäller från och med ${validFrom}. Ingen sista giltighetsdag angavs vid godkännandet.`
+  const counted = choice ? choice.starts === 'on_signing' && choice.ends === 'months' : input.byDefaultRule === true
+  if (counted) {
+    const months = choice?.months ?? POA_VALIDITY_DEFAULT_MONTHS
+    return `Fullmakten gäller i ${monthsText(months)} från godkännandet, till och med dagen före samma datum `
+      + `(${validFrom ? `från och med ${validFrom} ` : ''}till och med ${validTo}).`
+  }
+  if (!validFrom) return `Fullmakten gäller till och med ${validTo}.`
+  return `Fullmakten gäller från och med ${validFrom} till och med ${validTo}.`
 }
 
 /** Short label for staff lists. */

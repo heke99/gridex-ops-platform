@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { IDEMPOTENCY_KEY_MAX_LENGTH, IDEMPOTENCY_KEY_MIN_LENGTH, isValidIdempotencyKey } from "@/lib/api/idempotencyKey";
 import { WebsiteApplicationError, calculatedEarliestStartDate, clean, isObject, stage, validationError } from "./customerApplicationShared";
+import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from "@/lib/customers/poaApiValidity";
 import {
   ELECTRICITY_INVOICE_FEE_FORBIDDEN,
   ELECTRICITY_INVOICE_FEE_INVALID,
@@ -216,6 +217,8 @@ const PowerOfAttorneySchema = z
     ip_address: OPTIONAL_TEXT,
     userAgent: OPTIONAL_TEXT,
     user_agent: OPTIONAL_TEXT,
+    // Optional validity choice (owner decision 2026-12-19); validated in normalizeStructuredPoa.
+    validity: z.unknown().optional(),
   })
   .optional();
 
@@ -329,6 +332,8 @@ export type NormalizedStructuredPoa = {
   textVersionId: string | null;
   ipAddress: string | null;
   userAgent: string | null;
+  /** The chosen validity and its first and last day; null = acceptance day and 12 months (database default). */
+  validity?: PoaApiValidity | null;
 };
 
 const WEBSITE_POWER_OF_ATTORNEY_SCOPES = new Set([
@@ -370,7 +375,27 @@ export function normalizeStructuredPoa(
     textVersionId: pick(raw.textVersionId, raw.text_version_id),
     ipAddress: pick(raw.ipAddress, raw.ip_address),
     userAgent: pick(raw.userAgent, raw.user_agent),
+    validity: websitePoaValidity(raw.validity, pick(raw.acceptedAt, raw.accepted_at)),
   };
+}
+
+/** The optional fullmakt validity of a website application, validated on the server. */
+function websitePoaValidity(value: unknown, acceptedAt: string | null): PoaApiValidity | null {
+  try {
+    return resolveApiPoaValidity(value, acceptedAt);
+  } catch (error) {
+    if (!(error instanceof PoaApiValidityError)) throw error;
+    throw new WebsiteApplicationError({
+      message: error.code === "power_of_attorney_validity_elapsed"
+        ? "Fullmaktens valda sista giltighetsdag har redan passerat."
+        : `Fullmaktens giltighet är ogiltig. ${error.message.replace(/^validity is invalid: /, "")}`,
+      status: 422,
+      code: error.code,
+      field: "powerOfAttorney.validity",
+      stage: "power_of_attorney",
+      hint: "Utelämna validity för 12 månader från godkännandet, eller ange starts (on_signing|fixed_date), start_date, ends (months|end_date), months (1-36) och end_date.",
+    });
+  }
 }
 
 export function structuredPoaIsExternallySendable(

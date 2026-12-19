@@ -1,5 +1,6 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
+import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
 
 type JsonRecord = Record<string, unknown>
 
@@ -362,6 +363,10 @@ export function publicPortalPowerOfAttorney(
     accepted_at: text(row.accepted_at),
     valid_from: text(row.valid_from),
     valid_to: text(row.valid_to) ?? text(row.valid_until),
+    // One display rule with the staff views (owner decision 2026-12-19):
+    // valid / upcoming / expired / revoked / replaced / not_yet_valid / awaiting_signature.
+    // Null when the read fell back to columns that cannot prove the acceptance.
+    validity_status: 'accepted_at' in row || 'signed_at' in row ? poaValidityStatus(row, new Date()).state : null,
     // AVT-099: each actual date with its own meaning; a missing date stays null (unknown).
     expires_at: text(row.expires_at),
     revoked_at: text(row.revoked_at),

@@ -224,9 +224,9 @@ describe('website response state reflects the stored fullmakt with unchanged fie
     io.rows.powers_of_attorney = [{ company_id: COMPANY, id: 'poa-pending', status: 'pending_verification' },
       { company_id: COMPANY, id: 'poa-signed', status: 'signed' }]
     expect(await websitePowerOfAttorneyResponseState({ companyId: COMPANY, powerOfAttorneyId: 'poa-pending', structuredComplete: true }))
-      .toEqual({ status: 'pending_verification', externally_sendable: false, requires_completion: false, verification_required: true })
+      .toEqual({ status: 'pending_verification', valid_from: null, valid_until: null, externally_sendable: false, requires_completion: false, verification_required: true })
     expect(await websitePowerOfAttorneyResponseState({ companyId: COMPANY, powerOfAttorneyId: 'poa-signed', structuredComplete: true }))
-      .toEqual({ status: 'signed', externally_sendable: true, requires_completion: false, verification_required: false })
+      .toEqual({ status: 'signed', valid_from: null, valid_until: null, externally_sendable: true, requires_completion: false, verification_required: false })
     expect(await websitePowerOfAttorneyResponseState({ companyId: 'other-company', powerOfAttorneyId: 'poa-signed', structuredComplete: true }))
       .toMatchObject({ status: 'draft', externally_sendable: false })
   })
