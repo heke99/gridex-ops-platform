@@ -1054,6 +1054,37 @@ describe('website checkout readiness and the sender actually used to queue requi
     })
   })
 
+  it('owner decision QB7: an unverified domain queues required mail via the platform sender and only warns', async () => {
+    Object.assign(io.rows.company_email_settings[0], {
+      verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender', fallback_allowed: true,
+    })
+    io.rows.tenant_website_readiness_v[0].has_verified_sender = false
+    const { readiness, website, dispatchSender } = await freshSenderModules('fallback@example.invalid')
+    await expect(dispatchSender()).resolves.toMatchObject({ mode: 'fallback', senderEmail: 'fallback@example.invalid', sendReady: true })
+    const result = await readiness()
+    expect(result).toMatchObject({
+      ready: true, checks: { verified_customer_email_sender: false, required_email_sender_queueable: true },
+    })
+    expect(result.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/plattformens avsändare/)]))
+    const site = await website()
+    expect(site.blockers.map((blocker: { code: string }) => blocker.code)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^verified_email_sender_/)]))
+  })
+
+  it('owner decision QB7: an unverified domain without a configured platform sender still blocks', async () => {
+    Object.assign(io.rows.company_email_settings[0], {
+      verification_status: 'not_started', sender_mode: 'fallback_platform_sender', fallback_allowed: true,
+    })
+    io.rows.tenant_website_readiness_v[0].has_verified_sender = false
+    const { readiness, website, dispatchSender } = await freshSenderModules('')
+    await expect(dispatchSender()).rejects.toThrow(/Fallback-avsändare saknas/)
+    expect(await readiness()).toMatchObject({ ready: false, checks: { required_email_sender_queueable: false } })
+    expect(await website()).toMatchObject({
+      website_checkout_ready: false,
+      blockers: expect.arrayContaining([expect.objectContaining({ code: 'verified_email_sender_missing' })]),
+    })
+  })
+
   it('preserves the non-ready result when the sender schema is missing', async () => {
     const { readiness } = await freshSenderModules('')
     io.failingRead = 'company_email_settings'
