@@ -22,6 +22,7 @@ import { addCalendarDays } from '@/lib/time/stockholm'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 import { parseCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
+import { loadInvoiceCopySeller, type InvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 
 /**
  * Invoice file export: for tenants whose invoice provider reads a file instead of an API.
@@ -75,10 +76,36 @@ export type InvoiceFileRow = {
    * file is created and refuses the file if they differ. `lines` and the amounts above stay the invoice's own.
    */
   credit_deductions?: InvoiceFileCreditDeduction[]
+  /**
+   * FK-10 N3: the issuing company in the neutral file, read once per file when it is created (the company's
+   * registration then, or its legal owner's for a workspace). Absent in older files and in Nordfin files.
+   */
+  seller?: InvoiceFileSeller | null
   /** Deducted credit notes inc. VAT (positive); present only when something is deducted. */
   credit_deducted_inc_vat?: number
   /** The invoice's own total minus the deduction; what the customer is asked to pay. */
   amount_to_pay_inc_vat?: number
+}
+
+export type InvoiceFileSeller = {
+  name: string
+  org_number: string | null
+  vat_number: string | null
+  address: string | null
+  /** The F-tax statement only when the company has it approved; never assumed. */
+  f_tax: string | null
+}
+
+/** FK-10 N3: the seller block of the neutral file from the company's registration. */
+export function invoiceFileSeller(seller: InvoiceCopySeller | null): InvoiceFileSeller | null {
+  if (!seller) return null
+  return {
+    name: seller.legalName,
+    org_number: seller.orgNumber,
+    vat_number: seller.vatNumber,
+    address: seller.addressLines.length ? seller.addressLines.join(', ') : null,
+    f_tax: seller.fTaxApproved === true ? 'Godkänd för F-skatt' : null,
+  }
 }
 
 export type InvoiceFileCreditDeduction = {
@@ -847,6 +874,8 @@ async function prepareInvoiceFileRows(
 
   const now = input.now ?? new Date()
   const rows: InvoiceFileRow[] = []
+  // FK-10 N3: one read of the issuing company for the whole neutral file.
+  const seller = selected.provider === 'file_export' ? invoiceFileSeller(await loadInvoiceCopySeller(input.companyId)) : null
   // The export run and company are the same for every item of this command (scenario 5).
   // Items approved before OPS-1711-71 still read their frozen legacy row; those rows are read
   // once in bounded groups, and only if such an item is present.
@@ -924,6 +953,7 @@ async function prepareInvoiceFileRows(
     // here. The database derives them and allocates them once when the file is created (20261219641000).
     if (selected.provider === 'file_export') {
       Object.assign(row, await loadInvoiceFileCreditSection(input.companyId, invoiceId, context.invoice.amount_inc_vat))
+      if (seller) row.seller = seller
     }
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country
@@ -1153,6 +1183,15 @@ const CREDIT_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
   ['Att betala', row => row.amount_to_pay_inc_vat ?? null],
 ]
 
+/** FK-10 N3: the seller columns, only in files that carry the seller (older files render unchanged). */
+const SELLER_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Säljare', row => row.seller?.name ?? null],
+  ['Säljarens organisationsnummer', row => row.seller?.org_number ?? null],
+  ['Säljarens momsregistreringsnummer', row => row.seller?.vat_number ?? null],
+  ['Säljarens adress', row => row.seller?.address ?? null],
+  ['F-skatt', row => row.seller?.f_tax ?? null],
+]
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
   const raw = typeof value === 'number' ? plainNumber(value) : String(value)
@@ -1197,6 +1236,7 @@ export function renderInvoiceFile(
   const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
     ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => row[key]]),
     ...(neutral && file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
+    ...(neutral && file.rows.some(row => row.seller) ? SELLER_COLUMNS : []),
   ]
   if (format === 'xlsx') {
     const headers = columns.map(([label]) => label)

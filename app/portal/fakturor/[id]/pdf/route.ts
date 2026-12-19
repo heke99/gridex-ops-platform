@@ -64,14 +64,18 @@ async function generatedCopy(context: CustomerPortalContext, id: string) {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const readSource = async () => {
+  const readInvoice = async () => {
     const context = await getCustomerPortalContext()
     const { invoice, documents } = await getPortalInvoiceDetail(context, id, { loadLines: false })
-    return invoice ? resolvePortalInvoicePdfSource(context.companyId, invoice, documents) : null
+    return { context, source: invoice ? await resolvePortalInvoicePdfSource(context.companyId, invoice, documents) : null, found: Boolean(invoice) }
   }
+  const readSource = async () => (await readInvoice()).source
 
-  const source = await readSource()
-  if (!source) return generatedCopy(await getCustomerPortalContext(), id)
+  const first = await readInvoice()
+  // Not the signed-in customer's published invoice in this company: 404 without any further read.
+  if (!first.found) return unavailable()
+  const source = first.source
+  if (!source) return generatedCopy(first.context, id)
   if (source.kind === 'partner') {
     return new Response(null, { status: 303, headers: { ...privateHeaders, Location: source.url } })
   }

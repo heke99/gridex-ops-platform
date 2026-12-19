@@ -249,6 +249,23 @@ beforeEach(() => {
     state.tables = {
         companies: [{
             id: 'company-A',
+            name: 'Testbolag A',
+            legal_name: 'Testbolag A AB',
+            org_number: '556000-0001',
+            normalized_org_number: '5560000001',
+            vat_number: 'SE556000000101',
+            address_line_1: 'Testgatan 1',
+            address_line_2: null,
+            postal_code: '111 11',
+            city: 'Stockholm',
+            country_code: 'SE',
+            billing_address_line_1: null,
+            billing_postal_code: null,
+            billing_city: null,
+            billing_country_code: null,
+            f_tax_approved: true,
+            support_email: null,
+            legal_company_id: null,
             invoice_export_target_system: 'file_export',
             billing_provider_environment: 'test',
             invoice_export_enabled: true
@@ -389,12 +406,18 @@ describe('scenario 5: shared facts are read once per file command', () => {
         await runMany(ids);
         expect(state.calls).toHaveLength(1);
         expect(state.calls[0].args.p_rows).toHaveLength(5);
+        // FK-10 N3: every neutral row names the issuing company.
+        for (const row of state.calls[0].args.p_rows as Array<Record<string, unknown>>) {
+            expect(row.seller).toEqual({ name: 'Testbolag A AB', org_number: '556000-0001', vat_number: 'SE556000000101',
+                address: 'Testgatan 1, 111 11 Stockholm', f_tax: 'Godkänd för F-skatt' });
+        }
         const reads = perTable();
         expect(reads.invoice_export_runs).toBe(1);
         expect(reads.billing_export_run_items).toBe(1);
-        expect(reads.companies ?? 0).toBeLessThanOrEqual(2);
+        // FK-10 N3 adds one seller read per file (not per item).
+        expect(reads.companies ?? 0).toBeLessThanOrEqual(3);
         expect(reads.invoice_export_items).toBe(5);
-        expect(state.queries.length).toBeLessThanOrEqual(49); // 61 before: company, run and frozen row once per item
+        expect(state.queries.length).toBeLessThanOrEqual(50); // 61 before: company, run and frozen row once per item; +1 seller per file (FK-10 N3)
     });
 
     it('keeps the exact frozen row per item', async () => {
