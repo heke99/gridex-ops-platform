@@ -16,6 +16,7 @@
 //   names its purposes (AVT-026/AVT-067, lib/customers/poaPurposes).
 
 import { poaPurposeSentence } from '@/lib/customers/poaPurposes'
+import { contractTerm, noticePeriodLabel } from './contractTerm'
 
 /** Who holds the 14-day withdrawal right. `none`: a company that is not a sole trader. */
 export type ContractWithdrawalRight = 'consumer' | 'sole_trader' | 'none'
@@ -43,10 +44,6 @@ export function swedishCalendarDate(value: string | null | undefined): string | 
 
 function months(value: number): string {
   return `${value} ${value === 1 ? 'månad' : 'månader'}`
-}
-
-function wholeMonths(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
 }
 
 export const EARLY_START_REQUESTED_TEXT =
@@ -83,29 +80,46 @@ export function withdrawalRightText(input: {
 }
 
 /**
- * How long the contract runs and how its billing ends. A contract with a last
- * day is fixed-term; one without is open-ended (tillsvidare).
+ * How long the contract runs and how its billing ends. The term comes from
+ * contractTerm (AVT-037): a contract with a last day, or a binding without
+ * renewal, is fixed-term; otherwise it is open-ended (tillsvidare) and the
+ * binding is only the binding, never its end date (AVT-016). The notice period
+ * is printed in days or months as stored (AVT-015).
  */
 export function contractBillingEndText(input: {
   /** The contract's last day (date or instant); null for an open-ended contract. */
   endsAt?: string | null
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** AVT-015: the notice period in days; wins over noticeMonths. */
+  noticeDays?: number | null
   /** false: the contract ends when the binding period ends (fixed term without renewal). */
   automaticRenewal?: boolean | null
+  /** The confirmed delivery start, when known: the binding end is then printed as a date. */
+  startsOn?: string | null
 }): string[] {
-  const endDay = swedishCalendarDate(input.endsAt)
-  const binding = wholeMonths(input.bindingMonths)
-  const notice = wholeMonths(input.noticeMonths)
+  const term = contractTerm({
+    endsAt: swedishCalendarDate(input.endsAt),
+    startsOn: swedishCalendarDate(input.startsOn),
+    bindingMonths: input.bindingMonths,
+    noticeDays: input.noticeDays,
+    noticeMonths: input.noticeMonths,
+    automaticRenewal: input.automaticRenewal,
+  })
   const moveOut = 'Flyttar du från anläggningen avslutas faktureringen senast på flyttdagen.'
   const fixedTermBilling = ' Elen faktureras fram till den dag leveransen upphör, aldrig efter avtalets sista dag. ' + moveOut
-  if (endDay) return [`Avtalet gäller till och med ${swedishLongDate(endDay)}.${fixedTermBilling}`]
-  if (binding && input.automaticRenewal === false) {
-    return [`Avtalet gäller i ${months(binding)} räknat från leveransstart.${fixedTermBilling}`]
+  if (term.kind === 'fixed_term_until') return [`Avtalet gäller till och med ${swedishLongDate(term.lastDay)}.${fixedTermBilling}`]
+  if (term.kind === 'fixed_term_months') {
+    const until = term.lastDay ? `, till och med ${swedishLongDate(term.lastDay)}` : ''
+    return [`Avtalet gäller i ${months(term.months)} räknat från leveransstart${until}.${fixedTermBilling}`]
   }
-  const bindingText = binding ? ` med ${months(binding)} bindningstid räknat från leveransstart` : ''
+  const bindingUntil = term.bindingEndsOn ? ` (till och med ${swedishLongDate(term.bindingEndsOn)})` : ''
+  const bindingText = term.bindingMonths
+    ? ` med ${months(term.bindingMonths)} bindningstid räknat från leveransstart${bindingUntil}`
+    : ''
+  const notice = term.notice && (term.notice.unit === 'days' ? term.notice.days > 0 : term.notice.months > 0) ? term.notice : null
   const noticeText = notice
-    ? `Säger du upp avtalet faktureras elen under uppsägningstiden på ${months(notice)}, eller fram till den dag leveransen bekräftat har upphört om det sker tidigare.`
+    ? `Säger du upp avtalet faktureras elen under uppsägningstiden på ${noticePeriodLabel(notice)}, eller fram till den dag leveransen bekräftat har upphört om det sker tidigare.`
     : 'Säger du upp avtalet faktureras elen fram till den dag leveransen bekräftat har upphört.'
   return [`Avtalet gäller tills vidare${bindingText}. ${noticeText} ${moveOut}`]
 }
