@@ -8,7 +8,7 @@ vi.mock('@/lib/tenant/scope', () => ({
 }))
 vi.mock('@/lib/admin/apiGuards', async original => ({
   ...await original<typeof import('@/lib/admin/apiGuards')>(),
-  requireAdminApiAccess: vi.fn(async () => ({ guard: { userId: 'actor', companyId: company, roles: ['finance'], permissions: ['billing.write', 'pricing.write'], isAdmin: true, isPlatformAdmin: false, email: null } })),
+  requireAdminApiAccess: vi.fn(async () => ({ guard: { userId: 'actor', companyId: company, roles: ['finance'], permissions: ['billing.write', 'pricing.write', 'billing_underlay.export', 'billing.settings.manage'], isAdmin: true, isPlatformAdmin: false, email: null } })),
 }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return {} } }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({
