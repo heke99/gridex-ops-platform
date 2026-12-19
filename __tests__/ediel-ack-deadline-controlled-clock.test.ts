@@ -88,8 +88,15 @@ const lateContrl = { dueAt: plan.contrlDueAt, sentAt: later, acknowledgementId: 
 
 beforeEach(() => {
   port.historyRead.mockReset()
-  port.event.mockReset().mockResolvedValue(null)
+  port.event.mockReset().mockImplementation(async event => {
+    port.rows.ediel_message_events.push({
+      company_id: source.company_id, ediel_message_id: event.edielMessageId,
+      event_type: event.eventType, event_status: event.eventStatus,
+      'event_payload->>timerId': event.payload?.timerId, 'event_payload->>status': event.payload?.status,
+    })
+  })
   port.rows = {
+    ediel_message_events: [],
     ediel_sla_timers: [{
       id: 'timer', company_id: source.company_id, ediel_message_id: source.id, timer_type: 'contrl_due',
       status: 'open', warning_at: plan.warningAt, critical_at: plan.criticalAt, due_at: plan.contrlDueAt, payload: anchor,
@@ -228,6 +235,52 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     expect(port.event).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['expired', 'critical'])('does not downgrade %s on an older sweep clock', async status => {
+    const at = status === 'expired' ? plan.contrlDueAt : plan.criticalAt
+    await settle(at)
+    expect(timer().status).toBe(status)
+    port.event.mockClear()
+    expect(await settle(plan.warningAt)).toMatchObject({ updated: 0, expired: 0, warning: 0 })
+    expect(timer()).toMatchObject({ status, updated_at: at })
+    expect(port.event).not.toHaveBeenCalled()
+  })
+
+  it('recovers a lost expiry before recording a late CONTRL exactly once across competing resolutions', async () => {
+    port.event.mockRejectedValueOnce(new Error('history unavailable'))
+    expect(await settle(plan.contrlDueAt)).toMatchObject({ expired: 1, historyFailures: [{ stage: 'write' }] })
+    port.event.mockClear()
+    const results = await Promise.all([settle(later), settle(later)])
+    expect(results.map(r => r.updated).sort()).toEqual([0, 1])
+    expect(results.every(r => !r.expired && !r.historyFailures)).toBe(true)
+    expect(port.historyRead).toHaveBeenCalledTimes(1)
+    expect(await settle(later)).toMatchObject({ updated: 0, expired: 0 })
+    expect(port.event.mock.calls.map(([event]) => event.payload)).toEqual([
+      expect.objectContaining({ timerId: 'timer', status: 'expired', dueAt: plan.contrlDueAt, recovered: true }),
+      expect.objectContaining({ timerId: 'timer', status: 'resolved', lateContrl }),
+    ])
+    expect(timer()).toMatchObject({ status: 'resolved', payload: { ...anchor, lateContrl } })
+  })
+
+  it.each(['tenant', 'other'])('checks expiry history in the source tenant before resolving, existing record in %s', async company => {
+    timer().status = 'expired'
+    port.rows.ediel_message_events = [{
+      company_id: company, ediel_message_id: source.id, event_type: 'manual_note', event_status: 'error',
+      'event_payload->>timerId': 'timer', 'event_payload->>status': 'expired',
+    }]
+    expect(await settle(later)).toMatchObject({ updated: 1, expired: 0 })
+    expect(port.event.mock.calls.map(([event]) => event.payload.status))
+      .toEqual(company === 'tenant' ? ['resolved'] : ['expired', 'resolved'])
+  })
+
+  it('reports a failed expiry lookup without suppressing or duplicating the resolution', async () => {
+    timer().status = 'expired'
+    port.historyRead.mockReturnValueOnce(new Error('history unavailable'))
+    expect(await settle(later)).toMatchObject({ updated: 1, expired: 0, historyFailures: [{ stage: 'read' }] })
+    expect(port.event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      payload: expect.objectContaining({ status: 'resolved', lateContrl }),
+    }))
+  })
+
   it('records the overdue state before a later ACK, then resolves at the receipt time', async () => {
     await expect(settle(beforeDue)).resolves.toMatchObject({ critical: 1, expired: 0 })
     expect(timer()).toMatchObject({ status: 'critical', updated_at: beforeDue })
@@ -257,9 +310,12 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     timer().timer_type = 'aperak_due'
     port.rows.ediel_messages[1].ack_outcome = 'negative'
 
-    await expect(settle(plan.aperakDueAt)).resolves.toMatchObject({ expired: 1 })
+    port.event.mockRejectedValueOnce(new Error('history unavailable'))
+    await expect(settle(plan.aperakDueAt)).resolves.toMatchObject({ expired: 1, historyFailures: [{ stage: 'write' }] })
     expect(timer().status).toBe('expired')
+    port.event.mockClear()
     await expect(settle(later)).resolves.toMatchObject({ updated: 1 })
+    expect(port.event.mock.calls.map(([event]) => event.payload.status)).toEqual(['expired', 'cancelled'])
     expect(timer().status).toBe('cancelled')
     expect(timer().payload).not.toHaveProperty('lateContrl')
   })
