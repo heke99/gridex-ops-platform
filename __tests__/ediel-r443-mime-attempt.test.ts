@@ -17,6 +17,12 @@ vi.mock('@/lib/supabase/service', () => {
       download: async (path: string) => ({ data: originals.get(path) }),
     }) },
     from: (table: string) => {
+      if (table === 'customer_contracts' || table === 'supplier_switch_requests') {
+        const scope = {company_id:'a', customer_id:'customer', site_id:'site', metering_point_id:'point', requested_start_date:'2027-01-15'}
+        const data = table === 'customer_contracts' ? {...scope,id:'contract',status:'signed',requested_start_mode:'specific_date'}
+          : {...scope,id:'switch',grid_owner_id:'owner',customer_contract_id:'contract',status:'queued',lifecycle_blocked:false,outbound_z03_message_id:'m',request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}
+        return {select(){return this},eq(){return this},async maybeSingle(){return {data,error:null}}}
+      }
       if (table === 'ediel_message_payloads') {
         return { insert: (row: { company_id: string }) => ({
           select: () => ({ single: async () => ({ data: { id: row.company_id } }) }),
@@ -195,11 +201,14 @@ vi.mock('@/lib/supabase/tenantDb', () => ({
   }),
 }))
 
+const queuedSwitch = {switch_request_id:'switch',source_operation_id:'switch',customer_id:'customer',
+  site_id:'site',metering_point_id:'point',grid_owner_id:'owner'}
+
 it.each(['active','activated','unavailable','clear'])('rechecks ordinary customer export before dispatch: %s', async fault => {
   attempt.accepted.mockReset().mockResolvedValue(null)
-  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'UNT+3+1'UNZ+1+I'"
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'LIN+1'DTM+92:202701150000:203'CCI++Z13'CAV+Z22'UNT+7+1'UNZ+1+I'"
   const row = { id:'m',company_id:'a',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
-    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',raw_payload }
+    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',...queuedSwitch,raw_payload }
   attempt.route.mockReset().mockResolvedValue({customerMasterdataContext:{companyId:'a',customerId:'customer',environment:'test',rawPayload:raw_payload}})
   protection.mockReset().mockResolvedValue({data:[],error:null})
   if (fault==='active') protection.mockResolvedValueOnce({data:[{}]})
@@ -304,8 +313,8 @@ it('passes a single fresh recipient to the next independent source check', async
 it('stops an ordinary attachment if the mailbox changes during route lookup', async () => {
   const row = { id: 'm', company_id: 'a', environment: 'test', direction: 'outbound',
     communication_route_id: 'route', receiver_email: 'one@example.invalid',
-    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z03',
-    raw_payload: "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'UNT+3+1'UNZ+1+I'" }
+    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z03', ...queuedSwitch,
+    raw_payload: "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'LIN+1'DTM+92:202701150000:203'CCI++Z13'CAV+Z22'UNT+7+1'UNZ+1+I'" }
   attempt.accepted.mockReset().mockResolvedValue(null)
   attempt.route.mockReset().mockResolvedValue({})
   av07.profile.mockReset().mockImplementationOnce(async () => {

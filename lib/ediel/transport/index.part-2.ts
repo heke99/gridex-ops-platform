@@ -1,3 +1,4 @@
+import { z03StartAuthority } from '@/lib/ediel/production/z03StartAuthority'
 import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
 import { z } from 'zod'
 import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
@@ -365,6 +366,7 @@ export async function sendEdielMessageViaSmtp(
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
   const checkZ01 = z01SendAuthority(message)
+  let checkZ03: ReturnType<typeof z03StartAuthority> = null
   assertNoTgtLeakageInProductionMessage(message)
   await assertNoConfiguredPortalRecipient(message)
   const ackIdentity = () => JSON.stringify([
@@ -393,6 +395,7 @@ export async function sendEdielMessageViaSmtp(
     assertEdifactUnocText(message.raw_payload ?? '')
     const wire = tokenizeEdifact(message.raw_payload ?? '')
     assertQueuedProdatExport(message, wire)
+    checkZ03 = z03StartAuthority(message, wire, actorUserId)
     if (message.environment === 'production') {
       qualityIssue = queuedE66QualityIssue(wire)
       // Preserve the established OPS-04 refusal for a controlled attempt.
@@ -406,6 +409,7 @@ export async function sendEdielMessageViaSmtp(
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
   if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
   await checkZ01?.()
+  await checkZ03?.()
   await assertBrpChangeSendSource(message, actorUserId)
   const requestedChangeBasis = isEdifactMessage(message) ? await assertRequestedChangeSendSource(message, actorUserId) : null
   const methodSendBasis = await assertMeteringMethodChangeSendSource(message, actorUserId)
@@ -689,7 +693,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(checkZ01 || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -721,6 +725,7 @@ export async function sendEdielMessageViaSmtp(
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         await checkZ01?.()
+        await checkZ03?.()
         await assertStillCurrent?.()
         // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
         if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {
