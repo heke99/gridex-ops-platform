@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { requireUuid } from '@/lib/validation/uuid'
 import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
+import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 
 export type CustomerProcessType =
   | 'supplier_switch_existing_site'
@@ -447,12 +448,14 @@ export async function resolveAuthorizationForOperation(input: {
   // The contract link is decided below in code (both contract fields, conflict
   // detection), so the query only narrows to company, customer and site; the
   // row cap with an explicit stop still prevents choosing from a partial list.
+  // Owner decision 2026-12-19: rows without any facility link (customer-wide
+  // fullmakt) are read too; the facility rule is decided in code below.
   const poaQuery = await supabaseService
     .from('powers_of_attorney')
-    .select('id,company_id,customer_id,site_id,customer_site_id,contract_id,customer_contract_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
+    .select('id,company_id,customer_id,site_id,customer_site_id,contract_id,customer_contract_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,evidence_payload,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
-    .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
+    .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId},and(site_id.is.null,customer_site_id.is.null)`)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(SELECTION_ROW_CAP + 1)
@@ -465,10 +468,21 @@ export async function resolveAuthorizationForOperation(input: {
     return denied('authorization_candidates_truncated', 'För många fullmaktsrader för att säkert avgöra styrande version.', { candidate_count: poaRows.length })
   }
 
+  // The facility rule (poaFacilityCoverage.ts): a facility-bound row covers
+  // only its facility; a customer-wide row of this company and customer covers
+  // the chosen facility, which was proven to belong to them by the caller's
+  // scoped read or the contract check above. Contradictory and point-only rows
+  // never count. A contract-bound operation keeps the Z03 gate rule
+  // (gridex_supplier_switch_power_of_attorney_v1): the fullmakt must be bound
+  // to the contract's facility, so a customer-wide row does not count there.
+  const facilityCoverage = (row: JsonRecord) => {
+    const coverage = poaCoversFacility(row, { companyId, customerId, siteId })
+    return coverage.ok ? coverage.coverage : null
+  }
   const inScope = poaRows.filter((row) => {
     if (!sameScopeValue(row.company_id, companyId) || !sameScopeValue(row.customer_id, customerId)) return false
-    const rowSite = linkedValue(row, ['customer_site_id', 'site_id'])
-    if (rowSite.conflict || rowSite.value !== siteId) return false
+    const coverage = facilityCoverage(row)
+    if (!coverage || (contractBound && coverage !== 'site')) return false
     return poaAllowsOperation(row, input.requiredScope)
   })
 
@@ -522,13 +536,18 @@ export async function resolveAuthorizationForOperation(input: {
   const poaLink = contractId
     ? (['customer_contract_id', 'contract_id'] as const).filter((field) => clean(governing[field]))
     : []
+  const governingCoverage = facilityCoverage(governing)
+  const customerWide = governingCoverage === 'customer_wide'
 
-  const docs = await supabaseService
+  // A customer-wide fullmakt may carry one document for the whole customer
+  // (no site) or a document for this facility; never one for another facility.
+  let docsQuery = supabaseService
     .from('customer_authorization_documents')
     .select('id,company_id,customer_id,site_id,power_of_attorney_id,customer_contract_id,status')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
-    .eq('site_id', siteId)
+  docsQuery = customerWide ? docsQuery.or(`site_id.eq.${siteId},site_id.is.null`) : docsQuery.eq('site_id', siteId)
+  const docs = await docsQuery
     .eq('power_of_attorney_id', governingId)
     .in('status', ['active', 'signed'])
     .order('id', { ascending: true })
@@ -539,8 +558,13 @@ export async function resolveAuthorizationForOperation(input: {
       throw docs.error
     }
   }
-  const documentRows = ((docs.data ?? []) as JsonRecord[]).filter((row) =>
-    sameScopeValue(row.company_id, companyId) && sameScopeValue(row.customer_id, customerId) && clean(row.site_id)?.toLowerCase() === siteId)
+  const documentRows = ((docs.data ?? []) as JsonRecord[]).filter((row) => {
+    const documentSite = clean(row.site_id)?.toLowerCase() ?? null
+    return sameScopeValue(row.company_id, companyId) && sameScopeValue(row.customer_id, customerId)
+      && (documentSite === siteId || (customerWide && documentSite === null))
+  })
+    // A document for exactly this facility is preferred over a customer-wide one.
+    .sort((a, b) => Number(clean(a.site_id) === null) - Number(clean(b.site_id) === null))
   let document: JsonRecord | null
   if (contractId) {
     const conflictingDocuments = documentRows.filter((row) => {
@@ -600,7 +624,8 @@ export async function resolveAuthorizationForOperation(input: {
     validFrom: clean(governing.valid_from),
     validUntil: clean(governing.valid_until) ?? clean(governing.valid_to),
     evidence: {
-      exact_site_only: true,
+      exact_site_only: !customerWide,
+      facility_coverage: governingCoverage,
       site_id: siteId,
       power_of_attorney_id: governingId,
       governing_power_of_attorney_id: governingId,

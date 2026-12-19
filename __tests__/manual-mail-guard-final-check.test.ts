@@ -146,9 +146,16 @@ describe('AVT-075 the fullmakt must belong to exactly this case', () => {
     const poa = basePoa({ customer_site_id: 'site-2' })
     await expectStopped(seed({ poa, attachments: [poaAttachment(poa)] }), 'poa_facility_fields_contradict')
   })
-  it('stops a fullmakt that is not bound to a single facility (no implicit multi-facility match)', async () => {
+  it('hands over a customer-wide fullmakt of the same customer for the case facility (owner decision 2026-12-19)', async () => {
     const poa = basePoa({ site_id: null, customer_site_id: null })
-    await expectStopped(seed({ poa, attachments: [poaAttachment(poa)] }), 'poa_facility_unbound')
+    const db = seed({ poa, attachments: [poaAttachment(poa)] })
+    port.db = db
+    expect((await processManualEmailOutbox({ companyId: CO })).sent).toBe(1)
+  })
+  it('stops a fullmakt bound only to a metering point without a facility link (not customer-wide)', async () => {
+    const poa = basePoa({ site_id: null, customer_site_id: null, metering_point_id: 'mp-1' })
+    await expectStopped(seed({ poa, attachments: [poaAttachment(poa)], extra: {
+      metering_points: [{ id: 'mp-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1' }] } }), 'poa_facility_unbound')
   })
   it('stops a fullmakt of another customer, even when it lacks a customer value', async () => {
     for (const customer of ['cu-2', null]) {

@@ -57,7 +57,8 @@ function fixture(rows: Poa[], options: FixtureOptions = {}) {
         const after = filters.get('created_at')?.slice(4)
         let lastId: string | undefined
         if (scoped) {
-          expect(groups[0]).toBe(`(site_id.eq."${siteId}",customer_site_id.eq."${siteId}")`)
+          // Owner decision 2026-12-19: rows without any facility link (customer-wide) are candidates too.
+          expect(groups[0]).toBe(`(site_id.eq."${siteId}",customer_site_id.eq."${siteId}",customer_site_id.is.null)`)
           expect(groups[1]).toBe(`(site_id.eq."${siteId}",site_id.is.null)`)
           expect(filters.get('order')).toBe('created_at.desc,id.desc')
           expect(filters.get('select')?.split(',')).toContain('created_at')
@@ -70,7 +71,7 @@ function fixture(rows: Poa[], options: FixtureOptions = {}) {
         }
         const result = rows
           .filter((row) => row.company_id === companyId && row.customer_id === customerId && ['signed', 'active', 'accepted'].includes(row.status))
-          .filter((row) => !scoped || (row.site_id ?? row.customer_site_id) === siteId)
+          .filter((row) => !scoped || row.site_id === siteId || (row.site_id === null && (row.customer_site_id === siteId || row.customer_site_id === null)))
           .filter((row) => !after || options.repeat || row.created_at < after || (row.created_at === after && lastId !== undefined && row.id < lastId))
           .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
           .slice(0, options.cap ?? 25)
@@ -124,6 +125,16 @@ it('falls back to the legacy site only when the primary site is null and keeps c
   await expect(select()).resolves.toMatchObject({ status: 'blocked_missing_poa' })
   const agreeing = fixture([poa(15, { site_id: siteId, customer_site_id: siteId })])
   await expectSelected(id(15), agreeing.db)
+})
+
+it('selects a customer-wide fullmakt of the same company and customer, never a point-only or foreign one', async () => {
+  const { db } = fixture([
+    poa(20, { site_id: null, customer_site_id: null }),
+    poa(21, { site_id: null, customer_site_id: null, metering_point_id: id(40), created_at: newerTime }),
+    poa(22, { site_id: null, customer_site_id: null, customer_id: id(19), created_at: newerTime }),
+    poa(23, { site_id: null, customer_site_id: null, company_id: id(18), created_at: newerTime }),
+  ])
+  await expectSelected(id(20), db)
 })
 
 it('uses an exact microsecond tuple and UUID tie-break across incomplete same-site pages', async () => {
