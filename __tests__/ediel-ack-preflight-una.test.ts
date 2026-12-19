@@ -29,7 +29,9 @@ describe('ENV-02 physical ACK preflight consumers',()=>{
   })
   it.each([false,true])('validates source-qualified ERR status and singleton counts with alternativeUNA=%s',alternate=>{
     const source={...energyHandoffMessage(),message_code:'S03'},copied=utiltsErrOriginalCopySegments(source.raw_payload!,'GRIDEX2607E66001')
-    const own=['BGM+ERR:SVK:260+ACK+9+AB','IDE+24+ACK-T',...copied,'STS+E01::260+41+E49::260','RFF+TN:GRIDEX2607E66001']
+    source.raw_payload=source.raw_payload!.replace("-E66-T++1'","-E66-T++1++1'")
+    const own=['BGM+ERR:SVK:260+ACK+9+AB','DTM+137:202610011811:203','DTM+735:?+0100:406',
+      'MKS+23+E02::260','NAD+MS+21660:SVK:260','NAD+MR+91100:SVK:260','NAD+DDQ','IDE+24+ACK-T',...copied,'STS+E01::260+41+E49::260','RFF+TN:GRIDEX2607E66001']
     const ack=response('UTILTS_ERR',own,alternate)
     expect(validateAckPreflight({ackMessage:ack,sourceMessage:source}).ok).toBe(true)
     const quantity=response('UTILTS_ERR',[...own,'QTY+136:1'],alternate)
