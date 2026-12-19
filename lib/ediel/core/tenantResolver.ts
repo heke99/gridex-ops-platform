@@ -444,6 +444,7 @@ async function patchMessageTenant(params: {
   companyId: string | null
   status: 'tenant_resolved' | 'tenant_not_found' | 'tenant_ambiguous'
   tenantResolution?: InboundTenantResolution | null
+  ackIdentity?: InboundTenantResolution
 }): Promise<EdielMessageRow> {
   let storedTenantResolution = params.tenantResolution ? tenantResolutionForStorage(params.tenantResolution) : null
   // A held receipt may retain its own sealed company as a diagnostic hint.
@@ -456,7 +457,15 @@ async function patchMessageTenant(params: {
     if (readError) throw readError
     if (owner?.company_id === params.message.company_id) {
       diagnosticOwner = params.message.company_id
-      storedTenantResolution = heldForOwner(params.tenantResolution, diagnosticOwner)
+      // H08: legal identity and ACK correlation are independent. A bad
+      // reference leaves the receipt blocked but preserves the sealed
+      // owner's verified identity on the message, never on the incident.
+      const identity = params.ackIdentity
+      storedTenantResolution = identity?.status === 'resolved'
+        && identity.companyId === diagnosticOwner && identity.source === 'verified_legal_identity'
+        && identity.evidence.some(item => item.source === 'verified_legal_identity' && item.companyId === diagnosticOwner)
+        ? tenantResolutionForStorage(identity)
+        : heldForOwner(params.tenantResolution, diagnosticOwner)
     }
   }
   const parsedPayload = storedTenantResolution
@@ -618,6 +627,7 @@ export async function resolveInboundTenantForMessage(params: {
     companyId: null,
     status: issueType,
     tenantResolution: diagnosticResolution,
+    ackIdentity: referenceFallbackAllowed ? sharedResolution : undefined,
   })
   const issueId = await createUnresolvedTenantItem({
     message,

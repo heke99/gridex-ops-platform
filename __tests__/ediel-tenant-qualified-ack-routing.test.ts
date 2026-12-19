@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveInboundTenantForMessage } from '@/lib/ediel/core/tenantResolver'
-const io = vi.hoisted(() => ({ rows: {} as Record<string, Array<Record<string, unknown>>>, identity: vi.fn(), events: vi.fn(),
+const io = vi.hoisted(() => ({ rows: {} as Record<string, Array<Record<string, unknown>>>, directory: vi.fn(), identity: vi.fn(), events: vi.fn(),
   writes: [] as { table: string; ids: unknown[]; body: Record<string, unknown> }[] }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.events, getEdielMessageById: vi.fn() }))
 vi.mock('@/lib/ediel/tenant/sourceLegalContext', () => ({ requireEdielInboundLegalContext: io.identity }))
@@ -11,7 +11,7 @@ vi.mock('@/lib/ediel/tenant/resolveInboundTenant', () => ({
   extractMarketActorEdielIdFromRawPayload: () => null,
   inboundLegalReceiverEdielId: (_rawPayload: unknown, receiver: string | null) => receiver ?? null,
   tenantResolutionForStorage: (resolution: unknown) => resolution,
-  resolveInboundTenantFromIdentifiers: async () => ({ status: 'resolved', companyId: 'tenant-a', evidence: [{ companyId: 'tenant-a', source: 'transport_route', score: 200, details: {} }], candidateCompanyIds: ['tenant-a'], reasons: [], warnings: [] }),
+  resolveInboundTenantFromIdentifiers: async () => io.directory() ?? ({ status: 'resolved', companyId: 'tenant-a', evidence: [{ companyId: 'tenant-a', source: 'transport_route', score: 200, details: {} }], candidateCompanyIds: ['tenant-a'], reasons: [], warnings: [] }),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
   const filters: Array<(row: Record<string, unknown>) => boolean> = []; let update: Record<string, unknown> | null = null; let inserted = false
@@ -113,4 +113,32 @@ it.each(['APERAK', 'CONTRL'])('SC013 shared mailbox selects actor B for %s with 
   expect(io.writes[0]).toMatchObject({ table: 'ediel_messages', ids: ['ack'], body: { company_id: 'tenant-b' } })
   expect({ source: actorA, request: actorACase }).toEqual(beforeA)
   expect(io.rows.ediel_messages.find(row => row.id === 'source')).toEqual(beforeB)
+})
+
+for (const family of ['CONTRL', 'APERAK', 'UTILTS_ERR'] as const)
+it(`H08 preserves verified local identity but refuses an unrelated ${family} reference`, async () => {
+  const message = ack()
+  message.company_id = 'tenant-b'
+  message.message_family = family
+  message.raw_payload = family === 'UTILTS_ERR'
+    ? EdifactEnvelopeCodec.encode({ sender: 'B', receiver: 'A', environment: 'test', applicationReference: '23-DDQ-E66-T',
+      acknowledgementRequest: true, interchangeReference: 'ERR-I', messages: [{ messageReference: '1',
+        messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: ['BGM+ERR::260+ERRDOC+9+AB',
+          'DTM+137:202609301000:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260', 'NAD+MS+B:SVK:260',
+          'NAD+MR+A:SVK:260', 'NAD+DDQ', 'IDE+24+ERRTX', 'STS+E01::260+41+E51::260', 'RFF+TN:OTHER', 'RFF+E66:OTHER'] }] })
+    : family === 'APERAK' ? wire(true).replace('ACW:SOURCE-T', 'ACW:OTHER')
+    : EdifactEnvelopeCodec.encode({ sender: 'B', receiver: 'A', environment: 'test', applicationReference: '23-DDQ-E66-T',
+      acknowledgementRequest: false, interchangeReference: 'ACK-I', messages: [{ messageReference: '1',
+        messageTypeToken: 'CONTRL:D:3:UN', businessSegments: ['UCI+OTHER+A:ZZ+B:ZZ+7'] }] })
+  io.rows.ediel_messages = [source(), message as unknown as Record<string, unknown>]
+  const local = { companyId: 'tenant-b', source: 'verified_legal_identity', score: 400, details: { legalEdielId: 'A' } }
+  const route = { companyId: 'tenant-b', source: 'transport_route', score: 200, details: { communicationRouteId: 'route-b' } }
+  const verified = { status: 'resolved', companyId: 'tenant-b', source: local.source, confidence: 400,
+    evidence: [local, route], candidateCompanyIds: ['tenant-b'], reasons: [], warnings: [] }
+  io.directory.mockReturnValueOnce(verified)
+  const result = await resolveInboundTenantForMessage({ actorUserId: 'user', message })
+  expect(result).toMatchObject({ status: 'tenant_not_found', companyId: null, evidence: [],
+    message: { company_id: 'tenant-b', processing_status: 'routing_unresolved', business_match_status: 'business_blocked',
+      parsed_payload: { tenantResolution: verified }, validation_report: { tenantResolution: verified } } })
+  expect(io.events).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'manual_note' }))
 })
