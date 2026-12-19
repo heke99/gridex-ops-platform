@@ -1,0 +1,369 @@
+diff --git a/__tests__/contract-edit-feedback.test.ts b/__tests__/contract-edit-feedback.test.ts
+index ea58e1b..7c9ec2e 100644
+--- a/__tests__/contract-edit-feedback.test.ts
++++ b/__tests__/contract-edit-feedback.test.ts
+@@ -23,7 +23,10 @@ describe('recoverable contract fee save with existing authorized business comman
+  it('allows entering customer-specific fee revisions on an unsigned agreement before its next signature',()=>{
+   const row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00'} as unknown as CustomerContractRow
+   const html=renderToStaticMarkup(React.createElement(EditContractForm,{contract:row,customerId:'customer-a',siteOptions:[{id:'site-a',label:'Synthetic site'}],meteringPointOptions:[]}))
+-  for(const name of ['variable_fee_ore_per_kwh','invoice_fee_sek','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).not.toContain('readOnly=""')
++  for(const name of ['variable_fee_ore_per_kwh','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).not.toContain('readOnly=""')
++  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): no invoice fee field; an absent field keeps the stored value.
++  expect(html).not.toContain('name="invoice_fee_sek"')
++  expect(html).not.toContain('Fakturaavgift')
+   expect(html).toContain('name="expected_updated_at"')
+   expect(html).toContain('name="edit_request_id"')
+  })
+@@ -118,7 +121,8 @@ describe('recoverable contract fee save with existing authorized business comman
+  it('keeps signed bound pricing readonly while retaining all original fee values in submissions',()=>{
+   const row={...base(),contract_offer_id:'offer-a',status:'signed',signed_at:'2026-10-01T10:00:00Z'} as unknown as CustomerContractRow
+   const html=renderToStaticMarkup(React.createElement(EditContractForm,{contract:row,customerId:'customer-a',siteOptions:[],meteringPointOptions:[]}))
+-  for(const name of ['variable_fee_ore_per_kwh','invoice_fee_sek','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).toContain('readOnly=""')
++  for(const name of ['variable_fee_ore_per_kwh','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).toContain('readOnly=""')
++  expect(html).not.toContain('name="invoice_fee_sek"')
+   expect(html).toContain('ny avtalsversion')
+  })
+ })
+diff --git a/__tests__/customer-contracts-card-archive-link.test.ts b/__tests__/customer-contracts-card-archive-link.test.ts
+index ec10963..44cf8b8 100644
+--- a/__tests__/customer-contracts-card-archive-link.test.ts
++++ b/__tests__/customer-contracts-card-archive-link.test.ts
+@@ -154,6 +154,8 @@ async function card() {
+   const html = renderToStaticMarkup(await CustomerContractsCard({ companyId: ids.company, customerId: ids.customer }))
+   expect(html).toContain('Syntetisk anläggning')
+   expect(html).toContain('Syntetiskt avtal')
++  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): the contract card shows no invoice fee.
++  expect(html).not.toContain('kr/faktura')
+   return html
+ }
+ 
+diff --git a/__tests__/portal-contract-binding-end.test.ts b/__tests__/portal-contract-binding-end.test.ts
+index 435ea54..b11b1da 100644
+--- a/__tests__/portal-contract-binding-end.test.ts
++++ b/__tests__/portal-contract-binding-end.test.ts
+@@ -35,3 +35,10 @@ it('shows no binding end for a contract without binding', async () => {
+   rows.list = [{ ...base, binding_months: 0 }]
+   expect(await render()).not.toContain('Bindning till')
+ })
++
++it('shows no invoice fee on Mina sidor, even for a contract stored with one (owner decision 2026-12-19, 9 kap. 27 § ellagen)', async () => {
++  rows.list = [{ ...base, binding_months: 12, invoice_fee_sek: 19 } as typeof base]
++  const html = await render()
++  expect(html).toContain('Månadsavgift')
++  expect(html).not.toContain('Fakturaavgift')
++})
+diff --git a/__tests__/qb9-locked-forms-no-invoice-fee.test.ts b/__tests__/qb9-locked-forms-no-invoice-fee.test.ts
+new file mode 100644
+index 0000000..4aace22
+--- /dev/null
++++ b/__tests__/qb9-locked-forms-no-invoice-fee.test.ts
+@@ -0,0 +1,58 @@
++// Owner decision 2026-12-19 (9 kap. 27 § ellagen): no staff form asks for an invoice fee, and the intake
++// refuses a posted one at validation, before anything is written.
++import React from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { describe, expect, it, vi } from 'vitest'
++
++vi.mock('server-only', () => ({}))
++vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
++vi.mock('@/app/admin/customers/actions', () => ({ createCustomerAction: vi.fn() }))
++vi.mock('@/app/admin/customers/[id]/actions', () => ({ createCustomerDataRequestPackageAction: vi.fn() }))
++vi.mock('@/components/admin/customers/CustomerIntakeEnhancer', () => ({ default: () => null }))
++vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({ default: ({ children }: { children: React.ReactNode }) => children }))
++vi.mock('next/link', () => ({ default: 'a' }))
++vi.mock('@/app/admin/contracts/actions', () => ({ saveContractOfferAction: vi.fn() }))
++
++import { validateCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
++import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from '@/lib/pricing/electricityInvoiceFee'
++
++const intakeParams = (invoiceFeeSek: number | null) => ({
++  companyId: 'company-a', actorUserId: 'staff-a', customerType: 'private', country: 'SE', optionalFeeLines: [],
++  firstName: 'Syntetisk', lastName: 'Kund', invoiceFeeSek,
++}) as unknown as Parameters<typeof validateCreateCustomerParams>[0]
++
++describe('customer intake refuses an invoice fee at validation', () => {
++  it('refuses a positive fee with the legal reason', () => {
++    expect(validateCreateCustomerParams(intakeParams(19)).invoiceFeeSek).toBe(ELECTRICITY_INVOICE_FEE_FORBIDDEN)
++  })
++  it.each([0, null])('accepts %s from an older form', (fee) => {
++    expect(validateCreateCustomerParams(intakeParams(fee)).invoiceFeeSek).toBeUndefined()
++  })
++})
++
++describe('staff forms have no invoice fee field', () => {
++  it('the customer intake form has no fee input', { timeout: 60_000 }, async () => {
++    const { default: CustomerIntakeForm } = await import('@/components/admin/customers/CustomerIntakeForm')
++    const offer = {
++      id: 'offer-a', name: 'Syntetiskt erbjudande', campaign_name: null, contract_type: 'variable_monthly',
++      fixed_price_ore_per_kwh: null, spot_markup_ore_per_kwh: 5, variable_fee_ore_per_kwh: null, monthly_fee_sek: 39,
++      start_fee_sek: null, admin_fee_sek: null, break_fee_sek: null, green_fee_mode: 'none', green_fee_value: null,
++      default_binding_months: null, default_notice_months: 1,
++    }
++    const html = renderToStaticMarkup(React.createElement(CustomerIntakeForm, {
++      gridOwners: [], electricitySuppliers: [], priceAreas: [], contractOffers: [offer],
++    } as unknown as React.ComponentProps<typeof CustomerIntakeForm>))
++    expect(html).toContain('name="monthlyFeeSek"')
++    expect(html).not.toContain('name="invoiceFeeSek"')
++    expect(html).not.toContain('Fakturaavgift')
++  })
++
++  it('the contract offer form has no fee input and explains the monthly fee instead', { timeout: 60_000 }, async () => {
++    const { default: ContractOfferAdminForm } = await import('@/components/admin/contracts/ContractOfferAdminForm')
++    const html = renderToStaticMarkup(React.createElement(ContractOfferAdminForm, { companyId: 'company-a', offer: null, portfolios: [] }))
++    expect(html).toContain('name="monthly_fee_sek"')
++    expect(html).not.toContain('name="invoice_fee_sek"')
++    expect(html).not.toContain('show_invoice_fee_on_website')
++    expect(html).toMatch(/Elavtal har ingen\s+fakturaavgift/)
++  })
++})
+diff --git a/app/admin/contracts/page.tsx b/app/admin/contracts/page.tsx
+index e2f0911..68b5927 100644
+--- a/app/admin/contracts/page.tsx
++++ b/app/admin/contracts/page.tsx
+@@ -779,10 +779,6 @@ function contractCustomerPreview(
+       `${formatNumber(offer.variable_fee_ore_per_kwh)} öre/kWh`,
+     ],
+     ["Månadsavgift", `${formatNumber(offer.monthly_fee_sek)} kr/mån`],
+-    [
+-      "Fakturaavgift",
+-      `${formatNumber(offer.invoice_fee_sek ?? null)} kr/faktura`,
+-    ],
+     ["Rabatt", discount],
+     [
+       "Bindning / uppsägning",
+@@ -807,7 +803,6 @@ function contractVersionDiff(
+     ["spot_markup_ore_per_kwh", "Spotpåslag"],
+     ["variable_fee_ore_per_kwh", "Rörlig avgift"],
+     ["monthly_fee_sek", "Månadsavgift"],
+-    ["invoice_fee_sek", "Fakturaavgift"],
+     ["discount_value", "Rabatt"],
+     ["discount_months", "Rabattperiod"],
+     ["default_binding_months", "Bindningstid"],
+diff --git a/app/admin/customers/actions.part-1.ts b/app/admin/customers/actions.part-1.ts
+index ee65097..129a068 100644
+--- a/app/admin/customers/actions.part-1.ts
++++ b/app/admin/customers/actions.part-1.ts
+@@ -24,6 +24,7 @@ import {
+ } from "@/lib/customer-contracts/signingMethod"
+ 
+ import type { SupplierSwitchRequestType } from "@/lib/operations/types"
++import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
+ import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
+ 
+ 
+@@ -884,6 +885,12 @@ export function validateCreateCustomerParams(
+     }
+   }
+ 
++  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): the form no longer has an invoice fee field.
++  // Refuse a positive fee at validation, before any customer, site or contract is written.
++  if (invoiceFeeSek !== null && invoiceFeeSek > 0) {
++    errors.invoiceFeeSek = ELECTRICITY_INVOICE_FEE_FORBIDDEN;
++  }
++
+   if (params.consolidatedInvoice && !normalizeInvoiceDeliveryMethod(params.invoiceDeliveryMethod)) {
+     errors.invoiceDeliveryMethod = CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE;
+   }
+diff --git a/app/admin/customers/intake/page.tsx b/app/admin/customers/intake/page.tsx
+index c6133a4..a684e37 100644
+--- a/app/admin/customers/intake/page.tsx
++++ b/app/admin/customers/intake/page.tsx
+@@ -127,7 +127,6 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
+     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
+     variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,
+     monthly_fee_sek: offer.monthly_fee_sek,
+-    invoice_fee_sek: offer.invoice_fee_sek ?? null,
+     start_fee_sek: offer.start_fee_sek ?? null,
+     admin_fee_sek: offer.admin_fee_sek ?? null,
+     break_fee_sek: offer.break_fee_sek ?? null,
+diff --git a/app/admin/customers/page.part-2.tsx b/app/admin/customers/page.part-2.tsx
+index f7a6950..aa01ebc 100644
+--- a/app/admin/customers/page.part-2.tsx
++++ b/app/admin/customers/page.part-2.tsx
+@@ -382,7 +382,7 @@ export async function AdminCustomersPage({
+                </td>
+                <td className="min-w-0 break-words px-2 py-2 align-top text-xs text-slate-600 md:w-[23%] md:px-4 md:py-4">
+                  <p className="mb-1 font-medium text-slate-500 md:hidden">Senaste avtal</p>
+-                 {latestContract ? <><p className="font-medium text-slate-900">{latestContract.contract_name}</p><span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 font-semibold ${contractStatusTone(latestContract.status)}`}>{contractStatusLabel(latestContract.status)}</span><details className="mt-2"><summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Avtalsuppgifter</summary><p className="mt-1">{contractTypeLabel(latestContract.contract_type)} · Start {formatDate(latestContract.starts_at)}</p><p>Månadsavgift {formatCurrency(latestContract.monthly_fee_sek)} · Fakturaavgift {formatCurrency(latestContract.invoice_fee_sek)}</p></details></> : 'Inget avtal ännu'}
++                 {latestContract ? <><p className="font-medium text-slate-900">{latestContract.contract_name}</p><span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 font-semibold ${contractStatusTone(latestContract.status)}`}>{contractStatusLabel(latestContract.status)}</span><details className="mt-2"><summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Avtalsuppgifter</summary><p className="mt-1">{contractTypeLabel(latestContract.contract_type)} · Start {formatDate(latestContract.starts_at)}</p><p>Månadsavgift {formatCurrency(latestContract.monthly_fee_sek)}</p></details></> : 'Inget avtal ännu'}
+                </td>
+                <td className="col-span-2 min-w-0 px-2 py-2 align-top md:w-[24%] md:px-4 md:py-4">
+                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${operations.primaryTone}`}>{operations.primaryLabel}</span>
+diff --git a/app/portal/avtal/page.tsx b/app/portal/avtal/page.tsx
+index e081b6b..a32e703 100644
+--- a/app/portal/avtal/page.tsx
++++ b/app/portal/avtal/page.tsx
+@@ -224,10 +224,6 @@ export default async function PortalContractsPage({
+                 Månadsavgift:{" "}
+                 <strong>{formatSek(contract.monthly_fee_sek)}</strong>
+               </div>
+-              <div>
+-                Fakturaavgift:{" "}
+-                <strong>{formatSek(contract.invoice_fee_sek)}</strong>
+-              </div>
+               <div>
+                 Påslag:{" "}
+                 <strong>
+diff --git a/components/admin/contracts/ContractOfferAdminForm.tsx b/components/admin/contracts/ContractOfferAdminForm.tsx
+index b7339c2..dfe9260 100644
+--- a/components/admin/contracts/ContractOfferAdminForm.tsx
++++ b/components/admin/contracts/ContractOfferAdminForm.tsx
+@@ -284,13 +284,6 @@ export default function ContractOfferAdminForm({
+   const monthlyFeeDefault =
+     offer?.monthly_fee_sek ??
+     snapshotComponentAmount(offer, ["monthly_fee"]);
+-  const invoiceFeeDefault =
+-    offer?.invoice_fee_sek ??
+-    snapshotComponentAmount(offer, [
+-      "invoice_fee",
+-      "invoice_administration_fee",
+-    ]) ??
+-    0;
+   const initialGreenFeeValue =
+     offer?.green_fee_value ??
+     snapshotComponentAmount(offer, ["green_energy_fee", "green_fee"]);
+@@ -635,8 +628,9 @@ export default function ContractOfferAdminForm({
+       <section className="min-w-0 overflow-hidden rounded-3xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
+         <h3 className="font-black text-sky-950">Avgifter</h3>
+         <p className="mt-1 text-xs leading-5 text-sky-900">
+-          För ett normalt avtal räcker månadsavgift och fakturaavgift. Övriga
+-          avgifter ligger under valfria inställningar.
++          För ett normalt avtal räcker månadsavgiften. Elavtal har ingen
++          fakturaavgift (9 kap. 27 § ellagen); en fast avgift läggs in som
++          månadsavgift. Övriga avgifter ligger under valfria inställningar.
+         </p>
+         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
+           <WebsitePricingField
+@@ -654,22 +648,6 @@ export default function ContractOfferAdminForm({
+             step={0.01}
+             helpText="Lämna tomt om avtalet saknar månadsavgift. Ange 0 om nollbeloppet ska vara uttryckligt."
+           />
+-          <WebsitePricingField
+-            name="invoice_fee_sek"
+-            label="Fakturaavgift, kr per faktura"
+-            placeholder="Ange 0 om avgiftsfritt"
+-            visibilityName="show_invoice_fee_on_website"
+-            defaultValue={invoiceFeeDefault}
+-            defaultVisible={asBoolean(
+-              snapshotValue(offer, "show_invoice_fee_on_website"),
+-              true,
+-            )}
+-            required
+-            type="number"
+-            min={0}
+-            step={0.01}
+-            helpText="Ange alltid ett värde. Skriv 0 när avtalet är avgiftsfritt."
+-          />
+         </div>
+ 
+         <details className="mt-4 rounded-2xl border border-sky-200 bg-white p-4">
+diff --git a/components/admin/customers/CustomerIntakeEnhancer.tsx b/components/admin/customers/CustomerIntakeEnhancer.tsx
+index 859fb87..dde4493 100644
+--- a/components/admin/customers/CustomerIntakeEnhancer.tsx
++++ b/components/admin/customers/CustomerIntakeEnhancer.tsx
+@@ -18,7 +18,6 @@ type IntakeOffer = {
+   spot_markup_ore_per_kwh: number | null;
+   variable_fee_ore_per_kwh: number | null;
+   monthly_fee_sek: number | null;
+-  invoice_fee_sek: number | null;
+   start_fee_sek: number | null;
+   admin_fee_sek: number | null;
+   break_fee_sek: number | null;
+@@ -85,7 +84,6 @@ const OFFER_PREFILL_FIELDS = [
+   "spotMarkupOrePerKwh",
+   "variableFeeOrePerKwh",
+   "monthlyFeeSek",
+-  "invoiceFeeSek",
+   "startFeeSek",
+   "adminFeeSek",
+   "breakFeeSek",
+@@ -343,12 +341,6 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
+         ? String(selectedOffer.monthly_fee_sek)
+         : "",
+     );
+-    setFieldValue(
+-      "invoiceFeeSek",
+-      selectedOffer.invoice_fee_sek !== null
+-        ? String(selectedOffer.invoice_fee_sek)
+-        : "",
+-    );
+     setFieldValue(
+       "startFeeSek",
+       selectedOffer.start_fee_sek !== null
+diff --git a/components/admin/customers/CustomerIntakeForm.tsx b/components/admin/customers/CustomerIntakeForm.tsx
+index b86cf94..bc1501a 100644
+--- a/components/admin/customers/CustomerIntakeForm.tsx
++++ b/components/admin/customers/CustomerIntakeForm.tsx
+@@ -42,7 +42,6 @@ type ContractOfferOption = {
+   spot_markup_ore_per_kwh: number | null;
+   variable_fee_ore_per_kwh: number | null;
+   monthly_fee_sek: number | null;
+-  invoice_fee_sek: number | null;
+   start_fee_sek: number | null;
+   admin_fee_sek: number | null;
+   break_fee_sek: number | null;
+@@ -220,7 +219,6 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
+     ...(offer.spot_markup_ore_per_kwh !== null ? [["Påslag", formatAmount(offer.spot_markup_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
+     ...(offer.variable_fee_ore_per_kwh !== null ? [["Rörlig avgift", formatAmount(offer.variable_fee_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
+     ["Månadsavgift", formatAmount(offer.monthly_fee_sek, "kr")],
+-    ["Fakturaavgift", formatAmount(offer.invoice_fee_sek, "kr/faktura")],
+     ["Bindningstid", offer.default_binding_months !== null ? `${offer.default_binding_months} mån` : "Ingen"],
+     ["Uppsägningstid", offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–"],
+   ];
+@@ -1217,7 +1215,6 @@ export default function CustomerIntakeForm({
+               <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
+               <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
+               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
+-              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number" placeholder="0" />
+               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
+               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
+               <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />
+diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
+index da0a958..ecafe1f 100644
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -712,14 +712,6 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
+           />
+         </Field>
+ 
+-        <Field label="Fakturaavgift (SEK/faktura)">
+-          <input
+-            readOnly={readOnly}
+-            name="invoice_fee_sek"
+-            defaultValue={contract.invoice_fee_sek ?? ""}
+-            className={inputClassName()}
+-          />
+-        </Field>
+       </div>
+     </SectionCard>
+   );
+@@ -821,9 +813,6 @@ function ManualPriceFields() {
+           <input name="monthly_fee_sek" className={inputClassName()} />
+         </Field>
+ 
+-        <Field label="Fakturaavgift (SEK/faktura)">
+-          <input name="invoice_fee_sek" className={inputClassName()} />
+-        </Field>
+       </div>
+     </SectionCard>
+   );
+@@ -1016,7 +1005,6 @@ export function CreateFromOfferForm({
+         <div>Prisversion: {offer.price_version ?? "—"}</div>
+         <div>Villkor: {offer.terms_version ?? "—"}</div>
+         <div>Månadsavgift: {offer.monthly_fee_sek ?? "—"} SEK</div>
+-        <div>Fakturaavgift: {offer.invoice_fee_sek ?? "—"} SEK/faktura</div>
+         <div>Fast pris: {offer.fixed_price_ore_per_kwh ?? "—"} öre/kWh</div>
+         <div>Påslag: {offer.spot_markup_ore_per_kwh ?? "—"} öre/kWh</div>
+         <div>
+diff --git a/components/admin/customers/contracts/CustomerContractsCard.tsx b/components/admin/customers/contracts/CustomerContractsCard.tsx
+index 1521f76..28c061e 100644
+--- a/components/admin/customers/contracts/CustomerContractsCard.tsx
++++ b/components/admin/customers/contracts/CustomerContractsCard.tsx
+@@ -421,7 +421,6 @@ export default async function CustomerContractsCard({
+  <div>Påslag: {formatNumber(contract.spot_markup_ore_per_kwh)} öre/kWh</div>
+  <div>Rörlig avgift: {formatNumber(contract.variable_fee_ore_per_kwh)} öre/kWh</div>
+  <div>Månadsavgift: {formatNumber(contract.monthly_fee_sek)} kr</div>
+- <div>Faktura: {formatNumber(contract.invoice_fee_sek)} kr/faktura</div>
+  </div>
+ 
+  <div className="rounded-2xl bg-slate-50 px-4 py-3 ">

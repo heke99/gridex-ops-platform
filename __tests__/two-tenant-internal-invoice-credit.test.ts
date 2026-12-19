@@ -33,6 +33,26 @@ vi.mock('@/lib/tenant/scope', async importOriginal => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // QB8-3: the route reads the invoice's stored amount to pay, filtered to the operational company.
+    from: (tableName: string) => ({
+      select: (columns: string) => {
+        const filters: Array<[string, string]> = []
+        const chain = {
+          eq: (column: string, value: string) => { filters.push([column, value]); return chain },
+          maybeSingle: async () => {
+            if (tableName !== 'customer_invoices' || filters.map(([column]) => column).join() !== 'company_id,id') {
+              throw new Error(`Unexpected synthetic read ${tableName}`)
+            }
+            const result = await io.db.query<{ row: Row }>(
+              'select to_jsonb(i) as row from public.customer_invoices i where company_id = $1 and id = $2',
+              filters.map(([, value]) => value))
+            const row = result.rows[0]?.row
+            return { data: row ? Object.fromEntries(columns.split(',').map(column => [column, row[column] ?? null])) : null, error: null }
+          },
+        }
+        return chain
+      },
+    }),
     rpc: async (name: string, args: Row) => {
       if (name !== 'gridex_issue_single_invoice_credit_v1') throw new Error(`Unexpected synthetic RPC ${name}`)
       io.rpc.push(args)

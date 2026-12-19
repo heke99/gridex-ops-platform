@@ -44,7 +44,8 @@ describe('QB6-4 avdragna kreditnotor och belopp att betala visas', () => {
   it('kundportalen får avdragen och beloppet att betala med en bolagsavgränsad läsning', async () => {
     const [invoice] = await withInvoiceCreditTotals(COMPANY, [{ id: INVOICE, amount_inc_vat: 500, currency: 'SEK' }])
     expect(rpc.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2', args: { p_company_id: COMPANY, p_invoice_ids: [INVOICE] } }])
-    expect(invoice).toMatchObject({ amount_inc_vat: 500, credited_amount: 0, remaining_amount: 500,
+    // QB8-1: remaining_amount is what this invoice asks the customer to pay, after the deduction.
+    expect(invoice).toMatchObject({ amount_inc_vat: 500, credited_amount: 0, remaining_amount: 145,
       credit_deducted_amount: 355, amount_to_pay: 145 })
     expect(plain(portalInvoiceDeductionSummary(invoice))).toBe('Avdragna kreditnotor: 355,00 kr · Att betala: 145,00 kr')
     expect(portalInvoiceDeductionLines(invoice).map(plain)).toEqual([
@@ -83,7 +84,7 @@ describe('QB6-4 avdragna kreditnotor och belopp att betala visas', () => {
       deducted: 355, amountToPay: 145, notes: [
         { creditNumber: 'KR-000001', originalInvoiceNumber: 'F-1001', amountIncVat: 145, released: false },
         { creditNumber: 'KR-000002', originalInvoiceNumber: 'F-1001', amountIncVat: 210, released: false },
-      ] })
+      ], credited: 0, maxCreditable: 145 })
     expect(rpc.calls[0].args).toEqual({ p_company_id: COMPANY, p_invoice_ids: [INVOICE] })
   })
 

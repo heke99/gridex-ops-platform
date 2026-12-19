@@ -59,7 +59,11 @@ it('navigates from 100 published invoices to older linked-account invoices, pres
       creditCalls.push(args)
       return Response.json(owned.filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(row.id))
         .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: row.id === id(102) ? '200.00' : '0.00',
-          remaining_amount_inc_vat: row.id === id(102) ? '1000.00' : '1200.00' })))
+          remaining_amount_inc_vat: row.id === id(102) ? '1000.00' : '1200.00',
+          // QB8-1: id(102)'s credit note is deducted on id(202), the newest invoice.
+          ...(row.id === id(202) ? { credit_deducted_inc_vat: '200.00', amount_to_pay_inc_vat: '1000.00',
+            deducted_credit_notes: [{ creditNumber: 'KR-000001', originalInvoiceNumber: 'KREDITERAD-ORIGINAL', amountIncVat: '200.00', released: false }] }
+            : { credit_deducted_inc_vat: null, amount_to_pay_inc_vat: null, deducted_credit_notes: [] }) })))
     }
     expect(url.origin + url.pathname).toBe('https://portal-invoice-history.example.invalid/rest/v1/customer_invoices')
     expect(init?.method).toBe('GET')
@@ -101,9 +105,12 @@ it('navigates from 100 published invoices to older linked-account invoices, pres
   const ids = [...second.matchAll(/href="\/portal\/fakturor\/([a-f0-9-]+)"/g)].map(result => result[1])
   expect(ids).toEqual([id(102), id(101), id(100)])
   expect(second).toContain('Krediterad')
-  // One credit line, only on the partly credited invoice; one batched company-bound read per page.
-  expect(first).not.toContain('Krediterat:')
-  expect(second.match(/Krediterat: 200,00\s*kr · Kvar att betala: 1\s?000,00\s*kr/g) ?? []).toHaveLength(1)
+  // QB8-1: the credit is shown only on the invoice where it is deducted, never on the credited original;
+  // one batched company-bound read per page.
+  expect(first + second).not.toMatch(/Krediterat|Kvar att betala/)
+  expect(first.match(/Avdrag kreditnota KR-000001 \(faktura KREDITERAD-ORIGINAL\): −200,00\s*kr/g) ?? []).toHaveLength(1)
+  expect(first.match(/Avdragna kreditnotor: 200,00\s*kr · Att betala: 1\s?000,00\s*kr/g) ?? []).toHaveLength(1)
+  expect(second).not.toContain('Avdrag')
   expect(creditCalls.map(call => [call.p_company_id, call.p_invoice_ids.length])).toEqual([[company, 100], [company, 3]])
   expect(second).toContain('Visa senaste fakturor')
   expect(second).not.toContain('Visa äldre fakturor')

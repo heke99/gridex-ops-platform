@@ -8,7 +8,9 @@ vi.mock('@/lib/admin/apiGuards', () => ({
   requireAdminApiAccess: io.access,
   requireAdminOperationalCompany: io.company,
 }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
+// QB8-3: the route first reads the invoice's stored amount to pay in the same company (none here).
+const invoiceRead = () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) })
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: () => ({ select: invoiceRead }) } }))
 
 const invoiceId = '40000000-0000-4000-8000-000000000001'
 const companyId = '40000000-0000-4000-8000-000000000002'

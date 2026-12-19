@@ -1,0 +1,36 @@
+diff --git a/__tests__/customer-card-signature-presentation.test.ts b/__tests__/customer-card-signature-presentation.test.ts
+index d54123d03d..ade76a3d25 100644
+--- a/__tests__/customer-card-signature-presentation.test.ts
++++ b/__tests__/customer-card-signature-presentation.test.ts
+@@ -70,7 +70,7 @@ vi.mock('@/lib/supabase/service', () => ({
+   },
+ }))
+ vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({
+-  default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children),
++  default: ({ label, children }: { label: string; children: React.ReactNode }) => React.createElement('div', { 'data-label': label }, children),
+ }))
+ vi.mock('next/link', () => ({
+   default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children),
+@@ -109,6 +109,9 @@ describe('customer card signature shortcuts', () => {
+     state.permissions.push('contracts.write', 'contracts.create')
+     const html = await renderLayout()
+     expect(html).toContain(`href="/admin/customers/${ids.customer}/contracts/${ids.contract}/signature"`)
++    // Staff menu wording follows the customer's purchase button (owner decision D8).
++    expect(html).toContain('data-label="Teckna elavtal (1)"')
++    expect(html).not.toContain('Signera avtal')
+     expect(state.reads).toEqual(['customers', 'customer-company', 'action-context', 'company-signing-context', 'customer_contracts'])
+     expect(state.filters).toContainEqual(['company_id', ids.company])
+     expect(state.filters).toContainEqual(['customer_id', ids.customer])
+diff --git a/app/admin/customers/[id]/layout.tsx b/app/admin/customers/[id]/layout.tsx
+index 7b43c5148e..c7b40b605c 100644
+--- a/app/admin/customers/[id]/layout.tsx
++++ b/app/admin/customers/[id]/layout.tsx
+@@ -64,7 +64,7 @@ export default async function CustomerWorkspaceLayout({
+         <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-3">
+           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 text-sm">
+             <span className="font-semibold text-emerald-950">Online-signering:</span>
+-            <CustomerActionsMenu label={`Signera avtal (${signableContracts!.length})`}>
++            <CustomerActionsMenu label={`Teckna elavtal (${signableContracts!.length})`}>
+             {signableContracts!.map((contract) => (
+               <Link
+                 key={contract.id}

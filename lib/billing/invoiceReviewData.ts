@@ -458,7 +458,11 @@ export async function readInvoiceReviewCreditDeduction(companyId: string, invoic
   const amountToPay = num(invoice?.amount_to_pay_inc_vat)
   if (!invoiceId || deducted === null || amountToPay === null) return null
   const totals = await readInvoiceCreditTotalsV2(companyId, [invoiceId])
-  return { deducted, amountToPay, notes: totals?.get(invoiceId)?.deducted_credit_notes ?? [] }
+  const found = totals?.get(invoiceId)
+  // QB8-3: a credit note on this invoice is capped at the amount to pay; null while credits cannot be read.
+  const credited = found ? found.credited_amount : null
+  const maxCreditable = credited === null ? null : Math.max(Math.round((amountToPay - credited) * 100) / 100, 0)
+  return { deducted, amountToPay, notes: found?.deducted_credit_notes ?? [], credited, maxCreditable }
 }
 
 async function readReservationReview(companyId: string, item: Row, invoice: Row | null) {

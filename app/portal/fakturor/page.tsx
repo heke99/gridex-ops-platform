@@ -13,9 +13,8 @@ import {
   invoiceStatusLabel,
   invoiceStatusTone,
   isCancelledOrCreditedInvoice,
-  portalInvoiceCreditLine,
-  portalInvoiceDeductionSummary,
 } from '@/lib/customer-portal/format'
+import PortalInvoiceCreditDeduction from './_components/PortalInvoiceCreditDeduction'
 
 export const dynamic = 'force-dynamic'
 
@@ -85,12 +84,8 @@ export default async function PortalInvoicesPage({
                 </div>
                 <div className="text-sm font-semibold text-slate-950">
                   {formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}
-                  {portalInvoiceCreditLine(invoice) ? (
-                    <div className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceCreditLine(invoice)}</div>
-                  ) : null}
-                  {portalInvoiceDeductionSummary(invoice) ? (
-                    <div data-testid="invoice-deduction-summary" className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceDeductionSummary(invoice)}</div>
-                  ) : null}
+                  {/* QB8-1: a credit note is shown only on the invoice where it is deducted, never on its original. */}
+                  <PortalInvoiceCreditDeduction invoice={invoice} />
                 </div>
                 <div className="flex items-center gap-3">
                   <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>

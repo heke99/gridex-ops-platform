@@ -1,0 +1,27 @@
+diff --git a/__tests__/admin-customer-contract-shortcut-access.test.ts b/__tests__/admin-customer-contract-shortcut-access.test.ts
+index c37031d..04a962d 100644
+--- a/__tests__/admin-customer-contract-shortcut-access.test.ts
++++ b/__tests__/admin-customer-contract-shortcut-access.test.ts
+@@ -154,6 +154,9 @@ describe('customer card signing shortcut', () => {
+ 
+     expect(html).toContain('Skicka länk')
+     expect(html).toContain('Skicka ny länk')
++    // Staff menu wording follows the customer's purchase button (owner decision D8).
++    expect(html).toContain('Teckna elavtal')
++    expect(html).not.toContain('Signera avtal')
+     expect(fixture.appScopes).toEqual([['contracts.write']])
+   })
+ 
+diff --git a/app/admin/customers/[id]/layout.tsx b/app/admin/customers/[id]/layout.tsx
+index 722a5d3..541c7ed 100644
+--- a/app/admin/customers/[id]/layout.tsx
++++ b/app/admin/customers/[id]/layout.tsx
+@@ -61,7 +61,7 @@ export default async function CustomerWorkspaceLayout({
+       <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-3">
+         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 text-sm">
+           <span className="font-semibold text-emerald-950">Online-signering:</span>
+-          <CustomerActionsMenu label={`${canWrite ? 'Signera avtal' : 'Visa signering'} (${signableContracts.length})`}>
++          <CustomerActionsMenu label={`${canWrite ? 'Teckna elavtal' : 'Visa signering'} (${signableContracts.length})`}>
+             {signableContracts.map((contract) => (
+               <Link
+                 key={contract.id}

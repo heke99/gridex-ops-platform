@@ -558,6 +558,8 @@
     "20261219341000_bill_supply_to_market_end.sql": "64bfd871a12213bbbc9dc0390f78d8dd266046a29dd4b8e5903d6f6c2906935e",
     "20261219370000_legal_mail_platform_sender_readiness.sql": "c9bc2acb0464295589037cdb7ec2649f4342d7922d4db0e738ab46d33410dda3",
     "20261219390000_cap_market_end_billing_at_contract_end.sql": "ffa25086e633852c8d58a5a52b1255f38a5f171fdb553ee006d21645a7a55c2f",
-    "20261219400000_purge_company_pricing_catalog_v2.sql": "c5dfaff7d55282d6d7030283c00ae2e722602dfca06df9a09201c76d35b6280e"
+    "20261219400000_purge_company_pricing_catalog_v2.sql": "c5dfaff7d55282d6d7030283c00ae2e722602dfca06df9a09201c76d35b6280e",
+    "20261219380000_credit_note_capped_at_amount_to_pay.sql": "66928bf4a546b36dfa52b310a4c59e91b0ae5bbfbf5a5677ae8a9c9b774e6a4e",
+    "20261219381000_customer_credit_balance_read.sql": "a27cfb0503b02f90b6c3c2948e08d59ceefc600113e1dce1e11ef3aca8cf4383"
   }
 }

@@ -315,12 +315,21 @@ export async function requeueUncertainManualEmail(input: {
     .select('id')
   if (restored.error || !restored.data?.length) {
     // Put the row back: without the restored case the worker would stop it.
+    // AVT-083: the decision stays in the history, marked as undone, so the
+    // log never shows a re-queue that did not take effect.
+    const undoneAt = new Date().toISOString()
+    const undoneDecision = { ...decisionRecord, undone: { at: undoneAt, reason: 'case_changed' } }
     const reverted = await tenantUpdate(input.companyId, 'manual_email_outbox', {
       status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_uncertain_at: row.delivery_uncertain_at ?? now,
-      last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null, updated_at: new Date().toISOString() })
+      last_error: row.last_error ?? null, last_error_code: row.last_error_code ?? 'delivery_uncertain', next_attempt_at: null,
+      recipient_resolution: { ...resolution, requeue_history: [...history, undoneDecision] }, updated_at: undoneAt })
       .eq('id', input.outboxId).eq('status', 'queued').is('locked_by', null).select('id').maybeSingle()
     if (restored.error) throw restored.error
-    if (reverted.error) throw reverted.error
+    if (reverted.error || !reverted.data) {
+      // The row could not be put back (already claimed or a write error). The
+      // case is not queued for sending, so the worker's final check stops it.
+      return { ok: false as const, error: 'Ärendet ändrades samtidigt och utskicket kunde inte återställas till osäker leverans. Det skickas inte eftersom ärendet inte är köat; granska ärendet och utskicket igen.' }
+    }
     return { ok: false as const, error: 'Ärendet ändrades samtidigt. Återköningen har ångrats; granska ärendet igen.' }
   }
   return { ok: true as const, outboxId: String(data.id), decision: decisionRecord }

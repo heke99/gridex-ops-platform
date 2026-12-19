@@ -198,18 +198,20 @@ describe('customer portal invoice detail API', () => {
     expect(io.creditTotalCalls).toEqual([{ p_company_id: company, p_invoice_ids: [invoiceId] }])
   })
 
-  it('partial credit: reports the credited sum and what remains', async () => {
+  // QB8-1 (owner decision 2026-12-19): a credit note never reduces the invoice it was issued against;
+  // remaining_amount stays the invoice's own amount to pay and the credit is deducted on a later invoice.
+  it('partial credit: reports the credited sum and leaves the amount to pay whole', async () => {
     io.credits.set(invoiceId, 200.5)
 
     const invoice = (await (await readInvoice()).json()).data.invoice
-    expect(invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: 200.5, remaining_amount: 749.5 })
+    expect(invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: 200.5, remaining_amount: 950 })
   })
 
-  it('full credit: remaining_amount is 0 and existing fields are unchanged', async () => {
+  it('full credit: the amount to pay is still the invoice total and existing fields are unchanged', async () => {
     io.credits.set(invoiceId, 950)
 
     const invoice = (await (await readInvoice()).json()).data.invoice
-    expect(invoice).toMatchObject({ amount_inc_vat: 950, status: 'paid', credited_amount: 950, remaining_amount: 0 })
+    expect(invoice).toMatchObject({ amount_inc_vat: 950, status: 'paid', credited_amount: 950, remaining_amount: 950 })
   })
 
   it('credits of another company invoice are not read or counted', async () => {
