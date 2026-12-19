@@ -5,8 +5,9 @@
  * Rules:
  * - A contract value is an explicit exception (`contract_override`) and wins field by field.
  * - Otherwise the customer's billing profile is inherited (`customer_billing_profile`).
- * - The shared resolver never uses the customer's general contact email as invoice email. The
- *   legacy mode (default) does, by owner decision OPS-1811B-01; see resolveInvoiceDeliveryFor.
+ * - No resolver ever uses the customer's general contact email as invoice email (owner decision
+ *   2026-12-19, QB6-7, superseding OPS-1811B-01): readiness and the invoice document that dispatch
+ *   later reads frozen (invoiceDistribution.ts) use the same e-mail rule.
  * - The postal address is taken as one unit from the source that has a complete address, so street
  *   and city can never come from different addresses.
  */
@@ -25,7 +26,7 @@ export type InvoiceDeliveryContract = {
 }
 
 export type InvoiceDeliveryCustomer = {
-  /** General contact email; only the legacy resolver uses it as the invoice-email fallback (OPS-1811B-01). */
+  /** General contact email. Never an invoice-email fallback (QB6-7); accepted only so callers can pass the row. */
   email?: string | null
   full_name?: string | null
   company_name?: string | null
@@ -107,15 +108,14 @@ export function resolveEffectiveInvoiceDelivery(input: {
 }
 
 /**
- * Controlled rollout (tenantservice P3). `legacy` (default) keeps the per-consumer sources:
- * readiness can inherit customer billing details and fall back to the contact email, while
- * invoice review and export read the contract only. `shared` uses the single resolver
- * above for all of them. Switch with GRIDEX_INVOICE_DELIVERY_RESOLVER=shared after the
- * invoice_email backfill is reviewed.
- * Owner decision 2026-12-02 (OPS-1811B-01): the customer's contact email is the invoice-email
- * fallback. In legacy mode readiness and the invoice document resolve the email identically
- * (contract, customer invoice email, contact email); recipient and postal address of the
- * document still come from the contract only. See
+ * Controlled rollout (tenantservice P3). `legacy` (default) keeps the per-consumer sources for
+ * recipient and postal address: readiness can inherit customer billing details, while invoice
+ * review and export read the contract only. `shared` uses the single resolver above for all of
+ * them. Switch with GRIDEX_INVOICE_DELIVERY_RESOLVER=shared after the invoice_email backfill is
+ * reviewed.
+ * Owner decision 2026-12-19 (QB6-7, supersedes OPS-1811B-01): the invoice e-mail is the
+ * contract's invoice e-mail, then the customer's invoice e-mail, in every mode and for every
+ * consumer. The contact e-mail is never used. See
  * docs/billing/invoice-delivery-contact-email-fallback.md.
  */
 export type InvoiceDeliveryMode = 'shared' | 'legacy'
@@ -126,7 +126,7 @@ export function invoiceDeliveryMode(): InvoiceDeliveryMode {
 
 export function resolveInvoiceDeliveryFor(
   consumer: 'readiness' | 'document',
-  input: Parameters<typeof resolveEffectiveInvoiceDelivery>[0] & { customer: (InvoiceDeliveryCustomer & { email?: string | null }) | null },
+  input: Parameters<typeof resolveEffectiveInvoiceDelivery>[0],
   mode: InvoiceDeliveryMode = invoiceDeliveryMode(),
 ): EffectiveInvoiceDelivery {
   if (mode === 'shared') return resolveEffectiveInvoiceDelivery(input)
@@ -137,7 +137,7 @@ export function resolveInvoiceDeliveryFor(
   const recipient = consumer === 'readiness'
     ? clean(contract.invoice_recipient) ?? clean(input.customer?.full_name) ?? clean(input.customer?.company_name)
     : clean(contract.invoice_recipient)
-  const email = clean(contract.invoice_email) ?? clean(input.customer?.invoice_email) ?? clean(input.customer?.email)
+  const email = clean(contract.invoice_email) ?? clean(input.customer?.invoice_email)
   return {
     recipient,
     recipientSource: recipient ? (clean(contract.invoice_recipient) ? 'contract_override' : 'customer_billing_profile') : null,

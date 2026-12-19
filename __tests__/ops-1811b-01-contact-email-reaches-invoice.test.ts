@@ -1,7 +1,7 @@
-// finding: OPS-1811B-01
-// Owner decision 2026-12-02: the customer's contact email is the invoice-email fallback.
-// In legacy mode (default) invoice documents and the legacy billing export now resolve
-// the email like readiness: contract invoice_email, customer invoice_email, contact email.
+// finding: OPS-1811B-01, QB6-7
+// Owner decision 2026-12-19 (QB6-7) supersedes OPS-1811B-01: the customer's contact email is never
+// the invoice-email fallback. Invoice documents and the legacy billing export resolve the email
+// like readiness: contract invoice_email, then customer invoice_email.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -80,16 +80,16 @@ beforeEach(() => {
     billing_period_start: '2026-10-01', billing_period_end: '2026-10-31', total_kwh: 100, currency: 'SEK' }]
 })
 
-describe('contact email reaches the invoice document in legacy mode (OPS-1811B-01)', () => {
-  it('resolves the document email like readiness: contract, customer invoice email, then contact email', () => {
+describe('contact email never reaches the invoice document (QB6-7, supersedes OPS-1811B-01)', () => {
+  it('resolves the document email like readiness: contract, then customer invoice email, never the contact email', () => {
     expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: contact }, 'legacy'))
-      .toMatchObject({ email: 'kontakt@example.test', emailSource: 'customer_billing_profile' })
+      .toMatchObject({ email: null, emailSource: null })
     expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: { ...contact, invoice_email: 'faktura@example.test' } }, 'legacy'))
       .toMatchObject({ email: 'faktura@example.test', emailSource: 'customer_billing_profile' })
     expect(resolveInvoiceDeliveryFor('document', { contract: { invoice_email: 'avtal@example.test' }, customer: contact }, 'legacy'))
       .toMatchObject({ email: 'avtal@example.test', emailSource: 'contract_override' })
     for (const consumer of ['readiness', 'document'] as const) {
-      expect(resolveInvoiceDeliveryFor(consumer, { contract: {}, customer: contact }, 'legacy').email).toBe('kontakt@example.test')
+      expect(resolveInvoiceDeliveryFor(consumer, { contract: {}, customer: contact }, 'legacy').email).toBeNull()
     }
   })
 
@@ -98,8 +98,13 @@ describe('contact email reaches the invoice document in legacy mode (OPS-1811B-0
     expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer }, 'legacy')).toMatchObject({ recipient: null, postalAddress: null })
   })
 
-  it('freezes the tenant contact email into the legacy billing export when the contract has no invoice email', async () => {
-    expect(await exportedEmail()).toEqual({ column: 'kontakt@example.test', snapshot: 'kontakt@example.test' })
+  it('freezes no email into the legacy billing export when only the contact email exists', async () => {
+    expect(await exportedEmail()).toEqual({ column: null, snapshot: null })
+  })
+
+  it('freezes the tenant customer invoice email, never another company\'s', async () => {
+    io.customers[0].invoice_email = 'faktura@example.test'
+    expect(await exportedEmail()).toEqual({ column: 'faktura@example.test', snapshot: 'faktura@example.test' })
   })
 
   it('keeps the contract invoice email in the legacy billing export when it is set', async () => {
@@ -107,7 +112,7 @@ describe('contact email reaches the invoice document in legacy mode (OPS-1811B-0
     expect(await exportedEmail()).toEqual({ column: 'avtal@example.test', snapshot: 'avtal@example.test' })
   })
 
-  it('does not use the fallback in shared mode', () => {
+  it('does not use the contact email in shared mode either', () => {
     expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: contact }, 'shared').email).toBeNull()
   })
 })

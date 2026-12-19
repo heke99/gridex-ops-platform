@@ -8,9 +8,9 @@ describe('invoice delivery rollout flag (default legacy)', () => {
   afterEach(() => { delete process.env.GRIDEX_INVOICE_DELIVERY_RESOLVER })
 
   it('legacy reproduces the previous per-consumer behaviour', () => {
-    expect(resolveInvoiceDeliveryFor('readiness', { contract: {}, customer }, 'legacy').email).toBe('kontakt@example.test')
-    // OPS-1811B-01: the legacy document email falls back to the contact email like readiness.
-    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer }, 'legacy')).toMatchObject({ email: 'kontakt@example.test', recipient: null, postalAddress: null })
+    // QB6-7: the contact email is never an invoice-email fallback, in any mode.
+    expect(resolveInvoiceDeliveryFor('readiness', { contract: {}, customer }, 'legacy').email).toBeNull()
+    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer }, 'legacy')).toMatchObject({ email: null, recipient: null, postalAddress: null })
     expect(resolveInvoiceDeliveryFor('document', { contract: { invoice_email: 'e@x.se', invoice_recipient: 'R' }, customer }, 'legacy'))
       .toMatchObject({ email: 'e@x.se', recipient: 'R' })
   })
@@ -21,9 +21,9 @@ describe('invoice delivery rollout flag (default legacy)', () => {
     }
   })
 
-  it('readiness keeps the old contact-email fallback by default and drops it with the flag', () => {
+  it('readiness never uses the contact email, by default or with the flag (QB6-7)', () => {
     const input = { contract: { vat_rate: 25 }, customer: { full_name: 'Anna', email: 'kontakt@example.test' }, paymentTerms: { dueDays: 30 } }
-    expect(evaluateContractBillingAccountReadiness(input).evidence.invoice_email).toBe('kontakt@example.test')
+    expect(evaluateContractBillingAccountReadiness(input).evidence.invoice_email).toBeNull()
     process.env.GRIDEX_INVOICE_DELIVERY_RESOLVER = 'shared'
     expect(evaluateContractBillingAccountReadiness(input).evidence.invoice_email).toBeNull()
   })
