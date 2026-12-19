@@ -5,7 +5,7 @@ import {
   unknownSitePoaReadiness, type CustomerCardPoaReadiness, type SitePoaReadiness, type SitePoaScope,
 } from '@/lib/customers/poaReadiness'
 import { selectCustomerCardMeteringPoint } from '@/lib/customers/customerCardSnapshot'
-import { manualPoaIsCurrentlyValid, poaScopeAllows } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { manualPoaIsCurrentlyValid, manualPoaPurposeDecision } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
 
@@ -51,6 +51,7 @@ export function buildSitePoaReadiness(input: {
   const switchPrerequisite = scope === 'supplier_switch' && switchSelectionKnown
     ? evaluateSiteSwitchReadiness({ site, meteringPoints: point ? [point] : [],
       powersOfAttorney: matching as unknown as PowerOfAttorneyRow[], now }) : null
+  let purposeReview = false
   for (const row of matching) {
     const poaId = text(row.id)
     if (!poaId) continue
@@ -66,8 +67,13 @@ export function buildSitePoaReadiness(input: {
       && !(text(row.site_id) && text(row.customer_site_id) && text(row.site_id) !== text(row.customer_site_id))
     const acceptedForOperation = scope === 'supplier_switch' ? row.status === 'signed'
       : ['signed', 'active', 'accepted'].includes(String(row.status))
-    const usableNow = complete && actorQualified ? context.actor.canOperate === true && legallyAccepted && evidenceComplete
-      && acceptedForOperation && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, scope)
+    const purpose = manualPoaPurposeDecision(row, scope).decision
+    const otherwiseUsable = complete && actorQualified && context.actor.canOperate === true && legallyAccepted && evidenceComplete
+      && acceptedForOperation && manualPoaIsCurrentlyValid(row, now)
+    // AVT-079: a purpose the send path routes to manual review is its own
+    // state, shown only when nothing else about the fullmakt is wrong.
+    if (otherwiseUsable && purpose === 'review') purposeReview = true
+    const usableNow = complete && actorQualified ? otherwiseUsable && purpose === 'allowed'
       && (scope !== 'supplier_switch' || Boolean(switchPrerequisite && switchPrerequisite.latestPowerOfAttorneyId === poaId
         && !switchPrerequisite.issues.some(issue => issue.code.startsWith('power_of_attorney_')))) : null
     result.rows.push({ poaId, legallyAccepted, evidenceComplete, lifecycle, usableNow })
@@ -81,6 +87,11 @@ export function buildSitePoaReadiness(input: {
   } else if (actorQualified && context.actor.canOperate === false) {
     result.kind = 'blocked'; result.usableNow = false
     result.explanation = 'Din aktuella behörighet tillåter inte att starta åtgärden.'
+  } else if (purposeReview) {
+    if (context.parentCoverage === 'complete' && result.rows.every(row => row.usableNow !== null)) {
+      result.kind = 'blocked'; result.usableNow = false
+    }
+    result.explanation = 'Fullmaktens signerade ändamål behöver granskas: ändamålslistan saknas eller uppgifterna motsäger varandra. Granska fullmakten innan åtgärden startas.'
   } else if (actorQualified && context.parentCoverage === 'complete' && result.rows.every(row => row.usableNow !== null)) {
     result.kind = 'blocked'; result.usableNow = false
     result.explanation = 'Giltig fullmakt med komplett underlag för vald anläggning och åtgärd saknas. Granska eller förnya fullmakten.'
