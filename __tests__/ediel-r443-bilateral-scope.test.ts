@@ -5,7 +5,14 @@ import { qualifyBilateralProdatSwitchPreparation } from '@/lib/ediel/production/
 import { bilateralSwitchMatches } from '@/lib/ediel/prodat/bilateralSwitchScope'
 
 const rpc = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc, from(table: string) {
+  expect(table).toBe('customer_contracts')
+  return { select() { return this }, eq() { return this }, async maybeSingle() {
+    return { data: { id: selection.contractId, company_id: scope.companyId, customer_id: selection.customerId,
+      site_id: selection.siteId, status: 'signed', requested_start_mode: 'specific_date',
+      requested_start_date: selection.requestedStartDate }, error: null }
+  } }
+} } }))
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const scope = { companyId: id(1), actorUserId: id(2), environment: 'test' as const, switchId: id(3) }
 const selection = { ...scope, pointId: id(4), customerId: id(5), siteId: id(6), contractId: id(7), requestedStartDate: '2027-03-31' }
@@ -77,7 +84,7 @@ for (const [variant, reason] of [['L', 'Z22'], ['LK', 'Z23'], ['H', 'Z25']]) {
   ] as const)(`F208 Z03${variant} checks the grid owner before resolving contacts • %s`, async (scenario, change, allowed) => {
     const common = { company_id: scope.companyId, customer_id: selection.customerId, grid_owner_id: id(55) }
     io.request.mockResolvedValue({ ...common, id: scope.switchId, site_id: selection.siteId, metering_point_id: selection.pointId,
-      customer_contract_id: selection.contractId, prodat_variant: variant, prodat_reason: reason })
+      customer_contract_id: selection.contractId, requested_start_date: selection.requestedStartDate, prodat_variant: variant, prodat_reason: reason })
     io.site.mockResolvedValue({ ...common, grid_owner_id: scenario === 'site conflict' ? id(58) : common.grid_owner_id, id: selection.siteId })
     io.point.mockResolvedValue({ ...common, grid_owner_id: scenario === 'point conflict' ? id(59) : common.grid_owner_id, id: selection.pointId, site_id: selection.siteId })
     io.grid.mockResolvedValue({ id: common.grid_owner_id, company_id: scope.companyId, ediel_id: '54321',

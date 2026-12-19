@@ -1,3 +1,4 @@
+import { strictIsoDate } from '@/lib/time/stockholm'
 import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
 import { bilateralSwitchMatches, switchPointIdentifier } from '../prodat/bilateralSwitchScope'
@@ -130,6 +131,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   // Keep the intent bound to the same point as the signed Z03 declaration.
   // Neither the site nor the grid owner identifies a unique point area.
   if (switchRequest.company_id !== companyId || site.company_id !== companyId || meteringPoint.company_id !== companyId ||
+      ('customer_site_id' in switchRequest && switchRequest.customer_site_id != null && switchRequest.customer_site_id !== site.id) ||
       meteringPoint.id !== switchRequest.metering_point_id || site.id !== switchRequest.site_id ||
       (meteringPoint.customer_site_id ?? meteringPoint.site_id) !== site.id ||
       (meteringPoint.site_id != null && meteringPoint.site_id !== site.id) ||
@@ -151,6 +153,35 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   })
   if (switchGate.error) {
     throw new Error(`PRODAT Z03 stoppades av canonical switch-gate: ${switchGate.error.message}`)
+  }
+
+  if (subtype === 'L' || subtype === 'LK') {
+    // A scheduled job can carry an older date. Re-read the exact agreement before
+    // choosing a route or allocating a message. Later market dates are allowed.
+    if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
+      throw new Error('Z03 har motstridiga avtalsreferenser.')
+    }
+    const { data: contract, error } = await supabaseService.from('customer_contracts')
+      .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date')
+      .eq('company_id', companyId).eq('id', contractId).eq('customer_id', switchRequest.customer_id).maybeSingle()
+    if (error || !contract || contract.id !== contractId || contract.company_id !== companyId ||
+        contract.customer_id !== switchRequest.customer_id || !['signed', 'active'].includes(contract.status) ||
+        (contract.customer_site_id ?? contract.site_id) !== site.id ||
+        (contract.site_id != null && contract.site_id !== site.id) ||
+        (contract.metering_point_id != null && contract.metering_point_id !== meteringPoint.id) ||
+        !['specific_date', 'earliest_possible'].includes(contract.requested_start_mode)) {
+      throw new Error('Z03 saknar ett verifierat avtal för kunden och anläggningen.')
+    }
+    const start = strictIsoDate(switchRequest.requested_start_date, 'Bytesärendets startdatum')
+    const earliest = contract.requested_start_mode === 'earliest_possible'
+    const requested = earliest
+      ? contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at
+      : contract.requested_start_date
+    const firstAllowed = strictIsoDate(requested, 'Avtalets startdatum')
+    if (start < firstAllowed || (earliest && contract.calculated_earliest_start_date != null &&
+        start < strictIsoDate(contract.calculated_earliest_start_date, 'Avtalets tidigaste startdatum'))) {
+      throw new Error('Z03 får inte starta före avtalets begärda eller beräknade startdatum.')
+    }
   }
 
   const reasonForTransaction = reasonForSubtype(subtype)

@@ -95,7 +95,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('No provider calls in this finite SDK test') }))
   vi.clearAllMocks(); io.rows = []; io.writes = []; io.firstWinner = null; io.readMisses = 0; io.readCount = 0
   io.barrierSize = 0; io.waiters = []; io.promoteWinner = false; io.insertError = null; io.loseWinner = false; io.lifecycleWrites = 0
-  io.from.mockImplementation((table: string) => { expect(table).toBe('ediel_message_intents'); return query() })
+  io.from.mockImplementation((table: string) => {
+    if (table === 'customer_contracts') {
+      const contract = { id: uid(6), company_id: uid(1), customer_id: uid(2), site_id: uid(3),
+        metering_point_id: uid(5), status: 'signed', requested_start_mode: 'earliest_possible', requested_start_date: null, expected_start_at: '2027-01-31' }
+      return { select() { return this }, eq() { return this }, async maybeSingle() { return { data: contract, error: null } } }
+    }
+    expect(table).toBe('ediel_message_intents')
+    return query()
+  })
   io.rpc.mockResolvedValue({ data: { ok: true }, error: null })
   io.site = { grid_owner_id: uid(55), id: uid(3), company_id: uid(1), customer_id: uid(2), normalized_facility_id: '735123456789012345', grid_area_code: 'TES' }
   io.point = { grid_owner_id: uid(55), id: uid(5), company_id: uid(1), customer_id: uid(2), site_id: uid(3), grid_area_code: 'TES', meter_point_id: '735123456789012345' }

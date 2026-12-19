@@ -159,7 +159,7 @@ class FiniteBoundary {
       grid_area_code: ns.gridArea, grid_owner_id: ns.grid, status: 'active', annual_consumption_kwh: annual + 1, source_version: 9 })
     this.rows.customer_contracts.push({ ...scope, id: ns.contract, customer_site_id: ns.site, site_id: ns.site,
       status: 'signed', signed_at: '2026-09-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z',
-      requested_start_date: day, starts_at: `${day}T00:00:00Z`, version: 1, signature_status: 'signed',
+      requested_start_mode: 'specific_date', requested_start_date: day, starts_at: day, version: 1, signature_status: 'signed',
       protected_contract_hash: 'b'.repeat(64), agreement_sha256: 'c'.repeat(64) })
     this.rows.customer_contract_lifecycle_readiness_v.push({ ...scope, customer_site_id: ns.site, customer_contract_id: ns.contract,
       agreement_ready: true, agreement_signed: true, active: false, lifecycle_stage: 'signed', blockers: [] })
@@ -379,7 +379,9 @@ class FiniteQuery {
       customers: [shape([eq('id', n.customer), eq('company_id', n.company)])],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
       customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer)], [], null, 'grid_owner_customer_id,birth_date,revoked_at')],
-      customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1)],
+      customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1),
+        shape([eq('company_id', n.company), eq('id', n.contract), eq('customer_id', n.customer)], [], null,
+          'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date')],
       company_memberships: [shape([eq('company_id', n.company), eq('user_id', n.actor), eq('status', 'active'), eq('is_active', true),
         { kind: 'notNull', column: 'accepted_at', value: null }], [], null, 'company_id,user_id,status,is_active,accepted_at')],
       user_profiles: [shape([eq('id', n.actor), eq('user_status', 'active')], [], null, 'id,user_status')],
@@ -539,6 +541,40 @@ beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(new 
 afterEach(() => { vi.useRealTimers() })
 
 describe.each(profiles)('ordinary supplier Z03$variant staged finite consumer', profile => {
+  it.each([
+    { requested_start_mode: 'earliest_possible', requested_start_date: null, expected_start_at: '2027-06-16' },
+    { requested_start_mode: 'earliest_possible', requested_start_date: null, starts_at: '2027-06-16' },
+    { requested_start_mode: 'earliest_possible', requested_start_date: null, starts_at: null },
+    { requested_start_mode: 'earliest_possible', calculated_earliest_start_date: '2027-06-16' },
+    { requested_start_date: '2027-06-16' },
+    { requested_start_date: null },
+    { requested_start_date: '2027-02-29' },
+    { requested_start_date: '2027-06-16', requested_start_mode: 'earliest_possible' },
+    { status: 'cancelled' }, { customer_id: 'other' }, { company_id: 'other' },
+    { customer_site_id: 'other' }, { site_id: 'other' }, { metering_point_id: 'other' },
+  ])('stops incompatible contract %j before routing or writing an intent', async change => {
+    setup(profile)
+    Object.assign(boundary.rows.customer_contracts.find(r => r.id === boundary.own.contract)!, change)
+    await expect(run()).rejects.toThrow(/avtal|startdatum/i)
+    expect(ports.context).not.toHaveBeenCalled()
+    expect(boundary.trace.filter(call => call.operation !== 'select')).toEqual([])
+  })
+
+  it('holds a switch with conflicting site references', async () => {
+    setup(profile)
+    boundary.rows.supplier_switch_requests.find(r => r.id === boundary.own.switch)!.customer_site_id = 'other'
+    await expect(run()).rejects.toThrow('prodat_selected_customer_site_point_scope_mismatch')
+    expect(boundary.trace.filter(call => call.operation !== 'select')).toEqual([])
+  })
+
+  it('allows a later market date and keeps it in the rendered original', async () => {
+    setup(profile)
+    boundary.rows.customer_contracts.find(r => r.id === boundary.own.contract)!.requested_start_date = '2027-06-14'
+    await expect(run()).rejects.toThrow('switch_original_native_binding_required')
+    const stored = boundary.rows.ediel_messages.find(r => r.id === boundary.own.message)!
+    boundary.assertPhysical(String(stored.raw_payload))
+  })
+
   it('persists its own rendered original, then propagates the restricted original-bind HOLD before queue', async () => {
     setup(profile)
     await expect(run()).rejects.toThrow('switch_original_native_binding_required')
