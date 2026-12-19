@@ -306,12 +306,43 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     }
   }
 
+  // AVT-022: the fullmakt comes first after the customer data, the withdrawal
+  // information last (owner plan 2026-12-19).
+  const sections = agreementLegalSections(input.legalVersions, input.powerOfAttorney)
+  const documentLine = (version: AgreementPdfLegalVersion) =>
+    addWrapped(lines, `- ${version.title}${version.version ? ` (version ${version.version})` : ''}`, 'small', 88)
+
+  if (sections.powerOfAttorney) {
+    const document = sections.powerOfAttorney.document
+    lines.push({ text: '' })
+    lines.push({ text: 'FULLMAKT', style: 'heading' })
+    addWrapped(lines, sections.powerOfAttorney.choice === 'given'
+      ? `Du gav ${brand} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
+      : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
+    const validity = sections.powerOfAttorney.choice === 'given' ? powerOfAttorneyValidityText(input.powerOfAttorneyValidity) : null
+    if (validity) addWrapped(lines, validity)
+  }
+
   lines.push({ text: '' })
   lines.push({ text: 'PRIS', style: 'heading' })
   if (priceLines.length > 0) {
     for (const price of priceLines) addWrapped(lines, price)
   } else {
     addWrapped(lines, 'Pris enligt det publicerade erbjudande som accepterades när avtalet tecknades.')
+  }
+
+  lines.push({ text: '' })
+  lines.push({ text: 'ACCEPTERADE VILLKOR OCH DOKUMENT', style: 'heading' })
+  if (sections.accepted.length === 0) {
+    lines.push({ text: 'Inga separata juridiska dokument registrerades.' })
+  } else {
+    sections.accepted.forEach(documentLine)
+  }
+
+  if (sections.information.length > 0) {
+    lines.push({ text: '' })
+    lines.push({ text: 'INFORMATION DU HAR FÅTT', style: 'heading' })
+    sections.information.forEach(documentLine)
   }
 
   // The same last day as the withdrawal e-mail and the case engine (lag 1930:173).
@@ -328,34 +359,6 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     for (const text of withdrawal) addWrapped(lines, text)
   }
 
-  const sections = agreementLegalSections(input.legalVersions, input.powerOfAttorney)
-  const documentLine = (version: AgreementPdfLegalVersion) =>
-    addWrapped(lines, `- ${version.title}${version.version ? ` (version ${version.version})` : ''}`, 'small', 88)
-
-  lines.push({ text: '' })
-  lines.push({ text: 'ACCEPTERADE VILLKOR OCH DOKUMENT', style: 'heading' })
-  if (sections.accepted.length === 0) {
-    lines.push({ text: 'Inga separata juridiska dokument registrerades.' })
-  } else {
-    sections.accepted.forEach(documentLine)
-  }
-
-  if (sections.powerOfAttorney) {
-    const document = sections.powerOfAttorney.document
-    lines.push({ text: '' })
-    lines.push({ text: 'FULLMAKT', style: 'heading' })
-    addWrapped(lines, sections.powerOfAttorney.choice === 'given'
-      ? `Du gav ${brand} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
-      : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
-    const validity = sections.powerOfAttorney.choice === 'given' ? powerOfAttorneyValidityText(input.powerOfAttorneyValidity) : null
-    if (validity) addWrapped(lines, validity)
-  }
-
-  if (sections.information.length > 0) {
-    lines.push({ text: '' })
-    lines.push({ text: 'INFORMATION DU HAR FÅTT', style: 'heading' })
-    sections.information.forEach(documentLine)
-  }
   addWrapped(lines, 'De fullständiga, versionslåsta dokumenten finns bevarade tillsammans med ditt avtal. Den här bekräftelsen återger kunduppgifterna och de kommersiella huvudvillkoren utan interna system- eller bevisuppgifter.', 'small', 88)
 
   lines.push({ text: '' })

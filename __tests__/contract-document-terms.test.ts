@@ -145,6 +145,18 @@ describe('dynamic agreement PDF', () => {
     expect(text).toContain('Fullmakten gäller från och med 5 december 2026 till och med 4 december 2027.')
   })
 
+  it('AVT-022: the fullmakt comes right after the contract data and the withdrawal information last', async () => {
+    const text = pdfText(await renderAgreementPdfBuffer({
+      ...base, withdrawalRight: 'consumer', withdrawalLastDay: '2026-12-21', earlyStartRequested: false,
+      legalVersions: [{ id: 'poa', type: 'power_of_attorney', title: 'Fullmakt', version: '1' }, { id: 't', type: 'terms', title: 'Allmänna villkor', version: '1' }],
+      powerOfAttorney: 'given',
+    }))
+    const order = ['DITT AVTAL', 'FULLMAKT', 'PRIS', 'ACCEPTERADE VILLKOR OCH DOKUMENT', 'ÅNGERRÄTT', 'AVTALSPART OCH KONTAKT'].map((heading) => text.indexOf(heading))
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(text.split('Anna Andersson').length - 1).toBe(1)
+  })
+
   it('a declined fullmakt prints no period', async () => {
     const text = pdfText(await renderAgreementPdfBuffer({
       ...base,

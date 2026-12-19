@@ -210,13 +210,26 @@ export function hashOnlineSignatureToken(token: string): string {
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
+/**
+ * The key of the signing-evidence HMAC (6B). Production requires its own
+ * SIGNATURE_EVIDENCE_SECRET: falling back to the service-role key would make
+ * every stored hash unverifiable after a key rotation. Other environments keep
+ * the fallback so local and native test stacks run without extra setup.
+ */
+export function signatureEvidenceSecret(env: Record<string, string | undefined> = process.env): string {
+  const secret = env.SIGNATURE_EVIDENCE_SECRET?.trim();
+  if (secret) return secret;
+  if (env.VERCEL_ENV?.trim().toLowerCase() === 'production') {
+    throw new Error('signature_evidence_secret_missing');
+  }
+  return getSupabaseServiceEnv().serviceRoleKey;
+}
+
 /** HMAC of the client IP for evidence (the raw IP is never stored). Shared by signing and approvals. */
 export function evidenceIpHash(ipAddress: string | null | undefined): string | null {
   const ip = ipAddress?.trim();
   if (!ip) return null;
-  const secret =
-    process.env.SIGNATURE_EVIDENCE_SECRET?.trim() ||
-    getSupabaseServiceEnv().serviceRoleKey;
+  const secret = signatureEvidenceSecret();
   return createHmac("sha256", secret).update(ip, "utf8").digest("hex");
 }
 
