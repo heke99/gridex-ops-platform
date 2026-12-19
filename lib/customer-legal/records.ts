@@ -32,6 +32,15 @@ export function contractEndNoticeBasis(occurredOn: string) {
     : CUSTOMER_LEGAL_BASIS.contract_end_notice
 }
 
+function noticeBasis(kind: CustomerLegalKind, occurredOn: string) {
+  if (kind === 'contract_end_notice') return contractEndNoticeBasis(occurredOn)
+  // C04/C08 concern the notification itself, even if the remedy period ends later.
+  if (kind === 'social_services_notice' && strictIsoDate(occurredOn, 'occurredOn') < '2027-01-01') {
+    return 'ellagen (1997:857) 11 kap. 3 §'
+  }
+  return CUSTOMER_LEGAL_BASIS[kind]
+}
+
 export async function recordCustomerLegalEvent(input: {
   companyId: string
   kind: CustomerLegalKind
@@ -49,7 +58,7 @@ export async function recordCustomerLegalEvent(input: {
     p_kind: input.kind,
     p_record: {
       customerId: input.customerId, contractId: input.contractId ?? null, meteringPointId: input.meteringPointId ?? null,
-      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis: input.kind === 'contract_end_notice' ? contractEndNoticeBasis(input.occurredOn) : CUSTOMER_LEGAL_BASIS[input.kind],
+      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis: noticeBasis(input.kind, input.occurredOn),
     },
     p_actor_user_id: input.actorUserId,
   })

@@ -20,3 +20,18 @@ it('A01 invalid event day cannot select a legal basis or write a record', async 
   await expect(recordCustomerLegalEvent({ ...input, occurredOn: '2026-02-29' })).rejects.toThrow()
   expect(rpc).not.toHaveBeenCalled()
 })
+
+it.each([
+  ['2026-12-31', 'ellagen (1997:857) 11 kap. 3 §'],
+  ['2027-01-01', 'SFS 2026:1281 16 kap. 3 §'],
+])('C04/C08 select the social services notice basis on %s', async (occurredOn, legalBasis) => {
+  await recordCustomerLegalEvent({ ...input, occurredOn, kind: 'social_services_notice', details: { municipalityCode: '0180' } })
+  expect(rpc).toHaveBeenCalledWith('gridex_record_customer_legal_event_v1', expect.objectContaining({
+    p_kind: 'social_services_notice', p_record: expect.objectContaining({ occurredOn, legalBasis }),
+  }))
+})
+
+it('C04/C08 reject an impossible notice date before writing', async () => {
+  await expect(recordCustomerLegalEvent({ ...input, kind: 'social_services_notice', occurredOn: '2026-02-29' })).rejects.toThrow()
+  expect(rpc).not.toHaveBeenCalled()
+})
