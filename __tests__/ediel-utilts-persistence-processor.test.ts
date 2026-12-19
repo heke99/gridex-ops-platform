@@ -1932,13 +1932,48 @@ it.each([[true, true], [false, true], [true, false]])('R18 trusts only registere
     io.get.mockResolvedValue(declaredTestSource(source))
     results = undefined
     await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
-    expect(io.event.mock.calls.filter(([row]) => row.payload?.s02ConflictingSupplyIndices).map(([row]) => row.payload))
-      .toEqual(conflict ? [{ s02ConflictingSupplyIndices: [first ? 0 : 1] }] : [])
+    expect(io.event.mock.calls.filter(([row]) => row.payload?.s02ConflictingSupplyIndices).map(([row]) => row.payload.s02ConflictingSupplyIndices))
+      .toEqual(conflict ? [[first ? 0 : 1]] : [])
     expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
       ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
     ])
     expect(io.bill).not.toHaveBeenCalled()
     expect(io.meter).not.toHaveBeenCalled()
     expect(lookup).toHaveBeenCalledOnce()
+  } finally { lookup.mockRestore(); history.mockRestore() }
+})
+
+it.each(['conflict', 'unavailable'] as const)('R18 preserves %s in the stored review and final event even with matching terms', async kind => {
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const agreements = await import('@/lib/ediel/operations/reviewReferredS02')
+  const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
+  const lookup = vi.spyOn(agreements, 'reviewRegisteredS02').mockImplementation(async (...args) => {
+    const report = kind === 'conflict' ? args[6] : args[7]
+    report?.(1)
+    report?.(1)
+    report?.(999)
+    return [0, 1]
+  })
+  try {
+    const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', true) }))
+    io.get.mockResolvedValue(source)
+    results = undefined
+    await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
+    expect(event.eventStatus).toBe('warning')
+    const key = kind === 'conflict' ? 's02ConflictingSupplyIndices' : 's02UnavailableSupplyIndices'
+    const other = kind === 'conflict' ? 's02UnavailableSupplyIndices' : 's02ConflictingSupplyIndices'
+    expect(event.payload[key]).toEqual([1])
+    expect(event.payload).not.toHaveProperty(other)
+    expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
+    expect(event.message).toContain('Ursprunglig tidsfrist gäller')
+    const review = io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.s02Review
+    expect(review).toMatchObject({ [key]: [1], matchedAgreementIndices: [0, 1] })
+    expect(review).not.toHaveProperty(other)
+    expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
+      ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+    ])
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(io.meter).not.toHaveBeenCalled()
   } finally { lookup.mockRestore(); history.mockRestore() }
 })

@@ -66,8 +66,8 @@ function z04(n: number, minute: string) {
   }
 }
 
-function provide(rows: ReturnType<typeof z04>[], failSupply = false) {
-  const snapshot = timelineReceipt(timelineBody(rows.map(r => r.source), { cutoffAt: input.receivedAt, capturedAt: input.receivedAt }))
+function provide(rows: ReturnType<typeof z04>[], failSupply = false, complete = true) {
+  const snapshot = timelineReceipt(timelineBody(rows.map(r => r.source), { complete, cutoffAt: input.receivedAt, capturedAt: input.receivedAt }))
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
     if (name === 'gridex_source_object_snapshot_v1') return { data: snapshot, error: null }
     if (name === 'gridex_read_prodat_ignored_fields_v1') return { data: {
@@ -130,4 +130,10 @@ it.each(['point', 'identityAgency', 'duplicate', 'missing'])('R18 rejects ambigu
   else objects[0].identityAgency = '999'
   provide([z04(101, '202610010000'), b])
   expect(await hasConflictingS02Dates(input)).toBe(false)
+})
+
+it('R18 reports incomplete history as unavailable before consulting supply periods', async () => {
+  provide([z04(101, '202610010000'), z04(102, '202610150000')], false, false)
+  await expect(hasConflictingS02Dates(input)).rejects.toThrow("dated_structure_snapshot_unqualified")
+  expect(supplyReads()).toEqual([])
 })

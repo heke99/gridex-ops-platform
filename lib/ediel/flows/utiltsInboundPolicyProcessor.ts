@@ -204,22 +204,29 @@ async function processExplicitNonBillingOutcome(params: {
     : undefined
 
   // Internal comparison only, after ACK creation. Preserve every referral.
-  const conflictingDates = new Set<number>()
+  const conflictingDates = new Set<number>(), unavailableDates = new Set<number>()
   const compared = s02Review && issuerIdentityAuthority && previousDocuments === 0 && !dokumentIdMatning.length
     ? await import('@/lib/ediel/operations/reviewReferredS02')
       .then(({ reviewRegisteredS02 }) => reviewRegisteredS02(params.message, persisted.dispositions,
-        persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority, index => conflictingDates.add(index))).catch(() => [])
+        persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority,
+        index => conflictingDates.add(index), index => unavailableDates.add(index))).catch(() => [])
     : []
-  // R18. Flag only the ambiguous dates, never restart an ACK deadline
-  // or turn a local matching conflict into an external rejection.
-  if (s02Review) {
-    const indices = s02Review.transactions.map(row => row.transactionIndex).filter(index => conflictingDates.has(index))
-    if (indices.length) await createEdielMessageEvent({
-      actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
-      message: 'Granska motstridiga leveransperioder för berörda S02-transaktioner omgående. Ursprunglig tidsfrist gäller.',
-      payload: { s02ConflictingSupplyIndices: indices },
-    })
+  // The final event and the stored report must agree even if AV11 matched.
+  // Never infer a conflict from an unavailable source or restart the ACK clock.
+  const referrals = s02Review?.transactions.map(row => row.transactionIndex) ?? []
+  const conflicts = referrals.filter(index => conflictingDates.has(index))
+  const unavailable = referrals.filter(index => unavailableDates.has(index))
+  const dateReview = {
+    ...(conflicts.length ? { s02ConflictingSupplyIndices: conflicts } : {}),
+    ...(unavailable.length ? { s02UnavailableSupplyIndices: unavailable } : {}),
   }
+  const dateWarning = conflicts.length || unavailable.length
+    ? [
+      conflicts.length ? 'Granska motstridiga bytesdatum för S02 omgående.' : '',
+      unavailable.length ? 'Bytesdatum för S02 kunde inte kontrolleras. Granska underlaget omgående.' : '',
+      'Ursprunglig tidsfrist gäller.',
+    ].filter(Boolean).join(' ')
+    : null
   const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
@@ -247,7 +254,7 @@ async function processExplicitNonBillingOutcome(params: {
         ...(manualReviewReason ? { internalReviewRequired: true, manualReviewReason } : {}),
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...(s07Review ? { s07Review } : {}),
-        ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
+        ...(s02Review ? { s02Review: { ...s02Review, ...dateReview, ...(compared.length ? { matchedAgreementIndices: compared } : {}) } } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
         ...(pointCountReview ? { pointCountReview } : {}),
@@ -270,15 +277,18 @@ async function processExplicitNonBillingOutcome(params: {
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
-    eventStatus: agreementWarning?.eventStatus ?? (!runtime.validation.ok || internalReviewRequired ? 'warning' : 'success'),
+    eventStatus: dateWarning || agreementWarning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
     message: manualReviewReason === 'E16' || manualReviewReason === 'E33' ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
+      : dateWarning
+      ? dateWarning + (agreementWarning ? ' Kontrollera även avtalsträffen.' : '')
       : agreementWarning
       ? 'Inkommande UTILTS S02 innehåller prognoser utan verifierad avtalsträff. Granska berörda transaktioner.'
       : `Inbound UTILTS ${policy.code} hanterades som ${outcome.kind} via canonical side-effect policy.`,
     payload: {
+      ...dateReview,
       ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
       canonicalPolicy: {
         profileKey: policy.profileKey,

@@ -126,8 +126,8 @@ it('compares registered terms only for a qualified own IDE without recording cus
   mocks.read.mockResolvedValue({ status: 'selected', periodStart: tx.periodStart, periodEnd: tx.periodEnd,
     objectId: tx.externalMeteringPointId, identityAgency: '9', legalNetwork: '91100', legalSupplier: '21660',
     fields: { settlementMethod: 'Z32' } })
-  const warn = vi.fn()
-  const review = () => reviewRegisteredS02(message, dispositions, results, uuid(1), policy!, {} as never, warn)
+  const warn = vi.fn(), unavailable = vi.fn()
+  const review = () => reviewRegisteredS02(message, dispositions, results, uuid(1), policy!, {} as never, warn, unavailable)
   for (const change of [{ status: 'held' }, { messageReferenceCollision: true }]) {
     mocks.issuer.mockReturnValueOnce({ ...evidence, ...change })
     expect(await review()).toEqual([])
@@ -178,6 +178,7 @@ it('compares registered terms only for a qualified own IDE without recording cus
   mocks.conflicts.mockResolvedValueOnce(true)
   expect(await review()).toEqual([])
   expect(warn.mock.calls).toEqual([[1], [1]])
+  expect(unavailable).toHaveBeenCalledExactlyOnceWith(1)
   vi.useRealTimers()
   expect(dispositions).toEqual(before)
 })
