@@ -17,6 +17,7 @@ import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/c
 
 import { getMeteringPointIdentity } from '@/lib/customers/meteringIdentity'
 import { resumeCustomerIntake } from '@/lib/customer-operations/customerIntakeOrchestrator'
+import { payloadContractId } from '@/lib/customer-operations/payloadContract'
 
 
 
@@ -50,12 +51,13 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   // Signed-contract triggers enqueue directly, bypassing the enqueue helper's
   // facility gate. Resume the same scoped intake for already-claimed jobs too;
   // it verifies the contract, archived POA and recipient before queuing mail.
+  // The job's contract is read by the same rule as the customer data worker.
   if (!site.facility_id || !meteringIdentity) {
     const intakeDecision = await resumeCustomerIntake({
       companyId: job.company_id,
       customerId: job.customer_id,
       siteId,
-      contractId: clean(record(job.payload).contract_id),
+      contractId: payloadContractId(job.payload),
       actorUserId,
     })
     const waiting = intakeDecision.nextAction === 'wait_for_grid_owner'
