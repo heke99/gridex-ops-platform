@@ -244,6 +244,8 @@ export type CustomerContractRow = {
   rejected_reason?: string | null;
   discount_value?: number | null;
   discount_unit?: string | null;
+  /** Whole months the per-customer discount lasts (owner decision 2026-12-19); read with select("*"). */
+  discount_months?: number | null;
   start_fee_sek?: number | null;
   admin_fee_sek?: number | null;
   break_fee_sek?: number | null;

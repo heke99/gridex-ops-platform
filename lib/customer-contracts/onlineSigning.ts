@@ -22,6 +22,7 @@ import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withd
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
@@ -586,7 +587,7 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     .eq('metadata->>online_signature_archive_pending', 'true').order('updated_at', { ascending: true })
     .limit(Math.min(50, Math.max(1, limit)));
   if (pending.error) throw pending.error;
-  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending' }> = [];
+  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending'; issue?: string }> = [];
   for (const value of pending.data ?? []) {
     const poa = value as Record<string, unknown>;
     const evidence = asObject(poa.evidence_payload);
@@ -597,22 +598,31 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
         signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') });
       if (!attachment) throw new Error('poa_original_snapshot_missing');
       results.push({ powerOfAttorneyId: String(poa.id), state: 'archived' });
-    } catch {
+    } catch (error) {
       // Preserve the immutable consent and original IP. The exact operation
       // remains visibly blocked. Rotate failed rows behind other pending rows.
+      // A known cause (uncertain signer identity, characters no font can draw)
+      // keeps its own status and message so staff see what to resolve.
+      const issue = poaArchiveFailureIssue(error);
       await tenantUpdate(String(poa.company_id), 'powers_of_attorney', {
-        metadata: { ...asObject(poa.metadata), online_signature_archive_last_error: 'poa_archive_retry_pending' },
+        metadata: {
+          ...asObject(poa.metadata),
+          online_signature_archive_last_error: issue?.code ?? 'poa_archive_retry_pending',
+          ...(issue ? { online_signature_archive_last_error_detail: issue.detail ?? null } : {}),
+        },
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('id', String(poa.id)).eq('updated_at', String(poa.updated_at));
       await tenantUpdate(String(poa.company_id), 'customer_operation_jobs', {
-        last_error: 'Fullmaktens privata PDF kunde inte verifieras. Automatiken är spärrad; granska originalunderlaget. Arkiveringen återförsöks med samma godkännande.',
+        last_error: issue
+          ? `${issue.code}: ${issue.message}`.slice(0, 1000)
+          : 'Fullmaktens privata PDF kunde inte verifieras. Automatiken är spärrad; granska originalunderlaget. Arkiveringen återförsöks med samma godkännande.',
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('idempotency_key', `contract-signed:${poa.customer_contract_id}`).eq('job_type', 'start_supplier_switch')
         .eq('status', 'blocked').eq('review_reason_code', 'poa_archive_pending')
         .eq('payload->>online_poa_id', String(poa.id)).eq('payload->>signature_request_id', String(evidence.signature_request_id));
-      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending' });
+      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending', ...(issue ? { issue: issue.code } : {}) });
     }
   }
   return { processed: results.length, results };
