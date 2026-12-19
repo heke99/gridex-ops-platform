@@ -286,6 +286,70 @@ function formatNumber(value: number): string {
   );
 }
 
+const SWEDISH_DATE = new Intl.DateTimeFormat("sv-SE", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * AVT-060: how long a discount lasts, in the words the customer reads. It
+ * follows the billing rule in campaignCoversPeriod: N whole billing months,
+ * from the month delivery starts ("contract_start"), from the first whole
+ * calendar month after a mid-month start ("calendar_month"), or from an
+ * explicit start date. With a known delivery start the last discount day is
+ * given; otherwise the rule is. Null when the discount has no length.
+ */
+export function discountPeriodText(input: {
+  durationMonths: unknown;
+  startsOnMode?: unknown;
+  startsOn?: unknown;
+  lifecycle?: unknown;
+  unit?: unknown;
+  /** The delivery start as a Swedish calendar date, YYYY-MM-DD. */
+  deliveryStart?: string | null;
+}): string | null {
+  if (input.lifecycle === "once_per_contract" || input.unit === "sek_once")
+    return "en gång på första fakturan";
+  const duration =
+    typeof input.durationMonths === "number"
+      ? input.durationMonths
+      : typeof input.durationMonths === "string" && input.durationMonths.trim()
+        ? Number(input.durationMonths)
+        : NaN;
+  const months = Math.floor(duration);
+  if (!Number.isFinite(months) || months <= 0) return null;
+  const length = months === 1 ? "i 1 månad" : `i ${months} månader`;
+  const mode = typeof input.startsOnMode === "string" ? input.startsOnMode : null;
+  const explicitStart =
+    typeof input.startsOn === "string" && /^\d{4}-\d{2}-\d{2}/.test(input.startsOn)
+      ? input.startsOn.slice(0, 10)
+      : null;
+  // Only a calendar date: a UTC timestamp can fall on the previous Swedish day.
+  const deliveryStart =
+    input.deliveryStart && /^\d{4}-\d{2}-\d{2}$/.test(input.deliveryStart)
+      ? input.deliveryStart
+      : null;
+  const start =
+    mode === "contract_start" || !explicitStart ? deliveryStart : explicitStart;
+  if (!start) {
+    return mode === "calendar_month"
+      ? `${length} från första hela kalendermånaden efter leveransstart, därefter ordinarie pris`
+      : `${length} räknat från den månad leveransen startar, därefter ordinarie pris`;
+  }
+  const year = Number(start.slice(0, 4));
+  const month = Number(start.slice(5, 7)) - 1;
+  const firstMonth =
+    year * 12 + month + (mode === "calendar_month" && start.slice(8, 10) !== "01" ? 1 : 0);
+  const lastMonth = firstMonth + months - 1;
+  // Day 0 of the following month is the last day of the last discount month.
+  const lastDay = new Date(
+    Date.UTC(Math.floor(lastMonth / 12), (lastMonth % 12) + 1, 0),
+  );
+  return `${length} till och med ${SWEDISH_DATE.format(lastDay)}, därefter ordinarie pris`;
+}
+
 function booleanFlag(value: unknown, fallback: boolean): boolean {
   if (typeof value === "boolean") return value;
   const normalized = String(value ?? "")
@@ -1165,10 +1229,16 @@ export function normalizeContractPricing(
         : discountUnit === "ore_per_kwh"
           ? "öre/kWh"
           : discountUnit === "sek_once"
-            ? "kr engångsvis"
+            ? "kr"
             : "kr/mån";
+    // AVT-060: say when the discount ends and that the ordinary price follows.
+    const period = discountPeriodText({
+      durationMonths: discountMonths,
+      startsOnMode: discountStartsOnMode,
+      unit: discountUnit,
+    });
     priceParts.push(
-      `rabatt ${formatNumber(discountValue)} ${unitLabel} i ${discountMonths} mån`,
+      `rabatt ${formatNumber(discountValue)} ${unitLabel}${period ? ` ${period}` : ""}`,
     );
   }
   const optionalUnitLabels: Record<string, string> = {
