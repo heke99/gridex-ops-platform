@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-12-10.1",
+    "version": "2026-12-19.1",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -271,7 +271,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5775,7 +5775,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s powers of attorney. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
+        "description": "Retrieve the customer’s powers of attorney. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true. Each item follows components.schemas.CustomerPowerOfAttorney, including validity_status (2026-12-19.1).",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -6840,7 +6840,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -13507,6 +13507,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-19.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-19.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-19.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-19.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-19.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612191CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-10.1/customer-portal-v1.json": {
       "get": {
         "summary": "Immutable Customer Portal OpenAPI release 2026-12-10.1",
@@ -15345,7 +15429,58 @@
               "number",
               "null"
             ],
-            "description": "amount_inc_vat minus credited_amount, never below 0, in the same unit as amount_inc_vat. Equals amount_inc_vat when the invoice has not been credited and 0 when it is fully credited. Null when amount_inc_vat is null or the credit read model is unavailable."
+            "description": "The invoice's own amount to pay, including VAT, in the same unit as amount_inc_vat: amount_to_pay when credit notes were deducted on this invoice, otherwise amount_inc_vat. A credit note issued against this invoice never reduces it: the credit is deducted on a later invoice of the customer and appears there in deducted_credit_notes. credited_amount on this invoice still shows what was credited against it. Null only while the credit read model is unavailable."
+          },
+          "credit_deducted_amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Present only when credit notes were deducted on this invoice: the deducted amount, including VAT, as a positive amount in the invoice currency. amount_inc_vat stays the invoice total."
+          },
+          "amount_to_pay": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Present only when credit notes were deducted on this invoice: what the customer is asked to pay, including VAT (amount_inc_vat minus credit_deducted_amount, never below 0; a surplus moves to the next invoice). Equals remaining_amount."
+          },
+          "deducted_credit_notes": {
+            "type": "array",
+            "description": "Present only when credit notes were deducted on this invoice: each deducted credit note with the invoice it credits.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "credit_number",
+                "original_invoice_number",
+                "amount_inc_vat",
+                "released"
+              ],
+              "properties": {
+                "credit_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Credit note number (KR-…)."
+                },
+                "original_invoice_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Number of the invoice the credit note was issued against."
+                },
+                "amount_inc_vat": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Deducted on this invoice, including VAT, positive."
+                },
+                "released": {
+                  "type": "boolean",
+                  "description": "True when this invoice was cancelled and the deduction was released to a later invoice."
+                }
+              }
+            }
           },
           "currency": {
             "type": "string"
@@ -17230,19 +17365,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -17250,7 +17385,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "released_at": {
             "type": "string",
@@ -17338,7 +17473,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "url": {
             "type": "string",
@@ -17444,6 +17579,118 @@
             ]
           }
         }
+      },
+      "CustomerPowerOfAttorney": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "power_of_attorney_reference",
+          "status"
+        ],
+        "description": "One item of GET /api/v1/customer/powers-of-attorney (data[]).",
+        "properties": {
+          "power_of_attorney_reference": {
+            "type": "string"
+          },
+          "contract_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facility_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "supplier_switch",
+                "facility_information_lookup"
+              ]
+            },
+            "description": "Present only on a signed power of attorney: the signed scopes."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Effective status: expired from the validity boundary, revoked when revoked."
+          },
+          "signed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First valid day (Europe/Stockholm)."
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last valid day, inclusive (Europe/Stockholm)."
+          },
+          "validity_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "valid",
+              "upcoming",
+              "expired",
+              "revoked",
+              "replaced",
+              "not_yet_valid",
+              "awaiting_signature",
+              "missing",
+              null
+            ],
+            "description": "The same validity rule as the staff views: valid, upcoming (signed, first day still ahead), expired, revoked, replaced, not_yet_valid, awaiting_signature or missing. Null when the read could not prove the acceptance."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       }
     },
     "headers": {
@@ -17542,7 +17789,7 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-12-10.1",
+  "x-gridex-release-version": "2026-12-19.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

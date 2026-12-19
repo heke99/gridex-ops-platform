@@ -4,8 +4,9 @@ The customer POA archive reader is published as an independent additive contract
 using the same publication pattern as the independent staff-onboarding API.
 
 - Current document: `/api/v1/openapi/poa-archive-v1.json`.
-- Pinned document: `/api/v1/openapi/2026-12-10.1/poa-archive-v1.json`.
-- Previous pinned documents: `/api/v1/openapi/2026-12-07.1/poa-archive-v1.json`,
+- Pinned document: `/api/v1/openapi/2026-12-19.1/poa-archive-v1.json`.
+- Previous pinned documents: `/api/v1/openapi/2026-12-10.1/poa-archive-v1.json`,
+  `/api/v1/openapi/2026-12-07.1/poa-archive-v1.json`,
   `/api/v1/openapi/2026-12-01.2/poa-archive-v1.json`,
   `/api/v1/openapi/2026-12-01.1/poa-archive-v1.json`
   and `/api/v1/openapi/2026-10-19.1/poa-archive-v1.json`.
@@ -19,8 +20,9 @@ read scopes are required together. Existing Website, Customer Portal, Partner an
 Staff document bodies and release history are preserved.
 
 `info.version` and `x-gridex-release-version` identify this independent document
-as `2026-12-10.1`. That revision follows the shared documentation release and changes
-no POA archive operation or response schema. It corrects the optional client
+as `2026-12-19.1`. That revision follows the shared documentation release and changes
+no POA archive operation or schema. Revision `2026-12-10.1` follows the shared
+documentation release and changes no POA archive operation or response schema. It corrects the optional client
 `x-request-id` header: only 1-128 characters of `A-Z a-z 0-9 . _ : -` are kept, and
 any other value is ignored without rejecting the request. A valid value is at most a
 client correlation value and never replaces the server request id: `request_id` in

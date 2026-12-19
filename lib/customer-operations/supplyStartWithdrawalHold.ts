@@ -13,14 +13,11 @@
 //
 // Alla läsningar är bolagsbundna (tenantDb). En läsning som misslyckas ger
 // aldrig en tidigare start: anroparen får `unavailable` och håller bytet.
-import {
-  customerWithdrawalRight,
-  earliestSupplyStartDay,
-  portalWithdrawalWindow,
-  readEarlyStartChoice,
-  type PortalWithdrawalContract,
-  type WithdrawalRightHolder,
-} from '@/lib/customer-legal/portalWithdrawal'
+//
+// portalWithdrawal.ts drar in e-postkön, webhookar och OpenAPI-releaserna.
+// lib/operations/db importerar den här modulen, så reglerna laddas först när
+// ett golv räknas ut; att de inte kan laddas ger också `unavailable`.
+import type { PortalWithdrawalContract, WithdrawalRightHolder } from '@/lib/customer-legal/portalWithdrawal'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
@@ -96,6 +93,8 @@ export async function resolveSupplyStartWithdrawalFloor(input: {
   const contractId = typeof input.contractId === 'string' && input.contractId.trim() ? input.contractId.trim() : null
   if (!input.companyId?.trim() || !input.customerId?.trim()) return unavailable(evaluatedOn, contractId)
   try {
+    const { customerWithdrawalRight, earliestSupplyStartDay, portalWithdrawalWindow, readEarlyStartChoice } =
+      await import('@/lib/customer-legal/portalWithdrawal')
     const db = tenantDb(input.companyId)
     const customerRead = await (db.from('customers').select('id,customer_type,org_number') as SelectBuilder)
       .eq('id', input.customerId).maybeSingle()
