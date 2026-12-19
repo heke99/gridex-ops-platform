@@ -60,7 +60,7 @@ async function transport(input: RequestInfo | URL, init?: RequestInit) {
     const name = decodeURIComponent(object[2])
     io.downloads.push(name)
     const bytes = io.bytes.get(name)
-    return bytes ? new Response(bytes, { headers: { 'content-type': 'application/pdf' } }) : Response.json({ error: 'not_found' }, { status: 404 })
+    return bytes ? new Response(new Blob([new Uint8Array(bytes)]), { headers: { 'content-type': 'application/pdf' } }) : Response.json({ error: 'not_found' }, { status: 404 })
   }
   const table = url.pathname.split('/').at(-1)
   if (table === 'audit_logs' && method === 'POST') {
