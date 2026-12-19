@@ -310,7 +310,7 @@ function normalizePowerOfAttorneyStatus(value: unknown): 'draft' | 'sent' | 'sig
   if (normalized === 'draft' || normalized === 'sent' || normalized === 'signed' || normalized === 'expired' || normalized === 'revoked') {
     return normalized
   }
-  return 'signed'
+  return 'draft'
 }
 
 function buildManualRegisters(input: CreateEdielPortalTestCustomerInput): PortalRegister[] {
@@ -550,28 +550,15 @@ async function ensureGridOwner(
       .select('*')
       .eq('name', `Edielportal testnät ${data.gridAreaId}`)
       .eq('company_id', companyId)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
   if (existing) {
-    const needsUpdate = existing.ediel_id !== EDIEL_TGT_TESTSYSTEM_EDIEL_ID || existing.is_active !== true
-    if (!needsUpdate) return existing
-
-    const { data: updated, error } = await supabase
-      .from('grid_owners')
-      .update({
-        ediel_id: EDIEL_TGT_TESTSYSTEM_EDIEL_ID,
-        is_active: true,
-        updated_by: actorUserId,
-      })
-      .eq('id', String(existing.id))
-      .select('*')
-      .single()
-
-    if (error) throw error
-    return updated as AnyRow
+    if (existing.ediel_id !== EDIEL_TGT_TESTSYSTEM_EDIEL_ID || existing.is_active !== true ||
+        existing.owner_code !== data.gridAreaId || existing.email !== EDIEL_TGT_TESTSYSTEM_EMAIL) {
+      throw new Error('Testnätet har en annan identitet eller kontaktadress.')
+    }
+    return existing
   }
 
   const { data: inserted, error } = await supabase
@@ -583,7 +570,7 @@ async function ensureGridOwner(
       ediel_id: EDIEL_TGT_TESTSYSTEM_EDIEL_ID,
       org_number: null,
       contact_name: 'Edielportalen TGT',
-      email: '91100@ediel.se',
+      email: EDIEL_TGT_TESTSYSTEM_EMAIL,
       phone: null,
       address_line_1: null,
       address_line_2: null,
@@ -643,7 +630,7 @@ async function ensureTgtRouteProfile(
 
   const { data: existing, error: existingError } = await supabase
     .from('ediel_route_profiles')
-    .select('id')
+    .select('id,environment,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,smtp_host,smtp_port,sender_sub_address,receiver_sub_address,default_test_flag,default_message_version')
     .eq('communication_route_id', communicationRouteId)
     .eq('company_id', companyId)
     .maybeSingle()
@@ -651,12 +638,12 @@ async function ensureTgtRouteProfile(
   if (existingError) throw existingError
 
   if (existing?.id) {
-    const { error } = await supabase
-      .from('ediel_route_profiles')
-      .update(payload)
-      .eq('id', String(existing.id))
-
-    if (error) throw error
+    if (existing.environment !== 'test' || existing.sender_ediel_id !== payload.sender_ediel_id ||
+        existing.receiver_ediel_id !== payload.receiver_ediel_id || existing.application_reference !== applicationReference ||
+        existing.sender_sub_address !== payload.sender_sub_address || existing.receiver_sub_address !== payload.receiver_sub_address ||
+        existing.default_test_flag !== payload.default_test_flag || existing.default_message_version !== payload.default_message_version ||
+        existing.is_active === false || existing.smtp_host != null || existing.smtp_port != null ||
+        existing.is_enabled !== true) throw new Error('Befintlig kommunikationsprofil tillhör inte det aktiva TGT-provet.')
     return
   }
 
@@ -684,8 +671,6 @@ async function ensureRoute(
       .eq('route_scope', 'supplier_switch')
       .eq('grid_owner_id', String(gridOwner.id))
       .eq('company_id', companyId)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
@@ -700,29 +685,8 @@ async function ensureRoute(
       existing.target_system !== 'ediel_portal_tgt' ||
       existing.target_email !== EDIEL_TGT_TESTSYSTEM_EMAIL
 
-    if (!needsUpdate) {
-      route = existing
-    } else {
-      const { data: updated, error } = await supabase
-        .from('communication_routes')
-        .update({
-          company_id: companyId,
-          is_active: true,
-          route_type: 'ediel_partner',
-          target_system: 'ediel_portal_tgt',
-          endpoint,
-          target_email: EDIEL_TGT_TESTSYSTEM_EMAIL,
-          supported_payload_version: 'edifact',
-          notes: `SMTP-route för Edielportalen TGT ${data.testSuite}/${data.roleCode}/${data.testCaseCode}.`,
-          updated_by: actorUserId,
-        })
-        .eq('id', String(existing.id))
-        .select('*')
-        .single()
-
-      if (error) throw error
-      route = updated as AnyRow
-    }
+    if (needsUpdate) throw new Error('Befintlig kommunikationsväg får inte ändras till TGT.')
+    route = existing
   } else {
     const { data: inserted, error } = await supabase
       .from('communication_routes')
@@ -765,12 +729,13 @@ async function ensureCustomer(
       .select('*')
       .eq('personal_number', data.customerId)
       .eq('company_id', companyId)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
-  if (existing) return existing
+  if (existing) {
+    if (existing.source !== 'ediel_portal_test') throw new Error('Kunden är inte en testkund för Edielportalen.')
+    return existing
+  }
 
   const { firstName, lastName } = splitName(data.customerName)
   const { data: inserted, error } = await supabase
@@ -821,8 +786,6 @@ async function ensureCustomerAddress(
       .eq('company_id', params.companyId)
       .eq('type', params.type)
       .eq('street_1', params.street ?? '')
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
@@ -864,8 +827,6 @@ async function ensureBillingContact(
       .eq('company_id', companyId)
       .eq('type', 'billing')
       .eq('name', data.billingRecipientName ?? data.billingRecipientId ?? '')
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
@@ -902,8 +863,6 @@ async function ensureSite(
       .eq('customer_id', customerId)
       .eq('company_id', companyId)
       .eq('facility_id', data.facilityId)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
@@ -928,10 +887,17 @@ async function ensureSite(
   }
 
   if (existing) {
+    if (existing.status !== 'draft' || existing.grid_owner_id !== gridOwnerId ||
+        !String(existing.internal_notes ?? '').startsWith('Edielportal-test ')) throw new Error('Anläggningen eller mätpunkten tillhör inte testärendet.')
     const { data: updated, error } = await supabase
       .from('customer_sites')
       .update(payload)
       .eq('id', String(existing.id))
+      .eq('company_id', companyId)
+      .eq('customer_id', customerId)
+      .eq('grid_owner_id', gridOwnerId)
+      .eq('status', 'draft')
+      .eq('facility_id', data.facilityId)
       .select('*')
       .single()
 
@@ -974,8 +940,6 @@ async function ensureMeteringPoint(
       .eq('site_id', siteId)
       .eq('company_id', companyId)
       .eq('meter_point_id', data.facilityId)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
@@ -996,10 +960,17 @@ async function ensureMeteringPoint(
   }
 
   if (existing) {
+    if (existing.status !== 'draft' || existing.grid_owner_id !== gridOwnerId || existing.customer_id !== customerId ||
+        (existing.customer_site_id != null && existing.customer_site_id !== siteId)) throw new Error('Anläggningen eller mätpunkten tillhör inte testärendet.')
     const { data: updated, error } = await supabase
       .from('metering_points')
       .update(payload)
       .eq('id', String(existing.id))
+      .eq('company_id', companyId)
+      .eq('customer_id', customerId)
+      .eq('grid_owner_id', gridOwnerId)
+      .eq('status', 'draft')
+      .eq('site_id', siteId)
       .select('*')
       .single()
 
@@ -1022,12 +993,17 @@ async function ensureMeteringPoint(
   return inserted as AnyRow
 }
 
+const openPortalSwitchStatuses = ['draft', 'queued', 'submitted', 'accepted', 'cancellation_requested', 'cancellation_sent',
+      'manual_followup_required', 'pending', 'ready', 'prepared', 'in_progress', 'sent', 'waiting_response',
+      'awaiting_confirmation', 'confirmed']
+
 async function ensurePowerOfAttorney(
   supabase: SupabaseClient,
   data: PortalTestCustomerData,
   companyId: string,
   customerId: string,
   siteId: string,
+  meteringPointId: string,
   actorUserId: string
 ): Promise<AnyRow> {
   const existing = await maybeSingle<AnyRow>(
@@ -1039,31 +1015,37 @@ async function ensurePowerOfAttorney(
       .eq('site_id', siteId)
       .eq('scope', 'supplier_switch')
       .eq('reference', data.powerOfAttorneyReference)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle()
   )
 
-  if (existing) {
-    if (existing.status === data.powerOfAttorneyStatus) return existing
-
-    const { data: updated, error } = await supabase
-      .from('powers_of_attorney')
-      .update({
-        company_id: companyId,
-        status: data.powerOfAttorneyStatus,
-        signed_at: data.powerOfAttorneyStatus === 'signed' ? new Date().toISOString() : null,
-        valid_from: data.agreementStartDate,
-        notes: `Fullmaktstatus ${data.powerOfAttorneyStatus} för Edielportal-test ${data.testCaseCode}.`,
-        updated_by: actorUserId,
-      })
-      .eq('id', String(existing.id))
-      .select('*')
-      .single()
-
-    if (error) throw error
-    return updated as AnyRow
+  // The meter/date index also retains completed switches.
+  const sameDate = await maybeSingle<AnyRow>(supabase.from('supplier_switch_requests')
+    .select('status,power_of_attorney_id').eq('company_id', companyId).eq('metering_point_id', meteringPointId)
+    .eq('requested_start_date', data.agreementStartDate)
+    .neq('status', 'cancelled').neq('status', 'cancelled_before_start').neq('status', 'rejected').neq('status', 'failed')
+    .maybeSingle())
+  if (sameDate && (sameDate.status !== 'queued' || !existing || sameDate.power_of_attorney_id !== existing.id)) {
+    throw new Error('En annan eller avslutad förfrågan finns för mätpunkten och startdatumet.')
   }
+
+  if (existing) {
+    if (existing.status !== data.powerOfAttorneyStatus || existing.valid_from !== data.agreementStartDate ||
+        (existing.customer_site_id != null && existing.customer_site_id !== siteId) ||
+        existing.valid_to != null || existing.valid_until != null || existing.expires_at != null ||
+        existing.metering_point_id != null || existing.contract_id != null || existing.customer_contract_id != null ||
+        existing.document_id != null || existing.document_path != null || existing.document_hash != null ||
+        (existing.status === 'signed' && (!existing.signed_at || existing.revoked_at != null)) ||
+        !String(existing.notes ?? '').startsWith('Skapad från Edielportal-test ')) {
+      throw new Error('Testfullmakten får inte skrivas om. Ange en ny referens.')
+    }
+    return existing
+  }
+
+  // Mirror supplier_switch_requests_open_site_uidx before creating a replacement grant.
+  const openRequest = await maybeSingle<AnyRow>(supabase.from('supplier_switch_requests')
+    .select('id').eq('company_id', companyId).eq('site_id', siteId)
+    .in('status', openPortalSwitchStatuses).maybeSingle())
+  if (openRequest) throw new Error('Avsluta befintligt bytesärende innan en ny testfullmakt skapas.')
 
   const { data: inserted, error } = await supabase
     .from('powers_of_attorney')
@@ -1117,9 +1099,7 @@ async function ensureSwitchRequest(
       .select('*')
       .eq('automation_key', automationKey)
       .eq('company_id', params.companyId)
-      .neq('status', 'cancelled')
-      .order('created_at', { ascending: false })
-      .limit(1)
+      .in('status', openPortalSwitchStatuses)
       .maybeSingle()
   )
 
@@ -1173,6 +1153,13 @@ async function ensureSwitchRequest(
   }
 
   if (existing) {
+    if (existing.automation_origin !== 'ediel_portal_test_customer' || existing.customer_id !== params.customerId ||
+        existing.site_id !== params.siteId || (existing.customer_site_id != null && existing.customer_site_id !== params.siteId) ||
+        existing.metering_point_id !== params.meteringPointId || existing.power_of_attorney_id !== params.powerOfAttorneyId ||
+        existing.grid_owner_id !== params.gridOwnerId || existing.status !== 'queued' || existing.submitted_at != null ||
+        existing.customer_contract_id != null || existing.contract_id != null || existing.authorization_document_id != null) {
+      throw new Error('Bytesärendet är redan behandlat eller tillhör inte samma test och fullmakt.')
+    }
     const { data: updated, error } = await supabase
       .from('supplier_switch_requests')
       .update({
@@ -1183,12 +1170,26 @@ async function ensureSwitchRequest(
         updated_by: params.actorUserId,
       })
       .eq('id', String(existing.id))
+      .eq('company_id', params.companyId)
+      .eq('customer_id', params.customerId)
+      .eq('site_id', params.siteId)
+      .eq('metering_point_id', params.meteringPointId)
+      .eq('grid_owner_id', params.gridOwnerId)
+      .eq('power_of_attorney_id', params.powerOfAttorneyId)
+      .eq('automation_key', automationKey)
+      .eq('automation_origin', 'ediel_portal_test_customer')
+      .eq('status', 'queued')
+      .is('submitted_at', null)
+      .is('customer_contract_id', null)
+      .is('contract_id', null)
+      .is('authorization_document_id', null)
       .select('*')
       .single()
 
     if (error) throw error
 
-    await supabase.from('supplier_switch_events').insert({
+    const { error: eventError } = await supabase.from('supplier_switch_events').insert({
+      company_id: params.companyId,
       switch_request_id: String(updated.id),
       event_type: 'ediel_portal_test_customer_updated',
       event_status: 'success',
@@ -1197,6 +1198,7 @@ async function ensureSwitchRequest(
       created_by: params.actorUserId,
     })
 
+    if (eventError) throw eventError
     return { row: updated as AnyRow, reused: true }
   }
 
@@ -1234,7 +1236,8 @@ async function ensureSwitchRequest(
 
   if (error) throw error
 
-  await supabase.from('supplier_switch_events').insert({
+  const { error: eventError } = await supabase.from('supplier_switch_events').insert({
+    company_id: params.companyId,
     switch_request_id: String(inserted.id),
     event_type: 'ediel_portal_test_customer_created',
     event_status: 'success',
@@ -1243,6 +1246,7 @@ async function ensureSwitchRequest(
     created_by: params.actorUserId,
   })
 
+  if (eventError) throw eventError
   return { row: inserted as AnyRow, reused: false }
 }
 
@@ -1252,9 +1256,21 @@ export async function createEdielPortalTestCustomerGraph(
 ): Promise<CreateEdielPortalTestCustomerResult> {
   const data = buildPortalTestData(input)
   const companyId = input.companyId
+  if (!input.powerOfAttorneyStatus || input.powerOfAttorneyStatus !== data.powerOfAttorneyStatus) {
+    throw new Error('Ange en giltig fullmaktsstatus för provet.')
+  }
+  const company = await maybeSingle<AnyRow>(supabase.from('companies')
+    .select('id,is_active,default_environment,operating_environment,live_ediel_enabled,ediel_production_enabled,ediel_production_enabled_at,ediel_production_shadow_mode')
+    .eq('id', companyId).maybeSingle())
+  if (!company || company.id !== companyId || company.is_active !== true ||
+      company.operating_environment !== 'test' || company.default_environment !== 'test' ||
+      company.live_ediel_enabled !== false || company.ediel_production_enabled !== false ||
+      company.ediel_production_enabled_at !== null || company.ediel_production_shadow_mode !== false) {
+    throw new Error('Edielportalens testkund kräver ett aktivt testbolag utan produktionsaktivering.')
+  }
+  const customer = await ensureCustomer(supabase, data, companyId, input.actorUserId)
   const gridOwner = await ensureGridOwner(supabase, data, companyId, input.actorUserId)
   const route = await ensureRoute(supabase, gridOwner, data, companyId, input.actorUserId)
-  const customer = await ensureCustomer(supabase, data, companyId, input.actorUserId)
   const customerId = String(customer.id)
 
   await ensureCustomerAddress(supabase, {
@@ -1279,7 +1295,7 @@ export async function createEdielPortalTestCustomerGraph(
 
   const site = await ensureSite(supabase, data, companyId, customerId, String(gridOwner.id), input.actorUserId)
   const meteringPoint = await ensureMeteringPoint(supabase, data, companyId, customerId, String(site.id), String(gridOwner.id), input.actorUserId)
-  const poa = await ensurePowerOfAttorney(supabase, data, companyId, customerId, String(site.id), input.actorUserId)
+  const poa = await ensurePowerOfAttorney(supabase, data, companyId, customerId, String(site.id), String(meteringPoint.id), input.actorUserId)
   const switchRequest = await ensureSwitchRequest(supabase, {
     data,
     companyId,
