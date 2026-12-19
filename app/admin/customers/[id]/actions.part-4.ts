@@ -391,6 +391,38 @@ function matchingCurrentOrLegacyReference(column: string, legacyColumn: string, 
 
 class ContractWithdrawalReviewError extends Error {}
 
+const STAFF_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", dateStyle: "long" });
+
+/**
+ * The staff message for contract_withdrawal_case_already_open (20261219170000):
+ * the contract already has an open withdrawal case, read in the same company
+ * for the same contract, so staff continue there instead of registering again.
+ */
+async function openWithdrawalCaseMessage(companyId: string, customerId: string, contractId: string): Promise<string> {
+  const base = "Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; fortsätt i det öppna ärendet.";
+  try {
+    const { data, error } = await supabaseService
+      .from("customer_cases")
+      .select("id,title,created_at")
+      .eq("company_id", companyId)
+      .eq("customer_id", customerId)
+      .eq("customer_contract_id", contractId)
+      .eq("case_type", "withdrawal")
+      .not("status", "in", "(resolved,cancelled,closed)")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const open = data as { id?: unknown; title?: unknown; created_at?: unknown } | null;
+    if (error || typeof open?.id !== "string") return base;
+    const opened = typeof open.created_at === "string" && !Number.isNaN(Date.parse(open.created_at))
+      ? ` öppnat ${STAFF_DATE.format(new Date(open.created_at))}` : "";
+    const title = typeof open.title === "string" && open.title.trim() ? ` "${open.title.trim()}"` : "";
+    return `Avtalet har redan ett öppet ångerärende${title}${opened}. Registrera inte ångern igen; fortsätt i ärendet: /admin/customer-cases/${open.id}`;
+  } catch {
+    return base;
+  }
+}
+
 export async function previewCustomerContractWithdrawalAction(customerInput: string, contractInput: string, intentInput: string): Promise<ContractWithdrawalPreview> {
   const guard = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE]);
   const customerId = normalizeUuidOrNull(customerInput);
@@ -609,6 +641,9 @@ export async function registerCustomerLifecycleDecisionAction(
     }
     if (error?.code === "23514" && error.message === "contract_withdrawal_followup_required") {
       throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Granska ärendet innan du registrerar ett avtalsstopp.");
+    }
+    if (error?.code === "23505" && error.message === "contract_withdrawal_case_already_open") {
+      throw new ContractWithdrawalReviewError(await openWithdrawalCaseMessage(companyId, customerId, selectedContractId));
     }
     if (error) throw error;
     const receipt = data as { caseId?: unknown; heldUnderlays?: unknown; existing?: unknown } | null;
