@@ -14,21 +14,27 @@
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
 //
-// Layout 2 (owner decision 2026-12-19, the default) states the approved period
-// in words ("Fullmakten gäller från och med ... till och med ...") and who
-// signed for a company customer. Layout 1 is the earlier text, byte for byte:
-// it is kept only so an archive made with it can still be compared with the
+// Layout 3 (owner decision 2026-12-19 on AVT-026/AVT-067, the default) lists
+// what the fullmakt covers, from the shared purpose labels
+// (lib/customers/poaPurposes): the switch, information from the grid owner
+// including the anläggnings-id, and information about the current contract
+// from the current supplier. Layout 2 states the approved period in words
+// ("Fullmakten gäller från och med ... till och med ...") and who signed for a
+// company customer. Layouts 1 and 2 are the earlier texts, byte for byte: they
+// are kept only so an archive made with them can still be compared with the
 // record it was made from (rebind). An archived original is never changed.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { POA_PURPOSE_INTRO, poaCounterpartiesText, poaPurposeLabels } from '@/lib/customers/poaPurposes'
 
 /** Where a section's values come from. `acceptance` is evidence frozen when the
  * customer approved; `registry` marks a legacy capture read at archiving time. */
 export type FullmaktPdfProvenance = 'acceptance' | 'registry'
 
-export type FullmaktPdfLayout = 1 | 2
-export const FULLMAKT_PDF_LAYOUTS: readonly FullmaktPdfLayout[] = [2, 1]
+export type FullmaktPdfLayout = 1 | 2 | 3
+/** Newest first: the default, then every earlier layout an archive may have been made with. */
+export const FULLMAKT_PDF_LAYOUTS: readonly FullmaktPdfLayout[] = [3, 2, 1]
 
 export type FullmaktPdfInput = {
   caseReference?: string | null
@@ -55,13 +61,13 @@ export type FullmaktPdfInput = {
   validTo?: string | null
   /** default_12_months: no end date was given and the 12-month rule applies. */
   validToRule?: 'approved' | 'default_12_months' | null
-  /** The approved period in words (poaValidityPeriodText). Layout 2 only. */
+  /** The approved period in words (poaValidityPeriodText). Layout 2 and later. */
   validityText?: string | null
-  /** A company customer signed through a representative: role and the company signed for. Layout 2 only. */
+  /** A company customer signed through a representative: role and the company signed for. Layout 2 and later. */
   signerRoleLabel?: string | null
   signerSignsFor?: string | null
   signerSignsForOrganizationNumber?: string | null
-  /** 2 (default) for every new document; 1 reproduces earlier originals. */
+  /** 3 (default) for every new document; 1 and 2 reproduce earlier originals. */
   layout?: FullmaktPdfLayout
   provenance?: Partial<Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance>>
   legalTextTitle?: string | null
@@ -148,6 +154,19 @@ function wrap(line: string, maxChars = 90): string[] {
   return out
 }
 
+const KNOWN_SCOPES = new Set(['supplier_switch', 'facility_information_lookup', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+
+/** Layout 3: every purpose the signed scopes give, in the shared wording. */
+function purposeLines(scopes: readonly string[]): string[] {
+  const labels = poaPurposeLabels(scopes)
+  const other = scopes.some((scope) => !KNOWN_SCOPES.has(scope.trim().toLowerCase()))
+  if (!labels.length) {
+    return [other ? '  Ytterligare behörighet enligt godkänd fullmaktstext.' : '  Omfattning framgår av den godkända fullmaktstexten.']
+  }
+  return [`  ${POA_PURPOSE_INTRO}`, ...labels.map((label) => `  - ${label}`),
+    ...(other ? ['  - Ytterligare behörighet enligt godkänd fullmaktstext.'] : [])]
+}
+
 const SECTION_NAMES = { holder: 'fullmaktshavare', customer: 'kund', facility: 'anläggning', validity: 'giltighet' } as const
 
 export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
@@ -158,7 +177,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
   const meteringPointId = input.meteringPointId?.trim() || null
   const hasFacility = Boolean(address || facilityId || meteringPointId || input.facilityReference?.trim())
   const executor = input.executorName?.trim() || null
-  const layout: FullmaktPdfLayout = input.layout ?? 2
+  const layout: FullmaktPdfLayout = input.layout ?? 3
   const role = input.signerRoleLabel?.trim() || null, signsFor = input.signerSignsFor?.trim() || null
   const signsForNumber = input.signerSignsForOrganizationNumber?.trim() || null
   const representative = role
@@ -187,7 +206,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     ] : ['  Ingen enskild anläggning angavs vid godkännandet.']),
     '',
     'Befullmäktigad (ombud):',
-    `  ${val(input.representativeName)} företräder kunden gentemot nätägaren.`,
+    `  ${val(input.representativeName)} företräder kunden gentemot ${layout >= 3 ? poaCounterpartiesText(input.signedScopes ?? []) ?? 'nätägaren' : 'nätägaren'}.`,
     `  Organisationsnummer: ${val(input.representativeOrganizationNumber)}`,
     ...(executor ? [`  Utförs av: ${executor}${input.executorOrganizationNumber?.trim() ? ` (org.nr ${input.executorOrganizationNumber.trim()})` : ''} för fullmaktshavarens räkning.`] : []),
     '',
@@ -201,7 +220,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     ]),
     '',
     'Omfattning:',
-    ...(input.signedScopes?.length
+    ...(layout >= 3 ? purposeLines(input.signedScopes ?? []) : input.signedScopes?.length
       ? input.signedScopes.map((scope) => `  ${scope === 'facility_information_lookup' ? 'Inhämtning av anläggningsuppgifter'
         : scope === 'supplier_switch' ? 'Hantering av leverantörsbyte' : 'Ytterligare behörighet enligt godkänd fullmaktstext'}`)
       : ['  Omfattning framgår av den godkända fullmaktstexten.']),
@@ -215,7 +234,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     'Godkännande:',
     `  Accepterad: ${val(input.acceptedAt)}`,
     `  Undertecknare: ${val(input.signerName)}`,
-    ...(layout === 2 && representative ? [`  Undertecknat som: ${representative}`] : []),
+    ...(layout >= 2 && representative ? [`  Undertecknat som: ${representative}`] : []),
     `  Undertecknarens person-/org.nr: ${val(input.signerIdentityNumber)}`,
     `  Metod: ${val(input.method)}`,
     `  Källa: ${val(input.source)}`,

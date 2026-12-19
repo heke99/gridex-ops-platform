@@ -2,8 +2,19 @@
 // the terms frozen when the link was created, never from today's registry.
 import { maskPersonalIdentity, type PoaSigningLinkTerms } from '@/lib/customers/poaSigningLinkModel'
 import { poaValidityCustomerText, storedPoaValidityChoice } from '@/lib/customers/poaValidity'
+import { poaPurposeLabels, poaPurposeSentence } from '@/lib/customers/poaPurposes'
 
-export type FullmaktTermRow = { label: string; value: string }
+/** `items`: the same content as `value`, as a list for the page. */
+export type FullmaktTermRow = { label: string; value: string; items?: string[] }
+
+/** What the fullmakt covers, from the scopes frozen in the link terms (AVT-026/AVT-067).
+ * Terms without scopes keep their frozen purpose sentence. */
+function purposeRow(terms: PoaSigningLinkTerms): FullmaktTermRow {
+  const scopes = Array.isArray(terms.scopes) ? terms.scopes : []
+  const sentence = poaPurposeSentence(scopes)
+  if (!sentence) return { label: 'Ändamål', value: dash(terms.purpose) }
+  return { label: 'Fullmakten omfattar', value: sentence, items: poaPurposeLabels(scopes) }
+}
 
 const dash = (value: string | null | undefined) => value?.trim() || '—'
 
@@ -20,7 +31,7 @@ export function fullmaktTermRows(terms: PoaSigningLinkTerms): FullmaktTermRow[] 
     { label: 'Anläggnings-ID', value: dash(facility.facility_id) },
     { label: 'Mätpunkt', value: terms.metering_point?.metering_point_id?.trim() || 'Hämtas från nätägaren med fullmakten' },
     { label: 'Avtal', value: [terms.contract_number, terms.contract_name].filter(Boolean).join(' · ') || '—' },
-    { label: 'Ändamål', value: dash(terms.purpose) },
+    purposeRow(terms),
     { label: 'Giltighet', value: fullmaktValidityText(terms) },
   ]
 }

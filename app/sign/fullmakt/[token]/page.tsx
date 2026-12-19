@@ -95,9 +95,13 @@ export default async function FullmaktSigningPage({
           <h2 className="text-lg font-semibold">Fullmakt</h2>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
             {fullmaktTermRows(terms).map((row) => (
-              <div key={row.label}>
+              <div key={row.label} className={row.items ? 'sm:col-span-2' : undefined}>
                 <dt className="text-slate-500">{row.label}</dt>
-                <dd className="mt-1 font-medium">{row.value}</dd>
+                {row.items ? (
+                  <dd className="mt-1 font-medium">
+                    <ul className="list-disc space-y-1 pl-5">{row.items.map((item) => <li key={item}>{item}</li>)}</ul>
+                  </dd>
+                ) : <dd className="mt-1 font-medium">{row.value}</dd>}
               </div>
             ))}
           </dl>

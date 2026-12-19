@@ -5,7 +5,9 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { readPoaRegister, type PoaRegisterFilters } from '@/lib/customers/poaRegister'
 import { hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
 import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
-import { companiesWithStalePoaConfirmationTemplate, POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING } from '@/lib/customers/poaConfirmationTemplate'
+import { companiesWithContradictingPoaLegalText, companiesWithPoaPurposeTemplateFindings, companiesWithStalePoaConfirmationTemplate, POA_LEGAL_TEXT_CONTRADICTION_WARNING, POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING,
+  POA_PURPOSE_TEMPLATE_FINDING_TEXT, POA_PURPOSE_TEMPLATE_KEYS, POA_PURPOSE_TEMPLATE_WARNING } from '@/lib/customers/poaConfirmationTemplate'
+import { poaPurposeLabels, storedPoaScopes } from '@/lib/customers/poaPurposes'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { resolvePoaReplyAction, revokePowerOfAttorneyAction } from './actions'
 import PoaArchiveActions from './PoaArchiveActions'
@@ -26,9 +28,15 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
   const result = await readPoaRegister(client, admin, filters)
   // Readiness: companies whose saved fullmakt confirmation still promises 12 months (read under the staff member's own access).
   const companyIds = result.companies.map((company) => text(company.id)).filter(Boolean)
-  const templates = companyIds.length ? await client.from('company_email_templates').select('company_id,subject,body_html,body_text,is_active')
-    .eq('template_key', POA_CONFIRMATION_TEMPLATE_KEY).in('company_id', companyIds) : { data: [], error: null }
-  const staleCompanyIds = templates.error ? [] : companiesWithStalePoaConfirmationTemplate((templates.data ?? []) as Record<string, unknown>[])
+  const templates = companyIds.length ? await client.from('company_email_templates').select('company_id,template_key,subject,body_html,body_text,is_active')
+    .in('template_key', [...POA_PURPOSE_TEMPLATE_KEYS]).in('company_id', companyIds) : { data: [], error: null }
+  const templateRows = templates.error ? [] : (templates.data ?? []) as Record<string, unknown>[]
+  const staleCompanyIds = companiesWithStalePoaConfirmationTemplate(templateRows.filter((row) => row.template_key === POA_CONFIRMATION_TEMPLATE_KEY))
+  // AVT-026/AVT-067: saved texts that contradict or cannot show what the fullmakt covers.
+  const purposeTemplateReports = companiesWithPoaPurposeTemplateFindings(templateRows)
+  const legalOverrides = companyIds.length ? await client.from('tenant_legal_overrides').select('company_id,module_key,status,title,body')
+    .eq('module_key', 'power_of_attorney').in('status', ['approved', 'published']).in('company_id', companyIds) : { data: [], error: null }
+  const contradictingLegalCompanyIds = legalOverrides.error ? [] : companiesWithContradictingPoaLegalText((legalOverrides.data ?? []) as Record<string, unknown>[])
   const companyName = new Map(result.companies.map((company) => [text(company.id), text(company.legal_name) || text(company.name)]))
   const canReview = admin.isPlatformAdmin || admin.permissions.some((permission) => ['poa.write', 'customers.write'].includes(permission))
   // The document route requires both; it also checks the tenant and records the reason.
@@ -46,6 +54,18 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
         <h2 className="font-semibold">Mejlmall för fullmaktsbekräftelse behöver uppdateras</h2>
         <p className="mt-1">{POA_CONFIRMATION_TEMPLATE_WARNING}</p>
         <ul className="mt-2 list-disc pl-5">{staleCompanyIds.map((id) => <li key={id}>{companyName.get(id) || id}</li>)}</ul>
+      </section> : null}
+      {purposeTemplateReports.length > 0 ? <section role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
+        <h2 className="font-semibold">Mejlmallar som inte visar vad fullmakten omfattar</h2>
+        <p className="mt-1">{POA_PURPOSE_TEMPLATE_WARNING}</p>
+        <ul className="mt-2 list-disc pl-5">{purposeTemplateReports.map((report) => <li key={`${report.companyId}:${report.templateKey}`}>
+          {companyName.get(report.companyId) || report.companyId} ({report.templateKey}): {report.findings.map((finding) => POA_PURPOSE_TEMPLATE_FINDING_TEXT[finding]).join('; ')}
+        </li>)}</ul>
+      </section> : null}
+      {contradictingLegalCompanyIds.length > 0 ? <section role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
+        <h2 className="font-semibold">Fullmaktstext som säger mindre än fullmakten omfattar</h2>
+        <p className="mt-1">{POA_LEGAL_TEXT_CONTRADICTION_WARNING}</p>
+        <ul className="mt-2 list-disc pl-5">{contradictingLegalCompanyIds.map((id) => <li key={id}>{companyName.get(id) || id}</li>)}</ul>
       </section> : null}
       <form method="get" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4">
         {admin.isPlatformAdmin && <label className="text-sm font-semibold text-slate-700">Bolag
@@ -69,10 +89,13 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
               const poa = power as Record<string, unknown>, customer = object(power.customer), company = object(power.company)
               const proof = poaMailEvidence(poa), validity = poaValidityStatus(poa), status = validity.state
               const id = text(poa.id), documentUrl = `/api/admin/powers-of-attorney/${encodeURIComponent(id)}/document`
+              const purposes = poaPurposeLabels(storedPoaScopes(poa))
               return <tr key={id} className="align-top">
                 {admin.isPlatformAdmin ? <td className="px-5 py-4">{text(company.legal_name) || text(company.name) || '—'}</td> : null}
                 <td className="px-5 py-4"><Link className="font-semibold underline" href={`/admin/customers/${encodeURIComponent(text(poa.customer_id))}`}>{text(customer.company_name) || text(customer.full_name) || 'Öppna kund'}</Link><div className="mt-1 text-slate-600">{text(customer.customer_number)}</div></td>
                 <td className="max-w-md px-5 py-4"><div>{text(poa.reference) || 'Fullmakt'}</div><div className="mt-1 break-all text-slate-600">Verifikatsnummer: {proof.verificationReference ?? 'Behöver kompletteras'}</div>
+                  {purposes.length ? <div className="mt-2 text-slate-700"><div className="font-semibold">Fullmakten omfattar</div><ul className="mt-1 list-disc pl-5">{purposes.map((purpose) => <li key={purpose}>{purpose}</li>)}</ul></div>
+                    : <div className="mt-2 text-slate-600">Omfattning framgår av den godkända fullmaktstexten.</div>}
                   {power.reviewRequests.map((review) => {
                     const reply = object(object(review.metadata).counterparty_reply)
                     return reply.requires_review === true ? <details key={text(review.id)} className="mt-3 rounded-xl bg-amber-50 p-3"><summary className="cursor-pointer font-semibold text-amber-900">Motparten begär åtgärd</summary>

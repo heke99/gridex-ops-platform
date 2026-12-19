@@ -6,7 +6,8 @@ import { sampleEmailVariablesForEvent } from '@/lib/email/eventVariableContracts
 import { canQueueLegalCompanyEmail, type CompanyEmailSenderConfiguration } from '@/lib/email/companyEmailSettings'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
-import { POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING, poaConfirmationTemplateIsStale } from '@/lib/customers/poaConfirmationTemplate'
+import { POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING, POA_PURPOSE_TEMPLATE_FINDING_TEXT, POA_PURPOSE_TEMPLATE_KEYS,
+  POA_PURPOSE_TEMPLATE_WARNING, poaConfirmationTemplateIsStale, poaPurposeTemplateFindings } from '@/lib/customers/poaConfirmationTemplate'
 
 export type CustomerApplicationAutomationReadiness = {
   ready: boolean
@@ -127,6 +128,11 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
   if (!checks.manual_operations_mailbox_ready) blockers.push('Verifierad production-mailbox för manuell nätägarkommunikation saknas.')
   // A saved fullmakt confirmation that still promises a fixed 12 months is kept as saved; staff update it.
   if (poaConfirmationTemplateIsStale(templatesByKey.get(POA_CONFIRMATION_TEMPLATE_KEY))) warnings.push(POA_CONFIRMATION_TEMPLATE_WARNING)
+  // AVT-026/AVT-067: a saved confirmation text that contradicts, or cannot show, what the fullmakt covers is reported, never rewritten.
+  for (const key of POA_PURPOSE_TEMPLATE_KEYS) {
+    const findings = poaPurposeTemplateFindings(templatesByKey.get(key))
+    if (findings.length) warnings.push(`${POA_PURPOSE_TEMPLATE_WARNING} Mall ${key}: ${findings.map((finding) => POA_PURPOSE_TEMPLATE_FINDING_TEXT[finding]).join('; ')}.`)
+  }
   if (!checks.grid_owner_email_contacts_available) warnings.push('Ingen aktiv nätägarkontakt via e-post hittades; berörda nätområden kommer kräva manuell granskning.')
 
   return { ready: blockers.length === 0, blockers, warnings, checks }

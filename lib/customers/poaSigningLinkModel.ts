@@ -5,6 +5,7 @@ import { canonicalSwedishPersonalNumber } from '@/lib/validation/customerFields'
 import { poaValidityErrorMessage } from './poaValidity'
 import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 import { hasOnlineSignaturePoaArchive, hasPoaSigningLinkArchive, powerOfAttorneyIsWithinValidity } from './poaReadiness'
+import { poaPurposeSentence, storedPoaScopes } from './poaPurposes'
 
 export const POA_SIGNING_LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
@@ -161,4 +162,12 @@ const ERRORS: Record<string, string> = {
 /** A staff-safe message for a database refusal; unknown errors stay generic. */
 export function poaSigningLinkErrorMessage(code: string): string {
   return ERRORS[code] ?? poaValidityErrorMessage(code) ?? 'Fullmaktslänken kunde inte hanteras. Läs om kundkortet och försök igen.'
+}
+
+/** The confirmation mail's attachment note, naming what the signed fullmakt
+ * covers (AVT-026/AVT-067). It fills {{agreement_pdf_note}}, so a company's
+ * saved template shows the purposes without its text being changed. */
+export function poaConfirmationPurposeNote(poa: Record<string, unknown> | null | undefined): string {
+  const purposes = poaPurposeSentence(storedPoaScopes(poa))
+  return purposes ? `Din fullmakt bifogas som PDF. ${purposes}` : 'Din fullmakt bifogas som PDF.'
 }

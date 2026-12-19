@@ -4,6 +4,7 @@ import { CONTRACT_START_DATE_PENDING_TEXT } from '@/lib/email/contractStartDate'
 import type { EmailAttachment } from '@/lib/email/providers/types'
 import { customerLegalAcceptanceCategoryForModule } from '@/lib/legal/customerDocumentPackage'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
+import { POA_PURPOSE_INTRO, poaPurposeLabels } from '@/lib/customers/poaPurposes'
 import {
   contractBillingEndText,
   powerOfAttorneyValidityText,
@@ -132,6 +133,8 @@ export type AgreementPdfInput = {
   powerOfAttorney?: PowerOfAttorneyChoice
   /** The given fullmakt's stored validity (valid_from/valid_to), printed when known. */
   powerOfAttorneyValidity?: { validFrom?: string | null; validTo?: string | null } | null
+  /** The given fullmakt's signed scopes; its purposes are listed (AVT-026/AVT-067). */
+  powerOfAttorneyScopes?: readonly string[] | null
   /** Print how the contract runs and how billing ends (all current callers pass true). */
   includeBillingEnd?: boolean
   signatureSnapshotSha256?: string | null
@@ -272,6 +275,11 @@ function addWrapped(lines: PdfLine[], text: string, style: PdfLine['style'] = 'b
   for (const wrapped of wrapLine(text, maxLength)) lines.push({ text: wrapped, style })
 }
 
+/** The agreement document's lines, as printed. */
+export function buildAgreementPdfLines(input: AgreementPdfInput): PdfLine[] {
+  return agreementLines(input)
+}
+
 function agreementLines(input: AgreementPdfInput): PdfLine[] {
   const lines: PdfLine[] = []
   const brand = input.brandName?.trim() || input.companyName
@@ -321,6 +329,11 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
       : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
     const validity = sections.powerOfAttorney.choice === 'given' ? powerOfAttorneyValidityText(input.powerOfAttorneyValidity) : null
     if (validity) addWrapped(lines, validity)
+    const purposes = sections.powerOfAttorney.choice === 'given' ? poaPurposeLabels(input.powerOfAttorneyScopes ?? []) : []
+    if (purposes.length) {
+      addWrapped(lines, POA_PURPOSE_INTRO)
+      for (const purpose of purposes) addWrapped(lines, `- ${purpose}`)
+    }
   }
 
   lines.push({ text: '' })
