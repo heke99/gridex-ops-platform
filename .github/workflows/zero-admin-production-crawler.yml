@@ -28,7 +28,7 @@ jobs:
       GRIDEX_E2E_BROWSER_PASSWORD: ${{ secrets.GRIDEX_E2E_SUPERADMIN_PASSWORD }}
       GRIDEX_E2E_CRAWLER_MAX_PAGES: '260'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
