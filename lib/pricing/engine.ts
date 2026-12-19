@@ -2,6 +2,7 @@ import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantDb } from "@/lib/supabase/tenantDb";
 import {
   isPriceArea,
   normalizeBillingMonth,
@@ -140,6 +141,111 @@ async function loadBillingUnderlay(
     .single();
   if (error) throw error;
   return data as Record<string, unknown>;
+}
+
+const CREDITABLE_PRELIMINARY_STATUSES = new Set(["issued", "sent", "paid", "overdue"]);
+const RECONCILIATION_CREDIT_BASIS_INVALID =
+  "reconciliation_credit_basis_invalid: Krediten av den preliminära fakturan kräver fakturans egna sparade rader i samma bolag.";
+
+function minorUnits(value: unknown): number | null {
+  const parsed = numberValue(value);
+  if (parsed === null) return null;
+  const minor = Math.round(parsed * 100);
+  return Math.abs(parsed * 100 - minor) < 1e-6 ? minor : null;
+}
+
+const negatedMinor = (minor: number) => (minor === 0 ? 0 : -minor) / 100;
+
+/**
+ * FK-12 P7 (owner decision 2026-12-19): the credit of a preliminary invoice is
+ * exactly the issued invoice's stored lines (customer_invoice_lines, already
+ * capped), negated line by line. It is never recalculated from the price list.
+ */
+async function storedPreliminaryCredit(
+  companyId: string,
+  underlayRow: Record<string, unknown>,
+  underlay: BillingUnderlayInput,
+  periodLabel: string,
+): Promise<PricingPreviewResult> {
+  const failed = (): PricingPreviewResult => finalizePricingPreview({
+    billingUnderlayId: underlay.billingUnderlayId ?? null,
+    lines: [],
+    warnings: [],
+    errors: [RECONCILIATION_CREDIT_BASIS_INVALID],
+  });
+  const payload = isObject(underlayRow.payload) ? underlayRow.payload : {};
+  const invoiceId = stringValue(payload.credited_invoice_id);
+  const expectedLines = numberValue(payload.credited_line_count);
+  if (!invoiceId || !underlay.reconciliationOf || !underlay.customerId || expectedLines === null || expectedLines < 1)
+    return failed();
+  const db = tenantDb(companyId);
+  const invoiceRead = await (db.from("customer_invoices")
+    .select("id,customer_id,billing_underlay_id,status,invoice_number,source_system,amount_ex_vat,vat_amount,amount_inc_vat") as
+      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("id", invoiceId)
+    .maybeSingle();
+  if (invoiceRead.error) throw invoiceRead.error;
+  const invoice = isObject(invoiceRead.data) ? invoiceRead.data : null;
+  if (!invoice || stringValue(invoice.billing_underlay_id) !== underlay.reconciliationOf
+    || stringValue(invoice.customer_id) !== underlay.customerId
+    || !CREDITABLE_PRELIMINARY_STATUSES.has(String(invoice.status))
+    || ["invoice_group_v1", "invoice_price_series_test_v1"].includes(String(invoice.source_system))) return failed();
+  const linesRead = await (db.from("customer_invoice_lines")
+    .select("id,line_type,description,quantity,unit,unit_price,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order") as
+      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("invoice_id", invoiceId)
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+  if (linesRead.error) throw linesRead.error;
+  const stored = ((linesRead.data ?? []) as Record<string, unknown>[]);
+  if (stored.length !== expectedLines) return failed();
+  let ex = 0, vat = 0, inc = 0;
+  const lines = [];
+  for (const [index, line] of stored.entries()) {
+    const lineEx = minorUnits(line.amount_ex_vat), lineVat = minorUnits(line.vat_amount), lineInc = minorUnits(line.amount_inc_vat);
+    const vatRate = numberValue(line.vat_rate);
+    if (lineEx === null || lineVat === null || lineInc === null || lineInc !== lineEx + lineVat
+      || vatRate === null || vatRate < 0 || vatRate > 1) return failed();
+    ex += lineEx; vat += lineVat; inc += lineInc;
+    const unitPrice = numberValue(line.unit_price);
+    lines.push({
+      lineType: stringValue(line.line_type) ?? "credit",
+      description: `Avräkning ${periodLabel} (preliminär faktura ${stringValue(invoice.invoice_number) ?? invoiceId} krediteras) – ${stringValue(line.description) ?? ""}`,
+      quantity: numberValue(line.quantity),
+      unit: stringValue(line.unit) ?? "",
+      unitPriceExVat: unitPrice === null ? null : unitPrice === 0 ? 0 : -unitPrice,
+      amountExVat: negatedMinor(lineEx),
+      vatRate,
+      vatAmount: negatedMinor(lineVat),
+      amountIncVat: negatedMinor(lineInc),
+      sortOrder: index + 1,
+      metadata: {
+        vat_rate_explicit: true,
+        energy_direction: "consumption_correction",
+        settlement_type: "credit_invoice",
+        reconciliation_role: "credit_preliminary",
+        reconciliation_of: underlay.reconciliationOf,
+        credited_invoice_id: invoiceId,
+        credited_invoice_line_id: stringValue(line.id),
+      },
+    });
+  }
+  const invoiceInc = minorUnits(invoice.amount_inc_vat);
+  const invoiceEx = invoice.amount_ex_vat == null ? null : minorUnits(invoice.amount_ex_vat);
+  const invoiceVat = invoice.vat_amount == null ? null : minorUnits(invoice.vat_amount);
+  if (invoiceInc === null || invoiceInc <= 0 || inc !== invoiceInc
+    || (invoice.amount_ex_vat != null && invoiceEx !== ex) || (invoice.vat_amount != null && invoiceVat !== vat))
+    return failed();
+  return {
+    status: "success",
+    billingUnderlayId: underlay.billingUnderlayId ?? null,
+    totalExVat: negatedMinor(ex),
+    vatAmount: negatedMinor(vat),
+    totalIncVat: negatedMinor(inc),
+    lines,
+    warnings: [],
+    errors: [],
+  };
 }
 
 async function loadContract(
@@ -510,10 +616,22 @@ export async function calculatePricingPreviewForUnderlay(input: {
   const priceMonth = /^\d{4}-\d{2}-\d{2}$/.test(underlay.periodStart)
     ? underlay.periodStart.slice(0, 7)
     : billingMonth;
+  const reconciliationRole = isObject(underlayRow.payload)
+    ? stringValue(underlayRow.payload.reconciliation_role)
+    : null;
+  // FK-12 P7: the preliminary credit is the issued invoice's stored lines.
+  if (underlay.reconciliationOf && reconciliationRole === "credit_preliminary") {
+    const credit = await storedPreliminaryCredit(input.companyId, underlayRow, underlay, priceMonth);
+    const pricingRunId = await persistPreview(credit);
+    return { ...credit, pricingRunId };
+  }
+  // The final invoice of a credited preliminary period is a full invoice: the
+  // credit took every preliminary line, fixed fees and capped discounts too.
+  const chargeFinal = Boolean(underlay.reconciliationOf) && reconciliationRole === "charge_final";
   // Fixed monthly/invoice fees were charged on the preliminary invoice.
   const energyComponentsOnly =
     underlay.energyDirection === "consumption_correction" ||
-    Boolean(underlay.reconciliationOf);
+    (Boolean(underlay.reconciliationOf) && !chargeFinal);
 
   if (underlay.energyDirection === "production") {
     let productionResult: PricingPreviewResult;
@@ -684,7 +802,9 @@ export async function calculatePricingPreviewForUnderlay(input: {
     ), invoiceDecimal(0));
 
   const component = calculatePriceComponents({
-    underlay,
+    // A final invoice caps its own discounts again (priceComponentCalculator
+    // skips the cap for runs that mirror earlier lines).
+    underlay: chargeFinal ? { ...underlay, reconciliationOf: null } : underlay,
     components: energyComponentsOnly
       ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
       : config.priceComponents,
