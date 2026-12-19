@@ -950,8 +950,11 @@ export async function createCustomerInternalNoteAction(
   const customerId = formValue(formData, "customer_id") ?? "";
   const body = (formValue(formData, "body") ?? "").trim();
 
-  if (!customerId || !body) {
-    throw new Error("Customer ID eller anteckning saknas");
+  if (!customerId) {
+    throw new Error("Kunden kunde inte hittas. Ladda om sidan och försök igen.");
+  }
+  if (!body) {
+    throw new Error("Skriv en anteckning först.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);

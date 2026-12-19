@@ -29,7 +29,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
     "";
 
   if (!switchRequestId) {
-    throw new Error("switch_request_id saknas");
+    throw new Error("Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   const switchRequest = await getSupplierSwitchRequestById(
@@ -37,7 +37,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
     switchRequestId,
   );
   if (!switchRequest) {
-    throw new Error("Switch request hittades inte");
+    throw new Error("Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.");
   }
   await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
@@ -50,7 +50,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
   if (automation.blocked) {
     throw new Error(
       automation.blockers[0]?.message ??
-        "Z03 kan inte skickas ännu: sändfönster eller readiness blockerar utskicket.",
+        "Bytet kan inte skickas än. Det är för tidigt, eller så saknas uppgifter.",
     );
   }
 
@@ -78,11 +78,11 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     "") as "Z03" | "Z05" | "Z09" | "";
 
   if (!switchRequestId) {
-    throw new Error("switch_request_id saknas");
+    throw new Error("Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   if (step !== "Z03" && step !== "Z05" && step !== "Z09") {
-    throw new Error("message_type/step måste vara Z03, Z05 eller Z09");
+    throw new Error("Ogiltigt steg i leverantörsbytet. Ladda om sidan och försök igen.");
   }
 
   const switchRequest = await getSupplierSwitchRequestById(
@@ -90,7 +90,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     switchRequestId,
   );
   if (!switchRequest) {
-    throw new Error("Switch request hittades inte");
+    throw new Error("Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.");
   }
   await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
@@ -103,7 +103,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     if (automation.blocked) {
       throw new Error(
         automation.blockers[0]?.message ??
-          "Z03 kan inte skickas ännu: sändfönster eller readiness blockerar utskicket.",
+          "Bytet kan inte skickas än. Det är för tidigt, eller så saknas uppgifter.",
       );
     }
   } else {
