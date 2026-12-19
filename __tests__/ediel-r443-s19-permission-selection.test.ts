@@ -93,3 +93,42 @@ it('P26 holds an explicitly declared sharing request without holding ordinary S1
   const sharing = { ...message, message_intent: 'energy_sharing' }
   expect(decideProdatAperak({ message: sharing, testKind: 'AGT' })).toMatchObject({kind:'manual_review',outcome:null})
 })
+
+it.each(['S18', 'Z13VH'])('Z13 ignores history markers in the line reference %s', reference => {
+  for (const alphabet of alphabets) {
+    expect(classify('Z13', ['S17'], reference, alphabet)).toMatchObject({
+      variant: 'Z13V', applicationValidity: 'valid', manualReviewReason: null,
+    })
+  }
+})
+
+it.each([['S17', 'S18'], ['S18', 'S17']])('Z13 cannot assign one profile to %s followed by %s', (first, second) => {
+  expect(classify('Z13', [first, second], 'CASE')).toMatchObject({
+    variant: 'unknown', applicationValidity: 'uncertain', manualReviewReason: expect.any(String),
+  })
+  expect(classify('Z13', [first, first], 'CASE')).toMatchObject({
+    variant: first === 'S18' ? 'Z13VH' : 'Z13V', applicationValidity: 'valid',
+  })
+})
+
+it.each(['Z13', 'Z18'])('%s does not treat a P26 S19 reason as ordinary valid permission data', code => {
+  const message = permissionAckMessage(code, 'S19', null, code === 'Z18' ? 'B79' : null)
+  const result = selectRuleProfile({ message })
+  expect(result.requiresSharingReview).toBeUndefined()
+  expect(result.variant).toBe('unknown')
+  expect(result.applicationValidity).not.toBe('valid')
+})
+
+it.each(['Z13', 'Z18'])('%s requires exactly one field 223 per object even for identical reasons', code => {
+  const first = permissionAckObject(code, 'S17', null, null, '1', 'FIRST')
+  const second = permissionAckObject(code, 'S17', null, null, '2', 'SECOND')
+  const index = second.findIndex(part => part[0] === 'CCI' && part[2] === 'Z13')
+  expect(index).toBeGreaterThan(-1)
+  for (const repeats of [0, 1, 2]) {
+    const objects = [...first, ...second.slice(0, index),
+      ...Array.from({ length: repeats }, () => second.slice(index, index + 2)).flat(),
+      ...second.slice(index + 2)]
+    const message = permissionAckMessage(code, 'S17', null, null, alphabets[0], objects)
+    expect(selectRuleProfile({ message }).variant).toBe(repeats === 1 ? code + 'V' : 'unknown')
+  }
+})
