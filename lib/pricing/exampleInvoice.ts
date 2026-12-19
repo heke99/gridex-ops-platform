@@ -22,8 +22,11 @@ export function exampleInvoiceForRows(input: {
   components: CommercialPriceComponent[];
   quantityKwh: number;
   energyPriceOrePerKwh: number;
-  /** The contract's own monthly and invoice fee fields, when filled in. */
-  standardFees?: { monthlyFeeSek: number | null; invoiceFeeSek: number | null };
+  /**
+   * The contract's own monthly fee field, when filled in. The invoice fee is
+   * removed (9 kap. 27 § ellagen); a value sent by older callers is ignored.
+   */
+  standardFees?: { monthlyFeeSek: number | null; invoiceFeeSek?: number | null };
   /** Which shares of the energy price exist, as real billing has them. */
   contractType?: CanonicalContractType;
   /**
@@ -56,8 +59,7 @@ export function exampleInvoiceForRows(input: {
   };
 
   const standardRows = [
-    standardFeeRow("monthly_fee", "Månadsavgift", input.standardFees?.monthlyFeeSek, "sek_month"),
-    standardFeeRow("invoice_fee", "Fakturaavgift", input.standardFees?.invoiceFeeSek, "sek_invoice"),
+    standardFeeRow("monthly_fee", "Månadsavgift", input.standardFees?.monthlyFeeSek),
   ].filter((row): row is CommercialPriceComponent => row !== null);
 
   const components = [...standardRows, ...input.components]
@@ -124,10 +126,9 @@ export function exampleInvoiceForRows(input: {
 }
 
 function standardFeeRow(
-  code: "monthly_fee" | "invoice_fee",
+  code: "monthly_fee",
   name: string,
   amount: number | null | undefined,
-  unit: "sek_month" | "sek_invoice",
 ): CommercialPriceComponent | null {
   if (amount === null || amount === undefined || !Number.isFinite(amount) || amount <= 0)
     return null;
@@ -140,8 +141,8 @@ function standardFeeRow(
     customer_description: null,
     component_type: code,
     amount,
-    unit,
-    calculation_type: unit === "sek_month" ? "per_month" : "per_invoice",
+    unit: "sek_month",
+    calculation_type: "per_month",
     calculation_base: null,
     vat_treatment: "standard",
     selection_policy: "mandatory",
@@ -149,11 +150,11 @@ function standardFeeRow(
     customer_can_deselect: false,
     admin_must_select: false,
     informational_only: false,
-    lifecycle: unit === "sek_month" ? "recurring" : "per_invoice",
+    lifecycle: "recurring",
     periodization_rule: "full_month",
     invoice_line_name: name,
     accounting_classification: "electricity_revenue",
-    sort_order: code === "monthly_fee" ? 100 : 110,
+    sort_order: 100,
     valid_from: null,
     valid_to: null,
     conditions: {

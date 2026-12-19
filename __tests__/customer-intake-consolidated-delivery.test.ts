@@ -15,7 +15,7 @@ function intakeForm(fields: Record<string, string>) {
   for (const [key, value] of Object.entries({ customerType: 'private', firstName: 'Anna', lastName: 'Test', email: 'anna@example.invalid', ...fields })) form.set(key, value)
   return form
 }
-const offer = { id: '30000000-0000-4000-8000-000000000003', spot_markup_ore_per_kwh: 4, monthly_fee_sek: 49, invoice_fee_sek: 19, vat_rate: 0.25, optional_fee_lines: [] }
+const offer = { id: '30000000-0000-4000-8000-000000000003', spot_markup_ore_per_kwh: 4, monthly_fee_sek: 49, invoice_fee_sek: 0, vat_rate: 0.25, optional_fee_lines: [] }
 
 describe('admin customer intake', () => {
   it('carries the explicit choice from the form into params, form values and the first price snapshot', () => {
@@ -25,7 +25,16 @@ describe('admin customer intake', () => {
     expect(validateCreateCustomerParams(params).invoiceDeliveryMethod).toBeUndefined()
     expect(getFormValues(form).invoiceDeliveryMethod).toBe('email')
     expect(buildIntakePriceSnapshot(params, offer, 'variable_monthly')).toMatchObject({ pricing_model: 'variable_monthly', invoice_delivery_method: 'email',
-      snapshot_json: { invoice_delivery_method: 'email', offerId: offer.id, spotMarkupOrePerKwh: 4, monthlyFeeSek: 49, invoiceFeeSek: 19 } })
+      snapshot_json: { invoice_delivery_method: 'email', offerId: offer.id, spotMarkupOrePerKwh: 4, monthlyFeeSek: 49 } })
+    // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen).
+    expect(buildIntakePriceSnapshot(params, offer, 'variable_monthly').snapshot_json).not.toHaveProperty('invoiceFeeSek')
+  })
+
+  it('refuses an invoice fee from the removed intake field or a stored offer', () => {
+    const params = buildCreateCustomerParams(intakeForm({ invoiceDeliveryMethod: 'email' }), actor, company)
+    expect(() => buildIntakePriceSnapshot({ ...params, invoiceFeeSek: 19 }, offer, 'variable_monthly')).toThrow(/avgift för fakturan.*9 kap\. 27 § ellagen/)
+    expect(() => buildIntakePriceSnapshot(params, { ...offer, invoice_fee_sek: 19 }, 'variable_monthly')).toThrow(/avgift för fakturan/)
+    expect(() => buildIntakePriceSnapshot({ ...params, invoiceFeeSek: 0 }, offer, 'variable_monthly')).not.toThrow()
   })
 
   it.each<Record<string, string>>([{}, { invoiceDeliveryMethod: '' }, { invoiceDeliveryMethod: 'e_invoice' }, { invoiceEmail: 'faktura@example.invalid', billingAddressSameAsSite: 'on' }])(

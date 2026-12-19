@@ -10,7 +10,9 @@ describe('frozen signed-agreement prices', () => {
   it('uses frozen price components when an optional scalar is null', () => {
     expect(frozenPriceSummary({ monthly_fee_sek: null, price_components_snapshot: [{ component_code: 'monthly_fee', component_type: 'fixed_monthly_fee', calculation_type: 'fixed_monthly', amount: 49, unit: 'sek_month', name: 'Månadsavgift' }] })).toBe('Månadsavgift: 49 kr/mån exkl. moms')
   })
-  it('preserves an explicitly frozen zero fee', () => {
-    expect(frozenPriceSummary({ monthly_fee_sek: 0, invoice_fee_sek: '0' })).toBe('0 kr/mån, 0 kr/faktura')
+  it('preserves an explicitly frozen zero fee and never shows the removed invoice fee', () => {
+    // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen).
+    expect(frozenPriceSummary({ monthly_fee_sek: 0, invoice_fee_sek: '0' })).toBe('0 kr/mån')
+    expect(frozenPriceSummary({ monthly_fee_sek: 0, invoice_fee_sek: 19 })).toBe('0 kr/mån')
   })
 })

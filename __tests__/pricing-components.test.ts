@@ -159,8 +159,9 @@ describe("calculatePriceComponents", () => {
       baseAmountExVat: 0,
       vatRate: 0.25,
     });
-    expect(zero.lines).toHaveLength(1);
-    expect(zero.lines[0].amountExVat).toBe(0);
+    // Owner decision 2026-12-19: the 0 kr marker never becomes an invoice row.
+    expect(zero.errors).toEqual([]);
+    expect(zero.lines).toHaveLength(0);
   });
 
   it("applies a per-kWh discount as a negative line with negative VAT", () => {

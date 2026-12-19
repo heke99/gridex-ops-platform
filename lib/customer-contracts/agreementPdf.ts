@@ -94,6 +94,7 @@ export type AgreementPdfInput = {
   tenantSnapshotSha256?: string | null
   evidenceId?: string | null
   monthlyFeeSek?: number | null
+  /** @deprecated Ignored: an electricity contract has no invoice fee (9 kap. 27 § ellagen). */
   invoiceFeeSek?: number | null
   spotMarkupOrePerKwh?: number | null
   fixedPriceOrePerKwh?: number | null
@@ -248,7 +249,6 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   const contractTypeLabel = customerContractTypeLabel(input.contractType)
   const priceLines = input.priceLines ?? [
     formatAmount(input.monthlyFeeSek, 'kr/mån'),
-    formatAmount(input.invoiceFeeSek, 'kr/faktura'),
     formatAmount(input.spotMarkupOrePerKwh, 'öre/kWh spotpåslag'),
     formatAmount(input.variableFeeOrePerKwh, 'öre/kWh rörlig avgift'),
     formatAmount(input.fixedPriceOrePerKwh, 'öre/kWh fast pris'),

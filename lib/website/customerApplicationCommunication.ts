@@ -9,7 +9,7 @@ import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } fr
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
-import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/frozenPriceDisplay";
+import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/customerPriceText";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,

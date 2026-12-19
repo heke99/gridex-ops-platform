@@ -47,25 +47,27 @@ describe("canonical invoice fee", () => {
     expect(canonicalInvoiceFeeFromSnapshot(snapshot(19))).toBe(19);
   });
 
-  it("requires an explicit value for publication", () => {
-    expect(() => parseCanonicalInvoiceFee("", { required: true })).toThrow(
-      /Ange 0/,
-    );
+  it("records 0 kr when the removed field is not sent (owner 2026-12-19)", () => {
+    expect(parseCanonicalInvoiceFee("", { required: true })).toBe(0);
+    expect(parseCanonicalInvoiceFee(undefined, { required: true })).toBe(0);
     expect(parseCanonicalInvoiceFee("", { required: false })).toBeNull();
     expect(() => parseCanonicalInvoiceFee("NaN")).toThrow(/numeriskt/);
     expect(() => parseCanonicalInvoiceFee(-1)).toThrow(/negativ/);
   });
 
-  it("keeps a hidden fee canonical and calculation-ready", () => {
-    const readiness = assessCanonicalInvoiceFee({
-      rowAmount: 29,
-      snapshot: snapshot(29, false),
-    });
-    expect(readiness).toMatchObject({
-      status: "ready",
-      amount: 29,
-      website_card_visible: false,
-    });
+  it("never makes a stored positive fee quotable or publishable", () => {
+    expect(
+      assessCanonicalInvoiceFee({ rowAmount: 29, snapshot: snapshot(29, true) }),
+    ).toEqual({ status: "blocked", code: "invoice_fee_forbidden" });
+    expect(
+      assessCanonicalInvoiceFee({ rowAmount: 29, snapshot: snapshot(0) }),
+    ).toEqual({ status: "blocked", code: "invoice_fee_forbidden" });
+  });
+
+  it("never shows the 0 kr marker, even when an older snapshot said so", () => {
+    expect(
+      assessCanonicalInvoiceFee({ rowAmount: 0, snapshot: snapshot(0, true) }),
+    ).toMatchObject({ status: "ready", amount: 0, website_card_visible: false });
   });
 
   it("detects missing, conflict and ambiguous components", () => {
@@ -74,6 +76,9 @@ describe("canonical invoice fee", () => {
     ).toEqual({ status: "blocked", code: "invoice_fee_missing" });
     expect(
       assessCanonicalInvoiceFee({ rowAmount: 19, snapshot: snapshot(29) }),
+    ).toMatchObject({ status: "blocked", code: "invoice_fee_forbidden" });
+    expect(
+      assessCanonicalInvoiceFee({ rowAmount: null, snapshot: snapshot(0) }),
     ).toMatchObject({ status: "blocked", code: "invoice_fee_conflict" });
     expect(
       assessCanonicalInvoiceFee({
@@ -97,7 +102,7 @@ describe("canonical invoice fee", () => {
         ],
       },
       amount: 0,
-      websiteCardVisible: false,
+      websiteCardVisible: true,
     });
     expect(result.price_components).toEqual([
       { component_code: "monthly_fee", amount: 49 },
@@ -107,7 +112,20 @@ describe("canonical invoice fee", () => {
         calculation_type: "per_invoice",
         unit: "sek_invoice",
         website_card_visible: false,
+        invoice_line_visible: false,
+        metadata: expect.objectContaining({
+          lifecycle: "per_invoice",
+          visibility: expect.objectContaining({
+            website_card: false,
+            quote_breakdown: false,
+            contract_document: false,
+            invoice: false,
+          }),
+        }),
       }),
     ]);
+    expect(() =>
+      upsertCanonicalInvoiceFeeComponent({ snapshot: {}, amount: 19 }),
+    ).toThrow(/avgift för fakturan/);
   });
 });

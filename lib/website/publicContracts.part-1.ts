@@ -9,6 +9,7 @@ import { publicReference } from "@/lib/integrations/publicReferences"
 import { buildCustomerLegalDocuments, customerLegalAcceptanceCategoryForModule, type CustomerLegalModuleVersion } from "@/lib/legal/customerDocumentPackage"
 import { PUBLIC_CONTRACT_ERROR_CODES, PublicContractSerializationError, type PublicContractPriceOption } from "@/lib/external-contracts/publicContractModel"
 import { canonicalSwedishPriceArea } from "@/lib/pricing/types"
+import { withoutInvoiceFeeRows } from "@/lib/pricing/electricityInvoiceFee"
 
 export type PublicLegalTextVersion = {
   id: string;
@@ -622,7 +623,6 @@ export function calculationPricingComponents(
   const candidates = [
     syntheticComponent({ code: "fixed_price", name: "Fast elpris", amount: offer.fixed_price_ore_per_kwh, unit: "ore_per_kwh", calculationType: "per_kwh", visible: visibility.fixed_price }),
     syntheticComponent({ code: "monthly_fee", name: "Månadsavgift", amount: offer.monthly_fee_sek, unit: "sek_month", calculationType: "per_month", visible: visibility.monthly_fee }),
-    syntheticComponent({ code: "invoice_fee", name: "Fakturaavgift", amount: offer.invoice_fee_sek, unit: "sek_invoice", calculationType: "per_invoice", visible: visibility.invoice_fee }),
     syntheticComponent({ code: "spot_markup", name: "Påslag", amount: offer.spot_markup_ore_per_kwh ?? offer.markup_ore_per_kwh, unit: "ore_per_kwh", calculationType: "per_kwh", visible: visibility.spot_markup }),
     syntheticComponent({ code: "variable_fee", name: "Rörlig avgift", amount: offer.variable_fee_ore_per_kwh, unit: "ore_per_kwh", calculationType: "per_kwh", visible: visibility.variable_fee }),
     syntheticComponent({ code: "green_energy_fee", name: "Miljöavgift", amount: offer.green_fee_value, unit: offer.green_fee_mode ?? "ore_per_kwh", calculationType: offer.green_fee_mode ?? "per_kwh", visible: visibility.green_energy_fee }),
@@ -641,7 +641,10 @@ export function calculationPricingComponents(
       seen.add(code);
     }
   }
-  return existing.sort(
+  // Owner decision 2026-12-19: an electricity contract has no invoice fee
+  // (9 kap. 27 § ellagen). The hidden 0 kr marker the database keeps for
+  // publication, or an older stored amount, is never shown or quoted.
+  return withoutInvoiceFeeRows(existing).sort(
     (a, b) =>
       (numberOrNull(a.priority) ?? 999) - (numberOrNull(b.priority) ?? 999) ||
       componentCode(a).localeCompare(componentCode(b)),

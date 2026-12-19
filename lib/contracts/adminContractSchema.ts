@@ -3,6 +3,10 @@ import { z } from "zod";
 import { slugifyContract } from "@/lib/contracts/slug";
 import { standardConsumptionVatPercent } from "@/lib/pricing/vat";
 import {
+  ELECTRICITY_INVOICE_FEE_SEK,
+  removedElectricityInvoiceFee,
+} from "@/lib/pricing/electricityInvoiceFee";
+import {
   commercialComponentSchema,
   periodizationRuleSaveProblem,
   commercialModelSchema,
@@ -248,7 +252,8 @@ export type ParsedAdminContractForm = {
   spotMarkupOrePerKwh: number | null;
   variableFeeOrePerKwh: number | null;
   monthlyFeeSek: number | null;
-  invoiceFeeSek: number | null;
+  /** Always 0: the electricity invoice fee is removed (9 kap. 27 § ellagen). */
+  invoiceFeeSek: 0;
   greenFeeMode: "none" | "sek_month" | "ore_per_kwh";
   greenFeeValue: number | null;
   bindingMonths: number | null;
@@ -438,10 +443,9 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     raw(formData, "monthly_fee_sek"),
     "Månadsavgift",
   );
-  const directInvoiceFeeSek = nonNegativeNullableNumber(
-    raw(formData, "invoice_fee_sek"),
-    "Fakturaavgift",
-  );
+  // Owner decision 2026-12-19: the invoice fee is removed from the form. An
+  // older form may still send it; only nothing or 0 is accepted.
+  removedElectricityInvoiceFee(raw(formData, "invoice_fee_sek"));
   const directGreenFeeValue = nonNegativeNullableNumber(
     raw(formData, "green_fee_value"),
     "Miljöavgift",
@@ -533,16 +537,10 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     component: componentMonthlyFee,
     label: "Månadsavgiften",
   });
-  const invoiceFeeSek = resolveCanonicalAmount({
-    direct: directInvoiceFeeSek,
-    component: componentInvoiceFee,
-    label: "Fakturaavgiften",
-  });
-  if (invoiceFeeSek === null) {
-    throw new Error(
-      "Fakturaavgift måste anges för avtalet. Ange 0 kr om avtalet är avgiftsfritt.",
-    );
-  }
+  // A stored invoice fee row is read only to refuse a positive amount; the
+  // contract always records the 0 kr the database requires.
+  removedElectricityInvoiceFee(componentInvoiceFee);
+  const invoiceFeeSek = ELECTRICITY_INVOICE_FEE_SEK;
 
   const componentGreenFeeMode =
     componentGreenFee?.unit === "sek_month"

@@ -5,6 +5,7 @@ import type { IntegrationApiClient } from "@/lib/integrations/apiAuth"
 import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 import { commonFixedPriceOrePerKwh, fixedAreaPricesFromSnapshot } from "@/lib/pricing/fixedAreaPricing"
+import { priceTextWithoutInvoiceFee } from "@/lib/pricing/electricityInvoiceFee"
 import { publicReference } from "@/lib/integrations/publicReferences"
 
 import { type PublicContractPriceOption } from "@/lib/external-contracts/publicContractModel"
@@ -47,10 +48,12 @@ export function publicContractResponse(offer: PublicContractOffer) {
   const portfolioMethod = publicPortfolioMethod(offer);
   const energyDirection = publicEnergyDirection(offer);
   const productionTerms = publicProductionTerms(offer);
-  const publicPriceText =
+  // Offers saved before the invoice fee was removed may still name it.
+  const publicPriceText = priceTextWithoutInvoiceFee(
     clean(offer.pricing_snapshot?.public_price_text) ??
-    offer.public_price_text ??
-    null;
+      offer.public_price_text ??
+      null,
+  );
   const customerTypes =
     offer.customer_type === "both"
       ? ["private", "business"]
@@ -73,10 +76,9 @@ export function publicContractResponse(offer: PublicContractOffer) {
     offer.monthly_fee_sek === null
       ? null
       : { amount: offer.monthly_fee_sek, currency: "SEK", unit: "month", vat_included: false, vat_rate: vatRate, website_visibility: visibilityMode("monthly_fee", websiteVisibility.monthly_fee), calculation_inclusion: "included" };
-  const invoiceFee =
-    offer.invoice_fee_sek === null
-      ? null
-      : { amount: offer.invoice_fee_sek, currency: "SEK", unit: "invoice", vat_included: false, vat_rate: vatRate, website_visibility: visibilityMode("invoice_fee", websiteVisibility.invoice_fee), calculation_inclusion: "included" };
+  // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). The key
+  // stays for API compatibility and is always null.
+  const invoiceFee = null;
   const markup =
     (offer.spot_markup_ore_per_kwh ?? offer.markup_ore_per_kwh) === null
       ? null
@@ -318,7 +320,7 @@ export function publicContractResponse(offer: PublicContractOffer) {
         : null,
     legal: legalBlock,
     monthly_fee_sek: offer.monthly_fee_sek,
-    invoice_fee_sek: offer.invoice_fee_sek,
+    invoice_fee_sek: null,
     markup_ore_per_kwh: offer.markup_ore_per_kwh,
     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
     variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,

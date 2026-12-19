@@ -148,7 +148,7 @@ describe("website quote invoice fee", () => {
     expect(persistWebsiteQuote).not.toHaveBeenCalled();
   });
 
-  it("preserves a published zero invoice fee", async () => {
+  it("quotes an offer with the hidden 0 kr marker and never shows it (owner 2026-12-19)", async () => {
     vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(0));
     vi.mocked(resolvePricingConfiguration).mockResolvedValue({
       vatRate: 0.25,
@@ -179,13 +179,11 @@ describe("website quote invoice fee", () => {
       startDate: "2026-09-01",
     });
 
-    expect(result.lines).toContainEqual(
-      expect.objectContaining({
-        component_code: "invoice_fee",
-        amount_ex_vat: 0,
-        amount_inc_vat: 0,
-      }),
+    expect(result.lines).not.toContainEqual(
+      expect.objectContaining({ component_code: "invoice_fee" }),
     );
+    expect(JSON.stringify(result.lines)).not.toMatch(/Fakturaavgift/);
+    expect(result.estimate.monthly_inc_vat).toBe(0);
   });
 
   it("rejects missing, conflicting and ambiguous invoice fees", async () => {
@@ -205,8 +203,8 @@ describe("website quote invoice fee", () => {
     ).rejects.toMatchObject({ code: "invoice_fee_missing" });
 
     vi.mocked(resolvePublicContractOffer).mockResolvedValue({
-      ...offer(19),
-      invoice_fee_sek: 29,
+      ...offer(0),
+      invoice_fee_sek: null,
     });
     await expect(
       calculateOfferQuote({

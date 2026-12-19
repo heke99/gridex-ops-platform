@@ -131,7 +131,10 @@ export function publicPortalContract(
     signature_snapshot_sha256: text(row.signature_snapshot_sha256),
     price_area: text(row.price_area_used),
     monthly_fee_sek: numberOrNull(row.monthly_fee_sek),
-    invoice_fee_sek: numberOrNull(row.invoice_fee_sek),
+    // Owner decision 2026-12-19: an electricity contract has no invoice fee
+    // (9 kap. 27 § ellagen). The field stays for API compatibility but never
+    // carries the hidden 0 kr marker or an older stored amount.
+    invoice_fee_sek: null,
     fixed_price_ore_per_kwh: numberOrNull(row.fixed_price_ore_per_kwh),
     markup_ore_per_kwh: separateVariableFee ? markup : markup ?? variableFee,
     ...(separateVariableFee ? { variable_fee_ore_per_kwh: variableFee } : {}),

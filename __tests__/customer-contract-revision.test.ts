@@ -18,9 +18,9 @@ describe('presence-aware unsigned agreement edit preparation',()=>{
   const f=form();f.set('starts_at','2026-11-01');expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:true,patch:{starts_at:'2026-11-01'},commercialChange:false})
  })
  it('keeps the same submitted command after its successful response is lost',()=>{
-  const f=proposal();f.set('invoice_fee_sek','25,50');f.set('auto_renew_present','1');f.set('starts_at','2026-12-01')
+  const f=proposal();f.set('monthly_fee_sek','25,50');f.set('auto_renew_present','1');f.set('starts_at','2026-12-01')
   const first=prepareUnsignedContractEdit(row(),f)
-  const reloaded={...row(),invoice_fee_sek:25.5,auto_renew_enabled:false,starts_at:'2026-12-01',updated_at:'2026-10-29T11:20:00.000001+00:00'}
+  const reloaded={...row(),monthly_fee_sek:25.5,auto_renew_enabled:false,starts_at:'2026-12-01',updated_at:'2026-10-29T11:20:00.000001+00:00'}
   const second=prepareUnsignedContractEdit(reloaded,f)
   expect(first.ok&&second.ok&&second.patch).toEqual(first.ok&&first.patch)
  })
@@ -28,7 +28,16 @@ describe('presence-aware unsigned agreement edit preparation',()=>{
   expect(unsignedRevisionBlocker({...row(),price_snapshot:{price_components:[{component_code:'electricity_certificate',amount:1.7}],base_components:[{source_type:'spot',price_area:'SE4',weight_percent:100}]}})).toBeNull()
  })
  it('preserves decimal commas, explicit zero and the raw microsecond comparison token',()=>{
-  const f=proposal();f.set('invoice_fee_sek','25,50');f.set('start_fee_sek','0');expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:true,expectedUpdatedAt:instant,patch:{invoice_fee_sek:25.5,start_fee_sek:0},commercialChange:true})
+  const f=proposal();f.set('monthly_fee_sek','25,50');f.set('start_fee_sek','0');expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:true,expectedUpdatedAt:instant,patch:{monthly_fee_sek:25.5,start_fee_sek:0},commercialChange:true})
+ })
+ // Owner decision 2026-12-19: the electricity invoice fee is removed (9 kap. 27 § ellagen).
+ it('refuses a new invoice fee but keeps 0 and an unchanged stored one',()=>{
+  const raise=proposal();raise.set('invoice_fee_sek','25,50')
+  expect(prepareUnsignedContractEdit(row(),raise)).toMatchObject({ok:false,field:'invoice_fee_sek',message:expect.stringMatching(/avgift för fakturan.*9 kap\. 27 § ellagen/)})
+  const zero=proposal();zero.set('invoice_fee_sek','0')
+  expect(prepareUnsignedContractEdit(row(),zero)).toMatchObject({ok:true,patch:{invoice_fee_sek:0}})
+  const unchanged=proposal();unchanged.set('invoice_fee_sek','19')
+  expect(prepareUnsignedContractEdit(row(),unchanged)).toMatchObject({ok:true,patch:{invoice_fee_sek:19}})
  })
  it('does not accept client-supplied identity, frozen evidence or operational billing fields in the patch',()=>{
   const f=form();for(const key of ['company_id','customer_id','signed_at','price_snapshot','actual_start_at','billing_ready_status'])f.set(key,'forged')

@@ -18,7 +18,7 @@ import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
-import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
+import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
@@ -104,7 +104,8 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export { frozenPriceSummary } from "./frozenPriceDisplay";
+// Customer-facing text leaves out the removed invoice fee (owner 2026-12-19).
+export { frozenPriceSummary } from "./customerPriceText";
 
 function legalVersionsForPdf(receipt: OnlineSignatureReceipt) {
   return receipt.legal_versions.map((raw, index) => {
@@ -822,7 +823,6 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     evidenceId: `signature-request:${receipt.request_id}`,
     priceLines: frozenPriceLines(receipt.pricing_snapshot),
     monthlyFeeSek: price.monthlyFeeSek,
-    invoiceFeeSek: price.invoiceFeeSek,
     spotMarkupOrePerKwh: price.spotMarkupOrePerKwh,
     fixedPriceOrePerKwh: price.fixedPriceOrePerKwh,
     variableFeeOrePerKwh: price.variableFeeOrePerKwh,

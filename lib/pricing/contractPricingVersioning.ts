@@ -1,10 +1,33 @@
 import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
-// AVT-059: the same text as ELECTRICITY_INVOICE_FEE_FORBIDDEN in
-// electricityInvoiceFee.ts. Kept here because the staging and regression
-// scripts load this file with only "@/lib/pricing/vat" resolvable.
+// AVT-059: the same texts as ELECTRICITY_INVOICE_FEE_FORBIDDEN and
+// ELECTRICITY_INVOICE_FEE_INVALID in electricityInvoiceFee.ts. Kept here
+// because the staging and regression scripts load this file with only
+// "@/lib/pricing/vat" resolvable.
 const INVOICE_FEE_FORBIDDEN =
-  "Elavtal får inte ha någon avgift för fakturan. Ange 0 kr i fakturaavgift. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+  "Elavtal får inte ha någon avgift för fakturan (9 kap. 27 § ellagen). Fakturaavgiften har tagits bort och kan inte anges. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+const INVOICE_FEE_INVALID =
+  "Fakturaavgiften har tagits bort. Lämna fältet tomt eller ange 0.";
+
+// Owner decision 2026-12-19: the invoice fee is removed. An older form may
+// still send it; nothing or 0 is accepted, anything else is refused.
+function removedInvoiceFee(value: unknown): 0 {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  )
+    return 0;
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(value.trim().replace(/\s/g, "").replace(",", "."))
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error(INVOICE_FEE_INVALID);
+  if (parsed > 0) throw new Error(INVOICE_FEE_FORBIDDEN);
+  return 0;
+}
 
 export type ContractPricingModel =
   | "spot"
@@ -641,12 +664,8 @@ export function normalizeContractPricing(
   const monthlyFeeSek = optionalNumber(input.monthlyFeeSek, "Månadsavgift", {
     min: 0,
   });
-  const invoiceFeeSek = optionalNumber(input.invoiceFeeSek, "Fakturaavgift", {
-    min: 0,
-  });
   // AVT-059: an electricity contract may not charge for the invoice.
-  if (invoiceFeeSek !== null && invoiceFeeSek > 0)
-    throw new Error(INVOICE_FEE_FORBIDDEN);
+  const invoiceFeeSek = removedInvoiceFee(input.invoiceFeeSek);
   const markupOrePerKwh = optionalNumber(
     input.markupOrePerKwh,
     "Generellt påslag",
@@ -989,17 +1008,22 @@ export function normalizeContractPricing(
       priority: 100,
       website_card_visible: websiteVisibility.monthly_fee,
     });
-  if (invoiceFeeSek !== null)
-    addComponent(components, {
-      component_code: "invoice_fee",
-      component_type: "invoice_fee",
-      name: "Fakturaavgift",
-      amount: invoiceFeeSek,
-      calculation_type: "per_invoice",
-      unit: "sek_invoice",
-      priority: 110,
-      website_card_visible: websiteVisibility.invoice_fee,
-    });
+  // The database requires an explicit 0 kr invoice fee before publication.
+  // It is a hidden marker: never on the website, in a quote or on an invoice.
+  addComponent(components, {
+    component_code: "invoice_fee",
+    component_type: "invoice_fee",
+    name: "Fakturaavgift",
+    amount: invoiceFeeSek,
+    calculation_type: "per_invoice",
+    unit: "sek_invoice",
+    priority: 110,
+    invoice_line_visible: false,
+    website_card_visible: false,
+    website_summary_visible: false,
+    website_visibility: "hidden",
+    metadata: { lifecycle: "per_invoice", statutory_no_invoice_fee: true },
+  });
   const effectiveSpotMarkupOrePerKwh = spotMarkupOrePerKwh ?? markupOrePerKwh;
   if (effectiveSpotMarkupOrePerKwh !== null)
     addComponent(components, {
@@ -1195,8 +1219,6 @@ export function normalizeContractPricing(
     );
   if (monthlyFeeSek !== null && websiteVisibility.monthly_fee)
     priceParts.push(`månadsavgift ${formatNumber(monthlyFeeSek)} kr`);
-  if (invoiceFeeSek !== null && websiteVisibility.invoice_fee)
-    priceParts.push(`fakturaavgift ${formatNumber(invoiceFeeSek)} kr/faktura`);
   if (greenFeeValue !== null && websiteVisibility.green_energy_fee)
     priceParts.push(
       `grön el ${formatNumber(greenFeeValue)} ${String(input.greenFeeMode) === "sek_month" ? "kr/mån" : "öre/kWh"}`,

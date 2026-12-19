@@ -10,6 +10,7 @@ import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
+import { ELECTRICITY_INVOICE_FEE_FORBIDDEN, ELECTRICITY_INVOICE_FEE_INVALID } from '@/lib/pricing/electricityInvoiceFee'
 import { getCustomerContractById } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { updateContractAction } from '@/components/admin/customers/contracts/actions'
@@ -84,7 +85,11 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     const raw = text(commandData.get(field)).replace(',', '.')
     const parsed = raw === '' ? null : Number(raw)
     if (parsed !== null && !Number.isFinite(parsed)) return {status: 'invalid', field, message: 'Ange ett giltigt belopp. Använd exempelvis 12,50 eller 0.'}
-    if (field === 'invoice_fee_sek' && parsed !== null && parsed < 0) return {status: 'invalid', field, message: 'Fakturaavgiften får inte vara negativ. Ange 0 om fakturaavgift saknas.'}
+    // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). An
+    // unchanged stored value from before the removal is left as it is.
+    if (field === 'invoice_fee_sek' && parsed !== null && parsed !== 0 && (before.invoice_fee_sek === null || before.invoice_fee_sek === undefined || Math.abs(parsed - before.invoice_fee_sek) > 1e-9)) {
+      return {status: 'invalid', field, message: parsed > 0 ? ELECTRICITY_INVOICE_FEE_FORBIDDEN : ELECTRICITY_INVOICE_FEE_INVALID}
+    }
     const next = field === 'vat_rate' && parsed !== null ? parsed / 100 : parsed
     const current = before[field] ?? null
     if (bound && (next === null || current === null ? next !== current : Math.abs(next - current) > 1e-9)) {

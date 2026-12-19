@@ -114,7 +114,6 @@ export default async function PricingPage() {
                 <option value="green_electricity_fee">Grön el-avgift</option>
                 <option value="el_certificate">Elcertifikat</option>
                 <option value="custom_addon">Kundanpassad tilläggsavgift</option>
-                <option value="invoice_fee">Fakturaavgift</option>
                 <option value="portfolio_price">Portföljpris</option>
                 <option value="mixed_price">Mixpris</option>
                 <option value="campaign_discount">Kampanjrabatt</option>

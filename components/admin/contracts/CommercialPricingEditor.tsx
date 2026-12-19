@@ -60,15 +60,15 @@ function ExampleInvoice({
   const container = useRef<HTMLDivElement>(null);
   const [standardFees, setStandardFees] = useState<{
     monthlyFeeSek: number | null;
-    invoiceFeeSek: number | null;
-  }>({ monthlyFeeSek: null, invoiceFeeSek: null });
+  }>({ monthlyFeeSek: null });
   const [shares, setShares] = useState<{
     spotWeightPercent: number | null;
     portfolioWeightPercent: number | null;
   }>({ spotWeightPercent: null, portfolioWeightPercent: null });
 
-  // The contract's monthly and invoice fee are plain form fields above this
-  // editor; read them from the surrounding form so the example is complete.
+  // The contract's monthly fee is a plain form field above this editor; read
+  // it from the surrounding form so the example is complete. There is no
+  // invoice fee (9 kap. 27 § ellagen).
   useEffect(() => {
     const form = container.current?.closest("form");
     if (!form) return;
@@ -81,7 +81,6 @@ function ExampleInvoice({
     const read = () => {
       setStandardFees({
         monthlyFeeSek: fee("monthly_fee_sek"),
-        invoiceFeeSek: fee("invoice_fee_sek"),
       });
       // A mix contract's shares decide which percent rows billing can price.
       setShares({
@@ -119,8 +118,8 @@ function ExampleInvoice({
         Ett ungefärligt exempel räknat med samma motor som faktureringen. Visar
         raderna som är förvalda; villkor som faktureringssätt och kundtyp
         tillämpas inte här, och rader per händelse kommer bara med när händelsen
-        inträffar. Månads- och fakturaavgiften ovan ingår; övriga avtalsavgifter
-        och avtalets kampanjrabatt ingår inte.
+        inträffar. Månadsavgiften ovan ingår; övriga avtalsavgifter och avtalets
+        kampanjrabatt ingår inte. Elavtal har ingen fakturaavgift.
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <label className="grid gap-1 text-xs font-bold text-slate-700">
@@ -858,11 +857,12 @@ export default function CommercialPricingEditor({
         Egna rader på fakturan
       </h3>
       <p className="mt-1 text-xs leading-5 text-indigo-900">
-        Månadsavgift, generell fakturaavgift, miljöavgift, startavgift,
-        administrationsavgift och brytavgift hanteras i de avtalsgemensamma
-        fälten ovan. Här lägger du till egna avgifter eller rabatter med valfritt
-        namn, till exempel pappersfakturaavgift eller ett kundvalbart tillägg.
-        Namnet syns på kundens faktura. En rabatt sänker aldrig fakturan under
+        Månadsavgift, miljöavgift, startavgift, administrationsavgift och
+        brytavgift hanteras i de avtalsgemensamma fälten ovan. Här lägger du
+        till egna avgifter eller rabatter med valfritt namn, till exempel ett
+        kundvalbart tillägg. Avgift för fakturan eller för pappersfaktura får
+        inte tas ut (9 kap. 27 § ellagen). Namnet syns på kundens faktura. En
+        rabatt sänker aldrig fakturan under
         0 kr, och en månadsrad debiteras alltid för hel månad.
       </p>
       <div className="mt-4 space-y-4">

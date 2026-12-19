@@ -40,7 +40,8 @@ export function catalogPricesOverridden(catalog: CatalogPrices | null | undefine
     [submitted.spotMarkupOrePerKwh, catalog.spot_markup_ore_per_kwh],
     [submitted.variableFeeOrePerKwh, catalog.variable_fee_ore_per_kwh],
     [submitted.monthlyFeeSek, catalog.monthly_fee_sek],
-    [submitted.invoiceFeeSek, catalog.invoice_fee_sek],
+    // The invoice fee is removed (owner 2026-12-19); the server refuses any
+    // positive value, so it never counts as a catalog price change.
   ]
   return pairs.some(([next, current]) => present(next) && (!present(current) || Math.abs(next - current) > 1e-9))
 }

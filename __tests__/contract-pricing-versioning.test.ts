@@ -15,7 +15,15 @@ describe("contract pricing versioning snapshot", () => {
     });
     expect(result.publicPriceText).toContain("påslag 4 öre/kWh");
     expect(result.publicPriceText).toContain("månadsavgift 59 kr");
-    expect(result.snapshot.price_components).toHaveLength(2);
+    // Owner decision 2026-12-19: only the hidden 0 kr invoice fee marker the
+    // database requires is added; it is never in the price text.
+    expect(result.publicPriceText).not.toMatch(/faktura/i);
+    expect(
+      result.snapshot.price_components.map((row) => row.component_code).sort(),
+    ).toEqual(["invoice_fee", "monthly_fee", "spot_markup"]);
+    expect(
+      result.snapshot.price_components.find((row) => row.component_code === "invoice_fee"),
+    ).toMatchObject({ amount: 0, website_card_visible: false, invoice_line_visible: false });
   });
 
   it("keeps hidden fees in pricing but excludes them from website price text", () => {

@@ -5,6 +5,7 @@ export type ContractSnapshotOfferInput = {
   billingModel?: string | null;
   productCode?: string | null;
   monthlyFeeSek?: number | null;
+  /** @deprecated Ignored: the electricity invoice fee is removed. */
   invoiceFeeSek?: number | null;
   markupOrePerKwh?: number | null;
   spotMarkupOrePerKwh?: number | null;
@@ -199,18 +200,8 @@ export function buildCanonicalContractSnapshot(
       priority: 200,
     });
 
-  const invoiceFee = numeric(input.invoiceFeeSek);
-  if (invoiceFee !== null)
-    push({
-      componentType: "invoice_fee",
-      name: "Fakturaavgift",
-      calculationType: "fixed_once",
-      amount: invoiceFee,
-      unit: "sek_invoice",
-      vatApplicable: true,
-      periodizationMode: "none",
-      priority: 210,
-    });
+  // Owner decision 2026-12-19: an electricity contract has no invoice fee
+  // (9 kap. 27 § ellagen). A value sent by an older caller never becomes a row.
 
   const spotMarkup =
     numeric(input.spotMarkupOrePerKwh) ?? numeric(input.markupOrePerKwh);

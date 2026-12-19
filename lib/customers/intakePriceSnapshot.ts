@@ -2,6 +2,7 @@
 // app/admin/customers/actions.part-2.ts), plus OPS-1811B-16: the explicit invoice delivery method for a consolidated choice.
 import { SWEDISH_STANDARD_VAT_RATE } from '@/lib/pricing/vat'
 import { consolidatedIntakePriceSnapshotFields } from '@/lib/customers/consolidatedInvoiceDelivery'
+import { removedElectricityInvoiceFee } from '@/lib/pricing/electricityInvoiceFee'
 
 type Amount = number | null | undefined
 export type IntakePriceSnapshotParams = {
@@ -27,6 +28,11 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
   // OPS-1811B-16: the explicit delivery choice, stored once in the immutable snapshot (never a default). It is also kept in
   // snapshot_json, which a deferred manual-PDF contract carries as price_snapshot until the signed-document import
   // (gridex_finalize_admin_imported_signed_agreement_v1) reads invoice_delivery_method from it for the first receipt.
+  // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). The
+  // intake form may still send the removed field; only nothing or 0 is
+  // accepted, and an offer that still stores a positive fee cannot be sold.
+  removedElectricityInvoiceFee(params.invoiceFeeSek)
+  removedElectricityInvoiceFee(offer?.invoice_fee_sek)
   const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
   return {
     pricing_model: contractType,
@@ -40,7 +46,6 @@ export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offe
       spotMarkupOrePerKwh: params.spotMarkupOrePerKwh ?? offer?.spot_markup_ore_per_kwh ?? null,
       variableFeeOrePerKwh: params.variableFeeOrePerKwh ?? offer?.variable_fee_ore_per_kwh ?? null,
       monthlyFeeSek: params.monthlyFeeSek ?? offer?.monthly_fee_sek ?? null,
-      invoiceFeeSek: params.invoiceFeeSek ?? offer?.invoice_fee_sek ?? null,
       startFeeSek: params.startFeeSek ?? offer?.start_fee_sek ?? null,
       adminFeeSek: params.adminFeeSek ?? offer?.admin_fee_sek ?? null,
       breakFeeSek: params.breakFeeSek ?? offer?.break_fee_sek ?? null,

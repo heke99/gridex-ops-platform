@@ -5,6 +5,10 @@ import { z } from "zod";
 import { IDEMPOTENCY_KEY_MAX_LENGTH, IDEMPOTENCY_KEY_MIN_LENGTH, isValidIdempotencyKey } from "@/lib/api/idempotencyKey";
 import { WebsiteApplicationError, calculatedEarliestStartDate, clean, isObject, stage, validationError } from "./customerApplicationShared";
 import {
+  ELECTRICITY_INVOICE_FEE_FORBIDDEN,
+  ELECTRICITY_INVOICE_FEE_INVALID,
+} from "@/lib/pricing/electricityInvoiceFee";
+import {
   canonicalSwedishOrganizationNumber,
   canonicalSwedishPersonalNumber,
   normalizeSwedishIdentityNumber,
@@ -162,7 +166,21 @@ const ContractSchema = z
     calculatedEarliestStartDate: OPTIONAL_TEXT,
     signed_at: OPTIONAL_TEXT,
     monthly_fee_sek: z.coerce.number().optional(),
-    invoice_fee_sek: z.coerce.number().optional(),
+    // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). A
+    // website or partner may still send 0 or leave it out; more is refused.
+    invoice_fee_sek: z.coerce
+      .number()
+      .optional()
+      .superRefine((value, context) => {
+        if (value === undefined || value === 0) return;
+        context.addIssue({
+          code: "custom",
+          message:
+            Number.isFinite(value) && value > 0
+              ? ELECTRICITY_INVOICE_FEE_FORBIDDEN
+              : ELECTRICITY_INVOICE_FEE_INVALID,
+        });
+      }),
     markup_ore_per_kwh: z.coerce.number().optional(),
     spot_markup_ore_per_kwh: z.coerce.number().optional(),
     variable_fee_ore_per_kwh: z.coerce.number().optional(),
