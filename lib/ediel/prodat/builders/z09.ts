@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 // lib/ediel/prodat/builders/z09.ts
 
 import type {
@@ -89,7 +90,7 @@ function resolveBuilderPolicy(input: {
     messageCode: input.context.code,
     subtypeOrReasonCode: input.variant ?? input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: (input.generatedAt ?? new Date()).toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {

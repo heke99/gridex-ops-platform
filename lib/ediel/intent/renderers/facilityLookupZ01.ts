@@ -138,7 +138,7 @@ export async function buildFacilityLookupZ01Draft(input: {
       siteAddress: clean(site?.street),
       sitePostalCode: clean(site?.postal_code),
       siteCity: clean(site?.city),
-      siteCountry: clean(site?.country) ?? 'SE',
+      siteCountry: clean(site?.country) ?? null,
       reasonForTransaction: 'Z22',
       powerOfAttorneyReference: externalReference,
       dependentConditionFacts:{endUserAddressAvailable:addressObjects[0].availability==='available',endUserAddressObjects:addressObjects,byCell:{'Z01:233':true,'Z01:234':Boolean(clean(site?.street))}},

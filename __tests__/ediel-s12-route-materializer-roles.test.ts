@@ -6,7 +6,8 @@ const io = vi.hoisted(() => ({ tables: [] as string[], rows: [] as Array<Record<
 vi.mock('@/lib/supabase/service', () => {
   const chain = (table: string) => {
     io.tables.push(table)
-    const result = { data: table === 'tenant_actor_roles' ? io.rows : [], error: null }
+    const data = table === 'tenant_actor_roles' ? io.rows : []
+    const result = { data, count: data.length, error: null }
     const q: Record<string, unknown> = {}
     for (const m of ['select', 'eq', 'not', 'limit', 'order', 'in', 'is']) q[m] = () => q
     q.maybeSingle = async () => ({ data: null, error: null })

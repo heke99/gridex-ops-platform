@@ -54,3 +54,34 @@ describe('registerBrpLossAction', () => {
     expect(io.redirect).toHaveBeenCalledWith('/admin/ediel/brp-bortfall?status=registered')
   })
 })
+
+describe('första BRP-underrättelsens svenska tid', () => {
+  it.each([
+    ['120', '2027-10-31T00:30:00.000Z'],
+    ['60', '2027-10-31T01:30:00.000Z'],
+  ])('registrerar rätt förekomst med UTC-offset %s minuter', async (offset, expected) => {
+    const data = form(companyX)
+    data.set('notifiedAt', '2027-10-31T02:30')
+    data.set('notifiedOffset', offset)
+    await registerBrpLossAction(data)
+    expect(io.register).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      companyId: companyX, actorUserId: 'user-x', meteringPointId: point, notifiedAt: expected,
+    }))
+  })
+
+  it.each([
+    ['2027-10-31T02:30', ''],
+    ['2027-10-31T02:30', '90'],
+    ['2027-03-28T02:30', '60'],
+    ['2027-02-29T10:00', ''],
+    ['2027-07-01T10:00', '60'],
+    ['2027-01-01T10:00', '120'],
+  ])('avvisar %s med tidsval %s före registrering', async (local, offset) => {
+    const data = form(companyX)
+    data.set('notifiedAt', local)
+    data.set('notifiedOffset', offset)
+    await registerBrpLossAction(data)
+    expect(io.redirect).toHaveBeenCalledWith('/admin/ediel/brp-bortfall?status=invalid-time')
+    expect(io.register).not.toHaveBeenCalled()
+  })
+})

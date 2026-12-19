@@ -42,6 +42,18 @@ function companyOf(args: Record<string, unknown> | undefined) {
   return args?.p_company_id ?? args?.p_company ?? null
 }
 
+function controlReceipt(name: string, args: Record<string, unknown>) {
+  const companyId = args.p_company_id
+  if (name === 'gridex_metering_daily_control_v1') return { data: {
+    companyId, measurementDay: args.p_measurement_day, created: 0, received: 0, requested: 0,
+    overdue: 0, open: 0, quarantinedValues: 0, openAttributionAnomalies: 0,
+  }, error: null }
+  if (name === 'gridex_close_permissions_at_day_boundary_v1') return {
+    data: { companyId, closedSites: 0, closedPermissions: 0 }, error: null,
+  }
+  return { data: null, error: null }
+}
+
 function workedCompanies() {
   return new Set([
     ...ports.rpc.mock.calls.map(([, args]) => companyOf(args)),
@@ -59,7 +71,7 @@ beforeEach(() => {
     if (companyOf(args) === broken) return { data: null, error: { code: '57014', message: 'synthetic statement timeout' } }
     if (name === 'gridex_scan_data_quality_v1') return { data: { issues: 2 }, error: null }
     if (name === 'gridex_company_has_customer_data') return { data: true, error: null }
-    return { data: null, error: null }
+    return controlReceipt(name, args)
   })
   ports.forecast.mockReset().mockImplementation(async (args: { companyId: string }) => {
     if (args.companyId === broken) throw Object.assign(new Error('synthetic forecast failure'), { code: 'P0001' })
@@ -123,7 +135,7 @@ describe('data quality count evidence', () => {
       if (name === 'gridex_scan_data_quality_v1') {
         return { data: companyOf(args) === broken ? brokenData : { issues: 0 }, error: null }
       }
-      return { data: null, error: null }
+      return controlReceipt(name, args)
     })
     const response = await dataQuality(request('data-quality/scan'))
     const body = await response.json()
@@ -153,4 +165,52 @@ describe('data quality count evidence', () => {
       failed: [{ companyId: broken, trace_id: expect.any(String) }],
     })
   })
+})
+
+it('excludes a foreign metering receipt and continues with the next company', async () => {
+  ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'gridex_scan_data_quality_v1') return { data: { issues: 0 }, error: null }
+    if (name === 'gridex_metering_daily_control_v1' && companyOf(args) === broken) {
+      return controlReceipt(name, { ...args, p_company_id: 'foreign-company' })
+    }
+    return controlReceipt(name, args)
+  })
+  const response = await dataQuality(request('data-quality/scan'))
+  const body = await response.json()
+  expect(response.status).toBe(500)
+  expect(body).toMatchObject({
+    failed: [{ companyId: broken }],
+    results: [{ companyId: healthy, meteringControl: { companyId: healthy }, permissionDayBoundary: { companyId: healthy } }],
+  })
+  expect(JSON.stringify(body)).not.toContain('foreign-company')
+})
+
+const dailySteps = [
+  'gridex_scan_data_quality_v1',
+  'gridex_metering_daily_control_v1',
+  'gridex_close_permissions_at_day_boundary_v1',
+] as const
+
+it.each(dailySteps)('finishes every independent control once per company when %s fails', async failingStep => {
+  ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (companyOf(args) === broken && name === failingStep) {
+      return { data: null, error: { code: '57014', message: 'synthetic control failure' } }
+    }
+    if (name === 'gridex_scan_data_quality_v1') return { data: { issues: 0 }, error: null }
+    return controlReceipt(name, args)
+  })
+
+  const response = await dataQuality(request('data-quality/scan'))
+  const body = await response.json()
+  expect(response.status).toBe(500)
+  expect(body).toMatchObject({
+    ok: false, code: 'analytics_cron_incomplete',
+    failed: [{ companyId: broken, code: '57014', trace_id: expect.any(String) }],
+    results: [{ companyId: healthy, meteringControl: { companyId: healthy }, permissionDayBoundary: { companyId: healthy } }],
+  })
+  expect(JSON.stringify(body)).not.toContain('synthetic control failure')
+  for (const companyId of [broken, healthy]) {
+    const steps = ports.rpc.mock.calls.filter(([, args]) => companyOf(args) === companyId).map(([name]) => name)
+    expect(steps).toEqual(dailySteps)
+  }
 })

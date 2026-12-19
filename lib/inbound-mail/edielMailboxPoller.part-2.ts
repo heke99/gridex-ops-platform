@@ -434,6 +434,7 @@ export async function pollEdielMailbox(input: {
     workerId,
     input.resumeUid ? false : input.forceLock ?? false,
     Boolean(input.resumeUid),
+    input.mailbox,
   );
   if (!locked) {
     result.skippedLocked = true;
@@ -454,7 +455,7 @@ export async function pollEdielMailbox(input: {
     const password = resolveMailboxPasswordFromSecretReference(mailbox);
     if (!password) {
       throw new Error(
-        `Mailbox saknar giltig secret_reference/env-lösenord. Testade ${mailbox.secret_reference ?? "ingen reference"} samt EDIEL_IMAP_PASS/EDIEL_IMAP_PASSWORD.`,
+        "Brevlådans lösenordsreferens kunde inte lösas.",
       );
     }
 
@@ -1587,13 +1588,16 @@ export async function logInboundPollRun(
   result: InboundEngineRunResult,
   requestedEnvironment: string | null,
   markSeen: boolean,
+  qualificationReviews: import("./runDurableE66").QualificationReviewCounts = {},
 ): Promise<void> {
-  await supabaseService.from("ediel_inbound_poll_runs").insert({
+  const hasQualificationReviews = Object.keys(qualificationReviews).length > 0;
+  const { error } = await supabaseService.from("ediel_inbound_poll_runs").insert({
     worker_id: result.workerId,
     environment: normalizeEnvironment(requestedEnvironment) ?? null,
     started_at: result.startedAt,
     finished_at: result.finishedAt,
     status:
+      hasQualificationReviews ||
       result.failedJobs > 0 ||
       result.debug.errorsByMailbox.length > 0 ||
       result.results.some(item => item.outcome === "partial" || item.outcome === "failed") ||
@@ -1611,6 +1615,7 @@ export async function logInboundPollRun(
     failed_jobs: result.failedJobs,
     errors_by_mailbox: result.debug.errorsByMailbox,
     metadata: {
+      ...(hasQualificationReviews ? { e66QualificationReviews: qualificationReviews } : {}),
       inboundEmailMessageIds: result.inboundEmailMessageIds,
       edielMessageIds: result.edielMessageIds,
       overdueTasks: result.overdueTasks,
@@ -1640,6 +1645,7 @@ export async function logInboundPollRun(
       })),
     },
   });
+  if (error) throw new Error("inbound_poll_history_write_failed");
 }
 
 export async function mapWithConcurrency<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {

@@ -1,5 +1,6 @@
 'use server'
 
+import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -21,11 +22,13 @@ function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
 }
 
-function optionalIso(value: string): string | null {
-  if (!value) return null
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw new Error('Ogiltigt datum.')
-  return date.toISOString()
+function evidenceInstant(form: FormData, field: 'tested_at' | 'valid_until', offsetField: 'tested_offset' | 'valid_until_offset') {
+  const value = text(form, field)
+  const offset = text(form, offsetField)
+  if (form.getAll(field).length > 1 || form.getAll(offsetField).length > 1 || (!value && offset)) {
+    throw new Error('Kontrollera datum och tidsval.')
+  }
+  return value ? stockholmDateTimeInputToUtc(value, offset || null) : null
 }
 
 function validHttpsUrl(value: string): string {
@@ -65,8 +68,7 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
   const status = text(formData, 'evidence_status') || 'passed'
   const externalReference = text(formData, 'external_reference')
   const evidenceDocumentReference = text(formData, 'evidence_document_reference')
-  const testedAtRaw = text(formData, 'tested_at')
-  const validUntilRaw = text(formData, 'valid_until')
+  const pilot = evidenceType === 'LIMITED_PILOT'
   const reason = text(formData, 'reason')
 
   if (!companyId) throw new Error('Bolag saknas.')
@@ -77,14 +79,24 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
     if (text(formData, 'confirmation') !== 'APPROVE EVIDENCE') {
       finish(companyId, 'error', 'Skriv APPROVE EVIDENCE för att attestera ett externt production-bevis.')
     }
-    if (!externalReference || !evidenceDocumentReference || !testedAtRaw) {
-      finish(companyId, 'error', 'Godkänd evidens kräver extern referens, dokument-/bevisreferens och testdatum.')
+    if (!externalReference || !evidenceDocumentReference) {
+      finish(companyId, 'error', 'Godkänd evidens kräver extern referens och dokument- eller bevisreferens.')
     }
   } else if (!reason) {
     finish(companyId, 'error', 'Orsak krävs när evidensen inte markeras godkänd.')
   }
 
-  if (evidenceType === 'LIMITED_PILOT') {
+  let testedAt: string | null
+  let validUntil: string | null
+  try {
+    testedAt = pilot ? null : evidenceInstant(formData, 'tested_at', 'tested_offset')
+    validUntil = evidenceInstant(formData, 'valid_until', 'valid_until_offset')
+  } catch {
+    finish(companyId, 'error', 'Kontrollera datum och svensk tid. Välj sommartid eller vintertid för klockslag som inträffar två gånger.')
+  }
+  if (!pilot && status === 'passed' && !testedAt) finish(companyId, 'error', 'Testdatum krävs för godkänd evidens.')
+
+  if (pilot) {
     // Pilotbeviset har en skrivare och bevisas av ett verkligt sänt
     // produktionsmeddelande i bolaget (rättningsplanen steg 4).
     if (status !== 'passed') finish(companyId, 'error', 'Pilotbeviset kan bara registreras som godkänt via pilotskrivaren.')
@@ -92,7 +104,7 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
     if (!messageId) finish(companyId, 'error', 'Pilotbeviset kräver id för ett sänt produktionsmeddelande.')
     const evidenceId = await recordLimitedPilotEvidence({
       companyId, messageId, actorUserId: admin.userId, externalReference, evidenceDocumentReference,
-      validUntil: optionalIso(validUntilRaw),
+      validUntil,
     })
     await logAdminActionAndUsage({
       companyId,
@@ -102,7 +114,7 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
       entityType: 'ediel_certification_evidence',
       entityId: String(evidenceId),
       source: 'platform_go_live_superadmin',
-      metadata: { evidence_type: evidenceType, pilot_message_id: messageId, external_reference: externalReference },
+      metadata: { evidence_type: evidenceType, pilot_message_id: messageId, external_reference: externalReference, valid_until: validUntil },
     })
     revalidatePath(returnPath(companyId))
     finish(companyId, 'prepared', 'LIMITED_PILOT sparades via pilotskrivaren.')
@@ -114,8 +126,8 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
     status: status as 'pending' | 'passed' | 'failed' | 'revoked',
     externalReference: externalReference || null,
     evidenceDocumentReference: evidenceDocumentReference || null,
-    testedAt: optionalIso(testedAtRaw),
-    validUntil: optionalIso(validUntilRaw),
+    testedAt,
+    validUntil,
     approvedBy: status === 'passed' ? admin.userId : null,
     metadata: {
       source: 'platform_go_live_superadmin',
@@ -139,8 +151,8 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
       evidence_type: evidenceType,
       external_reference: externalReference || null,
       evidence_document_reference: evidenceDocumentReference || null,
-      tested_at: optionalIso(testedAtRaw),
-      valid_until: optionalIso(validUntilRaw),
+      tested_at: testedAt,
+      valid_until: validUntil,
     },
   })
 

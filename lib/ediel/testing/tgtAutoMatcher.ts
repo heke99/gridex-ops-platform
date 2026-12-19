@@ -1,5 +1,7 @@
 import {gasWireMessages,gasRequirement,isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {prodatRegisterReadingSubtype} from '@/lib/ediel/prodat/prodatRegisterReadings'
+import { matchesTgtVariant, originalZ14Variant } from './tgtRegistry.part-4'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { getEdielTgtTestCases } from './tgtRegistry'
 import { readTgtProdatSourceColumns, sourceExpectationIndex } from './tgtProdatSource'
 import { matchProdatRegisterExpectations } from '@/lib/ediel/testing/prodatRegisterExpectation'
@@ -565,13 +567,18 @@ export function effectiveTgtTestCaseCodeForMessageRow(
   const family = String(message.message_family ?? '').toUpperCase()
   const code = String(message.message_code ?? '').toUpperCase()
 
+  if (family === 'PRODAT' && code === 'Z14') {
+    // A row's declared case cannot be replaced by an unrelated note.
+    return String(row.testCaseCode ?? '').trim().toUpperCase()
+  }
+
   if (family === 'PRODAT' && code === 'Z10') {
     if (textLooksLikeZ10MeterNumberInvalid(rawText) || tgtRawTextHasSameNewAndOldMeterNumber(rawText)) return '2.4.1'
     if (textLooksLikeConstantMissing(rawText) || tgtRawTextLooksLikeZ10MeterChangeButMissingConstant(rawText)) return '2.4.2'
   }
 
   const explicitCase = rawText.match(/\b(?:U\d\.\d\.\d+b?|\d\.\d\.\d+B?)\b/i)?.[0]
-  if (explicitCase) return explicitCase.toUpperCase().replace(/B$/, 'B')
+  if (explicitCase) return explicitCase.toUpperCase()
 
   if (family === 'PRODAT' && code === 'Z09') {
     if (textLooksLikeZ09D(rawText)) return '2.5.3'
@@ -622,16 +629,6 @@ function normalizeCompare(value: string | null | undefined): string {
     .replace(/[^0-9A-Za-z]+/g, '')
     .toUpperCase()
 }
-
-function normalizeExpectedValue(value: string | null | undefined): string | null {
-  const cleaned = String(value ?? '')
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  return cleaned.length > 0 ? cleaned : null
-}
-
 
 function lineActualValue(line: ReturnType<typeof parseEdifactMessageFacts>['lineItems'][number], fieldCode: string, una: EdifactServiceStringAdvice): string | null {
   const code = fieldCode.toUpperCase()
@@ -828,13 +825,6 @@ function looksLikeAgtDgiApplicationReference(message: EdielMessageRow, rawText: 
   return text.includes('23-DGI-PRODAT') || text.includes('23-DGI-E66')
 }
 
-function prodatVariantMarker(rawText: string, variants: string[]): boolean {
-  const normalized = rawText.toUpperCase()
-  return variants.some((variant) =>
-    new RegExp(`(^|[^A-Z0-9])${variant}([^A-Z0-9]|$)`, 'i').test(normalized),
-  )
-}
-
 function shouldPreferPositiveUtiltsE66QuarterTgtCase(message: EdielMessageRow, rawText: string): boolean {
   if (!looksLikePositiveUtiltsE66QuarterEnergyCase(message, rawText)) return false
 
@@ -885,8 +875,10 @@ export function inferTgtTestCaseCodeForInboundTestData(params: {
   }
 
   const explicitCase = rawText.match(/\b(?:U\d\.\d\.\d+b?|\d\.\d\.\d+B?)\b/i)?.[0]
-  if (explicitCase && tgtCaseCodeMatchesMessage(message, explicitCase)) {
-    return explicitCase.toUpperCase().replace(/B$/, 'B')
+  // Z14N can require opposite APERAK outcomes in E6 and 8.1.2. Only a
+  // deliberately selected case may override the original envelope here.
+  if (!(family === 'PRODAT' && code === 'Z14') && explicitCase && tgtCaseCodeMatchesMessage(message, explicitCase)) {
+    return explicitCase.toUpperCase()
   }
 
   if (family === 'PRODAT') {
@@ -917,12 +909,15 @@ export function inferTgtTestCaseCodeForInboundTestData(params: {
     }
 
     if (code === 'Z14') {
-      if (looksLikeAgtDgiApplicationReference(message, rawText)) {
-        if (prodatVariantMarker(rawText, ['Z14N'])) return 'E6'
-        return 'E5'
+      const variant = originalZ14Variant(message)
+      if (!variant) return 'AUTO'
+      const reference = EdifactEnvelopeCodec.decode(message.raw_payload).applicationReference
+      if (reference === '23-DGI-PRODAT') {
+        if (variant === 'Z14N') return 'E6'
+        return variant === 'Z14V' ? 'E5' : 'AUTO'
       }
-      if (/\b8\.2\.1\b/i.test(rawText)) return '8.2.1'
-      return '8.1.1'
+      if (variant === 'Z14N') return '8.1.2'
+      return variant === 'Z14VH' ? '8.1.3' : '8.1.1'
     }
 
     if (code === 'Z15') {
@@ -1008,8 +1003,9 @@ function tgtCaseCodeMatchesMessage(message: EdielMessageRow, testCaseCode: strin
     if (definitions.length > 0) {
       return definitions.some(definition => (!roleCode || definition.roleCode === roleCode) &&
         definition.expectedSteps.some(step => step.family === 'PRODAT' &&
-          step.code.toUpperCase() === String(message.message_code ?? '').toUpperCase()))
+          step.code.toUpperCase() === String(message.message_code ?? '').toUpperCase() && matchesTgtVariant(message, step)))
     }
+    if (String(message.message_code ?? '').toUpperCase() === 'Z14') return false
   }
 
   const prefixes = messageCodePrefixesForTgtAutoMatch(message)
@@ -1039,6 +1035,7 @@ export function scoreTgtTestDataForMessage(message: EdielMessageRow, row: EdielT
   const actualFacilities = messageFacilityIds(message)
   const rowCode = effectiveTgtTestCaseCodeForMessageRow(message, row).toUpperCase()
 
+  if (family === 'PRODAT' && message.message_code === 'Z14' && (!rowCode || rowCode === 'AUTO')) return -1
   if (!tgtCaseCodeMatchesMessage(message, rowCode, row.roleCode)) return -1
 
   const facilityMismatch = hasFacilityMismatch(message, row.parsedPayload)

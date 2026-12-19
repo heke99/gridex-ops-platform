@@ -11,13 +11,26 @@ import { readRequestedCustomerChangeSourceBytes } from '@/lib/ediel/production/r
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = uuid(1), companyB = uuid(2), actor = uuid(3), otherActor = uuid(4), job = uuid(5), artifact = uuid(6)
-const page = { values: [{ id: uuid(7), quantity: '1.000' }], next: null }
+const page = {
+  grantId: uuid(10), grantVersion: 1, seriesId: uuid(11), consumerReceiptId: uuid(12),
+  rows: [{ reading_at: '2026-11-01T00:00:00.000Z', quantity: '123.456', unit: 'KWH' }],
+  next: null,
+  provenance: { version: 1, sourceMessageId: uuid(13), sourceRawHash: 'a'.repeat(64), sourceFamily: 'UTILTS', sourceCode: 'E66',
+    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '23-DGI-E66-T', sourceSenderEdielId: '54321',
+    receiverActorId: uuid(14), receiverRole: 'energy_service_company', contractVersion: 1, contractHash: 'b'.repeat(64),
+    purpose: 'billing', fields: ['reading_at', 'quantity', 'unit'], qualityOrigin: null },
+}
 
 beforeEach(() => { vi.resetAllMocks() })
 
 describe('EDI-07 readBeneficiaryExport post-read company check', () => {
   const read = () => readBeneficiaryExport({ beneficiaryCompanyId: companyA, actorUserId: actor, jobId: job })
   const reply = (extra: Record<string, unknown>) => ports.rpc.mockResolvedValue({ data: { jobId: job, status: 'completed', page, ...extra }, error: null })
+
+  it('rejects a page without provenance even for the correct company and actor', async () => {
+    reply({ beneficiaryCompanyId: companyA, actorUserId: actor, page: { ...page, provenance: null } })
+    await expect(read()).rejects.toThrow('ediel_beneficiary_provenance_invalid')
+  })
 
   it('returns the page when the returned company and actor match the session', async () => {
     reply({ beneficiaryCompanyId: companyA, actorUserId: actor })

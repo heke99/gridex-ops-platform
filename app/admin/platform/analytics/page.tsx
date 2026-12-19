@@ -1,3 +1,4 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -32,6 +33,7 @@ export default async function PlatformAnalyticsPage() {
     <div className="min-h-screen">
       {header}
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+        {admin.isPlatformAdmin && admin.roles.some(isPlatformSuperAdminRole) && <Link className="inline-flex rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white" href="/admin/platform/analytics/activity">Verksamhetsstatistik</Link>}
         <PlatformAnalyticsForms />
         {rows === null ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">

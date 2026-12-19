@@ -123,7 +123,7 @@ async function nativePhase<T>(phase: string, run: () => Promise<T>): Promise<T> 
 async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z15', subtype: 'L' | 'LK' | 'C') {
   return nativePhase('public_intake_'+code+subtype, async () => {
     const receivedAt = new Date().toISOString(), config = assertEdielSmtpReadiness()
-    const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire,
+    const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire,
       receivedAt, smtpFrom: config.from })
     const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
       inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
@@ -161,7 +161,7 @@ async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z1
 // and national diagnostic on the same retained mail, without inventing a source.
 async function refuseMissingReasonAtPublicIntake(f: Fixture, wire: string) {
   const receivedAt = new Date().toISOString()
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId:f.companyId, environment:'test', raw:wire,
+  const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId:f.companyId, environment:'test', raw:wire,
     receivedAt, smtpFrom:assertEdielSmtpReadiness().from })
   expect(mail.parsed.rawPayload).toBe(wire)
   const tokens = tokenizeEdifact(mail.parsed.rawPayload)
@@ -553,6 +553,17 @@ function aperakBlockedWarningDiagnostic(f: Fixture, sourceId: string, stage: 'se
     unknownGuardCount: guards.filter(guard => guard === null).length }))
 }
 async function sendOwnAcks(f: Fixture, sourceId: string) {
+  // Repeated receptions use one active mailbox, never a shared mail record.
+  const custody = sql<{ mailbox: string; registrations: string[] }>(`SELECT jsonb_build_object(
+    'mailbox', m.mailbox_id, 'registrations', (SELECT jsonb_agg(b.id) FROM public.ediel_mailboxes b
+      WHERE b.company_id=m.company_id AND b.environment=m.environment AND b.is_active
+      AND NOT b.is_shared_platform_mailbox AND lower(b.email_address)=lower(m.to_address)))
+    FROM public.ediel_messages s JOIN public.inbound_email_messages m
+      ON m.id=s.inbound_email_message_id AND m.company_id=s.company_id AND m.environment=s.environment
+    WHERE s.company_id=${literal(f.companyId)} AND s.id=${literal(sourceId)}
+      AND s.direction='inbound' AND s.environment='test'`)
+  expect(custody.mailbox).toBeTruthy()
+  expect(custody.registrations).toEqual([custody.mailbox])
   const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('company_id', f.companyId)
     .eq('related_message_id', sourceId).eq('direction', 'outbound').order('message_family')
   if (!data?.some(row => row.message_family === 'APERAK' && row.ack_outcome === 'positive')) aperakBlockedWarningDiagnostic(f, sourceId, 'sendOwnAcks')
@@ -568,7 +579,7 @@ async function receivePhysicalAck(f: Fixture, sent: EdielMessageRow, family: 'CO
   // the tenant's real immutable outbound original or mints a private receipt.
   const params = { actorUserId: f.actorUserId, sourceMessage: { ...sent, direction: 'inbound' as const }, outcome: 'positive' as const }
   const wire = (family === 'CONTRL' ? buildContrlDraft(params) : buildAperakDraft(params)).rawPayload!
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire,
+  const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire,
     smtpFrom: assertEdielSmtpReadiness().from })
   const sourceId = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test',
     inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed })

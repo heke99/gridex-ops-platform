@@ -1,6 +1,7 @@
 // masterplan: P-08, AT-P-08
 // masterplan: P-07, AT-P-07
 // masterplan: SC-029
+import { buildPortalTestData } from '@/lib/ediel/portalTestCustomer'
 import { validateProdatDateFields } from '@/lib/ediel/prodat/prodatDateValidation'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { validateEdielTgtDraft } from '@/lib/ediel/testing/tgtEdifact.part-4'
@@ -248,4 +249,41 @@ describe('DTM review: explicit snapshot null is authoritative, not an absent ali
     expect(result.segments.some(segment => segment.startsWith('DTM+354:'))).toBe(false)
     expect(result.issues.some(issue => issue.severity === 'error' && issue.description?.includes('354'))).toBe(true)
   })
+})
+
+describe('PRODAT test customer dates', () => {
+  const input = {
+    companyId: 'company', actorUserId: 'actor', testSuite: 'PRODAT', roleCode: 'supplier',
+    testCaseCode: 'synthetic', agreementStartDateTime: '202704010000', powerOfAttorneyReference: 'POA',
+    customerName: 'Synthetic', customerPersonalNumber: '12345', customerPhone: '123',
+    facilityId: '735123456789012345', gridAreaId: 'TES',
+  } as const
+  it('retains the manual E34 reason from test customer through Z06', () => {
+    const data = buildPortalTestData({ ...input, customerBirthDate: '2000-02-29', reasonForTransaction: 'E34' })
+    const row = build('Z06', { reasonForTransaction: data.reasonForTransaction, birthDate: data.birthDate, validityDateTime: '202609301245' }, 'E')
+    expect(row).toContain('CAV+E34')
+    expect(row).toContain('DTM+329:20000229:102')
+  })
+  it.each(['2000-02-29', '20000229'])('accepts a calendar date for F249 %s', customerBirthDate => {
+    expect(buildPortalTestData({ ...input, customerBirthDate }).birthDate).toBe('20000229')
+  })
+  it.each(['19000229', '2000X0229', '20260230', '200002291230'])('rejects invalid F249 %s', customerBirthDate => {
+    expect(() => buildPortalTestData({ ...input, customerBirthDate })).toThrow(/249/)
+  })
+  it.each([['E34', 'F', true], ['E64', 'E', false], ['E32', 'E', false], ['E', 'E', false], ['Z06E', 'E', false]] as const)(
+    'selects F249 using the emitted reason %s even with variant %s', (reasonForTransaction, variant, expected) => {
+      const row = build('Z06', { reasonForTransaction, birthDate: '20000229', validityDateTime: '202609301245' }, variant)
+      expect(row).toContain('CAV+' + reasonForTransaction)
+      expect(row.includes('DTM+329:20000229:102')).toBe(expected)
+    },
+  )
+})
+
+it.each(['19000229', '2000X0229', '20260230'])('rejects invalid F227 date identity %s before digit cleanup', customerPersonalNumber => {
+  expect(() => buildPortalTestData({
+    companyId: 'company', actorUserId: 'actor', testSuite: 'PRODAT', roleCode: 'supplier',
+    testCaseCode: 'synthetic', agreementStartDateTime: '202704010000', powerOfAttorneyReference: 'POA',
+    customerName: 'Synthetic', customerPersonalNumber, customerIdCodeListQualifier: '1', customerPhone: '123',
+    facilityId: '735123456789012345', gridAreaId: 'TES',
+  })).toThrow(/227/)
 })

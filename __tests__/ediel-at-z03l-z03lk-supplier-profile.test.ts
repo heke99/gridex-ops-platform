@@ -140,7 +140,7 @@ class FiniteBoundary {
       senderSubAddress: null, receiverSubAddress: null, senderName: 'Synthetic transport', receiverName: 'Synthetic DSO',
       receiverEmail: 'network@example.invalid', mailbox: 'synthetic', applicationReference: '23-DDQ-PRODAT',
       defaultMessageVersion: 'E2SE6A', routeDecisionReason: 'finite current routing IO',
-      actor: { senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1,
+      actor: { actorRole: 'supplier', senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1,
         tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
     this.snapshot()
   }
@@ -498,7 +498,7 @@ function setup(profile: Profile) {
   ports.from.mockImplementation(table => boundary.from(table))
   ports.rpc.mockImplementation((name, args) => boundary.rpc(name, args))
   ports.context.mockImplementation(async input => {
-    expect(input).toEqual({ companyId: n.company, environment: 'test', preferredRouteId: n.route,
+    expect(input).toEqual({ companyId: n.company, environment: 'test', preferredRouteId: n.route, applicationReference: '23-DDQ-PRODAT',
       requestType: 'supplier_switch', messageStandard: 'edifact', gridOwner: boundary.rows.grid_owners[0] })
     return copy(boundary.routeContext)
   })

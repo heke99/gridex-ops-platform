@@ -175,3 +175,27 @@ it.each(['smtp_host integer','smtp_port text','updated_by text','last_successful
 it('refuses a missing canonical mailbox relation without synthesizing a replacement', async () => {
   await port.db.exec('drop table public.ediel_mailboxes');await expect(repair()).rejects.toThrow('mailbox_runtime_prerequisite_missing')
 })
+
+it('reactivation preserves an omitted SMTP recipient while an explicit empty field clears it', async () => {
+  await repair()
+  await saveSharedMailboxProfileAction(form(mailbox))
+  const input = form(mailbox)
+  input.delete('smtp_to')
+  const recipient = async () => (await port.db.query('select smtp_to from public.ediel_mailboxes where id=$1', [mailbox])).rows[0]
+  await saveSharedMailboxProfileAction(input)
+  expect(await recipient()).toEqual({ smtp_to: 'recipient@example.invalid' })
+  input.set('smtp_to', '')
+  await saveSharedMailboxProfileAction(input)
+  expect(await recipient()).toEqual({ smtp_to: null })
+})
+
+it('distinguishes inbox activation from explicit platform sharing in the admin view', async () => {
+  await repair()
+  const view = async () => renderToStaticMarkup(await InboundMailPage())
+  expect(await view()).toContain('Aktiv · delning ej godkänd')
+  await port.db.query('update public.ediel_mailboxes set is_shared_platform_mailbox=true where id=$1', [mailbox])
+  expect(await view()).toContain('Aktiv · delning godkänd')
+  await port.db.query('update public.ediel_mailboxes set is_active=false where id=$1', [mailbox])
+  expect(await view()).toContain('Inaktiv · delning godkänd')
+  expect(await view()).not.toContain('Aktiv · delning godkänd')
+})

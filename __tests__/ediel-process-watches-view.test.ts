@@ -38,3 +38,40 @@ describe('OPS02 actual readonly process-watch server consumer',()=>{
   expect(io.read.mock.calls[0][0].access).toEqual({canRead:true,canReview:false,canPrepare:false})
  })
 })
+
+it('R-ALLM-X-063 bevakar två original var för sig utan att flytta CONTRL-fristen eller ge sändrätt', async () => {
+ const later = '10203040-1111-4111-8111-102030405061'
+ const watch = (id: string, start: string, end: string) => ({
+  ...decision, sourceMessageId:id, cause:'business_response_pending', waitingFor:['CONTRL'],
+  timeBasis:{anchor:'actual_accepted_smtp_observed_at',anchorAt:start,technicalDueAt:end,remoteReceiptKnown:false},
+ })
+ io.read.mockResolvedValue(new Map([
+  [source,watch(source,'2026-12-04T10:00:00.000000Z','2026-12-04T10:30:00.000000Z')],
+  [later,watch(later,'2026-12-04T10:04:00.000000Z','2026-12-04T10:34:00.000000Z')],
+ ]))
+ vi.useFakeTimers()
+ try {
+  for (const [minute,count] of [[24,0],[25,1],[29,2],[30,1]] as const) {
+   vi.setSystemTime(new Date(`2026-12-04T10:${minute}:00Z`))
+   const html=await render()
+   expect(html.match(/Förvarning för CONTRL/g)??[]).toHaveLength(count)
+   expect(html.includes('Följ upp utebliven CONTRL')).toBe(minute===30)
+   expect(html).not.toContain('Skicka igen')
+  }
+ } finally { vi.useRealTimers() }
+})
+
+it('behåller osäker tidsgrund i den verkliga projektionens gränsmillisekund', async () => {
+ io.read.mockResolvedValue(new Map([[source, {...decision, cause:'business_response_pending', waitingFor:['CONTRL'],
+  timeBasis:{anchor:'actual_accepted_smtp_observed_at',anchorAt:'2026-12-04T10:00:00.000Z',
+   technicalDueAt:'2026-12-04T10:30:00.000Z',remoteReceiptKnown:false}}]]))
+ vi.useFakeTimers()
+ try {
+  for (const [minute, next] of [[25,'Förvarning för CONTRL'],[30,'Följ upp utebliven CONTRL']] as const) {
+   vi.setSystemTime(new Date(`2026-12-04T10:${minute}:00.000Z`))
+   expect(await render()).toContain('Kontrollera kvittensens tidsgrund')
+   vi.setSystemTime(new Date(`2026-12-04T10:${minute}:00.001Z`))
+   expect(await render()).toContain(next)
+  }
+ } finally { vi.useRealTimers() }
+})

@@ -45,6 +45,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/analytics/deviations': key('analytics.workspace'),
   '/admin/analytics/forecast': key('analytics.workspace'),
   '/admin/analytics/portfolio': key('analytics.workspace'),
+  '/admin/analytics/activity': key('analytics.workspace'),
   '/admin/analytics/reports': key('analytics.workspace'),
   '/admin/audit': key('audit.log'),
 
@@ -193,6 +194,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/platform/actor-testing/[companyId]': platform,
   '/admin/platform/actor-testing/[companyId]/evidence': platform,
   '/admin/platform/analytics': platform,
+  '/admin/platform/analytics/activity': platform,
   '/admin/platform/api-clients': platform,
   '/admin/platform/companies/[companyId]/analytics': platform,
   '/admin/platform/companies/[companyId]/testing': platform,
@@ -240,6 +242,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/whitelabel/actor-testing': anyOf('whitelabel.read'),
   '/admin/whitelabel/actor-testing/[companyId]': anyOf('whitelabel.read'),
   '/admin/whitelabel/companies': anyOf('whitelabel.read'),
+  '/admin/whitelabel/activity': anyOf('whitelabel.read'),
   '/admin/whitelabel/go-live': anyOf('whitelabel.read'),
   '/admin/whitelabel/portfolio': anyOf('whitelabel.read'),
   '/admin/work-queue': key('operations.tasks'),

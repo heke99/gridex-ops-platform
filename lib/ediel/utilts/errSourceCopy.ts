@@ -35,9 +35,28 @@ function selectedSource(sourceRawPayload:string,transactionReference:string) {
 function matchesField(segment:EdifactTokenizedSegment,una:EdifactServiceStringAdvice,field:typeof UTILTS_ERR_SOURCE_COPY_FIELDS[number]) {
  return segment.tag===field.tag && segmentComposite(segment,1,una)[0]===field.qualifier
 }
+// U 67 F223. Absence is allowed. A present but ambiguous STS+7 cannot
+// establish a readable original reason or an exception to the copy rule.
+function readableReason(segments: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice) {
+ const reasons = segments.filter(segment => segment.tag === 'STS' && segmentComposite(segment, 1, una)[0] === '7')
+ if (!reasons.length) return true
+ if (reasons.length !== 1) return false
+ // U 83–84. STS+7 carries the source reason, never the reply status
+ // (C555). Validate its physical shape independently of the E01 response.
+ const segment = { ...reasons[0], raw: segmentUntrimmedRaw(reasons[0]) }
+ const category = segmentComposite(segment, 1, una)
+ const reason = segmentComposite(segment, 3, una)
+ return category.slice(1).every(value => !value)
+   && !segmentComposite(segment, 2, una).some(Boolean)
+   && reason.length === 3 && Boolean(reason[0].trim()) && reason[0].length <= 3
+   && reason[1] === (reason[0] === 'Z01' ? 'SVK' : '') && reason[2] === '260'
+   && !segment.elements.slice(4).some(Boolean)
+}
 export function utiltsErrOriginalCopySegments(sourceRawPayload:string,transactionReference:string):string[] {
  const wire=selectedSource(sourceRawPayload,transactionReference)
- return header(wire.selected.segments).filter(segment=>UTILTS_ERR_SOURCE_COPY_FIELDS.some(field=>matchesField(segment,wire.una,field)))
+ const selected = header(wire.selected.segments)
+ if (!readableReason(selected, wire.una)) throw new Error('Kan inte skapa UTILTS_ERR: F223 saknar en entydig läsbar anledning.')
+ return selected.filter(segment=>UTILTS_ERR_SOURCE_COPY_FIELDS.some(field=>matchesField(segment,wire.una,field)))
   .map(segment=>utiltsDefaultAlphabetSegment(segment,wire.una))
 }
 /** Observational source-copy check only. It grants no functional outcome,
@@ -52,6 +71,7 @@ export function utiltsErrSourceCopyViolations(sourceRawPayload:string,errRawPayl
    const reference=segmentComposite({...references[0],raw:segmentUntrimmedRaw(references[0])},1,err.una)[1]
    if(!reference)return ['SOURCE_SCOPE']
    const source=selectedSource(sourceRawPayload,reference),expected=header(source.selected.segments)
+   if (!readableReason(expected, source.una) || !readableReason(actual, err.una)) violations.add('223')
    for(const field of UTILTS_ERR_SOURCE_COPY_FIELDS) {
     const old=expected.filter(segment=>matchesField(segment,source.una,field)).map(segment=>utiltsDefaultAlphabetSegment(segment,source.una))
     const current=actual.filter(segment=>matchesField(segment,err.una,field)).map(segment=>utiltsDefaultAlphabetSegment(segment,err.una))

@@ -8,15 +8,24 @@ import {
  updateGridOwnerDataRequestStatusAction,
 } from '@/app/admin/cis/actions'
 import { prepareUtiltsE73Action } from '@/app/admin/ediel/actions'
-import { formatStatusLabel } from '@/lib/ui/format'
+import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 import { METERING_REQUEST_ROW_LIMIT } from '@/lib/admin/meteringBusinessData'
 
-function formatDateTime(value: string | null | undefined): string {
+const stockholmOffset = new Intl.DateTimeFormat('en-GB', {
+ timeZone: 'Europe/Stockholm', timeZoneName: 'longOffset',
+})
+
+function formatDateTime(value: string | null | undefined) {
  if (!value) return '—'
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return <time dateTime={value}>{value}</time>
+ const instant = new Date(value)
+ const label = formatAdminDateTime(instant)
+ if (label === '—') return label
+ // At the autumn transition two instants an hour apart share the same local minute.
+ const repeated = [-1, 1].some(hours => formatAdminDateTime(new Date(instant.getTime() + hours * 3_600_000)) === label)
+ const offset = repeated ? stockholmOffset.formatToParts(instant)
+   .find(part => part.type === 'timeZoneName')?.value.replace(/^GMT/, 'UTC') : null
+ return <time dateTime={value}>{label}{offset ? ' ' + offset : ''}</time>
 }
 
 function statusTone(status: string): string {
@@ -211,13 +220,13 @@ export function MeteringRequestsSection({
  </div>
  </div>
 
- <p className="mt-3 break-words text-sm text-slate-700">Period: {request.requested_period_start ?? '—'} → {request.requested_period_end ?? '—'} · Mätpunkt: {shortId(request.metering_point_id)}</p>
+ <p className="mt-3 break-words text-sm text-slate-700">Period: {formatDateTime(request.requested_period_start)} → {formatDateTime(request.requested_period_end)} · Mätpunkt: {shortId(request.metering_point_id)}</p>
  <details className="mt-2 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Ärendedetaljer</summary><div className="mt-2 grid min-w-0 grid-cols-1 gap-2 break-words md:grid-cols-2">
  <div>Kund: <span className="font-medium">{shortId(request.customer_id)}</span></div>
  <div>Begäran: <span className="font-medium">{shortId(request.id)}</span></div>
  <div>Site: <span className="font-medium">{shortId(request.site_id)}</span></div>
  <div>Mätpunkt: <span className="font-medium">{shortId(request.metering_point_id)}</span></div>
- <div>Period: <span className="font-medium">{request.requested_period_start ?? '—'} → {request.requested_period_end ?? '—'}</span></div>
+ <div>Period: <span className="font-medium">{formatDateTime(request.requested_period_start)} → {formatDateTime(request.requested_period_end)}</span></div>
  <div>Extern ref: <span className="font-medium">{request.external_reference ?? '—'}</span></div>
  <div>Skickad: <span className="font-medium">{formatDateTime(request.sent_at)}</span></div>
  <div>Mottagen: <span className="font-medium">{formatDateTime(request.received_at)}</span></div>
@@ -371,7 +380,7 @@ export function MeteringValuesTable({ values }: { values: MeteringValueRow[] }) 
  </td>
  <td className="px-6 py-4 font-medium text-slate-900"><span className="mb-1 block text-xs text-slate-600 xl:hidden">Energi, kWh</span>{value.value_kwh}</td>
  <td className="px-6 py-4 text-slate-700">
- {value.period_start ?? '—'} → {value.period_end ?? '—'}
+ {formatDateTime(value.period_start)} → {formatDateTime(value.period_end)}
  </td>
  <td className="px-6 py-4">
  <div className="flex flex-wrap gap-1">
