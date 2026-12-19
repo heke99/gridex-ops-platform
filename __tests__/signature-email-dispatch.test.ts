@@ -58,7 +58,11 @@ vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractR
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: async () => ({ name: 'Supplier', supportEmail: 'support@example.invalid' }) }))
 // Native command is the persistence port. The actual app renderer and
 // durable dispatcher run while provider transport stays in memory.
-vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'supplier@example.invalid', senderEmail: 'supplier@example.invalid', mode: 'platform' }) }))
+vi.mock('@/lib/email/companyEmailSettings', () => ({
+  getEffectiveSender: async () => ({ from: 'supplier@example.invalid', senderEmail: 'supplier@example.invalid', mode: 'platform' }),
+  // The dispatch-time sender check has its own test (email-company-sender-per-company.test.ts).
+  assertOutboxSenderAllowed: async () => undefined,
+}))
 vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
   id: 'template-a', template_key: 'contract.signature_requested', subject: 'Agreement', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
 }) }))

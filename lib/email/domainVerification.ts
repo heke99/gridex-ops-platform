@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import {
+  assertCompanyEmailDomainAvailable,
   getCompanyEmailSettings,
   upsertCompanyEmailSettings,
   type CompanyEmailVerificationStatus,
@@ -102,6 +103,8 @@ export async function startDomainVerification(companyId: string) {
   if (!settings) throw new Error('E-postinställningar saknas. Spara avsändare först.')
 
   const domain = assertDomainSetup(settings.domain, settings.sender_email)
+  // Owner decision B: never adopt a provider domain another company verifies or has verified.
+  await assertCompanyEmailDomainAvailable(companyId, domain)
   const result = await getOrCreateProviderDomain(domain)
 
   const updated = await upsertCompanyEmailSettings(
@@ -119,6 +122,7 @@ export async function checkDomainVerification(companyId: string) {
   if (!settings) throw new Error('E-postinställningar saknas. Spara avsändare först.')
 
   const domain = assertDomainSetup(settings.domain, settings.sender_email)
+  await assertCompanyEmailDomainAvailable(companyId, domain)
   const provider = getEmailProvider()
   let result: VerifyDomainResult | CreateDomainResult
   if (settings.provider_domain_id) {

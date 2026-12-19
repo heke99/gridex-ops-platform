@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type CompanyEmailVerificationStatus = 'not_started' | 'pending_dns' | 'verified' | 'failed' | 'disabled'
 
@@ -188,14 +189,26 @@ export async function seedDefaultCompanyEmailSettings(companyId: string) {
 }
 
 export type CompanyEmailSenderConfiguration = Pick<CompanyEmailSettings,
-  'is_active' | 'sender_mode' | 'fallback_allowed' | 'verification_status' | 'sender_email' | 'sender_name'>
+  'is_active' | 'sender_mode' | 'fallback_allowed' | 'verification_status' | 'sender_email' | 'sender_name' | 'domain'>
 
 type CompanyEmailSenderRequirement = { legalOrCritical?: boolean; requireSendReady?: boolean }
 
+/** The domain part of an address, lower case; '' when it is not one address. */
+export function emailAddressDomain(value: string | null | undefined) {
+  const parts = String(value ?? '').trim().toLowerCase().split('@')
+  return parts.length === 2 && parts[0] && parts[1] ? parts[1] : ''
+}
+
+/**
+ * Owner decision B (2026-12-19): the company's own sender is used only when its domain is verified,
+ * the settings are active and the sender address lies on exactly that verified domain. Anything
+ * else falls back to the platform sender; an unverified address is never used.
+ */
 function hasVerifiedSenderIdentity<T extends CompanyEmailSenderConfiguration>(settings: T | null):
-  settings is T & { sender_email: string; sender_name: string } {
+  settings is T & { sender_email: string; sender_name: string; domain: string } {
   return Boolean(settings?.verification_status === 'verified' && settings.is_active &&
-    settings.sender_mode !== 'disabled' && settings.sender_email && settings.sender_name)
+    settings.sender_mode !== 'disabled' && settings.sender_email && settings.sender_name &&
+    settings.domain && emailAddressDomain(settings.sender_email) === settings.domain.trim().toLowerCase())
 }
 
 function companyEmailSenderBlocker(settings: CompanyEmailSenderConfiguration | null, options: CompanyEmailSenderRequirement) {
@@ -265,4 +278,160 @@ export async function getEffectiveSender(companyId: string, options: CompanyEmai
     sendReady: Boolean(DEFAULT_FROM_EMAIL),
     blocker: DEFAULT_FROM_EMAIL ? null : missingFallbackSenderMessage(),
   }
+}
+
+export class CompanySenderSettingsError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+  }
+}
+
+type ScopedRows = PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
+type ScopedFilter = ScopedRows & {
+  eq(column: string, value: string): ScopedFilter
+  neq(column: string, value: string): ScopedFilter
+  in(column: string, values: string[]): ScopedFilter
+  maybeSingle(): ScopedRows
+}
+type UntypedTable = { select(columns: string): ScopedFilter }
+
+function legalRoot(row: { id: string; legal_company_id?: string | null }) {
+  return row.legal_company_id ?? row.id
+}
+
+/**
+ * Owner decision B: a domain is one company's (or one legal entity's) sender domain. While another
+ * company outside this legal entity has it under verification or verified, this company cannot
+ * start or complete a verification for it, so it can never adopt that company's verified provider
+ * domain and send as its address. The database enforces the same rule
+ * (20261219351000_company_email_sender_identity_guard.sql); this check gives the staff a message
+ * before the provider is called.
+ */
+export async function assertCompanyEmailDomainAvailable(companyId: string, domain: string) {
+  const db = tenantDb(companyId)
+  const normalized = domain.trim().toLowerCase()
+  const claims = await ((db.unscoped().from('company_email_settings') as unknown as UntypedTable)
+    .select('company_id').eq('domain', normalized).neq('company_id', db.companyId).in('verification_status', ['pending_dns', 'verified']))
+  if (claims.error) throw new CompanySenderSettingsError('sender_domain_check_failed', 'Domänen kunde inte kontrolleras. Försök igen.')
+  const others = ((claims.data ?? []) as { company_id: string }[]).map((row) => row.company_id)
+  if (others.length === 0) return
+  const family = await ((db.unscoped().from('companies') as unknown as UntypedTable)
+    .select('id,legal_company_id').in('id', [db.companyId, ...others]))
+  if (family.error) throw new CompanySenderSettingsError('sender_domain_check_failed', 'Domänen kunde inte kontrolleras. Försök igen.')
+  const rows = (family.data ?? []) as { id: string; legal_company_id: string | null }[]
+  const mine = rows.find((row) => row.id === db.companyId)
+  const conflict = !mine || others.some((other) => {
+    const row = rows.find((candidate) => candidate.id === other)
+    return !row || legalRoot(row) !== legalRoot(mine)
+  })
+  if (conflict) {
+    throw new CompanySenderSettingsError('sender_domain_claimed',
+      'Domänen används redan som avsändardomän av ett annat bolag. Kontakta Gridex om domänen ska flyttas.')
+  }
+}
+
+function addressOf(from: string) {
+  const trimmed = from.trim()
+  const angle = /<([^<>\s]+)>\s*$/.exec(trimmed)
+  return (angle ? angle[1] : trimmed).toLowerCase()
+}
+
+/**
+ * Checked again when a queued e-mail is handed to the provider: the from address is either the
+ * platform sender or this company's own sender on its still verified, active domain. A row that
+ * names another company's address, or an address whose verification was withdrawn after the
+ * e-mail was queued, is never sent.
+ */
+export async function assertOutboxSenderAllowed(companyId: string, from: string) {
+  const address = addressOf(from)
+  if (DEFAULT_FROM_EMAIL && address === DEFAULT_FROM_EMAIL) return
+  const { data, error } = await ((tenantDb(companyId).from('company_email_settings').select('*') as unknown as ScopedFilter).maybeSingle())
+  if (error) throw new CompanySenderSettingsError('sender_check_failed', 'Avsändaren kunde inte kontrolleras före utskick.')
+  const settings = data as CompanyEmailSettings | null
+  if (!hasVerifiedSenderIdentity(settings) || settings.company_id !== companyId || address !== settings.sender_email.trim().toLowerCase()) {
+    throw new CompanySenderSettingsError('sender_not_verified_for_company',
+      'Avsändaren är inte bolagets verifierade avsändare. Utskicket stoppades.')
+  }
+}
+
+export type CompanySenderSettingsInput = {
+  senderName: string
+  senderEmail: string | null
+  replyToEmail: string | null
+  supportEmail: string | null
+  domain: string | null
+}
+
+function validEmail(value: string) {
+  return /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(value)
+}
+
+/** Parses the staff sender form (company settings page). */
+export function parseCompanySenderForm(form: { get(name: string): unknown }): CompanySenderSettingsInput {
+  const text = (name: string) => String(form.get(name) ?? '').trim()
+  const lower = (name: string) => text(name).toLowerCase() || null
+  const senderName = text('sender_name').replace(/[<>"\r\n]/g, '').trim()
+  const input = {
+    senderName,
+    senderEmail: lower('sender_email'),
+    replyToEmail: lower('reply_to_email'),
+    supportEmail: lower('support_email'),
+    domain: lower('domain')?.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '') || null,
+  }
+  if (!input.senderName) throw new CompanySenderSettingsError('sender_name_missing', 'Avsändarnamn krävs.')
+  if (input.senderName.length > 120) throw new CompanySenderSettingsError('sender_name_too_long', 'Avsändarnamnet får vara högst 120 tecken.')
+  for (const [value, label] of [[input.senderEmail, 'Avsändaradressen'], [input.replyToEmail, 'Svarsadressen'], [input.supportEmail, 'Kundtjänstadressen']] as const) {
+    if (value && !validEmail(value)) throw new CompanySenderSettingsError('sender_email_invalid', `${label} har ogiltigt format.`)
+  }
+  if (input.domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(input.domain)) {
+    throw new CompanySenderSettingsError('sender_domain_invalid', 'Domänen har ogiltigt format.')
+  }
+  if (input.senderEmail && !input.domain) {
+    throw new CompanySenderSettingsError('sender_domain_missing', 'Ange domänen som avsändaradressen ligger på, så att den kan verifieras.')
+  }
+  if (input.senderEmail && input.domain && emailAddressDomain(input.senderEmail) !== input.domain) {
+    throw new CompanySenderSettingsError('sender_email_outside_domain', 'Avsändaradressen måste ligga på domänen som verifieras.')
+  }
+  return input
+}
+
+/**
+ * Saves the company's own customer-service sender. The verification is kept only while the domain
+ * is unchanged and the sender address still lies on it; otherwise it starts over and the platform
+ * sender is used until the new domain is verified. Platform-only switches (fallback, legal-mail
+ * block, active flag) are not changed here.
+ */
+export async function saveCompanySenderSettings(companyId: string, input: CompanySenderSettingsInput) {
+  const scopedCompanyId = tenantDb(companyId).companyId
+  const existing = await getCompanyEmailSettings(scopedCompanyId)
+  if (existing && existing.company_id !== scopedCompanyId) {
+    throw new CompanySenderSettingsError('sender_settings_scope', 'E-postinställningarna hör till ett annat bolag.')
+  }
+  if (input.domain && input.domain !== (existing?.domain ?? null)) {
+    await assertCompanyEmailDomainAvailable(scopedCompanyId, input.domain)
+  }
+  const keepVerification = Boolean(existing && existing.domain && existing.domain === input.domain &&
+    (!input.senderEmail || emailAddressDomain(input.senderEmail) === input.domain))
+  const base = {
+    senderName: input.senderName,
+    senderEmail: input.senderEmail,
+    replyToEmail: input.replyToEmail,
+    supportEmail: input.supportEmail,
+    domain: input.domain,
+  }
+  const saved = await upsertCompanyEmailSettings(scopedCompanyId, keepVerification ? base : {
+    ...base,
+    providerDomainId: null,
+    verificationStatus: 'not_started',
+    verifiedAt: null,
+    senderMode: 'fallback_platform_sender',
+    dkimStatus: null,
+    spfStatus: null,
+    dmarcStatus: null,
+    readinessStatus: 'not_ready',
+    readinessNotes: ['Domänen behöver verifieras innan bolagets avsändare används.'],
+    lastVerificationCheckedAt: null,
+    blockLegalMailWhenUnverified: true,
+  })
+  return { before: existing, after: saved, verificationReset: !keepVerification }
 }

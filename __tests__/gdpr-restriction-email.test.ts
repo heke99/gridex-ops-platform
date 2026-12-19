@@ -5,6 +5,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
+// The queued rows use the platform sender (checked again at dispatch, owner decision B).
+vi.hoisted(() => { process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'noreply@example.test' })
 const io = vi.hoisted(() => ({
   rows: [] as Row[],
   updates: [] as Row[],
