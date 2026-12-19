@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+// Owner decision 2026-12-19 (samlad åtgärdsplan 8.1, "Svar 3v" 1): an electricity
+// contract has no invoice fee (9 kap. 27 § ellagen). Public feeds keep the
+// invoice_fee key as null and leave the hidden 0 kr marker the database keeps
+// for publication out of every component list (a5de00b6ff). Hidden fees that
+// are still charged (here the variable fee and the monthly fee) must reach the
+// tenant calculation contract.
 import {
   publicContractResponse,
   type PublicContractOffer,
@@ -158,14 +164,10 @@ describe("public contract calculation and website visibility", () => {
       website_visibility: "summary_only",
       calculation_inclusion: "included",
     });
-    expect(response.pricing.invoice_fee).toMatchObject({
-      amount: 29,
-      website_visibility: "summary_only",
-      calculation_inclusion: "included",
-    });
+    expect(response.pricing.invoice_fee).toBeNull();
     expect(response.variable_fee_ore_per_kwh).toBe(2);
-    expect(response.invoice_fee_sek).toBe(29);
-    expect(response.pricing.calculation_components).toHaveLength(4);
+    expect(response.invoice_fee_sek).toBeNull();
+    expect(response.pricing.calculation_components).toHaveLength(3);
     expect(response.pricing.components).toEqual(
       response.pricing.calculation_components,
     );
@@ -173,11 +175,6 @@ describe("public contract calculation and website visibility", () => {
       expect.arrayContaining([
         expect.objectContaining({
           component_code: "variable_fee",
-          website_visibility: "summary_only",
-          calculation_inclusion: "included",
-        }),
-        expect.objectContaining({
-          component_code: "invoice_fee",
           website_visibility: "summary_only",
           calculation_inclusion: "included",
         }),
@@ -193,14 +190,20 @@ describe("public contract calculation and website visibility", () => {
       component_code: "spot_markup",
       website_visibility: "visible",
     });
-    expect(response.pricing.summary_components).toHaveLength(4);
+    expect(response.pricing.summary_components).toHaveLength(3);
     expect(response.pricing.summary_components).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ component_code: "variable_fee" }),
-        expect.objectContaining({ component_code: "invoice_fee" }),
         expect.objectContaining({ component_code: "monthly_fee" }),
       ]),
     );
+    for (const list of [
+      response.pricing.calculation_components,
+      response.pricing.display_components,
+      response.pricing.summary_components,
+    ]) {
+      expect(list.map((component: { component_code: string }) => component.component_code)).not.toContain("invoice_fee");
+    }
     expect(response.pricing.calculation_contract).toEqual({
       includes_all_applicable_components: true,
       hidden_components_must_be_calculated: true,
@@ -332,6 +335,14 @@ describe("public contract calculation and website visibility", () => {
           schema_version: 2,
           price_components: [
             {
+              component_code: "variable_fee",
+              component_type: "variable_fee",
+              name: "Rörlig avgift",
+              amount: 2,
+              unit: "ore_per_kwh",
+            },
+            // A legacy stored invoice fee is never quoted (owner decision 2026-12-19).
+            {
               component_code: "invoice_fee",
               component_type: "invoice_fee",
               name: "Fakturaavgift",
@@ -344,21 +355,25 @@ describe("public contract calculation and website visibility", () => {
     );
 
     expect(response.customer_types).toEqual(["private"]);
-    expect(response.pricing.invoice_fee).toMatchObject({
-      amount: 29,
-      currency: "SEK",
-      unit: "invoice",
+    expect(response.pricing.variable_fee).toMatchObject({
+      amount: 2,
+      unit: "ore_per_kwh",
       calculation_inclusion: "included",
       website_visibility: "visible",
     });
     expect(response.pricing.calculation_components).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          component_code: "invoice_fee",
+          component_code: "variable_fee",
           calculation_inclusion: "included",
         }),
       ]),
     );
+    expect(response.pricing.invoice_fee).toBeNull();
+    expect(response.invoice_fee_sek).toBeNull();
+    expect(
+      response.pricing.calculation_components.map((component: { component_code: string }) => component.component_code),
+    ).not.toContain("invoice_fee");
   });
   it("never exposes internal market-source or database metadata", () => {
     const response = publicContractResponse(
@@ -445,11 +460,11 @@ describe("public contract calculation and website visibility", () => {
           schema_version: 5,
           price_components: [
             {
-              component_code: "invoice_fee",
-              component_type: "invoice_fee",
-              name: "Fakturaavgift",
-              amount: 29,
-              unit: "sek_invoice",
+              component_code: "variable_fee",
+              component_type: "variable_fee",
+              name: "Rörlig avgift",
+              amount: 2,
+              unit: "ore_per_kwh",
               website_card_visible: false,
               website_summary_visible: false,
             },
@@ -461,7 +476,7 @@ describe("public contract calculation and website visibility", () => {
     expect(response.pricing.calculation_components).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          component_code: "invoice_fee",
+          component_code: "variable_fee",
           website_visibility: "hidden",
           calculation_inclusion: "included",
         }),
@@ -469,12 +484,12 @@ describe("public contract calculation and website visibility", () => {
     );
     expect(response.pricing.display_components).not.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ component_code: "invoice_fee" }),
+        expect.objectContaining({ component_code: "variable_fee" }),
       ]),
     );
     expect(response.pricing.summary_components).not.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ component_code: "invoice_fee" }),
+        expect.objectContaining({ component_code: "variable_fee" }),
       ]),
     );
   });
