@@ -515,12 +515,15 @@ export async function createExternalContractIntake(
     }, tenantContext);
 
     if (!result.ok) {
-      const { data: reviewCase } = await supabaseService
+      const { data: reviewCase, error: reviewCaseError } = await supabaseService
         .from("customer_match_review_cases")
         .select("id")
         .eq("company_id", companyId)
         .eq("onboarding_operation_id", result.operation_id)
         .maybeSingle();
+      // Never mark the intake for review without its case link; a failed
+      // intake is retried on the same row and finds the same case again.
+      if (reviewCaseError) throw reviewCaseError;
       const caseId = reviewCase?.id ? String(reviewCase.id) : null;
       const ambiguityIssue = result.candidate_customer_ids.length > 1
         ? AMBIGUOUS_MATCH_ISSUE_MULTIPLE

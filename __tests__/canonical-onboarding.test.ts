@@ -20,8 +20,8 @@ import {
   CanonicalOnboardingError,
   canonicalIdempotencyKey,
   onboardCustomerGraph,
-  resolveCustomerMatchReviewCase,
 } from '@/lib/customers/canonicalOnboarding'
+import * as canonicalOnboarding from '@/lib/customers/canonicalOnboarding'
 
 const success = {
   ok: true as const,
@@ -153,32 +153,11 @@ describe('canonical customer onboarding client', () => {
   })
 
 
-  it('records an explicit manual resolution through the service-only RPC', async () => {
-    state.data = {
-      ok: true,
-      case_id: 'case-1',
-      operation_id: 'operation-2',
-      company_id: 'company-1',
-      resolution_type: 'link_customer',
-      resolved_customer_id: 'customer-2',
-    }
-    const result = await resolveCustomerMatchReviewCase({
-      caseId: 'case-1',
-      resolutionType: 'link_customer',
-      selectedCustomerId: 'customer-2',
-      actorUserId: 'actor-1',
-      resolutionNote: 'Verifierad mot personnummer och anläggning.',
-    })
-    expect(result.resolved_customer_id).toBe('customer-2')
-    expect(state.calls.at(-1)).toMatchObject({
-      name: 'gridex_resolve_customer_match_review_case',
-      args: {
-        p_case_id: 'case-1',
-        p_resolution_type: 'link_customer',
-        p_selected_customer_id: 'customer-2',
-        p_actor_user_id: 'actor-1',
-      },
-    })
+  // Samlad åtgärdsplan 2026-12-19, avsnitt 13 (delspår 4): the old wrapper
+  // closed a case without company scope and without re-running onboarding.
+  // Decisions go through lib/customers/matchReviewCases.ts only.
+  it('offers no company-less resolution that closes a match review case without a rerun', () => {
+    expect(Object.keys(canonicalOnboarding)).not.toContain('resolveCustomerMatchReviewCase')
   })
 
   it('generates stable idempotency keys from the same identity input', () => {

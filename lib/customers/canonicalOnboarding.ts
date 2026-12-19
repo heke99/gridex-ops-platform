@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertTenantContextCompany, type TenantContext } from '@/lib/tenant/context'
 
@@ -275,48 +275,4 @@ export function signedAuthorizationScopes(input: {
   if (input.currentSupplierContract) scopes.push('current_supplier_contract')
   if (input.meteringData) scopes.push('metering_data')
   return scopes
-}
-
-
-export type CustomerMatchResolution = {
-  ok: true
-  case_id: string
-  operation_id: string
-  company_id: string
-  resolution_type: 'link_customer' | 'create_separate'
-  resolved_customer_id: string | null
-}
-
-export async function resolveCustomerMatchReviewCase(input: {
-  caseId: string
-  resolutionType: 'link_customer' | 'create_separate'
-  selectedCustomerId?: string | null
-  actorUserId: string
-  resolutionNote?: string | null
-}): Promise<CustomerMatchResolution> {
-  const { data, error } = await supabaseService.rpc('gridex_resolve_customer_match_review_case', {
-    p_case_id: input.caseId,
-    p_resolution_type: input.resolutionType,
-    p_selected_customer_id: input.resolutionType === 'link_customer' ? input.selectedCustomerId ?? null : null,
-    p_actor_user_id: input.actorUserId,
-    p_resolution_note: input.resolutionNote ?? null,
-  })
-  if (error) {
-    throw new CanonicalOnboardingError({
-      code: dbErrorCode(error),
-      message: clean((error as { message?: unknown } | null)?.message) ?? 'Kundmatchningen kunde inte lösas.',
-      correlationId: randomUUID(),
-      cause: error,
-    })
-  }
-  const result = (Array.isArray(data) ? data[0] : data) as CustomerMatchResolution | null
-  if (!result?.ok || !clean(result.case_id) || !clean(result.operation_id)) {
-    throw new CanonicalOnboardingError({
-      code: 'customer_match_resolution_invalid_response',
-      message: 'Kundmatchningen returnerade inget verifierbart beslut.',
-      correlationId: randomUUID(),
-      cause: data,
-    })
-  }
-  return result
 }
