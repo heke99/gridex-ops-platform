@@ -1,3 +1,4 @@
+import type { DeductedCreditNote } from '@/lib/billing/invoiceCreditDeduction'
 export type CustomerPortalAccountRole = 'owner' | 'billing' | 'viewer'
 
 export type CustomerPortalAccountRow = {
@@ -55,6 +56,10 @@ export type CustomerInvoiceRow = {
   /** Inc. VAT from issued credit notes; set by withInvoiceCreditTotals, null while unavailable. */
   credited_amount?: number | null
   remaining_amount?: number | null
+  /** QB6-4: credit notes deducted on this invoice (inc. VAT, positive) and the amount to pay; null when none. */
+  credit_deducted_amount?: number | null
+  amount_to_pay?: number | null
+  deducted_credit_notes?: DeductedCreditNote[] | null
 }
 
 export type CustomerInvoiceLineRow = {

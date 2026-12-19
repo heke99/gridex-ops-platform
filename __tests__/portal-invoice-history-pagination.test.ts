@@ -54,7 +54,7 @@ it('navigates from 100 published invoices to older linked-account invoices, pres
   io.fetch.mockImplementation(async (target, init) => {
     const url = new URL(String(target))
     // finding: BILLNEG01.04 — finite port of gridex_invoice_credit_totals_v1 (SQL in invoice-credit-totals-sql.test.ts).
-    if (url.pathname === '/rest/v1/rpc/gridex_invoice_credit_totals_v1') {
+    if (url.pathname === '/rest/v1/rpc/gridex_invoice_credit_totals_v1' || url.pathname === '/rest/v1/rpc/gridex_invoice_credit_totals_v2') {
       const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
       creditCalls.push(args)
       return Response.json(owned.filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(row.id))

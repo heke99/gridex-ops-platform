@@ -249,6 +249,23 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
                   <td className="px-4 py-4 text-right tabular-nums">{money(invoice.vat_amount)}</td>
                   <td className="px-5 py-4 text-right tabular-nums">{money(invoice.amount_inc_vat ?? detail.item.amount_inc_vat)}</td>
                 </tr>
+                {detail.creditDeduction ? (
+                  <>
+                    {detail.creditDeduction.notes.map(note => (
+                      <tr key={note.creditNumber} className="font-normal text-slate-700">
+                        <td className="px-5 py-2" colSpan={5}>
+                          Avdrag kreditnota {note.creditNumber} (faktura {note.originalInvoiceNumber})
+                          {note.released ? ' · frigjord efter makulering' : ''}
+                        </td>
+                        <td className="px-5 py-2 text-right tabular-nums">−{money(note.amountIncVat)}</td>
+                      </tr>
+                    ))}
+                    <tr data-testid="invoice-amount-to-pay">
+                      <td className="px-5 py-4" colSpan={5}>Att betala (avdragna kreditnotor {money(detail.creditDeduction.deducted)})</td>
+                      <td className="px-5 py-4 text-right tabular-nums">{money(detail.creditDeduction.amountToPay)}</td>
+                    </tr>
+                  </>
+                ) : null}
               </tfoot>
             </table>
           </div>

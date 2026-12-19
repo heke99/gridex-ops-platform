@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { normalizeCapwayFinanceStatus, normalizeCapwayInvoiceStatus } from '@/lib/integrations/billing/capway/statusMapper'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
@@ -233,6 +234,15 @@ async function markEvent(input: {
   if (!response.data) throw new Error('Providerhändelsen kunde inte slutföras med rätt claim.')
 }
 
+async function expectedProviderInvoiceAmount(companyId: string, itemId: string, item: JsonRecord): Promise<number | null> {
+  const query = tenantDb(companyId).from('customer_invoices').select('amount_inc_vat,amount_to_pay_inc_vat') as {
+    eq: (column: string, value: string) => { maybeSingle: () => PromiseLike<{ data: JsonRecord | null; error: unknown }> }
+  }
+  const { data, error } = await query.eq('invoice_export_item_id', itemId).maybeSingle()
+  if (error) throw error
+  return number(data?.amount_to_pay_inc_vat) ?? number(item.amount_inc_vat)
+}
+
 async function upsertPortalInvoice(input: {
   companyId: string
   item: JsonRecord
@@ -327,7 +337,11 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     number(payload.amount_inc_vat)
     ?? number(payload.amountIncVat)
     ?? number(payload.total_amount)
-  const expectedAmount = number(item.amount_inc_vat)
+  // QB6-4: when credit notes were deducted, the provider collects the stored amount to pay, never the
+  // invoice's own total. Read only when the event carries an amount.
+  const expectedAmount = payloadAmount === null
+    ? number(item.amount_inc_vat)
+    : await expectedProviderInvoiceAmount(companyId, itemId, item)
   const payloadCurrency = text(payload.currency)
   const expectedCurrency = text(item.currency) ?? 'SEK'
   if (

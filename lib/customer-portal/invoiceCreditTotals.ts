@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { readInvoiceCreditTotalsV2, type DeductedCreditNote, type InvoiceCreditTotalsV2 } from '@/lib/billing/invoiceCreditDeduction'
 
 // Credited and remaining amount (inc. VAT) per invoice, from the issued single-invoice
 // credit notes (BILLNEG01.04). The credit notes are not readable by service_role, so
@@ -61,15 +62,38 @@ export async function readInvoiceCreditTotals(
   return totals
 }
 
-/** Adds credited_amount and remaining_amount to each invoice row with one batched read. */
+type CreditFields = {
+  credited_amount: number | null
+  remaining_amount: number | null
+  /** QB6-4: only present on invoices where credit notes were deducted. */
+  credit_deducted_amount?: number
+  amount_to_pay?: number
+  deducted_credit_notes?: DeductedCreditNote[]
+}
+
+/**
+ * Adds credited_amount and remaining_amount to each invoice row with one batched read, and (QB6-4) the
+ * credit notes deducted on the invoice and the amount to pay where there is a deduction. Falls back to
+ * v1 (no deductions) until the v2 read function is deployed.
+ */
 export async function withInvoiceCreditTotals<Row extends { id?: unknown }>(
   companyId: string,
   rows: Row[],
-): Promise<Array<Row & { credited_amount: number | null; remaining_amount: number | null }>> {
+): Promise<Array<Row & CreditFields>> {
   const ids = rows.map(row => row.id).filter((value): value is string => typeof value === 'string')
-  const totals = await readInvoiceCreditTotals(companyId, ids)
+  const totals: Map<string, InvoiceCreditTotals & Partial<InvoiceCreditTotalsV2>> | null =
+    await readInvoiceCreditTotalsV2(companyId, ids) ?? await readInvoiceCreditTotals(companyId, ids)
   return rows.map(row => {
     const found = typeof row.id === 'string' ? totals?.get(row.id) : undefined
-    return { ...row, credited_amount: found?.credited_amount ?? null, remaining_amount: found?.remaining_amount ?? null }
+    const deducted = found?.credit_deducted_amount
+    const toPay = found?.amount_to_pay
+    return {
+      ...row,
+      credited_amount: found?.credited_amount ?? null,
+      remaining_amount: found?.remaining_amount ?? null,
+      ...(typeof deducted === 'number' && typeof toPay === 'number'
+        ? { credit_deducted_amount: deducted, amount_to_pay: toPay, deducted_credit_notes: found?.deducted_credit_notes ?? [] }
+        : {}),
+    }
   })
 }

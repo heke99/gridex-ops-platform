@@ -73,7 +73,8 @@ async function invoiceTestTransport(input: RequestInfo | URL, init?: RequestInit
     }
     return response(ids.map(id => ({ document_id: id, retired: io.retiredCopies.has(id) })))
   }
-  if (resource === 'gridex_invoice_credit_totals_v1') {
+  // QB6-4: v2 returns the same totals plus deductions (none here); v1 is the fallback.
+  if (resource === 'gridex_invoice_credit_totals_v1' || resource === 'gridex_invoice_credit_totals_v2') {
     const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
     io.creditTotalCalls.push(args)
     if (io.creditFunctionMissing) {

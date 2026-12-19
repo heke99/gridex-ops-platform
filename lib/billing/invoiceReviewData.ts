@@ -2,6 +2,7 @@ import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { readBillingRows } from '@/lib/pricing/adminData'
 import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { supabaseService } from '@/lib/supabase/service'
+import { readInvoiceCreditTotalsV2 } from '@/lib/billing/invoiceCreditDeduction'
 
 export type InvoiceReviewStatus =
   | 'missing_meter_values'
@@ -435,6 +436,7 @@ export async function getInvoiceReviewDetail(input: {
     customer: customer.data as Row,
     contract: contract.data as Row,
     invoice: invoiceRow,
+    creditDeduction: await readInvoiceReviewCreditDeduction(input.companyId, invoiceRow),
     lifecycleStage,
     fileExport,
     exportStatus,
@@ -444,6 +446,19 @@ export async function getInvoiceReviewDetail(input: {
     priceSnapshot,
     approval,
   }
+}
+
+/**
+ * QB6-4: credit notes deducted on this invoice and the amount to pay, for staff review and payment
+ * matching. Read only when the invoice stores a deduction; the invoice's own total is never changed.
+ */
+export async function readInvoiceReviewCreditDeduction(companyId: string, invoice: Row | null) {
+  const invoiceId = text(invoice?.id)
+  const deducted = num(invoice?.credit_deducted_inc_vat)
+  const amountToPay = num(invoice?.amount_to_pay_inc_vat)
+  if (!invoiceId || deducted === null || amountToPay === null) return null
+  const totals = await readInvoiceCreditTotalsV2(companyId, [invoiceId])
+  return { deducted, amountToPay, notes: totals?.get(invoiceId)?.deducted_credit_notes ?? [] }
 }
 
 async function readReservationReview(companyId: string, item: Row, invoice: Row | null) {

@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/service', async () => {
           const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
             status, headers: { 'content-type': 'application/json' },
           })
-          if (url.pathname.endsWith('/rpc/gridex_invoice_credit_totals_v1')) {
+          if (url.pathname.endsWith('/rpc/gridex_invoice_credit_totals_v1') || url.pathname.endsWith('/rpc/gridex_invoice_credit_totals_v2')) {
             const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
             return reply((io.tables.customer_invoices ?? [])
               .filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(String(row.id)))

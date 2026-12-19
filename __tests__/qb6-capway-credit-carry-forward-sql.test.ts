@@ -89,7 +89,8 @@ describe('QB6-5 kreditnotor dras delvis och resten följer med till nästa faktu
   it('skickar en faktura som blir 0 kr som besked och för resten vidare till nästa faktura, en gång', async () => {
     await setupCapwayCreditFixture()
     const payload = payloadFor(nextInvoice, 500, parseCapwayCreditDeductions(await deductions()))
-    expect(payload.debts[0].originalPrincipal + payload.debts[0].originalVat + payload.debts[0].rounding).toBe(0)
+    const [debt] = payload.debts
+    expect(debt.originalPrincipal + debt.originalVat + (debt.rounding ?? 0)).toBe(0)
     await reserve(nextInvoice, JSON.stringify([payload]))
     expect(await allocations()).toEqual([
       { row_reference: 'KR-000001-1', target_invoice_id: nextInvoice, amount_ex_vat: '-20.00', vat_amount: '0.00', amount_inc_vat: '-20.00', released_at: null },
