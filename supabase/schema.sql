@@ -111636,7 +111636,7 @@ BEGIN
                 (coalesce(other.actual_end_date, other.end_date) + 1)::timestamp AT TIME ZONE 'Europe/Stockholm',
                 'infinity'::timestamptz) > v_from
      )
-     AND public.gridex_metering_day_coverage_seconds_v1(sp.company_id, sp.metering_point_id, sp.customer_id, v_from, v_to)
+     AND coalesce(public.gridex_metering_day_coverage_seconds_v1(sp.company_id, sp.metering_point_id, sp.customer_id, v_from, v_to), 0)
          < extract(epoch FROM v_to - v_from)
   ON CONFLICT (company_id, metering_point_id, measurement_day) DO NOTHING;
   GET DIAGNOSTICS v_created = ROW_COUNT;
@@ -111670,17 +111670,21 @@ BEGIN
        )
      ORDER BY w.id
      FOR UPDATE OF w
+  ), observed AS MATERIALIZED (
+    SELECT e.*, public.gridex_metering_day_coverage_seconds_v1(
+      e.company_id, e.metering_point_id, e.customer_id, e.day_start, e.day_end
+    ) AS coverage_seconds
+    FROM eligible e
   ), decisions AS MATERIALIZED (
     SELECT e.id, e.prior_status,
            CASE
-             WHEN public.gridex_metering_day_coverage_seconds_v1(
-                    e.company_id, e.metering_point_id, e.customer_id, e.day_start, e.day_end
-                  ) >= extract(epoch FROM e.day_end - e.day_start) THEN 'mottagen'
+             WHEN e.coverage_seconds IS NULL THEN e.prior_status
+             WHEN e.coverage_seconds >= extract(epoch FROM e.day_end - e.day_start) THEN 'mottagen'
              WHEN e.prior_status IN ('saknas', 'efterlys') AND v_today > e.final_due_date THEN 'forsenad'
              WHEN e.prior_status = 'saknas' AND p_now >= e.preliminary_due_at THEN 'efterlys'
              ELSE e.prior_status
            END AS next_status
-      FROM eligible e
+      FROM observed e
   ), changed AS (
     UPDATE public.metering_series_watch w
        SET status = d.next_status,
@@ -111719,25 +111723,48 @@ CREATE FUNCTION public.gridex_metering_day_coverage_seconds_v1(p_company_id uuid
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  WITH series AS (
-    SELECT v.direction,
-           range_agg(tstzrange(greatest(v.period_start, p_from), least(v.period_end, p_to), '[)')) AS intervals
+  WITH point AS MATERIALIZED (
+    SELECT coalesce(mp.product_direction, mp.measurement_type) AS direction
+      FROM public.metering_points mp
+     WHERE mp.company_id = p_company_id AND mp.id = p_metering_point_id
+  ), expected AS MATERIALIZED (
+    SELECT direction, NULL::uuid AS supply_id FROM point WHERE direction <> 'mixed'
+    UNION ALL
+    SELECT ct.energy_direction, sp.id
+      FROM point
+      JOIN public.customer_supply_periods sp
+        ON point.direction = 'mixed' AND sp.company_id = p_company_id
+       AND sp.metering_point_id = p_metering_point_id AND sp.customer_id = p_customer_id
+       AND sp.id = (public.gridex_metering_supply_period_match_v1(
+         p_company_id, p_metering_point_id, p_from, p_to) ->> 'supplyPeriodId')::uuid
+      JOIN public.customer_contracts ct
+        ON ct.company_id = sp.company_id AND ct.customer_id = sp.customer_id
+       AND ct.metering_point_id = sp.metering_point_id
+       AND ct.id = coalesce(sp.contract_id, sp.customer_contract_id)
+       AND (sp.customer_contract_id IS NULL OR sp.customer_contract_id = ct.id)
+     WHERE (ct.status IN ('signed', 'active')
+            OR (ct.status IN ('terminated', 'expired') AND isfinite(ct.ends_at)))
+       AND ct.energy_direction IN ('consumption', 'production')
+       AND coalesce(ct.actual_start_date, ct.actual_start_at, ct.confirmed_start_date,
+             ct.confirmed_start_at, ct.grid_owner_confirmed_start_at, ct.ediel_confirmed_start_at,
+             sp.actual_start_date, sp.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm' <= p_from
+       AND (ct.ends_at IS NULL OR (ct.ends_at + 1)::timestamp AT TIME ZONE 'Europe/Stockholm' >= p_to)
+  ), series AS (
+    SELECT range_agg(tstzrange(greatest(v.period_start, p_from), least(v.period_end, p_to), '[)')) AS intervals
       FROM public.normalized_metering_values v
-      JOIN public.metering_points mp ON mp.company_id = v.company_id AND mp.id = v.metering_point_id
+      JOIN expected e ON e.direction = v.direction
+       AND (e.supply_id IS NULL OR v.supply_period_id IS NULL OR v.supply_period_id = e.supply_id)
      WHERE v.company_id = p_company_id
        AND v.metering_point_id = p_metering_point_id
        AND v.customer_id IS NOT DISTINCT FROM p_customer_id
-       AND coalesce(mp.product_direction, mp.measurement_type) IN (v.direction, 'mixed')
        AND v.status IS DISTINCT FROM 'quarantined'
        AND v.revision_status = 'current'
        AND v.period_start < p_to AND v.period_end > p_from
-     GROUP BY v.direction
-  ), coverage AS (
-    SELECT sum(extract(epoch FROM upper(r) - lower(r))) AS seconds
-      FROM series CROSS JOIN LATERAL unnest(intervals) AS r
-     GROUP BY direction
   )
-  SELECT coalesce(max(seconds), 0) FROM coverage
+  -- NULL skiljer outredd avtalsriktning från en styrkt men saknad serie.
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM expected) THEN
+           coalesce(sum(extract(epoch FROM upper(r) - lower(r))), 0) END
+    FROM series CROSS JOIN LATERAL unnest(intervals) AS r
 $$;
 
 --
@@ -129321,6 +129348,10 @@ CREATE FUNCTION public.gridex_record_z04l_overdue_task_v1(p_company_id uuid, p_r
 DECLARE
   request public.outbound_requests%ROWTYPE;
   inserted integer;
+  estimated boolean := p_period_from = DATE '2026-12-31';
+  task_title text;
+  task_description text;
+  estimate_metadata jsonb := '{}'::jsonb;
 BEGIN
   IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL OR p_due_at IS NULL
      OR p_rule_id IS DISTINCT FROM 'Z04L-FRIST' OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
@@ -129336,7 +129367,7 @@ BEGIN
      OR request.sent_at IS NULL THEN
     RETURN 'skipped';
   END IF;
-  -- Ankaret är leveranstiden: fristen ligger efter den och har passerat.
+  -- Kontrollera den beräknade fristen mot den egna sändtiden.
   IF p_due_at <= request.sent_at OR p_checked_at <= p_due_at THEN
     RETURN 'skipped';
   END IF;
@@ -129349,15 +129380,25 @@ BEGIN
     RETURN 'skipped';
   END IF;
 
+  -- R181/R182. Egen sändtid bevisar inte nätföretagets mottagning.
+  IF estimated THEN
+    task_title := CASE WHEN p_period_mode = 'logg' THEN 'Z04L-bevakning (logg, uppskattad frist)'
+                       ELSE 'Z04L saknas efter uppskattad frist' END;
+    task_description := format('Leverantörsbyte %s. Z03L skickades %s. Z04L saknas efter uppskattad frist %s. Kontrollera mottagningstiden med nätföretaget.',request.id,request.sent_at,p_due_at);
+    estimate_metadata := jsonb_build_object('estimated',true,'anchorSource','outbound_requests.sent_at');
+  ELSE
+    task_title := CASE WHEN p_period_mode = 'logg' THEN 'Z04L-bevakning (logg)' ELSE 'Z04L saknas efter fristen' END;
+    task_description := format('Leverantörsbyte %s (Z03L levererad %s) har inte fått Z04L inom fristen %s. Kontakta nätföretaget.',request.id,request.sent_at,p_due_at);
+  END IF;
+
   INSERT INTO public.customer_operation_tasks (
     company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,due_at,metadata
   ) VALUES (
     request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04_overdue','open',
     CASE WHEN p_period_mode = 'logg' THEN 'low' ELSE 'high' END,
-    CASE WHEN p_period_mode = 'logg' THEN 'Z04L-bevakning (logg)' ELSE 'Z04L saknas efter fristen' END,
-    format('Leverantörsbyte %s (Z03L levererad %s) har inte fått Z04L inom fristen %s. Kontakta nätföretaget.',request.id,request.sent_at,p_due_at),
+    task_title, task_description,
     p_due_at,
-    jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,
+    estimate_metadata || jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,
       'ruleId',p_rule_id,'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'lage',p_period_mode,
       'anchor','Z03L_LEVERANSTID','anchorAt',request.sent_at,
       'createdBy','ediel_z04l_registry_monitor','outboundRequest',jsonb_build_object(
@@ -129372,8 +129413,9 @@ BEGIN
   -- En loggad uppgift lyfts när perioden är aktiv eller manuell. Den kan inte sänkas igen.
   IF inserted = 0 AND p_period_mode <> 'logg' THEN
     UPDATE public.customer_operation_tasks t
-      SET priority = 'high', title = 'Z04L saknas efter fristen', due_at = p_due_at, updated_at = p_checked_at,
-          metadata = t.metadata || jsonb_build_object('lage',p_period_mode,'checkedAt',p_checked_at,'ruleId',p_rule_id,
+      SET priority = 'high', title = task_title, description = CASE WHEN estimated THEN task_description ELSE t.description END,
+          due_at = p_due_at, updated_at = p_checked_at,
+          metadata = t.metadata || estimate_metadata || jsonb_build_object('lage',p_period_mode,'checkedAt',p_checked_at,'ruleId',p_rule_id,
             'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'raisedFrom','logg')
       WHERE t.company_id = request.company_id AND t.task_type = 'ediel_z04_overdue'
         AND t.metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
@@ -129382,7 +129424,7 @@ BEGIN
 
   -- Bara en aktiv regel styr utskicket. I 'logg' och 'manuell' är uppgiften hela effekten.
   IF p_period_mode = 'aktiv' THEN
-    UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = 'Z04L saknas efter fristen'
+    UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = task_title
       WHERE r.company_id = request.company_id AND r.id = request.id;
     IF NOT FOUND THEN RAISE EXCEPTION 'z04l_overdue_request_update_rejected'; END IF;
   END IF;
