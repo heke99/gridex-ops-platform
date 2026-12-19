@@ -192,7 +192,8 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
     expect(confirmation.variables.legal_versions_summary).toBe(
       'Godkända villkor: Allmänna villkor v3, Prisvillkor v2. Information: Integritetspolicy v1, Ångerrätt v1. Ingen fullmakt lämnad')
     expect(confirmation.attachments).toHaveLength(1)
-    expect(mailFor('contract.cooling_off_sent')[0].variables.legal_versions_summary).not.toContain('Fullmakt v1')
+    // The withdrawal information carries no document list at all.
+    expect(mailFor('contract.cooling_off_sent')[0].variables).not.toHaveProperty('legal_versions_summary')
     expect(io.completions).toEqual([])
 
     expect(io.archived[0].generationSnapshot.receipt_legal_choices).toEqual({

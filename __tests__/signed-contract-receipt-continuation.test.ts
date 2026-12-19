@@ -341,6 +341,43 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
     })
   })
 
+  // Related fix: the same holds when an earlier confirmation step (PDF archive,
+  // fullmakt archive check, document binding) throws before the confirmation call.
+  it('queues the withdrawal information when the confirmation PDF cannot be archived, and the retry repeats neither mail', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    h.archive.mockRejectedValueOnce(new Error('synthetic_archive_unavailable'))
+    const queued = idempotentQueue(new Set())
+
+    const first = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(first.confirmationState).toBe('pending')
+    expect(sentFor('contract.confirmation_sent')).toHaveLength(0)
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:cooling_off'])
+    expect(h.contracts.get('contract-1')?.document_sha256).toBeNull()
+    expect(h.deliveries.get('request-1')).toMatchObject({ state: 'pending', attempts: 1, last_error: 'synthetic_archive_unavailable' })
+
+    h.deliveries.get('request-1')!.next_attempt_at = '1970-01-01T00:00:00.000Z'
+    const run = await processPendingContractConfirmations(10)
+
+    expect(run.results).toEqual([{ signatureRequestId: 'request-1', state: 'queued', error: null }])
+    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off'])
+    expect(new Set(sentFor('contract.cooling_off_sent').map((input) => input.idempotencyKey)))
+      .toEqual(new Set(['online_signature:request-1:cooling_off']))
+  })
+
+  it('names the withdrawal information and the confirmation step when both fail', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    h.archive.mockRejectedValueOnce(new Error('synthetic_archive_unavailable'))
+    idempotentQueue(new Set(['contract.cooling_off_sent']))
+
+    await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(sentFor('contract.cooling_off_sent')).toHaveLength(1)
+    expect(h.deliveries.get('request-1')).toMatchObject({
+      state: 'pending', last_error: 'signed_contract_cooling_off_queue_failed: synthetic_archive_unavailable',
+    })
+  })
+
   it('names the withdrawal information alone when only its call throws', async () => {
     h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
     const queued = idempotentQueue(new Set(['contract.cooling_off_sent']))

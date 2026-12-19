@@ -603,19 +603,33 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
     facilityId: optionalString(siteRow?.facility_id) };
 }
 
+type SignedOnlineSignatureReceipt = OnlineSignatureReceipt & { signed_at: string; signature_snapshot_sha256: string };
+
+function hasSigningEvidence(receipt: OnlineSignatureReceipt): receipt is SignedOnlineSignatureReceipt {
+  return Boolean(receipt.signed_at && receipt.signature_snapshot_sha256);
+}
+
+type SignedReceiptContext = {
+  company: Awaited<ReturnType<typeof companyEmailContext>>;
+  contractState: Awaited<ReturnType<typeof signedContractState>>;
+  customerEmail: string;
+  customerName: string;
+  customerNumber: string;
+  contractNumber: string;
+  withdrawalDeadline: string | null | undefined;
+  /** Variables shared by both emails; the confirmation adds its own. */
+  variables: Record<string, string>;
+};
+
 export async function deliverSignedContractReceipt(receipt: OnlineSignatureReceipt) {
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
-  if (!receipt.signed_at || !receipt.signature_snapshot_sha256) {
+  if (!hasSigningEvidence(receipt)) {
     throw new Error("signed_contract_receipt_evidence_missing");
   }
   const [company, contractState] = await Promise.all([
     companyEmailContext(receipt.company_id, receipt.contract_id),
     signedContractState(receipt),
   ]);
-  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
-  const price = pricingFacts(receipt.pricing_snapshot);
-  const legalVersions = legalVersionsForPdf(receipt);
-  const legalChoices = signingLegalChoices(legalVersions, contractState.signature_snapshot, poaAttachment !== null);
   const customerEmail = requiredString(
     asObject(contractState.signature_snapshot).recipient_email,
     "signed_contract_recipient_evidence_missing",
@@ -627,7 +641,79 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     receipt.customer_number ?? receipt.customer_id;
   const contractNumber = receipt.contract_number ?? receipt.contract_id;
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
-  const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
+  const context: SignedReceiptContext = {
+    company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline,
+    variables: {
+      customer_name: customerName,
+      customer_email: customerEmail,
+      customer_number: customerNumber,
+      company_name: company.name,
+      contract_name: receipt.contract_name,
+      contract_number: contractNumber,
+      contract_type: receipt.contract_type,
+      signed_at: receipt.signed_at,
+      offer_reference: receipt.offer_reference,
+      price_summary: frozenPriceSummary(receipt.pricing_snapshot),
+      start_date: contractStartDateForEmail(receipt.starts_at),
+      support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
+      cancellation_deadline: withdrawalLastDayForDisplay(withdrawalDeadline),
+      portal_url: company.portalUrl ?? getBaseAppUrl(),
+    },
+  };
+
+  // The withdrawal information is a legal notice of its own: it is queued even
+  // when any step of the confirmation failed, whether a call returned ok:false
+  // or threw (L8), and a retry repeats neither email (stable idempotency keys).
+  // The confirmation keeps going first. The delivery's last_error names every
+  // email that failed.
+  let confirmation: { documentSha256: string; queued: boolean } | null = null;
+  let confirmationError: unknown = null;
+  try {
+    confirmation = await queueSignedContractConfirmation(receipt, context);
+  } catch (error) {
+    confirmationError = error;
+  }
+  const coolingOffQueued = !withdrawalDeadline || await legalEmailQueued(() => sendCompanyEmail({
+    companyId: receipt.company_id,
+    customerId: receipt.customer_id,
+    eventKey: "contract.cooling_off_sent",
+    templateKey: "contract.cooling_off_sent",
+    to: customerEmail,
+    legalOrCritical: true,
+    idempotencyKey: `online_signature:${receipt.request_id}:cooling_off`,
+    variables: context.variables,
+    metadata: {
+      contract_id: receipt.contract_id,
+      customer_number: customerNumber,
+      signature_request_id: receipt.request_id,
+      signature_snapshot_sha256: receipt.signature_snapshot_sha256,
+      source: "canonical_online_signature",
+    },
+  }));
+  if (!confirmation) {
+    if (coolingOffQueued) throw confirmationError;
+    const message = confirmationError instanceof Error ? confirmationError.message : String(confirmationError);
+    throw new Error(`signed_contract_cooling_off_queue_failed: ${message}`);
+  }
+  if (!confirmation.queued) {
+    throw new Error(coolingOffQueued
+      ? "signed_contract_confirmation_queue_failed"
+      : "signed_contract_confirmation_and_cooling_off_queue_failed");
+  }
+  if (!coolingOffQueued) {
+    throw new Error("signed_contract_cooling_off_queue_failed");
+  }
+
+  return { documentSha256: confirmation.documentSha256, confirmationQueued: true };
+}
+
+/** Archives and binds the confirmation PDF, then queues the confirmation email. */
+async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureReceipt, context: SignedReceiptContext) {
+  const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline } = context;
+  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
+  const price = pricingFacts(receipt.pricing_snapshot);
+  const legalVersions = legalVersionsForPdf(receipt);
+  const legalChoices = signingLegalChoices(legalVersions, contractState.signature_snapshot, poaAttachment !== null);
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
     content: "",
@@ -739,32 +825,15 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   }
 
   const variables = {
-    customer_name: customerName,
-    customer_email: customerEmail,
-    customer_number: customerNumber,
-    company_name: company.name,
-    contract_name: receipt.contract_name,
-    contract_number: contractNumber,
-    contract_type: receipt.contract_type,
-    signed_at: receipt.signed_at,
-    offer_reference: receipt.offer_reference,
-    price_summary: frozenPriceSummary(receipt.pricing_snapshot),
+    ...context.variables,
     legal_versions_summary: legalVersionsSummary(legalChoices),
     // Names exactly the attached files; the customer PDF holds no evidence data.
     agreement_pdf_note: poaAttachment
       ? "Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer."
       : "Din avtalsbekräftelse bifogas som PDF.",
-    start_date: contractStartDateForEmail(receipt.starts_at),
-    support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
-    cancellation_deadline: cancellationDeadline,
-    portal_url: company.portalUrl ?? getBaseAppUrl(),
   };
 
-  // The withdrawal information is a legal notice of its own: it is queued even
-  // when the confirmation could not be, whether that call returned ok:false or
-  // threw (L8), and a retry repeats neither (stable idempotency keys). The
-  // delivery's last_error names every email that failed.
-  const confirmationQueued = await legalEmailQueued(() => sendCompanyEmail({
+  const queued = await legalEmailQueued(() => sendCompanyEmail({
     companyId: receipt.company_id,
     customerId: receipt.customer_id,
     eventKey: "contract.confirmation_sent",
@@ -788,36 +857,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       source: "canonical_online_signature",
     },
   }));
-  let coolingOffFailed = false;
-  if (withdrawalDeadline) {
-    coolingOffFailed = !(await legalEmailQueued(() => sendCompanyEmail({
-      companyId: receipt.company_id,
-      customerId: receipt.customer_id,
-      eventKey: "contract.cooling_off_sent",
-      templateKey: "contract.cooling_off_sent",
-      to: customerEmail,
-      legalOrCritical: true,
-      idempotencyKey: `online_signature:${receipt.request_id}:cooling_off`,
-      variables,
-      metadata: {
-        contract_id: receipt.contract_id,
-        customer_number: customerNumber,
-        signature_request_id: receipt.request_id,
-        signature_snapshot_sha256: receipt.signature_snapshot_sha256,
-        source: "canonical_online_signature",
-      },
-    })));
-  }
-  if (!confirmationQueued) {
-    throw new Error(coolingOffFailed
-      ? "signed_contract_confirmation_and_cooling_off_queue_failed"
-      : "signed_contract_confirmation_queue_failed");
-  }
-  if (coolingOffFailed) {
-    throw new Error("signed_contract_cooling_off_queue_failed");
-  }
-
-  return { documentSha256, confirmationQueued: true };
+  return { documentSha256, queued };
 }
 
 export async function finalizeOnlineContractSignature(input: {
