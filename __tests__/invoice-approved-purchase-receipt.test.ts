@@ -1,5 +1,6 @@
 // finding: OPS-1811-09
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { syntheticSellerCompanyColumns } from './helpers/capwaySellerFixture'
 import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/send/route'
 import { POST as resetInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/retry/route'
 import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purchase/route'
@@ -28,7 +29,9 @@ const ids = vi.hoisted(() => ({
   pricingRun: 'a1000000-0000-4000-8000-000000000009',
   partner: 'a1000000-0000-4000-8000-000000000010',
 }))
-const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), payloads: [] as Array<{ paymentConditionDays: number; dueDate: string; invoiceDate: string }> }))
+const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), rawSettings: {} as Record<string, unknown>,
+  payloads: [] as Array<{ paymentConditionDays: number; dueDate: string; invoiceDate: string; delivery?: Record<string, unknown>; creditDeductions?: unknown[] }>,
+  creditDeductions: [] as unknown[], creditDeductionReads: [] as unknown[], directReservations: [] as string[], directReservationError: null as string | null }))
 
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -45,11 +48,11 @@ vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: ({ run }: { run: 
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: async () => undefined }))
 vi.mock('@/lib/integrations/billing/capway/auth', () => ({
   resolveCapwayConnectionConfig: async () => ({
-    rawSettings: {}, baseUrl: 'https://synthetic-partner.example.invalid', authMode: 'apikey', apiKey: 'fake-key', apiKeyHeader: 'X-Example-Key',
+    rawSettings: port.rawSettings, baseUrl: 'https://synthetic-partner.example.invalid', authMode: 'apikey', apiKey: 'fake-key', apiKeyHeader: 'X-Example-Key',
   }),
 }))
-vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: (input: { paymentConditionDays: number; dueDate: string; invoiceDate: string }) => {
-  port.payloads.push({ paymentConditionDays: input.paymentConditionDays, dueDate: input.dueDate, invoiceDate: input.invoiceDate })
+vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: (input: { paymentConditionDays: number; dueDate: string; invoiceDate: string; delivery?: Record<string, unknown>; creditDeductions?: unknown[] }) => {
+  port.payloads.push({ paymentConditionDays: input.paymentConditionDays, dueDate: input.dueDate, invoiceDate: input.invoiceDate, delivery: input.delivery, creditDeductions: input.creditDeductions })
   return { externalReferenceCode: 'invoice-dispatch-proof' }
 } }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => undefined }))
@@ -85,14 +88,19 @@ function seedRows(): Record<string, Row[]> {
     invoice_export_runs: [{ ...company, id: ids.run, provider: 'capway_aptic', environment: 'test', status: 'pending', billing_month: '2026-11', financing_mode: 'factoring_with_recourse' }],
     pricing_runs: [{ ...company, id: ids.pricingRun, billing_underlay_id: ids.underlay,
       status: 'locked', locked_at: '2026-11-01T00:00:00Z', total_ex_vat: 100, vat_amount: 25, total_inc_vat: 125 }],
-    pricing_preview_lines: [],
+    // FK-03: a locked run carries lines that reconcile with the invoice on the öre.
+    pricing_preview_lines: [{ ...company, id: 'line-1', pricing_run_id: ids.pricingRun, sort_order: 1, line_type: 'energy', description: 'El',
+      quantity: 20, unit: 'kWh', unit_price_ex_vat: 5, amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
     customers: [{ ...company, id: ids.customer, customer_type: 'business' }],
     billing_underlays: [{ ...company, id: ids.underlay, underlay_year: 2026, underlay_month: 11, status: 'validated',
       readiness_status: 'ready', customer_id: ids.customer, customer_contract_id: ids.contract, price_area: 'SE3', total_kwh: 20 }],
-    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true }],
+    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true, ...syntheticSellerCompanyColumns }],
     customer_invoices: [{ ...company, ...approval, ...totals, id: ids.invoice, invoice_export_item_id: ids.item,
       status: 'draft', calculation_snapshot_sha256: 'a'.repeat(64) }],
-    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending' }],
+    // FK-01: the prepared distribution row the Capway export reads.
+    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending', invoice_recipient: 'Kund AB', invoice_email: 'faktura@example.invalid',
+      invoice_reference: null, invoice_address_snapshot: { recipient: 'Kund AB', email: 'faktura@example.invalid', reference: null,
+        street: 'Kundgatan 1', postal_code: '11122', city: 'Stockholm', country: 'SE' } }],
     customer_contracts: [{ ...company, id: ids.contract }],
     billing_export_runs: [{ ...company, id: ids.run, status: 'pending' }],
     invoice_export_attempts: [],
@@ -140,7 +148,14 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     writes.push({ table: 'invoice_export_items', status: 'sent' })
     return Response.json({ id: ids.item, status: 'sent', invoiceGuid: ids.partner })
   }
-  if (url.pathname === '/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v1') {
+  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v1') {
+    const body = JSON.parse(String(init?.body)) as Row
+    port.creditDeductionReads.push(body)
+    return Response.json(port.creditDeductions)
+  }
+  if (['/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v1', '/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v2'].includes(url.pathname)) {
+    port.directReservations.push(url.pathname.slice('/rest/v1/rpc/'.length))
+    if (port.directReservationError) return Response.json({ code: '40001', message: port.directReservationError }, { status: 400 })
     const body = JSON.parse(String(init?.body)) as Row
     expect(body).toMatchObject({ p_company: ids.company, p_item: ids.item, p_run: ids.run, p_actor: ids.actor,
       p_environment: 'test', p_wire_body: JSON.stringify([{ externalReferenceCode: 'invoice-dispatch-proof' }]) })
@@ -303,6 +318,11 @@ beforeEach(() => {
   changesCheckpointBeforeFinalize = false
   writes.length = 0
   port.payloads.length = 0
+  port.creditDeductions = []
+  port.creditDeductionReads.length = 0
+  port.directReservations.length = 0
+  port.directReservationError = null
+  for (const key of Object.keys(port.rawSettings)) delete port.rawSettings[key]
   port.fetch.mockReset().mockImplementation(databasePort)
   port.requireAccess.mockReset().mockResolvedValue({ guard: { userId: ids.actor } })
   partnerAcceptedCreate = false
@@ -607,6 +627,7 @@ it('keeps chronological approval order even when stable IDs have the inverse ord
   tables.customer_invoices.push({ ...tables.customer_invoices[0], id: laterInvoiceId, invoice_export_item_id: laterItemId })
   tables.billing_underlays.push({ ...tables.billing_underlays[0], id: laterUnderlayId })
   tables.pricing_runs.push({ ...tables.pricing_runs[0], id: laterPriceId, billing_underlay_id: laterUnderlayId })
+  tables.pricing_preview_lines.push({ ...tables.pricing_preview_lines[0], id: `${laterPriceId}-line`, pricing_run_id: laterPriceId })
   listingCap = 1
   approvePendingFixture = true
   await expect(approveShown({ companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }))
@@ -629,6 +650,8 @@ function addDirectRunSibling() {
   tables.customer_invoices.push({ ...tables.customer_invoices[0], id: invoiceId, invoice_export_item_id: itemId })
   tables.billing_underlays.push({ ...tables.billing_underlays[0], id: underlayId })
   tables.pricing_runs.push({ ...tables.pricing_runs[0], id: pricingId, billing_underlay_id: underlayId })
+  tables.pricing_preview_lines.push({ ...tables.pricing_preview_lines[0], id: `${pricingId}-line`, pricing_run_id: pricingId })
+  tables.billing_export_run_items.push({ ...tables.billing_export_run_items[0], id: itemId })
   return item as Row
 }
 
@@ -858,7 +881,7 @@ it.each([[30, 'business'], [0, 'business'], [30, 'private'], [20, 'private']] as
   const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
   tables.invoice_export_runs[0].financing_mode = 'invoice_service'
   const snapshot = buildInvoiceApprovalSnapshot({ customer: tables.customers[0], site: null, meteringPoint: null, contract: null,
-    distribution: null, paymentTerms: { payment_days: days, basis: 'company_settings' } })
+    distribution: tables.billing_export_run_items[0], paymentTerms: { payment_days: days, basis: 'company_settings' } })
   const approval = { status: 'approved', approved_by: ids.actor, invoice_snapshot: snapshot, invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot) }
   tables.invoice_export_items[0].metadata = { approval }
   Object.assign(tables.customer_invoices[0], { customer_id: ids.customer, metadata: { approval: structuredClone(approval) } })
@@ -871,4 +894,138 @@ it.each([[30, 'business'], [0, 'business'], [30, 'private'], [20, 'private']] as
   expect(expected).toBeGreaterThanOrEqual(Math.max(days, 20))
   if (customerType === 'business') expect(expected).toBe(Math.max(days, 20))
   expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(expected * 86_400_000)
+})
+
+// masterplan: FK-04 (C2). A send at 00:30 Swedish time keeps the Swedish send day as invoice date and the
+// recorded due day as due date; a consumer due date on the 28th never becomes the 27th.
+it.each([
+  ['winter', '2026-01-14T23:30:00.000Z', '2026-01-15', '2026-02-28'],
+  ['summer', '2026-06-08T22:30:00.000Z', '2026-06-09', '2026-06-29'],
+  ['consumer 28th', '2026-01-02T23:30:00.000Z', '2026-01-03', '2026-01-28'],
+] as const)('sends Swedish calendar dates to Capway at 00:30 (%s)', async (_label, instant, sendDay, dueDay) => {
+  const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
+  tables.customers[0].customer_type = 'private'
+  tables.invoice_export_runs[0].financing_mode = 'invoice_service'
+  const snapshot = buildInvoiceApprovalSnapshot({ customer: tables.customers[0], site: null, meteringPoint: null, contract: null,
+    distribution: tables.billing_export_run_items[0], paymentTerms: { payment_days: 20, basis: 'company_settings' } })
+  const approval = { status: 'approved', approved_by: ids.actor, invoice_snapshot: snapshot, invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot) }
+  tables.invoice_export_items[0].metadata = { approval }
+  Object.assign(tables.customer_invoices[0], { customer_id: ids.customer, metadata: { approval: structuredClone(approval) } })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(instant))
+  try {
+    await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  } finally {
+    vi.useRealTimers()
+  }
+  const [payload] = port.payloads
+  expect(payload.invoiceDate).toBe(`${sendDay}T12:00:00.000Z`)
+  expect(payload.dueDate).toBe(`${dueDay}T12:00:00.000Z`)
+  // What the database stores with left(dueDate, 10) is the recorded Swedish due day.
+  expect(payload.dueDate.slice(0, 10)).toBe(dueDay)
+})
+
+// masterplan: FK-01 (C1, N5). Capway reads the frozen distribution and the delivery method frozen at
+// preparation; a channel code is never invented.
+function useDirectDeliveryFixture(method: 'email' | 'paper' | 'e_invoice') {
+  tables.invoice_export_runs[0].financing_mode = 'invoice_service'
+  tables.customers[0] = { ...tables.customers[0], email: 'kontakt@example.invalid', billing_street: 'Levande gatan 9' }
+  tables.customer_invoices[0].calculation_snapshot = { invoice_delivery_method: method }
+}
+
+it('sends the frozen recipient, invoice e-mail and address with the e-mail channel, not the live contact e-mail', async () => {
+  useDirectDeliveryFixture('email')
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.payloads[0].delivery).toEqual({ recipient: 'Kund AB', email: 'faktura@example.invalid', reference: null,
+    street: 'Kundgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE', channelCode: 'Email' })
+})
+
+it('sends a paper invoice with Capway\'s configured paper code and no e-mail', async () => {
+  useDirectDeliveryFixture('paper')
+  port.rawSettings.channel_codes = { paper: 'SYNTHETIC-PAPER-CODE' }
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.payloads[0].delivery).toMatchObject({ email: null, street: 'Kundgatan 1', channelCode: 'SYNTHETIC-PAPER-CODE' })
+})
+
+it.each(['paper', 'e_invoice'] as const)('stops a %s invoice before any partner call when no Capway channel code is configured', async (method) => {
+  useDirectDeliveryFixture(method)
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1 } })
+  expect(port.payloads).toHaveLength(0)
+  expect(providerCalls).toHaveLength(0)
+})
+
+it('stops a paper invoice whose frozen address is incomplete', async () => {
+  useDirectDeliveryFixture('paper')
+  port.rawSettings.channel_codes = { paper: 'SYNTHETIC-PAPER-CODE' }
+  tables.billing_export_run_items[0].invoice_address_snapshot = { recipient: 'Kund AB', street: 'Kundgatan 1', postal_code: null, city: 'Stockholm', country: 'SE' }
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1 } })
+  expect(providerCalls).toHaveLength(0)
+})
+
+it('bolagsisolering: an older approval never reads another company\'s distribution row for the item', async () => {
+  useDirectDeliveryFixture('email')
+  tables.billing_export_run_items[0].company_id = 'a1000000-0000-4000-8000-0000000000ff'
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1 } })
+  expect(port.payloads).toHaveLength(0)
+  expect(providerCalls).toHaveLength(0)
+})
+
+// masterplan: FK-02 (C3), owner decision B1d. A credit note on an earlier Capway invoice is deducted on the
+// next direct invoice; the database lists the notes and v2 settles them in the reservation.
+const deduction = { creditNoteId: 'a1000000-0000-4000-8000-0000000000c1', creditNumber: 'KR-000001',
+  originalInvoiceId: 'a1000000-0000-4000-8000-0000000000c2', originalInvoiceNumber: 'F-1001',
+  amountExVat: '-100.00', vatAmount: '-25.00', amountIncVat: '-125.00',
+  rows: [{ rowReference: 'KR-000001-1', vatRate: '0.25', amountExVat: '-100.00', vatAmount: '-25.00' }] }
+
+it('deducts the listed credit notes on a direct invoice and reserves through the settling v2 reservation', async () => {
+  useDirectDeliveryFixture('email')
+  port.creditDeductions = [deduction]
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.creditDeductionReads).toEqual([{ p_company: ids.company, p_invoice: ids.invoice }])
+  expect(port.payloads[0].creditDeductions).toEqual([{ creditNoteId: deduction.creditNoteId, creditNumber: 'KR-000001',
+    originalInvoiceId: deduction.originalInvoiceId, originalInvoiceNumber: 'F-1001', amountIncVat: '-125.00',
+    rows: [{ rowReference: 'KR-000001-1', vatRate: 0.25, amountExVat: '-100.00', vatAmount: '-25.00' }] }])
+  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v2'])
+})
+
+it('keeps the canonical v1 reservation when there is nothing to deduct', async () => {
+  useDirectDeliveryFixture('email')
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.payloads[0].creditDeductions).toEqual([])
+  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v1'])
+})
+
+it('does not send when the deductions changed before the reservation', async () => {
+  useDirectDeliveryFixture('email')
+  port.creditDeductions = [deduction]
+  port.directReservationError = 'capway_credit_deduction_changed'
+  await send()
+  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v2'])
+  expect(providerCalls.filter(call => call.method === 'PUT')).toHaveLength(0)
+  expect(tables.invoice_export_items[0].status).not.toBe('sent')
+})
+
+it('never reads or deducts credit notes on the purchase path', async () => {
+  port.creditDeductions = [deduction]
+  await send()
+  expect(port.creditDeductionReads).toEqual([])
+  expect(port.payloads.every(payload => (payload.creditDeductions ?? []).length === 0)).toBe(true)
+})
+
+it('stops the run before any partner call when the deduction list does not add up', async () => {
+  useDirectDeliveryFixture('email')
+  port.creditDeductions = [{ ...deduction, amountIncVat: '-124.00' }]
+  expect((await send()).status).toBe(500)
+  expect(tables.invoice_export_items[0].status).not.toBe('sent')
+  expect(port.payloads).toHaveLength(0)
+  expect(providerCalls).toHaveLength(0)
+})
+
+// masterplan: FK-11 (C5). Missing seller details stop the invoice before Capway is contacted.
+it('stops an invoice whose issuer has no VAT number before any partner call', async () => {
+  useDirectDeliveryFixture('email')
+  tables.companies[0].vat_number = null
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1 } })
+  expect(port.payloads).toHaveLength(0)
+  expect(providerCalls).toHaveLength(0)
 })

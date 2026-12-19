@@ -5,6 +5,7 @@
 // harness som invoice-approved-month-reconciliation; databasens beslut
 // (20261203020070) simuleras vid RPC-gränsen.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { syntheticSellerCompanyColumns } from './helpers/capwaySellerFixture'
 import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/send/route'
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 
@@ -81,14 +82,19 @@ function seedRows(): Record<string, Row[]> {
     invoice_export_runs: [{ ...company, id: ids.run, provider: 'capway_aptic', environment: 'production', status: 'pending', billing_month: '2026-11', financing_mode: 'invoice_service' }],
     pricing_runs: [{ ...company, id: ids.pricingRun, billing_underlay_id: ids.underlay,
       status: 'locked', locked_at: '2026-11-01T00:00:00Z', total_ex_vat: 100, vat_amount: 25, total_inc_vat: 125 }],
-    pricing_preview_lines: [],
+    // FK-03: a locked run carries lines that reconcile with the invoice on the öre.
+    pricing_preview_lines: [{ ...company, id: 'line-1', pricing_run_id: ids.pricingRun, sort_order: 1, line_type: 'energy', description: 'El',
+      quantity: 20, unit: 'kWh', unit_price_ex_vat: 5, amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
     customers: [{ ...company, id: ids.customer, customer_type: 'business' }],
     billing_underlays: [{ ...company, id: ids.underlay, underlay_year: 2026, underlay_month: 11, status: 'validated',
       readiness_status: 'ready', customer_id: ids.customer, customer_contract_id: ids.contract, price_area: 'SE3', total_kwh: 20 }],
-    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'production', invoice_export_enabled: true }],
+    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'production', invoice_export_enabled: true, ...syntheticSellerCompanyColumns }],
     customer_invoices: [{ ...company, ...approval, ...totals, id: ids.invoice, invoice_export_item_id: ids.item,
       status: 'draft', calculation_snapshot_sha256: 'a'.repeat(64) }],
-    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending' }],
+    // FK-01: the prepared distribution row the Capway export reads.
+    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending', invoice_recipient: 'Kund AB', invoice_email: 'faktura@example.invalid',
+      invoice_reference: null, invoice_address_snapshot: { recipient: 'Kund AB', email: 'faktura@example.invalid', reference: null,
+        street: 'Kundgatan 1', postal_code: '11122', city: 'Stockholm', country: 'SE' } }],
     billing_export_runs: [{ ...company, id: ids.run, status: 'pending' }],
     invoice_export_attempts: [],
     invoice_dead_letters: [],
@@ -109,6 +115,11 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     tables.invoice_export_items[0].status = 'restricted_review'
     writes.push({ table: 'invoice_export_items', status: 'restricted_review' })
     return Response.json({ heldItemIds: [ids.item], heldGroupInvoiceIds: [], restrictedTransferredItemIds: [] })
+  }
+  // FK-02: no credit notes to deduct in this fixture.
+  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v1') {
+    expect(JSON.parse(String(init?.body))).toEqual({ p_company: ids.company, p_invoice: ids.invoice })
+    return Response.json([])
   }
   if (url.pathname === '/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v1') {
     const inputBody = JSON.parse(String(init?.body)) as Row

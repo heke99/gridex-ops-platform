@@ -6,7 +6,7 @@ import {
 } from '@/lib/billing/invoiceApprovalSnapshot'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
-import { tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
@@ -16,6 +16,10 @@ import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { loadCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
+import { capwaySeller } from '@/lib/integrations/billing/capway/seller'
+import { capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
+import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
 import { classifyInvoiceExportError, computeNextRetryAt, INVOICE_EXPORT_MAX_ATTEMPTS } from '@/lib/integrations/billing/exportErrorClassification'
@@ -23,8 +27,10 @@ import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { holdRestrictedInvoiceExports, INVOICE_RESTRICTED_REVIEW } from '@/lib/gdpr/invoiceExportRestriction'
 import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/billing/capway/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
-import { isConsumerInvoiceCustomer, paymentPeriodDays } from '@/lib/billing/invoicePaymentPeriod'
+import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
+import { capwayInvoiceDates } from '@/lib/billing/capwayInvoiceDates'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
+import { assertInvoiceLinesReconcile } from '@/lib/billing/singleInvoiceLines'
 
 type Row = Record<string, unknown>
 const PURCHASE_RECONCILIATION_KEY = 'automatic_purchase_reconciliation'
@@ -67,12 +73,6 @@ function sha256(value: unknown) {
 
 export function approval(metadata: unknown): Row {
   return objectValue(objectValue(metadata).approval)
-}
-
-function addDays(iso: string, days: number) {
-  const date = new Date(iso)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString()
 }
 
 function configuredPaymentDays(config: Awaited<ReturnType<typeof resolveCapwayConnectionConfig>>, customer: Row) {
@@ -152,6 +152,10 @@ export async function assertItemStillReady(context: Awaited<ReturnType<typeof lo
     [num(context.invoice.amount_inc_vat), num(context.pricingRun.total_inc_vat)],
   ]
   if (pairs.some(([a, b]) => a === null || b === null || Math.abs(a - b) > 0.01)) throw new Error('Fakturabeloppet matchar inte den låsta prisberäkningen.')
+  // FK-03: the database stores these lines on the invoice when it is issued and refuses lines
+  // that do not reconcile on the öre. Refuse here too, before a partner or file receives it.
+  assertInvoiceLinesReconcile({ lines: context.lines, amountExVat: context.invoice.amount_ex_vat,
+    vatAmount: context.invoice.vat_amount, amountIncVat: context.invoice.amount_inc_vat })
 }
 
 /** Rows whose fields the file or provider export reads; frozen into the approval. */
@@ -169,6 +173,14 @@ async function loadApprovalSnapshotSources(companyId: string, context: Awaited<R
   for (const result of [site, meteringPoint, contract, distribution]) if (result?.error) throw result.error
   const row = (result: typeof site) => (result?.data ?? null) as Row | null
   return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
+}
+
+/** An approval stored before the snapshot existed reads the distribution row prepared for the item. */
+async function loadPreparedDistribution(companyId: string, itemId: string): Promise<Row | null> {
+  const { data, error } = await tenantSelect(companyId, 'billing_export_run_items',
+    'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot').eq('id', itemId).maybeSingle()
+  if (error) throw error
+  return (data as Row | null) ?? null
 }
 
 function paymentTermsFor(provider: unknown, invoice: Row): InvoicePaymentTerms {
@@ -463,20 +475,31 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const issuer = context.company?.legal_company_id
         ? await resolveCapwayIssuer(context.company, config, customer)
         : context.company
+      // FK-11: legal name, organisation number, VAT number and address of the issuer, checked before any send.
+      const seller = capwaySeller(issuer, config)
+      // FK-01: recipient, e-mail, reference, address and channel come from the frozen distribution and the
+      // delivery method frozen at preparation, the same reader as the invoice file. Checked before any send.
+      const delivery = capwayInvoiceDelivery(config, readFrozenInvoiceDelivery({
+        distribution: frozen ? frozen.distribution : await loadPreparedDistribution(input.companyId, input.itemId),
+        deliveryMethod: frozenInvoiceDeliveryMethod(context.invoice.calculation_snapshot),
+      }))
       const agreedPaymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
-      const invoiceDate = new Date().toISOString()
+      const sendInstant = new Date().toISOString()
       // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
-      const sendDate = stockholmDateForInstant(invoiceDate)
+      const sendDate = stockholmDateForInstant(sendInstant)
       // A documented deviation for the customer may skip only the move to the 28th; it is recorded at send.
       const invoiceId = text(context.invoice.id)
       if (!invoiceId) throw new Error('Fakturan saknar ID.')
       const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
-      const paymentDays = paymentPeriodDays(sendDate, dueDay)
-      const dueDate = addDays(invoiceDate, paymentDays)
+      // FK-04: invoice date and due date are the Swedish send day and the recorded due day, also at 00–02.
+      const { invoiceDate, dueDate, paymentDays } = capwayInvoiceDates({ sendInstant, sendDate, dueDay })
+      // FK-02 (B1d): credit notes on earlier Capway invoices for this customer and contract are deducted
+      // here. Only the direct path settles them; the purchase path leaves them for a later invoice.
+      const creditDeductions = purchaseAfterCreate ? [] : await loadCapwayCreditDeductions(input.companyId, invoiceId)
       const payload = buildCapwayInvoicePayload({
         config,
-        company: issuer,
+        seller,
         customer,
         pricingRun: context.pricingRun,
         pricingLines: context.lines,
@@ -485,6 +508,8 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         invoiceDate,
         dueDate,
         paymentConditionDays: paymentDays,
+        delivery,
+        creditDeductions,
       })
       const payloadHash = sha256(payload)
       const providerKey = text(context.item.provider_idempotency_key) ?? text(context.item.idempotency_key) ?? `invoice:${input.companyId}:${input.itemId}`
@@ -515,8 +540,11 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         const requiresWireBody = options.phase === 'create' && !purchaseAfterCreate
         const wireBody = options.wireBody
         if (requiresWireBody && !wireBody) throw new CapwayEntryUnavailable('capway_direct_invoice_request_unconfirmed')
+        // FK-02: v2 re-derives the deductions, checks the credit rows in the wire body and settles them.
+        const directReservation = creditDeductions.length > 0
+          ? 'gridex_reserve_direct_capway_invoice_v2' as const : 'gridex_reserve_direct_capway_invoice_v1' as const
         const { data, error } = requiresWireBody && wireBody
-          ? await supabaseService.rpc('gridex_reserve_direct_capway_invoice_v1', { ...required, p_wire_body: wireBody })
+          ? await supabaseService.rpc(directReservation, { ...required, p_wire_body: wireBody })
           : await supabaseService.rpc('gridex_reserve_capway_dispatch_entry_v1', {
             ...required, p_phase: options.phase, p_target_guid: options.targetGuid ?? null,
           })
@@ -526,6 +554,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         if (error?.code === '23514' && error.message === OUTBOUND_FREEZE_ERROR) {
           throw new CapwayEntryUnavailable(OUTBOUND_FREEZE_ERROR)
         }
+        if (error?.message?.startsWith('capway_credit_deduction_')) throw new CapwayEntryUnavailable(error.message)
         if (error || !text(data)) throw new CapwayEntryUnavailable('capway_dispatch_entry_unconfirmed')
         return String(data)
       }
@@ -655,6 +684,13 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
             ...(purchaseReserved ? purchaseReview : createReview),
             errorCode: error.code,
             error: 'Ett aktivt kundärende blockerar utskicket för det valda avtalet.',
+          }
+        }
+        if (error instanceof CapwayEntryUnavailable && error.code.startsWith('capway_credit_deduction_') && !createEntry) {
+          return {
+            ...createReview,
+            errorCode: error.code,
+            error: 'Kreditnotornas avdrag ändrades före utskicket. Fakturan skickades inte och kan skickas igen.',
           }
         }
         if (error instanceof CapwayEntryUnavailable && error.code === OUTBOUND_FREEZE_ERROR) {

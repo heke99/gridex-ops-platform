@@ -735,6 +735,18 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         const result = await run('capway_aptic');
         expect(result).toMatchObject({ created: 1, failed: 0 });
         expect(state.calls[0].name).toBe('gridex_create_capway_invoice_review_draft_v1');
+        // masterplan: FK-01. The Capway export reads the same frozen choice as the file.
+        expect(state.calls[0].args.p_enrichment).toMatchObject({ calculation_snapshot: { invoice_delivery_method: 'e_invoice' } });
+    });
+    it('FK-01: refuses a delivery method the API provider cannot carry before draft preparation', async () => {
+        vi.mocked(loadLockedUnderlayPricingWithCore).mockClear();
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = 'direct_debit';
+        state.tables.customers[0].invoice_email = 'confirmed@example.invalid';
+        const result = await run('capway_aptic');
+        expect(result).toMatchObject({ created: 0, failed: 1, errors: [{
+            error: 'Fakturaleverantören stöder inte fakturans valda leveranssätt.'
+        }] });
+        expect(state.calls).toEqual([]);
     });
     it('allows legacy file drafts without an explicit channel', async () => {
         state.tables.contract_price_snapshots[0].invoice_delivery_method = null;

@@ -1,5 +1,8 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
+import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
+import type { CapwayCreditDeduction } from '@/lib/integrations/billing/capway/creditDeductions'
+import type { CapwaySeller } from '@/lib/integrations/billing/capway/seller'
 
 function moneyValue(value: unknown): number {
   if (value === null || value === undefined) return 0
@@ -38,6 +41,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
+// FK-14: a person's first and last name come from the customer's own fields. Splitting the full name
+// on its last word is kept only for customers that have neither field.
+function personName(customer: Record<string, unknown>, name: string | null): { firstname: string | null; lastname: string | null } {
+  const firstname = stringValue(customer.first_name)
+  const lastname = stringValue(customer.last_name)
+  if (firstname || lastname) return { firstname, lastname }
+  return splitName(name)
+}
+
 function splitName(name: string | null): { firstname: string | null; lastname: string | null } {
   if (!name) return { firstname: null, lastname: null }
   const parts = name.trim().split(/\s+/)
@@ -50,14 +62,34 @@ function customerName(customer: Record<string, unknown>): string | null {
   return stringValue(customer.company_name) ?? (personalName || null) ?? stringValue(customer.name) ?? stringValue(customer.full_name)
 }
 
-function vatCodeForRate(rate: number): string {
+// FK-14: only the Swedish rates map to a code. SE0 is sent only for a 0 % row without VAT; any other
+// rate stops the export instead of being sent as VAT-free.
+function vatCodeForRate(rate: number, vatOre: number, description: string): string {
   const normalizedRate = rate > 1 ? rate / 100 : rate
-  const percent = Math.round(normalizedRate * 100)
-  if (percent === 25) return 'SE25'
-  if (percent === 12) return 'SE12'
-  if (percent === 6) return 'SE6'
-  return 'SE0'
+  const percent = normalizedRate * 100
+  if (Math.abs(percent - 25) < 1e-9) return 'SE25'
+  if (Math.abs(percent - 12) < 1e-9) return 'SE12'
+  if (Math.abs(percent - 6) < 1e-9) return 'SE6'
+  if (percent === 0 && vatOre === 0) return 'SE0'
+  throw new Error(`Capway-export blockerad: ${description} har en momssats som inte kan skickas.`)
 }
+
+// FK-14, owner decision B1a: itemCount is the quantity (kWh for energy) and itemNetAmount the price per
+// unit ex. VAT. The row amount stays in rowPrincipalAmount. The stored unit price is used when quantity
+// times unit price is the row amount to the öre; otherwise the price is the row amount per unit, so Capway's
+// count times price always reproduces the row. Rows without a positive quantity are one item at the row amount.
+function itemCountAndPrice(line: Record<string, unknown>, netOre: number): { itemCount: number; itemNetAmount: number } {
+  const quantity = numberValue(line.quantity)
+  if (!(quantity > 0)) return { itemCount: 1, itemNetAmount: netOre / 100 }
+  const unitPrice = line.unit_price_ex_vat ?? line.unit_price
+  if (unitPrice !== null && unitPrice !== undefined && unitPrice !== '') {
+    const stored = numberValue(unitPrice)
+    if (Number.isFinite(stored) && Math.round(quantity * stored * 100) === netOre) return { itemCount: quantity, itemNetAmount: stored }
+  }
+  return { itemCount: quantity, itemNetAmount: Math.round((netOre / 100 / quantity) * 1e6) / 1e6 }
+}
+
+const MAX_ROUNDING_ORE = 50
 
 function invoiceLineDescription(line: Record<string, unknown>): string | null {
   const description = stringValue(line.description)
@@ -89,7 +121,8 @@ function assertCapwayDebtRowsAreExVat(input: {
     const vatOre = amountInOre(line.vat_amount)
     if (!row.vatCode) throw new Error(`Capway-export blockerad: debtRow ${description} saknar vatCode.`)
     if (row.includingVAT !== false) throw new Error(`Capway-export blockerad: debtRow ${description} måste skickas exkl. moms.`)
-    if (amountInOre(row.rowPrincipalAmount) !== netOre || amountInOre(row.itemNetAmount) !== netOre) {
+    if (amountInOre(row.rowPrincipalAmount) !== netOre ||
+        Math.abs(Number(row.itemCount) * Number(row.itemNetAmount) * 100 - netOre) >= 0.5 + Math.abs(Number(row.itemCount)) * 5e-5) {
       throw new Error(`Capway-export blockerad: debtRow ${description} matchar inte amount_ex_vat.`)
     }
     if (amountInOre(row.vatAmount) !== vatOre) {
@@ -103,9 +136,21 @@ function assertCapwayDebtRowsAreExVat(input: {
   })
 }
 
+// FK-11 (B1b): the seller details Capway prints. Field names need Capway's confirmation of its print template.
+function sellerExtraFields(seller: CapwaySeller) {
+  return [
+    { name: 'seller_legal_name', value: [seller.legalName] },
+    { name: 'seller_org_number', value: [seller.orgNumber] },
+    { name: 'seller_vat_number', value: [seller.vatNumber] },
+    { name: 'seller_address', value: [`${seller.street}, ${seller.postalCode} ${seller.city}`, seller.country] },
+    ...(seller.fTaxStatement ? [{ name: 'seller_f_tax', value: [seller.fTaxStatement] }] : []),
+  ]
+}
+
 export function buildCapwayInvoicePayload(input: {
   config: CapwayConnectionConfig
-  company: Record<string, unknown> | null
+  /** FK-11: the validated issuing legal entity (capwaySeller); the company UUID is never a reference. */
+  seller: CapwaySeller
   customer: Record<string, unknown>
   pricingRun: Record<string, unknown>
   pricingLines: Record<string, unknown>[]
@@ -114,6 +159,10 @@ export function buildCapwayInvoicePayload(input: {
   invoiceDate?: string | null
   dueDate?: string | null
   paymentConditionDays?: number | null
+  /** FK-01: the frozen, validated delivery (capwayInvoiceDelivery); never read from live customer columns. */
+  delivery: CapwayInvoiceDelivery
+  /** FK-02: credit notes deducted on this invoice, as listed by gridex_capway_credit_deductions_v1. */
+  creditDeductions?: CapwayCreditDeduction[]
 }): CapwayPutInvoice {
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -122,8 +171,10 @@ export function buildCapwayInvoicePayload(input: {
   const paymentConditionDays = Math.max(1, input.paymentConditionDays ?? 20)
   const dueDate = input.dueDate ?? new Date(Date.now() + paymentConditionDays * 86_400_000).toISOString()
   const name = customerName(input.customer)
-  const { firstname, lastname } = splitName(name)
-  const juridicalType = stringValue(input.customer.customer_type) === 'business' || stringValue(input.customer.org_number) ? 1 : 0
+  const { firstname, lastname } = personName(input.customer, name)
+  // FK-14: associations (föreningar) are legal persons, as are businesses and anyone with an organisation number.
+  const customerType = stringValue(input.customer.customer_type)
+  const juridicalType = customerType === 'business' || customerType === 'association' || stringValue(input.customer.org_number) ? 1 : 0
   const metadata = isObject(input.underlay?.payload) ? input.underlay?.payload as Record<string, unknown> : {}
   const priceArea = stringValue(input.underlay?.price_area) ?? stringValue(metadata.price_area)
   if (!priceArea || !['SE1', 'SE2', 'SE3', 'SE4'].includes(priceArea)) {
@@ -139,19 +190,21 @@ export function buildCapwayInvoicePayload(input: {
   })
   const rowLines = describedLines
     .map((line, index) => {
-      const amountExVat = amountInOre(line.amount_ex_vat) / 100
-      const vatAmount = amountInOre(line.vat_amount) / 100
+      const netOre = amountInOre(line.amount_ex_vat)
+      const amountExVat = netOre / 100
+      const vatOre = amountInOre(line.vat_amount)
+      const vatAmount = vatOre / 100
       const vatRate = numberValue(line.vat_rate)
+      const description = invoiceLineDescription(line)
       return {
         rowReference: stringValue(line.id) ?? `ROW-${index + 1}`,
         itemReference: stringValue(line.line_type) ?? null,
-        description: invoiceLineDescription(line),
-        itemCount: numberValue(line.quantity) || 1,
-        itemNetAmount: amountExVat,
+        description,
+        ...itemCountAndPrice(line, netOre),
         rowPrincipalAmount: amountExVat,
         includingVAT: false,
         vatAmount,
-        vatCode: vatCodeForRate(vatRate),
+        vatCode: vatCodeForRate(vatRate, vatOre, `fakturarad ${description ?? index + 1}`),
         extraFields: [
           { name: 'gridex_line_type', value: [stringValue(line.line_type) ?? 'unknown'] },
           { name: 'gridex_unit', value: [stringValue(line.unit) ?? ''] },
@@ -161,35 +214,72 @@ export function buildCapwayInvoicePayload(input: {
 
   assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: describedLines })
 
-  const totals = rowLines.reduce((sum, row) => ({
+  // FK-02: one negative row per credit note and VAT rate. The reservation checks these rows
+  // against the database's own list and settles the notes against this invoice.
+  const creditRows: CapwayInvoiceDebtRow[] = (input.creditDeductions ?? []).flatMap(note => note.rows.map(row => {
+    const amountExVat = amountInOre(row.amountExVat) / 100
+    return {
+      rowReference: row.rowReference,
+      itemReference: 'credit_note',
+      description: `Avdrag kreditnota ${note.creditNumber} för faktura ${note.originalInvoiceNumber}`,
+      itemCount: 1,
+      itemNetAmount: amountExVat,
+      rowPrincipalAmount: amountExVat,
+      includingVAT: false,
+      vatAmount: amountInOre(row.vatAmount) / 100,
+      vatCode: vatCodeForRate(row.vatRate, amountInOre(row.vatAmount), `kreditnota ${note.creditNumber}`),
+      extraFields: [
+        { name: 'gridex_line_type', value: ['credit_note'] },
+        { name: 'gridex_credit_note_id', value: [note.creditNoteId] },
+      ],
+    }
+  }))
+  const creditOre = creditRows.reduce((sum, row) => checkedOre(sum + amountInOre(row.rowPrincipalAmount) + amountInOre(row.vatAmount)), 0)
+
+  const invoiceTotals = rowLines.reduce((sum, row) => ({
     principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
     vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
   }), { principalOre: 0, vatOre: 0 })
-  const subtotalOre = checkedOre(totals.principalOre + totals.vatOre)
+  const invoiceSubtotalOre = checkedOre(invoiceTotals.principalOre + invoiceTotals.vatOre)
   // Preserve the existing zero-total fallback to the sum of the rows.
-  const totalOre = amountInOre(input.pricingRun.total_inc_vat) || subtotalOre
+  const invoiceTotalOre = amountInOre(input.pricingRun.total_inc_vat) || invoiceSubtotalOre
+  // FK-14: the rounding is only the öre adjustment to the invoice total, never a hidden difference.
+  const roundingOre = checkedOre(invoiceTotalOre - invoiceSubtotalOre)
+  if (Math.abs(roundingOre) > MAX_ROUNDING_ORE) {
+    throw new Error('Capway-export blockerad: fakturans totalbelopp skiljer sig från radernas summa med mer än 50 öre.')
+  }
+  const rounding = roundingOre / 100
+  const totals = creditRows.reduce((sum, row) => ({
+    principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
+    vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
+  }), invoiceTotals)
+  if (creditRows.length > 0 && checkedOre(invoiceTotalOre + creditOre) <= 0) {
+    throw new Error('Capway-export blockerad: kreditnotornas avdrag är större än fakturans belopp.')
+  }
   const principal = totals.principalOre / 100
   const vat = totals.vatOre / 100
-  const rounding = checkedOre(totalOre - subtotalOre) / 100
   const externalReference = stringValue(input.pricingRun.id) ?? `GRIDEX-${Date.now()}`
   const customerNumber = stringValue(input.customer.customer_number)
   const customerRef = customerNumber ?? stringValue(input.customer.external_customer_id) ?? stringValue(input.customer.id)
-  const address = stringValue(input.customer.full_address) ?? stringValue(input.customer.address_line_1) ?? stringValue(input.customer.street)
+  const delivery = input.delivery
+  const fullAddress = delivery.street && delivery.postalCode && delivery.city
+    ? `${delivery.street}, ${delivery.postalCode} ${delivery.city}`
+    : null
 
   return {
-    creditorReference: stringValue(input.config.rawSettings?.creditor_reference) ?? stringValue(input.company?.org_number) ?? input.config.companyId,
+    creditorReference: input.seller.creditorReference,
     referenceNumber: customerRef,
     deliverySystemCode: 'Gridex',
     paymentReference: stringValue(input.pricingRun.provider_payment_reference) ?? null,
     service: input.config.defaultService,
-    claimantName: stringValue(input.company?.name) ?? null,
+    claimantName: input.seller.legalName,
     purchasable: purchasableValue(financingMode),
     invoiceDate,
     paymentCode: input.config.defaultPaymentCode ?? null,
     printCode: input.config.defaultPrintCode ?? null,
     formCode: input.config.defaultFormCode ?? null,
-    receiverReference: stringValue(input.customer.email),
-    preferredChannel: input.config.defaultPreferredChannel ?? stringValue(input.customer.invoice_channel) ?? 'Email',
+    receiverReference: delivery.reference,
+    preferredChannel: delivery.channelCode,
     externalReferenceCode: externalReference,
     paymentProductCode: input.config.defaultPaymentProductCode ?? 'INVOICE',
     customer: {
@@ -199,18 +289,18 @@ export function buildCapwayInvoicePayload(input: {
       customerRole: 1,
       firstname: juridicalType === 0 ? firstname : null,
       lastname: juridicalType === 0 ? lastname : name,
-      street: address,
-      city: stringValue(input.customer.city),
-      zipCode: stringValue(input.customer.postal_code),
-      fullAddress: address,
-      countryCode: stringValue(input.customer.country) ?? 'SE',
+      street: delivery.street,
+      city: delivery.city,
+      zipCode: delivery.postalCode,
+      fullAddress,
+      countryCode: delivery.country ?? 'SE',
       vatNumber: stringValue(input.customer.vat_number),
       cellularPhone: stringValue(input.customer.phone),
-      email: stringValue(input.customer.email),
+      email: delivery.email,
       languageCode: 'sv-SE',
       currencyCode: 'SEK',
-      preferredchannel: input.config.defaultPreferredChannel ?? 'Email',
-      invoiceChannel: input.config.defaultPreferredChannel ?? 'Email',
+      preferredchannel: delivery.channelCode,
+      invoiceChannel: delivery.channelCode,
       extraFields: [
         { name: 'gridex_customer_id', value: [stringValue(input.customer.id) ?? ''] },
         { name: 'gridex_customer_number', value: [customerNumber ?? ''] },
@@ -232,12 +322,12 @@ export function buildCapwayInvoicePayload(input: {
         dueDate,
         paymentCondition: paymentConditionDays,
         message: stringValue(input.config.rawSettings?.invoice_message) ?? `Elhandel. Elområde: ${priceArea}.`,
-        receiverFullName: name,
-        receiverStreet: address,
-        receiverCity: stringValue(input.customer.city),
-        receiverZipCode: stringValue(input.customer.postal_code),
-        receiverCountryCode: stringValue(input.customer.country) ?? 'SE',
-        debtRows: rowLines,
+        receiverFullName: delivery.recipient ?? name,
+        receiverStreet: delivery.street,
+        receiverCity: delivery.city,
+        receiverZipCode: delivery.postalCode,
+        receiverCountryCode: delivery.country ?? 'SE',
+        debtRows: [...rowLines, ...creditRows],
         extraFields: [
           { name: 'gridex_billing_underlay_id', value: [stringValue(input.pricingRun.billing_underlay_id) ?? ''] },
           { name: 'gridex_price_area', value: [priceArea] },
@@ -251,6 +341,7 @@ export function buildCapwayInvoicePayload(input: {
       { name: 'gridex_customer_number', value: [customerNumber ?? ''] },
       { name: 'gridex_financing_mode', value: [financingMode] },
       { name: 'Elområde', value: [priceArea] },
+      ...sellerExtraFields(input.seller),
     ],
     note: [
       {

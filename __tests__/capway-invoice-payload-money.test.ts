@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { finalizePricingPreview } from '@/lib/pricing/pricePreviewBuilder'
 import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/types'
@@ -17,10 +18,11 @@ const line = (description: string, net: number | string, vat: number | string, g
 })
 function debt(pricingLines: Record<string, unknown>[], total?: number) {
   return buildCapwayInvoicePayload({
-    config, company: null, customer: { id: 'synthetic-customer' }, underlay: { price_area: 'SE3' },
+    config, seller: syntheticCapwaySeller, customer: { id: 'synthetic-customer' }, underlay: { price_area: 'SE3' },
     pricingRun: { id: 'synthetic-pricing-run', total_inc_vat: total },
     invoiceDate: '2026-01-01T00:00:00.000Z', dueDate: '2026-01-21T00:00:00.000Z',
     pricingLines,
+    delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Kundgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE', channelCode: 'Email' },
   }).debts[0]
 }
 

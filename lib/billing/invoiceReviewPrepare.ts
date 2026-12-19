@@ -1,3 +1,4 @@
+import { invoiceDeliveryMethod } from '@/lib/billing/invoiceDistribution'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
@@ -375,9 +376,14 @@ async function createDraft(input: {
   const customerNumber = text(invoiceCustomer?.customer_number)
   // Same effective recipient/delivery as billing readiness and export.
   const delivery = shared?.delivery ?? resolveInvoiceDeliveryFor('document', { contract: input.contract as InvoiceDeliveryContract, customer: invoiceCustomer }, mode)
-  const deliveryMethod = isFileProvider(input.provider) ? text(priceSnapshot.invoice_delivery_method) : null
-  if (deliveryMethod && deliveryMethod !== 'paper' && deliveryMethod !== 'email') {
+  // FK-01: the customer's chosen delivery method is frozen for every provider; the file and the
+  // Capway export read it from the calculation snapshot (lib/billing/invoiceDistribution.ts).
+  const deliveryMethod = text(priceSnapshot.invoice_delivery_method)
+  if (deliveryMethod && isFileProvider(input.provider) && deliveryMethod !== 'paper' && deliveryMethod !== 'email') {
     throw new Error('Filexporten stöder inte fakturans valda leveranssätt.')
+  }
+  if (deliveryMethod && !isFileProvider(input.provider) && !invoiceDeliveryMethod(deliveryMethod)) {
+    throw new Error('Fakturaleverantören stöder inte fakturans valda leveranssätt.')
   }
   if (deliveryMethod === 'paper' && !delivery.postalAddress) {
     throw new Error('Pappersfaktura har valts men en komplett fakturaadress saknas.')
