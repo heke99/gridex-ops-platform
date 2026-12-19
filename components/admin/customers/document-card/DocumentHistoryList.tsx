@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
  archiveCustomerAuthorizationDocumentAction,
@@ -14,6 +15,9 @@ import type {
 import SubmitButton from './SubmitButton'
 import { POA_VERIFICATION_OVERRIDE_MIN_LENGTH, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import {
+ DOCUMENT_HANDOUT_CHANNEL_LABELS,
+ DOCUMENT_HANDOUT_PURPOSE_LABELS,
+ buildContractEvidenceSummary,
  buildDocumentFlowSteps,
  buildDocumentTimelineItems,
  buildGridOwnerRequestHref,
@@ -22,10 +26,73 @@ import {
  documentTypeLabel,
  formatDateTime,
  getPowerOfAttorneyForDocument,
+ manualMailDeliveryView,
+ manualMailPurposeLabel,
  resolveDocumentRelations,
  statusBadgeClass,
 } from './helpers'
-import type { RelationsResponse } from './types'
+import type { DocumentAuditPage, ManualMailAttempt, ManualMailChain, RelationsResponse } from './types'
+import type { AuditLogRow } from '@/lib/masterdata/types'
+
+type ChainState = { manualMail?: ManualMailChain; documentAuditPage?: DocumentAuditPage; extraAuditLogs: AuditLogRow[] }
+
+function relationsUrl(customerId: string, cursor?: string | null) {
+ const params = new URLSearchParams({ customerId, view: 'chain' })
+ if (cursor) params.set('auditCursor', cursor)
+ return `/api/admin/customer-documents/relations?${params.toString()}`
+}
+
+function ManualMailAttemptItem({ attempt }: { attempt: ManualMailAttempt }) {
+ const delivery = manualMailDeliveryView(attempt)
+ return (
+ <li className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700" data-manual-mail-attempt={attempt.id}>
+ <div className="flex flex-wrap items-center justify-between gap-2">
+ <span className="font-medium text-slate-900">{manualMailPurposeLabel(attempt.requestType)}</span>
+ <span className={`inline-flex rounded-full px-2.5 py-1 font-semibold ${delivery.tone}`}>{delivery.label}</span>
+ </div>
+ <dl className="mt-2 grid gap-1">
+ <div><dt className="inline font-medium">Mottagare: </dt><dd className="inline">{attempt.recipient ?? '—'}</dd></div>
+ <div><dt className="inline font-medium">Kanal: </dt><dd className="inline">E-post</dd></div>
+ <div><dt className="inline font-medium">Köat: </dt><dd className="inline">{formatDateTime(attempt.queuedAt)}</dd>{' · '}<dt className="inline font-medium">Skickat: </dt><dd className="inline">{formatDateTime(attempt.sentAt)}</dd></div>
+ {attempt.deliveredAt ? <div><dt className="inline font-medium">Levererat: </dt><dd className="inline">{formatDateTime(attempt.deliveredAt)}</dd></div> : null}
+ {attempt.bouncedAt || attempt.failedAt || attempt.complainedAt ? (
+ <div><dt className="inline font-medium">Leveransfel: </dt><dd className="inline">{formatDateTime(attempt.bouncedAt ?? attempt.failedAt ?? attempt.complainedAt)}{attempt.lastErrorCode ? ` (${attempt.lastErrorCode})` : ''}</dd></div>
+ ) : null}
+ <div><dt className="inline font-medium">Ärende: </dt><dd className="inline">{attempt.caseReference ?? '—'} · utskick {attempt.id}</dd></div>
+ </dl>
+ <div className="mt-2">
+ <div className="font-medium">Bifogat</div>
+ {attempt.attachments.length === 0 ? <p>Ingen bilaga.</p> : (
+ <ul className="mt-1 space-y-1">
+ {attempt.attachments.map((attachment, index) => (
+ <li key={`${attempt.id}:attachment:${index}`}>
+ {attachment.filename ?? 'namnlös fil'}
+ {attachment.sha256 ? ` · kontrollsumma ${attachment.sha256.slice(0, 16)}…` : ' · kontrollsumma saknas (ännu inte skickad)'}
+ {attachment.poaId ? ` · fullmakt ${attachment.poaId}` : ''}
+ </li>
+ ))}
+ </ul>
+ )}
+ </div>
+ {attempt.deliveryEvents.length ? (
+ <div className="mt-2">
+ <div className="font-medium">Leveranshändelser</div>
+ <ul className="mt-1 space-y-1">
+ {attempt.deliveryEvents.map((event) => <li key={event.id}>{formatDateTime(event.occurredAt)} · {event.type}</li>)}
+ </ul>
+ </div>
+ ) : null}
+ <div className="mt-2">
+ <div className="font-medium">Svar</div>
+ {attempt.replies.length === 0 ? <p>Inget svar ännu.</p> : (
+ <ul className="mt-1 space-y-1">
+ {attempt.replies.map((reply) => <li key={reply.id}>Svar mottaget {formatDateTime(reply.receivedAt)} · {reply.resolutionStatus ?? 'okänd koppling'} · {reply.id}</li>)}
+ </ul>
+ )}
+ </div>
+ </li>
+ )
+}
 
 export default function DocumentHistoryList({
  customerId,
@@ -40,6 +107,50 @@ export default function DocumentHistoryList({
  powersOfAttorney: PowerOfAttorneyRow[]
  relations: RelationsResponse
 }) {
+ const [chain, setChain] = useState<ChainState>({ extraAuditLogs: [] })
+ const [loadingMore, setLoadingMore] = useState(false)
+ const [loadError, setLoadError] = useState<string | null>(null)
+
+ // Older callers pass relations without the chain fields; fetch them once.
+ const needsChain = relations.manualMail === undefined || relations.documentAuditPage === undefined
+ useEffect(() => {
+ if (!needsChain) return
+ let cancelled = false
+ fetch(relationsUrl(customerId), { method: 'GET', cache: 'no-store' })
+ .then(async (response) => {
+ if (!response.ok) throw new Error('relations_failed')
+ const json = (await response.json()) as Partial<RelationsResponse>
+ if (!cancelled) setChain((current) => ({ ...current, manualMail: json.manualMail, documentAuditPage: json.documentAuditPage, extraAuditLogs: json.documentAuditLogs ?? [] }))
+ })
+ .catch(() => { if (!cancelled) setLoadError('Kedjan kunde inte hämtas. Ladda om sidan för att försöka igen.') })
+ return () => { cancelled = true }
+ }, [customerId, needsChain])
+
+ const manualMail = relations.manualMail ?? chain.manualMail
+ const auditPage = chain.documentAuditPage ?? relations.documentAuditPage
+ const allAuditLogs = useMemo(() => {
+ const seen = new Set<string>()
+ return [...relations.documentAuditLogs, ...chain.extraAuditLogs].filter((log) => (seen.has(log.id) ? false : (seen.add(log.id), true)))
+ }, [relations.documentAuditLogs, chain.extraAuditLogs])
+ const relationsWithHistory = useMemo(() => ({ ...relations, documentAuditLogs: allAuditLogs }), [relations, allAuditLogs])
+ const attempts = manualMail?.visible ? manualMail.attempts : []
+
+ async function loadOlderHistory() {
+ if (!auditPage?.nextCursor) return
+ setLoadingMore(true)
+ setLoadError(null)
+ try {
+ const response = await fetch(relationsUrl(customerId, auditPage.nextCursor), { method: 'GET', cache: 'no-store' })
+ if (!response.ok) throw new Error('relations_failed')
+ const json = (await response.json()) as Partial<RelationsResponse>
+ setChain((current) => ({ ...current, documentAuditPage: json.documentAuditPage, extraAuditLogs: [...current.extraAuditLogs, ...(json.documentAuditLogs ?? [])] }))
+ } catch {
+ setLoadError('Äldre händelser kunde inte hämtas. Försök igen.')
+ } finally {
+ setLoadingMore(false)
+ }
+ }
+
  return (
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div className="flex flex-wrap items-start justify-between gap-3">
@@ -56,6 +167,17 @@ export default function DocumentHistoryList({
  {documentsForRender.length} dokument
  </div>
  </div>
+
+ {auditPage?.hasMore ? (
+ <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status" data-history-incomplete="true">
+ <p className="font-semibold">Historiken är ofullständig</p>
+ <p>Visar de {allAuditLogs.length} senaste dokumenthändelserna. Det finns äldre händelser som inte visas ännu.</p>
+ <button type="button" onClick={loadOlderHistory} disabled={loadingMore} className="mt-2 inline-flex items-center rounded-2xl bg-white px-3 py-2 text-xs font-medium text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-60">
+ {loadingMore ? 'Hämtar…' : 'Hämta äldre händelser'}
+ </button>
+ </div>
+ ) : null}
+ {loadError ? <p className="mt-3 text-sm text-red-700" role="alert">{loadError}</p> : null}
 
  <div className="mt-6 space-y-4">
  {documentsForRender.length === 0 ? (
@@ -80,7 +202,13 @@ export default function DocumentHistoryList({
  matchingAuditLogs,
  } = resolveDocumentRelations({
  documentRow,
- relations,
+ relations: relationsWithHistory,
+ })
+ const evidence = buildContractEvidenceSummary({
+ documentRow,
+ documents: documentsForRender,
+ powerOfAttorney: linkedPowerOfAttorney,
+ attempts,
  })
 
  const timelineItems = buildDocumentTimelineItems({
@@ -261,6 +389,44 @@ export default function DocumentHistoryList({
  )}
  </div>
 
+ <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3" aria-label="Avtalskedja och manuella utskick">
+ <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">Avtalskedja och manuella utskick</div>
+ <dl className="mt-3 grid gap-2 text-xs text-slate-700 md:grid-cols-2">
+ <div><dt className="font-medium">Avtal</dt><dd>{evidence.contractId ?? 'Inget avtal kopplat'}</dd></div>
+ <div>
+ <dt className="font-medium">Låst original</dt>
+ <dd>{evidence.lockedOriginal
+ ? `${evidence.lockedOriginal.file_name ?? evidence.lockedOriginal.id} · kontrollsumma ${evidence.lockedOriginal.file_checksum ? `${evidence.lockedOriginal.file_checksum.slice(0, 16)}…` : 'saknas'}`
+ : 'Inget låst original uppladdat'}</dd>
+ </div>
+ <div><dt className="font-medium">Fullmakt</dt><dd>{evidence.powerOfAttorney ? `${evidence.powerOfAttorney.reference ?? evidence.powerOfAttorney.id} · gäller ${evidence.powerOfAttorney.valid_from ?? '—'} till ${evidence.powerOfAttorney.valid_to ?? 'tills vidare'}` : '—'}</dd></div>
+ <div><dt className="font-medium">Giltighet</dt><dd><span className={`inline-flex rounded-full px-2.5 py-1 font-semibold ${evidence.validity.tone}`}>{evidence.validity.label}</span></dd></div>
+ <div className="md:col-span-2">
+ <dt className="font-medium">Senast skickat utdrag</dt>
+ <dd>{evidence.latestExtract
+ ? `${evidence.latestExtract.filename ?? 'fullmakt'} · kontrollsumma ${evidence.latestExtract.sha256 ? `${evidence.latestExtract.sha256.slice(0, 16)}…` : 'saknas'} · skickat ${formatDateTime(evidence.latestExtract.sentAt)} · utskick ${evidence.latestExtract.attemptId}`
+ : 'Inget utdrag skickat'}</dd>
+ </div>
+ </dl>
+ {manualMail === undefined ? (
+ <p className="mt-3 text-xs text-slate-700">Hämtar manuella utskick…</p>
+ ) : !manualMail.visible ? (
+ <p className="mt-3 text-xs text-slate-700">Din roll får inte se manuella utskick (mottagare och leverans).</p>
+ ) : (
+ <>
+ {manualMail.error ? <p className="mt-3 text-xs text-red-700" role="alert">{manualMail.error}</p> : null}
+ {!manualMail.complete ? <p className="mt-3 text-xs text-amber-800">Listan över utskick är ofullständig: bara de senaste visas.</p> : null}
+ {evidence.attempts.length === 0 ? (
+ <p className="mt-3 text-xs text-slate-700">Inga manuella utskick för det här dokumentet.</p>
+ ) : (
+ <ul className="mt-3 space-y-2">
+ {evidence.attempts.map((attempt) => <ManualMailAttemptItem key={attempt.id} attempt={attempt} />)}
+ </ul>
+ )}
+ </>
+ )}
+ </section>
+
  {documentRow.notes ? (
  <div className="mt-3 rounded-2xl bg-slate-50 px-3 py-2 text-sm text-slate-700 ">
  {documentRow.notes}
@@ -272,17 +438,48 @@ export default function DocumentHistoryList({
  href={`/api/admin/customer-documents/${documentRow.id}?mode=open`}
  target="_blank"
  rel="noreferrer"
+ title="Förhandsvisning via kortlivad länk. Räknas inte som utlämnad kopia."
  className="inline-flex items-center rounded-2xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200 "
  >
- Öppna
+ Förhandsgranska
  </a>
 
  <a
  href={`/api/admin/customer-documents/${documentRow.id}?mode=download`}
+ title="Kortlivad nedladdningslänk. Räknas inte som utlämnad kopia."
  className="inline-flex items-center rounded-2xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200 "
  >
- Ladda ner
+ Ladda ner (länk)
  </a>
+
+ <a
+ href={`/api/admin/customer-documents/${documentRow.id}?mode=verified`}
+ title="Filen kontrolleras mot den låsta kontrollsumman och nedladdningen loggas."
+ className="inline-flex items-center rounded-2xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200 "
+ >
+ Verifierad nedladdning
+ </a>
+
+ <form method="get" action={`/api/admin/customer-documents/${documentRow.id}`} className="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 p-2 text-xs">
+ <input type="hidden" name="mode" value="handout" />
+ <label className="grid gap-1">
+ <span>Syfte</span>
+ <select name="purpose" required defaultValue="" className="rounded border border-slate-300 p-1">
+ <option value="" disabled>Välj syfte</option>
+ {Object.entries(DOCUMENT_HANDOUT_PURPOSE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+ </select>
+ </label>
+ <label className="grid gap-1">
+ <span>Kanal</span>
+ <select name="channel" required defaultValue="" className="rounded border border-slate-300 p-1">
+ <option value="" disabled>Välj kanal</option>
+ {Object.entries(DOCUMENT_HANDOUT_CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+ </select>
+ </label>
+ <button type="submit" className="inline-flex items-center rounded-2xl bg-slate-800 px-3 py-2 font-medium text-white hover:bg-slate-700">
+ Lämna ut kopia
+ </button>
+ </form>
 
  {documentRow.status !== 'active' ? (
  <form action={setCustomerAuthorizationDocumentActiveAction}>
