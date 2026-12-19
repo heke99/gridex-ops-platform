@@ -297,6 +297,7 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | D11 | Felloggen för #1513 (`clean-migration-replay`) | Gränssnittsplanen |
 | D12 | Capway-specifikation och övriga beslut B1–B8 i fakturakedjans plan | FK-paketen |
 | D13 | S/MIME från motparter (B2), SMTP-avsändare per bolag (B4), AI och OCR per bolag (B5), BankID (B6) | Fullmaktsplanens våg 2–6 |
+| D15 | Delspår 8: syften och kanaler för utlämnad kopia; ska utlämning till tredje part stoppas när fullmakten är ogiltig; väntande signeringar med dynamiskt pris måste godkänna igen efter driftsättning | Avsnitt 13 |
 | D14 | Läsfrågor (bara antal) i produktion för efterhanteringen. Produktion saknar kunder enligt avtalsplanen, så kontrollen bör vara snabb | Avsnitt 9 |
 
 ---
@@ -352,6 +353,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Ägaren: bara gridex-ops-dev är produktion (web-pilot, ops-staging och commerce-pilot är staging). I ops-dev fanns inga fullmakter, inga omfattningar och inga kunder; de fyra kvarvarande raderna i `power_of_attorney_events` (testhändelser från augusti) raderades på ägarens order. Lagringen innehåller inga fullmaktsdokument |
 | 2026-12-19 | Delspår 7 klart och sammanslaget (AVT-097, 098, 102 plus relaterat fel, 3 commits). Delspår 3 klart och sammanslaget (7 commits, migration `20261219110000` registrerad i manifestet). 15 testfiler, 291 tester gröna på grenen |
 | 2026-12-19 | Delspår 1 (ånger i portalen, migration `20261219100000`) och delspår 4 (kundmatchning, migration `20261219120000`) klara och sammanslagna. Båda migrationerna registrerade. Sökvägen `/admin/customers/match-reviews` lagd i `adminPathAccess.ts`. 24 testfiler, 832 tester gröna (4 tidsgränser under last gick igenom vid omkörning) |
+| 2026-12-19 | Delspår 8 (kundkort och prissamtycke: AVT-032, 033, 085, 086, migration `20261219160000`) klart och sammanslaget. Migrationen registrerad. 11 testfiler, 178 tester gröna |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -382,3 +384,7 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 4 | Databasens resolver saknar bolagsparameter | `gridex_resolve_customer_match_review_case` | Kö. Nya funktionen kontrollerar bolaget före anrop |
 | 4 | Misslyckad läsning av granskningsärendet ignoreras | `lib/external-contracts/intake.ts:519` | Kö (låg) |
 | 4 | Länk från ansökans dubblettkort till "Kontrollera kund" saknas; texten hänvisar till support | `app/admin/website-applications/[id]/page.tsx:326,569` | Kö |
+| 8 | Onlinesignering skickar inte signeringsförsökets id till samtycket; bundet till text och erbjudande men inte försök | `lib/customer-contracts/onlineSigning.ts:876-881` | Kö. Lägg till `signatureRequestId` med test |
+| 8 | Fullmaktskortet släpper `manualMail` och `documentAuditPage` från svaret | `components/admin/customers/CustomerAuthorizationDocumentsCard.tsx:39-44` | Kö. Historiklistan gör ett extra anrop tills vidare |
+| 8 | Relationsrouten läste utan bolagsfilter (skydd på djupet, ingen bevisad läcka) | `app/api/admin/customer-documents/relations/route.ts` | Rättat i delspåret med test |
+| 8 | Samtycke kontrollerades inte mot bolag och kund; bara ett samtycke per dag och avtal | `dynamicPriceConsent.ts`, migration | Rättat i delspåret med test |
