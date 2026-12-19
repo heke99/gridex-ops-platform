@@ -17,11 +17,27 @@ vi.mock('@/lib/supabase/service', () => {
       download: async (path: string) => ({ data: originals.get(path) }),
     }) },
     from: (table: string) => {
+      if (table === 'customer_protected_identities') {
+        return { select: (column: string) => ({
+          eq: (tenantKey: string, company: string) => {
+            expect(tenantKey).toBe('company_id')
+            return { eq: (key: string, customer: string) => ({
+              is: (state: string, value: null) => ({
+                limit: (cap: number) => protection(company,table,column,key,customer,state,value,cap),
+              }),
+            }) }
+          },
+        }) }
+      }
       if (table === 'customer_contracts' || table === 'supplier_switch_requests') {
         const scope = {company_id:'a', customer_id:'customer', site_id:'site', metering_point_id:'point', requested_start_date:'2027-01-15'}
         const data = table === 'customer_contracts' ? {...scope,id:'contract',status:'signed',requested_start_mode:'specific_date'}
           : {...scope,id:'switch',grid_owner_id:'owner',customer_contract_id:'contract',status:'queued',lifecycle_blocked:false,outbound_z03_message_id:'m',request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}
-        return {select(){return this},eq(){return this},async maybeSingle(){return {data,error:null}}}
+        const filters: Record<string, string> = {}
+        return {select(){return this},eq(key:string,value:string){filters[key]=value;return this},async maybeSingle(){
+          expect(filters.company_id).toBe(scope.company_id)
+          return {data,error:null}
+        }}
       }
       if (table === 'ediel_message_payloads') {
         return { insert: (row: { company_id: string }) => ({
@@ -187,20 +203,6 @@ it.each(['test','production'] as const)('checks queued PRODAT F249 in %s', async
 
 vi.mock('@/lib/ediel/transport/sendLock', () => ({assertEdielSendLock:vi.fn()}))
 const protection = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/tenantDb', () => ({
-  tenantDb: (company: string) => ({
-    from: (table: string) => ({
-      select: (column: string) => ({
-        eq: (key: string, customer: string) => ({
-          is: (state: string, value: null) => ({
-            limit: (cap: number) => protection(company,table,column,key,customer,state,value,cap),
-          }),
-        }),
-      }),
-    }),
-  }),
-}))
-
 const queuedSwitch = {switch_request_id:'switch',source_operation_id:'switch',customer_id:'customer',
   site_id:'site',metering_point_id:'point',grid_owner_id:'owner'}
 

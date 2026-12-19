@@ -1,10 +1,29 @@
+import type { Tables } from '@/supabase/database.types'
 import { createHash } from 'node:crypto'
 import { readRecoveryOriginalBasis } from '@/lib/ediel/recovery/sourceContext'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { supabaseService } from '@/lib/supabase/service'
 import { strictIsoDate } from '@/lib/time/stockholm'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+const contractColumns = [
+  'id', 'company_id', 'customer_id', 'customer_site_id', 'site_id',
+  'metering_point_id', 'status', 'requested_start_mode', 'requested_start_date', 'expected_start_at',
+  'starts_at', 'calculated_earliest_start_date',
+] as const
+const testMessageColumns = [
+  'id', 'raw_payload', 'switch_request_id',
+] as const
+const switchColumns = [
+  'id', 'company_id', 'customer_id', 'site_id', 'customer_site_id',
+  'metering_point_id', 'grid_owner_id', 'contract_id', 'customer_contract_id', 'requested_start_date',
+  'prodat_variant', 'prodat_reason', 'status', 'request_type', 'lifecycle_blocked',
+  'paused_at', 'inbound_z04_message_id', 'outbound_z03_message_id',
+] as const
 
 // Jobs and already-rendered messages can outlive a change of customer intent.
 export async function assertZ03ContractStart(input: {
@@ -12,9 +31,9 @@ export async function assertZ03ContractStart(input: {
   pointId: string; requestedStart: string | null
 }) {
   const { companyId, contractId, customerId, siteId, pointId, requestedStart } = input
-  const { data: contract, error } = await supabaseService.from('customer_contracts')
-    .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date')
-    .eq('company_id', companyId).eq('id', contractId).eq('customer_id', customerId).maybeSingle()
+  const { data: contract, error } = await (tenantDb(companyId).from('customer_contracts')
+    .select(contractColumns.join(',')) as ScopedSelect)
+    .eq('id', contractId).eq('customer_id', customerId).maybeSingle<Pick<Tables<'customer_contracts'>, typeof contractColumns[number]>>()
   if (error || !contract || contract.id !== contractId || contract.company_id !== companyId ||
       contract.customer_id !== customerId || !['signed', 'active'].includes(contract.status) ||
       (contract.customer_site_id ?? contract.site_id) !== siteId ||
@@ -63,9 +82,9 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
   // gate may qualify it, and only for the exact persisted test payload.
   if (!switchId && message.environment === 'test' && message.message_code === 'Z03' && hasSwitch && companyId) {
     return async () => {
-      const {data, error} = await supabaseService.from('ediel_messages')
-        .select('id,raw_payload,switch_request_id').eq('company_id', companyId).eq('id', message.id)
-        .eq('environment','test').eq('direction','outbound').eq('message_family','PRODAT').eq('message_code','Z03').maybeSingle()
+      const {data, error} = await (tenantDb(companyId).from('ediel_messages')
+        .select(testMessageColumns.join(',')) as ScopedSelect).eq('id', message.id)
+        .eq('environment','test').eq('direction','outbound').eq('message_family','PRODAT').eq('message_code','Z03').maybeSingle<Pick<Tables<'ediel_messages'>, typeof testMessageColumns[number]>>()
       if (error || !data || data.id !== message.id || data.switch_request_id != null || data.raw_payload !== message.raw_payload) hold()
       const current = await supabaseService.rpc('ediel_require_switch_original_current_v1', {
         p_company_id:companyId, p_message_id:message.id,
@@ -90,10 +109,10 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
       })
       if (current.error) hold()
     }
-    const { data: row, error } = await supabaseService.from('supplier_switch_requests')
-      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,grid_owner_id,contract_id,customer_contract_id,requested_start_date,prodat_variant,prodat_reason,status,request_type,lifecycle_blocked,paused_at,inbound_z04_message_id,outbound_z03_message_id')
-      .eq('company_id', companyId).eq('id', switchId).eq('customer_id', customerId).eq('site_id', siteId)
-      .eq('metering_point_id', pointId).maybeSingle()
+    const { data: row, error } = await (tenantDb(companyId).from('supplier_switch_requests')
+      .select(switchColumns.join(',')) as ScopedSelect)
+      .eq('id', switchId).eq('customer_id', customerId).eq('site_id', siteId)
+      .eq('metering_point_id', pointId).maybeSingle<Pick<Tables<'supplier_switch_requests'>, typeof switchColumns[number]>>()
     if (error || !row || row.id !== switchId || row.company_id !== companyId || row.customer_id !== customerId ||
         row.site_id !== siteId || (row.customer_site_id != null && row.customer_site_id !== siteId) ||
         row.metering_point_id !== pointId || row.grid_owner_id !== message.grid_owner_id ||
