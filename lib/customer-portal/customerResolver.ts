@@ -237,8 +237,11 @@ async function linkedByExternal(companyId: string, externalCustomerId: string): 
   }
   if (link.error && !isMissingPortalSchemaError(link.error)) throw link.error
 
-  const identity = await selectPortalIdentities(companyId, 'external_customer_id', externalCustomerId, 1)
-  if (identity.length === 1 && identity[0].customer_id) {
+  // Two rows are read so a duplicate external id is seen instead of the first row
+  // winning (plan 4.5): rows for different customers resolve nobody.
+  const identity = await selectPortalIdentities(companyId, 'external_customer_id', externalCustomerId, 2)
+  if (new Set(identity.map((row) => String(row.customer_id ?? ''))).size > 1) return null
+  if (identity.length >= 1 && identity[0].customer_id) {
     const row = identity[0]
     return finishResolved(companyId, String(row.customer_id), {
       id: str(row, 'id'),
@@ -265,7 +268,9 @@ async function customerByField(companyId: string, field: 'external_customer_id' 
       .select(select)
       .eq('company_id', companyId)
       .eq(field, value)
-      .limit(field === 'email' ? 2 : 1)
+      // Two rows: a duplicate (email, or an external id/customer number before its
+      // unique index) resolves nobody instead of the first row.
+      .limit(2)
 
     if (result.error) {
       if (isMissingPortalSchemaError(result.error)) {
