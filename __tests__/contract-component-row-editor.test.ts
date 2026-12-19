@@ -175,8 +175,8 @@ describe("component row editor after review", () => {
   it("refuses a percent row on a price share the contract does not have", () => {
     const base = {
       name: "Fast",
-      contractType: "fixed",
-      customerType: "private",
+      contractType: "fixed" as const,
+      customerType: "private" as const,
       fixedPriceOrePerKwh: 100,
       vatRate: 25,
     };
