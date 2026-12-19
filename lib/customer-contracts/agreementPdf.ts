@@ -1,7 +1,15 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { CONTRACT_START_DATE_PENDING_TEXT } from '@/lib/email/contractStartDate'
 import type { EmailAttachment } from '@/lib/email/providers/types'
 import { customerLegalAcceptanceCategoryForModule } from '@/lib/legal/customerDocumentPackage'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
+import {
+  contractBillingEndText,
+  powerOfAttorneyValidityText,
+  withdrawalRightText,
+  type ContractWithdrawalRight,
+} from './contractDocumentTerms'
 
 export type AgreementPdfLegalVersion = {
   type: string
@@ -87,6 +95,21 @@ export type AgreementPdfInput = {
    * for an explicit request at signing. Omit or null when it is not known.
    */
   earlyStartRequested?: boolean | null
+  /**
+   * Who holds the withdrawal right (owner decision 2026-12-19): consumer, sole
+   * trader (enskild firma) or none (AB and other companies). Omit when it is
+   * not known; then the withdrawal section follows `withdrawalDeadline` only.
+   */
+  withdrawalRight?: ContractWithdrawalRight | null
+  /**
+   * The customer-facing last withdrawal day (YYYY-MM-DD) when no stored
+   * deadline exists, e.g. a sole trader's period counted from signing.
+   */
+  withdrawalLastDay?: string | null
+  /** The contract's last day; omit or null for an open-ended (tillsvidare) contract. */
+  endsAt?: string | null
+  /** false: a fixed term that ends with the binding period; see contractBillingEndText. */
+  automaticRenewal?: boolean | null
   offerReference: string
   contractPublicationVersionId?: string | null
   pricePlanVersionId?: string | null
@@ -107,6 +130,10 @@ export type AgreementPdfInput = {
   legalVersions: AgreementPdfLegalVersion[]
   /** The proven fullmakt choice. Omit only when every listed document was explicitly accepted. */
   powerOfAttorney?: PowerOfAttorneyChoice
+  /** The given fullmakt's stored validity (valid_from/valid_to), printed when known. */
+  powerOfAttorneyValidity?: { validFrom?: string | null; validTo?: string | null } | null
+  /** Print how the contract runs and how billing ends (all current callers pass true). */
+  includeBillingEnd?: boolean
   signatureSnapshotSha256?: string | null
 }
 
@@ -136,13 +163,20 @@ export function customerContractTypeLabel(value: string | null | undefined): str
   return CUSTOMER_CONTRACT_TYPE_LABELS[normalized] ?? null
 }
 
-function pdfSafeText(value: unknown) {
+/** NFC with typographic dashes and quotes made plain; every other character is kept. */
+function normalizedPdfText(value: unknown) {
   return String(value ?? '')
     .normalize('NFC')
     .replace(/[\u2010-\u2015]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[^\x20-\x7e\xa0-\xff]/g, '?')
+}
+
+/** Characters the standard Helvetica (Latin-1) path can draw. */
+const STANDARD_FONT_TEXT = /^[\x20-\x7e\xa0-\xff]*$/
+
+function pdfSafeText(value: unknown) {
+  return normalizedPdfText(value).replace(/[^\x20-\x7e\xa0-\xff]/g, '?')
 }
 
 function escapePdfString(value: string) {
@@ -175,7 +209,8 @@ function plainText(value: string | null | undefined) {
 }
 
 function wrapLine(value: string, maxLength = 82) {
-  const paragraphs = pdfSafeText(value).split(/\n/)
+  // Unsupported characters are kept here; only the standard-font writer replaces them.
+  const paragraphs = normalizedPdfText(value).split(/\n/)
   const lines: string[] = []
   for (const paragraph of paragraphs) {
     const words = paragraph.split(/\s+/).filter(Boolean)
@@ -212,11 +247,6 @@ function formatDate(value: string | null | undefined) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'Europe/Stockholm' }).format(date)
-}
-
-/** A bare Swedish calendar date (YYYY-MM-DD) in long form, without any time zone shift. */
-function formatIsoDate(value: string) {
-  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
 }
 
 function formatAmount(value: number | null | undefined, unit: string) {
@@ -270,6 +300,11 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   lines.push({ text: `Önskat startdatum: ${input.startsAt?.trim() ? formatDate(input.startsAt) : CONTRACT_START_DATE_PENDING_TEXT}` })
   lines.push({ text: `Bindningstid: ${monthLabel(input.bindingMonths)}` })
   lines.push({ text: `Uppsägningstid: ${monthLabel(input.noticeMonths)}` })
+  if (input.includeBillingEnd) {
+    for (const text of contractBillingEndText({ endsAt: input.endsAt, bindingMonths: input.bindingMonths, noticeMonths: input.noticeMonths, automaticRenewal: input.automaticRenewal })) {
+      addWrapped(lines, text)
+    }
+  }
 
   lines.push({ text: '' })
   lines.push({ text: 'PRIS', style: 'heading' })
@@ -279,18 +314,18 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     addWrapped(lines, 'Pris enligt det publicerade erbjudande som accepterades när avtalet tecknades.')
   }
 
-  if (input.withdrawalDeadline) {
-    // The same last day as the withdrawal e-mail and the case engine (lag 1930:173).
-    const lastDay = withdrawalLastDayForDisplay(input.withdrawalDeadline)
+  // The same last day as the withdrawal e-mail and the case engine (lag 1930:173).
+  // Owner decision 2026-12-19: always 14 days from signing, never longer; AB has no right.
+  const right = input.withdrawalRight ?? null
+  const lastDay = right === 'none' ? null
+    : (input.withdrawalDeadline ? withdrawalLastDayForDisplay(input.withdrawalDeadline) : '') || input.withdrawalLastDay || null
+  // A stored deadline proves a withdrawal right even when the holder is not given.
+  const withdrawal = right === null && !input.withdrawalDeadline ? null
+    : withdrawalRightText({ right: right ?? 'consumer', lastDay, earlyStartRequested: input.earlyStartRequested ?? null })
+  if (withdrawal) {
     lines.push({ text: '' })
     lines.push({ text: 'ÅNGERRÄTT', style: 'heading' })
-    // Owner decision 2026-12-19: always 14 days from signing, never longer.
-    addWrapped(lines, `Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det.${lastDay ? ` Din ångerfrist gäller till och med ${formatIsoDate(lastDay)}.` : ''} Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
-    if (input.earlyStartRequested === true) {
-      addWrapped(lines, 'Du begärde att leveransen ska kunna börja innan ångerfristen har gått ut. Ångrar du avtalet efter att leveransen har börjat betalar du för den el som har levererats fram till dess (2 kap. 15 § lagen om distansavtal och avtal utanför affärslokaler).')
-    } else if (input.earlyStartRequested === false) {
-      addWrapped(lines, 'Du begärde inte att leveransen ska börja innan ångerfristen har gått ut. Leveransen börjar därför tidigast dagen efter att ångerfristen har gått ut.')
-    }
+    for (const text of withdrawal) addWrapped(lines, text)
   }
 
   const sections = agreementLegalSections(input.legalVersions, input.powerOfAttorney)
@@ -312,6 +347,8 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     addWrapped(lines, sections.powerOfAttorney.choice === 'given'
       ? `Du gav ${brand} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
       : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
+    const validity = sections.powerOfAttorney.choice === 'given' ? powerOfAttorneyValidityText(input.powerOfAttorneyValidity) : null
+    if (validity) addWrapped(lines, validity)
   }
 
   if (sections.information.length > 0) {
@@ -333,6 +370,12 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
 
   return lines
 }
+
+const PAGE_WIDTH = 595
+const PAGE_HEIGHT = 842
+const LEFT = 48
+const TOP = 792
+const MAX_TEXT_HEIGHT = 700
 
 function lineMetrics(style: PdfLine['style']) {
   if (style === 'title') return { font: 'F2', size: 20, leading: 26 }
@@ -363,7 +406,7 @@ function paginate(lines: PdfLine[]): PdfLine[][] {
   const pages: PdfLine[][] = []
   let page: PdfLine[] = []
   let usedHeight = 0
-  const maxHeight = 700
+  const maxHeight = MAX_TEXT_HEIGHT
 
   for (const line of lines) {
     const metrics = lineMetrics(line.style)
@@ -450,6 +493,103 @@ export function buildAgreementPdfAttachment(input: AgreementPdfInput): EmailAtta
   return {
     filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
     content: buildAgreementPdfBuffer(input).toString('base64'),
+    contentType: 'application/pdf',
+  }
+}
+
+/** Neither the standard font nor the embedded Noto Sans can draw these characters. */
+export class AgreementPdfUnsupportedCharactersError extends Error {
+  readonly code = 'agreement_pdf_unsupported_characters'
+  constructor(readonly codePoints: string[]) {
+    super(`Avtalsbekräftelsen innehåller tecken (${codePoints.join(', ')}) som inget tillgängligt PDF-teckensnitt kan visa.`)
+    this.name = 'AgreementPdfUnsupportedCharactersError'
+  }
+}
+
+/** Noto Sans Regular, SIL Open Font License 1.1 (assets/fonts/noto-sans/OFL.txt); the same file as the fullmakt PDF. */
+export const AGREEMENT_UNICODE_FONT_PATH = join(process.cwd(), 'assets', 'fonts', 'noto-sans', 'NotoSans-Regular.ttf')
+let unicodeFont: Promise<Uint8Array> | null = null
+function loadUnicodeFont(): Promise<Uint8Array> {
+  unicodeFont ??= readFile(AGREEMENT_UNICODE_FONT_PATH).then((bytes) => new Uint8Array(bytes), (error: unknown) => {
+    unicodeFont = null
+    throw error
+  })
+  return unicodeFont
+}
+
+/** Split a line by measured width; Noto glyphs can be wider than the 82-character wrap assumes. */
+function wrapByWidth(line: string, width: (text: string) => number, max: number): string[] {
+  if (!line || width(line) <= max) return [line]
+  const out: string[] = []
+  let current = ''
+  for (const word of line.split(' ')) {
+    const candidate = current ? `${current} ${word}` : word
+    if (width(candidate) <= max) { current = candidate; continue }
+    if (current) out.push(current)
+    let piece = ''
+    for (const character of Array.from(word)) {
+      if (piece && width(piece + character) > max) { out.push(piece); piece = '' }
+      piece += character
+    }
+    current = piece
+  }
+  if (current) out.push(current)
+  return out
+}
+
+/** Renders lines with the embedded Noto Sans font; every character is checked first. */
+async function buildUnicodeLinesPdfBuffer(lines: PdfLine[]): Promise<Buffer> {
+  const [{ PDFDocument }, fontkitModule, fontBytes] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit'), loadUnicodeFont()])
+  // The CommonJS build arrives as the default export; an ES module build as named exports.
+  const fontkit: typeof fontkitModule.default = fontkitModule.default ?? fontkitModule
+  const face = fontkit.create(fontBytes)
+  const missing = new Set<string>()
+  for (const line of lines) for (const character of line.text) {
+    const point = character.codePointAt(0)!
+    if (point < 32 || !face.hasGlyphForCodePoint(point)) missing.add(`U+${point.toString(16).toUpperCase().padStart(4, '0')}`)
+  }
+  if (missing.size) throw new AgreementPdfUnsupportedCharactersError([...missing].sort())
+
+  // No creation date or producer: the same input gives the same bytes.
+  const document = await PDFDocument.create({ updateMetadata: false })
+  document.registerFontkit(fontkit)
+  const font = await document.embedFont(fontBytes, { subset: true })
+  const measured = lines.flatMap((line) => {
+    const { size } = lineMetrics(line.style)
+    return wrapByWidth(line.text, (text) => font.widthOfTextAtSize(text, size), PAGE_WIDTH - 2 * LEFT)
+      .map((text) => ({ ...line, text }))
+  })
+  for (const pageLines of paginate(measured)) {
+    const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT])
+    let y = TOP
+    for (const line of pageLines) {
+      const metrics = lineMetrics(line.style)
+      y -= metrics.leading
+      if (line.text) page.drawText(line.text, { x: LEFT, y, size: metrics.size, font })
+    }
+  }
+  // Classic cross-reference table, as the fullmakt PDF.
+  return Buffer.from(await document.save({ useObjectStreams: false }))
+}
+
+/**
+ * The agreement confirmation as a PDF. Text that fits Latin-1 gives the same
+ * bytes as buildAgreementPdfBuffer (Helvetica); any other character (for
+ * example "Łódź") is drawn with the embedded Noto Sans font instead of being
+ * replaced. A character Noto Sans lacks is refused, never replaced.
+ * Already archived PDFs are never rebuilt: callers read the archived original.
+ */
+export async function renderAgreementPdfBuffer(input: AgreementPdfInput): Promise<Buffer> {
+  const lines = agreementLines(input)
+  if (lines.every((line) => STANDARD_FONT_TEXT.test(line.text))) return buildLinesPdfBuffer(lines)
+  return buildUnicodeLinesPdfBuffer(lines)
+}
+
+export async function renderAgreementPdfAttachment(input: AgreementPdfInput): Promise<EmailAttachment> {
+  const safeContractNumber = input.contractNumber.replace(/[^a-zA-Z0-9_-]+/g, '-') || 'avtal'
+  return {
+    filename: `avtalsbekraftelse-${safeContractNumber}.pdf`,
+    content: (await renderAgreementPdfBuffer(input)).toString('base64'),
     contentType: 'application/pdf',
   }
 }
