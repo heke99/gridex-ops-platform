@@ -5,8 +5,35 @@ import { emitCustomerProcessEvent } from '@/lib/customer-operations/customerProc
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { ensureManualSupplierInformationForSite } from '@/lib/customer-operations/ensureManualSupplierInformation'
 import { GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
+import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 type JsonRecord = Record<string, unknown>
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+/**
+ * The contract the completed information request was made for, read inside the
+ * company and only when the request still belongs to the same customer and site.
+ * The intake then decides for that contract: a site with two contracts is no
+ * ambiguity stop (samlad åtgärdsplan 2026-12-19, avsnitt 13 delspår 7).
+ */
+async function informationRequestContractId(input: {
+  companyId: string
+  requestId: string
+  customerId: string
+  siteId: string
+}): Promise<string | null> {
+  const { data, error } = await (tenantDb(input.companyId)
+    .from('grid_owner_information_requests')
+    .select('id,customer_id,customer_site_id,customer_contract_id') as ScopedSelect)
+    .eq('id', input.requestId)
+    .maybeSingle()
+  if (error) throw error
+  const row = (data as JsonRecord | null) ?? null
+  if (!row || row.customer_id !== input.customerId || row.customer_site_id !== input.siteId) return null
+  const contractId = row.customer_contract_id
+  return typeof contractId === 'string' && contractId.trim() ? contractId.trim() : null
+}
 
 
 export type FacilityResponseOrchestratorResult = Awaited<ReturnType<typeof completeFacilityLookup>> & {
@@ -70,6 +97,12 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
           companyId: input.companyId,
           customerId: completion.customerId,
           siteId: completion.customerSiteId,
+          contractId: await informationRequestContractId({
+            companyId: input.companyId,
+            requestId: input.requestId,
+            customerId: completion.customerId,
+            siteId: completion.customerSiteId,
+          }),
           actorUserId,
           apply: true,
           autoEnsureFacilityLookup: false,

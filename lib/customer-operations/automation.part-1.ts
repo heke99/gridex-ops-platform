@@ -19,6 +19,7 @@ import { transitionCustomerApplicationWorkflow } from '@/lib/website/application
 import { evaluateSiteFacilityIdentity, resumeCustomerIntake, type CustomerIntakeDecision } from '@/lib/customer-operations/customerIntakeOrchestrator'
 
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
+import { payloadContractId } from '@/lib/customer-operations/payloadContract'
 import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
 import { z02EnqueueDiagnosticPortObserver, type Z02EnqueueDiagnosticPort, type Z02EnqueueDiagnosticPortObserver } from '@/lib/onboarding/z02EnqueueFailureClassification'
@@ -584,6 +585,8 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   meteringPointId?: string | null
   operationId?: string | null
   source?: string | null
+  /** The contract the request is for; its own metering point decides the facility gate. */
+  contractId?: string | null
 }) {
   const normalized = {
     ...input,
@@ -592,6 +595,7 @@ export async function enqueueCustomerDataRequestAutomation(input: {
     siteId: requireUuid(input.siteId, 'customer_site_id'),
     meteringPointId: normalizeUuidOrNull(input.meteringPointId, 'metering_point_id'),
     operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+    contractId: normalizeUuidOrNull(input.contractId, 'customer_contract_id'),
   }
 
   // Hard facility gate shared with the intake orchestrator: when the site has
@@ -603,12 +607,15 @@ export async function enqueueCustomerDataRequestAutomation(input: {
     companyId: normalized.companyId,
     customerId: normalized.customerId,
     siteId: normalized.siteId,
+    contractId: normalized.contractId,
   })
   if (facilityIdentity.siteExists && !facilityIdentity.facilityReady) {
+    // With the contract, a site with two contracts is not an ambiguity stop.
     const intakeDecision = await resumeCustomerIntake({
       companyId: normalized.companyId,
       customerId: normalized.customerId,
       siteId: normalized.siteId,
+      contractId: normalized.contractId,
       actorUserId: normalized.actorUserId ?? null,
     })
     const requestId = intakeDecision.references.gridOwnerInformationRequestId
@@ -661,7 +668,11 @@ export async function enqueueCustomerDataRequestAutomation(input: {
     ...normalized,
     jobType: 'request_customer_data',
     idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`,
-    payload: { requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot },
+    payload: {
+      requestedFrom: normalized.source ?? 'customer_card',
+      site_snapshot: siteSnapshot,
+      ...(normalized.contractId ? { contract_id: normalized.contractId } : {}),
+    },
     requestSnapshot: siteSnapshot,
     priority: 20,
   })
@@ -726,6 +737,7 @@ export async function enqueueSupplierSwitchAutomation(input: {
     siteId: requireUuid(input.siteId, 'customer_site_id'),
     meteringPointId: normalizeUuidOrNull(input.meteringPointId, 'metering_point_id'),
     operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+    contractId: payloadContractId(input.payloadContext),
   }
 
   // Supplier switch must never start without a facility/metering identity.
@@ -735,12 +747,15 @@ export async function enqueueSupplierSwitchAutomation(input: {
     companyId: normalized.companyId,
     customerId: normalized.customerId,
     siteId: normalized.siteId,
+    contractId: normalized.contractId,
   })
   if (facilityIdentity.siteExists && !facilityIdentity.facilityReady) {
+    // With the contract, a site with two contracts is not an ambiguity stop.
     const intakeDecision = await resumeCustomerIntake({
       companyId: normalized.companyId,
       customerId: normalized.customerId,
       siteId: normalized.siteId,
+      contractId: normalized.contractId,
       actorUserId: normalized.actorUserId ?? null,
     })
     const requestId = intakeDecision.references.gridOwnerInformationRequestId

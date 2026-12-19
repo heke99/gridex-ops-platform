@@ -5,9 +5,11 @@ import {
   SELECTION_ROW_CAP,
   resolveCustomerSiteProcessContext,
   selectContractBoundSwitchRequest,
+  selectContractMeteringPoint,
   type ProcessBlocker,
 } from '@/lib/customer-operations/customerSiteProcessContext'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type CustomerIntakeState =
   | 'application_received'
@@ -52,6 +54,7 @@ export type CustomerIntakeDecision = {
 }
 
 type JsonRecord = Record<string, unknown>
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -178,17 +181,58 @@ export type SiteFacilityIdentity = {
   facilityReady: boolean
   facilityId: string | null
   meteringPointIdentity: string | null
+  /** The metering point row whose identity counted (contract-bound check only). */
+  meteringPointId?: string | null
+}
+
+function meteringIdentity(row: JsonRecord | null): string | null {
+  return clean(row?.ediel_reference) ?? clean(row?.ediel_metering_point_id) ?? clean(row?.metering_point_id) ?? clean(row?.meter_point_id)
+}
+
+/**
+ * The contract's own metering point on the site, chosen by the same rule as the
+ * site process context (selectContractMeteringPoint). A contract of another
+ * company, customer or site lends no metering point.
+ */
+async function contractMeteringPoint(input: {
+  companyId: string
+  customerId: string
+  siteId: string
+  contractId: string
+  meters: JsonRecord[]
+}): Promise<JsonRecord | null> {
+  const { data, error } = await (tenantDb(input.companyId)
+    .from('customer_contracts')
+    .select('id,customer_id,customer_site_id,site_id,metering_point_id,energy_direction') as ScopedSelect)
+    .eq('customer_id', input.customerId)
+    .eq('id', input.contractId)
+    .maybeSingle()
+  if (error) {
+    if (missingSchema(error)) return null
+    throw error
+  }
+  const contract = (data as JsonRecord | null) ?? null
+  if (!contract) return null
+  const sites = [clean(contract.customer_site_id), clean(contract.site_id)].filter((value): value is string => value !== null)
+  if (sites.length === 0 || sites.some((value) => value !== input.siteId)) return null
+  return selectContractMeteringPoint({ meters: input.meters, contract, switchRequest: null }).meteringPoint
 }
 
 /**
  * Strict facility identity gate. The caller must identify the site. We never
  * choose the newest site or newest metering point from the customer as a
  * fallback because customer identity is not installation identity.
+ *
+ * With a contract, only that contract's own metering point counts (another
+ * contract's point on a shared site never makes this contract ready). Without
+ * one, any metering point identity on the site counts, as before; callers that
+ * know the contract must pass it.
  */
 export async function evaluateSiteFacilityIdentity(input: {
   companyId: string
   customerId: string
   siteId?: string | null
+  contractId?: string | null
 }): Promise<SiteFacilityIdentity> {
   const siteId = clean(input.siteId)
   if (!siteId) {
@@ -212,9 +256,10 @@ export async function evaluateSiteFacilityIdentity(input: {
     }
   }
 
+  const contractId = clean(input.contractId)
   const meter = await supabaseService
     .from('metering_points')
-    .select('id,metering_point_id,ediel_metering_point_id,meter_point_id,ediel_reference')
+    .select(contractId ? '*' : 'id,metering_point_id,ediel_metering_point_id,meter_point_id,ediel_reference')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
@@ -222,13 +267,11 @@ export async function evaluateSiteFacilityIdentity(input: {
     .limit(20)
   if (meter.error && !missingSchema(meter.error)) throw meter.error
   const rows = (meter.data ?? []) as JsonRecord[]
-  const candidate = rows.find((row) => clean(row.ediel_reference) || clean(row.ediel_metering_point_id) || clean(row.metering_point_id) || clean(row.meter_point_id)) ?? null
+  const candidate = contractId
+    ? await contractMeteringPoint({ companyId: input.companyId, customerId: input.customerId, siteId, contractId, meters: rows })
+    : rows.find((row) => meteringIdentity(row)) ?? null
   const facilityId = clean(site.normalized_facility_id) ?? clean(site.facility_id)
-  const meteringPointIdentity =
-    clean(candidate?.ediel_reference) ??
-    clean(candidate?.ediel_metering_point_id) ??
-    clean(candidate?.metering_point_id) ??
-    clean(candidate?.meter_point_id)
+  const meteringPointIdentity = meteringIdentity(candidate)
 
   return {
     siteId,
@@ -236,6 +279,7 @@ export async function evaluateSiteFacilityIdentity(input: {
     facilityReady: Boolean(facilityId || meteringPointIdentity),
     facilityId,
     meteringPointIdentity,
+    ...(contractId ? { meteringPointId: meteringPointIdentity ? clean(candidate?.id) : null } : {}),
   }
 }
 
