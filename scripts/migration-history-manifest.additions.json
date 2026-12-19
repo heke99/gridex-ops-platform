@@ -543,6 +543,7 @@
     "20261219170000_withdrawal_fourteen_days_early_start.sql": "14dac1ae270aa085db555743176897296b1ce5a4203fbebe2f4ea8ac378a27c9",
     "20261219210000_manual_outbox_customer_wide_fullmakt.sql": "65451737fad4255697609874fb14dcc4576b50c5305905c788211147d2567ffb",
     "20261219260000_poa_validity_choice.sql": "621eeb9e062d1b20ed4de7874849da46fd076f2a17e43a41c4655488b09f2341",
+    "20261219300000_consolidated_invoice_no_invoice_fee.sql": "7fdc0972702fcd218701536960c1401787fc145a8a2dfd2322cd6895ed88ffcd",
     "20261219310000_poa_default_validity_inclusive_end.sql": "e8755c56152070cc2bd72fb458fbf7f5366b1209045e617538c30e87f44d9f56"
   }
 }
