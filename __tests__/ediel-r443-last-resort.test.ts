@@ -83,3 +83,63 @@ it('EV06 retains the publication and the positive match as a historical snapshot
   expect(decision).toMatchObject({ supplier: { source: assignment.source, publishedOn: assignment.publishedOn,
     retrievedOn: assignment.retrievedOn, from: assignment.from, untilExclusive: assignment.untilExclusive } })
 })
+
+const offer = { ...period, organisation: assignment.organisation, ediel: assignment.ediel,
+  product: 'variable', version: 'v1', reference: 'catalogue', marketed: true }
+const choice = { tenant: input.tenant, environment: input.environment, eventId: input.eventId, point: input.point,
+  party: input.party, organisation: assignment.organisation, ediel: assignment.ediel,
+  product: offer.product, version: offer.version, selectedOn: input.day, reviewed: true, reference: 'choice' }
+const selection = { choice, offers: [offer] }
+
+it('J07 records a reviewed choice from the appointed supplier’s marketed range without creating an agreement', () => {
+  expect(check()).toMatchObject({ agreementChoice: { status: 'awaiting_choice' } })
+  expect(check({ selection })).toMatchObject({ status: 'request_conditions_met', marketMessage: null, route: 'manual',
+    agreementChoice: { status: 'matched', product: 'variable', version: 'v1', selectedOn: input.day,
+      choiceReference: 'choice', catalogueReference: 'catalogue' } })
+})
+
+it('J07 holds unrelated or ambiguous evidence without losing the obligation to examine the request', () => {
+  for (const patch of [{ tenant: 'B' }, { environment: 'live' as const }, { party: 'other' }, { point: 'other' },
+    { eventId: 'other' }, { organisation: 'other' }, { ediel: '54321' }, { reviewed: false }, { reference: '' },
+    { selectedOn: '2027-06-30' }, { selectedOn: '2027-07-03' }, { selectedOn: '2027-02-29' }]) {
+    expect(check({ selection: { ...selection, choice: { ...choice, ...patch } } })).toMatchObject({
+      status: 'request_conditions_met', agreementChoice: { status: 'review' }, marketMessage: null })
+  }
+  for (const offers of [[], [offer, offer], [offer, { ...offer, reviewed: false }], ...[
+    { version: 'v2' }, { tenant: 'B' }, { environment: 'live' as const }, { organisation: 'other' },
+    { ediel: '54321' }, { from: '2027-07-02' }, { untilExclusive: input.day }, { reviewed: false },
+    { product: 'other' }, { marketed: false }, { reference: '' },
+  ].map(patch => [{ ...offer, ...patch }])]) {
+    expect(check({ selection: { choice, offers } })).toMatchObject({ agreementChoice: { status: 'review' } })
+  }
+})
+
+it('R24 separates voluntary contracting and takeover from the quantity condition at 100000 kWh', () => {
+  const exact = { selection, forecastKwh: '100000' }
+  expect(check(exact)).toMatchObject({ status: 'outside_request_threshold', marketMessage: null,
+    agreementChoice: { status: 'separate_voluntary_review' } })
+  expect(check({ ...exact, event: takeover })).toMatchObject({ status: 'takeover_review', inform: 'user',
+    agreementChoice: { status: 'outside_choice_threshold' } })
+  expect(check({ selection, event: takeover })).toMatchObject({ status: 'takeover_review',
+    agreementChoice: { status: 'matched' }, marketMessage: null })
+  expect(check({ selection, event: takeover, forecastKwh: null })).toMatchObject({
+    status: 'takeover_review', agreementChoice: { status: 'review' } })
+  expect(check({ selection, event: takeover, direction: 'injection' })).toMatchObject({
+    status: 'takeover_review', inform: 'producer', agreementChoice: null })
+})
+
+it('J07 checks the catalogue and the responsible supplier on the choice day without overwriting the historical appointment', () => {
+  const tomorrow = input.reviewedOn
+  const later = { choice: { ...choice, selectedOn: tomorrow }, offers: [
+    { ...offer, untilExclusive: tomorrow }, { ...offer, tenant: 'other' },
+    { ...offer, from: tomorrow, reference: 'later' },
+  ] }
+  expect(check({ selection: later })).toMatchObject({
+    agreementChoice: { status: 'matched', selectedOn: tomorrow, catalogueReference: 'later' } })
+  for (const patch of [{ links: [{ ...link, untilExclusive: tomorrow }] },
+    { publications: [{ ...assignment, untilExclusive: tomorrow }] },
+    { publications: [assignment, { ...assignment, from: tomorrow, organisation: 'other' }] }]) {
+    expect(check({ ...patch, selection: later })).toMatchObject({ status: 'request_conditions_met',
+      supplier: { organisation: assignment.organisation }, agreementChoice: { status: 'review' } })
+  }
+})

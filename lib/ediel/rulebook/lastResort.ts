@@ -22,6 +22,19 @@ type Publication = Evidence & {
   retrievedOn: string
 }
 
+type ProductEvidence = Scope & {
+  organisation: string
+  ediel: string
+  product: string
+  version: string
+  reference: string
+  reviewed: boolean
+}
+type Selection = {
+  choice: ProductEvidence & { eventId: string; party: string; point: string; selectedOn: string }
+  offers: readonly (ProductEvidence & { marketed: boolean; from: string; untilExclusive: string })[]
+}
+
 export type LastResortCase = Scope & {
   eventId: string
   day: string
@@ -32,6 +45,7 @@ export type LastResortCase = Scope & {
   proof: string
   direction: 'injection' | 'withdrawal'
   forecastKwh: string | null
+  selection?: Selection
   event: { kind: 'request'; compensationEvidence: string } |
     { kind: 'takeover'; section: 26 | 27; notifyingOperator: string }
   links: readonly Mapping[]
@@ -71,6 +85,46 @@ function quantityMet(value: string | null) {
   return value.split('.')[0].replace(/^0+/, '').length < 6
 }
 
+// J07 and 11:30. A catalogue match documents the choice only. Contract
+// validity, authority and any ordinary Z03 remain separate checks.
+function reviewChoice(c: LastResortCase, link: Mapping, supplier: Publication, quantity: boolean | null) {
+  const review = { status: 'review' } as const
+  if (c.direction !== 'withdrawal') return null
+  if (quantity === null) return review
+  if (!quantity) return c.event.kind === 'request'
+    ? { status: 'separate_voluntary_review' } as const
+    : { status: 'outside_choice_threshold' } as const
+  if (c.selection === undefined) return { status: 'awaiting_choice' } as const
+
+  const choice = c.selection?.choice
+  const sameSupplier = (row: ProductEvidence) => row.tenant === c.tenant && row.environment === c.environment &&
+    row.organisation === supplier.organisation && row.ediel === supplier.ediel
+  if (!choice || !sameSupplier(choice) || choice.reviewed !== true || choice.eventId !== c.eventId ||
+      choice.party !== c.party || choice.point !== c.point || ![choice.product, choice.version, choice.reference].every(present) ||
+      !date(choice.selectedOn) || choice.selectedOn < c.day || choice.selectedOn > c.reviewedOn ||
+      !Array.isArray(c.selection.offers)) return review
+
+  // A change of appointment or point mapping needs a fresh review. Never
+  // transfer the original request to a later supplier through the catalogue.
+  if (choice.selectedOn !== c.day) {
+    const atChoice = { ...c, day: choice.selectedOn }
+    if (single(atChoice, c.links, m => m.point === c.point) !== link ||
+        single(atChoice, c.publications, a => a.area === link.area) !== supplier) return review
+  }
+  let catalogueReference: string | undefined
+  for (const offer of c.selection.offers) {
+    if (!offer) return review
+    if (!sameSupplier(offer) || offer.product !== choice.product || offer.version !== choice.version) continue
+    if (!date(offer.from) || !date(offer.untilExclusive) || offer.from >= offer.untilExclusive) return review
+    if (choice.selectedOn < offer.from || choice.selectedOn >= offer.untilExclusive) continue
+    if (catalogueReference || offer.marketed !== true || offer.reviewed !== true || !present(offer.reference)) return review
+    catalogueReference = offer.reference
+  }
+  if (!catalogueReference) return review
+  return { status: 'matched', product: choice.product, version: choice.version, selectedOn: choice.selectedOn,
+    choiceReference: choice.reference, catalogueReference } as const
+}
+
 export function reviewLastResort(c: LastResortCase) {
   const held = { status: 'urgent_review', supplier: null, route: 'manual', marketMessage: null } as const
   if (!date(c.day) || !date(c.reviewedOn) || c.reviewedOn < c.day) return held
@@ -99,6 +153,7 @@ export function reviewLastResort(c: LastResortCase) {
   if (c.event?.kind === 'request') {
     if (c.direction !== 'withdrawal' || !present(c.event.compensationEvidence) || quantity === null) return held
     return { ...evidence, rule: 'J07', status: quantity ? 'request_conditions_met' : 'outside_request_threshold',
+      agreementChoice: reviewChoice(c, link, p, quantity),
       compensationEvidence: c.event.compensationEvidence, choiceQuantityMet: quantity } as const
   }
 
@@ -108,6 +163,7 @@ export function reviewLastResort(c: LastResortCase) {
   return {
     ...evidence, rule: 'J06', status: 'takeover_review', section: c.event.section, balanceFrom: c.day,
     inform: c.direction === 'injection' ? 'producer' : 'user', urgency: 'as_soon_as_possible',
+    agreementChoice: reviewChoice(c, link, p, quantity),
     choiceQuantityMet: c.direction === 'withdrawal' ? quantity : null,
   } as const
 }
