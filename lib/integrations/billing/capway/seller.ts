@@ -7,10 +7,28 @@ import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/t
  * entity (the owner for a workspace, see resolveCapwayIssuer) and are checked before anything is
  * sent. The company UUID is never used as creditor reference.
  *
- * The repository has no column for F-tax approval. The statement is sent only when the Capway
- * connection settings say `seller_f_tax_approved: true`; it is never assumed.
+ * F-tax (owner decision A, 2026-12-19): the company's own setting `companies.f_tax_approved`
+ * decides (a workspace mirrors its legal owner, see migration 20261219350000). TRUE prints the
+ * statement, FALSE never does. Only while the company field is unset (NULL/missing) is the old
+ * Capway connection setting `seller_f_tax_approved: true` read as a fallback; `fTaxSource` reports
+ * which one decided. The statement is never assumed.
  */
 export const CAPWAY_F_TAX_STATEMENT = 'Godkänd för F-skatt'
+
+export type CapwaySellerFTaxSource = 'company' | 'connection_fallback' | 'unset'
+
+/** Which setting decides the F-tax statement for this issuer, and the result. */
+export function capwaySellerFTax(issuer: Record<string, unknown>, config: CapwayConnectionConfig):
+  { statement: string | null; source: CapwaySellerFTaxSource } {
+  const company = issuer.f_tax_approved
+  if (typeof company === 'boolean') {
+    return { statement: company ? CAPWAY_F_TAX_STATEMENT : null, source: 'company' }
+  }
+  if (config.rawSettings?.seller_f_tax_approved === true) {
+    return { statement: CAPWAY_F_TAX_STATEMENT, source: 'connection_fallback' }
+  }
+  return { statement: null, source: 'unset' }
+}
 
 export type CapwaySeller = {
   legalName: string
@@ -22,6 +40,8 @@ export type CapwaySeller = {
   city: string
   country: string
   fTaxStatement: string | null
+  /** Which setting decided fTaxStatement (company field, the old connection fallback, or neither). */
+  fTaxSource?: CapwaySellerFTaxSource
 }
 
 function text(value: unknown): string | null {
@@ -54,6 +74,7 @@ export function capwaySeller(issuer: Record<string, unknown> | null, config: Cap
   if (!street || !postalCode || !city) {
     stop('capway_seller_address_missing', 'Fakturautställarens adress är ofullständig.')
   }
+  const fTax = capwaySellerFTax(issuer, config)
   return {
     legalName,
     orgNumber,
@@ -63,6 +84,7 @@ export function capwaySeller(issuer: Record<string, unknown> | null, config: Cap
     postalCode,
     city,
     country,
-    fTaxStatement: config.rawSettings?.seller_f_tax_approved === true ? CAPWAY_F_TAX_STATEMENT : null,
+    fTaxStatement: fTax.statement,
+    fTaxSource: fTax.source,
   }
 }
