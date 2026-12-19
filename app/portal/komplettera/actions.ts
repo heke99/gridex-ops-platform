@@ -7,6 +7,7 @@ import {
   PORTAL_COMPLETION_CUSTOMER_MISSING_MESSAGE,
   PORTAL_COMPLETION_EMPTY_MESSAGE,
   PORTAL_COMPLETION_FAILED_MESSAGE,
+  PORTAL_COMPLETION_OWNER_ONLY_MESSAGE,
 } from "@/lib/customer-portal/completionFlash";
 import { supabaseService } from "@/lib/supabase/service";
 import { isUuid } from "@/lib/validation/uuid";
@@ -48,6 +49,8 @@ export async function submitPortalCompletionAction(formData: FormData) {
   if (!context.companyId || companyId !== context.companyId || !context.customerIds.includes(customerId)) {
     blocked(PORTAL_COMPLETION_CUSTOMER_MISSING_MESSAGE);
   }
+  // F013: billing and viewer accounts only read. The database refuses them as well.
+  if (!(context.requestResponseCustomerIds ?? []).includes(customerId)) blocked(PORTAL_COMPLETION_OWNER_ONLY_MESSAGE);
   if (!isUuid(attempt) || (siteId && !isUuid(siteId)) || claimsError || token?.claims.sub !== user.id
     || typeof sessionId !== "string" || !isUuid(sessionId)) {
     blocked(PORTAL_COMPLETION_FAILED_MESSAGE);
@@ -65,6 +68,7 @@ export async function submitPortalCompletionAction(formData: FormData) {
   if (!Object.values(payload).some(Boolean)) blocked(PORTAL_COMPLETION_EMPTY_MESSAGE);
 
   let caseId: string | undefined;
+  let ownerRequired = false;
   try {
     const { data, error } = await (supabaseService as unknown as PortalCompletionRpc)
       .rpc("gridex_submit_portal_completion_v1", {
@@ -72,9 +76,11 @@ export async function submitPortalCompletionAction(formData: FormData) {
         p_attempt_id: attempt, p_site_id: siteId || null, p_type: completionType, p_payload: payload,
       });
     if (!error) caseId = data?.caseId;
+    else ownerRequired = /portal_intake_owner_required/.test(String((error as { message?: unknown }).message ?? ""));
   } catch (error) {
     unstable_rethrow(error);
   }
+  if (ownerRequired) blocked(PORTAL_COMPLETION_OWNER_ONLY_MESSAGE);
   if (!caseId || !isUuid(caseId)) blocked(PORTAL_COMPLETION_FAILED_MESSAGE);
   redirect(`/portal/arenden/${caseId}`);
 }

@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 vi.mock('@/lib/customer-portal/db', () => ({
-  getCustomerPortalContext: async () => ({ companyId, customerIds: [customerId] }),
+  getCustomerPortalContext: async () => ({ companyId, customerIds: [customerId], requestResponseCustomerIds: [customerId] }),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 

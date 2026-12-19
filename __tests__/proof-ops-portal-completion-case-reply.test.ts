@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   getUser: async () => ({ data: { user: { id: user } }, error: null }),
   getClaims: async () => ({ data: { claims: { sub: user, session_id: session } }, error: null }),
 } }) }))
-vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => ({ companyId: company, customerIds: [customer] }) }))
+vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => ({ companyId: company, customerIds: [customer], requestResponseCustomerIds: [customer] }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 
 import { submitPortalCompletionAction } from '@/app/portal/komplettera/actions'
