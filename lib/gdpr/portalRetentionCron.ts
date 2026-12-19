@@ -26,6 +26,8 @@
 // customer_portal_api_access_logs/customer_portal_events äldre än 12 mån och oanvända,
 // återkallade/utgångna signeringslänkar äldre än 2 mån raderas, utom vid legal hold eller
 // behandlingsbegränsning. Annan aktör får native_class_retention_required för de tabellerna.
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+
 export type Rpc = <T = unknown>(
   fn: string,
   args: Record<string, unknown>,
@@ -82,7 +84,8 @@ function errorCodeOf(error: unknown, fallback: string): string {
 
 // Stängningsdatum som visas i aviseringen: tidigast 14 dagar efter utskick.
 export function accessClosureDate(now: Date): string {
-  return new Date(now.getTime() + PORTAL_ACCESS_NOTICE_DAYS * 86_400_000).toISOString().slice(0, 10)
+  // The Stockholm calendar day of the earliest closure instant, not its UTC date.
+  return stockholmDateForInstant(new Date(now.getTime() + PORTAL_ACCESS_NOTICE_DAYS * 86_400_000))
 }
 
 export async function runPortalRetentionForCompanies(input: {

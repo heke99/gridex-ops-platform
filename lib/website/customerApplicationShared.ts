@@ -4,6 +4,7 @@ import { customerIntakeStatusForReadiness, type WebsiteApplicationReadiness } fr
 import { EnergyResolutionBindingError } from "@/lib/energy/resolutionBinding";
 import { mapFacilityBusinessError, type FacilityBusinessErrorCode } from "@/lib/energy/facilityDataErrors";
 import { customerPortalWriteError } from "@/lib/api/strictRequest";
+import { currentStockholmCalendarDate } from "@/lib/time/stockholm";
 
 export type CustomerRow = {
   id: string;
@@ -266,7 +267,8 @@ function addBusinessDays(date: Date, days: number): Date {
 
 export function calculatedEarliestStartDate(): string {
   // MVP-policy: produktion räknar datum server-side, inte i UI. Detta kan senare ersättas med tenant-/nätägarregler.
-  return addBusinessDays(new Date(), 14).toISOString().slice(0, 10);
+  // Counted from the Stockholm calendar day, not the UTC date.
+  return addBusinessDays(new Date(`${currentStockholmCalendarDate()}T00:00:00Z`), 14).toISOString().slice(0, 10);
 }
 
 export function operationalErrorMessage(error: unknown): string {

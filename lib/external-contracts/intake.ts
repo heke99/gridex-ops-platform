@@ -13,6 +13,7 @@ import { logUsageEvent } from "@/lib/audit/actionLogger";
 import { isBusinessCustomerType } from "@/lib/customers/normalizeCustomerType";
 import { canonicalIdempotencyKey, onboardCustomerGraph } from "@/lib/customers/canonicalOnboarding";
 import { createTenantContext } from "@/lib/tenant/context";
+import { currentStockholmCalendarDate } from "@/lib/time/stockholm";
 import {
   matchCustomerIdentity,
   type CustomerMatchDecision,
@@ -250,7 +251,8 @@ async function resolveCanonicalPublicOffer(input: {
     throw new Error(EXTERNAL_CONTRACT_OFFER_INCOMPLETE_MESSAGE);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The offer window is a Stockholm calendar window, not a UTC one.
+  const today = currentStockholmCalendarDate();
   const validFrom =
     typeof row.valid_from === "string" ? row.valid_from : null;
   const validTo = typeof row.valid_to === "string" ? row.valid_to : null;
