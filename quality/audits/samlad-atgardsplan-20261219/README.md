@@ -515,3 +515,6 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 8v | Kundens API: `remaining_amount` betyder nu fakturans eget belopp att betala; OpenAPI och API-dokumentet säger "totalt minus krediterat" | `docs/openapi/customer-portal-v1.json` | Kräver ny dokumentversion |
 | 8v | Kreditnota på faktura som inte gått via Capway dras aldrig av; personalkortet visar "Dras inte av automatiskt" | Kredit | Ägarfråga |
 | 8v | Kontrollen för mätvärden stoppar dagar efter leveransens slutdag, så förlängningen till marknadens slut faktureras aldrig | `meterValueBillingMatcher.ts`, `billingGate.ts` | Agent rättar |
+| 9v | AVT-075–084 och systemhälsans fält fanns redan (delspår 6). Nytt: tydliga statusar när fullmaktens arkiv inte kan skapas i manuella mejl; ärlig logg vid återköning som ångras | Manuella mejl | Klart, sammanslaget |
+| 9v | Övriga anropare av `ensurePoaPdfArchive` gör fortfarande om identitets- och teckenfel till allmänna fel (kan återanvända `poaArchiveFailureIssue`) | `customerApplicationLegal.ts`, `customerApplicationOnboarding.ts`, `customerApplicationProcess.ts`, `tenantSync.ts`, `onlineSigning.ts`, `actions.part-2.ts`, `poaSigningLink.ts` | Skickat till fullmakts- och avtalsagenterna |
+| 9v | Manuella mejl till nätägare och leverantör går från bolagets bevakade brevlåda (svar läses där), inte bolagets kundavsändare | Manuella mejl | Ägarfråga |
