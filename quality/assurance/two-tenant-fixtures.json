@@ -755,7 +755,7 @@
    "table": "powers_of_attorney",
    "expected": "deny_404",
    "evidence": [
-    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:16#if (!guard.isPlatformAdmin && !guard.companyId) return jsonE",
+    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:16#if (!guard.isPlatformAdmin && !guard.companyId) return { res",
     "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:18#if (!guard.isPlatformAdmin) query = query.eq('company_id', g",
     "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:22#try { await assertCompanyAccessForGuard(data.company_id, gua"
    ],

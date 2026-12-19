@@ -298,6 +298,7 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | D12 | Capway-specifikation och övriga beslut B1–B8 i fakturakedjans plan | FK-paketen |
 | D13 | S/MIME från motparter (B2), SMTP-avsändare per bolag (B4), AI och OCR per bolag (B5), BankID (B6) | Fullmaktsplanens våg 2–6 |
 | D15 | Delspår 8: syften och kanaler för utlämnad kopia; ska utlämning till tredje part stoppas när fullmakten är ogiltig; väntande signeringar med dynamiskt pris måste godkänna igen efter driftsättning | Avsnitt 13 |
+| D16 | Delspår 5: ska fullmakter fångade före migrationen blockeras i stället för att visas med markerade registeruppgifter; Unicode-typsnitt (`@pdf-lib/fontkit` + Noto Sans, nytt beroende); ska personal kunna binda om när godkännandet ändrats i fält som inte syns på PDF:en | Avsnitt 13 |
 | D14 | Läsfrågor (bara antal) i produktion för efterhanteringen. Produktion saknar kunder enligt avtalsplanen, så kontrollen bör vara snabb | Avsnitt 9 |
 
 ---
@@ -354,6 +355,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Delspår 7 klart och sammanslaget (AVT-097, 098, 102 plus relaterat fel, 3 commits). Delspår 3 klart och sammanslaget (7 commits, migration `20261219110000` registrerad i manifestet). 15 testfiler, 291 tester gröna på grenen |
 | 2026-12-19 | Delspår 1 (ånger i portalen, migration `20261219100000`) och delspår 4 (kundmatchning, migration `20261219120000`) klara och sammanslagna. Båda migrationerna registrerade. Sökvägen `/admin/customers/match-reviews` lagd i `adminPathAccess.ts`. 24 testfiler, 832 tester gröna (4 tidsgränser under last gick igenom vid omkörning) |
 | 2026-12-19 | Delspår 8 (kundkort och prissamtycke: AVT-032, 033, 085, 086, migration `20261219160000`) klart och sammanslaget. Migrationen registrerad. 11 testfiler, 178 tester gröna |
+| 2026-12-19 | Delspår 5 (fullmaktsdokument: AVT-061, 062, 064, 065/024, 068, migration `20261219130000`) klart och sammanslaget. Migrationen registrerad. Samordnaren uppdaterade två befintliga tester till att GET bara läser och återställning görs med POST, samt ett flyttat ankare i tvåbolagsmatrisen |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -388,3 +390,7 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 8 | Fullmaktskortet släpper `manualMail` och `documentAuditPage` från svaret | `components/admin/customers/CustomerAuthorizationDocumentsCard.tsx:39-44` | Kö. Historiklistan gör ett extra anrop tills vidare |
 | 8 | Relationsrouten läste utan bolagsfilter (skydd på djupet, ingen bevisad läcka) | `app/api/admin/customer-documents/relations/route.ts` | Rättat i delspåret med test |
 | 8 | Samtycke kontrollerades inte mot bolag och kund; bara ett samtycke per dag och avtal | `dynamicPriceConsent.ts`, migration | Rättat i delspåret med test |
+| 5 | Adminsidan för fullmakter saknar knapp för att skapa eller återställa arkiv; aldrig arkiverade fullmakter ger nu 404 | `app/admin/powers-of-attorney/page.tsx:56` | Kö. Knapp som skickar skäl med POST och visar `X-Poa-Evidence-Status` |
+| 5 | Anropare av `ensurePoaPdfArchive` gör `poa_acceptance_identity_uncertain` och `poa_pdf_unsupported_characters` till generiska fel | `customerApplicationLegal.ts:1088,1329`, `customerApplicationOnboarding.ts:593`, `customerApplicationProcess.ts:456`, `tenantSync.ts:1267`, `onlineSigning.ts:467`, `requestMissingFacilityInformationCore.ts:476`, `manualSupplierInformationRequest.ts:179`, `actions.part-2.ts:125` | Kö. Tydliga statusar |
+| 5 | Verifierad webbfullmakt blev oläsbar i portalen eftersom bevishashen täckte `signed_at` | `poaDocuments.ts` | Rättat i delspåret (V2-hash) med test |
+| 5 | Kan skriva över `document_path` på befintlig fullmakt så gammal arkivsökväg tappas | `app/admin/customers/actions.part-2.ts:107-122` | Ej bekräftat. Förslag: neka när sökväg redan finns |

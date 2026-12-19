@@ -92,7 +92,13 @@ vi.mock('@/lib/customer-service/supportAttachments', async importOriginal => ({
     return { row: { file_name: `case-${caseId}.pdf`, detected_mime_type: 'application/pdf' }, bytes: Buffer.from(`%PDF-${caseId}`) }
   },
 }))
-vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: io.archive }))
+// AVT-068: the admin document GET is a pure read of the archived original.
+vi.mock('@/lib/customers/poaDocuments', () => {
+  class PoaAcceptanceIdentityUncertainError extends Error { code = 'poa_acceptance_identity_uncertain' }
+  class PoaArchiveChecksumMismatchError extends Error {}
+  class PoaEvidenceChangedSinceArchiveError extends Error { code = 'poa_evidence_changed_since_archive' }
+  return { readPoaOriginal: io.archive, restorePoaPdfArchive: vi.fn(), PoaAcceptanceIdentityUncertainError, PoaArchiveChecksumMismatchError, PoaEvidenceChangedSinceArchiveError }
+})
 
 const supportCase = (caseId: string, companyId: string, customerId: string, title: string) => ({
   id: caseId, company_id: companyId, customer_id: customerId, site_id: null, title, description: `${title} description`,
@@ -110,7 +116,7 @@ beforeEach(() => {
       { id: poaB, company_id: companyB, customer_id: customerB },
     ],
   }
-  io.archive.mockImplementation(async ({ powerOfAttorneyId }: { powerOfAttorneyId: string }) => ({ pdf: Buffer.from(`%PDF-${powerOfAttorneyId}`) }))
+  io.archive.mockImplementation(async ({ powerOfAttorneyId }: { powerOfAttorneyId: string }) => ({ status: 'verified', archived: true, evidence: 'current', path: `companies/x/poa/${powerOfAttorneyId}.pdf`, sha256: 'a'.repeat(64), pdf: Buffer.from(`%PDF-${powerOfAttorneyId}`) }))
   vi.stubGlobal('React', React)
 })
 function actAs(userId: string, companyId: string) { io.userId = userId; io.companyId = companyId }

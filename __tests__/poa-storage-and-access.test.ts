@@ -39,7 +39,7 @@ import { derivePowerOfAttorneyLifecycleStatus, hasExternallySendablePoa } from '
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
 import { readPoaRegister } from '@/lib/customers/poaRegister'
 import { resolveManualReplyReview } from '@/lib/inbound-mail/manualReplyReview'
-import { GET } from '@/app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route'
+import { GET, POST } from '@/app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route'
 import { resolvePoaReplyAction } from '@/app/admin/powers-of-attorney/actions'
 import PowersOfAttorneyPage from '@/app/admin/powers-of-attorney/page'
 
@@ -314,6 +314,14 @@ describe('authenticated PDF download', () => {
   })
   it('allows superadmin to retrieve another tenant PDF with no public caching', async () => {
     io.guard.isPlatformAdmin = true
+    // AVT-068: GET is a pure read; a never-archived fullmakt is 404 and nothing is written.
+    const missing = await get(PB)
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toMatchObject({ code: 'poa_original_missing' })
+    expect(io.db.storageUploads).toHaveLength(0)
+    io.guard.permissions = ['poa.read', 'poa.write', 'documents.write']
+    const restore = await POST(new NextRequest('https://ops.example/api/document', { method: 'POST', body: JSON.stringify({ reason: 'Originalet saknas och återskapas.' }) }), { params: Promise.resolve({ powerOfAttorneyId: PB }) })
+    expect(restore.status).toBe(200)
     const response = await get(PB)
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')

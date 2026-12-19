@@ -534,6 +534,7 @@
     "20261219110000_poa_ended_state_and_signed_evidence_guard.sql": "a90df73989a0d2fabb035618d396c1bdc9f3c8a617c808557b9b21b874ed4268",
     "20261219100000_portal_withdrawal_case.sql": "c8cc218816188b1bfbe4284a0b1bf51792b684480f21ecedcd78af69a8b50a54",
     "20261219120000_customer_match_review_decision.sql": "7c8dcf50bc5870c3bd4911b4f457d3d58b00d06de702d89086862cb0a257df1c",
-    "20261219160000_dynamic_price_consent_evidence_binding.sql": "a774a5f194b12e64dd38453704deb1001d78d6b7fc84cd4db61ca42fe7c8ba88"
+    "20261219160000_dynamic_price_consent_evidence_binding.sql": "a774a5f194b12e64dd38453704deb1001d78d6b7fc84cd4db61ca42fe7c8ba88",
+    "20261219130000_freeze_poa_acceptance_parties.sql": "a9f6a2e6c185fed2aee7de46002be8e1fb3ee788740a9296069b66894d99a3e6"
   }
 }
