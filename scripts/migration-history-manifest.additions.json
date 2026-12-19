@@ -589,6 +589,7 @@
     "20261219590000_move_out_poa_information_rights.sql": "4333b238539d591ea6dc84e1ad3859f9fce5c938a407b1c02820f5de567881ea",
     "20261219610000_withdrawal_late_attempt_task.sql": "92d0764c4c72e9e75e5daae64475b4cee2d814deab8eb549d3d27e8f4309ec0c",
     "20261219611000_seed_withdrawal_and_contract_delivery_templates.sql": "2add06c23796830ba732692285b61bb33bbd3c5858aef2bf0b37ec0e93d9dc95",
-    "20261219620000_contract_term_single_source.sql": "e74af60fcd33678810d50a7081037bd79fdc0c8c9cd4adf0027e5846ea6f168e"
+    "20261219620000_contract_term_single_source.sql": "e74af60fcd33678810d50a7081037bd79fdc0c8c9cd4adf0027e5846ea6f168e",
+    "20261219600000_poa_signing_link_resolves_blockers.sql": "2a25a5334b4c76d490f2bdde9f99f078259e24a6bfc511993ee9ffc52b8e8676"
   }
 }
