@@ -531,6 +531,8 @@
     "20261215200000_contract_termination_first_notice_wins.sql": "155b038dff6bba931ddf5c3851ba2d1da067b4870c6453ec8dd807d3b865cba5",
     "20261215402000_contract_notice_calendar_days.sql": "04e110b7a8f06292e7abd51b109f458af6272f53825c484757d29fca5e0d4487",
     "20261215403000_initial_invite_claim.sql": "342552888f453b95765b597020c5d2655e6a074ffefcd76a2a58316c972fa526",
-    "20261219110000_poa_ended_state_and_signed_evidence_guard.sql": "a90df73989a0d2fabb035618d396c1bdc9f3c8a617c808557b9b21b874ed4268"
+    "20261219110000_poa_ended_state_and_signed_evidence_guard.sql": "a90df73989a0d2fabb035618d396c1bdc9f3c8a617c808557b9b21b874ed4268",
+    "20261219100000_portal_withdrawal_case.sql": "c8cc218816188b1bfbe4284a0b1bf51792b684480f21ecedcd78af69a8b50a54",
+    "20261219120000_customer_match_review_decision.sql": "7c8dcf50bc5870c3bd4911b4f457d3d58b00d06de702d89086862cb0a257df1c"
   }
 }

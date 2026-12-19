@@ -351,6 +351,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Ägaren bekräftar ordningen: ångerinformation får gå före bekräftelse-PDF:en när arkivsteget fallerar |
 | 2026-12-19 | Ägaren: bara gridex-ops-dev är produktion (web-pilot, ops-staging och commerce-pilot är staging). I ops-dev fanns inga fullmakter, inga omfattningar och inga kunder; de fyra kvarvarande raderna i `power_of_attorney_events` (testhändelser från augusti) raderades på ägarens order. Lagringen innehåller inga fullmaktsdokument |
 | 2026-12-19 | Delspår 7 klart och sammanslaget (AVT-097, 098, 102 plus relaterat fel, 3 commits). Delspår 3 klart och sammanslaget (7 commits, migration `20261219110000` registrerad i manifestet). 15 testfiler, 291 tester gröna på grenen |
+| 2026-12-19 | Delspår 1 (ånger i portalen, migration `20261219100000`) och delspår 4 (kundmatchning, migration `20261219120000`) klara och sammanslagna. Båda migrationerna registrerade. Sökvägen `/admin/customers/match-reviews` lagd i `adminPathAccess.ts`. 24 testfiler, 832 tester gröna (4 tidsgränser under last gick igenom vid omkörning) |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -374,3 +375,10 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 7 | "Anläggning klar" om någon mätpunkt på platsen har identitet, även om avtalets egen saknar | `customerIntakeOrchestrator.ts:182-234` | Kö. Kräver att anroparna skickar avtalet |
 | 7 | Anropare utan avtal stannar nu för granskning när platsen har två avtal | `facilityResponseOrchestrator.ts:69`, `automation.part-1.ts:608,740`, `automation.part-2.ts:138`, `app/admin/customers/actions.part-2.ts:1103` | Kö. Skicka avtalet för att ta bort falska stopp |
 | 7 | Syfteskontrollen godtar bredare omfattning än Z03-spärren | `customerSiteProcessContext.ts` | Kö. Gemensamt syftesvillkor |
+| 1 | Personalens ångerregistrering kollar inte om ett öppet ångerärende redan finns; portal + personal ger två ärenden | `supabase/migrations/20261123211910_register_scoped_contract_withdrawal.sql:93` | Kö. Ny framåtmigrering: koppla till öppet ärende först |
+| 1 | Codex steg 6 (ersätta köade Ediel-meddelanden) behöver haka på uppföljningsuppgiften `customer_withdrawal_followup` | `lib/ediel/**` | Codex zon. Meddelat i planen |
+| 1 | Supabase-typer och schema saknar ny funktion och nya index | Genererade filer | Regenereras vid PR (röd zon) |
+| 4 | Oanvänd omslagsfunktion stänger ärendet utan omkörning och utan bolag | `lib/customers/canonicalOnboarding.ts:290` | Kö. Ta bort eller leda via nya funktionen |
+| 4 | Databasens resolver saknar bolagsparameter | `gridex_resolve_customer_match_review_case` | Kö. Nya funktionen kontrollerar bolaget före anrop |
+| 4 | Misslyckad läsning av granskningsärendet ignoreras | `lib/external-contracts/intake.ts:519` | Kö (låg) |
+| 4 | Länk från ansökans dubblettkort till "Kontrollera kund" saknas; texten hänvisar till support | `app/admin/website-applications/[id]/page.tsx:326,569` | Kö |
