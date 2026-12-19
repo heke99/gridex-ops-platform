@@ -14,6 +14,12 @@ function compareAckTime(left: string, right: string): number {
   return subMilliseconds(left) - subMilliseconds(right)
 }
 
+type AckHistoryFailure = {
+  timerId: string
+  companyId: string
+  stage: 'read' | 'write' | 'recovery_write'
+}
+
 export type AckDeadlineReadFailure = {
   timerId: string
   companyId: string
@@ -28,12 +34,39 @@ function readFailureReason(error: unknown): string {
   return String(error)
 }
 
+// EDIEL03.05: a previous sweep may have committed expiry without its review event.
+async function recoverExpiry(
+  row: Record<string, unknown>, companyId: string, messageId: string,
+  actorUserId: string, historyFailures: AckHistoryFailure[],
+) {
+  let stage: AckHistoryFailure['stage'] = 'read'
+  try {
+    const recorded = await supabaseService.from('ediel_message_events').select('id')
+      .eq('company_id', companyId).eq('ediel_message_id', messageId)
+      .eq('event_type', 'manual_note').eq('event_status', 'error')
+      .eq('event_payload->>timerId', String(row.id)).eq('event_payload->>status', 'expired')
+      .eq('event_payload->>timerType', String(row.timer_type)).eq('event_payload->>dueAt', String(row.due_at)).limit(1)
+    if (recorded.error || !Array.isArray(recorded.data)) {
+      historyFailures.push({ timerId: String(row.id), companyId, stage })
+    } else if (recorded.data.length === 0) {
+      stage = 'recovery_write'
+      await createEdielMessageEvent({
+        expiryCompanyId: companyId, actorUserId, edielMessageId: messageId, eventType: 'manual_note', eventStatus: 'error',
+        message: 'Ediel SLA timer is now expired.',
+        payload: { timerId: row.id, timerType: row.timer_type, status: 'expired', dueAt: row.due_at, recovered: true },
+      })
+    }
+  } catch {
+    historyFailures.push({ timerId: String(row.id), companyId, stage })
+  }
+}
+
 export async function checkAckDeadlines(params: {
   actorUserId: string
   companyId?: string | null
   now?: string | null
   limit?: number
-}): Promise<{ warning: number; critical: number; expired: number; updated: number; readFailures: AckDeadlineReadFailure[]; unboundTimers: number | null }> {
+}): Promise<{ warning: number; critical: number; expired: number; updated: number; readFailures: AckDeadlineReadFailure[]; historyFailures?: AckHistoryFailure[]; unboundTimers: number | null }> {
   const now = params.now ?? new Date().toISOString()
   const nowMs = Date.parse(now)
   if (!Number.isFinite(nowMs)) throw new Error('ack_deadline_now_invalid')
@@ -67,6 +100,7 @@ export async function checkAckDeadlines(params: {
   let updated = 0
   // A read failure local to one timer is reported on that row; the sweep continues (OPS-1711-29).
   // Failures reading the timer selection itself stay thrown above because they affect every row.
+  const historyFailures: AckHistoryFailure[] = []
   const readFailures: AckDeadlineReadFailure[] = []
   const reportReadFailure = (row: Record<string, unknown>, stage: AckDeadlineReadFailure['stage'], error: unknown) => {
     readFailures.push({ timerId: String(row.id), companyId: String(row.company_id), stage, reason: readFailureReason(error), retry: 'next_sweep' })
@@ -151,7 +185,11 @@ export async function checkAckDeadlines(params: {
     const deadlineReached = compareAckTime(deadline, now) <= 0
     const criticalReached = compareAckTime(String(row.critical_at ?? ''), now) <= 0
     const warningReached = compareAckTime(String(row.warning_at ?? ''), now) <= 0
-    const status = completion ?? (deadlineReached
+    // A delayed sweep can observe a newer status than its own clock.
+    // Keep the stronger alarm and its timestamp unless an ACK settles it.
+    if (!completion && ((row.status === 'expired' && compareAckTime(now, deadline) < 0) ||
+        (row.status === 'critical' && !deadlineReached && !criticalReached))) continue
+    const status = completion ?? (row.status === 'expired' || deadlineReached
       ? 'expired'
       : criticalReached
         ? 'critical'
@@ -161,21 +199,10 @@ export async function checkAckDeadlines(params: {
 
     if (status === row.status) {
       if (status === 'expired') {
-        // EDIEL03.05: the status commits before its review event. A transient event-write failure must be
-        // recovered here: an expired timer without its expiry event gets exactly one on the next visit.
-        const recorded = await supabaseService.from('ediel_message_events').select('id')
-          .eq('company_id', row.company_id).eq('ediel_message_id', row.ediel_message_id as string)
-          .eq('event_type', 'manual_note').eq('event_status', 'error')
-          .eq('event_payload->>timerId', String(row.id)).eq('event_payload->>status', 'expired').limit(1)
-        if (!recorded.error && (recorded.data ?? []).length === 0 && typeof row.ediel_message_id === 'string') {
-          await createEdielMessageEvent({
-            actorUserId: params.actorUserId, edielMessageId: row.ediel_message_id, eventType: 'manual_note', eventStatus: 'error',
-            message: 'Ediel SLA timer is now expired.',
-            payload: { timerId: row.id, timerType: row.timer_type, status: 'expired', dueAt: row.due_at, recovered: true },
-          }).catch(() => null)
-        }
+        await recoverExpiry(row, row.company_id, row.ediel_message_id, params.actorUserId, historyFailures)
         const visited = await supabaseService.from('ediel_sla_timers')
           .update({ updated_at: now }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'expired')
+          .lte('updated_at', now)
         if (visited.error) throw visited.error
       }
       continue
@@ -198,16 +225,26 @@ export async function checkAckDeadlines(params: {
     if (updateError) throw updateError
     if (!changed?.length) continue
 
+    // Only the winner of the status transition recovers an earlier expiry.
+    // Resolved and cancelled timers will no longer be selected by the sweep.
+    if (row.status === 'expired') {
+      await recoverExpiry(row, row.company_id, row.ediel_message_id, params.actorUserId, historyFailures)
+    }
+
     const newlyExpired = status === 'expired' || (lateContrl !== null && row.status !== 'expired')
-    if (typeof row.ediel_message_id === 'string') {
+    try {
       await createEdielMessageEvent({
+        ...(status === 'expired' ? { expiryCompanyId: row.company_id } : {}),
         actorUserId: params.actorUserId,
         edielMessageId: row.ediel_message_id,
         eventType: 'manual_note',
         eventStatus: newlyExpired ? 'error' : completion ? 'success' : 'warning',
         message: `Ediel SLA timer is now ${status}.${lateContrl ? ' CONTRL was sent after its deadline.' : ''}`,
         payload: { timerId: row.id, timerType: row.timer_type, status, dueAt: row.due_at, ...(lateContrl ? { lateContrl } : {}) },
-      }).catch(() => null)
+      })
+    } catch {
+      // The status has committed. Report the audit gap without replaying the transition.
+      historyFailures.push({ timerId: String(row.id), companyId: row.company_id, stage: 'write' })
     }
 
     updated += 1
@@ -216,5 +253,5 @@ export async function checkAckDeadlines(params: {
     if (newlyExpired) expired += 1
   }
 
-  return { warning, critical, expired, updated, readFailures, unboundTimers }
+  return { warning, critical, expired, updated, readFailures, unboundTimers, ...(historyFailures.length ? { historyFailures } : {}) }
 }
