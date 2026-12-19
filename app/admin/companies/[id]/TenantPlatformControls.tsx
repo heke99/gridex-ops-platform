@@ -605,7 +605,7 @@ export default async function TenantPlatformControls({
       can_send: false,
       issues: [
         ...issues,
-        "Platformens fallback-avsändare saknas i miljövariabler",
+        "Plattformens fallback-avsändare saknas i miljövariabler",
       ],
     };
   });

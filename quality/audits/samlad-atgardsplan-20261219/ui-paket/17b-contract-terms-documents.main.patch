@@ -1,0 +1,147 @@
+diff --git a/__tests__/company-email-context-legal-party.test.ts b/__tests__/company-email-context-legal-party.test.ts
+new file mode 100644
+index 0000000000..5943be99d7
+--- /dev/null
++++ b/__tests__/company-email-context-legal-party.test.ts
+@@ -0,0 +1,59 @@
++// Plan 20261219 AVT-039: without a tenant legal profile, the customer-facing legal
++// party comes from the company's registered legal name, org.nr and address, never
++// from its display (brand) name. Two companies; every read is bound to its company.
++import { beforeEach, describe, expect, it, vi } from 'vitest'
++
++vi.mock('server-only', () => ({}))
++
++const io = vi.hoisted(() => ({
++  companies: {} as Record<string, Record<string, unknown>>,
++  reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
++}))
++
++vi.mock('@/lib/supabase/service', () => ({
++  supabaseService: {
++    from(table: string) {
++      const filters: Array<[string, unknown]> = []
++      const q: Record<string, unknown> = {}
++      Object.assign(q, {
++        select: () => q,
++        eq(column: string, value: unknown) { filters.push([column, value]); return q },
++        async maybeSingle() {
++          io.reads.push({ table, filters })
++          const id = filters.find(([column]) => column === 'id' || column === 'company_id')?.[1]
++          return { data: table === 'companies' ? io.companies[String(id)] ?? null : null, error: null }
++        },
++      })
++      return q
++    },
++  },
++}))
++
++import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
++
++beforeEach(() => {
++  io.reads.length = 0
++  io.companies = {
++    'company-A': { name: 'Alfa El', legal_name: 'Alfa Elhandel AB', org_number: '559111-1111', address_line_1: 'Alfagatan 1', postal_code: '111 11', city: 'Stockholm', branding: {} },
++    'company-B': { name: 'Beta Energi AB', legal_name: null, org_number: '559222-2222', address_line_1: null, postal_code: null, city: null, branding: { brand_name: 'Beta' } },
++  }
++})
++
++describe('companyEmailContext: legal party apart from the brand', () => {
++  it('uses the registered legal name, org.nr and address when the legal profile is missing', async () => {
++    const company = await companyEmailContext('company-A')
++    expect(company).toMatchObject({
++      name: 'Alfa El',
++      legalName: 'Alfa Elhandel AB',
++      organizationNumber: '559111-1111',
++      postalAddress: 'Alfagatan 1, 111 11 Stockholm',
++    })
++    expect(io.reads.every(read => read.filters.some(([, value]) => value === 'company-A'))).toBe(true)
++  })
++
++  it('another company without a legal name keeps its company name as party and its brand as brand', async () => {
++    const company = await companyEmailContext('company-B')
++    expect(company).toMatchObject({ name: 'Beta', legalName: 'Beta Energi AB', organizationNumber: '559222-2222', postalAddress: null })
++    expect(JSON.stringify(company)).not.toContain('Alfa')
++  })
++})
+diff --git a/lib/customer-contracts/onlineSigning.ts b/lib/customer-contracts/onlineSigning.ts
+index 7d3d9b4091..26cf8c1f7c 100644
+--- a/lib/customer-contracts/onlineSigning.ts
++++ b/lib/customer-contracts/onlineSigning.ts
+@@ -726,6 +726,12 @@ function snapshotAutomaticRenewal(snapshot: Record<string, unknown>): boolean |
+   return typeof value === "boolean" ? value : null;
+ }
+ 
++/** AVT-015: the frozen notice period in days (lib/customer-contracts/db.ts freezes notice_days). */
++function snapshotNoticeDays(snapshot: Record<string, unknown>): number | null {
++  const value = snapshot.notice_days ?? snapshot.noticeDays;
++  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
++}
++
+ function signingWithdrawalLastDay(right: ContractWithdrawalRight | null, storedDeadline: string | null | undefined, signedAt: string | null): string | null {
+   if (right === 'none') return null;
+   const stored = withdrawalLastDayForDisplay(storedDeadline ?? null);
+@@ -749,7 +755,8 @@ export async function loadSigningContractTerms(receipt: OnlineSignatureReceipt)
+   return {
+     bindingMonths: price.bindingMonths,
+     noticeMonths: price.noticeMonths,
+-    contractPeriod: contractBillingEndText({ endsAt: receipt.ends_at, bindingMonths: price.bindingMonths, noticeMonths: price.noticeMonths, automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot) }),
++    noticeDays: snapshotNoticeDays(receipt.pricing_snapshot),
++    contractPeriod: contractBillingEndText({ endsAt: receipt.ends_at, bindingMonths: price.bindingMonths, noticeMonths: price.noticeMonths, noticeDays: snapshotNoticeDays(receipt.pricing_snapshot), automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot) }),
+     withdrawal,
+   };
+ }
+@@ -965,6 +972,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
+     variableFeeOrePerKwh: price.variableFeeOrePerKwh,
+     bindingMonths: price.bindingMonths,
+     noticeMonths: price.noticeMonths,
++    noticeDays: snapshotNoticeDays(receipt.pricing_snapshot),
+     legalVersions,
+     powerOfAttorney: legalChoices.powerOfAttorney,
+     powerOfAttorneyValidity: archivedPoa?.validity ?? null,
+diff --git a/lib/website/customerApplicationCommunication.ts b/lib/website/customerApplicationCommunication.ts
+index 08aaa958b5..0cde590628 100644
+--- a/lib/website/customerApplicationCommunication.ts
++++ b/lib/website/customerApplicationCommunication.ts
+@@ -137,7 +137,7 @@ export async function companyEmailContext(
+ }> {
+   const primaryCompanyResult = await supabaseService
+     .from("companies")
+-    .select("name,support_email,primary_contact_email,phone,website,branding,customer_portal_url")
++    .select("name,legal_name,org_number,address_line_1,postal_code,city,support_email,primary_contact_email,phone,website,branding,customer_portal_url")
+     .eq("id", companyId)
+     .maybeSingle();
+   const companyResult =
+@@ -226,6 +226,8 @@ export async function companyEmailContext(
+     clean(lockedLegalParty.legal_name) ??
+     clean(lockedCommunication.legal_name) ??
+     clean(profile.legal_name) ??
++    // AVT-039: the company's registered legal name before its display name.
++    clean(data?.legal_name) ??
+     clean(data?.name) ??
+     "din elhandlare";
+   const brandName =
+@@ -248,7 +250,13 @@ export async function companyEmailContext(
+     clean(lockedAddress.address) ??
+     clean(profileAddress.formatted) ??
+     clean(profileAddress.text) ??
+-    clean(profileAddress.address);
++    clean(profileAddress.address) ??
++    // AVT-039: the company's registered address as the last source.
++    clean(
++      [clean(data?.address_line_1), [clean(data?.postal_code), clean(data?.city)].filter(Boolean).join(" ")]
++        .filter(Boolean)
++        .join(", "),
++    );
+   const senderName =
+     clean(lockedCommunication.sender_name) ??
+     clean(settings.sender_name) ??
+@@ -266,7 +274,8 @@ export async function companyEmailContext(
+     brand_name: brandName,
+     organization_number:
+       clean(lockedLegalParty.organization_number) ??
+-      clean(profile.organization_number),
++      clean(profile.organization_number) ??
++      clean(data?.org_number),
+     postal_address: postalAddress,
+     phone:
+       clean(lockedLegalParty.phone) ??

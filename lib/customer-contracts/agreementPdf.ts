@@ -11,6 +11,8 @@ import {
   withdrawalRightText,
   type ContractWithdrawalRight,
 } from './contractDocumentTerms'
+import { contractNoticePeriod, noticePeriodLabel } from './contractTerm'
+import { customerFacingLegalParty, legalPartyLines, legalPartySentence } from '@/lib/tenant/customerFacingSupport'
 
 export type AgreementPdfLegalVersion = {
   type: string
@@ -73,7 +75,9 @@ export function agreementLegalSections(
 }
 
 export type AgreementPdfInput = {
+  /** AVT-039: the legal name of the company that is party to the agreement. */
   companyName: string
+  /** The brand the company sells under; shown only as a brand. */
   brandName?: string | null
   organizationNumber?: string | null
   companyAddress?: string | null
@@ -127,6 +131,8 @@ export type AgreementPdfInput = {
   priceLines?: string[]
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** AVT-015: the notice period in days (customer_contracts.notice_days); wins over noticeMonths. */
+  noticeDays?: number | null
   /** Every document of the signing; see agreementLegalSections for how they are labelled. */
   legalVersions: AgreementPdfLegalVersion[]
   /** The proven fullmakt choice. Omit only when every listed document was explicitly accepted. */
@@ -282,8 +288,15 @@ export function buildAgreementPdfLines(input: AgreementPdfInput): PdfLine[] {
 
 function agreementLines(input: AgreementPdfInput): PdfLine[] {
   const lines: PdfLine[] = []
-  const brand = input.brandName?.trim() || input.companyName
-  const address = cleanAddress(input.companyAddress) || '-'
+  // AVT-039: the party is the legal company; the brand is only the brand.
+  const party = customerFacingLegalParty({
+    legalName: input.companyName,
+    brandName: input.brandName,
+    organizationNumber: input.organizationNumber,
+    address: cleanAddress(input.companyAddress),
+  })
+  const brand = party.brandName ?? party.legalName
+  const notice = contractNoticePeriod({ noticeDays: input.noticeDays, noticeMonths: input.noticeMonths })
   const contractTypeLabel = customerContractTypeLabel(input.contractType)
   const priceLines = input.priceLines ?? [
     formatAmount(input.monthlyFeeSek, 'kr/mån'),
@@ -297,6 +310,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   lines.push({ text: '' })
   addWrapped(lines, `Hej ${input.customerName},`, 'body')
   addWrapped(lines, `Tack för att du har valt ${brand}. Här är en sammanfattning av det elavtal du tecknade ${formatDateTime(input.signedAt)}. Spara denna bekräftelse.`, 'body')
+  addWrapped(lines, legalPartySentence(party), 'body')
 
   lines.push({ text: '' })
   lines.push({ text: 'DITT AVTAL', style: 'heading' })
@@ -307,9 +321,9 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   // Signing may precede a known delivery start; say so as the confirmation e-mail does.
   lines.push({ text: `Önskat startdatum: ${input.startsAt?.trim() ? formatDate(input.startsAt) : CONTRACT_START_DATE_PENDING_TEXT}` })
   lines.push({ text: `Bindningstid: ${monthLabel(input.bindingMonths)}` })
-  lines.push({ text: `Uppsägningstid: ${monthLabel(input.noticeMonths)}` })
+  lines.push({ text: `Uppsägningstid: ${noticePeriodLabel(notice)}` })
   if (input.includeBillingEnd) {
-    for (const text of contractBillingEndText({ endsAt: input.endsAt, bindingMonths: input.bindingMonths, noticeMonths: input.noticeMonths, automaticRenewal: input.automaticRenewal })) {
+    for (const text of contractBillingEndText({ endsAt: input.endsAt, bindingMonths: input.bindingMonths, noticeMonths: input.noticeMonths, noticeDays: input.noticeDays, automaticRenewal: input.automaticRenewal })) {
       addWrapped(lines, text)
     }
   }
@@ -325,7 +339,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     lines.push({ text: '' })
     lines.push({ text: 'FULLMAKT', style: 'heading' })
     addWrapped(lines, sections.powerOfAttorney.choice === 'given'
-      ? `Du gav ${brand} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
+      ? `Du gav ${party.legalName} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
       : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
     const validity = sections.powerOfAttorney.choice === 'given' ? powerOfAttorneyValidityText(input.powerOfAttorneyValidity) : null
     if (validity) addWrapped(lines, validity)
@@ -376,8 +390,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
 
   lines.push({ text: '' })
   lines.push({ text: 'AVTALSPART OCH KONTAKT', style: 'heading' })
-  lines.push({ text: `${input.companyName} · Org.nr ${input.organizationNumber ?? '-'}` })
-  addWrapped(lines, address)
+  for (const text of legalPartyLines(party)) addWrapped(lines, text)
   lines.push({ text: `Kundservice: ${input.companySupportEmail ?? '-'}${input.companyPhone ? ` · ${input.companyPhone}` : ''}` })
   if (input.companyWebsite) lines.push({ text: `Webbplats: ${input.companyWebsite}` })
 

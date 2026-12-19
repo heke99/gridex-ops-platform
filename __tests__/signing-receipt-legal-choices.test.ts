@@ -214,8 +214,8 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
 
     const lines = pdfLines(generatedPdf())
     expect(section(lines, 'ACCEPTERADE VILLKOR OCH DOKUMENT')).not.toContain('Fullmakt')
-    // AVT-026/AVT-067: the section also lists what the fullmakt covers.
-    expect(section(lines, 'FULLMAKT')).toMatch(/^Du gav Exempel Energi fullmakt enligt Fullmakt \(version 1\)\. Fullmakten omfattar: - Byta elleverantör/)
+    // AVT-026/AVT-067: the section also lists what the fullmakt covers. AVT-039: the fullmakt is given to the legal party, not the brand.
+    expect(section(lines, 'FULLMAKT')).toMatch(/^Du gav Exempel Energi AB fullmakt enligt Fullmakt \(version 1\)\. Fullmakten omfattar: - Byta elleverantör/)
     expect(section(lines, 'FULLMAKT')).toContain('anläggnings-id')
     expect(section(lines, 'FULLMAKT')).toContain('nuvarande elavtal')
     // The stored scopes are supplier_switch only: no metering purpose is named.

@@ -317,6 +317,44 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     area: 'Avtal',
     risk: 'high',
   },
+  // Plan 20261219 row 11v: permissions the database checks in
+  // gridex_assert_contract_permission, with the names the database seeds
+  // (20260726010000, 20260728190000).
+  {
+    key: 'contracts.close',
+    label: 'Stäng avtal',
+    description: 'Kan terminalt stänga en avtalsprodukt för all nyförsäljning.',
+    area: 'Avtal',
+    risk: 'high',
+  },
+  {
+    key: 'contracts.permissions.manage',
+    label: 'Hantera avtalskanalbehörigheter',
+    description: 'Kan ge och återkalla ett tenant-avtals behörighet per kanal.',
+    area: 'Avtal',
+    risk: 'high',
+  },
+  {
+    key: 'contracts.publish.internal',
+    label: 'Publicera avtal internt',
+    description: 'Kan aktivera en redan behörighetsgiven intern avtalskanal.',
+    area: 'Avtal',
+    risk: 'high',
+  },
+  {
+    key: 'contracts.publish.website',
+    label: 'Publicera avtal på hemsida',
+    description: 'Kan aktivera en redan behörighetsgiven website-kanal.',
+    area: 'Avtal',
+    risk: 'high',
+  },
+  {
+    key: 'contracts.publish.api',
+    label: 'Publicera avtal i API',
+    description: 'Kan aktivera en redan behörighetsgiven API-kanal.',
+    area: 'Avtal',
+    risk: 'high',
+  },
   {
     key: 'documents.read',
     label: 'Läsa dokument',

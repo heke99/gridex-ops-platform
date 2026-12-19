@@ -1,0 +1,99 @@
+diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
+index da0a95835f..f4ee3710c3 100644
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -426,7 +426,12 @@ function LifecycleSummaryBox({ contract }: { contract: CustomerContractRow }) {
+   return (
+     <div className="rounded-2xl bg-white px-4 py-3 text-xs text-slate-700 ">
+       <div>Bindningstid: {contract.binding_months ?? "—"} mån</div>
+-      <div>Uppsägningstid: {contract.notice_months ?? "—"} mån</div>
++      <div>
++        Uppsägningstid:{" "}
++        {contract.notice_days != null
++          ? `${contract.notice_days} dagar`
++          : `${contract.notice_months ?? "—"} mån`}
++      </div>
+       <div>
+         Nuvarande avtalsperiod: {formatDateOnly(lifecycle.currentTermStart)} →{" "}
+         {formatDateOnly(lifecycle.currentTermEnd)}
+@@ -666,6 +671,18 @@ function CoreContractFields({
+             className={inputClassName()}
+           />
+         </Field>
++
++        <Field label="Uppsägningstid (dagar, ersätter månader)">
++          <input
++            name="notice_days"
++            type="number"
++            min={0}
++            max={3650}
++            step={1}
++            defaultValue={contract.notice_days ?? ""}
++            className={inputClassName()}
++          />
++        </Field>
+       </div>
+     </SectionCard>
+   );
+@@ -796,6 +813,17 @@ function ManualCoreFields({
+         <Field label="Uppsägningstid (mån)">
+           <input name="notice_months" className={inputClassName()} />
+         </Field>
++
++        <Field label="Uppsägningstid (dagar, ersätter månader)">
++          <input
++            name="notice_days"
++            type="number"
++            min={0}
++            max={3650}
++            step={1}
++            className={inputClassName()}
++          />
++        </Field>
+       </div>
+     </SectionCard>
+   );
+diff --git a/components/admin/customers/contracts/actions.ts b/components/admin/customers/contracts/actions.ts
+index 0c3508fddf..3f5252f456 100644
+--- a/components/admin/customers/contracts/actions.ts
++++ b/components/admin/customers/contracts/actions.ts
+@@ -927,6 +927,8 @@ export async function createContractAction(formData: FormData) {
+     greenFeeValue,
+     bindingMonths: parseIntOrNull(formData.get('binding_months')),
+     noticeMonths: parseIntOrNull(formData.get('notice_months')),
++    // AVT-015: days win over months (lib/customer-contracts/contractTerm).
++    noticeDays: parseIntOrNull(formData.get('notice_days')),
+     optionalFeeLines: [],
+     startsAt,
+     endsAt,
+@@ -1018,7 +1020,7 @@ function controlledContractUpdateError(error: unknown): unknown {
+ }
+ 
+ const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const
+-const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
++const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'notice_days', 'auto_renew_term_months'] as const
+ const SEALED_DATE_FIELDS = ['starts_at', 'ends_at', 'signed_at'] as const
+ 
+ /** True when a submitted value differs from a column the database seals once
+@@ -1291,6 +1293,8 @@ export async function updateContractAction(formData: FormData) {
+       greenFeeValue,
+       bindingMonths: parseIntOrNull(formData.get('binding_months')),
+       noticeMonths: parseIntOrNull(formData.get('notice_months')),
++      // AVT-015: days win over months (lib/customer-contracts/contractTerm).
++      noticeDays: parseIntOrNull(formData.get('notice_days')),
+       startsAt,
+       endsAt,
+       signedAt,
+diff --git a/lib/customer-contracts/types.ts b/lib/customer-contracts/types.ts
+index 80d01fa372..17f710747a 100644
+--- a/lib/customer-contracts/types.ts
++++ b/lib/customer-contracts/types.ts
+@@ -259,6 +259,8 @@ export type CustomerContractRow = {
+   green_fee_value: number | null;
+   binding_months: number | null;
+   notice_months: number | null;
++  /** AVT-015 (migration 20261219620000): notice period in days; at most one of notice_days and notice_months is set. */
++  notice_days?: number | null;
+   optional_fee_lines: Array<Record<string, unknown>> | null;
+   starts_at: string | null;
+   expected_start_at?: string | null;

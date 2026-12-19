@@ -1,4 +1,4 @@
-import { resolveContractStartDate } from "./operationalDates";
+import { contractCalendarDate, resolveContractStartDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
@@ -17,7 +17,12 @@ import type {
   CustomerContractTerminationReason,
   ContractEnergyDirection,
 } from "./types";
-import { deriveContractEndsAt } from "./lifecycle";
+import {
+  effectiveAutomaticRenewal,
+  MAX_NOTICE_DAYS,
+  plannedEndAfterNotice,
+  storedContractEndsAt,
+} from "./contractTerm";
 import { ensureGridTerminationNoticeTask, isGridTerminationNoticeEvent } from "./terminationGridNotice";
 
 export class ContractReadModelError extends Error {
@@ -275,13 +280,35 @@ type ManualBindingInput = {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  /** AVT-015: notice period in days; wins over noticeMonths. */
+  noticeDays?: number | null;
   optionalFeeLines?: Array<Record<string, unknown>> | null;
   startsAt?: string | null;
   endsAt?: string | null;
+  /** The effective renewal flag the contract row is stored with (contractTerm.effectiveAutomaticRenewal). */
   autoRenewEnabled?: boolean | null;
   priceSnapshot?: Record<string, unknown> | null;
   actorUserId?: string | null;
 };
+
+/**
+ * AVT-015: the notice columns of a customer contract. Days win over months and
+ * only one unit is stored (customer_contracts_notice_one_unit_check). notice_days
+ * is sent only when days are given, so callers that store months write exactly
+ * what they wrote before.
+ */
+export function customerContractNoticeColumns(input: {
+  noticeDays?: number | null;
+  noticeMonths?: number | null;
+}): { notice_months: number | null; notice_days?: number } {
+  if (input.noticeDays !== null && input.noticeDays !== undefined) {
+    if (!Number.isInteger(input.noticeDays) || input.noticeDays < 0 || input.noticeDays > MAX_NOTICE_DAYS) {
+      throw new Error(`Uppsägningstiden i dagar måste vara ett heltal mellan 0 och ${MAX_NOTICE_DAYS}.`);
+    }
+    return { notice_months: null, notice_days: input.noticeDays };
+  }
+  return { notice_months: input.noticeMonths ?? null };
+}
 
 function pricingModelForContractType(contractType: ContractType): string {
   if (contractType === "fixed") return "fixed";
@@ -422,6 +449,7 @@ async function prepareManualCanonicalBinding(
   // 0 kr invoice fee for that. It is a hidden marker, never an invoice row.
   removedElectricityInvoiceFee(input.invoiceFeeSek);
   const invoiceFeeSek = ELECTRICITY_INVOICE_FEE_SEK;
+  const notice = customerContractNoticeColumns(input);
   const priceAreas = await resolveContractPriceAreas(input);
   const energyDirection = resolveManualEnergyDirection(input);
   const priceComponents: Array<Record<string, unknown>> = [];
@@ -553,6 +581,8 @@ async function prepareManualCanonicalBinding(
     discount_months: discount ? input.discountMonths ?? null : null,
     green_fee_mode: input.greenFeeMode ?? "none",
     green_fee_value: input.greenFeeValue ?? null,
+    // AVT-015: the frozen terms carry a notice period in days (offers store months only).
+    ...(notice.notice_days !== undefined ? { notice_days: notice.notice_days } : {}),
     base_components: baseComponents,
     price_components: priceComponents,
   };
@@ -587,9 +617,10 @@ async function prepareManualCanonicalBinding(
         break_fee_sek: input.breakFeeSek ?? null,
         vat_rate: input.vatRate ?? 25,
         default_binding_months: input.bindingMonths ?? null,
-        default_notice_months: input.noticeMonths ?? null,
+        default_notice_months: notice.notice_months,
         optional_fee_lines: input.optionalFeeLines ?? [],
-        automatic_renewal: input.autoRenewEnabled ?? false,
+        // AVT-037: the one-off offer renews exactly when the contract row does.
+        automatic_renewal: effectiveAutomaticRenewal(input),
         valid_from: input.startsAt ?? null,
         valid_to: input.endsAt ?? null,
       },
@@ -926,6 +957,8 @@ export async function createCustomerContract(input: {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  /** AVT-015: notice period in days; wins over noticeMonths. */
+  noticeDays?: number | null;
   optionalFeeLines?: Array<Record<string, unknown>> | null;
   startsAt?: string | null;
   expectedStartAt?: string | null;
@@ -955,6 +988,8 @@ export async function createCustomerContract(input: {
   if (status !== "draft" && !input.companyId) {
     throw new Error("Bolag krävs för att versionslåsa kundavtalet.");
   }
+  const notice = customerContractNoticeColumns(input);
+  const autoRenewEnabled = effectiveAutomaticRenewal(input);
   // Preallocated so the one-off offer is reserved for exactly this contract
   // between the binding command and the INSERT below.
   const contractId = randomUUID();
@@ -988,10 +1023,11 @@ export async function createCustomerContract(input: {
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
+          noticeDays: input.noticeDays,
           optionalFeeLines: input.optionalFeeLines,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
-          autoRenewEnabled: input.autoRenewEnabled,
+          autoRenewEnabled,
           priceSnapshot: input.priceSnapshot,
           actorUserId: input.actorUserId,
         })
@@ -1081,7 +1117,7 @@ export async function createCustomerContract(input: {
       green_fee_mode: input.greenFeeMode,
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
-      notice_months: input.noticeMonths ?? null,
+      ...notice,
       optional_fee_lines: input.optionalFeeLines ?? [],
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
@@ -1098,22 +1134,20 @@ export async function createCustomerContract(input: {
       billing_address_same_as_site: input.billingAddressSameAsSite ?? false,
       billing_level: input.billingLevel ?? "customer",
       consolidated_invoice: input.consolidatedInvoice ?? false,
-      ends_at: deriveContractEndsAt({
+      // AVT-016: the binding end is the last day only for a fixed term.
+      ends_at: storedContractEndsAt({
         startsAt: input.startsAt ?? null,
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
-        noticeMonths: input.noticeMonths ?? null,
+        noticeDays: notice.notice_days ?? null,
+        noticeMonths: notice.notice_months,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
-        terminationReason: input.terminationReason ?? null,
-        autoRenewEnabled: input.autoRenewEnabled ?? null,
-        autoRenewTermMonths: input.autoRenewTermMonths ?? null,
-        status,
+        autoRenewEnabled,
       }),
       signed_at: input.signedAt ?? null,
       termination_notice_date: input.terminationNoticeDate ?? null,
       termination_reason: input.terminationReason ?? null,
-      auto_renew_enabled:
-        input.autoRenewEnabled ?? (input.bindingMonths ?? 0) > 0,
+      auto_renew_enabled: autoRenewEnabled,
       auto_renew_term_months:
         input.autoRenewTermMonths ?? input.bindingMonths ?? null,
       override_reason: input.overrideReason ?? null,
@@ -1164,6 +1198,8 @@ export async function updateCustomerContract(input: {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  /** AVT-015: notice period in days; wins over noticeMonths. */
+  noticeDays?: number | null;
   startsAt?: string | null;
   expectedStartAt?: string | null;
   confirmedStartAt?: string | null;
@@ -1178,6 +1214,8 @@ export async function updateCustomerContract(input: {
   overrideReason?: string | null;
   actorUserId?: string | null;
 }): Promise<CustomerContractRow> {
+  const notice = customerContractNoticeColumns(input);
+  const autoRenewEnabled = effectiveAutomaticRenewal(input);
   const { data: existing, error: existingError } = await supabaseService
     .from("customer_contracts")
     .select("contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek")
@@ -1221,9 +1259,10 @@ export async function updateCustomerContract(input: {
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
+          noticeDays: input.noticeDays,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
-          autoRenewEnabled: input.autoRenewEnabled,
+          autoRenewEnabled,
           priceSnapshot: input.priceSnapshot,
           actorUserId: input.actorUserId,
         })
@@ -1316,28 +1355,26 @@ export async function updateCustomerContract(input: {
       green_fee_mode: input.greenFeeMode ?? "none",
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
-      notice_months: input.noticeMonths ?? null,
+      ...notice,
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
       confirmed_start_at: input.confirmedStartAt ?? null,
       actual_start_at: input.actualStartAt ?? null,
       start_date_source: input.startDateSource ?? null,
-      ends_at: deriveContractEndsAt({
+      // AVT-016: the binding end is the last day only for a fixed term.
+      ends_at: storedContractEndsAt({
         startsAt: input.startsAt ?? null,
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
-        noticeMonths: input.noticeMonths ?? null,
+        noticeDays: notice.notice_days ?? null,
+        noticeMonths: notice.notice_months,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
-        terminationReason: input.terminationReason ?? null,
-        autoRenewEnabled: input.autoRenewEnabled ?? null,
-        autoRenewTermMonths: input.autoRenewTermMonths ?? null,
-        status: input.status ?? "draft",
+        autoRenewEnabled,
       }),
       signed_at: input.signedAt ?? null,
       termination_notice_date: input.terminationNoticeDate ?? null,
       termination_reason: input.terminationReason ?? null,
-      auto_renew_enabled:
-        input.autoRenewEnabled ?? (input.bindingMonths ?? 0) > 0,
+      auto_renew_enabled: autoRenewEnabled,
       auto_renew_term_months:
         input.autoRenewTermMonths ?? input.bindingMonths ?? null,
       override_reason: input.overrideReason ?? null,
@@ -1449,7 +1486,7 @@ export async function addCustomerContractEvent(input: {
     const { data: current, error: currentError } = await supabaseService
       .from("customer_contracts")
       .select(
-        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, status, auto_renew_enabled, auto_renew_term_months, termination_reason",
+        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, notice_days, status, auto_renew_enabled, auto_renew_term_months, termination_reason",
       )
       .eq("id", input.customerContractId)
       .eq("company_id", input.companyId)
@@ -1457,16 +1494,14 @@ export async function addCustomerContractEvent(input: {
       .maybeSingle();
     if (currentError) throw currentError;
     if (!current) throw new Error("Kundavtalet hittades inte för valt bolag.");
-    derivedEndsAt = deriveContractEndsAt({
-      startsAt: resolveContractStartDate(current, "delivered"),
+    // AVT-015/AVT-037: the notice-period end in days or months, from contractTerm.
+    derivedEndsAt = plannedEndAfterNotice({
+      startsOn: resolveContractStartDate(current, "delivered"),
       endsAt: current.ends_at ?? null,
       bindingMonths: current.binding_months ?? null,
+      noticeDays: current.notice_days ?? null,
       noticeMonths: current.notice_months ?? null,
-      terminationNoticeDate: eventPayload.happened_at,
-      terminationReason: current.termination_reason ?? null,
-      autoRenewEnabled: current.auto_renew_enabled ?? null,
-      autoRenewTermMonths: current.auto_renew_term_months ?? null,
-      status: current.status ?? null,
+      noticeOn: contractCalendarDate(eventPayload.happened_at),
     });
   }
 
