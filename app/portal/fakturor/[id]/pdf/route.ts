@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
 import { readPortalInvoicePdfBytes, resolvePortalInvoicePdfSource, samePortalInvoicePdfCopy } from '@/lib/customer-portal/portalInvoicePdf'
+import { readConsolidatedInvoiceDocument } from '@/lib/customer-portal/consolidatedInvoiceDocument'
+import { PRICE_SERIES_TEST_INVOICE_SOURCE, type CustomerPortalContext } from '@/lib/customer-portal/types'
+import { InvoiceCopyUnavailableError, loadInvoiceCopySeller, renderInvoiceCopyPdf } from '@/lib/billing/invoiceCopyPdf'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
@@ -19,6 +22,46 @@ function unavailable(status = 404) {
   })
 }
 
+function pdfResponse(pdf: Uint8Array, fileName = 'faktura.pdf') {
+  return new Response(new Uint8Array(pdf), {
+    headers: {
+      ...privateHeaders,
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': String(pdf.length),
+    },
+  })
+}
+
+/**
+ * FK-06/FK-07: without a stored copy, Gridex's own copy is built from the invoice's frozen data. The invoice is read
+ * with the same company- and customer-bound reader as the page, so another customer's or company's invoice is a 404.
+ */
+async function generatedCopy(context: CustomerPortalContext, id: string) {
+  const { invoice, lines, documents, invoiceFileAvailability } = await getPortalInvoiceDetail(context, id)
+  if (!invoice || !context.companyId || invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
+    || invoiceFileAvailability === 'retired' || documents.some(document => document.fileAvailability === 'retired')) return unavailable()
+  const grouped = invoice.source_system === 'invoice_group_v1' ? await readConsolidatedInvoiceDocument(context, invoice.id) : null
+  if (grouped && grouped.kind !== 'ready') return unavailable(grouped.kind === 'unavailable' ? 503 : 404)
+  const seller = await loadInvoiceCopySeller(context.companyId)
+  if (!seller) return unavailable()
+  const stored = invoice as typeof invoice & { credit_deducted_inc_vat?: unknown; amount_to_pay_inc_vat?: unknown }
+  try {
+    const pdf = await renderInvoiceCopyPdf({
+      invoice, lines, groupDocument: grouped?.kind === 'ready' ? grouped.document : null, seller,
+      customer: context.customers.find(customer => customer.id === invoice.customer_id) ?? null,
+      deductions: invoice.deducted_credit_notes ?? [],
+      creditDeductedIncVat: stored.credit_deducted_inc_vat ?? null,
+      amountToPayIncVat: stored.amount_to_pay_inc_vat ?? null,
+    })
+    const number = (invoice.invoice_number ?? '').replace(/[^A-Za-z0-9_-]+/g, '-')
+    return pdfResponse(pdf, number ? `faktura-${number}.pdf` : 'faktura.pdf')
+  } catch (error) {
+    if (error instanceof InvoiceCopyUnavailableError) return unavailable()
+    throw error
+  }
+}
+
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const readSource = async () => {
@@ -28,7 +71,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   const source = await readSource()
-  if (!source) return unavailable()
+  if (!source) return generatedCopy(await getCustomerPortalContext(), id)
   if (source.kind === 'partner') {
     return new Response(null, { status: 303, headers: { ...privateHeaders, Location: source.url } })
   }
@@ -46,12 +89,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const current = await readSource()
   if (!samePortalInvoicePdfCopy(source, current)) return unavailable()
 
-  return new Response(new Uint8Array(pdf), {
-    headers: {
-      ...privateHeaders,
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': 'attachment; filename="faktura.pdf"',
-      'Content-Length': String(pdf.length),
-    },
-  })
+  return pdfResponse(pdf)
 }
