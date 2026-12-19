@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
-import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
+import { missingIntegrationApiScopes, type IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { attemptWebhookFanoutFastPath } from '@/lib/events/domainEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { logUsageEvent } from '@/lib/audit/actionLogger'
@@ -67,6 +67,18 @@ export function parseCustomerEventPayload(body: unknown) {
 
 export function isSupportEvent(eventType: string): boolean {
   return /^customer\.(support|case)(?:_|$)/i.test(eventType)
+}
+
+/** Scope that support events need besides website_events.write. */
+export const SUPPORT_EVENT_REQUIRED_SCOPE = 'customer_support.write'
+
+/**
+ * Support cases belong to the opt-in customer support module. A support event
+ * from a credential without customer_support.write is refused before any write.
+ */
+export function supportEventScopeMissing(client: Pick<IntegrationApiClient, 'scopes'>, eventType: string): boolean {
+  if (!isSupportEvent(eventType)) return false
+  return missingIntegrationApiScopes(client.scopes ?? [], [SUPPORT_EVENT_REQUIRED_SCOPE]).length > 0
 }
 
 async function resolveCustomerIdentity(client: IntegrationApiClient, payload: CustomerEventInput) {
