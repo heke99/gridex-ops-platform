@@ -21,6 +21,7 @@ function debt(pricingLines: Record<string, unknown>[], total?: number) {
     pricingRun: { id: 'synthetic-pricing-run', total_inc_vat: total },
     invoiceDate: '2026-01-01T00:00:00.000Z', dueDate: '2026-01-21T00:00:00.000Z',
     pricingLines,
+    delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Kundgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE', channelCode: 'Email' },
   }).debts[0]
 }
 

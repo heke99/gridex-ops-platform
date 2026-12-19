@@ -42,6 +42,7 @@ it('uses the owner on the invoice while preserving customer, workspace, pricing 
     config, company, customer, pricingRun: { id: 'pricing', total_inc_vat: 125 },
     underlay: { price_area: 'SE3' },
     pricingLines: [{ description: 'El', amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
+    delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Kundgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE', channelCode: 'Email' },
   })
   expect(payload).toMatchObject({
     claimantName: owner.legal_name, creditorReference: owner.normalized_org_number,
@@ -122,7 +123,10 @@ vi.mock('@/lib/integrations/billing/capway/client', () => ({
 it('dispatch verifies the frozen customer and owner before recording a due date or contacting Capway', async () => {
   const snapshot = {
     schema: INVOICE_APPROVAL_SNAPSHOT_SCHEMA, customer, site: null, metering_point: null, contract: null,
-    distribution: null, payment_terms: { payment_days: 30, basis: 'provider_config' },
+    distribution: { id: 'item', invoice_recipient: 'Kund AB', invoice_email: 'faktura@example.invalid', invoice_reference: null,
+      invoice_address_snapshot: { recipient: 'Kund AB', email: 'faktura@example.invalid', reference: null,
+        street: 'Kundgatan 1', postal_code: '11122', city: 'Stockholm', country: 'SE' } },
+    payment_terms: { payment_days: 30, basis: 'provider_config' },
   } as const
   const metadata = { approval: { status: 'approved', invoice_snapshot: snapshot,
     invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot) } }

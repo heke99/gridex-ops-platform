@@ -6,7 +6,7 @@ import {
 } from '@/lib/billing/invoiceApprovalSnapshot'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
-import { tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
@@ -16,6 +16,8 @@ import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
+import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
 import { classifyInvoiceExportError, computeNextRetryAt, INVOICE_EXPORT_MAX_ATTEMPTS } from '@/lib/integrations/billing/exportErrorClassification'
@@ -169,6 +171,14 @@ async function loadApprovalSnapshotSources(companyId: string, context: Awaited<R
   for (const result of [site, meteringPoint, contract, distribution]) if (result?.error) throw result.error
   const row = (result: typeof site) => (result?.data ?? null) as Row | null
   return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
+}
+
+/** An approval stored before the snapshot existed reads the distribution row prepared for the item. */
+async function loadPreparedDistribution(companyId: string, itemId: string): Promise<Row | null> {
+  const { data, error } = await tenantSelect(companyId, 'billing_export_run_items',
+    'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot').eq('id', itemId).maybeSingle()
+  if (error) throw error
+  return (data as Row | null) ?? null
 }
 
 function paymentTermsFor(provider: unknown, invoice: Row): InvoicePaymentTerms {
@@ -463,6 +473,12 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const issuer = context.company?.legal_company_id
         ? await resolveCapwayIssuer(context.company, config, customer)
         : context.company
+      // FK-01: recipient, e-mail, reference, address and channel come from the frozen distribution and the
+      // delivery method frozen at preparation, the same reader as the invoice file. Checked before any send.
+      const delivery = capwayInvoiceDelivery(config, readFrozenInvoiceDelivery({
+        distribution: frozen ? frozen.distribution : await loadPreparedDistribution(input.companyId, input.itemId),
+        deliveryMethod: frozenInvoiceDeliveryMethod(context.invoice.calculation_snapshot),
+      }))
       const agreedPaymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
       const sendInstant = new Date().toISOString()
       // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
@@ -485,6 +501,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         invoiceDate,
         dueDate,
         paymentConditionDays: paymentDays,
+        delivery,
       })
       const payloadHash = sha256(payload)
       const providerKey = text(context.item.provider_idempotency_key) ?? text(context.item.idempotency_key) ?? `invoice:${input.companyId}:${input.itemId}`

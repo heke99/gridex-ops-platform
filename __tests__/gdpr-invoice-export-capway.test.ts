@@ -90,7 +90,10 @@ function seedRows(): Record<string, Row[]> {
     companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'production', invoice_export_enabled: true }],
     customer_invoices: [{ ...company, ...approval, ...totals, id: ids.invoice, invoice_export_item_id: ids.item,
       status: 'draft', calculation_snapshot_sha256: 'a'.repeat(64) }],
-    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending' }],
+    // FK-01: the prepared distribution row the Capway export reads.
+    billing_export_run_items: [{ ...company, id: ids.item, status: 'pending', invoice_recipient: 'Kund AB', invoice_email: 'faktura@example.invalid',
+      invoice_reference: null, invoice_address_snapshot: { recipient: 'Kund AB', email: 'faktura@example.invalid', reference: null,
+        street: 'Kundgatan 1', postal_code: '11122', city: 'Stockholm', country: 'SE' } }],
     billing_export_runs: [{ ...company, id: ids.run, status: 'pending' }],
     invoice_export_attempts: [],
     invoice_dead_letters: [],

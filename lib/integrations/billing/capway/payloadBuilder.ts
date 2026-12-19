@@ -1,5 +1,6 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
+import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 
 function moneyValue(value: unknown): number {
   if (value === null || value === undefined) return 0
@@ -114,6 +115,8 @@ export function buildCapwayInvoicePayload(input: {
   invoiceDate?: string | null
   dueDate?: string | null
   paymentConditionDays?: number | null
+  /** FK-01: the frozen, validated delivery (capwayInvoiceDelivery); never read from live customer columns. */
+  delivery: CapwayInvoiceDelivery
 }): CapwayPutInvoice {
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -174,7 +177,10 @@ export function buildCapwayInvoicePayload(input: {
   const externalReference = stringValue(input.pricingRun.id) ?? `GRIDEX-${Date.now()}`
   const customerNumber = stringValue(input.customer.customer_number)
   const customerRef = customerNumber ?? stringValue(input.customer.external_customer_id) ?? stringValue(input.customer.id)
-  const address = stringValue(input.customer.full_address) ?? stringValue(input.customer.address_line_1) ?? stringValue(input.customer.street)
+  const delivery = input.delivery
+  const fullAddress = delivery.street && delivery.postalCode && delivery.city
+    ? `${delivery.street}, ${delivery.postalCode} ${delivery.city}`
+    : null
 
   return {
     creditorReference: stringValue(input.config.rawSettings?.creditor_reference) ?? stringValue(input.company?.org_number) ?? input.config.companyId,
@@ -188,8 +194,8 @@ export function buildCapwayInvoicePayload(input: {
     paymentCode: input.config.defaultPaymentCode ?? null,
     printCode: input.config.defaultPrintCode ?? null,
     formCode: input.config.defaultFormCode ?? null,
-    receiverReference: stringValue(input.customer.email),
-    preferredChannel: input.config.defaultPreferredChannel ?? stringValue(input.customer.invoice_channel) ?? 'Email',
+    receiverReference: delivery.reference,
+    preferredChannel: delivery.channelCode,
     externalReferenceCode: externalReference,
     paymentProductCode: input.config.defaultPaymentProductCode ?? 'INVOICE',
     customer: {
@@ -199,18 +205,18 @@ export function buildCapwayInvoicePayload(input: {
       customerRole: 1,
       firstname: juridicalType === 0 ? firstname : null,
       lastname: juridicalType === 0 ? lastname : name,
-      street: address,
-      city: stringValue(input.customer.city),
-      zipCode: stringValue(input.customer.postal_code),
-      fullAddress: address,
-      countryCode: stringValue(input.customer.country) ?? 'SE',
+      street: delivery.street,
+      city: delivery.city,
+      zipCode: delivery.postalCode,
+      fullAddress,
+      countryCode: delivery.country ?? 'SE',
       vatNumber: stringValue(input.customer.vat_number),
       cellularPhone: stringValue(input.customer.phone),
-      email: stringValue(input.customer.email),
+      email: delivery.email,
       languageCode: 'sv-SE',
       currencyCode: 'SEK',
-      preferredchannel: input.config.defaultPreferredChannel ?? 'Email',
-      invoiceChannel: input.config.defaultPreferredChannel ?? 'Email',
+      preferredchannel: delivery.channelCode,
+      invoiceChannel: delivery.channelCode,
       extraFields: [
         { name: 'gridex_customer_id', value: [stringValue(input.customer.id) ?? ''] },
         { name: 'gridex_customer_number', value: [customerNumber ?? ''] },
@@ -232,11 +238,11 @@ export function buildCapwayInvoicePayload(input: {
         dueDate,
         paymentCondition: paymentConditionDays,
         message: stringValue(input.config.rawSettings?.invoice_message) ?? `Elhandel. Elområde: ${priceArea}.`,
-        receiverFullName: name,
-        receiverStreet: address,
-        receiverCity: stringValue(input.customer.city),
-        receiverZipCode: stringValue(input.customer.postal_code),
-        receiverCountryCode: stringValue(input.customer.country) ?? 'SE',
+        receiverFullName: delivery.recipient ?? name,
+        receiverStreet: delivery.street,
+        receiverCity: delivery.city,
+        receiverZipCode: delivery.postalCode,
+        receiverCountryCode: delivery.country ?? 'SE',
         debtRows: rowLines,
         extraFields: [
           { name: 'gridex_billing_underlay_id', value: [stringValue(input.pricingRun.billing_underlay_id) ?? ''] },

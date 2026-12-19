@@ -1,3 +1,4 @@
+import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   approval,
@@ -219,11 +220,10 @@ export function buildInvoiceFileRow(input: {
   const itemId = text(input.item.id)
   if (!itemId) throw new Error('Fakturaposten saknar ID.')
   const business = text(input.customer.customer_type) === 'business' || Boolean(text(input.customer.org_number))
-  const address = (input.legacyItem?.invoice_address_snapshot ?? {}) as Row
   const selectedMethod = input.qualifiedLegacyDeliveryMethod ?? (input.invoice.calculation_snapshot as Row | null)?.invoice_delivery_method
   const deliveryMethod = selectedMethod === 'paper' || selectedMethod === 'email' ? selectedMethod : null
-  const email = deliveryMethod ? text(address.email) : text(address.email) ?? text(input.legacyItem?.invoice_email)
-  const country = text(address.country)
+  // FK-01: the same frozen delivery reader as the Capway export.
+  const delivery = readFrozenInvoiceDelivery({ distribution: input.legacyItem, deliveryMethod })
   // Owner decision 2026-12-03: counted from the day the file is produced for sending; consumers no earlier than the 28th.
   const { invoiceDate } = invoiceDates(input.now)
   const computedDueDate = requiredInvoiceDueDate({ sendDate: invoiceDate, paymentDays: input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS,
@@ -253,14 +253,14 @@ export function buildInvoiceFileRow(input: {
     customer_name: identity.name,
     customer_type: business ? 'business' : 'private',
     identity_number: business ? text(input.customer.org_number) : text(input.customer.personal_number),
-    recipient: text(address.recipient) ?? text(input.legacyItem?.invoice_recipient),
-    email: deliveryMethod === 'paper' ? null : email,
+    recipient: delivery.recipient,
+    email: delivery.email,
     ...(deliveryMethod ? { delivery_method: deliveryMethod } : {}),
-    reference: text(address.reference) ?? text(input.legacyItem?.invoice_reference),
-    street: text(address.street),
-    postal_code: text(address.postal_code),
-    city: text(address.city),
-    country: deliveryMethod === 'paper' ? country : country ?? 'SE',
+    reference: delivery.reference,
+    street: delivery.street,
+    postal_code: delivery.postalCode,
+    city: delivery.city,
+    country: delivery.country,
     billing_month: input.billingMonth,
     period_start: text(input.item.period_start),
     period_end: text(input.item.period_end),
