@@ -12,6 +12,7 @@ import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadine
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { poaCoversFacility, type PoaFacilityCoverageIssueCode } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
 
@@ -399,41 +400,28 @@ export function manualRequestStateIssue(input: {
   return null
 }
 
-// AVT-075: the fullmakt must belong to exactly this case. Pure part: tenant,
-// customer and both facility columns. Multi-facility fullmakter without a
-// single-site binding are never accepted implicitly (no signed per-facility
-// list exists yet): they go to manual review.
-export function manualPoaFacilityBindingIssue(input: { companyId: string; request: JsonRecord; poa: JsonRecord }): ManualSendIssue | null {
-  const { companyId, request, poa } = input
-  const requestSite = clean(request.customer_site_id)
-  const requestCustomer = clean(request.customer_id)
-  if (clean(request.company_id) !== companyId || clean(poa.company_id) !== companyId) {
-    return { code: 'poa_company_mismatch', message: 'Fullmakten eller ärendet tillhör inte samma bolag. Utskicket stoppades.' }
-  }
-  if (!requestCustomer || clean(poa.customer_id) !== requestCustomer) {
-    return { code: 'poa_customer_mismatch', message: 'Fullmakten gäller en annan kund än ärendet. Utskicket stoppades och ärendet ska granskas.' }
-  }
-  return manualPoaSiteFieldsIssue(requestSite, poa)
+// AVT-075 + owner decision 2026-12-19: the fullmakt must cover the facility of
+// exactly this case. Pure part: tenant, customer and the facility link (see
+// poaFacilityCoverage.ts). A fullmakt bound to a facility covers only that
+// facility; a fullmakt of the same company and customer without any facility
+// link covers every facility of that customer and is NOT sent to review for
+// that reason. The async part proves that the case facility still belongs to
+// the same company and customer at the time of use.
+const FACILITY_COVERAGE_MESSAGES: Record<PoaFacilityCoverageIssueCode, string> = {
+  poa_company_mismatch: 'Fullmakten eller ärendet tillhör inte samma bolag. Utskicket stoppades.',
+  poa_customer_mismatch: 'Fullmakten gäller en annan kund än ärendet. Utskicket stoppades och ärendet ska granskas.',
+  poa_facility_unbound: 'Fullmakten kan inte kontrolleras mot ärendets anläggning (ärendet saknar anläggning, eller fullmakten är bunden till en mätpunkt utan anläggning). Ärendet ska granskas.',
+  poa_facility_fields_contradict: 'Fullmaktens anläggningsuppgifter pekar på olika anläggningar. Ärendet ska granskas.',
+  poa_facility_mismatch: 'Fullmakten gäller en annan anläggning än ärendet. Utskicket stoppades och ärendet ska granskas.',
 }
 
-// Both facility columns of the fullmakt compared with the case's facility.
-export function manualPoaSiteFieldsIssue(requestSiteInput: string | null, poa: JsonRecord): ManualSendIssue | null {
-  const requestSite = clean(requestSiteInput)
-  const poaSite = clean(poa.site_id)
-  const poaCustomerSite = clean(poa.customer_site_id)
-  const detail = { request_site_id: requestSite, poa_site_id: poaSite, poa_customer_site_id: poaCustomerSite }
-  if (!requestSite) return { code: 'poa_facility_unbound', message: 'Ärendet saknar anläggning. Fullmakten kan inte kontrolleras mot rätt anläggning.', detail }
-  if (poaSite && poaCustomerSite && poaSite !== poaCustomerSite) {
-    return { code: 'poa_facility_fields_contradict', message: 'Fullmaktens två anläggningsfält pekar på olika anläggningar. Ärendet ska granskas.', detail }
+export function manualPoaFacilityBindingIssue(input: { companyId: string; request: JsonRecord; poa: JsonRecord }): ManualSendIssue | null {
+  const { companyId, request, poa } = input
+  if (clean(request.company_id) !== companyId) {
+    return { code: 'poa_company_mismatch', message: FACILITY_COVERAGE_MESSAGES.poa_company_mismatch }
   }
-  const boundSite = poaSite ?? poaCustomerSite
-  if (!boundSite) {
-    return { code: 'poa_facility_unbound', message: 'Fullmakten är inte bunden till en enskild anläggning. Kontrollera uttryckligt anläggningsstöd i den signerade fullmakten manuellt.', detail }
-  }
-  if (boundSite !== requestSite) {
-    return { code: 'poa_facility_mismatch', message: 'Fullmakten gäller en annan anläggning än ärendet. Utskicket stoppades och ärendet ska granskas.', detail }
-  }
-  return null
+  const coverage = poaCoversFacility(poa, { companyId, customerId: clean(request.customer_id), siteId: clean(request.customer_site_id) })
+  return coverage.ok ? null : { code: coverage.code, message: FACILITY_COVERAGE_MESSAGES[coverage.code], detail: coverage.detail }
 }
 
 // AVT-075 async part: re-read site, metering point and contract link right

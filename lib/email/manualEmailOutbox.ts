@@ -21,6 +21,7 @@ import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
+import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
 const MAX_ATTEMPTS = 5
@@ -733,6 +734,19 @@ export async function processManualEmailOutbox(input?: {
       validatedPoa = poa
       const bindingIssue = await readManualPoaBindingIssue({ companyId, request, poa })
       if (bindingIssue) throw permanentFromIssue(bindingIssue)
+      // Owner decision 2026-12-19: a customer-wide fullmakt may serve several
+      // facilities, but each send is for the one facility of its case. The
+      // queued evidence must name this case's facility and fullmakt, and the
+      // send records the coverage verified now.
+      const coverage = poaCoversFacility(poa, { companyId, customerId: clean(request.customer_id), siteId: clean(request.customer_site_id) })
+      const queuedUse = recipientResolution.poa_facility_use && typeof recipientResolution.poa_facility_use === 'object'
+        ? recipientResolution.poa_facility_use as JsonRecord : null
+      if (!coverage.ok || (queuedUse && (clean(queuedUse.customer_site_id)?.toLowerCase() !== clean(request.customer_site_id)?.toLowerCase()
+        || clean(queuedUse.poa_id)?.toLowerCase() !== poaId.toLowerCase()))) {
+        throw new PermanentManualSendError('poa_facility_use_mismatch', 'Utskickets fullmaktsunderlag gäller en annan anläggning eller fullmakt än ärendet. Utskicket stoppades.')
+      }
+      recipientResolution = { ...recipientResolution, poa_facility_use: poaFacilityUseEvidence({ poa, coverage: coverage.coverage,
+        customerSiteId: String(request.customer_site_id), meteringPointId: clean(request.metering_point_id) }) }
       const purposeIssue = manualPoaPurposeIssue({ request, poa })
       if (purposeIssue) throw permanentFromIssue(purposeIssue)
 

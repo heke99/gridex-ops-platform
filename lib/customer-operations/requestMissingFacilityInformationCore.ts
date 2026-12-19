@@ -47,8 +47,8 @@ import {
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   poaScopeAllows,
-  manualPoaSiteFieldsIssue,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
+import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
 
@@ -273,9 +273,11 @@ async function findValidPowerOfAttorney(input: {
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
       .in('status', ['signed', 'active', 'accepted'])
-      // The two OR groups require the primary site or a matching legacy site
-      // with no primary site. PostgREST combines top-level groups with AND.
-      .or(`${primarySite},${postgrestEq('customer_site_id', siteId)}`)
+      // The two OR groups require the primary site, a matching legacy site
+      // with no primary site, or no facility link at all (customer-wide
+      // fullmakt, owner decision 2026-12-19). PostgREST combines top-level
+      // groups with AND. Company and customer are fixed above.
+      .or(`${primarySite},${postgrestEq('customer_site_id', siteId)},customer_site_id.is.null`)
       .or(`${primarySite},site_id.is.null`)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -298,10 +300,14 @@ async function findValidPowerOfAttorney(input: {
     const last = rows.at(-1)
     if (!last) return null
     const match = rows.find((row) => {
-      const rowSite = clean(row.site_id) ?? clean(row.customer_site_id)
-      // AVT-075: both facility columns must agree with the case; a row whose
-      // site_id and customer_site_id disagree is never selected.
-      return rowSite === siteId && !manualPoaSiteFieldsIssue(siteId, row)
+      // AVT-075 + owner decision 2026-12-19: the row covers the case facility
+      // (bound to exactly it, or customer-wide for this company and customer).
+      // Contradictory facility fields and point-only rows are never selected.
+      // The facility itself was read tenant- and customer-scoped by the caller.
+      // Company and customer are pinned by the query filters above; a value
+      // the row does carry must still agree (defence in depth).
+      const scoped = { ...row, company_id: row.company_id ?? input.companyId, customer_id: row.customer_id ?? input.customerId }
+      return poaCoversFacility(scoped, { companyId: input.companyId, customerId: input.customerId, siteId }).ok
         && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
     })
     if (!cursor && match) return match
@@ -1017,7 +1023,12 @@ export async function requestMissingFacilityInformation(
   const tenantCompany = await readTenantCompanyIdentity(input.companyId)
   const tenantCompanyName = tenantCompany.name
   poa = await ensurePoaVerificationReference({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: String(poa.id) })
+  // The re-read fullmakt must still cover this facility (owner decision 2026-12-19).
+  // The re-read is pinned to company and customer like the selection query.
+  const facilityCoverage = poaCoversFacility({ ...poa, company_id: poa.company_id ?? input.companyId, customer_id: poa.customer_id ?? input.customerId },
+    { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId })
   const issues = [
+    ...(!facilityCoverage.ok ? [{ code: facilityCoverage.code, message: 'Fullmakten omfattar inte längre ärendets anläggning. Granska fullmakten innan utskick.' }] : []),
     ...(!tenantCompany.organizationNumber ? [{ code: 'tenant_organization_number_missing', message: 'Ombudets organisationsnummer saknas. Komplettera tenantens bolagsuppgifter före utskick av fullmaktsförfrågan.' }] : []),
     ...poaMailEvidenceIssues(poa),
   ]
@@ -1133,6 +1144,9 @@ export async function requestMissingFacilityInformation(
     }
   }
   const selectedToEmail = clean(activeOutbox?.to_email) ?? recipientResolution.selected_to_email ?? contact.email
+  // Owner decision 2026-12-19: every use names the one facility it is for.
+  const poaFacilityUse = poaFacilityUseEvidence({ poa, coverage: facilityCoverage.ok ? facilityCoverage.coverage : 'site', customerSiteId: input.siteId,
+    meteringPointId: clean(request.metering_point_id) })
 
   if (activeOutbox) {
     alreadyQueued = true
@@ -1164,6 +1178,7 @@ export async function requestMissingFacilityInformation(
       next_attempt_at: now,
       queued_at: now,
       recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt,
+        poa_facility_use: poaFacilityUse,
         // AVT-081: the worker re-checks this exact sender identity at handover.
         sender_binding: manualSenderBinding({ mailbox: manualMailbox, channelType, environment: resolveManualMailboxEnvironment(),
           companyId: input.companyId, organizationNumber: tenantCompany.organizationNumber }) },
@@ -1224,6 +1239,7 @@ export async function requestMissingFacilityInformation(
       metadata: {
         ...((request.metadata as JsonRecord | null) ?? {}),
         recipient_resolution: recipientResolution,
+        poa_facility_use: poaFacilityUse,
       },
       updated_by: clean(input.actorUserId),
       updated_at: new Date().toISOString(),
@@ -1271,6 +1287,7 @@ export async function requestMissingFacilityInformation(
       attachment_kind: attachmentKind,
       attachment_sha256: attachments[0]?.expected_sha256 ?? null,
       attachment_path: attachments[0]?.poa_document_path ?? null,
+      poa_facility_use: poaFacilityUse,
     }
     let recorded = false
     try {
@@ -1299,7 +1316,7 @@ export async function requestMissingFacilityInformation(
       if (stopped?.error) throw stopped.error
       const message = 'Fullmaktens bilagehändelse kunde inte sparas och verifieras. Utskicket stoppades; köa om ärendet.'
       await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: 'poa_attachment_event_not_recorded',
-        lastErrorMessage: message, missingFields: [], baseMetadata: { ...((request.metadata as JsonRecord | null) ?? {}), recipient_resolution: recipientResolution } })
+        lastErrorMessage: message, missingFields: [], baseMetadata: { ...((request.metadata as JsonRecord | null) ?? {}), recipient_resolution: recipientResolution, poa_facility_use: poaFacilityUse } })
       return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId, poaId: clean(poa.id),
         nextAction: { code: 'poa_attachment_event_not_recorded', message }, blockers: [{ code: 'poa_attachment_event_not_recorded', message }] }
     }
@@ -1342,6 +1359,7 @@ export async function requestMissingFacilityInformation(
       poa_id: clean(poa.id),
       already_queued: alreadyQueued,
       recipient_resolution: recipientResolution,
+      poa_facility_use: poaFacilityUse,
     },
     idempotencyKey: `manual_facility_request.queued:${input.companyId}:${input.siteId}:${idempotencyKey}:${emailOutboxId ?? "none"}`,
   }).catch(() => undefined)
