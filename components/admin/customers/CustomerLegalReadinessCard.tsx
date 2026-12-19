@@ -278,6 +278,12 @@ export default function CustomerLegalReadinessCard({
           >
             Ladda upp signerad PDF
           </Link> : null}
+          <Link
+            href={`/admin/customers/${customerId}/fullmaktslank`}
+            className="rounded-2xl border border-slate-300 px-3 py-1.5 text-xs font-black text-slate-800 hover:bg-slate-50"
+          >
+            Skicka fullmaktslänk
+          </Link>
         </div>
         {powersOfAttorney.length === 0 ? (
           <p className="mt-3 text-sm font-semibold text-slate-600">

@@ -83,6 +83,10 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
     kind: 'requirement',
     requirements: [CUSTOMER_DETAIL_LAYOUT_READ, { anyOf: ['contracts.write', 'contracts.read'] }],
   },
+  '/admin/customers/[id]/fullmaktslank': {
+    kind: 'requirement',
+    requirements: [CUSTOMER_DETAIL_LAYOUT_READ, { allOf: ['poa.write', 'customers.read'] }],
+  },
   '/admin/customers/duplicates': key('customers.list'),
   '/admin/customers/match-reviews': key('customers.list'),
   '/admin/customers/imports': anyOf('customers.write', 'customers.read', 'masterdata.read'),
