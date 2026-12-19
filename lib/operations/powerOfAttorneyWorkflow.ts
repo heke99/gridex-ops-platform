@@ -2,6 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
 import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
+import { poaCoverageFromScopes, type PoaCoverage } from '@/lib/customers/poaPurposes'
 
 function isMissingRelationError(error: unknown): boolean {
   const maybe = error as { code?: string; message?: string } | null
@@ -14,24 +15,11 @@ function isMissingRelationError(error: unknown): boolean {
   )
 }
 
-export type PowerOfAttorneyCoverage = {
-  coversGridOwnerData: boolean
-  coversCurrentSupplierContract: boolean
-  coversMeteringData: boolean
-}
+export type PowerOfAttorneyCoverage = PoaCoverage
 
+/** The coverage the signed scopes give; the shared rule in lib/customers/poaPurposes. */
 export function powerOfAttorneyCoverageFromScopes(scopes: readonly string[]): PowerOfAttorneyCoverage {
-  const normalized = new Set(scopes.map((scope) => scope.trim().toLowerCase()).filter(Boolean))
-  const supplierSwitch = normalized.has('supplier_switch')
-  const facilityLookup = normalized.has('facility_information_lookup')
-  return {
-    coversGridOwnerData:
-      normalized.has('grid_owner_data') || facilityLookup || supplierSwitch,
-    coversCurrentSupplierContract:
-      normalized.has('current_supplier_contract') || supplierSwitch,
-    coversMeteringData:
-      normalized.has('metering_data') || facilityLookup,
-  }
+  return poaCoverageFromScopes(scopes)
 }
 
 export async function getSignedPowerOfAttorneyCoverage(params: {

@@ -12,6 +12,10 @@
 //   billed through the notice period or until the confirmed end of supply,
 //   whichever comes first; a move-out ends billing earlier.
 // - No invoice fee for electricity (9 kap. 27 § ellagen (1997:857)).
+// - A fullmakt covers the switch and getting information; the confirmation
+//   names its purposes (AVT-026/AVT-067, lib/customers/poaPurposes).
+
+import { poaPurposeSentence } from '@/lib/customers/poaPurposes'
 
 /** Who holds the 14-day withdrawal right. `none`: a company that is not a sole trader. */
 export type ContractWithdrawalRight = 'consumer' | 'sole_trader' | 'none'
@@ -114,4 +118,16 @@ export function powerOfAttorneyValidityText(input: { validFrom?: string | null; 
   if (to) return `Fullmakten gäller till och med ${swedishLongDate(to)}.`
   if (from) return `Fullmakten gäller från och med ${swedishLongDate(from)}.`
   return null
+}
+
+/**
+ * The confirmation mail's attachment note ({{agreement_pdf_note}}). With an
+ * attached fullmakt it names what the fullmakt covers, so a saved company
+ * template shows the purposes without its text being changed. `poaScopes`:
+ * the attached fullmakt's signed scopes, or null when none is attached.
+ */
+export function contractConfirmationPdfNote(poaScopes: readonly string[] | null | undefined): string {
+  if (!poaScopes) return 'Din avtalsbekräftelse bifogas som PDF.'
+  const purposes = poaPurposeSentence(poaScopes)
+  return `Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer.${purposes ? ` ${purposes}` : ''}`
 }

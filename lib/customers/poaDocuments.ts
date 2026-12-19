@@ -344,7 +344,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
 /** The document the current approval record renders to. Reads only; writes
  * nothing. `beforeParties` runs once the approved text is established. */
 async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: () => void,
-  layouts: readonly FullmaktPdfLayout[] = [2]): Promise<{ pdf: Buffer; identity: PoaArchiveIdentity; layouts: Buffer[] }> {
+  layouts: readonly FullmaktPdfLayout[] = [3]): Promise<{ pdf: Buffer; identity: PoaArchiveIdentity; layouts: Buffer[] }> {
   // pending_verification holds the customer's captured acceptance; its PDF is
   // the evidence the manual verification reviews. Status still gates any use.
   if (!['signed', 'pending_verification', 'active', 'accepted', 'completed', 'expired', 'revoked', 'replaced', 'superseded'].includes(String(poa.status))) {
@@ -388,7 +388,7 @@ async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: (
     signerRoleLabel: representative?.roleLabel ?? null, signerSignsFor: representative?.signsFor ?? null,
     signerSignsForOrganizationNumber: representative?.signsForOrganizationNumber ?? null,
   }
-  // No I/O in the loop: one render per requested layout (at most two).
+  // No I/O in the loop: one render per requested layout (at most three).
   const rendered: Buffer[] = []
   for (const layout of layouts) rendered.push(await renderFullmaktPdf({ ...input, layout }))
   const unfrozen = Object.entries(provenance).filter(([, value]) => value === 'registry').map(([key]) => key).sort()

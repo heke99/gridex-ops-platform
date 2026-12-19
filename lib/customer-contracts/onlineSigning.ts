@@ -9,7 +9,8 @@ import { attemptContractConfirmationDelivery, listDueContractConfirmations, reco
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
 import { agreementLegalSections, renderAgreementPdfAttachment, type AgreementPdfLegalVersion, type PowerOfAttorneyChoice } from "@/lib/customer-contracts/agreementPdf";
-import { contractBillingEndText, withdrawalRightText, type ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
+import { contractBillingEndText, contractConfirmationPdfNote, withdrawalRightText, type ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
+import { storedPoaScopes } from "@/lib/customers/poaPurposes";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
@@ -549,6 +550,8 @@ type ArchivedOnlinePoa = {
   attachment: { filename: string; content: string; contentType: string };
   /** The stored validity of the fullmakt this signing created (valid_from/valid_to). */
   validity: { validFrom: string | null; validTo: string | null };
+  /** The fullmakt's signed scopes; the documents list their purposes. */
+  scopes: string[];
 };
 
 async function archiveOnlineSignaturePoaWithValidity(receipt: OnlinePoaReceipt, persistedSignature?: Record<string, unknown>): Promise<ArchivedOnlinePoa | null> {
@@ -596,6 +599,7 @@ async function archiveOnlineSignaturePoaWithValidity(receipt: OnlinePoaReceipt, 
   return {
     attachment: { filename: `fullmakt-${optionalString(poa.reference) ?? poaId}.pdf`, content: archived.pdf.toString('base64'), contentType: 'application/pdf' },
     validity: { validFrom: optionalString(poa.valid_from), validTo: optionalString(poa.valid_to) },
+    scopes: storedPoaScopes(poa),
   };
 }
 
@@ -964,6 +968,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     legalVersions,
     powerOfAttorney: legalChoices.powerOfAttorney,
     powerOfAttorneyValidity: archivedPoa?.validity ?? null,
+    powerOfAttorneyScopes: archivedPoa?.scopes ?? null,
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,
   });
   let pdfBuffer: Buffer;
@@ -1041,9 +1046,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     ...context.variables,
     legal_versions_summary: legalVersionsSummary(legalChoices),
     // Names exactly the attached files; the customer PDF holds no evidence data.
-    agreement_pdf_note: poaAttachment
-      ? "Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer."
-      : "Din avtalsbekräftelse bifogas som PDF.",
+    agreement_pdf_note: contractConfirmationPdfNote(poaAttachment ? archivedPoa?.scopes ?? [] : null),
   };
 
   const queued = await legalEmailQueued(() => sendCompanyEmail({

@@ -212,7 +212,12 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
 
     const lines = pdfLines(generatedPdf())
     expect(section(lines, 'ACCEPTERADE VILLKOR OCH DOKUMENT')).not.toContain('Fullmakt')
-    expect(section(lines, 'FULLMAKT')).toBe('Du gav Exempel Energi fullmakt enligt Fullmakt (version 1).')
+    // AVT-026/AVT-067: the section also lists what the fullmakt covers.
+    expect(section(lines, 'FULLMAKT')).toMatch(/^Du gav Exempel Energi fullmakt enligt Fullmakt \(version 1\)\. Fullmakten omfattar: - Byta elleverantör/)
+    expect(section(lines, 'FULLMAKT')).toContain('anläggnings-id')
+    expect(section(lines, 'FULLMAKT')).toContain('nuvarande elavtal')
+    // The stored scopes are supplier_switch only: no metering purpose is named.
+    expect(section(lines, 'FULLMAKT')).not.toContain('mätvärden')
 
     const [confirmation] = mailFor('contract.confirmation_sent')
     expect(confirmation.variables.legal_versions_summary).toBe(
@@ -264,7 +269,10 @@ describe('AVT-023: the contract number appears once in the confirmation PDF', ()
 describe('the confirmation e-mail describes exactly the attached PDFs', () => {
   it.each([
     { poaGiven: false, note: 'Din avtalsbekräftelse bifogas som PDF.', files: 1 },
-    { poaGiven: true, note: 'Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer.', files: 2 },
+    // AVT-026/AVT-067: with the fullmakt attached the note also names what it covers.
+    { poaGiven: true, note: 'Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer. Fullmakten omfattar: 1) Byta elleverantör för din räkning (leverantörsbyte). '
+      + '2) Hämta dina kunduppgifter och uppgifter om anläggningen från nätägaren, inklusive att begära anläggnings-id. '
+      + '3) Hämta uppgifter om ditt nuvarande elavtal från din nuvarande elleverantör, inklusive när bindningstid och uppsägningstid slutar och när du tidigast kan byta elleverantör.', files: 2 },
   ])('fullmakt given: $poaGiven', async ({ poaGiven, note, files }) => {
     seed({ signedAt: '2026-12-05T10:00:00Z', withdrawalDeadlineAt: null, poaGiven })
 

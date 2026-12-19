@@ -1,0 +1,32 @@
+diff --git a/app/sign/contract/[token]/page.tsx b/app/sign/contract/[token]/page.tsx
+index 2ce517dc21..7fe4024be2 100644
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -8,6 +8,7 @@ import {
+   loadOnlineSignaturePoaValidity,
+   loadSignedReceiptChoices,
+   loadSigningEarlyStartOffer,
++  ONLINE_POA_SCOPES,
+   ONLINE_POA_TERMS_VERSION,
+ } from '@/lib/customer-contracts/onlineSigning'
+ import { EARLY_START_REQUEST_TEXT, EARLY_START_TEXT_VERSION } from '@/lib/customer-legal/portalWithdrawal'
+@@ -19,6 +20,7 @@ import SignSubmitButton from './SignSubmitButton'
+ import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+ import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
+ import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
++import { POA_PURPOSE_INTRO, poaPurposeLabels } from '@/lib/customers/poaPurposes'
+ 
+ const CONFIRMATION_TEXT = {
+   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
+@@ -332,7 +334,10 @@ export default async function ContractSigningPage({
+                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
+                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
+                     className="mt-1 size-4 shrink-0" />
+-                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal att hämta anläggnings-, mät- och avtalsuppgifter från nätägare och nuvarande elhandlare samt genomföra leverantörsbytet enligt avtalet och fullmaktstexten ovan. {poaValidityCustomerText(poaValidity?.value ?? null)} Fullmakten kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
++                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal enligt avtalet och fullmaktstexten ovan. {POA_PURPOSE_INTRO}
++                    {/* Phrasing content only inside the label: one line per purpose. */}
++                    {poaPurposeLabels(ONLINE_POA_SCOPES).map((purpose) => <span key={purpose} className="block pl-3">– {purpose}</span>)}
++                    {poaValidityCustomerText(poaValidity?.value ?? null)} Fullmakten kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
+                 </label>
+               ) : null}
+               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (
