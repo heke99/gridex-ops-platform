@@ -119,7 +119,10 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
   // and the read must see another tenant's ownership to refuse it.
   const db = tenantDb(input.companyId).unscoped()
   const { error } = await db.from('inbound_email_messages')
-    .update({ company_id: input.companyId, updated_at: new Date().toISOString() })
+    // Clear prior review data in the same write as the first attribution.
+    // Processing can stop before the final status update on a retry.
+    .update({ company_id: input.companyId, match_payload: {}, match_status: 'not_checked',
+      error_message: null, updated_at: new Date().toISOString() })
     .eq('id', input.inboundEmailMessageId)
     .is('company_id', null)
   if (error) throw error
@@ -586,7 +589,13 @@ export async function processInboundEmailMessage(input: {
 
   // Steg 8: bolaget väljs en gång per UNH. A split interchange passes the
   // tenant it already resolved for this UNH's own bytes.
-  const tenant = resolvedTenant ?? await resolvePostTenant(parsed)
+  const resolution = resolvedTenant ?? await resolvePostTenant(parsed)
+  // Incident, parse and mail projections must not retain other companies'
+  // directory candidates when this message has no verified recipient.
+  const tenant = resolution.status === 'resolved' && resolution.companyId ? resolution : {
+    ...resolution, companyId: null, candidates: [], evidence: [],
+    shared: resolution.shared && { ...resolution.shared, companyId: null, candidateCompanyIds: [], evidence: [] },
+  }
 
   if (trustedExistingCompanyId && (tenant.status !== 'resolved' || tenant.companyId !== trustedExistingCompanyId)) {
     throw new Error('Test Center tenantbindning kunde inte verifieras efter parsning.')
