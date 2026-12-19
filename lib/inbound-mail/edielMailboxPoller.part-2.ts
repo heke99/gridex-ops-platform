@@ -1588,13 +1588,16 @@ export async function logInboundPollRun(
   result: InboundEngineRunResult,
   requestedEnvironment: string | null,
   markSeen: boolean,
+  peakReviews: import("./runDurableE66").PeakReviewCounts = {},
 ): Promise<void> {
-  await supabaseService.from("ediel_inbound_poll_runs").insert({
+  const hasPeakReviews = Object.keys(peakReviews).length > 0;
+  const { error } = await supabaseService.from("ediel_inbound_poll_runs").insert({
     worker_id: result.workerId,
     environment: normalizeEnvironment(requestedEnvironment) ?? null,
     started_at: result.startedAt,
     finished_at: result.finishedAt,
     status:
+      hasPeakReviews ||
       result.failedJobs > 0 ||
       result.debug.errorsByMailbox.length > 0 ||
       result.results.some(item => item.outcome === "partial" || item.outcome === "failed") ||
@@ -1612,6 +1615,7 @@ export async function logInboundPollRun(
     failed_jobs: result.failedJobs,
     errors_by_mailbox: result.debug.errorsByMailbox,
     metadata: {
+      ...(hasPeakReviews ? { e66PeakReviews: peakReviews } : {}),
       inboundEmailMessageIds: result.inboundEmailMessageIds,
       edielMessageIds: result.edielMessageIds,
       overdueTasks: result.overdueTasks,
@@ -1641,6 +1645,7 @@ export async function logInboundPollRun(
       })),
     },
   });
+  if (error) throw new Error("inbound_poll_history_write_failed");
 }
 
 export async function mapWithConcurrency<T, R>(items: T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {

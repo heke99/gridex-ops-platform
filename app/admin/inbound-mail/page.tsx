@@ -92,6 +92,33 @@ function partialMailboxCount(metadata: unknown): number {
   return metadata.results.filter(result => result && typeof result === "object" && result.outcome === "partial").length;
 }
 
+const peakReviewLabels = {
+  missing_peak_review: "Maxeffekt saknas",
+  peak_energy_review: "Maxeffekt och energi i samma transaktion",
+  separate_peak_review: "Separat energi kvarhållen",
+  separate_energy_review: "Separat energi sparad",
+} satisfies Record<keyof import("@/lib/inbound-mail/runDurableE66").PeakReviewCounts, string>;
+
+function peakReviewSummary(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object" || !("e66PeakReviews" in metadata)) return null;
+  const counts = metadata.e66PeakReviews;
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null;
+  // The scheduler processes at most four scopes, with one qualification per scope.
+  let total = 0;
+  const lines = Object.entries(peakReviewLabels).flatMap(([key, label]) => {
+    const count = (counts as Record<string, unknown>)[key];
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 0) return [];
+    total += count;
+    return [label + ": " + count];
+  });
+  return lines.length && total <= 4 ? (
+    <div className="mt-1 font-medium text-amber-700">
+      E66 – maxeffekt kräver granskning
+      {lines.map(line => <div key={line}>{line}</div>)}
+    </div>
+  ) : null;
+}
+
 const inboundCron = vercelConfig.crons.find(cron =>
   cron.path === "/api/internal/inbound-mail/cron?environment=production"
 );
@@ -725,6 +752,7 @@ export default async function InboundMailPage(props: {
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
                         ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} mailbox-resultat`
                         : "—"}
+                      {peakReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (
                         <div className="mt-1 font-medium text-amber-700">
                           {partialMailboxCount(run.metadata)} med delvis lyckad mottagning

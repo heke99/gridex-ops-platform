@@ -115,13 +115,22 @@ async function finishSealedE66Request(scope: DurableE66Scope) {
   throw new Error('e66_request_handoff_receipt_invalid')
 }
 
-export async function runDurableE66Scope(scope: DurableE66Scope) {
+type PeakReviewState = 'missing_peak_review' | 'peak_energy_review' | 'separate_peak_review' | 'separate_energy_review'
+export type PeakReviewCounts = Partial<Record<PeakReviewState, number>>
+
+export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: PeakReviewState) => void) {
   const stages = {
     readiness: () => readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }),
     request: () => finishSealedE66Request(scope),
     ack: () => draftNextDurableE66Aperak(scope),
     normalization: () => normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }),
-    qualification: () => qualifyNextDurableE66(scope),
+    qualification: async () => {
+      const outcome = await qualifyNextDurableE66(scope)
+      const { state } = outcome
+      if (state === 'missing_peak_review' || state === 'peak_energy_review' ||
+          state === 'separate_peak_review' || state === 'separate_energy_review') onReview?.(state)
+      return outcome
+    },
     mixed: () => runNextMixedDurableE66(scope),
   }
   const errors: string[] = []
