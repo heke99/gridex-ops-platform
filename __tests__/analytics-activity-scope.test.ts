@@ -139,3 +139,16 @@ it.each([
   mock.page.mockResolvedValueOnce({ data: [a], count: 2 }).mockResolvedValueOnce(last)
   await expect(resolveActivityScope('platform', params())).rejects.toThrow()
 })
+
+it('distinguishes equal names and a company named like the total even after filtering', async () => {
+  mock.overview.mockResolvedValue([
+    { companyId: a.id, companyName: 'Elbolag' },
+    { companyId: b.id, companyName: 'Elbolag' },
+    { companyId: id(4), companyName: 'Samtliga valda bolag' },
+  ])
+  const { companies } = await resolveActivityScope('whitelabel', params())
+  expect(new Set(companies.map((row) => row.name)).size).toBe(3)
+  expect(companies.map((row) => row.name)).not.toContain('Samtliga valda bolag')
+  const single = await resolveActivityScope('whitelabel', params('company=' + a.id))
+  expect(single.companies).toEqual(companies.filter((row) => row.id === a.id))
+})
