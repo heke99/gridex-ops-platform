@@ -92,7 +92,7 @@ export function checkInboundInterchangeService(rawPayload: string | null | undef
       if (!party[0] || Array.from(party[0]).length > 35) findings.push(finding('A-UNB-ELEMENT', 'unb_party_identifier_length',
         `UNB/${name} ska vara an..35.`, '40'))
       if (party.length > 1 && Array.from(party[1] ?? '').length > 4) findings.push(finding('A-UNB-ELEMENT', 'unb_party_qualifier_length',
-        `UNB/${name === '0004' ? '0007' : '0008'} ska vara an..4.`, '40'))
+        `UNB/${index === 2 ? 'S002' : 'S003'}/0007 ska vara an..4.`, '40'))
     }
     for (const [index, name] of [[5, '0020'], [7, '0026']] as const) {
       const value = segmentComposite(unb, index, una)
