@@ -323,6 +323,14 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Fullmaktens 12 månader (öppna detaljer) | Sista dag = samma datum 12 månader senare (inklusive); räknas från godkännandet även om giltig-från är senare; dokument utan kopplad fullmakt nekas också utlämning till myndighet/tvist. Väntar på bekräftelse |
 | Svar 2v | Aktiebolag (och företag utan personnummer som organisationsnummer) har ingen ångerrätt. Sen ånger (efter 14 dagar) nekas, och kunden får ett mejl om att kontakta bolagets kundtjänst; mejlet är en mall per bolag med bolagets kundtjänstuppgifter. Företrädarfullmakt via e-postlänk gäller direkt. Nyaste fullmakten vinner över en platsbunden |
 | Svar 2v (forts.) | Fullmaktslänken gäller 7 dagar. Fullmaktens giltighet räknas från signeringsdatum, eller från den tidpunkt dokumentet anger. Nytt krav: när personal skickar avtal och/eller fullmakt väljer de att fullmakten gäller från i dag eller ett visst datum, och hur länge; valet speglas i fullmaktstexten och PDF:en som skickas ut |
+| B1 Capway (2026-12-19) | a) Samordnaren väljer det bästa: `itemCount` = kWh och `itemNetAmount` = pris per kWh; en testfaktura får visa resultatet. b) Capway skriver ut säljarens juridiska namn, org.nr, momsnummer och F-skatt, och uppgifterna skickas från oss. c) Capways befintliga kanalkoder. d) En kreditnota syns som avdrag på nästa faktura. e) Faktura-PDF går att hämta via API |
+| B2 | Valet "månadsavgift för aktiva dagar" tas bort ur formuläret |
+| B4 | Tidsviktat aritmetiskt månadsmedel stämmer med villkorstexten |
+| B5 | Bygg fullständiga rader för blandad månadsfil, redan nu om det går |
+| B6 | Capway och Nordfin används skarpt. Fakturafilen under kundkortet behöver ingen nummerserie i dag |
+| B7 | Ja. Utfört 2026-12-19 i ops-dev (bara antal): produktion har 0 fakturor och 0 avtal, så D1–D5 är alla 0 |
+| B8 | Tills vidare skapar Gridex en egen PDF-kopia, tills kopian hämtas från Capway |
+| D10 körbok partnernycklar | Ägaren bekräftar. Körd i staging 2026-12-19: ops-staging fick partnerscope på 4 testnycklar (bara tillägg), 1 testnyckel för manuell kontroll; web-pilot och commerce-pilot saknar API-tabellerna. Torrkörning i ops-dev: 0 nycklar får scope automatiskt; 1 nyckel ("Gridex hemsida · Mina sidor") har läst fullmakt via partnervägen 2 gånger 2026-10-20 och förlorar den läsningen vid driftsättning av #1468 (manuellt beslut). Steg 2 körs i ops-dev precis före och efter driftsättningen |
 | Codex | Frågor om kundövergripande fullmakt i Z03, Ediel-testkrocken (AVT-102) och testkund-seeden ställda i #840: https://github.com/heke99/gridex-ops-platform/issues/840#issuecomment-7869183538 |
 | Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
