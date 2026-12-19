@@ -3,6 +3,8 @@
 // and the public token page.
 import { canonicalSwedishPersonalNumber } from '@/lib/validation/customerFields'
 import { poaValidityErrorMessage } from './poaValidity'
+import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
+import { hasOnlineSignaturePoaArchive, hasPoaSigningLinkArchive, powerOfAttorneyIsWithinValidity } from './poaReadiness'
 
 export const POA_SIGNING_LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
@@ -105,6 +107,33 @@ export type PoaSigningLinkTerms = {
   validity?: unknown
   legal_text?: { title?: string | null; version?: string | null; body?: string | null } | null
 }
+
+const ACCEPTED = new Set(['signed', 'active', 'accepted', 'completed'])
+const text = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
+
+/**
+ * Does this stored fullmakt make a new signing link for the site unnecessary?
+ * The same rule as gridex_poa_signing_link_valid_poa_exists_v1 (20261219260000).
+ * Company and customer must match exactly (poaCoversFacility).
+ *  * Bound to this site: signed, not revoked, not past expires_at.
+ *  * Customer-wide (no site and no metering point, owner decision 2026-12-19):
+ *    also inside valid_from..last valid day today, and its archive bound
+ *    (authorization document, no link/online archive pending).
+ */
+export function poaCountsForSigningLink(poa: Record<string, unknown>, target: { companyId: string; customerId: string; siteId: string },
+  now: Date = new Date()): boolean {
+  if (!ACCEPTED.has((text(poa.status) ?? '').toLowerCase()) || poa.revoked_at || !(text(poa.accepted_at) || text(poa.signed_at))) return false
+  const expires = text(poa.expires_at)
+  if (expires && !(Date.parse(expires) > now.getTime())) return false
+  const coverage = poaCoversFacility(poa, target)
+  if (!coverage.ok) return false
+  if (coverage.coverage === 'site') return true
+  return Boolean(text(poa.valid_from) && (text(poa.valid_to) || text(poa.valid_until)) && powerOfAttorneyIsWithinValidity(poa, now)
+    && text(poa.document_id) && hasPoaSigningLinkArchive(poa) && hasOnlineSignaturePoaArchive(poa)
+    && record(poa.metadata).poa_signing_link_archive_pending !== true && record(poa.metadata).online_signature_archive_pending !== true)
+}
+
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
 const ERRORS: Record<string, string> = {
   poa_signing_link_contract_scope_invalid: 'Avtalet hittades inte för kunden i valt bolag.',

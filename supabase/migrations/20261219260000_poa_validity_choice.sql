@@ -37,6 +37,9 @@
 --     the fullmakt snapshot, which the signature snapshot hash covers.
 -- The fullmakt PDF and its evidence fingerprint already print and bind the
 -- snapshot's valid_from/valid_to.
+-- "A valid fullmakt already exists" for the signing link
+-- (gridex_poa_signing_link_valid_poa_exists_v1, redefined) also counts a valid,
+-- archived customer-wide fullmakt of the same company and customer.
 begin;
 set local lock_timeout = '3s';
 
@@ -154,6 +157,49 @@ end $$;
 comment on function public.gridex_poa_validity_resolve_v1(jsonb, date) is
   'valid_from (chosen start, never before signing) and valid_to (chosen last day or start + N months - 1 day) of a fullmakt signed on p_signed_on under a frozen choice (20261219260000).';
 revoke all on function public.gridex_poa_validity_resolve_v1(jsonb, date) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- "A valid fullmakt already exists" for the signing link (creation and
+-- acceptance) also counts a customer-wide fullmakt (owner decision
+-- 2026-12-19, multi-facility fullmakt). Redefines the helper from
+-- 20261219190000 with the same signature. Company and customer stay strict.
+--   * Site-bound (site_id / customer_site_id, agreeing with each other and
+--     with the facility frozen at acceptance): this exact site, unchanged rule
+--     (signed, not revoked, not past expires_at or its last valid day).
+--   * Customer-wide (site_id, customer_site_id and metering_point_id all null,
+--     and no facility frozen at acceptance): signed, not revoked or ended,
+--     valid_from <= today <= last valid day (Stockholm), not past expires_at,
+--     and its archive bound: an authorization document of the same company,
+--     customer and fullmakt, and no link/online archive still pending.
+-- A fullmakt bound only to a metering point, or with contradicting facility
+-- fields, never counts. Same rule as poaCountsForSigningLink (TypeScript).
+create or replace function public.gridex_poa_signing_link_valid_poa_exists_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid)
+returns boolean language sql stable security definer
+set search_path = pg_catalog, public, pg_temp as $$
+  select exists (
+    select 1 from public.powers_of_attorney p
+    where p.company_id = p_company_id and p.customer_id = p_customer_id
+      and p_company_id is not null and p_customer_id is not null and p_site_id is not null
+      and lower(coalesce(p.status, '')) in ('signed', 'active', 'accepted', 'completed')
+      and p.revoked_at is null
+      and coalesce(p.accepted_at, p.signed_at) is not null
+      and (p.expires_at is null or p.expires_at > clock_timestamp())
+      and (p.site_id is null or p.customer_site_id is null or p.site_id = p.customer_site_id)
+      and (p.evidence_payload #>> '{acceptance_parties,schema}' is distinct from 'gridex_poa_acceptance_parties_v1'
+        or (p.evidence_payload #>> '{acceptance_parties,facility,site_id}')::uuid is not distinct from coalesce(p.customer_site_id, p.site_id))
+      and (
+        (coalesce(p.customer_site_id, p.site_id) = p_site_id
+          and coalesce(p.valid_to, p.valid_until, 'infinity'::date) >= (clock_timestamp() at time zone 'Europe/Stockholm')::date)
+        or (p.site_id is null and p.customer_site_id is null and p.metering_point_id is null
+          and p.valid_from is not null and p.valid_from <= (clock_timestamp() at time zone 'Europe/Stockholm')::date
+          and least(p.valid_to, p.valid_until) >= (clock_timestamp() at time zone 'Europe/Stockholm')::date
+          and coalesce((p.metadata->>'poa_signing_link_archive_pending')::boolean, false) = false
+          and coalesce((p.metadata->>'online_signature_archive_pending')::boolean, false) = false
+          and exists (select 1 from public.customer_authorization_documents d
+            where d.id = p.document_id and d.company_id = p.company_id and d.customer_id = p.customer_id
+              and d.power_of_attorney_id = p.id))))
+$$;
+revoke all on function public.gridex_poa_signing_link_valid_poa_exists_v1(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Fullmakt signing link: v2 creation (choice frozen in the terms, 7-day link).

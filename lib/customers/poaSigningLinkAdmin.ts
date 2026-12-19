@@ -1,7 +1,7 @@
 import 'server-only'
 import type { PermissionRequirement } from '@/lib/admin/accessModel'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { poaSigningLinkSignerKind } from './poaSigningLinkModel'
+import { poaCountsForSigningLink, poaSigningLinkSignerKind } from './poaSigningLinkModel'
 import { poaValidityStaffLabel, storedPoaValidityChoice } from './poaValidity'
 
 /** Starting or revoking a fullmakt signing link (owner decision 3). */
@@ -48,13 +48,6 @@ function validityLabel(value: unknown): string | null {
   return choice ? poaValidityStaffLabel(choice) : null
 }
 
-function poaInForce(poa: Row, now: Date): boolean {
-  if (!['signed', 'active', 'accepted', 'completed'].includes(String(poa.status ?? '').toLowerCase())) return false
-  if (poa.revoked_at || !(poa.accepted_at || poa.signed_at)) return false
-  const expires = clean(poa.expires_at)
-  return !expires || Date.parse(expires) > now.getTime()
-}
-
 /** Everything the customer card needs, read only within companyId. */
 export async function loadPoaSigningLinkCard(companyId: string, customerId: string, now = new Date()): Promise<PoaSigningLinkCard | null> {
   const customer = await tenantSelect(companyId, 'customers', 'id,customer_type,full_name,company_name,first_name,last_name,org_number,organization_number,email')
@@ -65,15 +58,18 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
   const [contracts, poas, links] = await Promise.all([
     tenantSelect(companyId, 'customer_contracts', 'id,contract_number,contract_name,status,signed_at,customer_site_id,site_id')
       .eq('customer_id', customerId).in('status', ['signed', 'active']).order('signed_at', { ascending: false }),
-    tenantSelect(companyId, 'powers_of_attorney', 'id,status,revoked_at,accepted_at,signed_at,expires_at,customer_site_id,site_id')
+    tenantSelect(companyId, 'powers_of_attorney', 'id,company_id,customer_id,status,source,revoked_at,accepted_at,signed_at,expires_at,'
+      + 'valid_from,valid_to,valid_until,customer_site_id,site_id,metering_point_id,document_id,document_path,metadata,evidence_payload')
       .eq('customer_id', customerId),
     tenantSelect(companyId, 'power_of_attorney_signing_links',
       'id,customer_contract_id,status,signer_kind,recipient_email,created_at,expires_at,opened_at,accepted_at,power_of_attorney_id,delivery,terms_snapshot')
       .eq('customer_id', customerId).order('created_at', { ascending: false }).limit(10),
   ])
   for (const result of [contracts, poas, links]) if (result.error) throw result.error
-  const validSites = new Set(((poas.data ?? []) as Row[]).filter((poa) => poaInForce(poa, now))
-    .map((poa) => clean(poa.customer_site_id) ?? clean(poa.site_id)).filter(Boolean))
+  // A site-bound fullmakt for this site or a valid, archived customer-wide one (same company and customer).
+  const poaRows = (poas.data ?? []) as Row[]
+  const hasValidPoa = (siteId: string | null) => Boolean(siteId)
+    && poaRows.some((poa) => poaCountsForSigningLink(poa, { companyId, customerId, siteId: siteId as string }, now))
   return {
     customerName: clean(row.company_name) ?? clean(row.full_name) ?? [clean(row.first_name), clean(row.last_name)].filter(Boolean).join(' '),
     signerKind: poaSigningLinkSignerKind(row as { customer_type?: string | null; org_number?: string | null }),
@@ -84,7 +80,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
         id: String(contract.id),
         label: [clean(contract.contract_number), clean(contract.contract_name)].filter(Boolean).join(' · ') || String(contract.id),
         siteId,
-        hasValidPoa: Boolean(siteId && validSites.has(siteId)),
+        hasValidPoa: hasValidPoa(siteId),
       }
     }),
     links: ((links.data ?? []) as Row[]).map((link) => ({

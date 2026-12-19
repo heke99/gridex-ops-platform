@@ -259,6 +259,68 @@ describe('fullmakt signing link', () => {
   })
 })
 
+// Owner decision 2026-12-19: a customer-wide fullmakt of the same company and
+// customer also means "a valid fullmakt already exists" for the signing link.
+describe('a valid fullmakt already exists', () => {
+  const OTHER_CUSTOMER = id('c', 7), OTHER_SITE = id('d', 7)
+  beforeEach(async () => {
+    await db.exec(`delete from public.customer_authorization_documents;
+      insert into public.customers(id, company_id, customer_type, full_name, personal_number)
+        values ('${OTHER_CUSTOMER}', '${A}', 'private', 'Other Consumer', '198001011234') on conflict do nothing;
+      insert into public.customer_sites(id, company_id, customer_id, street) values ('${OTHER_SITE}', '${A}', '${CONSUMER}', 'Second Street 2')
+        on conflict do nothing;`)
+  })
+  async function poa(values: Row = {}, archived = true): Promise<string> {
+    const row: Row = { company_id: A, customer_id: CONSUMER, status: 'signed', scope: 'supplier_switch', source: 'website_api',
+      accepted_at: new Date(Date.now() - 86400000).toISOString(), valid_from: addCalendarDays(today, -1), valid_to: addCalendarDays(today, 300),
+      valid_until: addCalendarDays(today, 300), metadata: {}, ...values }
+    const columns = Object.keys(row)
+    const inserted = await q<{ id: string }>(`insert into public.powers_of_attorney(${columns.join(', ')})
+      values (${columns.map((column, index) => column === 'metadata' ? `$${index + 1}::jsonb` : `$${index + 1}`).join(', ')}) returning id`,
+    columns.map((column) => column === 'metadata' ? JSON.stringify(row[column]) : row[column]))
+    const poaId = inserted[0].id
+    if (archived) {
+      const doc = await q<{ id: string }>(`insert into public.customer_authorization_documents(company_id, customer_id, power_of_attorney_id,
+        document_type, status) values ($1, $2, $3, 'power_of_attorney', 'active') returning id`, [row.company_id, row.customer_id, poaId])
+      await db.query(`update public.powers_of_attorney set document_id = $1 where id = $2`, [doc[0].id, poaId])
+    }
+    return poaId
+  }
+  const exists = async (customer = CONSUMER, company = A, site = SITE) =>
+    (await q<{ v: boolean }>(`select public.gridex_poa_signing_link_valid_poa_exists_v1($1, $2, $3) as v`, [company, customer, site]))[0].v
+
+  it('counts a valid, archived customer-wide fullmakt and refuses a new link for any facility of the customer', async () => {
+    await poa()
+    expect(await exists()).toBe(true)
+    expect(await exists(CONSUMER, A, OTHER_SITE)).toBe(true)
+    expect(await failure(createLink(null))).toBe('poa_signing_link_valid_poa_exists')
+  })
+
+  it('never counts another customer’s or another company’s fullmakt', async () => {
+    await poa({ customer_id: OTHER_CUSTOMER })
+    await poa({ company_id: B, customer_id: CONSUMER }, false)
+    expect(await exists()).toBe(false)
+    expect(await exists(CONSUMER, B)).toBe(false)
+  })
+
+  it('does not count an expired, revoked, not yet started or unarchived customer-wide fullmakt', async () => {
+    await poa({ valid_from: addCalendarDays(today, -400), valid_to: addCalendarDays(today, -1), valid_until: addCalendarDays(today, -1) })
+    await poa({ status: 'revoked', revoked_at: new Date().toISOString() })
+    await poa({ valid_from: addCalendarDays(today, 3) })
+    await poa({}, false)
+    await poa({ source: 'ops_poa_signing_link', metadata: { poa_signing_link_archive_pending: true } })
+    expect(await exists()).toBe(false)
+    expect((await createLink(null)).status).toBe('pending')
+  })
+
+  it('a site-bound fullmakt counts only for its own facility; one bound only to a metering point never counts', async () => {
+    await poa({ site_id: OTHER_SITE, customer_site_id: OTHER_SITE })
+    await poa({ metering_point_id: id('f', 7) })
+    expect(await exists()).toBe(false)
+    expect(await exists(CONSUMER, A, OTHER_SITE)).toBe(true)
+  })
+})
+
 async function seedOnlineContract() {
   await db.exec(`insert into tenant_contract_assignments(id, company_id) values ('${ASSIGNMENT}', '${A}');
     insert into contract_publications(id, assignment_id) values ('${PUBLICATION}', '${ASSIGNMENT}');
