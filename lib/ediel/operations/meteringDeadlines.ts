@@ -11,13 +11,25 @@ export type MeteringScope = {
   environment: 'test' | 'production', role: 'DDQ' | 'DGI'
 }
 type Calendar = { calendar: 'K05' | null }
+type SeriesEvidence = { scope: MeteringScope, source: string }
+type ReportingCalendar = SeriesEvidence & {
+  complete: boolean, missedAt: string, occasions: readonly string[]
+}
+type ErrorAssessment = SeriesEvidence & {
+  reviewOn?: string | null, rationale?: string | null, cause?: string | null,
+  energy?: { amount: number, unit: string, basis: 'measured' | 'calculated', methodReference?: string } | null,
+  from?: string | null, until?: string | null, affected?: readonly string[] | null,
+  reportReference?: string | null, correctionReference?: string | null
+}
+type Documentation = { reviewOn: string | null, missing: string[] }
+
 export type MeteringEvent =
   | { rule: 'M01' | 'M02', day: string, kind: 'production' | 'daily_withdrawal_quarter' }
   | ({ rule: 'M03', day: string, kind: 'monthly_withdrawal', reading: 'actual' | 'missing' | 'off_cycle' | 'disconnected' } & Calendar)
   | ({ rule: 'M04', day: string, availableOn: string } & Calendar)
   | { rule: 'M05' | 'M06', day: string, dailyQuarter: boolean, visit: boolean | null, fuse: number | null }
-  | { rule: 'M07', day: string, monthly: boolean, nextAt: string | null }
-  | { rule: 'M08', day: string, detectedOn: string }
+  | { rule: 'M07', day: string, monthly: boolean, nextAt: string | null, schedule?: ReportingCalendar }
+  | { rule: 'M08', day: string, detectedOn: string, assessment?: ErrorAssessment }
   | { rule: 'M09', day: string, monthlyWithdrawal: boolean }
   | ({ rule: 'M10', day: string, monthlyWithdrawal: boolean } & Calendar)
   | { rule: 'M11' | 'M12', month: string, category: 'consumption' | 'loss' }
@@ -29,6 +41,7 @@ export type MeteringEvent =
 
 type Evidence = { scope: MeteringScope, source: string, applicable: boolean, event: MeteringEvent }
 type Watch = {
+  assessment?: Documentation,
   rule: MeteringEvent['rule'], status: 'watch' | 'immediate' | 'investigate' | 'advisory' | 'coincident' | 'contract_review',
   nominalDate?: string, date: string | null, at: string | null, before?: string, target?: string, reference?: string | null,
   canSend: false, grantAccess: false, externalCode: null
@@ -59,6 +72,57 @@ const validDay = (day: string) => strictIsoDate(day) === day
 const monthStart = (month: string) => strictIsoDate(month + '-01')
 const shiftMonth = (month: string, delta: number) => strictIsoDate(addMonthsIso(monthStart(month), delta)).slice(0, 7)
 
+function matchesSeries(scope: MeteringScope, evidence: SeriesEvidence) {
+  return present(evidence?.source) && keys.every(key => present(scope[key]) && scope[key] === evidence.scope?.[key])
+}
+
+// EIFS 2025:1 7 kap. 5 §. The missed occasion, not the measurement day,
+// determines which subsequent report is first. Never substitute the M04 date.
+function nextReport(scope: MeteringScope, event: Extract<MeteringEvent, { rule: 'M07' }>) {
+  const end = micros(meteringDay(event.day).end)
+  const calendar = event.schedule
+  if (calendar === undefined) return event.nextAt && micros(event.nextAt) >= end ? event.nextAt : null
+  if (!matchesSeries(scope, calendar) || calendar.complete !== true || !Array.isArray(calendar.occasions)) return null
+  const missed = micros(calendar.missedAt)
+  if (missed < end) return null
+  let first: { at: string, time: bigint } | null = null
+  for (const at of calendar.occasions) {
+    const time = micros(at)
+    if (time > missed && (!first || time < first.time)) first = { at, time }
+  }
+  if (!first || (event.nextAt !== null && micros(event.nextAt) !== first.time)) return null
+  return first.at
+}
+
+// Section 9 distinguishes the account of the error from the correction.
+// These are documentation gaps, never proof of delivery or authority to send.
+function documentation(day: string, detectedOn: string, a: ErrorAssessment): Documentation {
+  const missing: string[] = []
+  let reviewOn: string | null = null
+  try {
+    if (a.reviewOn && validDay(a.reviewOn) && a.reviewOn >= detectedOn) reviewOn = a.reviewOn
+  } catch { /* Leave an invalid review date for individual assessment. */ }
+  if (!reviewOn) missing.push('reviewOn')
+  if (!present(a.rationale)) missing.push('rationale')
+  if (!present(a.cause)) missing.push('cause')
+  if (!a.energy || !Number.isFinite(a.energy.amount) || !['Wh', 'WH', 'kWh', 'KWH', 'MWh', 'MWH', 'GWh', 'GWH'].includes(a.energy.unit)
+    || !['measured', 'calculated'].includes(a.energy.basis)) missing.push('energy')
+  if (a.energy?.basis === 'calculated' && !present(a.energy.methodReference)) missing.push('methodReference')
+  let overlaps = false
+  if (a.from && a.until) {
+    try {
+      const interval = meteringDay(day)
+      const from = micros(a.from), until = micros(a.until)
+      overlaps = from < until && from < micros(interval.end) && until > micros(interval.start)
+    } catch { /* Malformed intervals cannot substantiate the affected day. */ }
+  }
+  if (!overlaps) missing.push('period')
+  if (!Array.isArray(a.affected) || !a.affected.length || !a.affected.every(present)) missing.push('affected')
+  if (!present(a.reportReference)) missing.push('reportReference')
+  if (!present(a.correctionReference)) missing.push('correctionReference')
+  return { reviewOn, missing }
+}
+
 // Internal observation of a separately verified product, role and recipient
 // branch. Neither another party's duty nor a receipt authorizes a transmission.
 export function reviewMetering(scope: MeteringScope, proof: Evidence): Watch {
@@ -67,9 +131,8 @@ export function reviewMetering(scope: MeteringScope, proof: Evidence): Watch {
     canSend: false, grantAccess: false, externalCode: null }
   const dated = (date: string, status: Watch['status'] = 'watch'): Watch =>
     ({ ...held, date: strictIsoDate(date), status })
-  if (!present(proof.source) || proof.applicable !== true || !['DDQ', 'DGI'].includes(scope.role)
-    || !['production', 'test'].includes(scope.environment)
-    || !keys.every(key => present(scope[key]) && scope[key] === proof.scope?.[key])) return held
+  if (!matchesSeries(scope, proof) || proof.applicable !== true || !['DDQ', 'DGI'].includes(scope.role)
+    || !['production', 'test'].includes(scope.environment)) return held
   try {
     if ('day' in e && (!validDay(e.day) || e.day < '2025-06-01')) return held
     if ('month' in e && (monthStart(e.month) !== e.month + '-01' || e.month < '2025-06')) return held
@@ -104,11 +167,19 @@ export function reviewMetering(scope: MeteringScope, proof: Evidence): Watch {
           return { ...held, rule, nominalDate }
         }
       }
-      case 'M07':
-        return e.monthly === true && e.nextAt && micros(e.nextAt) >= micros(meteringDay(e.day).end)
-          ? { ...held, status: 'watch', at: e.nextAt } : held
-      case 'M08':
-        return validDay(e.detectedOn) && e.detectedOn >= e.day ? dated(addCalendarDays(e.detectedOn, 14), 'advisory') : held
+      case 'M07': {
+        const at = e.monthly === true ? nextReport(scope, e) : null
+        // A single candidate remains visible, but cannot prove it was first.
+        if (e.schedule === undefined) return { ...held, at }
+        return at ? { ...held, status: 'watch', at } : held
+      }
+      case 'M08': {
+        if (!validDay(e.detectedOn) || e.detectedOn < e.day) return held
+        const advice = dated(addCalendarDays(e.detectedOn, 14), 'advisory')
+        if (e.assessment === undefined) return { ...advice, assessment: { reviewOn: null, missing: ['assessment'] } }
+        return matchesSeries(scope, e.assessment)
+          ? { ...advice, assessment: documentation(e.day, e.detectedOn, e.assessment) } : held
+      }
       case 'M09':
         return scope.role === 'DDQ' && e.monthlyWithdrawal === true ? dated(addCalendarDays(e.day, -3)) : held
       case 'M10':

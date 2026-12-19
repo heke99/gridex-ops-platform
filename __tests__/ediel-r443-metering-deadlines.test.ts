@@ -118,3 +118,74 @@ it('M09–10 require a supplier and M14 requires both date and agreement', () =>
   expect(assess({ rule: 'M14', day: '2026-09-30', agreement: true }).status).toBe('investigate')
   expect(assess({ rule: 'M14', day: '2026-10-01', agreement: true }).status).toBe('contract_review')
 })
+
+const missed = {
+  rule: 'M07', day: '2027-02-28', monthly: true, nextAt: null,
+  schedule: {
+    scope, source: 'series calendar', complete: true, missedAt: '2027-03-05T09:00:00+01:00',
+    occasions: ['2027-05-04T07:00:00Z', '2027-03-05T08:00:00Z', '2027-04-06T09:00:00+02:00'],
+  },
+} as const
+
+it('M07 selects the first later instant in a complete series calendar, separately from M04', () => {
+  expect(assess(missed)).toMatchObject({ at: '2027-04-06T09:00:00+02:00', status: 'watch' })
+  expect(assess({ ...missed, nextAt: '2027-05-04T07:00:00Z' }).status).toBe('investigate')
+  expect(assess({ ...missed, nextAt: '2027-04-06T07:00:00Z' }).status).toBe('watch')
+  expect(assess({ ...missed, monthly: false }).status).toBe('investigate')
+  expect(assess({rule: 'M04', calendar: 'K05', day: missed.day, availableOn: '2027-03-08'}).date).toBe('2027-03-09')
+})
+it('M07 compares submillisecond instants and does not mutate the supplied calendar', () => {
+  const occasions = Object.freeze(['2027-03-05T08:00:00.000002Z', '2027-03-05T08:00:00.000001Z'])
+  expect(assess({ ...missed, schedule: { ...missed.schedule, occasions } }).at).toBe(occasions[1])
+})
+it('M07 never falls back to a later date on incomplete or inconsistent evidence', () => {
+  for (const change of [{ complete: false }, { source: ' ' }, { missedAt: '2027-02-28T22:59:59Z' },
+    { occasions: ['2027-03-05T08:00:00Z'] }, { occasions: ['bad', ...missed.schedule.occasions] }]) {
+    expect(assess({ ...missed, nextAt: '2027-05-04T07:00:00Z', schedule: { ...missed.schedule, ...change } }))
+      .toMatchObject({ status: 'investigate', at: null })
+  }
+})
+const defect = {
+  rule: 'M08', day: '2027-02-26', detectedOn: '2027-02-27',
+  assessment: {
+    scope, source: 'network-case', rationale: 'kontrollmätare behöver läsas av', reviewOn: '2027-03-17',
+    cause: 'mätarfel', energy: { amount: 0, unit: 'kWh', basis: 'measured' },
+    from: '2027-02-25T23:00:00Z', until: '2027-02-26T23:00:00Z', affected: ['D'],
+    reportReference: 'report-1', correctionReference: 'correction-1',
+  },
+} as const
+it.each(Object.keys(scope))('M07 and M08 isolate supporting evidence by %s', key => {
+  const foreign = { ...scope, [key]: 'other' }
+  expect(assess({ ...missed, schedule: { ...missed.schedule, scope: foreign } }).status).toBe('investigate')
+  expect(assess({ ...defect, assessment: { ...defect.assessment, scope: foreign } }).status).toBe('investigate')
+})
+it('M08 keeps an individual review date and two independent references apart from the advisory date', () => {
+  expect(assess(defect)).toMatchObject({ date: '2027-03-13', status: 'advisory',
+    assessment: { reviewOn: '2027-03-17', missing: [] } })
+  expect(assess({ ...defect, assessment: { ...defect.assessment, reportReference: '', correctionReference: null } }))
+    .toMatchObject({ status: 'advisory', assessment: { missing: ['reportReference', 'correctionReference'] } })
+})
+it('M08 identifies missing documentation without imposing a sanction or disclosing free text', () => {
+  const result = assess({ ...defect, assessment: { ...defect.assessment,
+    reviewOn: '2027-02-25', rationale: '', cause: ' ', energy: null, affected: [], until: defect.assessment.from } })
+  expect(result).toMatchObject({ status: 'advisory', assessment: { reviewOn: null,
+    missing: ['reviewOn', 'rationale', 'cause', 'energy', 'period', 'affected'] } })
+  expect(JSON.stringify(result)).not.toContain('report-1')
+})
+it('M07 retains an unconfirmed candidate for investigation only', () => {
+  const nextAt = '2027-03-05T08:00:00Z'
+  expect(assess({ rule: 'M07', day: missed.day, monthly: true, nextAt }))
+    .toMatchObject({ status: 'investigate', at: nextAt })
+})
+it('M08 shows an absent assessment and checks the energy dimension and calculation evidence', () => {
+  expect(assess({ rule: 'M08', day: defect.day, detectedOn: defect.detectedOn }))
+    .toMatchObject({ status: 'advisory', assessment: { missing: ['assessment'] } })
+  for (const unit of ['kW', 'mWh', 'kVA']) {
+    const energy = { ...defect.assessment.energy, unit }
+    expect(assess({ ...defect, assessment: { ...defect.assessment, energy } }).assessment?.missing).toEqual(['energy'])
+  }
+  const energy = { amount: 4, unit: 'MWh', basis: 'calculated' as const }
+  expect(assess({ ...defect, assessment: { ...defect.assessment, energy } }).assessment?.missing).toEqual(['methodReference'])
+  const calculated = { ...energy, methodReference: 'verified-calculation' }
+  expect(assess({ ...defect, assessment: { ...defect.assessment, energy: calculated } }).assessment?.missing).toEqual([])
+})
