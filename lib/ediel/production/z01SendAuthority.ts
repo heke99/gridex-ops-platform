@@ -33,9 +33,39 @@ function basis(m: EdielMessageRow) {
     ownerId: m.grid_owner_id, pointId: m.metering_point_id, requestId: m.grid_owner_data_request_id,
     intentId: m.intent_id, outboundId: m.outbound_request_id, routeId: m.communication_route_id,
     family: m.message_family, code: m.message_code, body: m.raw_payload, environment: m.environment,
+    requestedPoa: p?.requested_poa_id, requestedContract: p?.requested_contract_id,
+    lookupId: p?.grid_owner_information_request_id, requiresPoa: p?.requires_poa,
+    operation: m.source_operation_id, linkedOperation: p?.operation_id, linkedIntent: p?.intent_id,
     draft: p?.draftType, linkedRequest: p?.gridOwnerDataRequestId,
     agreementContract: p?.agreement_contract_id,
     document: p?.authorization_document_id, poa: p?.power_of_attorney_id, contract: p?.customer_contract_id,
+  }
+}
+
+async function recheckLookup(saved: ReturnType<typeof basis>) {
+  const { companyId, customerId, siteId, lookupId, operation, document, poa, contract } = saved
+  if (!companyId || !customerId || !siteId || !operation || !saved.intentId || !saved.outboundId || !saved.routeId
+    || saved.linkedIntent !== saved.intentId || saved.linkedOperation !== operation
+    || typeof lookupId !== 'string' || !lookupId || saved.linkedRequest || saved.requestId
+    || saved.draft !== 'facility_lookup_prodat_z01_outbound' || typeof saved.requiresPoa !== 'boolean') hold()
+  const { data, error } = await supabaseService.from('grid_owner_information_requests')
+    .select('id,company_id,customer_id,customer_site_id,grid_owner_id,status,request_type,channel,dispatch_status,ediel_message_id,outbound_request_id,communication_route_id,operation_id,requires_poa,poa_id,customer_contract_id')
+    .eq('company_id', companyId).eq('customer_id', customerId).eq('customer_site_id', siteId).eq('id', lookupId).maybeSingle()
+  if (error || !data || data.id !== lookupId || data.company_id !== companyId || data.customer_id !== customerId
+    || data.customer_site_id !== siteId || data.grid_owner_id !== saved.ownerId || data.status !== 'waiting_response'
+    || data.channel !== 'ediel' || data.dispatch_status !== 'queued' || data.request_type !== 'facility_lookup'
+    || data.ediel_message_id !== saved.messageId || data.outbound_request_id !== saved.outboundId
+    || data.communication_route_id !== saved.routeId || data.operation_id !== operation
+    || data.poa_id !== saved.requestedPoa || data.customer_contract_id !== saved.requestedContract
+    || data.requires_poa !== saved.requiresPoa || (data.poa_id != null && data.poa_id !== poa)) hold()
+  const scope = { companyId, customerId, siteId, contractId: data.customer_contract_id }
+  if (saved.requiresPoa || poa != null || document != null) {
+    const current = await resolveAuthorizationForOperation({...scope, requiredScope:'facility_information'})
+    if (!poa || !document || !current.allowed || current.authorizationId !== document || current.powerOfAttorneyId !== poa) hold()
+  } else {
+    if (typeof contract !== 'string' || !contract || (scope.contractId && scope.contractId !== contract)) hold()
+    const current = await isContractOperationallyReadyForSite({...scope, contractId: contract})
+    if (!current.ready || current.contractId !== contract) hold()
   }
 }
 
@@ -44,8 +74,14 @@ function basis(m: EdielMessageRow) {
 export function z01SendAuthority(message: EdielMessageRow) {
   if (message.message_family !== 'PRODAT' || message.message_code !== 'Z01') return null
   const saved = structuredClone(basis(message))
+  if (saved.lookupId || saved.draft === 'facility_lookup_prodat_z01_outbound') {
+    return async () => {
+      await recheckLookup(saved)
+      if (!isDeepStrictEqual(saved, basis(message))) hold()
+    }
+  }
   if (!saved.requestId && !saved.linkedRequest && saved.draft !== 'prodat_customer_masterdata_outbound') {
-    if (saved.environment === 'production' && saved.draft !== 'facility_lookup_prodat_z01_outbound') hold()
+    if (saved.environment === 'production') hold()
     return null
   }
   return async () => {

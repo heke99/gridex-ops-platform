@@ -16,7 +16,7 @@ vi.mock('@/lib/ediel/db', () => ({ updateEdielMessageStatus: mocks.status, creat
 vi.mock('@/lib/email/sendEdielEmail', () => ({ sendEdielEmail: mocks.send }))
 vi.mock('@/lib/ediel/mailReadiness', () => ({ assertEdielSmtpReadiness: () => ({ from: 'sender@example.test' }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {rpc:mocks.rpc, from: (table: string) => {
-  if (table === 'grid_owner_data_requests') {
+  if (table === 'grid_owner_data_requests' || table === 'grid_owner_information_requests') {
     const filters: Record<string, string> = {}
     return { select() { return this }, eq(key: string, value: string) { filters[key] = value; return this },
       maybeSingle: () => authority.request(filters) }
@@ -101,6 +101,40 @@ describe('SMTP acceptance followed by persistence failure', () => {
     })
     it('holds a production Z01 without an identifiable source', async () => {
       await expect(send({environment:'production'})).rejects.toThrow('Z01 stoppades')
+      expect(authority.provider).not.toHaveBeenCalled()
+    })
+    const lookupRow = {id:uid(4),company_id:uid(2),customer_id:uid(5),customer_site_id:uid(6),grid_owner_id:uid(7),
+      status:'waiting_response',request_type:'facility_lookup',channel:'ediel',dispatch_status:'queued',ediel_message_id:uid(1),
+      outbound_request_id:uid(22),communication_route_id:uid(23),operation_id:uid(24),requires_poa:true,poa_id:uid(10),customer_contract_id:uid(11)}
+    const lookup = () => ({...original(),grid_owner_data_request_id:null,metering_point_id:null,source_operation_id:uid(24),
+      parsed_payload:{draftType:'facility_lookup_prodat_z01_outbound',grid_owner_information_request_id:uid(4),
+        operation_id:uid(24),intent_id:uid(21),requested_poa_id:uid(10),requested_contract_id:uid(11),requires_poa:true,authorization_document_id:uid(9),power_of_attorney_id:uid(10)}})
+    it('rechecks the original facility permission at delivery', async () => {
+      authority.request.mockResolvedValue({data:lookupRow,error:null})
+      await send(lookup())
+      expect(authority.grant).toHaveBeenLastCalledWith(expect.objectContaining({contractId:uid(11)}))
+      expect(authority.grant).toHaveBeenCalledTimes(2)
+      expect(authority.provider).toHaveBeenCalledTimes(1)
+    })
+    it.each([{poa_id:null}, {customer_contract_id:null}, {customer_contract_id:uid(15)}, {poa_id:uid(14)}, {operation_id:uid(15)}, {requires_poa:false}, {customer_site_id:uid(16)},
+      {status:'cancelled'}, {communication_route_id:uid(18)}, {ediel_message_id:uid(19)}])('blocks changed lookup %j',async patch=>{
+      authority.request.mockResolvedValueOnce({data:lookupRow,error:null}).mockResolvedValueOnce({data:{...lookupRow,...patch},error:null})
+      await expect(send(lookup())).rejects.toThrow()
+      expect(authority.provider).not.toHaveBeenCalled()
+    })
+    it('holds a facility grant revoked after preparation',async()=>{
+      authority.request.mockResolvedValue({data:lookupRow,error:null})
+      authority.grant.mockResolvedValueOnce(grant).mockResolvedValueOnce({...grant, allowed:false})
+      await expect(send(lookup())).rejects.toThrow()
+      expect(authority.provider).not.toHaveBeenCalled()
+    })
+    it('holds a facility request when the recorded contract is no longer ready',async()=>{
+      authority.request.mockResolvedValue({data:{...lookupRow,requires_poa:false,poa_id:null},error:null})
+      const input = lookup()
+      authority.contract.mockResolvedValueOnce({ready:true,contractId:uid(11)}).mockResolvedValueOnce({ready:false})
+      await expect(send({...input,parsed_payload:{...input.parsed_payload,requested_poa_id:null,requires_poa:false,authorization_document_id:null,
+        power_of_attorney_id:null,customer_contract_id:uid(11)}})).rejects.toThrow()
+      expect(authority.contract).toHaveBeenCalledTimes(2)
       expect(authority.provider).not.toHaveBeenCalled()
     })
     it('holds a revoked contract when there is no document', async () => {

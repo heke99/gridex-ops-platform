@@ -6,7 +6,8 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc, fro
   return {eq(){return this}, select(){return this}, or(){return this}, in(){return this}, limit(){return {data:[],error:null}}}
 }}}))
 vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:state.siteCountry,move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
-vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'00000000-0000-4000-8000-000000000123',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
+const lookupGrant = vi.hoisted(() => vi.fn(async () => ({ allowed:true, authorizationId:'DOC-ID',powerOfAttorneyId:'POA' })))
+vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveAuthorizationForOperation:lookupGrant,isContractOperationallyReadyForSite:async()=>({ready:true,contractId:"CONTRACT"}),resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'00000000-0000-4000-8000-000000000123',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
 vi.mock('@/lib/ediel/core/versionRegistry',()=>({resolveCanonicalOutboundVersion:vi.fn(async()=> 'E2SE6A')}))
 vi.mock('@/lib/ediel/messages',async(importActual)=>{const actual=await importActual<typeof import('@/lib/ediel/messages')>();return {buildEdifactEnvelope:vi.fn((input)=>{state.envelope=input;return state.realEnvelope?actual.buildEdifactEnvelope(input):{raw:'WIRE',interchangeReference:'I',payloadPreflight:{}}})}})
 vi.mock('@/lib/ediel/references',async(importActual)=>({...await importActual<typeof import('@/lib/ediel/references')>(),computeOutboundAckDueAt:()=>null,deriveEdielAckDefaults:()=>({requiresContrl:true,requiresAperak:true,contrlStatus:'pending',aperakStatus:'pending',utiltsErrStatus:'not_required'})}))
@@ -16,7 +17,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {prepareCustomerMasterdataSource,bindCustomerMasterdataValidationContext} from '@/lib/ediel/production/customerMasterdataSource'
 import {customerMasterdataSendIssue} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import {getCustomerExportContext} from '@/lib/cis/db-shared'
-const input={wireReferences:{documentReference:'DOC',transactionReference:'LI',interchangeReference:'12345678901234',messageReference:'1'},companyId:'COMPANY',actorUserId:'ACTOR',request:{id:'REQUEST',customer_id:'CUSTOMER',customer_site_id:'SITE',grid_owner_id:'DSO',grid_area_code:'NET',price_area:'SE3'},routeContext:{companyId:'COMPANY',actor:{senderEdielId:'12345',legalActorEdielId:'12345',tenantIdentity:{companyId:'COMPANY',environment:'test',legalEdielId:'12345',transportEdielId:'12345'}},senderEdielId:'12345',receiverEdielId:'54321',environment:'test',applicationReference:'23-DDQ-PRODAT',routeRuntime:{route_profile_id:'PROFILE'},route:{id:'ROUTE'}},outboundRequestId:'OUT',operationId:'OP',intentId:'INTENT',gridOwner:{owner_code:'NET'}} as unknown as Parameters<typeof buildFacilityLookupZ01Draft>[0]
+const input={wireReferences:{documentReference:'DOC',transactionReference:'LI',interchangeReference:'12345678901234',messageReference:'1'},companyId:'COMPANY',actorUserId:'ACTOR',request:{id:'REQUEST',requires_poa:true,poa_id:null,customer_contract_id:'CONTRACT',customer_id:'CUSTOMER',customer_site_id:'SITE',grid_owner_id:'DSO',grid_area_code:'NET',price_area:'SE3'},routeContext:{companyId:'COMPANY',actor:{senderEdielId:'12345',legalActorEdielId:'12345',tenantIdentity:{companyId:'COMPANY',environment:'test',legalEdielId:'12345',transportEdielId:'12345'}},senderEdielId:'12345',receiverEdielId:'54321',environment:'test',applicationReference:'23-DDQ-PRODAT',routeRuntime:{route_profile_id:'PROFILE'},route:{id:'ROUTE'}},outboundRequestId:'OUT',operationId:'OP',intentId:'INTENT',gridOwner:{owner_code:'NET'}} as unknown as Parameters<typeof buildFacilityLookupZ01Draft>[0]
 async function qualifiedMasterdata(data:Record<string,unknown>){
  const projection={status:'authorized',companyId:'COMPANY',customerId:'CUSTOMER',environment:'test',asOf:'2026-10-01T00:00:00Z',sourceKind:'registered_customer_address',sourceReference:'registered-source',sourceDigest:'d'.repeat(64),sourceContextId:'00000000-0000-4000-8000-000000000111',...data}
  state.sourceRpc.mockResolvedValueOnce({data:projection,error:null})
@@ -31,6 +32,24 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
     state.customer=customer
     await expect(buildFacilityLookupZ01Draft(input)).rejects.toThrow('facility_lookup_verified_customer_identity_required')
     expect(state.envelope).toBeNull()
+  })
+  it('binds the signed document for an unlinked lookup and refuses a different POA', async()=>{
+    state.customer={personal_number:'198112189876',full_name:'Test Person'}
+    const result = await buildFacilityLookupZ01Draft(input)
+    expect(lookupGrant).toHaveBeenLastCalledWith(expect.objectContaining({contractId:'CONTRACT'}))
+    expect(result.draft.parsedPayload).toMatchObject({requested_poa_id:null,requested_contract_id:'CONTRACT',authorization_document_id:'DOC-ID',power_of_attorney_id:'POA',requires_poa:true})
+    await expect(buildFacilityLookupZ01Draft({...input,request:{...input.request,poa_id:'OTHER'}})).rejects.toThrow()
+  })
+  it('blocks lookup without a valid grant when required', async()=>{
+    state.customer={personal_number:'198112189876',full_name:'Test Person'}
+    lookupGrant.mockResolvedValueOnce({allowed:false,authorizationId:'DOC-ID',powerOfAttorneyId:'POA'})
+    await expect(buildFacilityLookupZ01Draft(input)).rejects.toThrow()
+  })
+  it('records an approved contract when no POA is required and none is supplied',async()=>{
+    state.customer={personal_number:'198112189876',full_name:'Test Person'}
+    lookupGrant.mockResolvedValueOnce({allowed:false,authorizationId:'',powerOfAttorneyId:''})
+    const result = await buildFacilityLookupZ01Draft({...input,request:{...input.request,requires_poa:false}})
+    expect(result.draft.parsedPayload).toMatchObject({authorization_document_id:null,power_of_attorney_id:null,customer_contract_id:'CONTRACT'})
   })
   it('renders explicit organisation identity as SE1/260 even when a personal number also exists',async()=>{
     state.customer={org_number:'5566778899',personal_number:'198112189876',company_name:"Legal A+B's AB"}
