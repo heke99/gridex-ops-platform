@@ -3,6 +3,7 @@ import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerT
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
+import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import { invoiceDecimal, scaleInvoiceMoney } from "@/lib/pricing/exactInvoiceDecimal";
@@ -497,13 +498,16 @@ export async function calculateOfferQuote(input: {
     snapshot: offer.pricing_snapshot,
   });
   if (invoiceFeeReadiness.status === "blocked") {
+    // The database needs a hidden 0 kr invoice fee before publication; an
+    // offer without it, or with a stored positive fee, is never quoted.
     const messages = {
       invoice_fee_missing:
-        "Avtalet saknar en publicerad fakturaavgift. Ange 0 kr om avtalet är avgiftsfritt.",
+        "Avtalet saknar den registrerade nollan för fakturaavgift. Spara och publicera avtalet igen.",
       invoice_fee_conflict:
         "Fakturaavgiften skiljer sig mellan avtalsraden och den låsta prisversionen.",
       invoice_fee_ambiguous:
         "Den låsta prisversionen innehåller flera fakturaavgifter.",
+      invoice_fee_forbidden: ELECTRICITY_INVOICE_FEE_FORBIDDEN,
     } as const;
     throw new OfferQuoteError(
       messages[invoiceFeeReadiness.code],
@@ -518,7 +522,6 @@ export async function calculateOfferQuote(input: {
     billingModel: offer.billing_model,
     productCode: offer.product_code,
     monthlyFeeSek: offer.monthly_fee_sek,
-    invoiceFeeSek: invoiceFeeReadiness.amount,
     markupOrePerKwh: offer.markup_ore_per_kwh,
     spotMarkupOrePerKwh: offer.spot_markup_ore_per_kwh,
     variableFeeOrePerKwh: offer.variable_fee_ore_per_kwh,

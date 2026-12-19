@@ -220,7 +220,6 @@ describe("admin contract canonical form", () => {
       baseForm({
         contract_type: "fixed",
         monthly_fee_sek: "59",
-        invoice_fee_sek: "19",
         green_fee_mode: "ore_per_kwh",
         green_fee_value: "1.9",
         start_fee_sek: "99",
@@ -231,7 +230,7 @@ describe("admin contract canonical form", () => {
 
     expect(parsed.contractType).toBe("fixed");
     expect(parsed.monthlyFeeSek).toBe(59);
-    expect(parsed.invoiceFeeSek).toBe(19);
+    expect(parsed.invoiceFeeSek).toBe(0);
     expect(parsed.greenFeeMode).toBe("ore_per_kwh");
     expect(parsed.greenFeeValue).toBe(1.9);
     expect(parsed.startFeeSek).toBe(99);
@@ -261,11 +260,25 @@ describe("admin contract canonical form", () => {
     expect(fullMonth.commercialComponents[0]?.periodization_rule).toBe("full_month");
   });
 
-  it("requires an explicit invoice fee, including zero", () => {
-    expect(() =>
-      parseAdminContractForm(baseForm({ invoice_fee_sek: "" })),
-    ).toThrow(/fakturaavgift måste anges/i);
+  // Owner decision 2026-12-19: the invoice fee field is removed from the form.
+  it("records 0 kr when the removed invoice fee is absent and refuses a positive one", () => {
+    expect(parseAdminContractForm(baseForm({ invoice_fee_sek: "" })).invoiceFeeSek).toBe(0);
+    const withoutField = baseForm();
+    withoutField.delete("invoice_fee_sek");
+    expect(parseAdminContractForm(withoutField).invoiceFeeSek).toBe(0);
     expect(parseAdminContractForm(baseForm({ invoice_fee_sek: "0" })).invoiceFeeSek).toBe(0);
+    expect(() =>
+      parseAdminContractForm(baseForm({ invoice_fee_sek: "19" })),
+    ).toThrow(/avgift för fakturan.*9 kap\. 27 § ellagen/);
+    expect(() =>
+      parseAdminContractForm(
+        baseForm({
+          commercial_components_json: JSON.stringify([
+            commercialComponent({ code: "invoice_fee", amount: 19, unit: "sek_invoice" }),
+          ]),
+        }),
+      ),
+    ).toThrow(/avgift för fakturan/);
   });
 
   it("migrates older standard fee components into one canonical contract source", () => {
@@ -273,7 +286,7 @@ describe("admin contract canonical form", () => {
       commercialComponent({ code: "monthly_fee", amount: 49 }),
       commercialComponent({
         code: "invoice_administration_fee",
-        amount: 19,
+        amount: 0,
         unit: "sek_invoice",
       }),
       commercialComponent({
@@ -304,13 +317,13 @@ describe("admin contract canonical form", () => {
     ];
     const parsed = parseAdminContractForm(
       baseForm({
-        invoice_fee_sek: "19",
+        invoice_fee_sek: "",
         commercial_components_json: JSON.stringify(components),
       }),
     );
 
     expect(parsed.monthlyFeeSek).toBe(49);
-    expect(parsed.invoiceFeeSek).toBe(19);
+    expect(parsed.invoiceFeeSek).toBe(0);
     expect(parsed.greenFeeMode).toBe("ore_per_kwh");
     expect(parsed.greenFeeValue).toBe(1.5);
     expect(parsed.startFeeSek).toBe(99);
