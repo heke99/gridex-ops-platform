@@ -304,7 +304,10 @@ async function findValidPowerOfAttorney(input: {
       // (bound to exactly it, or customer-wide for this company and customer).
       // Contradictory facility fields and point-only rows are never selected.
       // The facility itself was read tenant- and customer-scoped by the caller.
-      return poaCoversFacility(row, { companyId: input.companyId, customerId: input.customerId, siteId }).ok
+      // Company and customer are pinned by the query filters above; a value
+      // the row does carry must still agree (defence in depth).
+      const scoped = { ...row, company_id: row.company_id ?? input.companyId, customer_id: row.customer_id ?? input.customerId }
+      return poaCoversFacility(scoped, { companyId: input.companyId, customerId: input.customerId, siteId }).ok
         && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
     })
     if (!cursor && match) return match
@@ -1021,7 +1024,9 @@ export async function requestMissingFacilityInformation(
   const tenantCompanyName = tenantCompany.name
   poa = await ensurePoaVerificationReference({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: String(poa.id) })
   // The re-read fullmakt must still cover this facility (owner decision 2026-12-19).
-  const facilityCoverage = poaCoversFacility(poa, { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId })
+  // The re-read is pinned to company and customer like the selection query.
+  const facilityCoverage = poaCoversFacility({ ...poa, company_id: poa.company_id ?? input.companyId, customer_id: poa.customer_id ?? input.customerId },
+    { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId })
   const issues = [
     ...(!facilityCoverage.ok ? [{ code: facilityCoverage.code, message: 'Fullmakten omfattar inte längre ärendets anläggning. Granska fullmakten innan utskick.' }] : []),
     ...(!tenantCompany.organizationNumber ? [{ code: 'tenant_organization_number_missing', message: 'Ombudets organisationsnummer saknas. Komplettera tenantens bolagsuppgifter före utskick av fullmaktsförfrågan.' }] : []),
