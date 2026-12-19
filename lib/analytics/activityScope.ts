@@ -46,6 +46,11 @@ function options(rows: { id: string; name: string | null }[], selected?: string)
   for (const row of result) {
     if (labels.get(key(row.name)) !== 1) row.name += ' · ' + row.id
   }
+  // A registered name can itself contain a generated label. Unique final IDs
+  // disambiguate even that case without dropping any authorized company.
+  if (new Set(result.map((row) => key(row.name))).size !== result.length) {
+    for (const row of result) row.name += ' · ' + row.id
+  }
   return result
     .filter((row) => !selected || row.id === selected)
     .sort((a, b) => a.name.localeCompare(b.name, 'sv') || a.id.localeCompare(b.id))

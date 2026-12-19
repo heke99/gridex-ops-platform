@@ -145,9 +145,10 @@ it('distinguishes equal names and a company named like the total even after filt
     { companyId: a.id, companyName: 'Elbolag' },
     { companyId: b.id, companyName: 'Elbolag' },
     { companyId: id(4), companyName: 'Samtliga valda bolag' },
+    { companyId: id(5), companyName: 'Elbolag · ' + a.id },
   ])
   const { companies } = await resolveActivityScope('whitelabel', params())
-  expect(new Set(companies.map((row) => row.name)).size).toBe(3)
+  expect(new Set(companies.map((row) => row.name)).size).toBe(4)
   expect(companies.map((row) => row.name)).not.toContain('Samtliga valda bolag')
   const single = await resolveActivityScope('whitelabel', params('company=' + a.id))
   expect(single.companies).toEqual(companies.filter((row) => row.id === a.id))
