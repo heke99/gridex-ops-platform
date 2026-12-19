@@ -7,12 +7,15 @@ import { supabaseService } from '@/lib/supabase/service'
 
 export async function findInterchangeReferenceReuse(input: {
   requireOwnReception?: boolean
+  requireSuccessfulRead?: boolean
+  requireStoredMatch?: boolean
   inboundEmailMessageId: string
   environment: 'test' | 'production'
   senderEdielId: string | null
   interchangeReference: string | null
 }): Promise<InboundServiceFinding[]> {
-  if (input.requireOwnReception && (!input.inboundEmailMessageId || !input.senderEdielId || !input.interchangeReference)) {
+  const requireOwn = input.requireOwnReception || input.requireStoredMatch
+  if (requireOwn && (!input.inboundEmailMessageId?.trim() || !input.senderEdielId?.trim() || !input.interchangeReference?.trim())) {
     throw new Error('interchange_reception_scope_required')
   }
   if (!input.senderEdielId || !input.interchangeReference) return []
@@ -22,9 +25,9 @@ export async function findInterchangeReferenceReuse(input: {
     .eq('sender_ediel_id', input.senderEdielId)
     .eq('interchange_reference', input.interchangeReference)
     .limit(2)
-  if (input.requireOwnReception && (error || !Array.isArray(data) ||
-      !data.some(row => row?.id === input.inboundEmailMessageId) ||
-      data.some(row => typeof row?.id !== 'string' || !row.id))) {
+  if ((input.requireSuccessfulRead || requireOwn) && (error || !Array.isArray(data) ||
+      (requireOwn && !data.some(row => row?.id === input.inboundEmailMessageId)) ||
+      data.some(row => typeof row?.id !== 'string' || !row.id.trim()))) {
     throw new Error('interchange_reception_unproven')
   }
   if (error || !Array.isArray(data)) return []

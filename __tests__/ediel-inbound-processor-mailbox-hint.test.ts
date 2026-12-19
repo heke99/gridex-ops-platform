@@ -20,6 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     let inserting = false
     for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is', 'update']) query[method] = () => query
     query.insert = (row: Record<string, unknown>) => { inserting = true; io.inserts.push({ table, row }); return query }
+    // The ombud reference lookup reads a collection, not the physical mail row.
+    if (table === 'inbound_email_messages') query.limit = async () => ({ data: [{ id: 'mail1' }], error: null })
     query.maybeSingle = async () => result()
     query.single = async () => result()
     query.then = (resolve: (value: unknown) => unknown) =>

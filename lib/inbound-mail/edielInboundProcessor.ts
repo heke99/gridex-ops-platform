@@ -195,13 +195,22 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
 }
 
 async function observeInterchangeService(input: {
+  verifiedImap: { id: unknown; sender: unknown; reference: unknown } | null
   inboundEmailMessageId: string
   environment: EdielEnvironment
   parsed: ParsedEdifactEnvelope
 }): Promise<Record<string, unknown>> {
-  const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId,
+  const stored = input.verifiedImap
+  const mismatched = stored && (stored.id !== input.inboundEmailMessageId ||
+    stored.sender !== input.parsed.senderEdielId || stored.reference !== input.parsed.interchangeReference)
+  const reuse = mismatched ? null : await findInterchangeReferenceReuse({
+    requireSuccessfulRead: true, requireStoredMatch: Boolean(stored), inboundEmailMessageId: input.inboundEmailMessageId,
     environment: input.environment, senderEdielId: input.parsed.senderEdielId,
-    interchangeReference: input.parsed.interchangeReference }).catch(() => [])
+    interchangeReference: input.parsed.interchangeReference }).catch(() => null)
+  if (reuse === null) return {
+    version: 1, findings: [], reuseUnavailable: true,
+    ombudContrl: { status: 'held', sent: false, reason: 'interchange_reception_unproven' },
+  }
   const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
   const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
   const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
@@ -284,6 +293,8 @@ export async function processInboundEmailMessage(input: {
   if (error) throw error
   const row = data as Record<string, unknown> | null
   if (!row) throw new Error('Inbound email hittades inte.')
+
+  if (row.imap_uid != null && row.id !== input.inboundEmailMessageId) throw new Error('inbound_reuse_source_changed')
 
   const mailbox = row.ediel_mailboxes as {
     id?: string | null
@@ -537,20 +548,29 @@ export async function processInboundEmailMessage(input: {
   const splitParentId = text(row.split_parent_id)
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
-    : await observeInterchangeService({ inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+    : await observeInterchangeService({
+      // Recovery verifies the protected ACK separately. Its encrypted IMAP original
+      // has no clear UNB keys. Still require a successful duplicate lookup.
+      verifiedImap: retainedImapMime.kind === 'verified' && !recovery
+        ? { id: row.id, sender: row.sender_ediel_id, reference: row.interchange_reference }
+        : null,
+      inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed,
+    })
 
   // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
   // A packaging conflict cannot authorize a child, a tenant or a business effect.
-  if (requiresUtiltsPackagingReview(parsed.rawPayload)) {
+  const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
+  if (reuseUnavailable || requiresUtiltsPackagingReview(parsed.rawPayload)) {
     if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
     // An attributed original stays under its existing custody. For an
     // unassigned original compare the version read before planning the ACK.
     if (row.company_id === null) {
       const version = text(row.updated_at)
-      if (!version) throw new Error('inbound_packaging_source_changed')
+      if (!version) throw new Error(reuseUnavailable ? 'inbound_reuse_source_changed' : 'inbound_packaging_source_changed')
       await holdUnattributedPackaging({
         inboundEmailMessageId: input.inboundEmailMessageId,
         version,
+        reuseUnavailable,
         matchPayload: objectValue(row.match_payload),
         interchangeService,
       })

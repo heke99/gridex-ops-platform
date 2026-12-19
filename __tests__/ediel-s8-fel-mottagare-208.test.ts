@@ -19,6 +19,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     let updating = false
     query.update = (patch:unknown) => { updating = true; io.write(patch); return query }
     for (const method of ['eq','is']) query[method] = (...args:unknown[]) => { if (updating) io.guard(method,...args); return query }
+    // The ombud reference lookup reads a collection, not the physical mail row.
+    if (table === 'inbound_email_messages') query.limit = async () => ({ data: [{ id: 'mail1' }], error: null })
     query.maybeSingle = async () => io.stale && io.write.mock.calls.length ? {data:null,error:null} : result()
     query.single = async () => result()
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
@@ -201,4 +203,18 @@ describe('B.Q3 packaging before routing', () => {
     const single = multiUtilts.replace(/UNH\+M2.*?UNT\+3\+M2'/, '').replace('UNZ+2', 'UNZ+1')
     expect(requiresUtiltsPackagingReview(single)).toBe(false)
   })
+})
+it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtilts.replace('UNT+3+M2','UNT+4+M2'),'4']])('A14 validates complete interchange %s',async (payload,code)=>{
+  vi.clearAllMocks()
+  io.raw=payload
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({status:'manual_review',companyId:null})
+  expect(io.write).toHaveBeenCalledOnce()
+  const plan=io.write.mock.calls[0][0].match_payload.interchangeService.ombudContrl
+  expect(plan.sent).toBe(false)
+  const segments=plan.rawPayload.split("'") as string[]
+  expect(segments.filter(s=>s.startsWith('UCI+'))).toEqual(['UCI+ICREF1+7350000000001:14+21660:ZZ:SUB1+'+code])
+  expect(segments.filter(s=>s.startsWith('UNH+'))).toHaveLength(1)
+  expect(segments.filter(s=>s.startsWith('UNZ+1+'))).toHaveLength(1)
+  expect(mocks.tenant).not.toHaveBeenCalled()
+  expect(mocks.link).not.toHaveBeenCalled()
 })
