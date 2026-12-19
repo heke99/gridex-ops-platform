@@ -1,4 +1,5 @@
 import type {CustomerContractRow} from './types'
+import {ELECTRICITY_INVOICE_FEE_FORBIDDEN} from '@/lib/pricing/electricityInvoiceFee'
 
 type EditableContract = CustomerContractRow & {
   contract_price_snapshot_id?: string | null
@@ -63,6 +64,11 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
     if (next !== null && (!Number.isFinite(next) || (field.endsWith('_months') && !Number.isInteger(next)))) return {ok:false, field, message:'Ange ett giltigt helt antal månader.'}
     if (field === 'vat_rate' && next !== null) next /= 100
     const current = contract[field as keyof EditableContract] ?? null
+    // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). A new
+    // value must be 0; an unchanged stored value from before stays as it is.
+    if (field === 'invoice_fee_sek' && next !== null && next > 0 && next !== (current === null ? null : Number(current))) {
+      return {ok:false, field, message: ELECTRICITY_INVOICE_FEE_FORBIDDEN}
+    }
     patch[field] = next
     if (next !== (current === null ? null : Number(current))) commercialChange = true
   }

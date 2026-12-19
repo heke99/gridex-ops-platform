@@ -3,6 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { manualContractDiscountComponent } from "@/lib/pricing/manualContractDiscount";
+import {
+  ELECTRICITY_INVOICE_FEE_SEK,
+  removedElectricityInvoiceFee,
+} from "@/lib/pricing/electricityInvoiceFee";
 import type {
   ContractOfferRow,
   ContractType,
@@ -313,6 +317,7 @@ function pushPriceComponent(
     unit: string;
     calculationType: string;
     priority: number;
+    invoiceLineVisible?: boolean;
   },
 ) {
   if (input.amount === null || input.amount === undefined) return;
@@ -324,7 +329,7 @@ function pushPriceComponent(
     unit: input.unit,
     calculation_type: input.calculationType,
     vat_applicable: true,
-    invoice_line_visible: true,
+    invoice_line_visible: input.invoiceLineVisible ?? true,
     periodization_mode:
       input.unit === "sek_month" ? "monthly" : "none",
     priority: input.priority,
@@ -369,9 +374,54 @@ async function resolveContractPriceAreas(input: ManualBindingInput): Promise<str
   );
 }
 
+/**
+ * The invoice fee written on a customer contract. Owner decision 2026-12-19:
+ * an electricity contract has no invoice fee (9 kap. 27 § ellagen). Nothing
+ * stays nothing, 0 stays 0, and a positive fee is refused, so no form, older
+ * or not, can save one.
+ */
+export function customerContractInvoiceFee(value: unknown): 0 | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  return removedElectricityInvoiceFee(value);
+}
+
+/**
+ * The invoice fee kept when a contract is edited. A form without the field,
+ * or with the unchanged stored value from before the removal, keeps what is
+ * stored (it is never billed or shown); any new value must be 0.
+ */
+export function updatedInvoiceFee(
+  submitted: unknown,
+  stored: unknown,
+): number | null {
+  const storedAmount =
+    typeof stored === "number"
+      ? stored
+      : typeof stored === "string" && stored.trim() !== ""
+        ? Number(stored)
+        : null;
+  const submittedAmount =
+    typeof submitted === "number"
+      ? submitted
+      : typeof submitted === "string" && submitted.trim() !== ""
+        ? Number(submitted.replace(",", "."))
+        : null;
+  if (storedAmount !== null && Number.isFinite(storedAmount)) {
+    // An absent field is not a change; the database seals signed prices.
+    if (submittedAmount === null) return storedAmount;
+    if (Math.abs(storedAmount - submittedAmount) < 1e-9) return storedAmount;
+  }
+  return customerContractInvoiceFee(submitted);
+}
+
 async function prepareManualCanonicalBinding(
   input: ManualBindingInput,
 ): Promise<CanonicalContractBinding> {
+  // The one-off offer is published, and the database requires an explicit
+  // 0 kr invoice fee for that. It is a hidden marker, never an invoice row.
+  removedElectricityInvoiceFee(input.invoiceFeeSek);
+  const invoiceFeeSek = ELECTRICITY_INVOICE_FEE_SEK;
   const priceAreas = await resolveContractPriceAreas(input);
   const energyDirection = resolveManualEnergyDirection(input);
   const priceComponents: Array<Record<string, unknown>> = [];
@@ -386,10 +436,11 @@ async function prepareManualCanonicalBinding(
   pushPriceComponent(priceComponents, {
     code: "invoice_fee",
     name: "Fakturaavgift",
-    amount: input.invoiceFeeSek,
+    amount: invoiceFeeSek,
     unit: "sek_invoice",
     calculationType: "per_invoice",
     priority: 25,
+    invoiceLineVisible: false,
   });
   pushPriceComponent(priceComponents, {
     code: "spot_markup",
@@ -496,7 +547,7 @@ async function prepareManualCanonicalBinding(
     spot_markup_ore_per_kwh: input.spotMarkupOrePerKwh ?? null,
     variable_fee_ore_per_kwh: input.variableFeeOrePerKwh ?? null,
     monthly_fee_sek: input.monthlyFeeSek ?? null,
-    invoice_fee_sek: input.invoiceFeeSek ?? null,
+    invoice_fee_sek: invoiceFeeSek,
     discount_value: discount ? input.discountValue ?? null : null,
     discount_unit: discount ? input.discountUnit ?? null : null,
     discount_months: discount ? input.discountMonths ?? null : null,
@@ -525,7 +576,7 @@ async function prepareManualCanonicalBinding(
         spot_markup_ore_per_kwh: input.spotMarkupOrePerKwh ?? null,
         variable_fee_ore_per_kwh: input.variableFeeOrePerKwh ?? null,
         monthly_fee_sek: input.monthlyFeeSek ?? null,
-        invoice_fee_sek: input.invoiceFeeSek ?? null,
+        invoice_fee_sek: invoiceFeeSek,
         green_fee_mode: input.greenFeeMode ?? "none",
         green_fee_value: input.greenFeeValue ?? null,
         discount_value: discount ? input.discountValue ?? null : null,
@@ -1024,7 +1075,9 @@ export async function createCustomerContract(input: {
       spot_markup_ore_per_kwh: input.spotMarkupOrePerKwh ?? null,
       variable_fee_ore_per_kwh: input.variableFeeOrePerKwh ?? null,
       monthly_fee_sek: input.monthlyFeeSek ?? null,
-      invoice_fee_sek: input.invoiceFeeSek ?? null,
+      invoice_fee_sek: manualBinding
+        ? ELECTRICITY_INVOICE_FEE_SEK
+        : customerContractInvoiceFee(input.invoiceFeeSek),
       green_fee_mode: input.greenFeeMode,
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
@@ -1127,7 +1180,7 @@ export async function updateCustomerContract(input: {
 }): Promise<CustomerContractRow> {
   const { data: existing, error: existingError } = await supabaseService
     .from("customer_contracts")
-    .select("contract_offer_id,contract_publication_version_id,source_type")
+    .select("contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek")
     .eq("id", input.id)
     .eq("customer_id", input.customerId)
     .eq("company_id", input.companyId ?? null)
@@ -1257,7 +1310,9 @@ export async function updateCustomerContract(input: {
       spot_markup_ore_per_kwh: input.spotMarkupOrePerKwh ?? null,
       variable_fee_ore_per_kwh: input.variableFeeOrePerKwh ?? null,
       monthly_fee_sek: input.monthlyFeeSek ?? null,
-      invoice_fee_sek: input.invoiceFeeSek ?? null,
+      invoice_fee_sek: manualBinding
+        ? ELECTRICITY_INVOICE_FEE_SEK
+        : updatedInvoiceFee(input.invoiceFeeSek, existing.invoice_fee_sek),
       green_fee_mode: input.greenFeeMode ?? "none",
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
