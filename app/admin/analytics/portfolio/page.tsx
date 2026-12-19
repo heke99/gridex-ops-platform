@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { CustomerPortfolioPanel, PortfolioInsightsPanel } from '@/components/admin/analytics/CustomerPortfolioViews'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -29,6 +30,7 @@ export default async function CustomerPortfolioPage({ searchParams }: PageProps)
     <div className="min-h-screen">
       <AdminHeader title="Portföljöversikt" subtitle="Aktiva, nya och lämnade kunder per månad, fullmakter, mätvärdesbegäranden och förbrukningsprognos framåt." userEmail={admin.email} />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
+        <Link className="inline-flex rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white" href="/admin/analytics/activity">Verksamhetsstatistik</Link>
         <form className="flex flex-wrap items-end gap-3">
           <label className="text-sm font-bold text-slate-700">
             Månad
