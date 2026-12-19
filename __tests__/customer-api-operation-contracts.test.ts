@@ -165,11 +165,15 @@ beforeEach(() => {
       }
     }
     // Company-scoped: the invoice ids come from the route's own company+customer read.
-    if (name === 'gridex_invoice_credit_totals_v1') {
+    // QB6-4 (owner decision 2026-12-19): v2 adds the deduction columns; null when nothing was deducted.
+    if (name === 'gridex_invoice_credit_totals_v1' || name === 'gridex_invoice_credit_totals_v2') {
       const ids = args.p_invoice_ids as string[]
       return { data: (m.tables.customer_invoices ?? [])
         .filter(row => row.company_id === args.p_company_id && ids.includes(String(row.id)))
-        .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null })),
+        .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null,
+          ...(name === 'gridex_invoice_credit_totals_v2'
+            ? { credit_deducted_inc_vat: null, amount_to_pay_inc_vat: null, deducted_credit_notes: [] }
+            : {}) })),
         error: null }
     }
     expect(args.p_customer_id ?? (args.p_command as Row)?.customer_id).toBe(CUSTOMER)
@@ -253,8 +257,9 @@ describe('finite synthetic mounted customer operation contract probes', () => {
       expect(body.data).toHaveLength(1)
       expect(body.data[0]).toMatchObject({ amount_inc_vat: 125, currency: 'SEK', credited_amount: 0, remaining_amount: 125 })
       // finding: BILLNEG01.04 — one batched credit read for the page, bound to the route's company.
-      expect(m.rpc.mock.calls.filter(([name]) => name === 'gridex_invoice_credit_totals_v1'))
-        .toEqual([['gridex_invoice_credit_totals_v1', { p_company_id: COMPANY, p_invoice_ids: [RESOURCE] }]])
+      // QB6-4 (owner decision 2026-12-19): the v2 read (with deductions) is used; v1 only when v2 is missing.
+      expect(m.rpc.mock.calls.filter(([name]) => String(name).startsWith('gridex_invoice_credit_totals_')))
+        .toEqual([['gridex_invoice_credit_totals_v2', { p_company_id: COMPANY, p_invoice_ids: [RESOURCE] }]])
     }
     if (name === 'legal-acceptances') expect(body.data[0]).toMatchObject({ acceptance_type: 'terms', accepted_at: CREATED })
     if (name === 'me') expect(body.data).toMatchObject({ display_name: 'Synthetic customer', customer_number: 'synthetic-number', language_code: 'en' })
