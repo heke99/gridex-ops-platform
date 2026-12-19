@@ -11,7 +11,7 @@ import {
   listPricingComponentRules,
 } from '@/lib/billing/pricingEngine'
 import { createPricingComponentRuleAction } from './actions'
-import { PRICE_UNIT_OPTIONS } from '@/lib/pricing/unitOptions'
+import { PRICE_UNIT_HELP_TEXT, PRICE_UNIT_OPTIONS } from '@/lib/pricing/unitOptions'
 import { displayPricingUnit, normalizePricingUnit } from '@/lib/pricing/unitConversion'
 
 export const dynamic = 'force-dynamic'
@@ -142,7 +142,7 @@ export default async function PricingPage() {
               <input name="priority" aria-label="Prioritet" placeholder="Prioritet, t.ex. 100" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
               <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-xs leading-5 text-emerald-900">
                 <div className="font-semibold">Enheten styr beräkningen</div>
-                <p className="mt-1">8 öre/kWh räknas som 0,08 kr/kWh. 0,08 kr/kWh används direkt. Fasta avgifter i kr/mån eller kr/faktura delas inte med 100.</p>
+                <p className="mt-1">{PRICE_UNIT_HELP_TEXT}</p>
               </div>
               <textarea name="note" aria-label="Intern notering" rows={3} placeholder="Intern notering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
               <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Spara komponent</button>

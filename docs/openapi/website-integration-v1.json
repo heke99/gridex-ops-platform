@@ -11044,7 +11044,9 @@
               "portfolio_method": {},
               "portfolio_indications": {},
               "portfolio_management_fee": {},
-              "discount": {}
+              "discount": {
+                "description": "Erbjudandets rabatt eller null: amount, unit, duration_months och period_text (AVT-060, hur länge rabatten gäller, därefter ordinarie pris). Alla som tecknar erbjudandet får rabatten under perioden."
+              }
             }
           },
           "legal": {
@@ -11298,7 +11300,9 @@
               "portfolio_method": {},
               "portfolio_indications": {},
               "portfolio_management_fee": {},
-              "discount": {}
+              "discount": {
+                "description": "Erbjudandets rabatt eller null: amount, unit, duration_months och period_text (AVT-060, hur länge rabatten gäller, därefter ordinarie pris). Alla som tecknar erbjudandet får rabatten under perioden."
+              }
             }
           },
           "pricing_snapshot": {
@@ -13291,6 +13295,11 @@
           "site_count": {
             "type": "integer",
             "minimum": 1
+          },
+          "early_start_requested": {
+            "type": "boolean",
+            "default": false,
+            "description": "Kundens begäran om tidig start (lag 2005:59 2 kap. 15 §). Utan begäran börjar leveransen till en konsument tidigast dagen efter ångerfristen på 14 dagar räknat från signering idag. Påverkar earliest_start och, med Prefer: earliest-switch-start, quotens startdatum. Är inte ett samtycke; samtycket lämnas vid signering."
           }
         },
         "additionalProperties": false
@@ -13348,7 +13357,38 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": true
+              "additionalProperties": true,
+              "properties": {
+                "discount_period": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "description": "AVT-060: rabattens längd och kampanj. En quote görs före leveransstart, så perioden anges som regel (i N månader räknat från den månad leveransen startar), aldrig som datum. Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen), så ingen sådan rad förekommer.",
+                  "properties": {
+                    "duration_months": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "once_per_contract": {
+                      "type": "boolean"
+                    },
+                    "starts_on_mode": {
+                      "type": "string"
+                    },
+                    "campaign_name": {
+                      "type": "string"
+                    },
+                    "campaign_code": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           },
           "pricing": {
@@ -13465,6 +13505,9 @@
           },
           "settlement": {
             "$ref": "#/components/schemas/WebsiteQuoteSettlement"
+          },
+          "earliest_start": {
+            "$ref": "#/components/schemas/WebsiteQuoteEarliestStart"
           }
         },
         "additionalProperties": false
@@ -17267,6 +17310,62 @@
           }
         },
         "description": "How the accepted product is settled. The authenticated API credential determines the organization; no organization selector is accepted here."
+      },
+      "WebsiteQuoteEarliestStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "basis",
+          "market_earliest_date",
+          "withdrawal_period_last_day",
+          "withdrawal_earliest_date",
+          "withdrawal_applies",
+          "early_start_requested",
+          "note"
+        ],
+        "description": "Tidigaste leveransstart om kunden signerar idag. Konsument utan begäran om tidig start: dagen efter ångerfristens sista dag (signering + 14 dagar, flyttad till vardag), aldrig tidigare än marknadens ledtid. customer_type business kan vara aktiebolag (ingen ångerrätt) eller enskild firma (samma ångerrätt som konsument); date är då marknadens datum och withdrawal_earliest_date gäller för en enskild firma.",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "market_lead_time",
+              "withdrawal_period"
+            ]
+          },
+          "market_earliest_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "withdrawal_period_last_day": {
+            "type": "string",
+            "format": "date"
+          },
+          "withdrawal_earliest_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "withdrawal_applies": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "sole_trader_only"
+            ]
+          },
+          "early_start_requested": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {

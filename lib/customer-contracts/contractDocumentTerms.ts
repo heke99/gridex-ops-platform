@@ -1,0 +1,117 @@
+// Customer-facing contract terms that every contract document prints the same
+// way: the agreement PDF, the signing page, the confirmation e-mail and the
+// portal contract view. Pure text from frozen contract data; no reads.
+//
+// Owner decisions 2026-12-19:
+// - Withdrawal: 14 days for consumers and sole traders (enskild firma); other
+//   companies (AB, HB, föreningar) have no withdrawal right. Without an
+//   explicit early-start request supply starts at the earliest the day after
+//   the withdrawal period's last day.
+// - Billing end: a fixed-term contract is billed until supply ends, never
+//   after the contract's last day; an open-ended (tillsvidare) contract is
+//   billed through the notice period or until the confirmed end of supply,
+//   whichever comes first; a move-out ends billing earlier.
+// - No invoice fee for electricity (9 kap. 27 § ellagen (1997:857)).
+
+/** Who holds the 14-day withdrawal right. `none`: a company that is not a sole trader. */
+export type ContractWithdrawalRight = 'consumer' | 'sole_trader' | 'none'
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** A Swedish calendar date (YYYY-MM-DD) in long form, e.g. "21 december 2026". Other values are returned unchanged. */
+export function swedishLongDate(value: string): string {
+  const day = value.trim()
+  if (!ISO_DATE.test(day)) return day
+  const date = new Date(`${day}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return day
+  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'UTC' }).format(date)
+}
+
+/** The Swedish calendar date of a stored date or instant (Europe/Stockholm), or null. */
+export function swedishCalendarDate(value: string | null | undefined): string | null {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) return null
+  if (ISO_DATE.test(text)) return text
+  const instant = new Date(text)
+  if (Number.isNaN(instant.getTime())) return null
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant)
+}
+
+function months(value: number): string {
+  return `${value} ${value === 1 ? 'månad' : 'månader'}`
+}
+
+function wholeMonths(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
+
+export const EARLY_START_REQUESTED_TEXT =
+  'Du begärde att leveransen ska kunna börja innan ångerfristen har gått ut. Ångrar du avtalet efter att leveransen har börjat betalar du för den el som har levererats fram till dess (2 kap. 15 § lagen om distansavtal och avtal utanför affärslokaler).'
+export const EARLY_START_NOT_REQUESTED_TEXT =
+  'Du begärde inte att leveransen ska börja innan ångerfristen har gått ut. Leveransen börjar därför tidigast dagen efter att ångerfristen har gått ut.'
+export const NO_WITHDRAWAL_RIGHT_TEXT =
+  'Avtalet är tecknat av ett företag som inte är en enskild firma. Ångerrätten i lagen om distansavtal och avtal utanför affärslokaler gäller inte, och leveransen kan börja från det startdatum som har avtalats.'
+
+/**
+ * The withdrawal paragraph for the customer type, or null when nothing is
+ * known (legacy callers): then a document prints no withdrawal section.
+ * `lastDay` is the customer-facing last day (YYYY-MM-DD), already moved to a
+ * weekday (lib/time/withdrawalDeadline).
+ */
+export function withdrawalRightText(input: {
+  right: ContractWithdrawalRight | null
+  lastDay: string | null
+  /** The proven choice for the signed attempt; null when it is not known. */
+  earlyStartRequested: boolean | null
+}): string[] | null {
+  if (input.right === 'none') return [NO_WITHDRAWAL_RIGHT_TEXT]
+  if (input.right === null && !input.lastDay) return null
+  const lastDay = input.lastDay && ISO_DATE.test(input.lastDay) ? ` Din ångerfrist gäller till och med ${swedishLongDate(input.lastDay)}.` : ''
+  const lines = [
+    `Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det.${lastDay} Information om hur du använder ångerrätten finns i de villkor du accepterade.`,
+  ]
+  if (input.right === 'sole_trader') {
+    lines.push('Ångerrätten gäller även för dig som tecknar avtalet för en enskild firma.')
+  }
+  if (input.earlyStartRequested === true) lines.push(EARLY_START_REQUESTED_TEXT)
+  else if (input.earlyStartRequested === false) lines.push(EARLY_START_NOT_REQUESTED_TEXT)
+  return lines
+}
+
+/**
+ * How long the contract runs and how its billing ends. A contract with a last
+ * day is fixed-term; one without is open-ended (tillsvidare).
+ */
+export function contractBillingEndText(input: {
+  /** The contract's last day (date or instant); null for an open-ended contract. */
+  endsAt?: string | null
+  bindingMonths?: number | null
+  noticeMonths?: number | null
+  /** false: the contract ends when the binding period ends (fixed term without renewal). */
+  automaticRenewal?: boolean | null
+}): string[] {
+  const endDay = swedishCalendarDate(input.endsAt)
+  const binding = wholeMonths(input.bindingMonths)
+  const notice = wholeMonths(input.noticeMonths)
+  const moveOut = 'Flyttar du från anläggningen avslutas faktureringen senast på flyttdagen.'
+  const fixedTermBilling = ' Elen faktureras fram till den dag leveransen upphör, aldrig efter avtalets sista dag. ' + moveOut
+  if (endDay) return [`Avtalet gäller till och med ${swedishLongDate(endDay)}.${fixedTermBilling}`]
+  if (binding && input.automaticRenewal === false) {
+    return [`Avtalet gäller i ${months(binding)} räknat från leveransstart.${fixedTermBilling}`]
+  }
+  const bindingText = binding ? ` med ${months(binding)} bindningstid räknat från leveransstart` : ''
+  const noticeText = notice
+    ? `Säger du upp avtalet faktureras elen under uppsägningstiden på ${months(notice)}, eller fram till den dag leveransen bekräftat har upphört om det sker tidigare.`
+    : 'Säger du upp avtalet faktureras elen fram till den dag leveransen bekräftat har upphört.'
+  return [`Avtalet gäller tills vidare${bindingText}. ${noticeText} ${moveOut}`]
+}
+
+/** The fullmakt's stored validity, as the customer reads it; null when unknown. */
+export function powerOfAttorneyValidityText(input: { validFrom?: string | null; validTo?: string | null } | null | undefined): string | null {
+  const from = swedishCalendarDate(input?.validFrom ?? null)
+  const to = swedishCalendarDate(input?.validTo ?? null)
+  if (from && to) return `Fullmakten gäller från och med ${swedishLongDate(from)} till och med ${swedishLongDate(to)}.`
+  if (to) return `Fullmakten gäller till och med ${swedishLongDate(to)}.`
+  if (from) return `Fullmakten gäller från och med ${swedishLongDate(from)}.`
+  return null
+}
