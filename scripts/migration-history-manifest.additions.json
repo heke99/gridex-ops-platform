@@ -582,6 +582,7 @@
     "20261219550000_contract_offer_window_stockholm_day.sql": "cd6697c32459ff36338f5ccedca2b1b7d215a07d981a994a6e3e0ae8616bc0bf",
     "20261219551000_contract_first_day_stockholm_day.sql": "5960d320db24084a91b024522b43d924adf1529f2c58a3b0f7217c6f2eddf8ce",
     "20261219580000_portal_relationship_last_day_stockholm.sql": "6c134a13810f9b532b526a2ae3fce7c2e19309cd6cc4887f6208ad38b4a25913",
-    "20261219581000_application_provisioning_poa_stockholm_day.sql": "f17b685adf7ca415bcf47eff3a78bdc0f9d55bf490bc5ca5c6ee3dfdc564a210"
+    "20261219581000_application_provisioning_poa_stockholm_day.sql": "f17b685adf7ca415bcf47eff3a78bdc0f9d55bf490bc5ca5c6ee3dfdc564a210",
+    "20261219570000_partner_poa_scope_snapshot.sql": "8b00b3b56a68ab8e6f001a67be40721d13053dc6216b404101a5bc0d5c383cc7"
   }
 }
