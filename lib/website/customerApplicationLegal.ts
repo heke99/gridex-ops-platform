@@ -15,6 +15,8 @@ import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion';
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
+import { defaultPowerOfAttorneyLastValidDay } from '@/lib/customers/poaReadiness';
+import { stockholmDateForInstant } from '@/lib/time/stockholm';
 
 /**
  * Archives the private PDF of a website fullmakt. A known cause (uncertain
@@ -1016,7 +1018,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
   let existingQuery = supabaseService
     .from("powers_of_attorney")
     .select(
-      "id,status,signer_name,signer_identity_number,method,valid_from,legal_text_version_id,signed_scope_snapshot,fullmakt_snapshot,evidence_payload,metadata",
+      "id,status,signer_name,signer_identity_number,method,accepted_at,signed_at,valid_from,valid_to,valid_until,legal_text_version_id,signed_scope_snapshot,fullmakt_snapshot,evidence_payload,metadata",
     )
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
@@ -1093,7 +1095,10 @@ export async function ensureWebsitePowerOfAttorney(input: {
         awaitingVerification: existingRow.status === "pending_verification",
         applicationId: input.applicationId,
         reference: `POA-${input.applicationId}`,
-        validFrom: clean(existingRow.valid_from) ?? now.slice(0, 10),
+        // The stored period; a row without one gets the default rule from its own Stockholm acceptance day.
+        validFrom: clean(existingRow.valid_from) ?? stockholmDateForInstant(clean(existingRow.accepted_at) ?? clean(existingRow.signed_at) ?? now),
+        validTo: clean(existingRow.valid_to) ?? clean(existingRow.valid_until)
+          ?? defaultPowerOfAttorneyLastValidDay(clean(existingRow.accepted_at) ?? clean(existingRow.signed_at) ?? now),
         scopes: input.structuredPoa.scope,
         legal,
         snapshot: {
@@ -1124,6 +1129,13 @@ export async function ensureWebsitePowerOfAttorney(input: {
   const externallySendableAtCapture = structuredPoaIsExternallySendable(poa);
   const scopes = poa?.scope ?? [];
   const acceptedAt = poa?.acceptedAt ?? now;
+  // The stored period: the chosen validity, or the Stockholm day of the
+  // acceptance (not the UTC date of accepted_at) through the day before the
+  // same date 12 months later. Without a choice the row's own last day is left
+  // to the database default rule (gridex_power_of_attorney_default_validity_v1,
+  // which records its marker); it gives the same day as validTo here.
+  const validFrom = poa?.validity?.validFrom ?? stockholmDateForInstant(acceptedAt);
+  const validTo = poa?.validity?.validTo ?? defaultPowerOfAttorneyLastValidDay(acceptedAt);
   const method = poa?.method ?? null;
   // Legacy consent-only creates an internal legal acceptance only. It must not
   // silently inherit signer name, identity number or method from the customer
@@ -1192,7 +1204,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     status: verification?.status ?? "draft",
     signed_at: null,
     accepted_at: acceptedAt,
-    valid_from: poa?.validity?.validFrom ?? acceptedAt.slice(0, 10),
+    valid_from: validFrom,
     ...(poa?.validity ? { valid_to: poa.validity.validTo, valid_until: poa.validity.validTo } : {}),
     legal_text_version_id: legal.id,
     signed_scope_snapshot: scopes,
@@ -1282,7 +1294,8 @@ export async function ensureWebsitePowerOfAttorney(input: {
           awaitingVerification: row.status === "pending_verification",
           applicationId: input.applicationId,
           reference: row.reference,
-          validFrom: acceptedAt.slice(0, 10),
+          validFrom,
+          validTo,
           scopes,
           legal,
           snapshot,
@@ -1422,6 +1435,8 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
   applicationId: string;
   reference: string;
   validFrom: string;
+  /** The fullmakt's last valid day; the scope carries the same period as the fullmakt. */
+  validTo: string | null;
   scopes: string[];
   legal: WebsiteLegalAcceptanceVersion;
   snapshot: Record<string, unknown>;
@@ -1598,6 +1613,7 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
           covers_metering_data: coverage.coversMeteringData,
           signed_scope_snapshot: signedScopeSnapshot,
           valid_from: input.validFrom,
+          valid_to: input.validTo,
           evidence_note: input.awaitingVerification
             ? "Website-fullmakten väntar på verifiering; omfattningen är inte aktiv."
             : "Signerad website-fullmakt verifierad och kopplad till uppgifts-/leverantörsbytesflödet.",
