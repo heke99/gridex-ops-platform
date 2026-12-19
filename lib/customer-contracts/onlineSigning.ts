@@ -727,6 +727,12 @@ function snapshotAutomaticRenewal(snapshot: Record<string, unknown>): boolean | 
   return typeof value === "boolean" ? value : null;
 }
 
+/** AVT-015: the frozen notice period in days (lib/customer-contracts/db.ts freezes notice_days). */
+function snapshotNoticeDays(snapshot: Record<string, unknown>): number | null {
+  const value = snapshot.notice_days ?? snapshot.noticeDays;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 function signingWithdrawalLastDay(right: ContractWithdrawalRight | null, storedDeadline: string | null | undefined, signedAt: string | null): string | null {
   if (right === 'none') return null;
   const stored = withdrawalLastDayForDisplay(storedDeadline ?? null);
@@ -750,7 +756,8 @@ export async function loadSigningContractTerms(receipt: OnlineSignatureReceipt) 
   return {
     bindingMonths: price.bindingMonths,
     noticeMonths: price.noticeMonths,
-    contractPeriod: contractBillingEndText({ endsAt: receipt.ends_at, bindingMonths: price.bindingMonths, noticeMonths: price.noticeMonths, automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot) }),
+    noticeDays: snapshotNoticeDays(receipt.pricing_snapshot),
+    contractPeriod: contractBillingEndText({ endsAt: receipt.ends_at, bindingMonths: price.bindingMonths, noticeMonths: price.noticeMonths, noticeDays: snapshotNoticeDays(receipt.pricing_snapshot), automaticRenewal: snapshotAutomaticRenewal(receipt.pricing_snapshot) }),
     withdrawal,
   };
 }
@@ -1037,6 +1044,7 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     variableFeeOrePerKwh: price.variableFeeOrePerKwh,
     bindingMonths: price.bindingMonths,
     noticeMonths: price.noticeMonths,
+    noticeDays: snapshotNoticeDays(receipt.pricing_snapshot),
     legalVersions,
     powerOfAttorney: legalChoices.powerOfAttorney,
     powerOfAttorneyValidity: archivedPoa?.validity ?? null,

@@ -138,7 +138,7 @@ export async function companyEmailContext(
 }> {
   const primaryCompanyResult = await supabaseService
     .from("companies")
-    .select("name,support_email,primary_contact_email,phone,website,branding,customer_portal_url")
+    .select("name,legal_name,org_number,address_line_1,postal_code,city,support_email,primary_contact_email,phone,website,branding,customer_portal_url")
     .eq("id", companyId)
     .maybeSingle();
   const companyResult =
@@ -227,6 +227,8 @@ export async function companyEmailContext(
     clean(lockedLegalParty.legal_name) ??
     clean(lockedCommunication.legal_name) ??
     clean(profile.legal_name) ??
+    // AVT-039: the company's registered legal name before its display name.
+    clean(data?.legal_name) ??
     clean(data?.name) ??
     "din elhandlare";
   const brandName =
@@ -249,7 +251,13 @@ export async function companyEmailContext(
     clean(lockedAddress.address) ??
     clean(profileAddress.formatted) ??
     clean(profileAddress.text) ??
-    clean(profileAddress.address);
+    clean(profileAddress.address) ??
+    // AVT-039: the company's registered address as the last source.
+    clean(
+      [clean(data?.address_line_1), [clean(data?.postal_code), clean(data?.city)].filter(Boolean).join(" ")]
+        .filter(Boolean)
+        .join(", "),
+    );
   const senderName =
     clean(lockedCommunication.sender_name) ??
     clean(settings.sender_name) ??
@@ -267,7 +275,8 @@ export async function companyEmailContext(
     brand_name: brandName,
     organization_number:
       clean(lockedLegalParty.organization_number) ??
-      clean(profile.organization_number),
+      clean(profile.organization_number) ??
+      clean(data?.org_number),
     postal_address: postalAddress,
     phone:
       clean(lockedLegalParty.phone) ??
