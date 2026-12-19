@@ -85,6 +85,8 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
+const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
+
 const source = {
   id: 'source', company_id: 'tenant', environment: 'test',
   direction: 'inbound', message_family: 'PRODAT', message_received_at: '2026-11-18T12:00:00Z',
@@ -345,7 +347,6 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
 })
 
 it('stores one expiry across concurrent recovery attempts and rejects a conflicting record', async () => {
-  const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
   port.event.mockImplementation(createEdielMessageEvent)
   timer().status = 'expired'
   port.rows.ediel_messages = [source]
@@ -370,7 +371,6 @@ it('stores one expiry across concurrent recovery attempts and rejects a conflict
 })
 
 it('shares the original expiry key with recovery and keeps terminal notes independent', async () => {
-  const { createEdielMessageEvent } = await vi.importActual<typeof import('@/lib/ediel/db')>('@/lib/ediel/db')
   port.event.mockImplementation(createEdielMessageEvent)
   await expect(settle(plan.contrlDueAt)).resolves.toMatchObject({ expired: 1 })
   const events = port.rows.ediel_message_events
