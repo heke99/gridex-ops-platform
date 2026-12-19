@@ -414,6 +414,69 @@ describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer',
     assertNoPhysicalEffects()
   })
 
+  it.each(['same', 'different'])('holds ambiguity from a newer open case on %s contract', async kind => {
+    setup(profile)
+    const n = boundary.own
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === n.switch)!
+    boundary.rows.supplier_switch_requests.push({ ...row, id: id(99001), created_at: '2026-10-02T00:00:00Z',
+      customer_contract_id: kind === 'same' ? n.contract : id(99002) })
+    boundary.snapshot()
+    const result = await run()
+    expect(result.prepared).toBe(false)
+    expect(result.blockerReason).toContain('Z01 kräver ett entydigt val')
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['missing', 'different', 'conflicting'])('blocks a single open case with %s agreement linkage', async kind => {
+    setup(profile)
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === boundary.own.switch)!
+    if (kind === 'conflicting') row.contract_id = id(99002)
+    else row.customer_contract_id = kind === 'missing' ? null : id(99002)
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['different', 'revoked', 'no grid access'])('rejects a %s authorization document before drafting', async kind => {
+    setup(profile)
+    const n = boundary.own
+    if (kind === 'different') {
+      boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = boundary.sibling.authorization
+    } else {
+      if (kind === 'no grid access') boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.covers_grid_owner_data = false
+      else boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.revoked_at = '2026-10-01T10:00:00Z'
+    }
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each([true, false])('requires a ready contract without a document, readiness %s', async ready => {
+    setup(profile)
+    const n = boundary.own
+    boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = null
+    boundary.rows.customer_contract_lifecycle_readiness_v.find(row => row.customer_contract_id === n.contract)!.agreement_ready = ready
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(ready)
+    if (!ready) assertNoPhysicalEffects()
+  })
+
+  it('does not require access to supplier contract data for grid-owner information', async () => {
+    setup(profile)
+    boundary.rows.authorization_scopes.find(row => row.id === boundary.own.scope)!.covers_current_supplier_contract = false
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(true)
+  })
+
+  it.each(['site_id', 'customer_site_id', 'metering_point_id'])('holds conflicting switch %s', async column => {
+    setup(profile)
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === boundary.own.switch)!
+    row[column] = column === 'metering_point_id' ? boundary.sibling.point : boundary.sibling.site
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
   it('stores its own physical tuple and queues the same source-bound message without business effects', async () => {
     setup(profile)
     const result = await run()

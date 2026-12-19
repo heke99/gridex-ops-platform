@@ -14,6 +14,7 @@ import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/references'
 import type { CreateEdielMessageInput } from '@/lib/ediel/types'
 import {
+  resolveAuthorizationForOperation,
   resolveCustomerSiteProcessContext,
   resolveProdatCustomerProcessVariant,
 } from '@/lib/customer-operations/customerSiteProcessContext'
@@ -38,6 +39,30 @@ export type CustomerMasterdataZ01RenderRequest = {
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+// Check both site columns. The site query matches either one, which can
+// otherwise admit a case whose second link points to a different facility.
+async function unambiguousSwitch(site: Awaited<ReturnType<typeof resolveCustomerSiteProcessContext>>) {
+  if ('selectionReady' in site && site.selectionReady !== true) return false
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const { data, error } = await supabaseService.from('supplier_switch_requests')
+    .select('id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,requested_start_date')
+    .eq('company_id', site.companyId)
+    .eq('customer_id', site.customerId)
+    .or(`site_id.eq.${site.siteId},customer_site_id.eq.${site.siteId}`)
+    .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
+    .limit(2)
+  if (error || !data || data.length > 1) return false
+  const sources = site.evidence?.field_sources as JsonRecord | undefined
+  if (sources && sources.switch_request !== (data.length ? `supplier_switch_requests:${data[0].id}` : null)) return false
+  if (!data.length) return true
+  const row = data[0]
+  if ([row.site_id, row.customer_site_id].some(id => id && id !== site.siteId)) return false
+  if (row.metering_point_id && row.metering_point_id !== site.meteringPointId) return false
+  if (row.requested_start_date && row.requested_start_date !== site.requestedStartDate) return false
+  const links = [clean(row.contract_id), clean(row.customer_contract_id)].filter(Boolean)
+  return links.length ? links.every(id => id === site.contractId) : !site.contractId
 }
 
 function date102(value?: string | null): string | null {
@@ -120,8 +145,24 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     throw new Error('PRODAT Z01 kan inte byggas utan anläggnings-id/mätpunkt.')
   }
 
-  if ('selectionReady' in siteProcess && siteProcess.selectionReady !== true) {
+  if (!(await unambiguousSwitch(siteProcess))) {
     throw new Error('Z01 kräver ett entydigt val av anläggning, mätpunkt och ärende.')
+  }
+  if (input.dataRequest.authorization_document_id != null) {
+    // A grid-owner request needs access to facility information. A grant
+    // covering only the current supplier contract is insufficient.
+    const grant = await resolveAuthorizationForOperation({
+      companyId,
+      customerId: input.dataRequest.customer_id,
+      siteId: input.dataRequest.site_id,
+      contractId: siteProcess.contractId,
+      requiredScope: 'facility_information',
+    })
+    if (!grant.allowed || !grant.authorizationId || grant.authorizationId !== input.dataRequest.authorization_document_id) {
+      throw new Error('Z01 saknar giltig behörighet för nätägaruppgifter på angivet dokument.')
+    }
+  } else if (!siteProcess.contractReady || !siteProcess.contractId) {
+    throw new Error('Z01 saknar verifierat avtal eller fullmakt.')
   }
   const requestedPoint = clean(input.dataRequest.metering_point_id)
   const requestedOwner = clean(input.dataRequest.grid_owner_id)

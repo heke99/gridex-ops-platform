@@ -1,9 +1,12 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 const state=vi.hoisted(()=>({siteCountry:'SE' as string|null,customer:{} as Record<string,unknown>, customerLifeEvent:null as Record<string,unknown>|null, customerMasterdata:null as Record<string,unknown>|null, envelope:null as Record<string,unknown>|null,sourceRpc:vi.fn(),receiverSource:vi.fn(),realEnvelope:false}))
 vi.mock('@/lib/actor-registry/registryMarketSource',()=>({requireRegistryDispatchSource:state.receiverSource}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc, from(table:string) {
+  if (table !== 'supplier_switch_requests') throw new Error(table)
+  return {eq(){return this}, select(){return this}, or(){return this}, in(){return this}, limit(){return {data:[],error:null}}}
+}}}))
 vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:state.siteCountry,move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
-vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
+vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'SITE',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
 vi.mock('@/lib/ediel/core/versionRegistry',()=>({resolveCanonicalOutboundVersion:vi.fn(async()=> 'E2SE6A')}))
 vi.mock('@/lib/ediel/messages',async(importActual)=>{const actual=await importActual<typeof import('@/lib/ediel/messages')>();return {buildEdifactEnvelope:vi.fn((input)=>{state.envelope=input;return state.realEnvelope?actual.buildEdifactEnvelope(input):{raw:'WIRE',interchangeReference:'I',payloadPreflight:{}}})}})
 vi.mock('@/lib/ediel/references',async(importActual)=>({...await importActual<typeof import('@/lib/ediel/references')>(),computeOutboundAckDueAt:()=>null,deriveEdielAckDefaults:()=>({requiresContrl:true,requiresAperak:true,contrlStatus:'pending',aperakStatus:'pending',utiltsErrStatus:'not_required'})}))
