@@ -1,4 +1,4 @@
-// Contract review 2026-12-17: AVT-075 (selection), AVT-078 (queue lock), AVT-079, AVT-081 (queue binding)
+// Contract review 2026-12-17: AVT-075 (selection), AVT-078 (queue lock), AVT-079, AVT-081 (queue binding), AVT-083
 // One purpose decision rule from the signed scope list for selection,
 // display (poaScopeAllows is the readiness consumer) and sending.
 import { createHash } from 'node:crypto'
@@ -122,5 +122,25 @@ describe('AVT-081 the queued first request carries its sender binding', () => {
       from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example',
       agent_company_id: CO, agent_organization_number: '559999-9984', agent_role: 'tenant_power_of_attorney_agent',
     })
+  })
+})
+
+describe('AVT-083 the attached_to_email event is verified, never ignored', () => {
+  it('records the event with the locked attachment hash on a fresh queue', async () => {
+    const db = seed([poa()]); port.db = db
+    expect((await run()).status).toBe('manual_email_queued')
+    const event = db.tables.power_of_attorney_events.find((row) => row.event_type === 'attached_to_email')!
+    const attachment = (db.tables.manual_email_outbox[0].attachments as Row[])[0]
+    expect(event).toMatchObject({ company_id: CO, power_of_attorney_id: POA,
+      payload: { email_outbox_id: db.tables.manual_email_outbox[0].id, attachment_sha256: attachment.expected_sha256 } })
+  })
+  it('stops the fresh queue row and puts the case on review when the event write fails', async () => {
+    const db = seed([poa()]); port.db = db
+    db.hooks.push(({ table, op }) => table === 'power_of_attorney_events' && op === 'insert' ? { code: '57014', message: 'synthetic write failure' } : null)
+    const result = await run()
+    expect(result).toMatchObject({ status: 'needs_review', nextAction: { code: 'poa_attachment_event_not_recorded' } })
+    expect(db.tables.manual_email_outbox[0]).toMatchObject({ status: 'failed', last_error_code: 'poa_attachment_event_not_recorded' })
+    expect((db.tables.manual_email_outbox[0].attachments as Row[])[0].content).toBeUndefined()
+    expect(db.tables.grid_owner_information_requests[0].status).toBe('needs_review')
   })
 })
