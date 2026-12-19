@@ -10,7 +10,7 @@ type Filter = [string, string, unknown]
 const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   reads: [] as Array<{ company: string; table: string; filters: Filter[] }>,
-  rpc: null as unknown as ReturnType<typeof vi.fn>,
+  rpc: null as unknown as ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>,
   context: null as unknown as Row,
   user: { id: '' } as { id: string } | null,
 }))
@@ -60,7 +60,7 @@ const poa = (id: string, company: string, customer: string, extra: Row = {}): Ro
 beforeEach(() => {
   io.reads.length = 0
   io.user = { id: USER }
-  io.rpc = vi.fn(async (_name: string, args: Row) => ({ data: { power_of_attorney_id: args.p_power_of_attorney_id, status: 'revoked', revoked_at: '2026-12-19T12:00:00Z', replayed: false }, error: null }))
+  io.rpc = vi.fn(async (...args: unknown[]) => ({ data: { power_of_attorney_id: (args[1] as Row).p_power_of_attorney_id, status: 'revoked', revoked_at: '2026-12-19T12:00:00Z', replayed: false }, error: null }))
   io.tables = {
     powers_of_attorney: [
       poa(POA_VALID, A, CUSTOMER_A),

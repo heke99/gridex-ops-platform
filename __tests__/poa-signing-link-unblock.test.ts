@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Call = { kind: 'select' | 'update'; company: string; table: string; values?: unknown; filters: Array<[string, ...unknown[]]> }
 const mocks = vi.hoisted(() => ({ calls: [] as Call[], results: {} as Record<string, unknown>,
-  rpc: null as unknown as ReturnType<typeof vi.fn> }))
+  rpc: null as unknown as ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>> }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (...args: unknown[]) => mocks.rpc(...args) } }))

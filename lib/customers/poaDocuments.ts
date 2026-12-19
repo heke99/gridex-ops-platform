@@ -162,7 +162,7 @@ export function poaArchiveVersions(archive: unknown): PoaArchiveVersion[] {
 function nextPoaArchiveVersions(previousArchive: Row, current: Omit<PoaArchiveVersion, 'version'>): PoaArchiveVersion[] {
   // The same bytes at the same path are the same version, never a new one.
   const prior = poaArchiveVersions(previousArchive).filter((entry) => !(entry.path === current.path && entry.sha256 === current.sha256))
-  return [...prior.map(({ version: _version, ...entry }) => entry), current].map((entry, index) => ({ ...entry, version: index + 1 }))
+  return [...prior, current].map((entry, index) => ({ ...entry, version: index + 1 }))
 }
 
 /** Which parts of a generated PDF came from evidence frozen at acceptance. */
@@ -507,7 +507,9 @@ export async function readPoaOriginalVersions(scope: PoaDocumentScope): Promise<
   const currentPath = clean(poa.document_path)
   const reads: PoaOriginalVersionRead[] = []
   // query-loop-budget: one storage read per archived version of one fullmakt
-  for (const { source_path: _source, ...entry } of poaArchiveVersions(archive)) {
+  for (const version of poaArchiveVersions(archive)) {
+    const entry = { version: version.version, path: version.path, sha256: version.sha256, saved_at: version.saved_at,
+      original_upload: version.original_upload, evidence_sha256: version.evidence_sha256, evidence_fingerprint_version: version.evidence_fingerprint_version }
     const base = { ...entry, current: entry.path === currentPath }
     const owner = archiveOwner(entry.path, scope)
     // A version under a merged customer's prefix is accepted only as the current
