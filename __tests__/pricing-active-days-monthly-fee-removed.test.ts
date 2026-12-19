@@ -68,15 +68,15 @@ const storedSnapshot = {
 };
 
 const underlay: BillingUnderlayInput = {
-  id: "underlay-1",
   companyId: "company-1",
   customerId: "customer-1",
+  meteringPointId: null,
+  priceArea: "SE3",
+  quantityKwh: 100,
   periodStart: "2026-09-15",
   periodEnd: "2026-10-01",
   activeFrom: "2026-09-15",
-  quantityKwh: 100,
-  priceArea: "SE3",
-} as BillingUnderlayInput;
+};
 
 describe("monthly fee for active days (B2)", () => {
   it("is refused for new saves and other rules are accepted", () => {
