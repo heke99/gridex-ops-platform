@@ -179,7 +179,7 @@ describe('ångerfunktionen i kundportalen', () => {
     await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
   })
 
-  // masterplan: F005 (huvudplan H32)
+  // Huvudplan H32 — F005
   it('sparar vem som ångrade, och ett nytt tryck ger samma kvitto i stället för en ny ånger', async () => {
     const pending = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
       VALUES ($1,$2,'2027-04-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
