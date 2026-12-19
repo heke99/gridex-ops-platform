@@ -5,17 +5,19 @@
 // fullmakt covers the switch and getting information: customer and facility
 // data from the grid owner, including requesting the anläggnings-id, and the
 // current contract from the current supplier, including binding and notice end
-// and when the customer can switch. When the partner states that the customer
-// also allowed facility lookup, metering data is added. A move-out fullmakt
-// keeps its own scope and gets no switch or information rights here.
+// and when the customer can switch. A move-out fullmakt (owner decision
+// 2026-12-19) keeps its own scope 'move_out' and gives the same information
+// rights, with when the customer can move instead of switch; it never gives the
+// switch. When the partner states that the customer also allowed facility
+// lookup, metering data is added to either.
 //
 // The partner's PDF is not Gridex's signed text. The scope list is therefore
 // frozen as declared by the partner for its uploaded document, and the
 // database records that basis (gridex_partner_poa_scope_snapshot_v1,
-// 20261219570000). The coverage of the list is the shared rule in
+// 20261219570000, move-out 20261219590000). The coverage of the list is the shared rule in
 // lib/customers/poaPurposes. Pure: no server or database access.
 
-import { POA_PURPOSE_LABELS, poaPurposeKeysFromScopes, type PoaPurposeKey } from '@/lib/customers/poaPurposes'
+import { poaPurposeKeysFromScopes, poaPurposeLabel, type PoaPurposeKey } from '@/lib/customers/poaPurposes'
 
 export type PartnerPoaTransactionType = 'SWITCH' | 'MOVE_OUT'
 
@@ -37,19 +39,13 @@ export function partnerPoaFacilityLookup(value: unknown): boolean {
 }
 
 /**
- * The frozen scope list of a partner fullmakt. Supplier switch: ['supplier_switch'],
- * plus 'facility_information_lookup' when the partner states it. Move-out: no list
- * (the row keeps scope 'move_out' and gives no information rights); facility lookup
- * is refused with a move-out.
+ * The frozen scope list of a partner fullmakt: ['supplier_switch'] for a switch,
+ * ['move_out'] for a move-out (never the switch), plus 'facility_information_lookup'
+ * when the partner states it.
  */
 export function partnerPoaSignedScopes(transactionType: PartnerPoaTransactionType, facilityLookup: boolean): string[] {
-  if (transactionType === 'MOVE_OUT') {
-    if (facilityLookup) {
-      throw new PartnerPoaScopeError('facility_information_lookup can only be sent with transaction_type SWITCH.', 'poa_facility_lookup_requires_switch')
-    }
-    return []
-  }
-  return facilityLookup ? ['supplier_switch', 'facility_information_lookup'] : ['supplier_switch']
+  const scope = PARTNER_POA_SCOPE_BY_TRANSACTION[transactionType]
+  return facilityLookup ? [scope, 'facility_information_lookup'] : [scope]
 }
 
 /** The partner's declaration as stored in evidence_payload.scope_declaration; the database completes and checks it. */
@@ -61,7 +57,7 @@ export type PartnerPoaPurpose = { code: PoaPurposeKey; text: string }
 
 /** What the stored scope list covers, in the fixed order and with the shared customer wording. */
 export function partnerPoaPurposes(scopes: readonly unknown[]): PartnerPoaPurpose[] {
-  return poaPurposeKeysFromScopes(scopes).map((code) => ({ code, text: POA_PURPOSE_LABELS[code] }))
+  return poaPurposeKeysFromScopes(scopes).map((code) => ({ code, text: poaPurposeLabel(code, scopes) }))
 }
 
 /** True when a stored list holds exactly the expected scopes (order and duplicates ignored). */

@@ -56,6 +56,27 @@ Tenant isolation invariants: the API token's `company_id` controls all access;
 `legal_text_version_id`, contracts, customers and POA must belong to the same
 tenant. The service role key is server-side only and never exposed to the browser.
 
+## What a fullmakt covers
+
+One rule, in `lib/customers/poaPurposes.ts` and in the database
+(`gridex_protect_authorization_scope_coverage`,
+`gridex_authorization_scope_insert_coverage_v1`, last changed by
+`20261219590000`). The signed scope list gives:
+
+| Signed scope | Grid-owner data (incl. anläggnings-id) | Current supplier's contract | Metering data | Supplier switch |
+|---|---|---|---|---|
+| `supplier_switch` | yes | yes (binding, notice end, when the customer can switch) | no | yes |
+| `move_out` | yes | yes (binding, notice end, when the customer can move) | no | **never** |
+| `facility_information_lookup` | yes | no | yes | no |
+
+Scopes add up: `move_out` with `facility_information_lookup` also covers
+metering data. A move-out fullmakt never starts a switch: the switch requires
+scope `supplier_switch` (`gridex_supplier_switch_power_of_attorney_v1`).
+Today only the partner API creates move-out fullmakter (`transaction_type`
+`MOVE_OUT`); every text (fullmakt PDF layout 4, confirmation mails, signing-link
+page, contract PDF, staff register, partner OpenAPI `purposes`) lists the
+purposes from the shared labels.
+
 ## Flow 1 — Sign contract through a tenant website
 
 1. Website calls `GET /api/v1/website/public-contracts` (or

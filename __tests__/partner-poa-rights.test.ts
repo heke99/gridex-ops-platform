@@ -146,12 +146,13 @@ const { handleSimplePartnerApi } = await import('@/lib/partner-api/simple')
 const { handlePartnerApi } = await import('@/lib/partner-api/core')
 const { getSignedPowerOfAttorneyCoverage, ensureAuthorizationScopeFromPowerOfAttorney } = await import('@/lib/operations/powerOfAttorneyWorkflow')
 const { partnerPoaPurposes, PARTNER_DECLARED_SCOPE_NOTE, isPartnerDeclaredPoaScope } = await import('@/lib/partner-api/poaScope')
-const { POA_PURPOSE_LABELS, poaPurposeLabels, storedPoaScopes } = await import('@/lib/customers/poaPurposes')
+const { POA_PURPOSE_LABELS, poaCoverageFromScopes, poaPurposeLabels, storedPoaScopes } = await import('@/lib/customers/poaPurposes')
 const { partnerOpenApi } = await import('@/lib/partner-api/openApi')
 
 const read = (file: string) => fs.readFileSync(file, 'utf8')
 const schema = read('supabase/schema.sql')
 const MIGRATION = read('supabase/migrations/20261219570000_partner_poa_scope_snapshot.sql')
+const MOVE_OUT_MIGRATION = read('supabase/migrations/20261219590000_move_out_poa_information_rights.sql')
 const PARTNER_CONTRACT = read('supabase/migrations/20261203080000_partner_contract_auto_renew_term.sql')
 const sliceBetween = (text: string, start: string, end: string) => {
   const from = text.indexOf(start)
@@ -205,6 +206,8 @@ beforeAll(async () => {
   await db.exec(sliceBetween(PARTNER_CONTRACT, 'CREATE OR REPLACE FUNCTION public.gridex_create_partner_contract_v1(', '\n$$;'))
   await db.exec(read('supabase/migrations/20261219420000_poa_api_validity_choice.sql'))
   await db.exec(MIGRATION)
+  // Owner decision 2026-12-19: a move-out fullmakt gives the same information rights (20261219590000).
+  await db.exec(MOVE_OUT_MIGRATION)
   // Bounded fixture: the registration's own fullmakt INSERT, verbatim, with fixed customer/site/contract.
   const poaInsert = sliceBetween(PARTNER_CONTRACT, '    insert into public.powers_of_attorney(', 'into v_poa_id, v_poa_reference;')
   await db.exec(`create or replace function public.gridex_create_partner_contract_v1(p_company_id uuid, p_api_client_id uuid, p_payload jsonb)
@@ -331,26 +334,6 @@ describe('partner fullmakt gives the same rights as every other fullmakt', () =>
     expect((await q(`select current_setting('gridex.partner_poa_facility_lookup', true) as value`))[0].value || null).toBeNull()
   })
 
-  it('a move-out keeps its own scope, gets no list and no information rights; facility lookup with it is refused', async () => {
-    for (const create of [simplePoa, corePoa]) {
-      const response = (await create(A, { transaction_type: 'MOVE_OUT' }))!
-      expect(response.status).toBe(201)
-      const body = await response.json()
-      expect(body.purposes ?? body.data.purposes).toEqual([])
-    }
-    const rows = await storedPoas(A)
-    // Core used to store supplier_switch for MOVE_OUT (OPS-1811-25 class); both surfaces now store move_out.
-    expect(rows.map((row) => [row.scope, row.signed_scope_snapshot])).toEqual([['move_out', []], ['move_out', []]])
-    expect(await staffVerify(A, rows[0])).toBeNull()
-    for (const create of [simplePoa, corePoa]) {
-      const refused = (await create(B, { transaction_type: 'MOVE_OUT', facility_information_lookup: true }))!
-      expect(refused.status).toBe(422)
-      expect((await refused.json()).error.code).toBe('poa_facility_lookup_requires_switch')
-    }
-    expect(h.uploads).toBe(2)
-    expect(await storedPoas(B)).toEqual([])
-  })
-
   it('refuses a facility lookup that is not a boolean and an unknown core transaction type before any upload', async () => {
     for (const create of [simplePoa, corePoa]) {
       const response = (await create(A, { facility_information_lookup: 'yes' }))!
@@ -384,6 +367,12 @@ describe('the database keeps the partner list honest (20261219570000)', () => {
       expect(await failure(insertPartner(company, { scope: 'move_out', signed_scope_snapshot: SWITCH, evidence_payload: { transaction_type: 'MOVE_OUT' } })))
         .toBe('partner_poa_scope_snapshot_mismatch')
       expect(await failure(insertPartner(company, { evidence_payload: { transaction_type: 'MOVE_OUT' } }))).toBe('partner_poa_move_out_scope_mismatch')
+      expect(await failure(insertPartner(company, { scope: 'move_out', evidence_payload: { transaction_type: 'SWITCH' } }))).toBe('partner_poa_switch_scope_mismatch')
+      expect(await failure(insertPartner(company, { scope: 'move_out', signed_scope_snapshot: ['move_out', 'metering_data'], evidence_payload: { transaction_type: 'MOVE_OUT' } })))
+        .toBe('partner_poa_scope_snapshot_mismatch')
+      // Any other scope still gets no list, and no facility lookup.
+      expect(await failure(insertPartner(company, { scope: 'move_in', evidence_payload: { transaction_type: 'MOVE_IN', scope_declaration: { facility_information_lookup: true } } })))
+        .toBe('partner_poa_facility_lookup_requires_switch')
       expect(await failure(insertPartner(company, { evidence_payload: { transaction_type: 'SWITCH', scope_declaration: { facility_information_lookup: 'true' } } })))
         .toBe('partner_poa_scope_declaration_invalid')
     }
@@ -413,6 +402,8 @@ describe('the database keeps the partner list honest (20261219570000)', () => {
     expect(await failure(db.exec(MIGRATION))).toBe('partner_contract_poa_insert_preimage_changed')
     await db.exec('rollback')
     await db.exec(fixture)
+    // The re-run of 20261219570000 put its own trigger body back; the move-out migration accepts it and replaces it again.
+    await db.exec(MOVE_OUT_MIGRATION)
   })
 
   it('the contract wrapper is service-role only and not executable by anon or authenticated', async () => {
@@ -422,6 +413,157 @@ describe('the database keeps the partner list honest (20261219570000)', () => {
     for (const role of ['anon', 'authenticated']) {
       for (const fn of ['gridex_create_partner_contract_with_poa_scope_v1(uuid,uuid,jsonb,jsonb)', 'gridex_partner_poa_scope_snapshot_v1()']) {
         expect((await q(`select has_function_privilege($1, $2, 'execute') as allowed`, [role, `public.${fn}`]))).toEqual([{ allowed: false }])
+      }
+    }
+  })
+})
+
+// Owner decision 2026-12-19 (20261219590000): a move-out fullmakt gives the same
+// information rights as a switch: grid-owner data (incl. anläggnings-id) and the
+// current supplier's contract (incl. binding, notice end and when the customer can
+// move); a stated facility lookup adds metering data. It never gives switch rights.
+describe('a move-out fullmakt gives information rights, never switch rights (20261219590000)', () => {
+  const MOVE = ['move_out']
+  const MOVE_LOOKUP = ['move_out', 'facility_information_lookup']
+  const MOVE_CODES = ['move_out', 'grid_owner_data', 'current_supplier_contract']
+
+  it.each([
+    ['simple upload', simplePoa], ['core upload', corePoa],
+  ] as const)('%s: a move-out gets grid-owner data and the current contract, with facility lookup also metering data, in both companies', async (_name, create) => {
+    for (const [company, lookup] of [[A, false], [B, true], [A, true], [B, false]] as const) {
+      await db.exec('delete from public.authorization_scopes; delete from public.powers_of_attorney;')
+      const response = (await create(company, { transaction_type: 'MOVE_OUT', ...(lookup ? { facility_information_lookup: true } : {}) }))!
+      const body = await response.json()
+      if (response.status !== 201) throw new Error(JSON.stringify(body))
+      const purposes = body.purposes ?? body.data.purposes
+      expect(purposes).toEqual(partnerPoaPurposes(lookup ? MOVE_LOOKUP : MOVE))
+      expect(purposes.map((purpose: Row) => purpose.code)).toEqual(lookup ? [...MOVE_CODES, 'metering_data'] : MOVE_CODES)
+      expect(purposes.map((purpose: Row) => purpose.code)).not.toContain('supplier_switch')
+      const [poa] = await storedPoas(company)
+      expect(poa).toMatchObject({ company_id: company, scope: 'move_out', signed_scope_snapshot: lookup ? MOVE_LOOKUP : MOVE,
+        scope_summary: { scopes: lookup ? MOVE_LOOKUP : MOVE, scope_basis: 'partner_declared', declared_by: 'partner_api' } })
+      expect(poa.evidence_payload).toMatchObject({ transaction_type: 'MOVE_OUT', scope_declaration: { facility_information_lookup: lookup,
+        gridex_signed_text: false, document_sha256: poa.document_hash, scopes: lookup ? MOVE_LOOKUP : MOVE } })
+      expect(await staffVerify(company, poa)).toEqual({ coverage: lookup ? FULL_WITH_METERING : FULL,
+        scope: { company_id: company, ...(lookup ? FULL_WITH_METERING : FULL), signed_scope_snapshot: [...(lookup ? MOVE_LOOKUP : MOVE)].sort() } })
+      // The other company has nothing and cannot verify it.
+      const other = company === A ? B : A
+      expect(await storedPoas(other)).toEqual([])
+      expect(await getSignedPowerOfAttorneyCoverage({ companyId: other, customerId: poa.customer_id, powerOfAttorneyId: poa.id })).toBeNull()
+    }
+  })
+
+  it.each([
+    ['simple contract', simpleContract], ['core contract', coreContract],
+  ] as const)('%s: the registration fullmakt for a move-out gets the move-out list and its rights', async (_name, create) => {
+    for (const [company, lookup] of [[A, true], [B, false]] as const) {
+      const response = (await create(company, { transaction_type: 'MOVE_OUT', ...(lookup ? { facility_information_lookup: true } : {}) }))!
+      const body = await response.json()
+      if (response.status !== 201) throw new Error(JSON.stringify(body))
+      expect((body.power_of_attorney ?? body.data.power_of_attorney).purposes).toEqual(partnerPoaPurposes(lookup ? MOVE_LOOKUP : MOVE))
+      const [poa] = await storedPoas(company)
+      expect(poa).toMatchObject({ scope: 'move_out', signed_scope_snapshot: lookup ? MOVE_LOOKUP : MOVE })
+      expect(await staffVerify(company, poa)).toMatchObject({ coverage: lookup ? FULL_WITH_METERING : FULL })
+    }
+    expect((await q(`select current_setting('gridex.partner_poa_facility_lookup', true) as value`))[0].value || null).toBeNull()
+  })
+
+  it.each(['partner_api', 'website', 'admin_manual', 'manual_pdf_upload', 'customer_portal_sync', 'ops_online_signature', 'poa_signing_link'])(
+    'source %s: a move-out list gives grid-owner data and the current contract, facility lookup adds metering data', async (source) => {
+      for (const [company, list] of [[A, MOVE], [B, MOVE_LOOKUP]] as const) {
+        const columns: Row = { company_id: company, customer_id: CUSTOMER[company], source, status: 'signed', scope: 'move_out',
+          accepted_at: new Date().toISOString(), signed_at: new Date().toISOString(), signed_scope_snapshot: list,
+          evidence_payload: { transaction_type: 'MOVE_OUT', ...(source === 'partner_api' && list.length > 1 ? { scope_declaration: { facility_information_lookup: true } } : {}) } }
+        const names = Object.keys(columns)
+        const [poa] = await q(`insert into public.powers_of_attorney (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')})
+          returning id, customer_id, scope, signed_scope_snapshot`, names.map((name) => param(columns[name])))
+        expect(poa.signed_scope_snapshot).toEqual(list)
+        const verified = await staffVerify(company, poa)
+        expect(verified?.coverage).toEqual(list.length > 1 ? FULL_WITH_METERING : FULL)
+        expect(verified?.scope).toMatchObject({ company_id: company, ...(list.length > 1 ? FULL_WITH_METERING : FULL) })
+      }
+      expect(await q('select company_id, count(*)::int as n from public.authorization_scopes group by company_id order by company_id'))
+        .toEqual([{ company_id: A, n: 1 }, { company_id: B, n: 1 }])
+    })
+
+  it('the Z03 gate never accepts a move-out fullmakt, in either company; the switch fullmakt still passes', async () => {
+    await db.exec(`create table if not exists public.customer_contracts (id uuid primary key, company_id uuid, customer_id uuid, site_id uuid,
+        customer_site_id uuid, metering_point_id uuid);
+      create table if not exists public.metering_points (id uuid primary key, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid);
+      delete from public.customer_contracts;`)
+    await db.exec(sliceBetween(schema, 'CREATE FUNCTION public.gridex_supplier_switch_power_of_attorney_v1(', '\n$$;'))
+    for (const company of [A, B]) {
+      const contract = company === A ? 'f0000000-0000-4000-8000-00000000000a' : 'f0000000-0000-4000-8000-00000000000b'
+      await q(`insert into public.customer_contracts values ($1, $2, $3, $4, $4, null)`, [contract, company, CUSTOMER[company], SITE[company]])
+      const insert = (scope: string, transaction: string, list: string[]) => q(`insert into public.powers_of_attorney (company_id, customer_id, site_id,
+          customer_site_id, contract_id, customer_contract_id, source, status, scope, accepted_at, signed_at, signed_scope_snapshot, evidence_payload)
+        values ($1, $2, $3, $3, $4, $4, 'partner_api', 'signed', $5, now() - interval '1 minute', now() - interval '1 minute', $6::jsonb, $7::jsonb)
+        returning id`, [company, CUSTOMER[company], SITE[company], contract, scope, JSON.stringify(list), JSON.stringify({ transaction_type: transaction,
+          scope_declaration: { facility_information_lookup: list.includes('facility_information_lookup') } })])
+      const gate = async () => (await q(`select public.gridex_supplier_switch_power_of_attorney_v1($1, $2) as id`, [company, contract]))[0].id
+      await insert('move_out', 'MOVE_OUT', MOVE_LOOKUP)
+      expect(await gate()).toBeNull()
+      const [switchPoa] = await insert('supplier_switch', 'SWITCH', SWITCH)
+      expect(await gate()).toBe(switchPoa.id)
+      // A newer move-out does not stand in for the switch either: the gate only reads switch rows.
+      await insert('move_out', 'MOVE_OUT', MOVE)
+      expect(await gate()).toBe(switchPoa.id)
+      // The other company's contract is not reachable with this company.
+      expect((await q(`select public.gridex_supplier_switch_power_of_attorney_v1($1, $2) as id`, [company === A ? B : A, contract]))[0].id).toBeNull()
+    }
+  })
+})
+
+describe('the coverage rule is the same in TypeScript, the insert check and the update rule (20261219520000, 20261219590000)', () => {
+  const LISTS = [['supplier_switch'], ['move_out'], ['move_out', 'facility_information_lookup'], ['supplier_switch', 'facility_information_lookup'],
+    ['facility_information_lookup'], ['grid_owner_data'], ['current_supplier_contract'], ['metering_data'], ['move_out', 'metering_data'],
+    ['supplier_switch', 'move_out'], ['other_scope']]
+  const flips = (flags: { grid: boolean; contract: boolean; metering: boolean }) => (['grid', 'contract', 'metering'] as const)
+    .map((key) => ({ ...flags, [key]: !flags[key] }))
+  const insertScope = (company: string, list: string[], flags: { grid: boolean; contract: boolean; metering: boolean }) =>
+    q(`insert into public.authorization_scopes(company_id, customer_id, scope_type, status, covers_grid_owner_data, covers_current_supplier_contract,
+      covers_metering_data, signed_scope_snapshot) values ($1, $2, 'supplier_switch_data', 'active', $3, $4, $5, $6::jsonb) returning id`,
+    [company, CUSTOMER[company], flags.grid, flags.contract, flags.metering, JSON.stringify(list)])
+
+  it('a new scope row is accepted with exactly the TypeScript coverage and refused with any other, in both companies', async () => {
+    for (const company of [A, B]) {
+      for (const list of LISTS) {
+        const flags = flagsOf(poaCoverageFromScopes(list))
+        for (const wrong of flips(flags)) {
+          expect(await failure(insertScope(company, list, wrong))).toBe('authorization_scope_coverage_must_match_signed_scopes')
+        }
+        await insertScope(company, list, flags)
+      }
+    }
+    expect(await q('select company_id, count(*)::int as n from public.authorization_scopes group by company_id order by company_id'))
+      .toEqual([{ company_id: A, n: LISTS.length }, { company_id: B, n: LISTS.length }])
+  })
+
+  it('a legacy row gets its first list only with exactly that coverage, and never widens afterwards', async () => {
+    for (const list of LISTS) {
+      const flags = flagsOf(poaCoverageFromScopes(list))
+      const [row] = await insertScope(A, [], { grid: false, contract: false, metering: false })
+      const set = (values: { grid: boolean; contract: boolean; metering: boolean }) => q(`update public.authorization_scopes set covers_grid_owner_data = $2,
+        covers_current_supplier_contract = $3, covers_metering_data = $4, signed_scope_snapshot = $5::jsonb where id = $1`,
+      [row.id, values.grid, values.contract, values.metering, JSON.stringify(list)])
+      for (const wrong of flips(flags)) expect(await failure(set(wrong))).toContain('must match signed scope snapshot')
+      await set(flags)
+    }
+    const [moveOut] = await q(`select id from public.authorization_scopes where signed_scope_snapshot = '["move_out"]'::jsonb`)
+    expect(await failure(q(`update public.authorization_scopes set covers_metering_data = true where id = $1`, [moveOut.id]))).toContain('cannot be widened')
+  })
+
+  it('stops when a function it replaces has changed, and is idempotent', async () => {
+    await db.exec(MOVE_OUT_MIGRATION)
+    const original = (await q(`select pg_get_functiondef('public.gridex_authorization_scope_insert_coverage_v1()'::regprocedure) as def`))[0].def
+    await db.exec(`create or replace function public.gridex_authorization_scope_insert_coverage_v1() returns trigger language plpgsql as $$begin return new; end$$`)
+    expect(await failure(db.exec(MOVE_OUT_MIGRATION))).toContain('move_out_poa_rights_preimage_changed')
+    await db.exec('rollback')
+    await db.exec(original)
+    await db.exec(MOVE_OUT_MIGRATION)
+    for (const role of ['anon', 'authenticated']) {
+      for (const fn of ['gridex_authorization_scope_insert_coverage_v1()', 'gridex_partner_poa_scope_snapshot_v1()']) {
+        expect(await q(`select has_function_privilege($1, $2, 'execute') as allowed`, [role, `public.${fn}`])).toEqual([{ allowed: false }])
       }
     }
   })
@@ -478,12 +620,14 @@ describe('documentation and register', () => {
     const schemas = (partnerOpenApi as any).components.schemas
     expect(schemas.PowerOfAttorneyInput.properties.facility_information_lookup).toMatchObject({ type: 'boolean', default: false })
     expect(schemas.PowerOfAttorneyInput.required).not.toContain('facility_information_lookup')
-    expect(schemas.PowerOfAttorneyPurpose.properties.code.enum).toEqual(['supplier_switch', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+    expect(schemas.PowerOfAttorneyPurpose.properties.code.enum).toEqual(['supplier_switch', 'move_out', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+    expect(schemas.PowerOfAttorneyInput.properties.facility_information_lookup.description).not.toContain('poa_facility_lookup_requires_switch')
     for (const name of ['PowerOfAttorneyCreated', 'PowerOfAttorney']) {
       expect(schemas[name].properties.purposes).toEqual({ $ref: '#/components/schemas/PowerOfAttorneyPurposes' })
     }
     const post = (partnerOpenApi as any).paths['/customer/{customer_id}/site/{site_id}/powerofattorney'].post
-    for (const phrase of ['supplier switch', 'grid owner', 'anläggnings-id', 'current supplier', 'notice end', 'metering data', 'not Gridex']) {
+    for (const phrase of ['supplier switch', 'grid owner', 'anläggnings-id', 'current supplier', 'notice end', 'metering data', 'not Gridex',
+      'MOVE_OUT', 'when the customer can move', 'never covers the supplier switch']) {
       expect(post.description).toContain(phrase)
     }
   })

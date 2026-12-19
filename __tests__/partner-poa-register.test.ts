@@ -17,7 +17,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('h1', null, title) }))
 
 import Page from '@/app/admin/powers-of-attorney/page'
-import { POA_PURPOSE_LABELS } from '@/lib/customers/poaPurposes'
+import { POA_MOVE_OUT_CONTRACT_LABEL, POA_PURPOSE_LABELS } from '@/lib/customers/poaPurposes'
 import { PARTNER_DECLARED_SCOPE_NOTE } from '@/lib/partner-api/poaScope'
 
 type Row = Record<string, unknown>
@@ -57,7 +57,10 @@ const partnerRow = (company: string, scopes: string[]): Row => ({
 it('lists the purposes of a partner fullmakt with facility lookup and says the partner declared them; another company\'s row is not shown', async () => {
   io.client = client([partnerRow(companyId, ['supplier_switch', 'facility_information_lookup']), partnerRow(otherCompany, ['supplier_switch'])])
   const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
-  for (const label of Object.values(POA_PURPOSE_LABELS)) expect(html).toContain(label)
+  for (const [key, label] of Object.entries(POA_PURPOSE_LABELS)) {
+    if (key === 'move_out') expect(html).not.toContain(label)
+    else expect(html).toContain(label)
+  }
   expect(html).toContain(PARTNER_DECLARED_SCOPE_NOTE)
   expect(html.split(PARTNER_DECLARED_SCOPE_NOTE)).toHaveLength(2)
 })
@@ -67,4 +70,15 @@ it('a switch-only partner fullmakt names no metering data', async () => {
   const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
   expect(html).toContain(POA_PURPOSE_LABELS.current_supplier_contract)
   expect(html).not.toContain(POA_PURPOSE_LABELS.metering_data)
+})
+
+it('a partner move-out fullmakt lists the move-out and the information purposes, never the switch (owner decision 2026-12-19)', async () => {
+  io.client = client([partnerRow(companyId, ['move_out', 'facility_information_lookup']), partnerRow(otherCompany, ['supplier_switch'])])
+  const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
+  for (const label of [POA_PURPOSE_LABELS.move_out, POA_PURPOSE_LABELS.grid_owner_data, POA_MOVE_OUT_CONTRACT_LABEL, POA_PURPOSE_LABELS.metering_data]) {
+    expect(html).toContain(label)
+  }
+  expect(html).not.toContain(POA_PURPOSE_LABELS.supplier_switch)
+  expect(html).not.toContain(POA_PURPOSE_LABELS.current_supplier_contract)
+  expect(html).toContain(PARTNER_DECLARED_SCOPE_NOTE)
 })

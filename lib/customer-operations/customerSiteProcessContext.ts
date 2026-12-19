@@ -220,11 +220,20 @@ function poaAllowsOperation(row: JsonRecord, required: RequiredAuthorizationOper
   add(row.signed_scope_snapshot)
   add(row.fullmakt_snapshot)
 
-  if (required === 'supplier_switch') return values.has('supplier_switch')
-  if (required === 'facility_information') {
-    return values.has('facility_information_lookup') || values.has('grid_owner_data') || values.has('supplier_switch')
+  // The shared rule (lib/customers/poaPurposes): a move-out fullmakt gives grid-owner
+  // information like a switch (owner decision 2026-12-19) but never the switch; a
+  // stated facility lookup gives metering data (plan row 20v).
+  if (required === 'supplier_switch') {
+    // As the Z03 gate (gridex_supplier_switch_power_of_attorney_v1): a non-empty
+    // signed list must name the switch itself; the scope text alone is not enough.
+    const signed = Array.isArray(row.signed_scope_snapshot) ? row.signed_scope_snapshot : []
+    if (signed.length > 0 && !signed.includes('supplier_switch')) return false
+    return values.has('supplier_switch')
   }
-  if (required === 'metering_data') return values.has('meter_data') || values.has('metering_data')
+  if (required === 'facility_information') {
+    return values.has('facility_information_lookup') || values.has('grid_owner_data') || values.has('supplier_switch') || values.has('move_out')
+  }
+  if (required === 'metering_data') return values.has('meter_data') || values.has('metering_data') || values.has('facility_information_lookup')
   return values.has('billing_handoff') || values.has('billing_underlay')
 }
 

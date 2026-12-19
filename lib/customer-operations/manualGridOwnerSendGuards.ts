@@ -87,10 +87,11 @@ export type ManualPoaPurposeDecision = {
 }
 
 const PURPOSE_KEYS: Record<string, readonly string[]> = {
-  facility_information_lookup: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch'],
-  grid_owner_data: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch'],
+  // move_out gives the information a switch gives, never the switch (owner decision 2026-12-19).
+  facility_information_lookup: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch', 'move_out'],
+  grid_owner_data: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch', 'move_out'],
   metering_data: ['metering_data', 'facility_information_lookup'],
-  current_supplier_contract: ['current_supplier_contract', 'supplier_switch'],
+  current_supplier_contract: ['current_supplier_contract', 'supplier_switch', 'move_out'],
   supplier_switch: ['supplier_switch'],
 }
 

@@ -40,6 +40,8 @@ const POA_STATUS_LABELS: Record<string, string> = {
 
 const POA_SCOPE_LABELS: Record<string, string> = {
   supplier_switch: "Leverantörsbyte",
+  // A move-out fullmakt: information rights of a switch, never the switch (owner decision 2026-12-19).
+  move_out: "Flytt (utflyttning)",
   facility_information_lookup: "Anläggningsuppgifter",
   meter_data: "Mätvärden",
   meter_values: "Mätvärden",

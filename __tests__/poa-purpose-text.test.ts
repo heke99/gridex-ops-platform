@@ -5,10 +5,14 @@
 // (binding, notice end, earliest switch date). The text must say so: one shared
 // list of purpose labels, printed by the fullmakt PDF, the confirmation mails,
 // the signing-link page, the contract PDF's fullmakt section and the staff
-// register. Earlier archived PDFs (layouts 1 and 2) still verify byte for byte.
+// register. Earlier archived PDFs (layouts 1, 2 and 3) still verify byte for byte.
+// Owner decision 2026-12-19 (20261219590000): a move-out fullmakt lists the
+// move-out and the same information purposes, with when the customer can move
+// instead of switch; never the switch. Layout 4 prints that; layout 3 is kept.
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
+  POA_MOVE_OUT_CONTRACT_LABEL,
   POA_PURPOSE_LABELS,
   POA_PURPOSE_ORDER,
   poaCoverageFromScopes,
@@ -33,6 +37,8 @@ import { contractConfirmationPdfNote } from '@/lib/customer-contracts/contractDo
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
 const BOTH = ['supplier_switch', 'facility_information_lookup']
+const MOVE = ['move_out']
+const MOVE_LOOKUP = ['move_out', 'facility_information_lookup']
 const flat = (lines: string[]) => lines.join(' ').replace(/\s+/g, ' ')
 
 const SWITCH = 'Byta elleverantör för din räkning'
@@ -46,6 +52,19 @@ function expectEveryPurpose(text: string) {
   for (const fragment of [SWITCH, GRID, 'nätägaren', CONTRACT, 'nuvarande elleverantör', BINDING, NOTICE, EARLIEST]) {
     expect(text).toContain(fragment)
   }
+}
+
+const MOVE_OUT = 'Anmäla din flytt'
+const CAN_MOVE = 'när du kan flytta'
+/** A move-out fullmakt: the move-out and the information purposes, never the switch. */
+function expectEveryMoveOutPurpose(text: string, metering = false) {
+  for (const fragment of [MOVE_OUT, GRID, 'nätägaren', CONTRACT, 'nuvarande elleverantör', BINDING, NOTICE, CAN_MOVE]) {
+    expect(text).toContain(fragment)
+  }
+  expect(text).not.toContain(SWITCH)
+  expect(text).not.toContain(EARLIEST)
+  if (metering) expect(text).toContain(POA_PURPOSE_LABELS.metering_data)
+  else expect(text).not.toContain(POA_PURPOSE_LABELS.metering_data)
 }
 
 describe('shared purpose labels', () => {
@@ -62,8 +81,8 @@ describe('shared purpose labels', () => {
     expect(poaPurposeKeysFromScopes(['supplier_switch'])).toEqual(['supplier_switch', 'grid_owner_data', 'current_supplier_contract'])
     expect(poaPurposeKeysFromScopes(BOTH)).toEqual(['supplier_switch', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
     expect(poaPurposeKeysFromScopes(['facility_information_lookup'])).toEqual(['grid_owner_data', 'metering_data'])
-    expect(poaPurposeKeysFromScopes(['move_out'])).toEqual([])
-    expect(POA_PURPOSE_ORDER.map((key) => POA_PURPOSE_LABELS[key])).toEqual(poaPurposeLabels(['supplier_switch', 'metering_data']))
+    expect(POA_PURPOSE_ORDER.filter((key) => key !== 'move_out').map((key) => POA_PURPOSE_LABELS[key]))
+      .toEqual(poaPurposeLabels(['supplier_switch', 'metering_data']))
     expectEveryPurpose(flat(poaPurposeLabels(['supplier_switch'])))
   })
 
@@ -72,7 +91,20 @@ describe('shared purpose labels', () => {
     expect(flat(poaPurposeLabels(['facility_information_lookup']))).not.toContain(CONTRACT)
     expect(flat(poaPurposeLabels(['supplier_switch']))).not.toContain('mätvärden')
     expect(poaPurposeSentence([])).toBeNull()
-    expect(poaPurposeSentence(['move_out'])).toBeNull()
+    expect(poaPurposeSentence(['other_scope'])).toBeNull()
+  })
+
+  it('a move-out fullmakt gives grid-owner data and the current contract, facility lookup adds metering data; never the switch', () => {
+    expect(poaCoverageFromScopes(MOVE)).toEqual({ coversGridOwnerData: true, coversCurrentSupplierContract: true, coversMeteringData: false })
+    expect(poaCoverageFromScopes(MOVE_LOOKUP)).toEqual({ coversGridOwnerData: true, coversCurrentSupplierContract: true, coversMeteringData: true })
+    expect(poaPurposeKeysFromScopes(MOVE)).toEqual(['move_out', 'grid_owner_data', 'current_supplier_contract'])
+    expect(poaPurposeKeysFromScopes(MOVE_LOOKUP)).toEqual(['move_out', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+    expect(poaPurposeLabels(MOVE)).toEqual([POA_PURPOSE_LABELS.move_out, POA_PURPOSE_LABELS.grid_owner_data, POA_MOVE_OUT_CONTRACT_LABEL])
+    expectEveryMoveOutPurpose(flat(poaPurposeLabels(MOVE)))
+    expectEveryMoveOutPurpose(flat(poaPurposeLabels(MOVE_LOOKUP)), true)
+    // The switch keeps its own wording.
+    expect(poaPurposeLabels(['supplier_switch'])).toContain(POA_PURPOSE_LABELS.current_supplier_contract)
+    expect(poaPurposeLabels(['supplier_switch', 'move_out'])).toContain(POA_PURPOSE_LABELS.current_supplier_contract)
   })
 
   it('reads stored scopes from the immutable snapshot first, then the legacy summary', () => {
@@ -97,8 +129,32 @@ describe('fullmakt PDF', () => {
     expect(text).toContain('gentemot nätägaren och kundens nuvarande elleverantör')
   })
 
+  it('lists the move-out purposes in the default layout, and who the holder acts towards', async () => {
+    for (const [scopes, metering] of [[MOVE, false], [MOVE_LOOKUP, true]] as const) {
+      const text = flat(buildFullmaktPdfLines({ ...input, signedScopes: [...scopes] }))
+      expect(text).toContain('Fullmakten omfattar:')
+      expectEveryMoveOutPurpose(text, metering)
+      expect(text).toContain('gentemot nätägaren och kundens nuvarande elleverantör')
+      expect(text).not.toContain('Ytterligare behörighet')
+      expect(flat(buildFullmaktPdfLines({ ...input, signedScopes: [...scopes], layout: 4 }))).toBe(text)
+    }
+  })
+
+  it('keeps layout 3 byte for byte, also for a move-out list, so archives made before the move-out rights still verify', async () => {
+    expect(FULLMAKT_PDF_LAYOUTS).toEqual([4, 3, 2, 1])
+    const digest = async (signedScopes: string[], layout: 3 | 4) => createHash('sha256').update(await renderFullmaktPdf({ ...input, signedScopes, layout })).digest('hex')
+    // Computed before this change.
+    expect(await digest(BOTH, 3)).toBe('eb5bf392178893dbd932c0ba64bd2bae1b0c50319cb74d37a110c07239e74f49')
+    expect(await digest(MOVE, 3)).toBe('17808e038b1a836bbcae8d0e34bd3eca5d2310c5fd885e6220943a6ee91c23e2')
+    expect(await digest(MOVE_LOOKUP, 3)).toBe('2ad550ed0ebbea77a4c2ff57f6e52b224a5b5fe99b6c9e02e22fdbb50cf0e886')
+    expect(await digest(['supplier_switch', 'move_out'], 3)).toBe('05196b6e9d73ca80df76cdb71c7c352109d57c7ce06ec88644a6a0dd017e29b6')
+    // A switch document is the same in layouts 3 and 4; a move-out document is not.
+    expect(await digest(BOTH, 4)).toBe(await digest(BOTH, 3))
+    expect(await digest(MOVE, 4)).not.toBe(await digest(MOVE, 3))
+    expect(flat(buildFullmaktPdfLines({ ...input, signedScopes: MOVE, layout: 3 }))).toContain('Ytterligare behörighet enligt godkänd fullmaktstext.')
+  })
+
   it('keeps layouts 1 and 2 byte for byte so earlier archives still verify', async () => {
-    expect(FULLMAKT_PDF_LAYOUTS).toEqual([3, 2, 1])
     const old2 = flat(buildFullmaktPdfLines({ ...input, layout: 2 }))
     expect(old2).toContain('Hantering av leverantörsbyte')
     expect(old2).toContain('Inhämtning av anläggningsuppgifter')
@@ -126,6 +182,12 @@ describe('signing-link page', () => {
     expect(rows.find((row) => row.label === 'Ändamål')).toBeUndefined()
   })
 
+  it('lists the move-out purposes from the scopes frozen in the link terms', () => {
+    const purpose = fullmaktTermRows({ scopes: MOVE, purpose: 'Flytt.' }).find((row) => row.label === 'Fullmakten omfattar')
+    expectEveryMoveOutPurpose(purpose!.value)
+    expect(purpose!.items).toEqual(poaPurposeLabels(MOVE))
+  })
+
   it('keeps the frozen purpose sentence when the terms have no scopes', () => {
     const rows = fullmaktTermRows({ purpose: 'Byte av elleverantör.' })
     expect(rows.find((row) => row.label === 'Ändamål')?.value).toBe('Byte av elleverantör.')
@@ -138,6 +200,12 @@ describe('confirmation mails', () => {
     expect(note.startsWith('Din fullmakt bifogas som PDF.')).toBe(true)
     expectEveryPurpose(note)
     expect(poaConfirmationPurposeNote({})).toBe('Din fullmakt bifogas som PDF.')
+  })
+
+  it('a move-out fullmakt confirmation names the move-out purposes, never the switch', () => {
+    expectEveryMoveOutPurpose(poaConfirmationPurposeNote({ signed_scope_snapshot: MOVE }))
+    expectEveryMoveOutPurpose(poaConfirmationPurposeNote({ signed_scope_snapshot: MOVE_LOOKUP }), true)
+    expectEveryMoveOutPurpose(contractConfirmationPdfNote(MOVE))
   })
 
   it('the contract confirmation names every purpose only when a fullmakt is attached', () => {
@@ -159,6 +227,10 @@ describe('contract PDF fullmakt section', () => {
     const text = flat(buildAgreementPdfLines({ ...base, powerOfAttorneyScopes: BOTH }).map((line) => line.text))
     expect(text).toContain('Fullmakten omfattar:')
     expectEveryPurpose(text)
+  })
+
+  it('lists the move-out purposes of a given move-out fullmakt', () => {
+    expectEveryMoveOutPurpose(flat(buildAgreementPdfLines({ ...base, powerOfAttorneyScopes: MOVE }).map((line) => line.text)))
   })
 
   it('prints no purposes when no fullmakt was given', () => {

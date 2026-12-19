@@ -10,9 +10,16 @@
 // signing-link page, the contract PDF's fullmakt section and the staff
 // register.
 //
+// A move-out fullmakt (scope move_out, owner decision 2026-12-19) gives the same
+// information rights as a switch: grid-owner data including the anläggnings-id,
+// and the current contract including binding and notice end and when the
+// customer can move. It never gives the switch. Facility lookup adds metering
+// data for both.
+//
 // The coverage rule is the database rule (gridex_protect_authorization_scope_
-// coverage, 20260720110000, and the insert check 20261219520000): a purpose is
-// named only when the signed scopes give it. Pure: no server or database access.
+// coverage, 20260720110000, and the insert check 20261219520000, both extended
+// with move_out by 20261219590000): a purpose is named only when the signed
+// scopes give it. Pure: no server or database access.
 
 export type PoaCoverage = {
   coversGridOwnerData: boolean
@@ -20,18 +27,23 @@ export type PoaCoverage = {
   coversMeteringData: boolean
 }
 
-export type PoaPurposeKey = 'supplier_switch' | 'grid_owner_data' | 'current_supplier_contract' | 'metering_data'
+export type PoaPurposeKey = 'supplier_switch' | 'move_out' | 'grid_owner_data' | 'current_supplier_contract' | 'metering_data'
 
-export const POA_PURPOSE_ORDER: readonly PoaPurposeKey[] = ['supplier_switch', 'grid_owner_data', 'current_supplier_contract', 'metering_data']
+export const POA_PURPOSE_ORDER: readonly PoaPurposeKey[] = ['supplier_switch', 'move_out', 'grid_owner_data', 'current_supplier_contract', 'metering_data']
 
 /** Customer-facing wording, second person ("din"), the same in every channel. */
 export const POA_PURPOSE_LABELS: Record<PoaPurposeKey, string> = {
   supplier_switch: 'Byta elleverantör för din räkning (leverantörsbyte).',
+  move_out: 'Anmäla din flytt från anläggningen för din räkning (utflyttning).',
   grid_owner_data: 'Hämta dina kunduppgifter och uppgifter om anläggningen från nätägaren, inklusive att begära anläggnings-id.',
   current_supplier_contract: 'Hämta uppgifter om ditt nuvarande elavtal från din nuvarande elleverantör, inklusive när bindningstid '
     + 'och uppsägningstid slutar och när du tidigast kan byta elleverantör.',
   metering_data: 'Hämta mätvärden för anläggningen från nätägaren.',
 }
+
+/** The current-contract purpose of a move-out fullmakt: when the customer can move, not switch. */
+export const POA_MOVE_OUT_CONTRACT_LABEL = 'Hämta uppgifter om ditt nuvarande elavtal från din nuvarande elleverantör, inklusive när bindningstid '
+  + 'och uppsägningstid slutar och när du kan flytta.'
 
 export const POA_PURPOSE_INTRO = 'Fullmakten omfattar:'
 
@@ -44,10 +56,11 @@ function normalizedScopes(scopes: readonly unknown[]): Set<string> {
 export function poaCoverageFromScopes(scopes: readonly unknown[]): PoaCoverage {
   const normalized = normalizedScopes(scopes)
   const supplierSwitch = normalized.has('supplier_switch')
+  const moveOut = normalized.has('move_out')
   const facilityLookup = normalized.has('facility_information_lookup')
   return {
-    coversGridOwnerData: normalized.has('grid_owner_data') || facilityLookup || supplierSwitch,
-    coversCurrentSupplierContract: normalized.has('current_supplier_contract') || supplierSwitch,
+    coversGridOwnerData: normalized.has('grid_owner_data') || facilityLookup || supplierSwitch || moveOut,
+    coversCurrentSupplierContract: normalized.has('current_supplier_contract') || supplierSwitch || moveOut,
     coversMeteringData: normalized.has('metering_data') || facilityLookup,
   }
 }
@@ -55,8 +68,10 @@ export function poaCoverageFromScopes(scopes: readonly unknown[]): PoaCoverage {
 /** The purposes the signed scopes give, in a fixed order. */
 export function poaPurposeKeysFromScopes(scopes: readonly unknown[]): PoaPurposeKey[] {
   const coverage = poaCoverageFromScopes(scopes)
+  const normalized = normalizedScopes(scopes)
   const given: Record<PoaPurposeKey, boolean> = {
-    supplier_switch: normalizedScopes(scopes).has('supplier_switch'),
+    supplier_switch: normalized.has('supplier_switch'),
+    move_out: normalized.has('move_out'),
     grid_owner_data: coverage.coversGridOwnerData,
     current_supplier_contract: coverage.coversCurrentSupplierContract,
     metering_data: coverage.coversMeteringData,
@@ -64,8 +79,18 @@ export function poaPurposeKeysFromScopes(scopes: readonly unknown[]): PoaPurpose
   return POA_PURPOSE_ORDER.filter((key) => given[key])
 }
 
+/** The customer wording of one purpose for these scopes: a move-out fullmakt
+ * without the switch says when the customer can move instead of switch. */
+export function poaPurposeLabel(key: PoaPurposeKey, scopes: readonly unknown[]): string {
+  if (key === 'current_supplier_contract') {
+    const normalized = normalizedScopes(scopes)
+    if (normalized.has('move_out') && !normalized.has('supplier_switch')) return POA_MOVE_OUT_CONTRACT_LABEL
+  }
+  return POA_PURPOSE_LABELS[key]
+}
+
 export function poaPurposeLabels(scopes: readonly unknown[]): string[] {
-  return poaPurposeKeysFromScopes(scopes).map((key) => POA_PURPOSE_LABELS[key])
+  return poaPurposeKeysFromScopes(scopes).map((key) => poaPurposeLabel(key, scopes))
 }
 
 /** "Fullmakten omfattar: 1) ... 2) ..." on one line, or null when nothing is known. */

@@ -27,8 +27,11 @@ const idempotencyHeader = {
 export const PARTNER_POA_COVERAGE_DESCRIPTION = 'A power of attorney with transaction_type SWITCH covers the same as every other Gridex fullmakt: '
   + 'the supplier switch, customer and facility data from the grid owner (including requesting the facility id, anläggnings-id), and the '
   + 'customer\'s current contract from the current supplier (including when binding and notice end and when the customer can switch). '
+  + 'A power of attorney with transaction_type MOVE_OUT covers the move-out and the same information: customer and facility data from the grid owner '
+  + '(including the anläggnings-id) and the customer\'s current contract from the current supplier (including when binding and notice end and '
+  + 'when the customer can move). MOVE_OUT never covers the supplier switch. '
   + 'Send facility_information_lookup=true only when the customer\'s document also allows facility lookup; metering data from the grid owner is then '
-  + 'included. MOVE_OUT covers the move-out only. Gridex stores this list as declared by you for the uploaded document; it is not Gridex\'s signed text, '
+  + 'included, with either transaction type. Gridex stores this list as declared by you for the uploaded document; it is not Gridex\'s signed text, '
   + 'and the uploaded document must give the customer\'s consent to each listed purpose. `purposes` in the response states what the stored power of attorney covers.'
 
 const customerId = { $ref: '#/components/parameters/CustomerId' }
@@ -402,7 +405,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           validity: { $ref: '#/components/schemas/PowerOfAttorneyValidityInput' },
           facility_information_lookup: { type: 'boolean', default: false,
             description: 'Optional. true when the uploaded document also allows facility lookup: metering data from the grid owner is added to what the '
-              + 'power of attorney covers. Only with transaction_type SWITCH; with MOVE_OUT it returns 422 poa_facility_lookup_requires_switch. '
+              + 'power of attorney covers, with transaction_type SWITCH or MOVE_OUT. '
               + 'A value that is not a boolean returns 422 poa_facility_lookup_invalid.' },
         },
       },
