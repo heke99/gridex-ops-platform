@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ parsedInputs: [] as Array<{ attachmentText?: string | null }>, parsed: [] as unknown[], parseErrors: [] as string[], mailCompany: null as string | null, linkedCompanies: [] as Array<string | null>, persisted: true }))
-const mocks = vi.hoisted(() => ({ update: vi.fn(), task: vi.fn(), tenant: vi.fn() }))
+const mocks = vi.hoisted(() => ({ attribution: vi.fn(), held: vi.fn(), update: vi.fn(), task: vi.fn(), tenant: vi.fn() }))
 
 vi.mock('@/lib/inbound-mail/edielEmailParser', async (original) => {
   const actual = await original<typeof import('@/lib/inbound-mail/edielEmailParser')>()
@@ -40,7 +40,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     query.is = (column: string, value: unknown) => { if (column === 'company_id' && value === null) nullOnly = true; return query }
     query.update = (patch: { company_id?: string }) => {
       query.then = (resolve: (value: unknown) => unknown) => {
-        if (table === 'inbound_email_messages' && patch.company_id && (!nullOnly || io.mailCompany === null)) io.mailCompany = patch.company_id
+        if (table === 'inbound_email_messages' && patch.company_id && (!nullOnly || io.mailCompany === null)) {
+          mocks.attribution(patch)
+          io.mailCompany = patch.company_id
+        }
         return Promise.resolve({ data: null, error: null }).then(resolve)
       }
       return query
@@ -56,7 +59,7 @@ vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
   updateInboundEmailProcessingStatus: mocks.update,
   createParseResult: vi.fn(),
   createInboundEdielMessage: vi.fn(async (input: { companyId: string }) => { io.linkedCompanies.push(io.mailCompany); void input; return io.persisted ? 'message1' : null }),
-  createUnresolvedInboundEdielMessage: vi.fn(), applySafeInboundStatusUpdate: vi.fn(),
+  createUnresolvedInboundEdielMessage: mocks.held, applySafeInboundStatusUpdate: vi.fn(),
 }))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: mocks.task }))
 vi.mock('@/lib/inbound-mail/inboundMatcher', () => ({
@@ -100,10 +103,24 @@ describe('inbound e-mail with an EDIFACT attachment', () => {
     expect(io.linkedCompanies).toEqual([])
   })
 
+  it('keeps candidate proofs out of the held mail and incident', async () => {
+    const proof = { companyId: 'foreign-company', details: { private: 'candidate-marker' } }
+    mocks.tenant.mockResolvedValue({ status: 'ambiguous', companyId: null, reasons: ['ambiguous'],
+      candidates: [proof.companyId], evidence: [proof], shared: { companyId: null, status: 'ambiguous',
+        candidateCompanyIds: [proof.companyId], evidence: [proof] } })
+    await processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'manual_review', companyId: null }))
+    expect(mocks.held).toHaveBeenCalledWith(expect.objectContaining({ candidates: [] }))
+    expect(JSON.stringify([mocks.update.mock.calls, mocks.held.mock.calls])).not.toMatch(/candidate-marker|foreign-company/)
+  })
+
   it('fails the job for retry when the Ediel original could not be persisted, without a misleading review task', async () => {
     io.persisted = false
     mocks.tenant.mockResolvedValue({ status: 'resolved', companyId: 'tenant-a', reasons: [], evidence: [], shared: null })
     await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })).rejects.toThrow('ediel_inbound_original_persistence_required')
+    expect(mocks.attribution).toHaveBeenCalledWith(expect.objectContaining({
+      company_id: 'tenant-a', match_payload: {}, error_message: null,
+    }))
     expect(mocks.task).not.toHaveBeenCalled()
   })
 })

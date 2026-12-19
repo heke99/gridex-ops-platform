@@ -1266,6 +1266,10 @@ function missingPeakSource(mixed = false, wrongCompany = false, detail?: string,
   message.raw_payload = message.raw_payload!.replace('23-DDQ-', '23-DGI-').replace('NAD+DDQ','NAD+DGI')
     .replace('STS+7++E88::260','STS+7++E23::260')
  }
+ return durablePeakSource(message, wrongCompany, dgi)
+}
+
+function durablePeakSource(message: EdielMessageRow, wrongCompany = false, dgi = false, requestOverrides?: Record<string, unknown>) {
  message.inbound_email_message_id='44444444-4444-4444-8444-444444444444'
  message.interchange_reference='260831181101'
  const from = io.from.getMockImplementation()!
@@ -1279,7 +1283,7 @@ function missingPeakSource(mixed = false, wrongCompany = false, detail?: string,
   return q
  })
  io.reuse.mockResolvedValue({data:[{id:message.inbound_email_message_id}],error:null})
- io.get.mockResolvedValue(declaredTestSource(message,undefined,undefined,dgi ? 'DGI' : 'DDQ'))
+ io.get.mockResolvedValue(declaredTestSource(message,requestOverrides,undefined,dgi ? 'DGI' : 'DDQ'))
  io.ack.mockImplementation(async ({ackFamily,outcome,draft}) => ({
   id:'77777777-7777-4777-8777-777777777779',company_id:message.company_id,environment:message.environment,
   related_message_id:message.id,direction:'outbound',message_family:ackFamily,ack_outcome:outcome,
@@ -1717,6 +1721,69 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       .rejects.toThrow('billing_context_mismatch')
     for (const effect of [io.meter, io.readiness, io.bill, io.ack]) expect(effect).not.toHaveBeenCalled()
   })
+
+  it.each([true, false])('holds a meter_values pair with mixed processing enabled=%s', async mixed => {
+    const message = durablePeakSource(peakMessage(true, false), false, false, { request_scope: 'meter_values' })
+    const hold = vi.fn().mockResolvedValue(null), commit = vi.fn()
+    const result = await processInboundUtiltsMessage({
+      actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id,
+      commitDurableE66Qualification: commit, holdDurableE66SeparatePeakReview: hold,
+      ...(mixed ? { commitDurableE66MixedQualification: commit } : {}),
+    })
+    expect(result.internalReviewRequired).toBe(true)
+    expect(hold).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'GRIDEX2607E66001', 'GRIDEX2607E66002', [
+      expect.objectContaining({ transactionId: 'GRIDEX2607E66002', consumptionContract: expect.objectContaining({
+        metering: expect.objectContaining({ capability: 'write' }),
+        billing: expect.objectContaining({ requestScope: 'meter_values', capability: 'skip' }),
+      }) }),
+      expect.objectContaining({ transactionId: 'GRIDEX2607E66001', consumptionContract: expect.objectContaining({
+        metering: expect.objectContaining({ capability: 'skip' }), observations: [],
+      }) }),
+    ])
+    expect(io.timers).toHaveBeenCalledBefore(io.ack)
+    expect(io.ack).toHaveBeenCalledBefore(hold)
+    for (const effect of [commit, io.meter, io.readiness, io.bill]) expect(effect).not.toHaveBeenCalled()
+  })
+
+  it.each(['first', 'replay', 'held', 'meterValueId', 'unexpectedMeter', 'sourceId', 'assessmentId', 'transactionId', 'energyTransactionId', 'kind', 'replayed', 'error'])(
+    'holds the separate pair in the durable queue, receipt %s', async mode => {
+      const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
+      const message = peakMessage(mode === 'replay', mode !== 'replay')
+      durablePeakSource(message)
+      results = undefined
+      const sourceId = message.id, leaseToken = '77777777-7777-4777-8777-777777777777'
+      const scope = { actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: message.environment,
+        mailboxId: '55555555-5555-4555-8555-555555555555' }
+      const meterValueId = '44444444-4444-4444-8444-444444444441'
+      const original = io.rpc.getMockImplementation()!
+      io.rpc.mockImplementation((name, args) => {
+        if (name === 'gridex_claim_e66_qualification_v1') return { data: { kind: 'claimed', phase: 'qualification', sourceId, leaseToken } }
+        if (name !== 'gridex_commit_e66_qualification_v1') return original(name, args)
+        expect(args).toMatchObject({
+          p_source: sourceId, p_lease: leaseToken, p_company: scope.companyId, p_actor: scope.actorUserId,
+          p_mailbox: scope.mailboxId, p_environment: scope.environment,
+          p_transactions: { operation: 'apply_separate_energy_review', assessmentId: expect.any(String),
+            transactionId: 'GRIDEX2607E66001', energyTransactionId: 'GRIDEX2607E66002' },
+        })
+        const ids = args.p_transactions.transactions.map((tx: { transactionId: string }) => tx.transactionId)
+        expect(ids).toEqual(mode === 'replay' ? ['GRIDEX2607E66002', 'GRIDEX2607E66001'] : ['GRIDEX2607E66001', 'GRIDEX2607E66002'])
+        if (mode === 'error') return { error: { message: 'stale' } }
+        const { assessmentId, transactionId, energyTransactionId } = args.p_transactions
+        const held = mode === 'held' || mode === 'unexpectedMeter'
+        return { data: { kind: held ? 'separate_peak_review' : 'separate_energy_review', sourceId, assessmentId, transactionId, energyTransactionId,
+          ...(mode === 'held' ? {} : { meterValueId }),
+          replayed: mode === 'replay', [mode]: 'wrong' } }
+      })
+      const run = qualifyNextDurableE66(scope)
+      if (mode === 'first' || mode === 'replay') await expect(run).resolves.toEqual({ state: 'separate_energy_review', sourceId, meterValueId })
+      else if (mode === 'held') await expect(run).resolves.toEqual({ state: 'separate_peak_review', sourceId })
+      else await expect(run).rejects.toThrow(mode === 'error' ? 'e66_separate_peak_review_failed:stale' : 'e66_separate_peak_review_receipt_invalid')
+      expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_commit_e66_qualification_v1')).toHaveLength(1)
+      expect(io.ack).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ackFamily: 'CONTRL', outcome: 'positive' }))
+      expect(io.timers).toHaveBeenCalledBefore(io.ack)
+      for (const effect of [io.meter, io.readiness, io.bill]) expect(effect).not.toHaveBeenCalled()
+    },
+  )
 
   for (const timed of [false, true]) for (const first of [false, true]) {
     it(`keeps the separate energy and holds billing, timed=${timed} first=${first}`, async () => {

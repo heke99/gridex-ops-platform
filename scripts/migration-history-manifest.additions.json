@@ -550,6 +550,10 @@
     "20261218000300_metering_direction_coverage.sql": "b2ab1dad30783e6377c0b7394c198a46449af23112c23378281b3cff09dd7058",
     "20261218000400_metering_watch_supply_recheck.sql": "390ecc55395f40547961c1d85db845c2521d97638d85f831bae398baedfb727d",
     "20261219000100_ediel_z04l_estimated_watch.sql": "34917ff4841c08b41f1baa2536b39a608a9743174a1a4f24120173eb33e98fd6",
-    "20261219000200_metering_mixed_contract_direction.sql": "b138778c21799bd7edb9356fad781f0cc801cda862762851481f1ac893716594"
+    "20261219000200_metering_mixed_contract_direction.sql": "b138778c21799bd7edb9356fad781f0cc801cda862762851481f1ac893716594",
+    "20261219000300_ediel_e66_separate_peak_review.sql": "bc519c3bdceeae04fcccfbc369cbcb955e6cb6484c69bdcfde29b749d356b845",
+    "20261219000400_ediel_e66_separate_energy_review.sql": "1d88a59ab897b34b169a6a9147781be44ebdccbf4bd436a59f390134719a4382",
+    "20261219000500_ediel_production_evidence_scope.sql": "803d9c20274d9c5770af45c94af18acdcfc0dea868f0f54338d05a56cb9379dc",
+    "20261219000600_ediel_agt_change_boundary.sql": "9eeb7d325f2746097fb838c6ac60e262f924906d5eeae59856e66ccdabd0bb59"
   }
 }

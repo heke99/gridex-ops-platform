@@ -15,15 +15,17 @@ vi.mock('@/lib/ediel/productionReadiness.part-2', () => ({ getCompanyProductionR
 
 const company = 'c1c11111-1111-1111-1111-111111111111'
 const actor = 'a1a11111-1111-1111-1111-111111111111'
+const evidenceId = 'ef441111-1111-4111-8111-111111111111'
+const certificationId = 'cf441111-1111-4111-8111-111111111111'
 const hash = 'a'.repeat(64)
 const fingerprint = computeEdielCapabilityFingerprint({ editionHash: EDIEL_RULE_EDITION_PUBLISHED.dataHash, migrationHead: '20261208800000', bundleHash: 'b'.repeat(64) })
 function message(): EdielMessageRow {
   return { id: 'm', company_id: company, environment: 'production', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z01',
     rule_pack_checksum: hash, parsed_payload: {}, raw_payload: "UNB+UNOC:3+54321:14+91101:14+260930:1200+I++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+OWN+9'CCI++Z13'CAV+Z22'UNT+5+1'UNZ+1+I'" } as EdielMessageRow
 }
-function result() {
+function result(rulepackHash = hash) {
   return { authorityVersion: 1, scope: { companyId: company, actorId: actor, actorRole: 'electricity_supplier', market: 'electricity', environment: 'production', family: 'PRODAT', code: 'Z01', subtype: 'L', assignmentId: null },
-    dependencyHash: hash, dependencies: { deploymentCapabilityFingerprint: 'b'.repeat(64) }, ready: true, evidenceId: 'proof', expiresAt: '2099-01-01T00:00:00Z' }
+    dependencyHash: hash, dependencies: { deploymentCapabilityFingerprint: fingerprint, rulepackHash }, ready: true, evidenceId, expiresAt: '2099-01-01T00:00:00Z' }
 }
 beforeEach(() => {
   io.rpc.mockReset(); io.identity.mockReset(); io.tenant.mockReset()
@@ -48,7 +50,7 @@ it('binds to the capability fingerprint, so a new deploy with the same capabilit
   expect(io.rpc.mock.calls[1][1].p_release_sha).toBe(fingerprint)
 })
 it('an old aggregate/global ready flag never authorizes missing scoped evidence', async () => {
-  io.rpc.mockResolvedValue({ data: { ...result(), ready: false, evidenceId: null }, error: null })
+  io.rpc.mockResolvedValue({ data: { ...result(), ready: false, evidenceId: null, expiresAt: null }, error: null })
   await expect(assertCompanyCanSendProductionEdiel({ companyId: company, message: message() })).rejects.toThrow('ediel_scoped_capability_evidence_required')
 })
 it.each(['CONTRL', 'APERAK', 'UTILTS_ERR'])('preserves incoming prescribed %s responses when business evidence is stale', async family => {
@@ -74,7 +76,7 @@ it('keeps a generic company dry-run explicitly blocked without actual message-sc
 it('projects a dry-run against the actual scoped immutable capability evidence', async () => {
   const dryRun = await runProductionDryRun(company, 'operator', message())
   expect(dryRun.success).toBe(true)
-  expect(dryRun.previewMetadata).toMatchObject({ capabilityScopeReady: true, capabilityEvidenceId: 'proof', capabilityDependencyHash: hash, messageId: 'm', wouldSend: false })
+  expect(dryRun.previewMetadata).toMatchObject({ capabilityScopeReady: true, capabilityEvidenceId: evidenceId, capabilityDependencyHash: hash, messageId: 'm', wouldSend: false })
   expect(dryRun.edifactPreview).toBe(message().raw_payload)
 })
 it('rejects cross-tenant scoped projections even if ready is true', async () => {
@@ -100,9 +102,9 @@ it('fails closed on RPC failure without exposing raw tenant/source data', async 
   await expect(getScopedEdielProductionReadiness(message())).rejects.toThrow(/^ediel_scoped_capability_evidence_required$/)
 })
 it('explicit evidence publication supplies references/hash/expiry, never an approved client flag', async () => {
-  io.rpc.mockResolvedValue({ data: 'new-proof', error: null })
-  expect(await recordScopedEdielProductionEvidence({ message: message(), expectedDependencyHash: hash, certificationEvidenceIds: ['approved-source'], expiresAt: '2099-01-01T00:00:00Z' })).toBe('new-proof')
-  expect(io.rpc).toHaveBeenCalledWith('ediel_record_scoped_capability_evidence_v1', expect.objectContaining({ p_expected_dependency_hash: hash, p_certification_evidence_ids: ['approved-source'] }))
+  io.rpc.mockResolvedValue({ data: evidenceId, error: null })
+  expect(await recordScopedEdielProductionEvidence({ message: message(), expectedDependencyHash: hash, certificationEvidenceIds: [certificationId], expiresAt: '2099-01-01T00:00:00Z' })).toBe(evidenceId)
+  expect(io.rpc).toHaveBeenCalledWith('ediel_record_scoped_capability_evidence_v1', expect.objectContaining({ p_expected_dependency_hash: hash, p_certification_evidence_ids: [certificationId] }))
   expect(io.rpc.mock.calls[0][1]).not.toHaveProperty('approved')
 })
 
@@ -110,7 +112,7 @@ it('uses the shared actual AI CSV source profile and legal supplier scope withou
   const columns = ['AAA', '735999260731000007', '9', '', '', '', '', 'Adress', '12345', 'Ort', '33333', '', '', '', '', '', '', '199901010001', 'Kundnamn', '20260901', '20261001', '']
   const ai = { ...message(), message_family: 'AI_LIST', message_code: 'AI', message_standard: 'ai_list', sender_ediel_id: '54321', receiver_ediel_id: '91101', file_name: 'ai.csv', mime_type: 'text/csv', rule_pack_checksum: null,
     raw_payload: `AI;91101;Nätägare;54321;Leverantör;202609301200;;20260901;20261002;Ver20140401\n${columns.join(';')}\n` } as EdielMessageRow
-  io.rpc.mockResolvedValue({ data: { ...result(), scope: { ...result().scope, family: 'AI_LIST', code: 'AI', subtype: null } }, error: null })
+  io.rpc.mockResolvedValue({ data: { ...result(AI_LIST_SOURCE_PROFILE.sourceSha256), scope: { ...result().scope, family: 'AI_LIST', code: 'AI', subtype: null } }, error: null })
   await expect(assertScopedEdielProductionCapability(ai)).resolves.toBeUndefined()
   expect(io.rpc).toHaveBeenCalledWith('ediel_scoped_capability_readiness_v1', expect.objectContaining({ p_family: 'AI_LIST', p_code: 'AI', p_rulepack_hash: AI_LIST_SOURCE_PROFILE.sourceSha256 }))
   io.rpc.mockClear()
@@ -208,10 +210,10 @@ it.each(['lookup', 'send', 'record'] as const)('E73 captures the original messag
   represented([serviceRole])
   const row = e73('DGI')
   const scope = { ...result().scope, family: 'UTILTS', code: 'E73', subtype: null, actorRole: serviceRole, assignmentId }
-  io.rpc.mockResolvedValue({ data: mode === 'record' ? 'proof' : { ...result(), scope }, error: null })
+  io.rpc.mockResolvedValue({ data: mode === 'record' ? evidenceId : { ...result(), scope }, error: null })
   const pending = mode === 'lookup' ? getScopedEdielProductionReadiness(row) :
     mode === 'send' ? assertScopedEdielProductionCapability(row) : recordScopedEdielProductionEvidence({
-      message: row, expectedDependencyHash: hash, certificationEvidenceIds: ['approved-source'], expiresAt: result().expiresAt,
+      message: row, expectedDependencyHash: hash, certificationEvidenceIds: [certificationId], expiresAt: result().expiresAt,
     })
   row.id = 'changed'
   row.company_id = actor
@@ -221,4 +223,53 @@ it.each(['lookup', 'send', 'record'] as const)('E73 captures the original messag
   expect(io.rpc).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
     p_company_id: company, p_message_id: 'm', p_assignment_id: assignmentId, p_rulepack_hash: hash,
   }))
+})
+
+it.each([
+  { dependencyHash: [hash] }, { evidenceId: [evidenceId] }, { evidenceId: 'proof' },
+  { expiresAt: ['2099-01-01T00:00:00Z'] }, { expiresAt: '2099-02-29T00:00:00Z' },
+  { expiresAt: '2099-01-01' }, { ready: false }, { ready: 'true' },
+])('rejects malformed database proof in both readiness and send: %o', async patch => {
+  io.rpc.mockResolvedValue({ data: { ...result(), ...patch }, error: null })
+  await expect(getScopedEdielProductionReadiness(message())).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  await expect(assertScopedEdielProductionCapability(message())).rejects.toThrow('ediel_scoped_capability_evidence_required')
+})
+it('preserves explicit SQL holds and PostgreSQL timestamp precision', async () => {
+  const held = { ...result(), ready: false, evidenceId: null, expiresAt: null }
+  io.rpc.mockResolvedValueOnce({ data: held, error: null })
+  await expect(getScopedEdielProductionReadiness(message())).resolves.toEqual(held)
+  io.rpc.mockResolvedValueOnce({ data: { ...result(), expiresAt: '2099-01-01T01:00:00.123456+01:00' }, error: null })
+  await expect(assertScopedEdielProductionCapability(message())).resolves.toBeUndefined()
+})
+it.each([{ parsed_payload: { serviceAssignmentId: '-'.repeat(36) } }, { rule_pack_checksum: [hash] }])(
+  'rejects malformed assignment or rule hash before RPC: %o', async patch => {
+    await expect(getScopedEdielProductionReadiness({ ...message(), ...patch } as EdielMessageRow)).rejects.toThrow('ediel_scoped_capability_evidence_required')
+    expect(io.rpc).not.toHaveBeenCalled()
+  },
+)
+const publication = { expectedDependencyHash: hash, certificationEvidenceIds: [certificationId], expiresAt: '2099-01-01T00:00:00Z' }
+it.each([
+  { expectedDependencyHash: [hash] }, { certificationEvidenceIds: ['bad'] }, { certificationEvidenceIds: [] },
+  { certificationEvidenceIds: Array<string>(1) }, { certificationEvidenceIds: [certificationId, certificationId] }, { expiresAt: '2000-01-01T00:00:00Z' },
+])('refuses malformed publication before writing: %o', async patch => {
+  io.rpc.mockResolvedValue({ data: evidenceId, error: null })
+  await expect(recordScopedEdielProductionEvidence({ message: message(), ...publication, ...patch } as Parameters<typeof recordScopedEdielProductionEvidence>[0])).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  expect(io.rpc).not.toHaveBeenCalled()
+})
+it('requires the UUID returned by publication', async () => {
+  io.rpc.mockResolvedValue({ data: 'proof', error: null })
+  await expect(recordScopedEdielProductionEvidence({ message: message(), ...publication })).rejects.toThrow('ediel_scoped_capability_evidence_required')
+})
+
+it.each([
+  { deploymentCapabilityFingerprint: 'b'.repeat(64), rulepackHash: hash },
+  { deploymentCapabilityFingerprint: fingerprint, rulepackHash: 'c'.repeat(64) },
+  { deploymentCapabilityFingerprint: fingerprint }, null,
+])('requires the requested build and rule pack on ready and held receipts: %o', async dependencies => {
+  for (const ready of [true, false]) {
+    const receipt = { ...result(), dependencies, ...(ready ? {} : { ready, evidenceId: null, expiresAt: null }) }
+    io.rpc.mockResolvedValue({ data: receipt, error: null })
+    await expect(getScopedEdielProductionReadiness(message())).rejects.toThrow('ediel_scoped_capability_evidence_required')
+    if (ready) await expect(assertScopedEdielProductionCapability(message())).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  }
 })

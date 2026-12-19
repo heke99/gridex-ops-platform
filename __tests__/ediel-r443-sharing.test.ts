@@ -232,3 +232,36 @@ it.for(['222', '506'])('D43.2 schedule FK-P27-PF-Z14S-%s', (field, { task }) => 
   expect(check('Z14S', { ...complete, [key]: invalid }, { schedule }).status).toBe('investigate')
   Object.assign(task.meta, { field, segment, full, absent })
 })
+
+describe('DGI F323 across V and VH editions', () => {
+  const march = '2027-03-31T21:59:59Z'
+  it.each([
+    ['Z13V', 'P26', march], ['Z14V', 'P26', march],
+    ['Z13VH', 'P26', march], ['Z14VH', 'P26', march],
+    ['Z13VH', 'P27', at], ['Z14VH', 'P27', at],
+  ] as const)('V.D18/V.D19 require a legitimate omission for %s in %s', (profile, edition, time) => {
+    const historical = profile.endsWith('VH')
+    const incoming = profile.startsWith('Z14')
+    const requested = historical ? '202701010000' : start
+    const context: Partial<SharingProof> = {
+      edition, requested, original: historical ? 'Z13VH' : 'Z13V',
+      ...(historical ? { purpose: 'history', history: { method: 'Z04', period: '15:806' }, fixedEnd: start } : {}),
+    }
+    const fields: SharingTransaction['fields'] = {
+      ...(incoming ? previousResponse : request), 223: historical ? 'S18' : 'S17',
+      302: requested, ...(historical ? { 321: start } : {}),
+    }
+    delete fields[323]
+    for (const customerKind of ['individual', undefined] as const) {
+      expect(check(profile, fields, { ...context, customerKind, customerPurpose: null }, time).status).toBe('investigate')
+    }
+    const legal = { ...context, customerKind: 'legal_entity', customerPurpose: null } as const
+    expect(check(profile, fields, legal, time).status).toBe('continue_checks')
+    expect(check(profile, { ...fields, 323: 'B71' }, legal, time).status).toBe('investigate')
+    expect(check(profile, { ...fields, 323: 'B71' }, context, time).status).toBe('continue_checks')
+    expect(check(profile, { ...fields, 323: 'B72' }, context, time).status).toBe('investigate')
+    if (!incoming) {
+      expect(check(profile, { ...fields, 323: 'B71' }, { ...context, customerKind: undefined }, time).status).toBe('investigate')
+    }
+  })
+})

@@ -97,9 +97,9 @@ export function reviewSharingProfile(scope: Scope, tx: SharingTransaction, proof
       || f[222] !== schedule.frequency || schedule.product !== '8716867000030'
       || f[506] !== schedule.product) return result('request')
   }
-  // An approval must refer to a qualified request. A missing purpose on
-  // both sides cannot establish the legal-entity exception (P27 F323).
-  if (profile === 'Z13S' || (profile === 'Z14S' && proof.customerPurpose === null)) {
+  // V.D18 applies to every request, including history. Under V.D19 an
+  // approval may omit F323 only if the original omission was legitimate.
+  if (request || (approval && proof.customerPurpose === null)) {
     if (proof.customerKind !== 'legal_entity'
       && (proof.customerKind !== 'individual' || proof.customerPurpose === null)) return result('purpose')
   }

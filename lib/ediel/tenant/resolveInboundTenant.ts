@@ -166,12 +166,13 @@ function normalizeInput(input: ResolveInboundTenantInput) {
   }
 }
 
-async function evidenceFromCommunicationRoute(input: ReturnType<typeof normalizeInput>): Promise<InboundTenantEvidence[]> {
+async function evidenceFromCommunicationRoute(input: ReturnType<typeof normalizeInput>, receiverCompanyId: string): Promise<InboundTenantEvidence[]> {
   if (!input.communicationRouteId) return []
 
   const { data, error } = await supabaseService
     .from('communication_routes')
     .select('id,company_id,route_name,route_scope')
+    .eq('company_id', receiverCompanyId)
     .eq('id', input.communicationRouteId)
     .maybeSingle()
 
@@ -192,12 +193,13 @@ async function evidenceFromCommunicationRoute(input: ReturnType<typeof normalize
   }]
 }
 
-async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput>): Promise<InboundTenantEvidence[]> {
+async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput>, receiverCompanyId: string): Promise<InboundTenantEvidence[]> {
   if (!input.environment || (!input.receiverEdielId && !input.marketActorEdielId)) return []
 
   const { data, error } = await supabaseService
     .from('ediel_actor_settings')
     .select('id,company_id,ediel_id,actor_ediel_id,receiver_subaddress,receiver_sub_address,sender_subaddress,sender_sub_address,receiver_message_subaddress,subaddress_required,application_reference,default_application_reference,is_active,environment')
+    .eq('company_id', receiverCompanyId)
     .eq('environment', input.environment)
     .limit(1000)
 
@@ -259,6 +261,7 @@ async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput
 
 async function evidenceFromRouteProfiles(
   input: ReturnType<typeof normalizeInput>,
+  receiverCompanyId: string,
   now: number,
   review: { incomplete: boolean; conflicts: Set<string>; accepted: Set<string> },
 ): Promise<InboundTenantEvidence[]> {
@@ -267,6 +270,7 @@ async function evidenceFromRouteProfiles(
   let query = supabaseService
     .from('ediel_route_profiles')
     .select('id,company_id,mailbox_id,mailbox,own_ediel_id,own_subaddress,counterparty_ediel_id,counterparty_subaddress,sender_ediel_id,sender_subaddress,sender_sub_address,receiver_ediel_id,receiver_subaddress,receiver_sub_address,receiver_message_subaddress,subaddress_required,application_reference,message_family,message_code,business_code,is_active,is_enabled,environment,direction,valid_from,valid_to', { count: 'exact' })
+    .eq('company_id', receiverCompanyId)
     .eq('environment', input.environment)
 
   if (input.mailboxId) query = query.eq('mailbox_id', input.mailboxId)
@@ -497,14 +501,7 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   // Use one instant for profile validity, identifier scope and the mandate lookup.
   const at = new Date().toISOString()
   const now = Date.parse(at)
-  const subaddresses = { incomplete: false, conflicts: new Set<string>(), accepted: new Set<string>() }
-  const routingEvidence = [
-    ...(await evidenceFromCommunicationRoute(normalized)),
-    ...(await evidenceFromActorSettings(normalized)),
-    ...(await evidenceFromRouteProfiles(normalized, now, subaddresses)),
-  ]
   const held = resolutionFromEvidence({ input: normalized, evidence: [] })
-  held.evidence = routingEvidence
   if (!['test', 'production'].includes(normalized.environment) || !normalized.marketActorEdielId || !normalized.receiverEdielId) return held
   const identifiers = await supabaseService.from('tenant_actor_identifiers')
     .select('company_id,identifier_value,valid_from,valid_to', { count: 'exact' })
@@ -541,12 +538,21 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   const conflictingHint = [normalized.existingCompanyId, normalized.mailboxCompanyId].some(id => id && !companies.includes(id))
   if (companies.length !== 1 || conflictingHint) {
     return { ...held, status: companies.length > 1 || conflictingHint ? 'ambiguous' : 'unresolved',
-      candidateCompanyIds: unique([...companies, normalized.existingCompanyId]), evidence: [...verified, ...routingEvidence],
+      candidateCompanyIds: unique([...companies, normalized.existingCompanyId]), evidence: verified,
       reasons: ['Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.'],
       // E-FEL-MOTTAGARE-208: the complete active identity set has no company with
       // this legal receiver. The ombud-level APERAK 42/208 is decided by the caller.
       ...(candidates.length === 0 ? { legalReceiverUnknown: true as const } : {}) }
   }
+  // A shared transport address cannot establish legal identity. Scope the
+  // lookups before counting rows, and keep foreign hints out of diagnostics.
+  const receiverCompanyId = companies[0]
+  const subaddresses = { incomplete: false, conflicts: new Set<string>(), accepted: new Set<string>() }
+  const routingEvidence = [
+    ...(await evidenceFromCommunicationRoute(normalized, receiverCompanyId)),
+    ...(await evidenceFromActorSettings(normalized, receiverCompanyId)),
+    ...(await evidenceFromRouteProfiles(normalized, receiverCompanyId, now, subaddresses)),
+  ].filter(item => item.companyId === receiverCompanyId)
   if (subaddresses.incomplete) {
     return { ...held, candidateCompanyIds: companies, evidence: [...verified, ...routingEvidence],
       reasons: ['Ofullständig läsning av subadressprofiler. Pröva mottagarvägen innan fördelning.'] }
@@ -572,7 +578,11 @@ export function tenantResolutionForStorage(resolution: InboundTenantResolution):
     confidence: resolution.confidence,
     reasons: resolution.reasons,
     warnings: resolution.warnings,
-    candidateCompanyIds: resolution.candidateCompanyIds,
-    evidence: resolution.evidence,
+    candidateCompanyIds: resolution.companyId
+      ? resolution.candidateCompanyIds.filter(id => id === resolution.companyId)
+      : [],
+    evidence: resolution.companyId
+      ? resolution.evidence.filter(item => item.companyId === resolution.companyId)
+      : [],
   }
 }

@@ -1,8 +1,7 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { nativeLockProcess, nativeLockProcessEnv } from './helpers/native-lock-process'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { cleanE30SourceFixture } from './helpers/utiltsConsumptionSourceFixture'
-import { readFileSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { s01L359AggregateWire } from './helpers/utiltsS01AggregateFixture'
 import { energyHandoffMessage } from '../__tests__/helpers/utiltsObservationHandoff'
@@ -23,10 +22,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import { recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, seedUtiltsConsumptionParties, setUtiltsReceiverRole, seedUtiltsIssuerHistoryGround, receiveUtiltsRetry, receiveObservedUtilts, seedSentE73ForUtiltsConsumption } from './helpers/utiltsConsumptionParties'
-import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
-} from './helpers/utiltsPersistenceCatalog'
-import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './helpers/utiltsPersistenceCatalogFixture'
+import { assertUtiltsConsumptionNativeCatalog } from './helpers/utiltsConsumptionNativeCatalog'
 const forgedRefusal /* canonical transaction owner refuses a forged payload first */ = (specific: string) => new RegExp(`utilts_(${specific}|transaction_owner_(evidence_required|outcome_mismatch))`), ownIdentity /* a derived source is a new original: own field 505 per issuer */ = (raw: string) => raw.replaceAll('GRIDEX2607E66001', `D${randomUUID().replaceAll('-', '').slice(0, 15)}`)
 
 // Use real parsing, policy, preparation, RPC, SQL and both sink adapters. Observe final
@@ -85,7 +81,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
    INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,facility_id,grid_owner_id) VALUES(${lit(ids.site)},${lit(ids.company)},${lit(ids.customer)},'Synthetic','consumption','active','SE','735999260731000007',${lit(ids.grid)});
    INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,grid_owner_id) VALUES(${lit(ids.point)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.site)},'735999260731000007','735999260731000007',${lit(ids.grid)});
    ${withDataRequest ? `INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${lit(ids.request)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.point)},${lit(ids.grid)},'billing_underlay');` : ''}`)
-  const insertSource = async (raw: string, code = 'E66', environment = 'test', receivedAt = '2026-10-01T20:00:00Z' /* inside the 25-A-3 grace */) => {
+  const insertSource = async (raw: string, code = 'E66', environment = 'test', receivedAt = '2026-10-01T20:00:00Z' /* inside the 25-A-3 grace */, linkRequest = withDataRequest) => {
     raw=cleanE30SourceFixture(raw,code)
     // Template parties are bound to this fixture's own receiver and issuer.
     raw = raw.replaceAll('+91100:ZZ+', `+${ids.issuer}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${ids.issuer}:`)
@@ -106,7 +102,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
       companyId: ids.company, actorUserId: ids.actor, raw, parsed, receivedAt,
     }) : null
     sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,inbound_email_message_id,mailbox_message_id)
-     SELECT ${lit(id)},${lit(ids.company)},${code === 'S01' ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,withDataRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
+     SELECT ${lit(id)},${lit(ids.company)},${code === 'S01' ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code=${lit(code)} AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
     if (mailbox) {
       const receipt = await recordInboundReception({ companyId: ids.company, actorUserId: ids.actor, messageId: id, ...mailbox })
@@ -900,217 +896,7 @@ it('private storage and old unbound function are unavailable to service callers'
 // Inventory dynamic and string-body calls separately from the installed source.
 // Only the wrapper prosrc changes in SC046. Derive its expected body from the committed
 // predecessor and forward migration, never from the installed catalog.
-it('native catalog binds preserved UTILTS OIDs to the only actor-protected callable chain', () => {
-  // Pure SOURCE controls also run in this existing native catalog case, with no new case identity.
-  for (const [label, source, wanted] of scannerCases) {
-    const view = nativeCatalogDiscoverySource(source)
-    expect(view.includes('persist_series_v2'), label).toBe(wanted)
-    expect(view.length, label).toBe(source.length)
-    expect(view.match(/[\r\n]/g), label).toEqual(source.match(/[\r\n]/g))
-  }
-  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const tree = execFileSync('git', ['rev-parse', `${revision}^{tree}`], { encoding: 'utf8' }).trim()
-  const {
-    signatures, publicEntry, ownedPersistence, ownedMetering, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
-  } = createUtiltsPersistenceCatalogFixture()
-  const catalog = sql<PersistenceCatalogReceipt>(`WITH RECURSIVE
-   app_roots AS (SELECT oid,rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','authenticator')),
-   set_roles(root_oid,role_oid,path) AS (
-    SELECT oid,oid,ARRAY[oid] FROM app_roots
-    UNION ALL SELECT s.root_oid,m.roleid,s.path||m.roleid FROM set_roles s JOIN pg_auth_members m ON m.member=s.role_oid
-     WHERE coalesce((to_jsonb(m)->>'set_option')::boolean,true) AND NOT m.roleid=ANY(s.path)),
-   effective_roles AS (SELECT DISTINCT root_oid,role_oid FROM set_roles),
-   private_targets AS (SELECT to_regprocedure(signature)::oid AS oid,signature FROM unnest(ARRAY[${privateOwners.map(lit).join(',')}]) signature),
-   reverse_dependants(target_oid,target,class_oid,object_oid,sub_id,kind,path) AS (
-    SELECT t.oid,t.signature,d.classid,d.objid,d.objsubid,d.deptype,ARRAY[d.classid::text||':'||d.objid::text||':'||d.objsubid::text]
-     FROM private_targets t JOIN pg_depend d ON d.refclassid='pg_proc'::regclass AND d.refobjid=t.oid
-    UNION ALL SELECT r.target_oid,r.target,d.classid,d.objid,d.objsubid,d.deptype,r.path||(d.classid::text||':'||d.objid::text||':'||d.objsubid::text)
-     FROM reverse_dependants r JOIN pg_depend d ON d.refclassid=r.class_oid AND d.refobjid=r.object_oid AND d.refobjsubid=r.sub_id
-     WHERE NOT (d.classid::text||':'||d.objid::text||':'||d.objsubid::text)=ANY(r.path)),
-   installed_functions AS (SELECT p.*,n.nspname,l.lanname,
-     format('%I.%I(%s)',n.nspname,p.proname,regexp_replace(oidvectortypes(p.proargtypes),',\\s*',',','g')) AS signature
-     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_language l ON l.oid=p.prolang
-     WHERE n.nspname IN ('public','graphql_public') OR n.nspname LIKE 'gridex\\_%' ESCAPE '\\')
-   SELECT jsonb_build_object(
-    'serverVersion',version(),'serverVersionNumber',current_setting('server_version_num'),'database',current_database(),'capturedAt',clock_timestamp(),
-    'databaseIdentity',jsonb_build_object('systemIdentifier',(SELECT system_identifier::text FROM pg_control_system()),
-      'databaseOid',(SELECT oid::text FROM pg_database WHERE datname=current_database()),'serverAddress',inet_server_addr()::text,
-      'serverPort',inet_server_port(),'postmasterStartedAt',to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
-    'roles',(SELECT jsonb_agg(jsonb_build_object('root',a.rolname,'effectiveRole',r.rolname,'superuser',r.rolsuper,'createRole',r.rolcreaterole,
-      'inheritedPrivileges',pg_has_role(a.oid,r.oid,'USAGE'),'setRoleAllowed',pg_has_role(a.oid,r.oid,'SET'),'setRolePath',(SELECT jsonb_agg(x.rolname ORDER BY v.ordinality)
-       FROM unnest(s.path) WITH ORDINALITY v(oid,ordinality) JOIN pg_roles x ON x.oid=v.oid)) ORDER BY a.rolname,r.rolname)
-      FROM set_roles s JOIN app_roots a ON a.oid=s.root_oid JOIN pg_roles r ON r.oid=s.role_oid),
-    'roleMemberships',(SELECT coalesce(jsonb_agg(to_jsonb(m)||jsonb_build_object('roleName',r.rolname,'memberName',u.rolname) ORDER BY r.rolname,u.rolname),'[]'::jsonb)
-      FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles u ON u.oid=m.member),
-    'functions',(SELECT coalesce(jsonb_agg(jsonb_build_object('oid',p.oid::bigint,'signature',p.signature,'name',p.proname,'schema',p.nspname,
-      'owner',pg_get_userbyid(p.proowner),'language',p.lanname,'securityDefiner',p.prosecdef,'kind',p.prokind,'config',p.proconfig,
-      'argumentNames',p.proargnames,'identityArguments',pg_get_function_identity_arguments(p.oid),'returnType',format_type(p.prorettype,NULL),
-      'defaultCount',p.pronargdefaults,'defaults',pg_get_expr(p.proargdefaults,0),
-      'source',p.prosrc,'definition',CASE WHEN p.prokind='a' THEN NULL ELSE pg_get_functiondef(p.oid) END,
-      'aggregate',(SELECT to_jsonb(a) FROM pg_aggregate a WHERE a.aggfnoid=p.oid),
-      'publicExecute',EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE'),
-      'acl',(SELECT jsonb_agg(jsonb_build_object('grantee',CASE WHEN acl.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(acl.grantee) END,
-       'privilege',acl.privilege_type,'grantable',acl.is_grantable) ORDER BY acl.grantee,acl.privilege_type)
-       FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl)) ORDER BY p.signature),'[]'::jsonb) FROM installed_functions p),
-    'roleMatrix',(SELECT coalesce(jsonb_agg(jsonb_build_object('root',a.rolname,'effectiveRole',r.rolname,'signature',p.signature,
-      'execute',has_function_privilege(r.oid,p.oid,'EXECUTE'),'schemaUsage',has_schema_privilege(r.oid,p.pronamespace,'USAGE')) ORDER BY a.rolname,r.rolname,p.signature),'[]'::jsonb)
-      FROM effective_roles s JOIN app_roots a ON a.oid=s.root_oid JOIN pg_roles r ON r.oid=s.role_oid CROSS JOIN installed_functions p),
-    'dependencies',(SELECT coalesce(jsonb_agg(jsonb_build_object('targetOid',r.target_oid,'target',r.target,'classOid',r.class_oid,'objectOid',r.object_oid,
-      'subId',r.sub_id,'kind',r.kind,'description',pg_describe_object(r.class_oid,r.object_oid,r.sub_id),'functionSignature',p.signature,'path',r.path)
-      ORDER BY r.target,r.path),'[]'::jsonb) FROM reverse_dependants r LEFT JOIN installed_functions p ON r.class_oid='pg_proc'::regclass AND p.oid=r.object_oid),
-    'triggers',(SELECT coalesce(jsonb_agg(jsonb_build_object('table',n.nspname||'.'||c.relname,'name',t.tgname,'enabled',t.tgenabled,
-      'functionOid',t.tgfoid,'function',p.signature,'definition',pg_get_triggerdef(t.oid)) ORDER BY n.nspname,c.relname,t.tgname),'[]'::jsonb)
-      FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN installed_functions p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal),
-    'policies',(SELECT coalesce(jsonb_agg(jsonb_build_object('table',n.nspname||'.'||c.relname,'name',p.polname,'command',p.polcmd,'roles',p.polroles,
-      'using',pg_get_expr(p.polqual,p.polrelid),'check',pg_get_expr(p.polwithcheck,p.polrelid)) ORDER BY n.nspname,c.relname,p.polname),'[]'::jsonb)
-      FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' OR n.nspname LIKE 'gridex\\_%' ESCAPE '\\'),
-    'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 32_000_000)
-  const actual = new Map(catalog.functions.map(fn => [fn.signature, fn]))
-  const expected = persistenceCatalogOwners.map(([signature, migration, functionName]) => {
-    const committed = committedPersistenceBody(revision, migration, functionName)
-    const patch = persistenceCatalogBodyPatches[signature]
-    const s01Precision=signature==='gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)'
-    const installed = signature === publicEntry ? committedSc046ReturnStateBody(revision, committed)
-      : s01Precision ? committedS01AreaPrecisionBody(revision,committed)
-      : patch ? patch.reduce((base, [patchMigration, block]) => committedPatchedBody(revision, base, patchMigration, block), committed) : committed
-    return { signature, migration: signature === publicEntry ? '20261013141048_ediel_sc046_persistence_return_state_cb17b044.sql'
-      : s01Precision ? '20261023201053_ediel_s01_area_aggregate_identity.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
-  })
-  // Cutover moved the complete SC046 body into the private writer. The public
-  // wrapper retained its ABI and later gained the SG11 compatibility guard.
-  // Both expected bodies come from the committed sources.
-  const predecessorBody = expected[0]
-  const durableWrapper = committedDurableE66WrapperBody(revision, predecessorBody.body)
-  const installedOwners = [
-    { signature: publicEntry, ...committedSg11E66WrapperBody(revision, durableWrapper.body) },
-    { ...predecessorBody, signature: ownedPersistence },
-    ...expected.slice(1),
-  ]
-  // Conservative named-call discovery supplies the late-bound callsite review.
-  // It neither parses PL/pgSQL nor proves dynamically assembled SQL absent.
-  const privateNames = privateOwners.map(signature => signature.slice(signature.indexOf('.') + 1, signature.indexOf('(')))
-  for (const name of privateNames) for (const [label, source, wanted] of scannerCases) {
-    const input = source.replaceAll('persist_series_v2', name), view = nativeCatalogDiscoverySource(input)
-    expect(view.includes(name), label).toBe(wanted)
-    expect(view.length, label).toBe(input.length)
-    expect(view.match(/[\r\n]/g), label).toEqual(input.match(/[\r\n]/g))
-    expect(nativeCatalogDiscoverySource(view), label).toBe(view)
-    if (/^(unclosed|ordinary backslash)/.test(label)) for (const prefix of ['', `/* ${name} */ SELECT 1;\r\n`, `-- ${name}\r\n`]) {
-      expect(nativeCatalogDiscoverySource(prefix + input), label).toBe(prefix + input)
-    }
-  }
-  const observedPrivateCalls = new Map(catalog.functions.map(fn => {
-    const discoverySource = nativeCatalogDiscoverySource(fn.source)
-    return [fn.signature, privateNames.filter(name => discoverySource.includes(name))] as const
-  }).filter(([, callees]) => callees.length > 0))
-  const dynamicDefinitions = catalog.functions.filter(fn => fn.language === 'plpgsql' && /\bEXECUTE\b/i.test(fn.source))
-  const preupgradePath = process.env.GRIDEX_UTILTS_PREUPGRADE_CATALOG_PATH
-  const before = preupgradePath ? JSON.parse(readFileSync(preupgradePath, 'utf8')) as {
-    format: string; codeSha: string; codeTree: string; beforeMigrationVersion: string; predecessorSignature: string;
-    oldPublic6Oid: number; sourceHash: string; serverVersionNumber: string; databaseIdentity: PersistenceCatalogReceipt['databaseIdentity'];
-  } : null
-  const databasePhase = process.env.GRIDEX_NATIVE_DATABASE_PHASE
-  const predecessor = actual.get(signatures[2])
-  const databaseIdentityKeys = ['systemIdentifier', 'databaseOid', 'serverAddress', 'serverPort', 'postmasterStartedAt'] as const
-  const beforeMatches = before !== null && before.format === 'gridex_utilts_pre_actor_catalog_v1'
-    && before.codeSha === revision && before.codeTree === tree && before.beforeMigrationVersion === '20261001110500'
-    && before.predecessorSignature === 'public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb)'
-    && Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0 && before.oldPublic6Oid === predecessor?.oid
-    && before.sourceHash === createHash('sha256').update(predecessor?.source ?? '').digest('hex')
-    && before.serverVersionNumber === catalog.serverVersionNumber
-    && databaseIdentityKeys.every(key => before.databaseIdentity?.[key] === catalog.databaseIdentity[key])
-  const receiptPath = process.env.GRIDEX_UTILTS_CATALOG_RECEIPT_PATH || `/tmp/gridex-utilts-catalog-${revision}.json`
-  const receipt = { format: 'gridex_utilts_native_catalog_v1', codeSha: revision, codeTree: tree,     databasePhase: databasePhase || 'not_declared',     oldPublic6Absent: !actual.has('public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb)'),     observedPreservedOld6Oid: actual.get(signatures[2])?.oid ?? null, preupgradeOld6Oid: before?.oldPublic6Oid ?? null,     preActorCatalog: before, preActorCatalogHash: preupgradePath ? createHash('sha256').update(readFileSync(preupgradePath)).digest('hex') : null,     oidPreservationCompared: beforeMatches,     expectedOwners: installedOwners.map(({ body, ...source }) => ({ ...source, bodyHash: createHash('sha256').update(body).digest('hex') })),     namedCallsites: [...observedPrivateCalls.keys()], dynamicDefinitions: dynamicDefinitions.map(fn => fn.signature),     limitations: ['pg_depend does not record calls in string bodies or dynamically assembled SQL.',       'Named-call discovery rejects unreviewed literal producer paths; it is not a PL/pgSQL parser or proof about computed identifiers.',       'All installed public/gridex callable definitions, effective ACLs, triggers and policies are retained for separate source/phase review.',       'OID preservation across upgrade requires the genuine pre-upgrade OID receipt.'], catalog }
-  writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 })
-  console.info('EDIEL_UTILTS_NATIVE_CATALOG', JSON.stringify({ codeSha: revision, codeTree: tree, receiptPath,     receiptHash: createHash('sha256').update(readFileSync(receiptPath)).digest('hex'),     predecessorOid: receipt.observedPreservedOld6Oid, public7Oid: actual.get(publicEntry)?.oid,     functionCount: catalog.functions.length, effectiveRoleCount: catalog.roles.length, dependencyCount: catalog.dependencies.length,     oidPreservationCompared: receipt.oidPreservationCompared, dynamicDefinitionCount: dynamicDefinitions.length }))
-  expect(catalog.roles.map(role => role.root)).toEqual(expect.arrayContaining(['anon', 'authenticated', 'service_role', 'authenticator']))
-  expect(['clean', 'upgrade'], 'declare the actual native database phase').toContain(databasePhase)
-  if (databasePhase === 'upgrade') expect(before, 'upgrade qualification requires the genuine pre110500 catalog receipt').not.toBeNull()
-  if (before) {
-    expect(before.format).toBe('gridex_utilts_pre_actor_catalog_v1')
-    expect(before.codeSha).toBe(revision)
-    expect(before.codeTree).toBe(tree)
-    expect(before.beforeMigrationVersion).toBe('20261001110500')
-    expect(before.predecessorSignature).toBe('public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb)')
-    expect(Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0).toBe(true)
-    expect(before.serverVersionNumber).toBe(catalog.serverVersionNumber)
-    expect(before.databaseIdentity).toEqual(catalog.databaseIdentity)
-    expect(before.sourceHash).toBe(createHash('sha256').update(predecessor?.source ?? '').digest('hex'))
-  }
-  expect(catalog.functions.length).toBeGreaterThan(signatures.length)
-  expect(receipt.oldPublic6Absent).toBe(true)
-  for (const signature of allowed) expect(actual.get(signature)?.oid, signature).toBeGreaterThan(0)
-  expect(new Set([...allowed].map(signature => actual.get(signature)!.oid)).size).toBe(allowed.size)
-  for (const owner of installedOwners) {
-    const fn = actual.get(owner.signature)
-    expect(fn, owner.signature).toBeDefined()
-    expect(fn!.source, owner.signature).toBe(owner.body)
-    expect(fn!.kind, owner.signature).toBe('f')
-    expect(fn!.language, owner.signature).toBe('plpgsql')
-    expect(fn!.securityDefiner, owner.signature).toBe(owner.signature !== 'public.gridex_persist_utilts_transactions_v1(uuid,text,uuid,text,jsonb)')
-    expect(fn!.owner, owner.signature).toBe(actual.get(publicEntry)!.owner)
-    expect(fn!.publicExecute, owner.signature).toBe(false)
-    expect(fn!.config, owner.signature).toContain(owner.signature.includes('persist_series_legacy_v1') || owner.signature.includes('persist_series_v2')
-      || owner.signature.includes('persist_consumption_before_precision_v1') ? 'search_path=pg_catalog, public, extensions' : 'search_path=pg_catalog')
-    expect(fn!.config!.every(setting => setting.startsWith('search_path=') || setting.toLowerCase() === 'timezone=utc'), owner.signature).toBe(true)
-  }
-  for (const signature of durableOwners) {
-    const fn = actual.get(signature)!
-    expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
-    expect(fn.securityDefiner, signature).toBe(true)
-    expect(fn.acl, signature).toEqual([{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }])
-  }
-  for (const [signature, migration, , manifest] of laterCallers) {
-    const fn = actual.get(signature)!
-    const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
-      manifest ?? 'migration-history-manifest.additions.json')
-    expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body) : body)
-    expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
-    expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
-    const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
-    if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
-    expect(fn.acl, signature).toEqual(acl)
-  }
-  expect(actual.get(publicEntry)!.argumentNames).toEqual(['p_company_id', 'p_environment', 'p_source_message_id', 'p_message_code', 'p_raw_payload', 'p_transactions', 'p_actor_user_id'])
-  expect(actual.get(publicEntry)!.defaultCount).toBe(1)
-  expect(actual.get(publicEntry)!.defaults).toBe('NULL::uuid')
-  for (const role of catalog.roles) {
-    expect(role.setRoleAllowed, `${role.root}→${role.effectiveRole}: actual PostgreSQL SET privilege`).toBe(true)
-    expect(role.superuser, `${role.root}→${role.effectiveRole}`).toBe(false)
-    expect(role.createRole, `${role.root}→${role.effectiveRole}`).toBe(false)
-    expect(role.effectiveRole, `${role.root} must not SET ROLE to a storage owner`).not.toBe(actual.get(publicEntry)!.owner)
-    if (role.root === 'anon' || role.root === 'authenticated') expect(role.effectiveRole).not.toBe('service_role')
-  }
-  for (const row of catalog.roleMatrix.filter(row => allowed.has(row.signature))) {
-    const permitted = serviceEntries.has(row.signature) && row.effectiveRole === 'service_role' && (row.root === 'service_role' || row.root === 'authenticator')
-    expect(row.execute, `${row.root}→${row.effectiveRole}:${row.signature}`).toBe(permitted)
-    if (privateE66Owners.includes(row.signature)) {
-      expect(row.schemaUsage, `${row.root}→${row.effectiveRole}:${row.signature}`).toBe(false)
-    }
-  }
-  for (const dependency of catalog.dependencies) {
-    expect(dependency.functionSignature, `unreviewed tracked dependant: ${dependency.description}`).not.toBeNull()
-    const caller = dependency.functionSignature!
-    const targetName = dependency.target.slice(dependency.target.indexOf('.') + 1, dependency.target.indexOf('('))
-    const reviewed = reviewedE66Calls.get(caller)
-    const permitted = reviewed ? reviewed.includes(targetName)
-      : baselineOwners.has(caller) && !privateE66Owners.includes(dependency.target)
-    expect(permitted, `unreviewed tracked dependant: ${dependency.description}`).toBe(true)
-  }
-  for (const [signature, callees] of reviewedE66Calls) {
-    expect(observedPrivateCalls.get(signature), `reviewed E66 caller: ${signature}`).toEqual(callees)
-  }
-  for (const [signature, callees] of observedPrivateCalls) {
-    if (reviewedE66Calls.has(signature)) continue
-    expect(baselineOwners.has(signature), `unreviewed late-bound named producer: ${signature}`).toBe(true)
-    expect(callees.some(callee => durableProducerNames.includes(callee)), `unreviewed durable producer: ${signature}`).toBe(false)
-  }
-  if (before) {
-    expect(actual.get(signatures[2])!.oid, 'renamed predecessor must preserve the genuine pre-upgrade public6 OID').toBe(before.oldPublic6Oid)
-    expect(receipt.oidPreservationCompared).toBe(true)
-  }
-}, 30_000)
+it('native catalog binds preserved UTILTS OIDs to the only actor-protected callable chain', assertUtiltsConsumptionNativeCatalog, 30_000)
 it.each(['missing-contract', 'corrupt-contract-hash', 'corrupt-raw-hash'])('native %s evidence cannot authorize replay', async kind => {
   const f = await seed(), input = await f.prepare(), rows = await persistUtiltsTransactionResults(input), before = snapshot(f.original.id)
   const payload = input.transactions.map((item, i) => ({ ...item, consumptionContract: input.contracts[i] }))
@@ -1797,4 +1583,184 @@ it('native prospective persistence and immutable replay require a current own op
   expect(replay.error).toMatchObject({ code: '42501', message: 'utilts_execution_actor_forbidden' })
   expect(state()).toEqual(committed)
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.ack).not.toHaveBeenCalled()
+})
+
+async function separatePeakSource(peakFirst: boolean, linked = true) {
+  const f = await seed({ matchSentRequest: true, withImapReceipt: true })
+  const lines = f.original.raw_payload!.split('\n')
+  const start = lines.findIndex(line => line.startsWith('IDE+24+'))
+  const close = lines.findIndex(line => line.startsWith('UNT+'))
+  expect(start).toBeGreaterThan(0)
+  expect(close).toBeGreaterThan(start)
+  // The seed already owns E66001. Use two new transaction references.
+  const energy = lines.slice(start, close).join('\n')
+    .replace('GRIDEX2607E66001', 'GRIDEX2607E66002').replace('QTY+136:500', 'QTY+136:7')
+  const peak = energy.replace('GRIDEX2607E66002', 'GRIDEX2607E66003')
+    .replace('8716867000030', '8716867000016').replace('++KWH', '++KWT')
+    .replace("QTY+136:7'\nDTM+597:202607010000:203'\nSTS+7++21::260'", "QTY+42:7.5'\nCCI+++E07::260'\nCAV+E12::260'")
+  expect(peak).toContain("QTY+42:7.5'")
+  lines.splice(start, close - start, ...(peakFirst ? [peak, energy] : [energy, peak]))
+  const source = await f.insertSource(utiltsRecountUnt(lines.join('\n')), 'E66', 'test', undefined, linked)
+  return { f, source }
+}
+
+it.each([[true,false,true],[false,false,true],[true,true,true],[false,true,true],[true,true,false]] as const)(
+  'AV10 native queue preserves both accepted IDE, peak first=%s apply=%s linked=%s', async (peakFirst, apply, linked) => {
+  const { f, source } = await separatePeakSource(peakFirst, linked)
+  const { company, actor } = f.ids
+  const id = source.id
+  const scope = sql<{ mailbox: string; mail: string; parse: string }>(`
+    SELECT jsonb_build_object('mailbox',m.mailbox_id,'mail',m.id,'parse',r.parse_result_id)
+    FROM gridex_ediel_inbound_receptions.receptions r
+    JOIN public.inbound_email_messages m ON m.id=r.inbound_email_message_id
+    WHERE r.company_id=${lit(company)} AND r.source_message_id=${lit(id)}
+      AND r.environment='test' AND r.classification='first_reception'`)
+  const job = randomUUID()
+  // Only the isolated synthetic job is seeded as claimed. Never claim a shared mailbox.
+  const handoff = sql(`BEGIN;
+    INSERT INTO public.inbound_processing_jobs(id,company_id,mailbox_id,inbound_email_message_id,status,locked_at,locked_by,started_at)
+      VALUES(${lit(job)},${lit(company)},${lit(scope.mailbox)},${lit(scope.mail)},'processing',now(),'av10-native',now());
+    SET LOCAL ROLE service_role;
+    SELECT public.gridex_finish_e66_classification_v1(${lit(job)},${lit(company)},'test',${lit(scope.mailbox)},
+      ${lit(id)},${lit(scope.parse)},${lit(actor)},'av10-native',now(),'done');
+    COMMIT;`)
+  expect(handoff).toMatchObject({ sourceId: id, replayed: false })
+  const args = `${lit(company)},'test',${lit(scope.mailbox)},${lit(actor)}`
+  const claim = () => sql<{ kind: string; sourceId?: string; leaseToken?: string }>(
+    `SET ROLE service_role; SELECT public.gridex_claim_e66_qualification_v1(${args}); RESET ROLE;`)
+  const lease = claim()
+  expect(lease).toMatchObject({ kind: 'claimed', sourceId: id, leaseToken: expect.any(String) })
+  // f.prepare records the final source assessment once, before building both contracts.
+  const transactions = prepareUtiltsPersistenceRpcArguments(await f.prepare(source)).p_transactions
+  expect(sql(`SELECT to_jsonb(gridex_ediel_source_rules.require_v1(${lit(company)},${lit(id)})->>'version')`)).toBe('25-A-5:r5')
+  const peak = 'GRIDEX2607E66003', energy = 'GRIDEX2607E66002'
+  expect(transactions.map(t => [t.transactionId,t.disposition,t.responseType]))
+    .toEqual((peakFirst ? [peak,energy] : [energy,peak]).map(tx => [tx,'accepted','positive_aperak']))
+  const assessmentId = sql<string>(`SELECT to_jsonb(a.id) FROM gridex_received_sources.validation_assessments a
+    JOIN gridex_received_sources.utilts_transaction_validations t ON t.assessment_id=a.id
+    WHERE a.company_id=${lit(company)} AND a.source_message_id=${lit(id)} AND a.environment='test'
+      AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments n WHERE n.previous_assessment_id=a.id)`)
+  expect(assessmentId).toBeTruthy()
+  const fields = { assessmentId, transactionId: peak, energyTransactionId: energy }
+  if (apply) {
+    const command = (items = transactions, token = lease.leaseToken, tenant = company) =>
+      sql<{ meterValueId: string }>(`SET ROLE service_role;
+        SELECT public.gridex_commit_e66_qualification_v1(${lit(tenant)},'test',${lit(scope.mailbox)},${lit(id)},
+          ${lit(actor)},${lit(token)},${lit({ operation: 'apply_separate_energy_review', ...fields, transactions: items })}::jsonb);
+        RESET ROLE;`)
+    const state = () => sql(`SELECT jsonb_build_object(
+      'contracts',(SELECT jsonb_agg(c.transaction_id ORDER BY c.transaction_id)
+        FROM gridex_utilts_binding.contracts c WHERE c.company_id=w.company_id AND c.source_message_id=w.source_id),
+      'values',(SELECT jsonb_agg(jsonb_build_array(r.transaction_id,m.id,m.value_kwh,m.source_request_id))
+        FROM gridex_utilts_binding.metering_application_receipts r JOIN public.metering_values m
+          ON m.id=r.value_id AND m.company_id=r.company_id AND m.source_ediel_message_id=r.source_message_id
+          AND m.source_transaction_reference=r.transaction_id AND m.metering_point_id=${lit(f.ids.point)}
+          AND m.customer_id=${lit(f.ids.customer)}
+        WHERE r.source_message_id=w.source_id AND r.company_id=w.company_id AND r.environment=w.environment),
+      'businessAcks',(SELECT count(*) FROM public.ediel_messages WHERE company_id=w.company_id
+        AND related_message_id=w.source_id AND direction='outbound' AND (message_family IN ('APERAK','UTILTS_ERR')
+          OR (message_family='UTILTS' AND message_code IN ('ERR','UTILTS_ERR')))),
+      'holds',(SELECT count(*) FROM gridex_e66_intake.separate_peak_holds WHERE source_id=w.source_id),
+      'released',w.lease_token IS NULL AND w.lease_actor IS NULL AND w.lease_until IS NULL)
+      FROM gridex_e66_intake.work w WHERE w.source_id=${lit(id)} AND w.company_id=${lit(company)}`)
+    expect(() => command(transactions,randomUUID())).toThrow()
+    expect(() => command(transactions,lease.leaseToken,randomUUID())).toThrow()
+    expect(() => command(transactions.filter(t => t.transactionId === energy))).toThrow()
+    expect(state()).toMatchObject({ contracts: null, values: null, businessAcks: 0, holds: 0, released: false })
+    expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+    if (!linked) {
+      const held = { kind: 'separate_peak_review', sourceId: id, ...fields }
+      expect(command()).toMatchObject({ ...held, replayed: false })
+      expect(() => command([...transactions].reverse())).toThrow()
+      expect(command()).toMatchObject({ ...held, replayed: true })
+      expect(state()).toEqual({ contracts: null, values: null, businessAcks: 0, holds: 1, released: true })
+      expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+      return
+    }
+    expect(() => command(transactions.map(t => t.transactionId === energy ? { ...t, productId: '8716867000016' } : t))).toThrow()
+    const first = command()
+    const receipt = { kind: 'separate_energy_review', sourceId: id, ...fields }
+    expect(first).toMatchObject({ ...receipt, meterValueId: expect.any(String), replayed: false })
+    const expected = { contracts: [energy,peak], values: [[energy,first.meterValueId,7,f.ids.request]],
+      businessAcks: 0, holds: 1, released: true }
+    expect(state()).toEqual(expected)
+    expect(consumedCount(company)).toEqual({ meter: 1, billing: 0 })
+    expect(() => command(transactions.filter(t => t.transactionId === energy))).toThrow()
+    expect(command()).toMatchObject({ ...receipt, meterValueId: first.meterValueId, replayed: true })
+    expect(state()).toEqual(expected)
+    expect(consumedCount(company)).toEqual({ meter: 1, billing: 0 })
+    expect(claim()).toEqual({ kind: 'idle' })
+    return
+  }
+  const commit = (energyTransactionId = energy, token = lease.leaseToken, tenant = company) => sql(`SET ROLE service_role;
+    SELECT public.gridex_commit_e66_qualification_v1(${lit(tenant)},'test',${lit(scope.mailbox)},${lit(id)},
+      ${lit(actor)},${lit(token)},${lit({ operation: 'hold_separate_peak_review', ...fields, energyTransactionId })}::jsonb);
+    RESET ROLE;`)
+  const receipt = { kind: 'separate_peak_review', sourceId: id, ...fields }
+  expect(() => commit(energy, randomUUID())).toThrow('e66_registration_rejection_claim_changed')
+  expect(() => commit(energy, lease.leaseToken, randomUUID())).toThrow()
+  expect(commit()).toMatchObject({ ...receipt, replayed: false })
+  expect(() => commit('OTHER')).toThrow('e66_separate_peak_replay_changed')
+  expect(commit()).toMatchObject({ ...receipt, replayed: true })
+  expect(claim()).toEqual({ kind: 'idle' })
+  expect(sql(`SELECT jsonb_build_object('phase',w.phase,'released',
+      w.lease_actor IS NULL AND w.lease_token IS NULL AND w.lease_until IS NULL,
+      'businessAcks',(SELECT count(*) FROM public.ediel_messages WHERE company_id=w.company_id
+        AND related_message_id=w.source_id AND direction='outbound' AND (message_family IN ('APERAK','UTILTS_ERR')
+          OR (message_family='UTILTS' AND message_code IN ('ERR','UTILTS_ERR')))),
+      'holds',(SELECT count(*) FROM gridex_e66_intake.separate_peak_holds WHERE source_id=w.source_id),
+      'warnings',(SELECT count(*) FROM public.ediel_message_events WHERE company_id=w.company_id
+        AND ediel_message_id=w.source_id AND payload->>'kind'='separate_peak_review' AND event_status='warning'),
+      'contracts',(SELECT count(*) FROM gridex_utilts_binding.contracts WHERE source_message_id=w.source_id))
+    FROM gridex_e66_intake.work w WHERE w.company_id=${lit(company)} AND w.source_id=${lit(id)}`))
+    .toEqual({ phase: 'separate_peak_review', released: true, businessAcks: 0, contracts: 0, holds: 1, warnings: 1 })
+  expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+})
+
+it.each([true, false])('R04 AV10 persists separate peak and energy without a partial underlay, peak first=%s', async (peakFirst) => {
+  const { f, source } = await separatePeakSource(peakFirst)
+  await realSinks()
+  await observeE66CompletionAndStoreStatus()
+  const run = () => processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })
+  const first = await run()
+  expect(first).toMatchObject({ internalReviewRequired: true, billingUnderlayId: null })
+  expect(first.ingestedMeterValueIds).toHaveLength(1)
+  expect(effects.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual([
+    ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+  ])
+  const drafts = () => sql<Array<{ id: string; ref: string }>>(`SELECT jsonb_agg(
+      jsonb_build_object('id', id, 'ref', parsed_payload->>'relatedTransactionReference')
+      ORDER BY parsed_payload->>'relatedTransactionReference')
+    FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)}
+      AND related_message_id=${lit(source.id)} AND direction='outbound'
+      AND message_family='APERAK' AND ack_outcome='positive' AND parsed_payload->>'ackScope'='transaction'`)
+  const expectedDrafts = drafts()
+  expect(expectedDrafts.map(row => row.ref)).toEqual(['GRIDEX2607E66002', 'GRIDEX2607E66003'])
+  const expectReceipt = () => {
+    expect(requestState(f.ids.request)).toMatchObject({
+      status: 'received',
+      response_payload: {
+        edielMessageId: source.id, ingestedMeterValueIds: first.ingestedMeterValueIds, billingUnderlayId: null,
+        billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
+        e66CoverageState: 'complete', completedBySourceId: source.id,
+        verifiedCoverage: { remainingSeconds: 0, remainingGapCount: 0 },
+      },
+    })
+    expect(sql(`SELECT to_jsonb(validation_report#>>'{utiltsRuntime,manualReviewReason}')
+      FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND id=${lit(source.id)}`)).toBe('AV10')
+  }
+  expectReceipt()
+  expect((await run()).ingestedMeterValueIds).toEqual(first.ingestedMeterValueIds)
+  expectReceipt()
+  expect(drafts()).toEqual(expectedDrafts)
+  expect(consumedCount(f.ids.company)).toEqual({ meter: 1, billing: 0 })
+  expect(effects.bill).not.toHaveBeenCalled()
+  expect(sql(`SELECT jsonb_agg(transaction_id ORDER BY transaction_id)
+    FROM gridex_utilts_binding.contracts
+    WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(source.id)}`))
+    .toEqual(['GRIDEX2607E66002', 'GRIDEX2607E66003'])
+  expect(sql(`SELECT jsonb_agg(transaction_id)
+    FROM gridex_utilts_binding.metering_application_receipts
+    WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(source.id)}`))
+    .toEqual(['GRIDEX2607E66002'])
 })

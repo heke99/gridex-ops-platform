@@ -1,6 +1,6 @@
 import { addCalendarDays, stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
-import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
+import { addBusinessDays, shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
 import { edifactInstantInDeclaredOffset } from '@/lib/ediel/utilts/timezone'
 
@@ -30,7 +30,7 @@ export type MeteringEvent =
 type Evidence = { scope: MeteringScope, source: string, applicable: boolean, event: MeteringEvent }
 type Watch = {
   rule: MeteringEvent['rule'], status: 'watch' | 'immediate' | 'investigate' | 'advisory' | 'coincident' | 'contract_review',
-  date: string | null, at: string | null, before?: string, target?: string, reference?: string | null,
+  nominalDate?: string, date: string | null, at: string | null, before?: string, target?: string, reference?: string | null,
   canSend: false, grantAccess: false, externalCode: null
 }
 const keys = ['company', 'principal', 'counterpart', 'object', 'series', 'environment', 'role'] as const
@@ -94,8 +94,15 @@ export function reviewMetering(scope: MeteringScope, proof: Evidence): Watch {
         if (e.dailyQuarter !== true || typeof e.visit !== 'boolean'
           || (e.visit && (typeof e.fuse !== 'number' || !Number.isFinite(e.fuse) || e.fuse <= 0))) return held
         const extended = e.visit && e.fuse !== null && e.fuse <= 63
-        // Nominal date only. No automatic holiday shift or proof of final values.
-        return { ...dated(addCalendarDays(e.day, extended ? 30 : 12)), rule: extended ? 'M06' : 'M05' }
+        // EIFS 2025:1 7 kap. 5 §, F-043. Shift only the final day of these two periods.
+        const nominalDate = addCalendarDays(e.day, extended ? 30 : 12)
+        const rule = extended ? 'M06' : 'M05'
+        try {
+          return { ...dated(shiftToBusinessDay(nominalDate)), rule, nominalDate }
+        } catch {
+          // Keep the nominal date for review when the calendar ends.
+          return { ...held, rule, nominalDate }
+        }
       }
       case 'M07':
         return e.monthly === true && e.nextAt && micros(e.nextAt) >= micros(meteringDay(e.day).end)

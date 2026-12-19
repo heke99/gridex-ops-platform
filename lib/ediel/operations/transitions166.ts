@@ -59,7 +59,14 @@ export function reviewDelegation(scope: ReviewScope, input: {
 
 // C07 • T 45, 52, 54. One case per certificate even during overlap.
 // Record explicit metadata only, never copy a key or the whole source event.
+export function renewalOrderWindow(expiresAt: string, reviewedAt: string) {
+  const lastOrderDay = addCalendarDays(stockholmDatum(expiresAt), -14)
+  const today = stockholmDatum(reviewedAt)
+  return { lastOrderDay, overdue: today > lastOrderDay, dueToday: today === lastOrderDay }
+}
+
 type Renewal = {
+  reviewedAt: string,
   issued: ReviewEvent, expiresAt:string, certificate:string, handler:string, edition:string,
   address:string, nextAddress:string, opened:ReviewEvent, ordered:ReviewEvent | null
 }
@@ -71,11 +78,14 @@ export function reviewRenewal(scope:ReviewScope,input:Renewal) {
     const issuedAt = boundTime(scope,issued)
     const openedAt = boundTime(scope,opened)
     const expires = boundTime(scope,{ ...issued, at:expiresAt })
-    if (expires <= issuedAt || openedAt < issuedAt || (ordered && boundTime(scope,ordered) < openedAt)) return held
-    const lastOrderDay = addCalendarDays(stockholmDatum(expiresAt),-14)
+    const reviewed = boundTime(scope,{ ...issued, at:input.reviewedAt })
+    const orderedAt = ordered ? boundTime(scope,ordered) : null
+    if (expires <= issuedAt || openedAt < issuedAt || reviewed < openedAt ||
+        (orderedAt !== null && (orderedAt < openedAt || orderedAt > reviewed))) return held
+    const { lastOrderDay, overdue } = renewalOrderWindow(expiresAt, input.reviewedAt)
     const orderedOn = ordered ? boundDay(scope,ordered) : null
     const openedOn = boundDay(scope,opened)
-    const late = openedOn >= lastOrderDay || (orderedOn !== null && orderedOn > lastOrderDay)
+    const late = openedOn >= lastOrderDay || (orderedOn === null ? overdue : orderedOn > lastOrderDay)
     const status = late ? 'escalate' : address !== nextAddress ? 'new_address_required' : ordered ? 'install_promptly' : 'order'
     return { status, certificate, handler, edition, issuedAt:issued.at, expiresAt, lastOrderDay, openedOn, orderedOn,
       addressChange:address !== nextAddress }

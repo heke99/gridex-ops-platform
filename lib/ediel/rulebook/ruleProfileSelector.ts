@@ -1,3 +1,4 @@
+import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import {permissionAckFieldsFromPayload} from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import { getRule } from '@/lib/ediel/rules/registry'
 import { requestedEdielCapability, wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
@@ -206,21 +207,22 @@ function prodatPermissionVariant(input: ClassifyEdielMessageInput, code: string 
     }
   }
 
-  if (code === 'Z13') {
-    const historical = hasCanonicalScalarToken(facts, 'Z13VH') || hasCanonicalScalarToken(facts, 'S18')
-    return {
-      variant: historical ? 'Z13VH' : 'Z13V',
-      businessResult: 'permission_requested',
-      validity: 'valid',
-      signals,
-      manualReviewReason: null,
+  if (code === 'Z13' || code === 'Z18') {
+    const ast = parseCanonicalEdifactAst(input.rawPayload ?? input.message?.raw_payload)
+    const transaction = evaluateProdatTransactionReason({
+      rawSegments: ast.segments.map(segment => segment.raw), una: ast.una, code,
+    })
+    const reasons = new Set(facts.cciCavCodes.Z13 ?? [])
+    if (transaction.code !== code || transaction.issues.length || reasons.size !== 1
+      || !(reasons.has('S17') || (code === 'Z13' && reasons.has('S18')))) {
+      return {
+        variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
+        manualReviewReason: 'Fält 223 måste ange en entydig transaktionstyp för samtliga objekt.',
+      }
     }
-  }
-
-  if (code === 'Z18') {
     return {
-      variant: 'Z18V',
-      businessResult: 'permission_termination_requested',
+      variant: code === 'Z18' ? 'Z18V' : reasons.has('S18') ? 'Z13VH' : 'Z13V',
+      businessResult: code === 'Z18' ? 'permission_termination_requested' : 'permission_requested',
       validity: 'valid',
       signals,
       manualReviewReason: null,

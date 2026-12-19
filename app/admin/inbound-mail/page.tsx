@@ -92,6 +92,37 @@ function partialMailboxCount(metadata: unknown): number {
   return metadata.results.filter(result => result && typeof result === "object" && result.outcome === "partial").length;
 }
 
+const qualificationReviewLabels = {
+  request_review: "Kontrollera kopplingen till E73-begäran",
+  sg11_format_review: "DTM+597 är inte tillåten för mängdtypen i SG11",
+  mixed_prelinked_review: "Blandat meddelande med tidigare koppling",
+  missing_peak_review: "Maxeffekt saknas",
+  peak_energy_review: "Maxeffekt och energi i samma transaktion",
+  separate_peak_review: "Separat energi kvarhållen",
+  separate_energy_review: "Separat energi sparad",
+} satisfies Record<keyof import("@/lib/inbound-mail/runDurableE66").QualificationReviewCounts, string>;
+
+function qualificationReviewSummary(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object") return null;
+  const counts = "e66QualificationReviews" in metadata ? metadata.e66QualificationReviews
+    : "e66PeakReviews" in metadata ? metadata.e66PeakReviews : null;
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null;
+  // The scheduler processes at most four scopes, with one qualification per scope.
+  let total = 0;
+  const lines = Object.entries(qualificationReviewLabels).flatMap(([key, label]) => {
+    const count = (counts as Record<string, unknown>)[key];
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 0) return [];
+    total += count;
+    return [label + ": " + count];
+  });
+  return lines.length && total <= 4 ? (
+    <div className="mt-1 font-medium text-amber-700">
+      E66 – kräver granskning
+      {lines.map(line => <div key={line}>{line}</div>)}
+    </div>
+  ) : null;
+}
+
 const inboundCron = vercelConfig.crons.find(cron =>
   cron.path === "/api/internal/inbound-mail/cron?environment=production"
 );
@@ -725,6 +756,7 @@ export default async function InboundMailPage(props: {
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
                         ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} mailbox-resultat`
                         : "—"}
+                      {qualificationReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (
                         <div className="mt-1 font-medium text-amber-700">
                           {partialMailboxCount(run.metadata)} med delvis lyckad mottagning
