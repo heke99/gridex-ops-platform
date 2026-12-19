@@ -53,6 +53,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/internal/system/health` | `35 2 * * *` | read-only checks | returns a JSON health result |
 | `/api/internal/platform/grid-areas/import/cron` | `2-52/10 * * * *` | import cursor |  |
 | `/api/cron/billing/monthly` | `20 */6 * * *` | pricing run locks + immutability triggers | every six hours at minute 20 |
+| `/api/cron/customers/poa-signing-link-follow-up` | `23 * * * *` | automation lock per company + optimistic job update | hourly at minute 23; retries archive and confirmation for signed fullmakt links and requeues jobs held for a missing fullmakt |
 | `/api/cron/billing/invoice-export-retry` | `8-53/15 * * * *` | guarded retry statuses, `invoice_export_attempts` audit | never retries `configuration_error` |
 | `/api/cron/billing/invoice-file-reconciliation` | `4-54/10 * * * *` | period lock reconciliation of stored invoice files | HTTP 503 unless `outcome: completed` |
 | `/api/cron/billing/invoice-dispatch-period` | `7-57/10 * * * *` | invoice dispatch period locks | HTTP 503 on `failed` or `deferred` |
