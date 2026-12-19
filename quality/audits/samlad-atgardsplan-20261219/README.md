@@ -501,9 +501,9 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 5v | Domäner som redan delas mellan bolag i produktion får fel vid nästa verifiering | Databas | Läsfråga före driftsättning |
 | 5v | Raderingen lämnar `contract_publications` utan versioner, prisregler utan erbjudande och rader i felregister som pekar på raderade id | Katalog | Noteras; funktionen redovisar antalen |
 | 6v | ops-dev saknar migrationen `20261029105939` (osignerade prisrevisioner) trots att den finns på main | ops-dev | Drift. Kontrolleras före nästa driftsättning |
-| 6v | Original från Capway visar hela beloppet att betala medan portalen drar av krediten på originalet; risk att krediten syns två gånger | Portal, Capway | Ägarfråga |
-| 6v | Kreditering i stället för makulering släpper inte avdrag; samma kredit kan ges två gånger | Kreditnotor | Ägarfråga |
+| 6v | Original från Capway visar hela beloppet att betala medan portalen drar av krediten på originalet; risk att krediten syns två gånger | Portal, Capway | Beslut 2026-12-19: originalet visar hela beloppet; krediten syns för kunden bara på nästa faktura; personalen ser kommande kredit på kundkortet. Agent startad |
+| 6v | Kreditering i stället för makulering släpper inte avdrag; samma kredit kan ges två gånger | Kreditnotor | Beslut 2026-12-19: kreditering begränsas till beloppet att betala. Agent startad |
 | 6v | Portalens fakturasida visar hela beloppet som "Att betala" | `app/(portal-detail)/portal/fakturor/[id]/page.tsx` | Låst av #1522/#1489 |
 | 6v | Go-live-kontrollen räknar saknad verifierad avsändare som blockering | `lib/ediel/platformGoLive.ts` | Codex zon. Bör bli varning |
 | 6v | Bolagskortets avsändarformulär och text om blockerade juridiska mejl | `app/admin/companies/[id]/page.tsx` | Låst. Ersätts med länk till nya sidan |
-| 6v | Prissnapshot som slutar på avtalets slutdag stoppar dagarna fram till marknadens slutdag | Prismotor | Ägarfråga |
+| 6v | Prissnapshot som slutar på avtalets slutdag stoppar dagarna fram till marknadens slutdag | Prismotor | Beslut 2026-12-19: fakturera till marknadens slutdag men aldrig efter avtalets slut. Agent startad |
