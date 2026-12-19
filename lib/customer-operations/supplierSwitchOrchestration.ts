@@ -16,6 +16,8 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
+import { payloadContractId } from '@/lib/customer-operations/payloadContract'
+import { siteBoundContractId } from '@/lib/customer-operations/siteBoundContract'
 import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, readOwnCustomerFacts, switchStillGoesAhead, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -885,6 +887,27 @@ export async function ensureSupplierSwitchRequestForReadySite(
 }
 
 
+/**
+ * The switch request's own contract (contract_id / customer_contract_id, set
+ * from canonical readiness), handed to the enqueue facility gate only when it
+ * belongs to this company, customer and site. Otherwise the gate decides
+ * without a contract, as before (samlad åtgärdsplan 2026-12-19, avsnitt 13
+ * delspår 7).
+ */
+async function switchRequestContractId(input: {
+  companyId: string
+  customerId: string
+  siteId: string
+  request: SupplierSwitchRequestRow
+}): Promise<string | null> {
+  return siteBoundContractId({
+    companyId: input.companyId,
+    customerId: input.customerId,
+    siteId: input.siteId,
+    contractId: payloadContractId(input.request),
+  })
+}
+
 export type ReconcileSupplierSwitchAfterCustomerDataChangeInput = {
   companyId: string
   customerId: string
@@ -944,6 +967,7 @@ export async function reconcileSupplierSwitchAfterCustomerDataChange(
     }
   }
 
+  const contractId = await switchRequestContractId({ companyId, customerId, siteId, request: ensured.request })
   const job = await enqueueSupplierSwitchAutomation({
     companyId,
     customerId,
@@ -954,6 +978,7 @@ export async function reconcileSupplierSwitchAfterCustomerDataChange(
     source: input.source,
     payloadContext: {
       supplier_switch_request_id: ensured.request.id,
+      ...(contractId ? { contract_id: contractId } : {}),
       customer_id: customerId,
       customer_site_id: siteId,
       site_id: siteId,
@@ -1094,6 +1119,10 @@ export async function ensureSupplierSwitchForReadyCustomer(
     }
 
     const context = input.context ?? {}
+    // The application context's contract stays as before; without one, the
+    // switch request's own contract counts once it is bound to this site.
+    const contractId = clean(context.contractId)
+      ?? await switchRequestContractId({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, request: ensured.request })
     const job = await enqueueSupplierSwitchAutomation({
       companyId: input.companyId,
       customerId: input.customerId,
@@ -1109,7 +1138,7 @@ export async function ensureSupplierSwitchForReadyCustomer(
         customer_site_id: input.siteId,
         site_id: input.siteId,
         metering_point_id: ensured.meteringPoint?.id ?? null,
-        contract_id: clean(context.contractId),
+        contract_id: contractId,
         requested_start_date: ensured.requestedStartDate,
         grid_owner_id: clean(context.gridOwnerId) ?? clean(ensured.site?.grid_owner_id),
         grid_area_code: clean(context.gridAreaCode) ?? clean(ensured.site?.grid_area_code),

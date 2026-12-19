@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
+import { soleSiteContractId } from '@/lib/customer-operations/siteBoundContract'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -1543,11 +1544,21 @@ async function syncFacilityData(input: {
   }
 
   if (hasAddressPayload && site.address?.status !== 'conflict' && site.address?.status !== 'incomplete') {
+    // The facility gate judges a contract's own metering point only when the
+    // contract is known: the customer's latest contract counts when it is
+    // their sole contract on exactly this site. Otherwise the old gate decides.
+    const contractId = await soleSiteContractId({
+      companyId: input.client.company_id,
+      customerId: input.identity.customer_id,
+      siteId,
+      expectedContractId: input.refs.contractId,
+    })
     await enqueueCustomerDataRequestAutomation({
       companyId: input.client.company_id,
       customerId: input.identity.customer_id,
       siteId,
       meteringPointId: null,
+      ...(contractId ? { contractId } : {}),
     })
   }
 
