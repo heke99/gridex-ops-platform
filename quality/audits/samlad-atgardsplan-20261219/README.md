@@ -317,7 +317,9 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år |
 | Tidig start | Ja, uttrycklig begäran vid signering |
 | D3 #1544 | Skickas när Codex är klar |
-| Öppna | Gammal textkolumn för ändamål, fullmakt för flera anläggningar, radering av övrig testdata i ops-dev |
+| Fullmakt för flera anläggningar | En fullmakt inom samma bolag och kund gäller alla kundens anläggningar; varje utskick binds till sin anläggning och mätpunkt. Ingen granskning bara för flera anläggningar |
+| Testdata i ops-dev | Radera allt. Raderat: 228 prisförfrågningar med 429 tillhörande energiflödeshändelser, 6 manuella utgående mejl, 3 manuellt inkomna mejl (med 3 händelser). Kvar: 2 supportbilagor i lagringen (kräver lagrings-API eller panelen) och 43 inkommande Ediel-mejl (rörs inte utan nytt besked, påverkar Codex Ediel-data) |
+| Öppna | Köpknappens text (förslag med betalningsskyldighet), gammal textkolumn för ändamål |
 
 ---
 
