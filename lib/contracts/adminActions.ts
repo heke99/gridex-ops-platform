@@ -16,8 +16,7 @@ import type {
 import { parseContractAdminView } from "@/lib/contracts/adminDto";
 import { previewContractDelete } from "@/lib/contracts/adminRepository";
 import { contractLifecycleError } from "@/lib/contracts/lifecycleErrors";
-import { requireContractPermissionAction } from "@/lib/contracts/permissions";
-import { assertUserCanOperateCompany } from "@/lib/tenant/scope";
+import { requireContractPermissionForCompany } from "@/lib/contracts/companyPermission";
 
 export type ContractDeletePreviewActionState = {
   status: "idle" | "ready" | "error";
@@ -141,11 +140,8 @@ export async function previewContractDeleteAction(
     if (!companyIdInput || !offerId) {
       throw new Error("Bolag eller avtal saknas.");
     }
-    const actor = await requireContractPermissionAction(
-      "contracts.delete_unused",
-    );
-    const companyId = await assertUserCanOperateCompany(
-      actor.userId,
+    const { actor, companyId } = await requireContractPermissionForCompany(
+      ["contracts.delete_unused"],
       companyIdInput,
     );
     const preview = await previewContractDelete({
@@ -196,9 +192,8 @@ export async function deleteContractPermanentlyAction(
     throw new Error("Bolag eller avtal saknas.");
   }
 
-  const actor = await requireContractPermissionAction("contracts.delete_unused");
-  const companyId = await assertUserCanOperateCompany(
-    actor.userId,
+  const { actor, companyId } = await requireContractPermissionForCompany(
+    ["contracts.delete_unused"],
     companyIdInput,
   );
   const result = await deleteContractProduct({
@@ -242,9 +237,8 @@ export async function archiveContractAction(formData: FormData): Promise<never> 
     throw new Error("Bolag eller avtal saknas.");
   }
 
-  const actor = await requireContractPermissionAction("contracts.archive");
-  const companyId = await assertUserCanOperateCompany(
-    actor.userId,
+  const { actor, companyId } = await requireContractPermissionForCompany(
+    ["contracts.archive"],
     companyIdInput,
   );
   const result = await archiveContractProduct({

@@ -3,13 +3,12 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { logAdminActionAndUsage } from "@/lib/audit/actionLogger";
-import { requireContractPermissionAction } from "@/lib/contracts/permissions";
+import { requireContractPermissionForCompany } from "@/lib/contracts/companyPermission";
 import { contractLifecycleError, type ContractLifecycleRpcResult } from "@/lib/contracts/lifecycleErrors";
 import { archiveContractProduct, deleteContractProduct } from "@/lib/contracts/adminMutations";
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseService } from "@/lib/supabase/service";
-import { assertUserCanOperateCompany } from "@/lib/tenant/scope";
 import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance";
 import {
   publishContractChannel,
@@ -151,12 +150,8 @@ async function publishCanonicalWebsiteContractImpl(
   const publicOfferId = text(formData, "id") || null;
   if (!companyIdInput) throw new Error("Bolag saknas.");
 
-  const actor = await requireContractPermissionAction(
-    "contracts.publish.website",
-  );
-  await requireContractPermissionAction("pricing.publish");
-  const companyId = await assertUserCanOperateCompany(
-    actor.userId,
+  const { actor, companyId } = await requireContractPermissionForCompany(
+    ["contracts.publish.website", "pricing.publish"],
     companyIdInput,
   );
   await requireCompanyOperationalForWrites(companyId);
@@ -234,9 +229,8 @@ async function unpublishCanonicalWebsiteContractImpl(
   const sourceOfferId = text(formData, "source_contract_offer_id") || null;
   if (!companyIdInput) throw new Error("Bolag saknas.");
 
-  const actor = await requireContractPermissionAction("contracts.pause");
-  const companyId = await assertUserCanOperateCompany(
-    actor.userId,
+  const { actor, companyId } = await requireContractPermissionForCompany(
+    ["contracts.pause"],
     companyIdInput,
   );
   const source = await resolveCanonicalSourceOffer({
@@ -304,9 +298,8 @@ async function removeCanonicalContractImpl(
 
   const requiredPermission =
     mode === "archive" ? "contracts.archive" : "contracts.delete_unused";
-  const actor = await requireContractPermissionAction(requiredPermission);
-  const companyId = await assertUserCanOperateCompany(
-    actor.userId,
+  const { actor, companyId } = await requireContractPermissionForCompany(
+    [requiredPermission],
     companyIdInput,
   );
   const source = await resolveCanonicalSourceOffer({
