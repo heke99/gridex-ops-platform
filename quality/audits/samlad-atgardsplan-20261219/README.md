@@ -320,6 +320,7 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Fullmakt för flera anläggningar | En fullmakt inom samma bolag och kund gäller alla kundens anläggningar; varje utskick binds till sin anläggning och mätpunkt. Ingen granskning bara för flera anläggningar |
 | Testdata i ops-dev | Radera allt. Raderat: 228 prisförfrågningar med 429 tillhörande energiflödeshändelser, 6 manuella utgående mejl, 3 manuellt inkomna mejl (med 3 händelser). Kvar: 2 supportbilagor i lagringen (kräver lagrings-API eller panelen) och 43 inkommande Ediel-mejl (rörs inte utan nytt besked, påverkar Codex Ediel-data) |
 | Gammal textkolumn för ändamål | Godtas (redan så: ett uttryckligt ändamål när signerad lista saknas; aldrig `all` eller standardvärdet) |
+| Fullmaktens 12 månader (öppna detaljer) | Sista dag = samma datum 12 månader senare (inklusive); räknas från godkännandet även om giltig-från är senare; dokument utan kopplad fullmakt nekas också utlämning till myndighet/tvist. Väntar på bekräftelse |
 | Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
 ---
@@ -380,6 +381,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Delspår 6 (manuella mejl: AVT-075–084, migration `20261219150000`) klart och sammanslaget. Migrationen registrerad. Fyra befintliga tester skärpta till ny regel (fel anläggning väljs aldrig, bara signerad omfattningslista ger rätt). 81 testfiler, 2056 tester gröna. Alla åtta delspår klara |
 | 2026-12-19 | Hela testsviten på grenen: 2312 filer gröna, 10 röda (alla Ediel). Nio av dem faller likadant på main `05604050` (114 tester) och är inte orsakade här. Den tionde (`ediel-at-z01l-z01lk-supplier-profile`, 4 tester) orsakades av delspår 7. Avtalsfiltret i fullmaktsfrågan flyttat till koden (beteendet oförändrat). Kvar är en verklig konflikt med Codex, se avsnitt 13. Lint: 0 fel |
 | 2026-12-19 | Andra vågen startad (ånger 14 dagar och tidig start, fullmaktens giltighet och typsnitt, fullmaktslänk och företrädare, adminkö, fullmakt för flera anläggningar). Adminkön klar och sammanslagen (6 av 7 punkter, migration `20261219200000` registrerad, 181 tester gröna). Punkt 5 (länkar till Kontrollera kund) hoppades över: öppna Codex-PR #1522 och #1489 rör filerna |
+| 2026-12-19 | Fullmaktens giltighet och typsnitt klart och sammanslaget: 12 månader som standard (migration `20261219180000` registrerad), Noto Sans via `@pdf-lib/fontkit` 1.1.1, omkoppling av arkiv, utlämning till tredje part nekas utan giltig fullmakt, arkivknappar. Fem ankare i tvåbolagsmatrisen omräknade. 40 testfiler gröna |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -423,3 +425,6 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 6 | Databasregeln för leverantörsutskick godtar fortfarande `general`-kontakter | `20261018183448_manual_mail_automatic_application.sql:596-611` | Kö. Framåtmigrering |
 | 6 | Beredskapsvyn visar "behöver granskning" som "kan inte användas" | `lib/customers/sitePoaReadiness.server.ts` | Kö |
 | 7 | **Blockerar main för delspår 7.** Codex-testet kräver gamla urvalet (nyaste öppna förfrågan på anläggningen, `limit 1`) och fixturens bytesförfrågan saknar avtalskoppling, så startdatum blir avtalets (07-16) i stället för förfrågans (07-15) | `__tests__/ediel-at-z01l-z01lk-supplier-profile.test.ts:144-149,377` | Codex zon. Fixturen ska koppla förfrågan till avtalet och frågeformen uppdateras; Z01-byggaren ska respektera `selectionReady` |
+| 2v | Signerade avtals-PDF:er ersätter tecken utanför Latin-1 med `?` (Łódź blir fel) | `lib/customer-contracts/agreementPdf.ts:139` | Kö. Samma Noto Sans-lösning; ägs av spåret för ånger och tidig start just nu |
+| 2v | "Lämna ut kopia" är ett vanligt GET-formulär; ett nekande visar rå JSON | Dokumentkortet | Kö. Klienthanterad felvisning |
+| 2v | Typsnittsfilen läses från `assets/`; driftsättningen kan behöva `outputFileTracingIncludes` | `next.config.ts` | Kontrolleras vid förhandsdriftsättning |
