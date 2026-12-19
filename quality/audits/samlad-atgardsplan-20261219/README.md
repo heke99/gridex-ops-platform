@@ -508,3 +508,5 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 6v | Go-live-kontrollen räknar saknad verifierad avsändare som blockering | `lib/ediel/platformGoLive.ts` | Codex zon. Bör bli varning |
 | 6v | Bolagskortets avsändarformulär och text om blockerade juridiska mejl | `app/admin/companies/[id]/page.tsx` | Låst. Ersätts med länk till nya sidan |
 | 6v | Prissnapshot som slutar på avtalets slutdag stoppar dagarna fram till marknadens slutdag | Prismotor | Beslut 2026-12-19: fakturera till marknadens slutdag men aldrig efter avtalets slut. Agent startad |
+| 7v | Avtal som avslutats av annat skäl än upphörd leverans (t.ex. flytt) förlängs inte till marknadens slutdag | Fakturering | Beslut 2026-12-19: stämmer |
+| 7v | Tillsvidareavtal utan slutdatum förlängdes inte efter leveransens slutdag | Fakturering | Beslut 2026-12-19: faktureras enligt uppsägningstid eller till bekräftat upphörande. Agent startad, inklusive allt som påverkas (pris, slutfaktura, texter) |
