@@ -130,13 +130,20 @@ export function frozenPriceLines(snapshot: Record<string, unknown>): string[] {
     if (siteCount !== null && (components ?? []).some(row => included(row) && unitFor(row) === 'sek_site_month')) {
       lines.push(`Antal anläggningar i prisvalet: ${formatted(siteCount)}`)
     }
+    // Base and fee arrays are independently authoritative. A missing fee array
+    // may still have agreed scalar fees. An explicit [] suppresses those fees.
+    if (components === null) lines.push(...scalarPriceLines(snapshot, false))
     return lines
   }
+  return scalarPriceLines(snapshot, true)
+}
+
+function scalarPriceLines(snapshot: Record<string, unknown>, includeFixed: boolean): string[] {
   const facts = pricingFacts(snapshot)
   return [
     [facts.monthlyFeeSek, 'kr/mån'], [facts.invoiceFeeSek, 'kr/faktura'],
     [facts.spotMarkupOrePerKwh, 'öre/kWh spotpåslag'], [facts.variableFeeOrePerKwh, 'öre/kWh rörlig avgift'],
-    [facts.fixedPriceOrePerKwh, 'öre/kWh fast pris'],
+    [includeFixed ? facts.fixedPriceOrePerKwh : null, 'öre/kWh fast pris'],
   ].flatMap(([value, unit]) => typeof value === 'number' ? [`${formatted(value)} ${unit}`] : [])
 }
 

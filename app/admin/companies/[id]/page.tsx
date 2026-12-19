@@ -478,7 +478,7 @@ function CompanySetupControlPanel({
           status={legalReady ? (legalDefaultStatus.usingGridexDefaults ? 'Gridex standard' : 'Egen juridik') : 'Saknas'}
           tone={legalReady ? 'green' : 'red'}
           description={legalReady ? 'Publicerade juridiska texter finns och snapshots påverkar inte historiska avtal.' : `Saknas: ${missingLegal.join(', ') || 'juridiska texter'}. Skapa standardpaket eller publicera egna versioner.`}
-          href="#tenant-legal-master"
+          href="#legal-master"
           actionLabel="Hantera juridik"
         />
         <SetupCard
@@ -770,9 +770,9 @@ function CompanyLegalMasterSection({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">OPS master</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Juridiska texter, fullmakt och hemside-readiness</h2>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Bolagets avtalsvillkor och fullmakter</h2>
           <p className="mt-2 max-w-3xl text-sm font-semibold leading-6 text-slate-700">
-            OPS tillhandahåller ett globalt, versionslåst standardbibliotek för alla bolag. Bolagets egna publicerade texter används endast som ersättning eller tillägg för vald modul. Publicering, hemsida, kundaccept, PDF och historik använder samma effektiva dokumentversioner.
+            Välj den villkorstyp som bolaget vill ändra. En ersättning byter ut hela standardtexten för den typen. Ett tillägg läggs efter standardtexten. Valet gäller bolaget och kan påverka flera produkter. Kontrollera varje berört erbjudande vid nästa publicering. Tidigare signerade avtal behåller sina villkor.
           </p>
         </div>
         <div className={`rounded-2xl border px-4 py-3 text-sm font-black ${readinessTone}`}>
@@ -840,13 +840,13 @@ function CompanyLegalMasterSection({
 
       <details className="rounded-3xl border border-slate-200 bg-white p-5">
         <summary className="cursor-pointer text-sm font-black text-slate-950">Visa effektiva juridiska källor per modul</summary>
-        <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">OPS-master används automatiskt. En publicerad tenant-override ersätter standarden eller läggs till som ett versionslåst tillägg för endast den valda modulen.</p>
+        <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">Här visas vilka texter som används när nästa avtalspaket skapas. Jämför med det låsta paketet för varje publicerat erbjudande.</p>
         <div className="mt-4 grid gap-2 md:grid-cols-2">
           {defaultStatus.effectiveSources.map((source) => {
             const sourceDescription = source.effectiveSource === 'tenant_replacement'
-              ? `Tenant-override ersätter OPS-standard · version ${source.tenantOverrideVersion ?? 'okänd'}`
+              ? `Bolagets egna villkor · version ${source.tenantOverrideVersion ?? 'okänd'}`
               : source.effectiveSource === 'platform_template_with_tenant_addendum'
-                ? `OPS-standard ${source.platformVersion ?? 'okänd'} + tenant-tillägg ${source.tenantOverrideVersion ?? 'okänd'}`
+                ? `OPS-standard ${source.platformVersion ?? 'okänd'} + bolagets tillägg ${source.tenantOverrideVersion ?? 'okänd'}`
                 : source.effectiveSource === 'platform_template'
                   ? `OPS-standard · version ${source.platformVersion ?? 'okänd'}`
                   : 'Effektiv källa saknas'
@@ -873,15 +873,17 @@ function CompanyLegalMasterSection({
         <input type="hidden" name="company_id" value={company.id} />
         <label className="grid gap-1 text-sm font-bold text-slate-800">
           Typ
-          <select name="type" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
+          <select name="type" defaultValue="" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
+            <option value="" disabled>Välj villkorstyp</option>
             {CANONICAL_LEGAL_MODULES.map((type) => <option key={type} value={type}>{LEGAL_TYPE_LABELS[type]}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm font-bold text-slate-800">
           Läge
-          <select name="legal_mode" defaultValue="replacement" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
-            <option value="replacement">Ersätter OPS-master</option>
-            <option value="addendum">Tillägg till OPS-master</option>
+          <select name="legal_mode" defaultValue="" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
+            <option value="" disabled>Välj hur texten ska användas</option>
+            <option value="replacement">Ersätt standardtexten</option>
+            <option value="addendum">Komplettera standardtexten</option>
           </select>
         </label>
         <label className="grid gap-1 text-sm font-bold text-slate-800">
@@ -894,7 +896,8 @@ function CompanyLegalMasterSection({
         </label>
         <label className="grid gap-1 text-sm font-bold text-slate-800 md:col-span-2">
           Text
-          <textarea name="body" rows={8} className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required />
+          <span className="font-normal">Klistra in bolagets text. Spara som utkast för att granska den i tabellen. Använd en ny version vid ändring. Kundens personuppgifter hör hemma i kundavtalet.</span>
+            <textarea name="body" rows={12} className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required />
         </label>
         <label className="flex items-center gap-2 text-sm font-bold text-slate-800">
           <input type="checkbox" name="publish_now" /> Publicera direkt
@@ -910,17 +913,22 @@ function CompanyLegalMasterSection({
             <tr><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Version</th><th className="px-4 py-3">Rubrik</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Publicerad</th><th className="px-4 py-3">Åtgärd</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
-            {versions.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-slate-600">Inga tenant-egna overrides finns. Bolaget använder OPS-standardmallarna automatiskt.</td></tr> : null}
+            {versions.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-slate-600">Inga egna villkor finns. Bolaget använder OPS-standardmallarna automatiskt.</td></tr> : null}
             {versions.map((version) => (
               <tr key={version.id}>
                 <td className="px-4 py-3 font-bold text-slate-900">{LEGAL_TYPE_LABELS[version.type] ?? version.type}</td>
                 <td className="px-4 py-3 text-slate-700">{version.version}</td>
-                <td className="px-4 py-3 text-slate-700">{version.title}</td>
+                <td className="px-4 py-3 text-slate-700">
+                    <details>
+                      <summary className="cursor-pointer font-bold">{version.title} · {version.metadata?.legal_mode === 'addendum' ? 'Tillägg' : 'Ersättning'}</summary>
+                      <div className="mt-2 max-h-80 max-w-xl overflow-auto whitespace-pre-wrap break-words">{version.body}</div>
+                    </details>
+                  </td>
                 <td className="px-4 py-3"><LegalStatusBadge status={version.status} /></td>
                 <td className="px-4 py-3 text-slate-700">{formatDate(version.published_at)}</td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-2">
-                    {version.status !== 'published' ? (
+                    {version.status === 'draft' ? (
                       <form action={publishLegalTextVersionAction}>
                         <input type="hidden" name="company_id" value={company.id} />
                         <input type="hidden" name="id" value={version.id} />
@@ -934,7 +942,7 @@ function CompanyLegalMasterSection({
                         <button className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-100">Arkivera</button>
                       </form>
                     ) : null}
-                    {version.status === 'published' && company.slug
+                    {version.status === 'published' && version.metadata?.legal_mode === 'replacement' && !/[{}]/.test(version.title + (version.body ?? '')) && company.slug
                       ? (() => {
                           const publicUrl = buildPublicLegalUrl(company.slug, version.type, version.id)
                           return publicUrl ? <CopyPublicLegalLink url={publicUrl} /> : null
