@@ -1,5 +1,6 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
+import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { createHash } from "node:crypto";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
@@ -416,7 +417,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     offerReference: input.offerReference,
     priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot) : "",
     legalVersionsSummary,
-    startDate: input.startDate ?? input.contract?.starts_at,
+    // A signed contract without a known start still gets its legal emails.
+    startDate: contractStartDateForEmail(input.startDate ?? input.contract?.starts_at),
     supportEmail: company.supportEmail,
     portalUrl: company.portalUrl,
   });

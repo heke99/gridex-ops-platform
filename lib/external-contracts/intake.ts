@@ -23,6 +23,11 @@ import {
   EXTERNAL_CONTRACT_OFFER_INCOMPLETE_MESSAGE,
   EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE,
 } from "@/lib/external-contracts/publicIntakeFlash";
+import {
+  canonicalSwedishOrganizationNumber,
+  canonicalSwedishPersonalNumber,
+  isValidSwedishFacilityId,
+} from "@/lib/identity/swedish";
 
 type ExternalContractInput = {
   companySlug: string;
@@ -80,6 +85,15 @@ function validate(input: ExternalContractInput): string[] {
     if (!input.lastName) issues.push("Efternamn krävs.");
   } else if (!input.companyName || !input.orgNumber) {
     issues.push("Företagskund kräver bolagsnamn och organisationsnummer.");
+  }
+  if (input.personalNumber && !canonicalSwedishPersonalNumber(input.personalNumber)) {
+    issues.push("Personnumret är inte giltigt.");
+  }
+  if (input.orgNumber && !canonicalSwedishOrganizationNumber(input.orgNumber)) {
+    issues.push("Organisationsnumret är inte giltigt.");
+  }
+  if (input.facilityId && !isValidSwedishFacilityId(input.facilityId)) {
+    issues.push("Anläggnings-ID ska vara 18 siffror som börjar med 735999 och har en giltig kontrollsiffra.");
   }
   if (!input.facilityId && !input.meterPointId) {
     issues.push("Anläggnings-ID eller mätpunkts-ID krävs för att starta flödet säkert.");
@@ -364,8 +378,13 @@ export async function createExternalContractIntake(
         companyId,
         sourceId: intakeId,
       }),
-      matching_policy: customerMatch.customer ? "link_selected" : "link_unique",
-      existing_customer_id: customerMatch.customer?.id ?? null,
+      // The public form has no login, so a personnummer or organisationsnummer
+      // is no proof that the submitter is the existing customer. It never links
+      // to an existing customer: any identity match becomes a review case and
+      // nothing (contact, address, site, application) is added to that
+      // customer until an operator has decided.
+      matching_policy: "create_only",
+      existing_customer_id: null,
       customer: {
         customer_type: input.customerType,
         status: "draft",
@@ -494,7 +513,9 @@ export async function createExternalContractIntake(
         .eq("onboarding_operation_id", result.operation_id)
         .maybeSingle();
       const caseId = reviewCase?.id ? String(reviewCase.id) : null;
-      const ambiguityIssue = "Flera möjliga kunder hittades. Ingen kund eller avtal länkades automatiskt.";
+      const ambiguityIssue = result.candidate_customer_ids.length > 1
+        ? "Flera möjliga kunder hittades. Ingen kund eller avtal länkades automatiskt."
+        : "Uppgifterna matchar en befintlig kund. Ingenting kopplades automatiskt till kunden; ansökan granskas.";
       const { error: updateError } = await supabaseService
         .from("external_contract_intakes")
         .update({
@@ -511,7 +532,7 @@ export async function createExternalContractIntake(
         entityType: "external_contract_intake",
         entityId: intakeId,
         eventKey: "external_contract_intake.ambiguous_customer_match",
-        actionLabel: "Tvetydig kundmatchning blockerad",
+        actionLabel: "Matchning mot befintlig kund till granskning",
         source: "teckna_avtal",
         metadata: {
           correlation_id: result.correlation_id,

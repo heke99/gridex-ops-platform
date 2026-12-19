@@ -2,6 +2,7 @@ import { parseCanonicalMessageRow } from '@/lib/ediel/core/canonicalMessage'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMatchCandidate, EdielMatchInput } from '@/lib/ediel/matching/matchingTypes'
 import { cleanMatchText, confidenceFromScore, upperMatchText } from '@/lib/ediel/matching/matchingTypes'
+import { postgrestEq, postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
 
 function normalizeDigits(value: string | null): string | null {
   if (!value) return null
@@ -39,18 +40,12 @@ export async function matchMeteringPointForAutomation(input: EdielMatchInput): P
     .eq('company_id', companyId)
     .limit(20)
 
-  const filters: string[] = []
-  for (const value of values) {
-    const escaped = value.replace(/"/g, '\\"')
-    filters.push(`meter_point_id.eq.${escaped}`)
-    filters.push(`metering_point_id.eq.${escaped}`)
-    filters.push(`site_facility_id.eq.${escaped}`)
-    filters.push(`ediel_reference.eq.${escaped}`)
-  }
-  for (const value of normalizedValues) {
-    const escaped = value.replace(/"/g, '\\"')
-    filters.push(`normalized_metering_point_id.eq.${escaped}`)
-  }
+  // Message values are data: every value is quoted, so filter punctuation in a
+  // reference can neither break the query nor add conditions.
+  const filters = [
+    ...(values.length > 0 ? [postgrestEqAny(['meter_point_id', 'metering_point_id', 'site_facility_id', 'ediel_reference'], [], values)] : []),
+    ...normalizedValues.map((value) => postgrestEq('normalized_metering_point_id', value)),
+  ]
 
   if (filters.length > 0) query = query.or(filters.join(','))
 

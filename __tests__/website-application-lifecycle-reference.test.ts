@@ -152,7 +152,9 @@ async function runContinuation(applicationNumber: string | null = publicNumber, 
       expect(url.searchParams.get('customer_application_id')).toBe('eq.'+application)
       return Response.json([workflowRow])
     }
-    if(table==='customers')return Response.json([{id:customer,customer_number:'SQ-500001',email:null}])
+    // The customer has an email address, so a fullmakt request email would be
+    // attempted if it were not withheld (no signing link exists yet).
+    if(table==='customers')return Response.json([{id:customer,customer_number:'SQ-500001',email:'kund@example.invalid'}])
     if(['supplier_switch_requests','customer_operation_jobs','communication_logs','electricity_supply_periods'].includes(table))return Response.json([])
     throw Error(`Unexpected synthetic fetch ${request.method} ${table}`)
   })
@@ -203,7 +205,7 @@ it('publishes the persisted reference in both events and resolves it through the
   const status=await get(needsInformationPayload.aggregate.reference)
   expect(status.status).toBe(200)
   expect(await status.json()).toMatchObject({
-    data:{application_number:publicNumber,status:'needs_customer_information',stage:'facility_information_required'},
+    data:{application_number:publicNumber,status:'needs_customer_information',stage:'facility_information_required',next_step:'request_power_of_attorney_completion'},
   })
 })
 

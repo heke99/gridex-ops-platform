@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { websitePoaCompletionPlan } from "@/lib/website/poaCompletionRequest";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { emitDomainEvent } from "@/lib/events/domainEvents";
@@ -585,8 +586,14 @@ export async function continueWebsiteCustomerApplication(input: {
     return { status: "needs_review", result };
   }
   if (poaGate === "completion_required") {
+    // No standalone fullmakt signing link exists yet (owner decision B1), so the
+    // request email cannot be rendered: it is withheld and the operator
+    // collects the fullmakt manually (see websitePoaCompletionPlan).
+    // Placeholder until B1: no signing link exists, so the email branch below
+    // is not reached in production yet.
+    const completion = websitePoaCompletionPlan({ powerOfAttorneyId, powerOfAttorneyUrl: null });
     const email = normalizedEmail(body.customer.email) ?? normalizedEmail(customer.email);
-    if (email) {
+    if (completion.sendRequestEmail && email) {
       const company = await companyEmailContext(input.companyId, contractId);
       const powerOfAttorneyDispatch = await triggerEmailEvent({
         companyId: input.companyId,
@@ -596,23 +603,26 @@ export async function continueWebsiteCustomerApplication(input: {
         eventKey: "contract.power_of_attorney_required",
         to: email,
         adminTo: company.adminEmail,
-        variables: eventVariables({
-          companyName: company.name,
-          customer,
-          rawCustomer: body.customer,
-          customerNumber,
-          siteId,
-          facilityId: clean(site.facility_id),
-          meteringPointId,
-          contractName: contract?.contract_name,
-          contractNumber: contract?.contract_number,
-          offerReference,
-          startDate,
-          supportEmail: company.supportEmail,
-          portalUrl: company.portalUrl,
-        }),
+        variables: {
+          ...eventVariables({
+            companyName: company.name,
+            customer,
+            rawCustomer: body.customer,
+            customerNumber,
+            siteId,
+            facilityId: clean(site.facility_id),
+            meteringPointId,
+            contractName: contract?.contract_name,
+            contractNumber: contract?.contract_number,
+            offerReference,
+            startDate,
+            supportEmail: company.supportEmail,
+            portalUrl: company.portalUrl,
+          }),
+          power_of_attorney_url: completion.powerOfAttorneyUrl,
+        },
         idempotencyKey: `website_application:${input.applicationId}:contract.power_of_attorney_required`,
-        metadata: { application_id: input.applicationId, contract_id: contractId, reason_code: "power_of_attorney_not_externally_sendable" },
+        metadata: { application_id: input.applicationId, contract_id: contractId, reason_code: completion.reasonCode },
       });
       if (!emailTriggerSucceeded(powerOfAttorneyDispatch)) {
         throw new Error("power_of_attorney_required_notification_not_queued");
@@ -623,12 +633,18 @@ export async function continueWebsiteCustomerApplication(input: {
       applicationId: input.applicationId,
       state: "facility_information_required",
       eventCode: "workflow.power_of_attorney_completion_required",
-      reasonCode: powerOfAttorneyId ? "power_of_attorney_not_externally_sendable" : "power_of_attorney_missing",
+      reasonCode: completion.reasonCode,
       idempotencyKey: `workflow.power_of_attorney_completion_required:${input.applicationId}`,
-      snapshotPatch: { next_action: "request_power_of_attorney_completion" },
+      snapshotPatch: {
+        next_action: completion.nextAction,
+        ...(completion.sendRequestEmail ? {} : {
+          power_of_attorney_request_email: completion.requestEmailWithheldReason,
+          operator_action: completion.operatorAction,
+        }),
+      },
     });
     const result = {
-      reason_code: powerOfAttorneyId ? "power_of_attorney_not_externally_sendable" : "power_of_attorney_missing",
+      reason_code: completion.reasonCode,
       application_id: input.applicationId,
       workflow_id: clean(workflow.id),
       communication_events: communication.events,

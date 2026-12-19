@@ -1,6 +1,8 @@
 import { createHash } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber, isValidSwedishFacilityId } from '@/lib/identity/swedish'
 
 export type DocumentExtractionResult = {
   extractedFields: Record<string, unknown>
@@ -9,6 +11,7 @@ export type DocumentExtractionResult = {
   detectedAuthorizations: Array<Record<string, unknown>>
   detectedSites: Array<Record<string, unknown>>
   detectedInvoiceAddress: Record<string, unknown>
+  parserWarnings: Array<Record<string, unknown>>
 }
 
 function matchOne(text: string, pattern: RegExp): string | null {
@@ -31,6 +34,12 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   const invoiceAddress = matchOne(text, /(?:fakturaadress|faktureringsadress)[:\s]*([^\.]{8,120})/i)
   const signatureDetected = /signatur|underskrift|bankid|signerad|signed/i.test(text)
   const authorizationDetected = /fullmakt|ombud|behörig|authorization|power of attorney/i.test(text)
+  // A number read from a document is only a candidate. Without a valid check
+  // digit it is most likely misread, so it gets low confidence and a warning.
+  const identityValid = personalOrOrg
+    ? Boolean(canonicalSwedishPersonalNumber(personalOrOrg) ?? canonicalSwedishOrganizationNumber(personalOrOrg))
+    : true
+  const facilityValid = facilityId ? isValidSwedishFacilityId(facilityId) : true
 
   return {
     extractedFields: {
@@ -43,10 +52,10 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
     },
     fieldConfidence: {
       customerName: confidence(customerName, 0.55),
-      personalOrOrgNumber: confidence(personalOrOrg, 0.78),
+      personalOrOrgNumber: confidence(personalOrOrg, identityValid ? 0.78 : 0.2),
       email: confidence(email, 0.9),
       phone: confidence(phone, 0.72),
-      facilityId: confidence(facilityId, 0.74),
+      facilityId: confidence(facilityId, facilityValid ? 0.74 : 0.2),
       meteringPointId: confidence(meteringPointId, 0.82),
       invoiceAddress: confidence(invoiceAddress, 0.6),
     },
@@ -54,6 +63,10 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
     detectedAuthorizations: authorizationDetected ? [{ type: 'authorization_text_marker', confidence: 0.68 }] : [],
     detectedSites: facilityId || meteringPointId ? [{ facilityId, meteringPointId, confidence: 0.7 }] : [],
     detectedInvoiceAddress: invoiceAddress ? { raw: invoiceAddress, confidence: 0.6 } : {},
+    parserWarnings: [
+      ...(identityValid ? [] : [{ field: 'personalOrOrgNumber', code: 'identity_check_digit_invalid', message: 'Person- eller organisationsnumret har ingen giltig kontrollsiffra och är troligen feltolkat.' }]),
+      ...(facilityValid ? [] : [{ field: 'facilityId', code: 'facility_id_invalid', message: 'Anläggnings-ID:t är inte ett giltigt svenskt GSRN (18 siffror, 735999, kontrollsiffra) och är troligen feltolkat.' }]),
+    ],
   }
 }
 
@@ -74,6 +87,17 @@ export async function createDocumentAiExtraction(input: {
   boundingBoxes?: Record<string, unknown> | null
 }) {
   await requireCompanyOperationalForWrites(input.companyId)
+  // The customer comes from the form, so it must belong to the company.
+  if (input.customerId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.customerId)) {
+      throw new Error('Kunden hittades inte i bolaget.')
+    }
+    const { data: customer, error: customerError } = await tenantSelect(input.companyId, 'customers', 'id')
+      .eq('id', input.customerId)
+      .maybeSingle()
+    if (customerError) throw customerError
+    if (!customer) throw new Error('Kunden hittades inte i bolaget.')
+  }
   const result = extractContractOrAuthorizationFields(input.rawText)
   const sourceFileSha256 = createHash('sha256').update(input.rawText).digest('hex')
   const { data, error } = await supabaseService
@@ -92,7 +116,7 @@ export async function createDocumentAiExtraction(input: {
       mime_type: input.mimeType ?? null,
       raw_extracted_json: input.rawExtractedJson ?? { rawText: input.rawText },
       normalized_rows: input.normalizedRows ?? [],
-      parser_warnings: input.parserWarnings ?? [],
+      parser_warnings: [...(input.parserWarnings ?? []), ...result.parserWarnings],
       bounding_boxes: input.boundingBoxes ?? {},
       conflict_reasons: [],
       extracted_fields: result.extractedFields,
