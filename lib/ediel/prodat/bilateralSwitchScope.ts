@@ -1,0 +1,42 @@
+import { bilateralProdatSwitchPreparationQualified, type BilateralSwitchPreparationScope,
+  type QualifiedBilateralProdatSwitchPreparation } from '../production/bilateralProdatSwitchPreparation'
+import type { ContractRequestedMethodBasis } from '../production/contractRequestedMethodSource'
+import { prodatMessageTypeToken } from './registry'
+
+type Selection = BilateralSwitchPreparationScope & {
+  pointId: string
+  customerId: string
+  siteId: string
+  contractId: string
+  requestedStartDate: string
+}
+
+// The private issuer returns legal parties, the internal metering point UUID
+// and its external object ID. UNB transport identities cannot prove this scope.
+export function bilateralSwitchMatches(
+  receipt: QualifiedBilateralProdatSwitchPreparation | null,
+  selection: Selection,
+  basis: ContractRequestedMethodBasis | null | undefined,
+  wireVersion: string,
+): boolean {
+  if (!receipt || !basis || !bilateralProdatSwitchPreparationQualified(receipt, {
+    ...selection, senderEdielId: basis.legalSenderId, receiverEdielId: basis.legalReceiverId,
+  })) return false
+  return basis.companyId === selection.companyId && basis.environment === selection.environment
+    && basis.contractId === selection.contractId && basis.customerId === selection.customerId
+    && basis.siteId === selection.siteId && basis.meteringPointId === selection.pointId
+    && receipt.objectId === basis.pointId && receipt.gridAreaCode === basis.gridArea
+    && receipt.contractHash === basis.protectedContractHash
+    && prodatMessageTypeToken(receipt.sourceVersion.split(':')[0]) === prodatMessageTypeToken(wireVersion)
+}
+
+// getMeteringPointById selects the entire row. The H issuer requires the
+// Ediel identifier even when the legacy point identifiers are populated.
+export function switchPointIdentifier(
+  point: { ediel_reference?: string | null; meter_point_id?: string | null },
+  bilateral: boolean,
+): string {
+  const actual = 'ediel_metering_point_id' in point ? point.ediel_metering_point_id : null
+  if (typeof actual === 'string' && actual.trim()) return actual.trim()
+  return bilateral ? '' : (point.ediel_reference || point.meter_point_id || '').trim()
+}

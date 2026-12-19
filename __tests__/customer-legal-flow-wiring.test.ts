@@ -142,18 +142,45 @@ describe('hävning: socialnämnden före avbrott', () => {
     externalPoint: '735123456789012345', identityAgency: '9', gridArea: 'TES', legalActorId: id(10), legalSenderId: '12345', legalReceiverId: '54321',
     balanceResponsibleId: '33333', sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64), effectiveAt: '2026-10-16T12:30:00Z',
     lineItemReference: 'H' + id(30).replaceAll('-', ''), documentReference: 'H' + id(30).replaceAll('-', ''), customerIdentity: { id: '199001011234', qualifier: 'SE2', agency: '260' } })
-  const mandate = () => { port.rpcOverride = (name) => name === 'ediel_read_supply_rescission_mandate_v1' ? { data: basis(), error: null } : undefined; return readSupplyRescissionMandate({ companyId: A, actorUserId: actor, mandateId: id(30) }) }
+  const input = { companyId: A, actorUserId: actor, mandateId: id(30) }
+  async function mandate(customerId = cust) {
+    port.rpcOverride = name => name === 'ediel_read_supply_rescission_mandate_v1'
+      ? { data: { ...basis(), customerId }, error: null } : undefined
+    try {
+      return await readSupplyRescissionMandate(input)
+    } finally {
+      port.rpcOverride = null
+    }
+  }
 
-  it('hålls för en konsument utan underrättelse och släpps när avbrott är vald åtgärd', async () => {
+  it('håller konsumentärendet tills avtal, mätpunkt och rätt uppmaning kan styrkas', async () => {
     expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
-    port.rpcOverride = null
-    await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
+    const record = await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-1', paymentDemandSentOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avvaktan' }, actorUserId: actor })
     expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott'] })
-    port.rpcOverride = null
-    await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE kind = 'social_services_notice'`)
-    expect((await mandate()).status).toBe('authorized')
-    port.rpcOverride = null
+    await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE id = $1`, [record])
+    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker'] }
+    expect(await mandate()).toEqual(mismatch)
+    for (const [k, m] of [[id(60), point], [contract, id(61)]]) {
+      await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [k, m, record])
+      expect(await mandate()).toEqual(mismatch)
+    }
+    await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [contract, point, record])
+    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
+    await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-02',
+      contractId: contract, meteringPointId: point,
+      details: { municipalityCode: '0180', paymentDemandReference: 'BET-2', paymentDemandSentOn: '2027-02-02', protectedCustomer: false, chosenMeasure: 'avbrott' }, actorUserId: actor })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser'] })
+  })
+
+  it('bevarar företagsmandatet men godtar inte ett annat bolags företagskund', async () => {
+    expect(await mandate(biz)).toMatchObject({ status: 'authorized', companyId: A, customerId: biz })
+    await db().query("UPDATE customers SET customer_type='business' WHERE id=$1", [custB])
+    try {
+      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+    } finally {
+      await db().query("UPDATE customers SET customer_type='private' WHERE id=$1", [custB])
+    }
   })
 })
 
@@ -179,7 +206,7 @@ describe('ångerfunktionen i kundportalen', () => {
     await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
   })
 
-  // masterplan: F005 (huvudplan H32)
+  // Huvudplan H32 — F005
   it('sparar vem som ångrade, och ett nytt tryck ger samma kvitto i stället för en ny ånger', async () => {
     const pending = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
       VALUES ($1,$2,'2027-04-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
