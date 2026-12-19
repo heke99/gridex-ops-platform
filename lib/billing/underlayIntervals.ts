@@ -109,6 +109,67 @@ export function segmentBounds(
   return { start: exactStart, end: endMicros !== null && marketEndMicros < endMicros ? marketEnd : end, missingMarketEnd: false };
 }
 
+export type BoundaryWindow = { start: string; end: string };
+export type MonthBoundaryWindows = { start: BoundaryWindow | null; end: BoundaryWindow | null };
+
+// FK-09: between April and October the civil (Swedish time) and the Ediel
+// normal-time (UTC+1) month boundaries differ by one hour. That hour is the
+// boundary window; it must belong to exactly one month of a supply period.
+export function monthBoundaryWindows(
+  civil: { start: string; end: string },
+  normalTime: { start: string; end: string },
+): MonthBoundaryWindows {
+  const window = (a: string, b: string): BoundaryWindow | null => {
+    const first = Date.parse(a), second = Date.parse(b);
+    if (!Number.isFinite(first) || !Number.isFinite(second) || first === second) return null;
+    return {
+      start: new Date(Math.min(first, second)).toISOString(),
+      end: new Date(Math.max(first, second)).toISOString(),
+    };
+  };
+  return { start: window(civil.start, normalTime.start), end: window(civil.end, normalTime.end) };
+}
+
+// The earliest instant the period itself supplies: its exact market start when
+// present, otherwise the Swedish midnight of its civil start date.
+export function periodOwnStart(period: JsonRecord): string | null {
+  const market = text(period.market_start_at);
+  if (market && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(market) && Number.isFinite(Date.parse(market))) {
+    return new Date(Date.parse(market)).toISOString();
+  }
+  const civil = text(period.start_date);
+  return civil && /^\d{4}-\d{2}-\d{2}$/.test(civil) ? localDateBoundary(civil) : null;
+}
+
+/**
+ * FK-09: one time frame per supply period across month changes. A boundary
+ * window already held by an underlay of the neighbouring month stays there;
+ * an unheld window at the month start belongs to this month (also the first
+ * hour of a supply that starts on the 1st in summer time). The month end only
+ * yields its window when the next month already holds it.
+ */
+export function alignSegmentToNeighbourMonths(
+  segment: { start: string; end: string },
+  windows: MonthBoundaryWindows,
+  ownStart: string | null,
+  claimed: { start: boolean; end: boolean },
+): { start: string; end: string } {
+  let start = Date.parse(segment.start);
+  let end = Date.parse(segment.end);
+  if (windows.start) {
+    const from = Date.parse(windows.start.start), until = Date.parse(windows.start.end);
+    if (start >= from && start <= until) {
+      if (claimed.start) start = Math.max(start, until);
+      else if (start === until && ownStart !== null) start = Math.max(from, Math.min(start, Date.parse(ownStart)));
+    }
+  }
+  if (windows.end && claimed.end) {
+    const from = Date.parse(windows.end.start), until = Date.parse(windows.end.end);
+    if (end > from && end <= until) end = from;
+  }
+  return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
+}
+
 export function clipMeteringRowToSegment(
   row: JsonRecord,
   segmentStart: string,

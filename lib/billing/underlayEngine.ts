@@ -22,17 +22,21 @@ import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGeneration
 import { isUuid } from "@/lib/validation/uuid";
 import {
   addDays,
+  alignSegmentToNeighbourMonths,
   clipMeteringRowToSegment,
   edielNormalTimeMonth,
   instantMicros,
   localDateBoundary,
+  monthBoundaryWindows,
   object,
   ongoingReceivedSupplyStart,
+  periodOwnStart,
   quantityKwh,
   segmentBounds,
   text,
   validateIntervalCoverage,
   type JsonRecord,
+  type MonthBoundaryWindows,
 } from "./underlayIntervals";
 
 import {
@@ -262,6 +266,69 @@ async function loadSupplyPeriods(
       error: response.error,
     };
   });
+}
+
+type NeighbourMonthClaims = {
+  start: Set<string>;
+  end: Set<string>;
+  sourceIds: Set<string>;
+};
+
+// FK-09: which metering points already have a boundary window in an underlay
+// of another month, and which source values those underlays hold. Reads only
+// the two one-hour windows, scoped to this company and these metering points.
+async function loadNeighbourMonthClaims(
+  companyId: string,
+  year: number,
+  month: number,
+  meteringPointIds: string[],
+  windows: MonthBoundaryWindows,
+): Promise<NeighbourMonthClaims> {
+  const claims: NeighbourMonthClaims = { start: new Set(), end: new Set(), sourceIds: new Set() };
+  const sides = (["start", "end"] as const).flatMap((side) => {
+    const window = windows[side];
+    return window ? [{ side, window }] : [];
+  });
+  if (sides.length === 0 || meteringPointIds.length === 0) return claims;
+  type ItemRow = JsonRecord & { billing_underlay_id: string };
+  const found: Array<{ side: "start" | "end"; item: ItemRow }> = [];
+  for (const { side, window } of sides) {
+    for (let index = 0; index < meteringPointIds.length; index += RECONCILIATION_PAGE_SIZE) {
+      const meters = meteringPointIds.slice(index, index + RECONCILIATION_PAGE_SIZE);
+      const items = await paginatedRows<ItemRow>(async (from, to) => {
+        const response = await (tenantDb(companyId).from("billing_underlay_items")
+          .select("billing_underlay_id,metering_point_id,source_normalized_metering_value_id,period_start,period_end") as
+          ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+          .in("metering_point_id", meters)
+          .lt("period_start", window.end)
+          .gt("period_end", window.start)
+          .order("billing_underlay_id", { ascending: true })
+          .order("period_start", { ascending: true })
+          .range(from, to);
+        return { data: (response.data ?? []) as ItemRow[], error: response.error };
+      });
+      for (const item of items) found.push({ side, item });
+    }
+  }
+  const underlayIds = [...new Set(found.map(({ item }) => String(item.billing_underlay_id)))];
+  const otherMonth = new Set<string>();
+  for (let index = 0; index < underlayIds.length; index += RECONCILIATION_PAGE_SIZE) {
+    const response = await (tenantDb(companyId).from("billing_underlays")
+      .select("id,underlay_year,underlay_month") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+      .in("id", underlayIds.slice(index, index + RECONCILIATION_PAGE_SIZE));
+    if (response.error) throw response.error;
+    for (const row of (response.data ?? []) as JsonRecord[]) {
+      if (Number(row.underlay_year) !== year || Number(row.underlay_month) !== month) otherMonth.add(String(row.id));
+    }
+  }
+  for (const { side, item } of found) {
+    if (!otherMonth.has(String(item.billing_underlay_id))) continue;
+    const meter = text(item.metering_point_id);
+    if (meter) claims[side].add(meter);
+    const source = text(item.source_normalized_metering_value_id);
+    if (source) claims.sourceIds.add(source);
+  }
+  return claims;
 }
 
 async function loadContract(
@@ -911,6 +978,29 @@ async function generateBillingUnderlaysOnce(
     : await loadBillingCivilMonthAuthority(input.companyId, input.billingMonth, receivedPeriods);
   const receivedPeriodIds = new Set(receivedPeriods.map((period) => String(period.id)));
   const hasReceivedPeriods = receivedPeriodIds.size > 0;
+  // FK-09: every boundary window belongs to one month of a supply period.
+  const boundaryWindows = monthBoundaryWindows(bounds, normalTime);
+  const neighbourClaims = await loadNeighbourMonthClaims(
+    input.companyId, bounds.year, bounds.month,
+    [...new Set(periods.map((period) => text(period.metering_point_id)).filter((meter): meter is string => Boolean(meter)))].sort(),
+    boundaryWindows,
+  );
+  const periodSegments = new Map(periods.map((period) => {
+    const meter = text(period.metering_point_id) ?? "";
+    const planned = segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime);
+    return [period, {
+      ...planned,
+      ...alignSegmentToNeighbourMonths(planned, boundaryWindows, periodOwnStart(period), {
+        start: neighbourClaims.start.has(meter),
+        end: neighbourClaims.end.has(meter),
+      }),
+    }] as const;
+  }));
+  const segmentsByPeriodId = new Map<string, Array<{ start: string; end: string }>>();
+  for (const [period, segment] of periodSegments) {
+    const id = String(period.id);
+    segmentsByPeriodId.set(id, [...(segmentsByPeriodId.get(id) ?? []), segment]);
+  }
   const allValues = await loadNormalizedValues(
     input.companyId,
     hasReceivedPeriods ? new Date(Math.min(Date.parse(bounds.start), Date.parse(normalTime.start))).toISOString() : bounds.start,
@@ -922,9 +1012,14 @@ async function generateBillingUnderlaysOnce(
     if (customerScope && text(row.customer_id) !== customerScope) return false;
     if (meteringPointScope && text(row.metering_point_id) !== meteringPointScope) return false;
     const periodId = String(row.supply_period_id);
-    const frame = receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds;
-    return Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
+    const overlaps = (frame: { start: string; end: string }) =>
+      Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
       Date.parse(String(row.period_end)) > Date.parse(frame.start);
+    // A value of a known period belongs to this month only inside that
+    // period's aligned segment; a boundary hour held by another month is not an orphan.
+    const segments = segmentsByPeriodId.get(periodId);
+    if (segments) return segments.some(overlaps);
+    return overlaps(receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds);
   });
 
   const periodsByMeter = new Map<string, JsonRecord[]>();
@@ -956,10 +1051,7 @@ async function generateBillingUnderlaysOnce(
 
   for (const [meteringPointId, meterPeriods] of periodsByMeter) {
     const overlappingPeriods = meterPeriods
-      .map((period) => ({
-        period,
-        ...segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime),
-      }))
+      .map((period) => ({ period, ...periodSegments.get(period)! }))
       .filter((entry) => {
         const start = instantMicros(entry.start);
         const end = instantMicros(entry.end);
@@ -1336,6 +1428,9 @@ async function generateBillingUnderlaysOnce(
             sourceMessage: row.billing_source_message as JsonRecord | null,
             allowEstimatedValues: false,
           });
+          if (neighbourClaims.sourceIds.has(String(row.id))) {
+            warnings.push(`billing_source_in_other_month_underlay: Mätvärde ${text(row.id) ?? "utan id"} ingår redan i ett underlag för en annan månad.`);
+          }
           if (object(row.metadata).partial_source_interval) warnings.push('source_interval_requires_finer_data: Källkvantiteten får inte fördelas proportionellt över ett delintervall.');
           if (!gate.eligible) {
             for (const gateReason of gate.reasons) {
