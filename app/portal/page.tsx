@@ -176,6 +176,9 @@ export default async function CustomerPortalPage({
             <p className="mt-2 text-sm font-medium text-slate-900">
               {primaryCustomer?.customer_number ?? '—'}
             </p>
+            <Link href="/portal/fullmakter" className="mt-3 inline-flex text-sm font-semibold text-emerald-800 underline-offset-4 hover:underline">
+              Mina fullmakter
+            </Link>
           </div>
         </div>
       </section>
