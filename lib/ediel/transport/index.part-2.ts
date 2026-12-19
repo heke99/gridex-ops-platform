@@ -1,3 +1,4 @@
+import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
 import { z } from 'zod'
 import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
@@ -363,6 +364,7 @@ export async function sendEdielMessageViaSmtp(
   if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
+  const checkZ01 = z01SendAuthority(message)
   assertNoTgtLeakageInProductionMessage(message)
   await assertNoConfiguredPortalRecipient(message)
   const ackIdentity = () => JSON.stringify([
@@ -403,6 +405,7 @@ export async function sendEdielMessageViaSmtp(
   }
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
   if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+  await checkZ01?.()
   await assertBrpChangeSendSource(message, actorUserId)
   const requestedChangeBasis = isEdifactMessage(message) ? await assertRequestedChangeSendSource(message, actorUserId) : null
   const methodSendBasis = await assertMeteringMethodChangeSendSource(message, actorUserId)
@@ -686,7 +689,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(checkZ01 || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -717,6 +720,7 @@ export async function sendEdielMessageViaSmtp(
           if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+        await checkZ01?.()
         await assertStillCurrent?.()
         // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
         if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {

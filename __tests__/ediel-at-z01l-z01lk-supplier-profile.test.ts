@@ -489,6 +489,53 @@ describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer',
     assertNoPhysicalEffects()
   })
 
+  it.each(['grant', 'contract'])('rechecks the actual persisted %s before transport', async kind => {
+    setup(profile)
+    const n = boundary.own
+    if (kind === 'contract') boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = null
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    expect(check).toBeTypeOf('function')
+    await check!()
+    if (kind === 'grant') boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.revoked_at = asOf
+    else boundary.rows.customer_contract_lifecycle_readiness_v.find(row => row.customer_contract_id === n.contract)!.agreement_ready = false
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+  })
+
+  it('keeps a complete agreement bound to its approved grid data scope without a POA', async () => {
+    setup(profile)
+    const n = boundary.own
+    const doc = boundary.rows.customer_authorization_documents.find(row => row.id === n.authorization)!
+    Object.assign(doc, {document_type: 'complete_agreement', power_of_attorney_id: null})
+    boundary.rows.powers_of_attorney = boundary.rows.powers_of_attorney.filter(row => row.id !== n.poa)
+    boundary.snapshot()
+    const result = await run()
+    expect(result.prepared, result.blockerReason ?? '').toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    await check!()
+    doc.customer_contract_id = null
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+    doc.customer_contract_id = n.contract
+    doc.status = 'archived'
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+  })
+
+  it('does not replace a POA lacking a document with a contract', async () => {
+    setup(profile)
+    const n = boundary.own
+    const request = boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!
+    request.authorization_document_id = null
+    object(request.request_payload).power_of_attorney_id = n.poa
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
   it('stores its own physical tuple and queues the same source-bound message without business effects', async () => {
     setup(profile)
     const result = await run()

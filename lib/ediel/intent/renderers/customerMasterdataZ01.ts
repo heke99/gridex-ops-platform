@@ -167,6 +167,12 @@ export async function buildCustomerMasterdataZ01Draft(input: {
   if (!(await unambiguousSwitch(siteProcess, before))) {
     throw new Error('Z01 kräver ett entydigt val av anläggning, mätpunkt och ärende.')
   }
+  let agreementContract: string | null = null
+  const requestedPoa = input.dataRequest.request_payload?.power_of_attorney_id
+  if (requestedPoa != null && (!clean(requestedPoa) || !input.dataRequest.authorization_document_id)) {
+    throw new Error('Z01 kräver en fullmaktsreferens med ett verifierbart dokument.')
+  }
+  let verifiedPoa: string | null = null
   if (input.dataRequest.authorization_document_id != null) {
     // A grid-owner request needs access to facility information. A grant
     // covering only the current supplier contract is insufficient.
@@ -177,8 +183,18 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       contractId: siteProcess.contractId,
       requiredScope: 'facility_information',
     })
-    if (!grant.allowed || !grant.authorizationId || grant.authorizationId !== input.dataRequest.authorization_document_id) {
-      throw new Error('Z01 saknar giltig behörighet för nätägaruppgifter på angivet dokument.')
+    if (grant.allowed && grant.authorizationId === input.dataRequest.authorization_document_id && grant.powerOfAttorneyId) {
+      verifiedPoa = grant.powerOfAttorneyId
+      if (requestedPoa && requestedPoa !== verifiedPoa) throw new Error('Z01 har motstridiga fullmakter.')
+    } else {
+      const { currentGridAgreement } = await import('@/lib/ediel/production/z01SendAuthority')
+      const agreement = await currentGridAgreement({
+        companyId, customerId:input.dataRequest.customer_id, siteId:input.dataRequest.site_id,
+        contractId:siteProcess.contractId, pointId:input.dataRequest.metering_point_id,
+        documentId:input.dataRequest.authorization_document_id,
+      })
+      if (requestedPoa || !agreement) throw new Error('Z01 saknar giltig behörighet för nätägaruppgifter på angivet dokument.')
+      agreementContract = agreement.contractId
     }
   } else if (!siteProcess.contractReady || !siteProcess.contractId) {
     throw new Error('Z01 saknar verifierat avtal eller fullmakt.')
@@ -345,7 +361,9 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       gridOwnerEdielId: clean(input.gridOwner?.ediel_id),
       gridOwnerOwnerCode: clean(input.gridOwner?.owner_code),
       authorization_document_id: input.dataRequest.authorization_document_id ?? null,
-      power_of_attorney_id: clean(input.dataRequest.request_payload?.power_of_attorney_id),
+      agreement_contract_id: agreementContract,
+      power_of_attorney_id: verifiedPoa,
+      customer_contract_id: siteProcess.contractId,
       operation_id: input.operationId ?? null,
       prodatEngine: rendered.diagnostics,
       prodatAckExpectation: rendered.ackExpectation ?? null,
