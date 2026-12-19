@@ -95,6 +95,17 @@ Samordnaren äger: den här filen, migreringsmanifestet `scripts/migration-histo
 - Att visa ett original skriver inget. Att skapa eller återställa arkiv är en egen åtgärd med roll och anledning.
 - Unicode-namn: säkert stopp nu, teckensnitt efter ägarens beslut (beslut D6).
 
+### 3.2 Relaterade fel och det som påverkas (gäller alla delspår)
+
+Ägarens krav 2026-12-19: planen ska också klara fel som dyker upp under arbetet. Ett fel som hänger ihop med det vi ändrar, eller med det som ändringen påverkar, rättas i samma arbete.
+
+1. **Påverkansanalys före och efter varje ändring.** För varje funktion, tabell, databasfunktion, status eller text som ändras listas alla anropare och mottagare (`app/`, `lib/`, `supabase/migrations/`, `__tests__/`). Deras befintliga tester körs och ingår i verifieringen.
+2. **Relaterat fel i egna filer.** Samma grundorsak, samma flöde, eller ett fel som ändringen avslöjar eller orsakar: rättas med ett eget test som faller före och går igenom efter, i en egen commit. Det redovisas som "relaterad rättning".
+3. **Relaterat fel i andras filer eller röd zon.** Ändras inte. Det rapporteras till samordnaren med fil och rad, bevis (fallerande test eller återskapande), följd och föreslagen ändring. Samordnaren lägger det i rätt delspår, i ett nytt delspår, eller begär det av Codex i #840.
+4. **Följdfel efter sammanslagning.** När delspåren slås ihop kör samordnaren hela vitest-sviten, typkontrollerna och SQL-proven. Ett nytt fel som beror på våra ändringar rättas innan något levereras. Fel som redan finns på main redovisas separat och blandas inte in.
+5. **Ingen glidning.** Fel utan samband med ändringen eller dess påverkan blir egna punkter i avsnitt 4, inte en del av pågående delspår.
+6. **Redovisning.** Varje delspår avslutas med avsnittet "Relaterade fel och påverkan": vilka anropare som kontrollerades, vilka tester som kördes, vilka relaterade rättningar som gjordes och vilka fel som rapporterades vidare. Samordnaren för in dem i avsnitt 13.
+
 ---
 
 ## 4. Hela återstående arbetet per område
@@ -334,3 +345,15 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | Tid | Händelse |
 |---|---|
 | 2026-12-19 | Granskningen och alla fem grenar lästa. #1546 och `28ec4538` sammanslagna i `claude/quirky-bell-lr6qc0`. Baslinjen grön lokalt (7 testfiler, 97 tester). Delspår 1–5 startade |
+| 2026-12-19 | Avsnitt 3.2 tillagt: relaterade fel och det som påverkas rättas i samma arbete. Instruktionen skickad till alla fem delspår |
+| 2026-12-19 | Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
+
+---
+
+## 13. Relaterade fel som hittats
+
+Fylls i av samordnaren när delspåren rapporterar.
+
+| Delspår | Fel | Fil | Åtgärd |
+|---|---|---|---|
+| – | – | – | – |
