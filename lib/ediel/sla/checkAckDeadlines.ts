@@ -201,6 +201,7 @@ export async function checkAckDeadlines(params: {
         await recoverExpiry(row, row.company_id, row.ediel_message_id, params.actorUserId, historyFailures)
         const visited = await supabaseService.from('ediel_sla_timers')
           .update({ updated_at: now }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'expired')
+          .lte('updated_at', now)
         if (visited.error) throw visited.error
       }
       continue

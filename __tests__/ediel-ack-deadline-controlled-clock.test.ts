@@ -245,6 +245,16 @@ describe('ACK deadlines use the same evaluation clock for the timer and sent rec
     expect(port.event).not.toHaveBeenCalled()
   })
 
+  it('does not rewind the last expired visit when both sweeps are after the deadline', async () => {
+    port.rows.ediel_messages = [source]
+    await settle(plan.contrlDueAt)
+    await settle(later)
+    expect(timer().updated_at).toBe(later)
+    await settle(plan.contrlDueAt)
+    expect(timer()).toMatchObject({ status: 'expired', updated_at: later })
+    expect(port.event).toHaveBeenCalledTimes(1)
+  })
+
   it('recovers a lost expiry before recording a late CONTRL exactly once across competing resolutions', async () => {
     port.event.mockRejectedValueOnce(new Error('history unavailable'))
     expect(await settle(plan.contrlDueAt)).toMatchObject({ expired: 1, historyFailures: [{ stage: 'write' }] })
