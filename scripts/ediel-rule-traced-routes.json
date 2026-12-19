@@ -168,6 +168,7 @@
     "/api/v1/website/customer-applications",
     "/api/v1/website/customer-events",
     "/api/webhooks/manual-inbound",
+    "/sign/contract/[token]",
     "/sign/fullmakt/[token]"
   ]
 }

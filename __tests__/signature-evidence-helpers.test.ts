@@ -1,13 +1,12 @@
 // 6B short term: SIGNATURE_EVIDENCE_SECRET is mandatory (no fallback to the service
-// role key), the raw IP is never kept (HMAC only), the identity snapshot holds no full
-// personal number, and signing pages show a masked number. Diagnostics report presence
+// role key), IP hashes are HMACs with that secret, and signing pages show a masked
+// personal number. Diagnostics report presence
 // only, never the value.
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   SignatureEvidenceSecretMissingError,
   evidenceIpHashStrict,
-  identitySnapshotWithoutPersonalNumber,
   maskPersonalNumber,
   signatureEvidenceSecretDiagnostic,
 } from '@/lib/security/signatureEvidence'
@@ -68,13 +67,4 @@ describe('personal number on evidence and pages', () => {
     expect(maskPersonalNumber(input)).toBeNull()
   })
 
-  it('removes full personal and identity numbers from the identity snapshot and keeps the masked one', () => {
-    const snapshot = { full_name: 'Test Testsson', personal_number: '19800101-1234', identity_number: '198001011234',
-      email: 'kund@example.test', representative: { name: 'Ombud', personal_number: '19700101-5678' } }
-    const safe = identitySnapshotWithoutPersonalNumber(snapshot)
-    expect(safe).toEqual({ full_name: 'Test Testsson', email: 'kund@example.test', personal_number_masked: '19800101-****',
-      representative: { name: 'Ombud', personal_number_masked: '19700101-****' } })
-    expect(JSON.stringify(safe)).not.toMatch(/1234|5678/)
-    expect(snapshot.personal_number).toBe('19800101-1234')
-  })
 })

@@ -2,8 +2,9 @@ import { createHmac } from 'node:crypto'
 
 // 6B short term (fullmakt/signering): evidence helpers shared by signing, POA links and
 // identity confirmation. The evidence secret is mandatory and never replaced by the
-// service role key; the raw client IP is only ever turned into an HMAC; identity
-// snapshots and signing pages carry a masked personal number only.
+// service role key. Per the plan the raw IP is kept as evidence for the contract as for
+// the POA, and the contract's identity snapshot holds the personal number; pages show
+// only the masked number (with "Stämmer inte").
 
 export const SIGNATURE_EVIDENCE_SECRET_KEY = 'SIGNATURE_EVIDENCE_SECRET'
 const MIN_SECRET_LENGTH = 32
@@ -44,21 +45,3 @@ export function maskPersonalNumber(value: string | null | undefined): string | n
   return null
 }
 
-const FULL_NUMBER_KEYS = ['personal_number', 'identity_number', 'personnummer', 'national_id'] as const
-
-/** A copy of an identity snapshot without full personal numbers, nested objects included. */
-export function identitySnapshotWithoutPersonalNumber<T extends Record<string, unknown>>(snapshot: T): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  let masked: string | null = null
-  for (const [key, value] of Object.entries(snapshot)) {
-    if ((FULL_NUMBER_KEYS as readonly string[]).includes(key)) {
-      masked ??= maskPersonalNumber(typeof value === 'string' ? value : null)
-      continue
-    }
-    out[key] = value && typeof value === 'object' && !Array.isArray(value)
-      ? identitySnapshotWithoutPersonalNumber(value as Record<string, unknown>)
-      : value
-  }
-  if (masked && typeof out.personal_number_masked !== 'string') out.personal_number_masked = masked
-  return out
-}
