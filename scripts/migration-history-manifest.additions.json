@@ -547,6 +547,8 @@
     "20261219281000_freeze_invoice_delivery_columns_at_approval.sql": "43e5baf9d767334482456fabb2fe7b1f409ba9d4a91c3be6ab24ec52e8641f7a",
     "20261219282000_capway_credit_note_deduction_on_next_invoice.sql": "a163ec908e77ad8e52bb12db21ef75a6f09f0da763df9ba4988a19193c10d928",
     "20261219300000_consolidated_invoice_no_invoice_fee.sql": "7fdc0972702fcd218701536960c1401787fc145a8a2dfd2322cd6895ed88ffcd",
-    "20261219310000_poa_default_validity_inclusive_end.sql": "e8755c56152070cc2bd72fb458fbf7f5366b1209045e617538c30e87f44d9f56"
+    "20261219310000_poa_default_validity_inclusive_end.sql": "e8755c56152070cc2bd72fb458fbf7f5366b1209045e617538c30e87f44d9f56",
+    "20261219350000_company_f_tax_approval.sql": "4c9b9c6b038d5a3785311fa964a14a72134546d0649d8961f96d5dfb5e6db3ca",
+    "20261219351000_company_email_sender_identity_guard.sql": "f594525f49d9d3b34bd2bd19e25ab6882674536485deb025348a8c0c20e8faa5"
   }
 }
