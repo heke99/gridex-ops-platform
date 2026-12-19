@@ -585,6 +585,7 @@
     "20261219581000_application_provisioning_poa_stockholm_day.sql": "f17b685adf7ca415bcf47eff3a78bdc0f9d55bf490bc5ca5c6ee3dfdc564a210",
     "20261219570000_partner_poa_scope_snapshot.sql": "8b00b3b56a68ab8e6f001a67be40721d13053dc6216b404101a5bc0d5c383cc7",
     "20261219560000_poa_api_validity_elapsed_today.sql": "b2c275027f4231f9108e7f0fd391b619a7c0ea158c5bf043c6ec9707399c429d",
-    "20261219561000_poa_api_default_validity_elapsed.sql": "19394d84e45cf198821346fdf4ce4807e3ce5f8168d8fd1a9479016aa6044429"
+    "20261219561000_poa_api_default_validity_elapsed.sql": "19394d84e45cf198821346fdf4ce4807e3ce5f8168d8fd1a9479016aa6044429",
+    "20261219590000_move_out_poa_information_rights.sql": "4333b238539d591ea6dc84e1ad3859f9fce5c938a407b1c02820f5de567881ea"
   }
 }
