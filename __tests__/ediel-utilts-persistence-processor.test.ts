@@ -354,7 +354,7 @@ it('E16 preserves a real syntax rejection before considering the TIM recipient',
   expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
 })
 
-it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311']])(
+it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311'], ['23-DDK-E31-S', 'balansansvarig']])(
   'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
     const message = e31Receipt(app, 'DDQ')
     io.get.mockResolvedValue(message)
@@ -1822,4 +1822,47 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       }))
     })
   }
+})
+
+it.each([
+  ['23-DDK-E31-S', 'DDK'],
+  ['23-DDQ-E31-S', 'DDK'],
+  ['23-DDK-E31-S', 'DDQ'],
+] as const)('E33 keeps own BRP separate from DDQ for %s / %s', async (app, role) => {
+  const message = e31Receipt(app, role)
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
+  expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
+  expect(result.manualReviewReason).toBe('E33')
+  expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([['CONTRL', 'positive']])
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1')).toBe(false)
+  const { applyInboundBusinessStateMachine } = await import('@/lib/ediel/flows/inboundBusinessStateMachine')
+  expect(await applyInboundBusinessStateMachine({
+    message, actorUserId: UTILTS_FIXTURE_ACTOR, utiltsInternalReviewRequired: result.internalReviewRequired,
+    utiltsManualReviewReason: result.manualReviewReason,
+  })).toMatchObject({ outcome: 'manual_review_required', updated: [],
+    metadata: { reason: 'E33', sideEffectsApplied: false, billingConsumptionAllowed: false } })
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('E33 preserves the actual field 516 error on a separate IDE', async () => {
+  const message = e31Receipt('23-DDK-E31-S', 'DDK', undefined, false, [
+    { id: 'GOOD', values: ['QTY+136:-1204'] }, { id: 'BAD', values: [] },
+  ])
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
+  expect(result.manualReviewReason).toBe('E33')
+  expect(rows).toMatchObject([
+    { transactionId: 'GOOD', disposition: 'internal_review', responseType: 'none', quantities: [] },
+    { transactionId: 'BAD', disposition: 'guide_rejected', responseType: 'negative_aperak' },
+  ])
+  expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome]))
+    .toEqual([['CONTRL', 'positive'], ['APERAK', 'negative']])
 })
