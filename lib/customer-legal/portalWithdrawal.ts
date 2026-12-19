@@ -8,7 +8,14 @@
 // * AVT-046: kvittot anger tidpunkten; e-posten köas efter att ångern sparats.
 // * AVT-047: gridex_register_portal_withdrawal_v1 sparar ångern och ett ångerärende
 //   för avtalet i samma transaktion; personalen fattar beslutet i det ärendet.
-import { randomUUID } from 'node:crypto'
+// Ägarbeslut 2026-12-19 (samlad åtgärdsplan 8.1):
+// * Ångerrätten gäller alltid 14 dagar från tecknandet, för konsumenter och för
+//   enskild firma (organisationsnumret är ägarens personnummer). Ingen
+//   förlängning; aktiebolag och andra juridiska personer har ingen ångerrätt.
+// * Tidig start: kundens uttryckliga begäran vid signeringen sparas som bevis
+//   (gridex_record_signing_early_start_choice_v1, 20261219170000) och är det enda
+//   som gör earlyStartRequested sann.
+import { createHash, randomUUID } from 'node:crypto'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { CUSTOMER_LEGAL_BASIS } from '@/lib/customer-legal/records'
 import { getEffectiveSender } from '@/lib/email/companyEmailSettings'
@@ -25,6 +32,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getTenantEmailBranding, renderTenantEmailLayout } from '@/lib/tenant/emailBranding'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
+import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc)(name, args)
@@ -32,11 +40,11 @@ const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc)(name, a
 /** The receipt e-mail's outbox type; not the staff flow's 'withdrawal_received'. */
 export const PORTAL_WITHDRAWAL_RECEIPT_EMAIL_TYPE = 'withdrawal.portal_receipt'
 const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/
-// The same channels as isDistanceChannel in lib/customer-cases/engine.ts.
-const DISTANCE_CHANNELS = new Set(['phone', 'web', 'email', 'sms', 'distance', 'external_sales'])
 const OPEN_INDEXES = /customer_legal_records_open_withdrawal_uidx|customer_legal_records_identity_uidx|customer_legal_records_identity_v2_uidx/
 const CONTRACT_COLUMNS = 'id,customer_id,company_id,status,contract_name,site_id,customer_site_id,signed_at,withdrawal_deadline_at,'
-  + 'actual_start_at,actual_start_date,is_distance_agreement,agreement_channel'
+  + 'actual_start_at,actual_start_date,is_distance_agreement,agreement_channel,metadata'
+/** Evidence type of the customer's early-start choice at signing (20261219170000). */
+export const EARLY_START_EVIDENCE_TYPE = 'signing_early_start_choice_v1'
 
 const STOCKHOLM_TIME = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', dateStyle: 'long', timeStyle: 'short' })
 
@@ -54,10 +62,12 @@ export type PortalWithdrawalContract = {
   actual_start_date?: string | null
   is_distance_agreement?: boolean | null
   agreement_channel?: string | null
+  metadata?: Record<string, unknown> | null
 }
 
 type PortalWithdrawalCustomer = {
   customer_type?: string | null
+  org_number?: string | null
   full_name?: string | null
   first_name?: string | null
   last_name?: string | null
@@ -65,17 +75,34 @@ type PortalWithdrawalCustomer = {
   email?: string | null
 }
 
-export type PortalWithdrawalWindow =
-  /** The deadline stored at signing, shown as its last day after the weekday shift. */
-  | { basis: 'stored_deadline'; lastDay: string }
-  /**
-   * No stored deadline although a consumer signed the contract: the right is
-   * not removed. The last day is derived from the signing time; a request after
-   * it, or for a contract not known to be a distance contract, is assessed by
-   * staff, because missing withdrawal information extends the period
-   * (2 kap. 12 §).
-   */
-  | { basis: 'signing_time'; lastDay: string; distance: boolean }
+/** Who holds the withdrawal right: a consumer or a sole trader (enskild firma). */
+export type WithdrawalRightHolder = 'consumer' | 'sole_trader'
+
+/**
+ * Owner decision 2026-12-19: consumers and sole traders have the 14-day right;
+ * other companies (AB, HB, föreningar) do not. A sole trader's organisation
+ * number is the owner's personnummer, so it normalises to a person identity
+ * (normalizeSwedishIdentityNumber; SQL twin gridex_customer_withdrawal_right_v1).
+ * A business customer without a readable organisation number gets no right.
+ */
+export function customerWithdrawalRight(
+  customer: Pick<PortalWithdrawalCustomer, 'customer_type' | 'org_number'> | null | undefined,
+  today: Date = new Date(),
+): WithdrawalRightHolder | null {
+  if (!customer) return null
+  if (customer.customer_type === 'private') return 'consumer'
+  if (customer.customer_type !== 'business') return null
+  const identity = normalizeSwedishIdentityNumber(customer.org_number ?? null, 'organization', today)
+  return identity && identity.kind !== 'organization_number' ? 'sole_trader' : null
+}
+
+export type PortalWithdrawalWindow = {
+  /** signing_time: 14 days from signed_at; stored_deadline: only the stored deadline was known. */
+  basis: 'signing_time' | 'stored_deadline'
+  /** Day 14 after signing, moved to the next weekday (lag 1930:173). */
+  lastDay: string
+  holder: WithdrawalRightHolder
+}
 
 export type ReceiptEmailState = 'queued' | 'failed' | 'no_email'
 
@@ -87,40 +114,116 @@ export type PortalWithdrawalReceipt = {
   /** Swedish calendar day of the receipt. */
   receivedOn: string
   lastWithdrawalDay: string | null
-  /** null: staff assess whether the request was in time. */
+  /** null only for a request stored before the deadline was always known. */
   withinDeadline: boolean | null
   receiptEmail: ReceiptEmailState | null
 }
 
-function addYear(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number)
-  return new Date(Date.UTC(year + 1, month - 1, day)).toISOString().slice(0, 10)
+/**
+ * The withdrawal right a portal owner can use for the contract today, or null.
+ * The right is always 14 days from signing; there is no extension, so the
+ * portal offers nothing after the last day.
+ */
+export function portalWithdrawalWindow(
+  contract: Pick<PortalWithdrawalContract, 'withdrawal_deadline_at' | 'signed_at'>,
+  customer: Pick<PortalWithdrawalCustomer, 'customer_type' | 'org_number'> | null,
+  today: string,
+): PortalWithdrawalWindow | null {
+  const holder = customerWithdrawalRight(customer, new Date(`${today}T12:00:00Z`))
+  if (!holder) return null
+  const fromSigning = contract.signed_at ? withdrawalLastDay({ acceptedAt: contract.signed_at }) : null
+  const lastDay = fromSigning ?? (withdrawalLastDayForDisplay(contract.withdrawal_deadline_at ?? null) || null)
+  // Both are strict ISO calendar days, so the text order is the day order.
+  if (!lastDay || today > lastDay) return null
+  return { basis: fromSigning ? 'signing_time' : 'stored_deadline', lastDay, holder }
+}
+
+/** Whether a request received on this Swedish day is in time. */
+export function portalWithdrawalInTime(window: PortalWithdrawalWindow, receivedOn: string): boolean {
+  return receivedOn <= window.lastDay
+}
+
+// --- Early start (lag 2005:59 2 kap. 15 §) ------------------------------------
+
+/** The checkbox text on the signing page, exactly as the customer sees it. */
+export const EARLY_START_REQUEST_TEXT = 'Jag vill att elleveransen ska kunna börja innan ångerfristen på 14 dagar har gått ut. '
+  + 'Jag förstår att jag fortfarande kan ångra avtalet, men att jag då betalar för den el som har levererats fram till att jag ångrar mig '
+  + '(2 kap. 15 § lagen om distansavtal och avtal utanför affärslokaler).'
+export const EARLY_START_TEXT_LABEL = 'tidig-start-2026-12'
+/** Label plus the checksum of the text, so a changed text is a new version. */
+export const EARLY_START_TEXT_VERSION = `${EARLY_START_TEXT_LABEL}+sha256:${createHash('sha256').update(EARLY_START_REQUEST_TEXT, 'utf8').digest('hex')}`
+
+export type EarlyStartChoice = {
+  requested: boolean
+  capturedAt: string
+  textVersion: string
+  signatureRequestId: string
+}
+
+function evidenceRows(data: unknown) {
+  return ((data ?? []) as unknown as Array<{ evidence_snapshot?: Record<string, unknown> | null; captured_at?: string | null }>)
 }
 
 /**
- * The withdrawal right a portal owner can use for the contract, or null. A
- * business customer without a stored deadline has none. The signing-time
- * window stays open until a year after its last day, the longest extension.
+ * The customer's early-start choice for the attempt that was signed: the last
+ * choice of that signature request stored no later than the signing. A choice
+ * from another attempt, or stored after the signing, never counts. null when
+ * no choice was stored (then no early start was requested).
  */
-export function portalWithdrawalWindow(
-  contract: Pick<PortalWithdrawalContract, 'withdrawal_deadline_at' | 'signed_at' | 'is_distance_agreement' | 'agreement_channel'>,
-  customer: Pick<PortalWithdrawalCustomer, 'customer_type'> | null,
-  today: string,
-): PortalWithdrawalWindow | null {
-  const stored = withdrawalLastDayForDisplay(contract.withdrawal_deadline_at ?? null)
-  if (stored) return { basis: 'stored_deadline', lastDay: stored }
-  if (!customer || customer.customer_type === 'business' || !contract.signed_at) return null
-  const lastDay = withdrawalLastDay({ acceptedAt: contract.signed_at })
-  if (!lastDay || today > addYear(lastDay)) return null
-  const distance = contract.is_distance_agreement === true || DISTANCE_CHANNELS.has(String(contract.agreement_channel ?? '').trim())
-  return { basis: 'signing_time', lastDay, distance }
+export async function readEarlyStartChoice(input: {
+  companyId: string
+  contractId: string
+  signatureRequestId: string | null | undefined
+  signedAt: string | null | undefined
+}): Promise<EarlyStartChoice | null> {
+  const attempt = input.signatureRequestId?.trim()
+  const signedAt = input.signedAt ? Date.parse(input.signedAt) : Number.NaN
+  if (!attempt || Number.isNaN(signedAt)) return null
+  const { data, error } = await scopedSelect(input.companyId, 'customer_contract_evidence', 'evidence_snapshot,captured_at')
+    .eq('customer_contract_id', input.contractId).eq('evidence_type', EARLY_START_EVIDENCE_TYPE)
+  if (error) throw error
+  let latest: EarlyStartChoice | null = null
+  for (const row of evidenceRows(data)) {
+    const snapshot = row.evidence_snapshot ?? {}
+    const capturedAt = typeof row.captured_at === 'string' ? row.captured_at : null
+    if (!capturedAt || snapshot.signature_request_id !== attempt || snapshot.contract_id !== input.contractId
+      || snapshot.company_id !== input.companyId || typeof snapshot.requested !== 'boolean') continue
+    const at = Date.parse(capturedAt)
+    if (Number.isNaN(at) || at > signedAt) continue
+    if (latest && Date.parse(latest.capturedAt) > at) continue
+    latest = { requested: snapshot.requested, capturedAt, textVersion: String(snapshot.text_version ?? ''), signatureRequestId: attempt }
+  }
+  return latest
 }
 
-/** Whether a request received on this Swedish day is in time; null means staff assess it. */
-export function portalWithdrawalInTime(window: PortalWithdrawalWindow, receivedOn: string): boolean | null {
-  // Both are strict ISO calendar days, so the text order is the day order.
-  if (window.basis === 'stored_deadline') return receivedOn <= window.lastDay
-  return window.distance && receivedOn <= window.lastDay ? true : null
+/**
+ * Stores the customer's choice on the signing page before the signature, bound
+ * to the signature request (attempt) of the token. A ticked box with any other
+ * text version than the one shown now is refused.
+ */
+export async function recordSigningEarlyStartChoice(input: { tokenHash: string; requested: boolean; textVersion: string | null }) {
+  if (input.textVersion !== EARLY_START_TEXT_VERSION) {
+    if (input.requested) throw new Error('early_start_text_version_invalid')
+    return null
+  }
+  const { data, error } = await rpc('gridex_record_signing_early_start_choice_v1', {
+    p_token_hash: input.tokenHash, p_requested: input.requested, p_text_version: input.textVersion,
+  })
+  if (error) throw new Error(error.message ?? 'early_start_choice_failed')
+  const stored = data as { requested?: unknown; signature_request_id?: unknown } | null
+  if (stored?.requested !== input.requested || typeof stored.signature_request_id !== 'string') throw new Error('early_start_choice_unverified')
+  return stored
+}
+
+/**
+ * The first day supply may start: without an explicit early-start request not
+ * before the day after the withdrawal period's last day; with one (or without
+ * a withdrawal right) there is no such limit (null).
+ */
+export function earliestSupplyStartDay(input: { lastWithdrawalDay: string | null; earlyStartRequested: boolean }): string | null {
+  if (input.earlyStartRequested || !input.lastWithdrawalDay) return null
+  const [year, month, day] = input.lastWithdrawalDay.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
 }
 
 export function portalCustomerName(customer: PortalWithdrawalCustomer | null | undefined): string | null {
@@ -140,7 +243,7 @@ async function readContract(companyId: string, contractId: string): Promise<Port
 }
 
 async function readCustomer(companyId: string, customerId: string): Promise<PortalWithdrawalCustomer | null> {
-  const { data, error } = await scopedSelect(companyId, 'customers', 'customer_type,full_name,first_name,last_name,company_name,email')
+  const { data, error } = await scopedSelect(companyId, 'customers', 'customer_type,org_number,full_name,first_name,last_name,company_name,email')
     .eq('id', customerId).maybeSingle()
   if (error) throw error
   return data as unknown as PortalWithdrawalCustomer | null
@@ -214,12 +317,14 @@ export async function submitPortalWithdrawal(input: {
 
   const reference = `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`
   const withinDeadline = portalWithdrawalInTime(window, receivedOn)
+  // AVT-045: only the explicit request stored for the signed attempt counts;
+  // actual delivery start is evidence of something else and is kept apart.
+  const signedAttempt = typeof contract.metadata?.signature_request_id === 'string' ? contract.metadata.signature_request_id : null
+  const earlyStart = await readEarlyStartChoice({ companyId, contractId: contract.id, signatureRequestId: signedAttempt, signedAt: contract.signed_at })
   const details = {
     receiptReference: reference, channel: 'portal', receivedAt: now.toISOString(), receivedOn,
     lastWithdrawalDay: window.lastDay, deadlineBasis: window.basis, withinDeadline,
-    // No explicit request for early start is recorded at signing; actual
-    // delivery start is evidence of something else and is kept apart.
-    earlyStartRequested: false,
+    earlyStartRequested: earlyStart?.requested === true,
     actualSupplyStarted: Boolean(contract.actual_start_at || contract.actual_start_date),
   }
   const { data, error } = await rpc('gridex_register_portal_withdrawal_v1', {
@@ -295,7 +400,7 @@ function receiptEmailContent(input: {
   const { receipt } = input
   const time = receipt.receivedAt ? `${formatStockholmTime(receipt.receivedAt)} (svensk tid)` : receipt.receivedOn
   const outcome = receipt.withinDeadline === true
-    ? `Meddelandet kom in inom ångerfristen, som gäller till och med ${receipt.lastWithdrawalDay}.`
+    ? `Meddelandet kom in inom ångerfristen på 14 dagar från att avtalet tecknades, som gäller till och med ${receipt.lastWithdrawalDay}.`
     : receipt.withinDeadline === false
       ? `Meddelandet kom in efter sista dagen för att ångra avtalet (${receipt.lastWithdrawalDay}). Vi går igenom det och kontaktar dig om vad som gäller.`
       : 'Vi går igenom ditt meddelande och kontaktar dig om vad som gäller.'
@@ -479,4 +584,43 @@ export async function listPortalOpenWithdrawals(input: {
     })
   }
   return open
+}
+
+/**
+ * The withdrawal window of each contract on the portal page. Only the signed-in
+ * customer's own customers count; a contract of another customer gets none.
+ * The portal context already knows each customer's type: a private customer is
+ * a consumer and a förening has no right, so only business customers are read
+ * in the company for their organisation number (enskild firma or not). A
+ * customer the context does not know gets no window.
+ */
+export async function listPortalWithdrawalWindows(input: {
+  companyId: string | null
+  customerIds: readonly string[]
+  knownCustomers: ReadonlyArray<{ id: string; customer_type?: string | null }>
+  contracts: ReadonlyArray<Pick<PortalWithdrawalContract, 'id' | 'customer_id' | 'signed_at' | 'withdrawal_deadline_at'>>
+  today: string
+}): Promise<Map<string, PortalWithdrawalWindow>> {
+  const windows = new Map<string, PortalWithdrawalWindow>()
+  const own = new Set(input.contracts.map(contract => contract.customer_id).filter(id => input.customerIds.includes(id)))
+  if (!input.companyId || own.size === 0) return windows
+  const customers = new Map<string, { customer_type?: string | null; org_number?: string | null }>()
+  for (const customer of input.knownCustomers) {
+    if (own.has(customer.id) && customer.customer_type !== 'business') customers.set(customer.id, { customer_type: customer.customer_type ?? null })
+  }
+  const businessIds = input.knownCustomers.filter(customer => own.has(customer.id) && customer.customer_type === 'business').map(customer => customer.id)
+  if (businessIds.length) {
+    const { data, error } = await scopedSelect(input.companyId, 'customers', 'id,customer_type,org_number').in('id', businessIds)
+    if (error) throw error
+    for (const row of (data ?? []) as unknown as Array<{ id: string; customer_type?: string | null; org_number?: string | null }>) {
+      if (businessIds.includes(row.id)) customers.set(row.id, row)
+    }
+  }
+  for (const contract of input.contracts) {
+    const customer = customers.get(contract.customer_id)
+    if (!customer || !own.has(contract.customer_id)) continue
+    const window = portalWithdrawalWindow(contract, customer, input.today)
+    if (window) windows.set(contract.id, window)
+  }
+  return windows
 }

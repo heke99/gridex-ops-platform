@@ -82,6 +82,11 @@ export type AgreementPdfInput = {
   signedAt: string
   startsAt?: string | null
   withdrawalDeadline?: string | null
+  /**
+   * The customer's proven early-start choice (lag 2005:59 2 kap. 15 §): true only
+   * for an explicit request at signing. Omit or null when it is not known.
+   */
+  earlyStartRequested?: boolean | null
   offerReference: string
   contractPublicationVersionId?: string | null
   pricePlanVersionId?: string | null
@@ -279,7 +284,13 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     const lastDay = withdrawalLastDayForDisplay(input.withdrawalDeadline)
     lines.push({ text: '' })
     lines.push({ text: 'ÅNGERRÄTT', style: 'heading' })
-    addWrapped(lines, `${lastDay ? `Din ångerfrist gäller till och med ${formatIsoDate(lastDay)}. ` : ''}Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
+    // Owner decision 2026-12-19: always 14 days from signing, never longer.
+    addWrapped(lines, `Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det.${lastDay ? ` Din ångerfrist gäller till och med ${formatIsoDate(lastDay)}.` : ''} Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
+    if (input.earlyStartRequested === true) {
+      addWrapped(lines, 'Du begärde att leveransen ska kunna börja innan ångerfristen har gått ut. Ångrar du avtalet efter att leveransen har börjat betalar du för den el som har levererats fram till dess (2 kap. 15 § lagen om distansavtal och avtal utanför affärslokaler).')
+    } else if (input.earlyStartRequested === false) {
+      addWrapped(lines, 'Du begärde inte att leveransen ska börja innan ångerfristen har gått ut. Leveransen börjar därför tidigast dagen efter att ångerfristen har gått ut.')
+    }
   }
 
   const sections = agreementLegalSections(input.legalVersions, input.powerOfAttorney)

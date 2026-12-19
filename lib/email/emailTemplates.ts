@@ -34,6 +34,9 @@ type TemplateInput = {
   isActive?: boolean
 }
 
+// Customer-facing defaults: no technical references; the withdrawal right is
+// always 14 days from signing (owner decision 2026-12-19). Stored company rows
+// that still equal an earlier default are updated by 20261219170000.
 export const DEFAULT_EMAIL_TEMPLATES = [
   {
     template_key: 'contract.application_received',
@@ -46,15 +49,15 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     template_key: 'contract.confirmation_sent',
     name: 'Avtalsbekräftelse',
     subject: 'Din avtalsbekräftelse från {{company_name}}',
-    body_html: '<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} hos {{company_name}} är tecknat.</p><p>Avtalsnummer: {{contract_number}}.<br>Kundnummer: {{customer_number}}.<br>Tecknat: {{signed_at}}.<br>Önskat startdatum: {{start_date}}.</p><p>Pris: {{price_summary}}</p><p>Juridiska versioner: {{legal_versions_summary}}</p><p>Referens: {{offer_reference}}</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
-    body_text: 'Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är tecknat. Avtalsnummer: {{contract_number}}. Kundnummer: {{customer_number}}. Tecknat: {{signed_at}}. Önskat startdatum: {{start_date}}. Pris: {{price_summary}}. Juridiska versioner: {{legal_versions_summary}}. Referens: {{offer_reference}}. {{agreement_pdf_note}}',
+    body_html: '<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} hos {{company_name}} är tecknat.</p><p>Avtalsnummer: {{contract_number}}.<br>Kundnummer: {{customer_number}}.<br>Tecknat: {{signed_at}}.<br>Önskat startdatum: {{start_date}}.</p><p>Pris: {{price_summary}}</p><p>Villkor och information: {{legal_versions_summary}}</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är tecknat. Avtalsnummer: {{contract_number}}. Kundnummer: {{customer_number}}. Tecknat: {{signed_at}}. Önskat startdatum: {{start_date}}. Pris: {{price_summary}}. Villkor och information: {{legal_versions_summary}}. {{agreement_pdf_note}}',
   },
   {
     template_key: 'contract.cooling_off_sent',
     name: 'Ångerrätt',
     subject: 'Information om ångerrätt från {{company_name}}',
-    body_html: '<p>Hej {{customer_name}},</p><p>Här kommer information om din ångerrätt för avtalet hos {{company_name}}.</p><p>Ångerfristen gäller till {{cancellation_deadline}}.</p><p>Har du frågor når du oss på {{support_email}}.</p>',
-    body_text: 'Hej {{customer_name}}, här kommer information om din ångerrätt för avtalet hos {{company_name}}. Ångerfristen gäller till {{cancellation_deadline}}.',
+    body_html: '<p>Hej {{customer_name}},</p><p>Här kommer information om din ångerrätt för avtalet hos {{company_name}}.</p><p>Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det. Ångerfristen gäller till och med {{cancellation_deadline}}.</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, här kommer information om din ångerrätt för avtalet hos {{company_name}}. Du har rätt att ångra avtalet inom 14 dagar från den dag du tecknade det. Ångerfristen gäller till och med {{cancellation_deadline}}.',
   },
   {
     template_key: 'switch.started',

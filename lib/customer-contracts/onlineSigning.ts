@@ -21,6 +21,7 @@ import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
@@ -228,6 +229,16 @@ export function onlineSignatureFailureCode(error: unknown): string {
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
+/** The default signing invitation (AVT-095: names the binding button and the payment obligation). */
+export const SIGNATURE_REQUEST_TEMPLATE_DEFAULT = {
+  name: "Online-signering av elavtal",
+  subject: "Signera ditt avtal hos {{company_name}}",
+  body_html:
+    "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att teckna avtalet trycker du på knappen <strong>Teckna elavtal</strong>. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
+  body_text:
+    "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Teckna elavtal. Då ingår du ett avtal som innebär att du betalar för elen enligt priset och villkoren på sidan. Frågor: {{support_email}}.",
+} as const;
+
 async function ensureSignatureRequestTemplate(companyId: string) {
   const existing = await supabaseService
     .from("company_email_templates")
@@ -242,12 +253,7 @@ async function ensureSignatureRequestTemplate(companyId: string) {
   const { error } = await supabaseService.from("company_email_templates").insert({
     company_id: companyId,
     template_key: SIGNATURE_TEMPLATE_KEY,
-    name: "Online-signering av elavtal",
-    subject: "Signera ditt avtal hos {{company_name}}",
-    body_html:
-      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att signera behöver du bara trycka på knappen <strong>Signera avtal</strong>.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
-    body_text:
-      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Signera avtal. Frågor: {{support_email}}.",
+    ...SIGNATURE_REQUEST_TEMPLATE_DEFAULT,
     language: "sv",
     is_active: true,
     updated_at: new Date().toISOString(),
@@ -603,6 +609,47 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
     facilityId: optionalString(siteRow?.facility_id) };
 }
 
+/**
+ * Whether the signing page offers the early-start choice: only a customer with
+ * the withdrawal right (consumer or sole trader, owner decision 2026-12-19).
+ */
+export async function loadSigningEarlyStartOffer(receipt: Pick<OnlineSignatureReceipt, 'company_id' | 'customer_id'>) {
+  const { data, error } = await tenantSelect(receipt.company_id, 'customers', 'customer_type,org_number')
+    .eq('company_id', receipt.company_id).eq('id', receipt.customer_id).maybeSingle();
+  if (error) throw error;
+  return { offered: customerWithdrawalRight(data as { customer_type?: string | null; org_number?: string | null } | null) !== null };
+}
+
+/**
+ * What the signed receipt page shows: the documents the customer accepted, the
+ * information they received, their fullmakt choice from the frozen signature
+ * snapshot, and their early-start choice for this attempt. A declined fullmakt
+ * is never listed as an accepted term.
+ */
+export async function loadSignedReceiptChoices(receipt: OnlineSignatureReceipt) {
+  if (!receipt.signed_at) throw new Error('signed_receipt_not_signed');
+  const { data, error } = await tenantSelect(receipt.company_id, 'customer_contracts', 'signature_snapshot,withdrawal_deadline_at')
+    .eq('company_id', receipt.company_id).eq('customer_id', receipt.customer_id).eq('id', receipt.contract_id).maybeSingle();
+  if (error) throw error;
+  const row = data as { signature_snapshot: unknown; withdrawal_deadline_at: string | null } | null;
+  if (!row) throw new Error('signed_receipt_contract_scope_invalid');
+  const signature = asObject(row.signature_snapshot);
+  if (optionalString(signature.signature_request_id) !== receipt.request_id) throw new Error('signed_receipt_attempt_mismatch');
+  const shown = legalVersionsForPdf(receipt);
+  const poaId = optionalString(asObject(signature.power_of_attorney_snapshot).power_of_attorney_id);
+  const offered = shown.some((version) => version.type.trim().toLowerCase() === 'power_of_attorney');
+  const sections = agreementLegalSections(shown, poaId ? 'given' : offered ? 'not_given' : 'not_offered');
+  const withdrawalDeadline = row.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at ?? null;
+  const earlyStart = withdrawalDeadline
+    ? await readEarlyStartChoice({ companyId: receipt.company_id, contractId: receipt.contract_id, signatureRequestId: receipt.request_id, signedAt: receipt.signed_at })
+    : null;
+  return {
+    sections,
+    withdrawalLastDay: withdrawalLastDayForDisplay(withdrawalDeadline) || null,
+    earlyStartRequested: withdrawalDeadline ? earlyStart?.requested === true : null,
+  };
+}
+
 type SignedOnlineSignatureReceipt = OnlineSignatureReceipt & { signed_at: string; signature_snapshot_sha256: string };
 
 function hasSigningEvidence(receipt: OnlineSignatureReceipt): receipt is SignedOnlineSignatureReceipt {
@@ -714,6 +761,10 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
   const price = pricingFacts(receipt.pricing_snapshot);
   const legalVersions = legalVersionsForPdf(receipt);
   const legalChoices = signingLegalChoices(legalVersions, contractState.signature_snapshot, poaAttachment !== null);
+  // Lag 2005:59 2 kap. 15 §: only the explicit request stored for this attempt counts.
+  const earlyStart = withdrawalDeadline
+    ? await readEarlyStartChoice({ companyId: receipt.company_id, contractId: receipt.contract_id, signatureRequestId: receipt.request_id, signedAt: receipt.signed_at })
+    : null;
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
     content: "",
@@ -736,6 +787,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     signedAt: receipt.signed_at,
     startsAt: receipt.starts_at,
     withdrawalDeadline,
+    earlyStartRequested: withdrawalDeadline ? earlyStart?.requested === true : null,
     offerReference: receipt.offer_reference,
     contractPublicationVersionId: receipt.contract_publication_version_id,
     pricePlanVersionId: receipt.price_plan_version_id,
@@ -800,6 +852,7 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
         contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
       legal_document_ids: legalVersions.map((version) => version.id),
       receipt_legal_choices: receiptLegalChoicesSnapshot(legalChoices),
+      early_start_requested: withdrawalDeadline ? earlyStart?.requested === true : null,
     },
   });
 
@@ -868,16 +921,29 @@ export async function finalizeOnlineContractSignature(input: {
   powerOfAttorneyTermsVersion?: string | null;
   dynamicPriceConsentAccepted?: boolean;
   dynamicPriceRiskVersion?: string | null;
+  /** The separate, unticked-by-default early-start checkbox (lag 2005:59 2 kap. 15 §). */
+  earlyStartRequested?: boolean;
+  /** The early-start text version the page showed; absent when no checkbox was shown. */
+  earlyStartTextVersion?: string | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
-  // samtycke; samtycket sparas före signaturen.
+  // samtycke; samtycket sparas före signaturen, bundet till just detta försök
+  // (AVT-033), så ett samtycke från ett annat försök aldrig räknas.
   const pending = await loadOnlineSignatureReceipt(input.token);
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
       contractType: pending.contract_type, accepted: input.dynamicPriceConsentAccepted === true,
       riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
+      signatureRequestId: pending.request_id,
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+    });
+    // Tidig start: the explicit choice is stored before the signature, bound to
+    // this attempt. Without a stored request supply waits for the period to end.
+    await recordSigningEarlyStartChoice({
+      tokenHash: hashOnlineSignatureToken(input.token),
+      requested: input.earlyStartRequested === true,
+      textVersion: input.earlyStartTextVersion ?? null,
     });
   }
   const { data, error } = await supabaseService.rpc(

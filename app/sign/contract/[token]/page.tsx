@@ -5,8 +5,11 @@ import {
   frozenPriceSummary,
   loadOnlineSignatureReceipt,
   loadOnlineSignaturePoaTerms,
+  loadSignedReceiptChoices,
+  loadSigningEarlyStartOffer,
   ONLINE_POA_TERMS_VERSION,
 } from '@/lib/customer-contracts/onlineSigning'
+import { EARLY_START_REQUEST_TEXT, EARLY_START_TEXT_VERSION } from '@/lib/customer-legal/portalWithdrawal'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
@@ -64,6 +67,19 @@ function stringValue(value: unknown) {
   return typeof value === 'string' ? value : ''
 }
 
+/** An optional read: a failure (or a missing loader) shows less, never a wrong claim. */
+async function optional<T>(load: () => Promise<T>): Promise<T | null> {
+  try {
+    return await load()
+  } catch {
+    return null
+  }
+}
+
+function longDate(isoDate: string) {
+  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${isoDate}T12:00:00Z`))
+}
+
 export default async function ContractSigningPage({
   params,
   searchParams,
@@ -114,6 +130,12 @@ export default async function ContractSigningPage({
     : null
   const legalVersions = receipt.legal_versions
   const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  const signedChoices = signed ? await optional(() => loadSignedReceiptChoices(receipt)) : null
+  const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
+  const acceptedIds = signedChoices
+    ? new Set([...signedChoices.sections.accepted, ...signedChoices.sections.information,
+        ...(signedChoices.sections.powerOfAttorney?.document ? [signedChoices.sections.powerOfAttorney.document] : [])].map((version) => version.id))
+    : null
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -126,7 +148,7 @@ export default async function ContractSigningPage({
           <p className="mt-3 text-sm leading-6 text-slate-700">
             {signed
               ? `Signeringen registrerades ${dateTime(receipt.signed_at)}.`
-              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Signera avtal.'}
+              : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Teckna elavtal.'}
           </p>
         </header>
 
@@ -178,10 +200,22 @@ export default async function ContractSigningPage({
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Villkor och juridiska dokument</h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Det här är villkoren som hör till ditt avtal.
+            {signed ? 'Det här är villkoren du godkände och informationen du fick när du tecknade avtalet.' : 'Det här är villkoren som hör till ditt avtal.'}
           </p>
+          {signed && signedChoices?.sections.powerOfAttorney?.choice === 'not_given' ? (
+            <p className="mt-2 text-sm leading-6 text-slate-700">Du lämnade ingen fullmakt när du tecknade avtalet.</p>
+          ) : null}
+          {signed && !signedChoices ? (
+            <p role="status" className="mt-2 text-sm leading-6 text-slate-700">Vilka villkor du godkände kunde inte visas just nu. Avtalsbekräftelsen visar dem.</p>
+          ) : null}
           <div className="mt-4 space-y-3">
-            {legalVersions.map((version, index) => {
+            {legalVersions.filter((version) => {
+              // After signing, only what the customer accepted or received is listed;
+              // a declined fullmakt is not among the terms.
+              if (!signed) return true
+              if (!acceptedIds) return stringValue(version.module_key) !== 'power_of_attorney'
+              return acceptedIds.has(stringValue(version.id ?? version.legal_bundle_version_document_id))
+            }).map((version, index) => {
               const id = stringValue(
                 version.id ?? version.legal_bundle_version_document_id,
               )
@@ -212,6 +246,14 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            {signedChoices?.withdrawalLastDay ? (
+              <p className="mt-2 text-sm leading-6 text-emerald-900">
+                Du kan ångra avtalet inom 14 dagar från att du tecknade det, till och med {longDate(signedChoices.withdrawalLastDay)}.{' '}
+                {signedChoices.earlyStartRequested
+                  ? 'Du begärde att leveransen ska kunna börja innan ångerfristen har gått ut. Ångrar du avtalet efter att leveransen har börjat betalar du för den el som har levererats fram till dess.'
+                  : 'Du begärde inte att leveransen ska börja innan ångerfristen har gått ut, så leveransen börjar tidigast dagen efter att ångerfristen har gått ut.'}
+              </p>
+            ) : null}
             {confirmationState === null ? (
               <a className="mt-3 inline-block text-sm font-semibold text-emerald-950 underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
                 Läs in status igen
@@ -234,7 +276,7 @@ export default async function ContractSigningPage({
         ) : (
           <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
             <p className="text-sm leading-6 text-slate-200">
-              När du trycker på knappen godkänner du avtalet med det pris och de villkor som visas ovan. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter och kontrollkoder som bevis.
+              När du trycker på Teckna elavtal ingår du avtalet och betalar för elen enligt det pris och de villkor som visas ovan. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter och kontrollkoder som bevis.
             </p>
             {signError ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
@@ -262,6 +304,19 @@ export default async function ContractSigningPage({
                   <label className="mt-3 flex items-start gap-3">
                     <input type="checkbox" name="dynamic_price_consent" value="yes" required className="mt-1 size-4 shrink-0" />
                     <span>Jag har tagit del av informationen om riskerna och samtycker särskilt till ett avtal med dynamiskt elpris.</span>
+                  </label>
+                </fieldset>
+              ) : null}
+              {earlyStartOffer?.offered ? (
+                <fieldset className="mb-5 rounded-2xl border border-slate-600 p-4 text-sm leading-6">
+                  <legend className="px-1 font-semibold">Leveransstart under ångerfristen</legend>
+                  <p className="text-slate-200">
+                    Du kan ångra avtalet inom 14 dagar från att du tecknar det. Utan din begäran börjar leveransen tidigast dagen efter att ångerfristen har gått ut.
+                  </p>
+                  <input type="hidden" name="early_start_text_version" value={EARLY_START_TEXT_VERSION} />
+                  <label className="mt-3 flex items-start gap-3">
+                    <input type="checkbox" name="early_start_requested" value="yes" className="mt-1 size-4 shrink-0" />
+                    <span>{EARLY_START_REQUEST_TEXT}</span>
                   </label>
                 </fieldset>
               ) : null}

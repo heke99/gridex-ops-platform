@@ -1,8 +1,8 @@
 import {
   formatStockholmTime,
   listPortalOpenWithdrawals,
+  listPortalWithdrawalWindows,
   portalCustomerName,
-  portalWithdrawalWindow,
   readPortalWithdrawalReceipt,
   type PortalWithdrawalOpenRequest,
   type ReceiptEmailState,
@@ -124,7 +124,10 @@ function WithdrawalSection({ contract, lastDay, owner, customerName, customerEma
   siteText: string | null;
   open: PortalWithdrawalOpenRequest | null;
 }) {
-  const period = lastDay ? `Ångerrätt till och med ${lastDay}.` : "Du kan ha rätt att ångra avtalet.";
+  // Owner decision 2026-12-19: always 14 days from signing, never longer.
+  const period = lastDay
+    ? `Du kan ångra avtalet inom 14 dagar från att du tecknade det, till och med ${lastDay}.`
+    : "Du kan ångra avtalet inom 14 dagar från att du tecknade det.";
   if (!owner) {
     return <p className="mt-4 text-sm text-slate-600">{period} Bara kontots ägare kan ångra avtalet.</p>;
   }
@@ -206,6 +209,11 @@ export default async function PortalContractsPage({
   const ownerIds = context.requestResponseCustomerIds ?? [];
   const customerById = new Map((context.customers ?? []).map((customer) => [customer.id, customer]));
   const today = stockholmDateForInstant(new Date());
+  // AVT-031: the same shifted last day as the receipt, PDF and e-mails; only
+  // consumers and sole traders have the right (owner decision 2026-12-19).
+  const withdrawalWindows = await listPortalWithdrawalWindows({
+    companyId: context.companyId, customerIds: context.customerIds ?? [], knownCustomers: context.customers ?? [], contracts, today,
+  }).catch(() => null);
   const cards = contracts.map((contract) => {
     const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
@@ -213,8 +221,7 @@ export default async function PortalContractsPage({
     return {
       contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
       bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
-      // AVT-031: the same shifted last day as the receipt, PDF and e-mails.
-      withdrawal: portalWithdrawalWindow(contract, customer, today),
+      withdrawal: withdrawalWindows?.get(contract.id) ?? null,
       owner: ownerIds.includes(contract.customer_id),
       customer,
     };
@@ -263,6 +270,9 @@ export default async function PortalContractsPage({
       ) : null}
 
       <section className="space-y-4">
+        {withdrawalWindows === null ? (
+          <p role="status" className="text-sm text-slate-600">Uppgifterna om ångerrätt kunde inte hämtas. Försök igen.</p>
+        ) : null}
         {noticeDates === null ? (
           <p role="status" className="text-sm text-slate-600">Uppsägningsuppgifterna kunde inte hämtas. Försök igen.</p>
         ) : null}
@@ -303,7 +313,7 @@ export default async function PortalContractsPage({
             {right ? (
               <WithdrawalSection
                 contract={contract}
-                lastDay={right.basis === "stored_deadline" ? right.lastDay : null}
+                lastDay={right.lastDay}
                 owner={owner}
                 customerName={portalCustomerName(customer)}
                 customerEmail={customer?.email?.trim() || null}
