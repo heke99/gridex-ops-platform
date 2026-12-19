@@ -9,6 +9,7 @@ const port = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   event: vi.fn(),
   historyRead: vi.fn(),
+  clearFailure: vi.fn(),
 }))
 
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: port.event }))
@@ -36,6 +37,7 @@ vi.mock('@/lib/supabase/service', () => ({
             }
             return 0
           }).slice(0, limit)
+        if (patch?.payload && !patch.status && port.clearFailure()) return { data: null, error: new Error('cleanup failed') }
         if (patch) rows.forEach(row => Object.assign(row, patch))
         return { data: rows.map(row => ({ ...row })), error: null }
       }
@@ -58,8 +60,8 @@ vi.mock('@/lib/supabase/service', () => ({
         order: (field: string) => { orderBy.push(field); return query },
         limit: (count: number) => { limit = count; return query },
         eq: (field: string, value: unknown) => {
-          const key = field.split('->>')[1]
-          filters.push(row => (row[field] ?? (key && (row.event_payload as Row)?.[key])) === value)
+          const [column, key] = field.split('->>')
+          filters.push(row => (row[field] ?? (key && (row[column] as Row)?.[key])) === value)
           return query
         },
         not: (field: string, _op: string, value: unknown) => { filters.push(row => (row[field] ?? null) !== value); return query },
@@ -101,6 +103,7 @@ const lateContrl = { dueAt: plan.contrlDueAt, sentAt: later, acknowledgementId: 
 
 beforeEach(() => {
   port.historyRead.mockReset()
+  port.clearFailure.mockReset()
   port.event.mockReset().mockImplementation(async event => {
     port.rows.ediel_message_events.push({
       company_id: source.company_id, ediel_message_id: event.edielMessageId,
@@ -383,4 +386,87 @@ it('shares the original expiry key with recovery and keeps terminal notes indepe
   expect(events[0].id).toBe(original.id)
   expect(events[1]).not.toHaveProperty('id')
   expect(events[1].event_status).toBe('success')
+})
+
+it.each(['read', 'recovery_write'])('retries missing expiry after terminal %s failure without replaying resolution', async stage => {
+  timer().status = 'expired'
+  if (stage === 'read') port.historyRead.mockReturnValueOnce(new Error('temporary'))
+  else port.event.mockRejectedValueOnce(new Error('temporary'))
+  expect(await settle(later)).toMatchObject({ updated: 1, historyFailures: [{ stage }] })
+  expect(timer()).toMatchObject({ status: 'resolved', payload: { ...anchor, lateContrl } })
+  expect(await settle(later)).toMatchObject({ updated: 0, expired: 0 })
+  expect(port.rows.ediel_message_events.map(row => (row.event_payload as Row).status)).toEqual(['resolved', 'expired'])
+  expect(timer().payload).toEqual({ ...anchor, lateContrl })
+  port.historyRead.mockClear()
+  await settle(later)
+  expect(port.historyRead).not.toHaveBeenCalled()
+  expect(port.rows.ediel_message_events).toHaveLength(2)
+})
+
+it('rotates an expired timer missing its source so later receipts can settle', async () => {
+  const run = () => checkAckDeadlines({ actorUserId: 'actor', companyId: 'tenant', now: later, limit: 1 })
+  timer().status = 'expired'
+  timer().updated_at = plan.contrlDueAt
+  port.rows.ediel_sla_timers.unshift({ ...timer(), id: 'missing', ediel_message_id: 'absent', updated_at: beforeDue })
+  await run()
+  expect(timer()).toMatchObject({ id: 'missing', status: 'expired', updated_at: later })
+  expect(port.event).not.toHaveBeenCalled()
+  expect(await run()).toMatchObject({ updated: 1 })
+  expect(port.rows.ediel_sla_timers[1].status).toBe('resolved')
+})
+
+it('recovers a cancelled APERAK expiry only for its own company without recreating the cancellation', async () => {
+  Object.assign(timer(), { status: 'expired', timer_type: 'aperak_due', updated_at: beforeDue })
+  port.rows.ediel_messages[1].ack_outcome = 'negative'
+  port.historyRead.mockReturnValueOnce(new Error('temporary'))
+  expect(await settle(later)).toMatchObject({ updated: 1, historyFailures: [{ stage: 'read' }] })
+  expect(timer()).toMatchObject({ status: 'cancelled', payload: { expiryHistoryPending: 'v1' } })
+  await checkAckDeadlines({ actorUserId: 'actor', companyId: 'other', now: later })
+  expect(port.event).toHaveBeenCalledTimes(1)
+  port.historyRead.mockReturnValueOnce(new Error('retry'))
+  expect(await settle(later)).toMatchObject({ updated: 0, historyFailures: [{ stage: 'read' }] })
+  expect(await settle(later)).toMatchObject({ updated: 0 })
+  expect(port.rows.ediel_message_events.map(row => row.event_payload)).toEqual([
+    expect.objectContaining({ status: 'cancelled', timerType: 'aperak_due' }),
+    expect.objectContaining({ status: 'expired', timerType: 'aperak_due', recovered: true }),
+  ])
+  expect(timer().payload).toEqual(anchor)
+})
+
+it('does not overwrite a newer timer revision while clearing the retry marker', async () => {
+  timer().status = 'expired'
+  port.historyRead.mockImplementationOnce(() => {
+    timer().updated_at = new Date(Date.parse(later) + 1000).toISOString()
+    timer().payload = { ...(timer().payload as Row), note: 'kept' }
+    return null
+  })
+  await settle(later)
+  expect(timer().payload).toMatchObject({ note: 'kept', expiryHistoryPending: 'v1' })
+  await settle(new Date(Date.parse(later) + 2000).toISOString())
+  expect(timer().payload).toEqual({ ...anchor, lateContrl, note: 'kept' })
+  expect(port.event).toHaveBeenCalledTimes(2)
+})
+
+it('rotates a failed marker cleanup without blocking a second terminal timer', async () => {
+  const run = () => checkAckDeadlines({ actorUserId: 'actor', companyId: 'tenant', now: later, limit: 1 })
+  Object.assign(timer(), { status: 'resolved', updated_at: beforeDue, payload: { ...anchor, expiryHistoryPending: 'v1' } })
+  port.rows.ediel_sla_timers.push({ ...timer(), id: 'second', timer_type: 'aperak_due', status: 'cancelled', updated_at: plan.contrlDueAt })
+  port.clearFailure.mockReturnValueOnce(true)
+  expect(await run()).toMatchObject({ historyFailures: [{ stage: 'write', timerId: 'timer' }] })
+  expect(timer().updated_at).toBe(later)
+  await run()
+  expect(port.rows.ediel_sla_timers[1].payload).toEqual(anchor)
+  await run()
+  expect(timer().payload).toEqual(anchor)
+  expect(port.event.mock.calls.map(([event]) => event.payload.timerId)).toEqual(['timer', 'second'])
+})
+
+it('keeps legacy JSON and records the terminal event even if cleanup rejects', async () => {
+  Object.assign(timer(), { status: 'expired', payload: ['legacy'] })
+  port.clearFailure.mockImplementationOnce(() => { throw new Error('offline') })
+  expect(await settle(later)).toMatchObject({ updated: 1, historyFailures: [{ stage: 'write' }] })
+  expect(port.event.mock.calls.map(([event]) => event.payload.status)).toEqual(['expired', 'resolved'])
+  await settle(later)
+  expect(timer().payload).toEqual({ previousPayload: ['legacy'], lateContrl })
+  expect(port.event).toHaveBeenCalledTimes(2)
 })
