@@ -1079,7 +1079,7 @@
    "expected": "deny_404",
    "evidence": [
     "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
-    "lib/partner-api/core.ts:898#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/core.ts:929#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1117,8 +1117,8 @@
    "table": "metering_values",
    "expected": "own_only",
    "evidence": [
-    "lib/partner-api/simple.ts:1156#const { customer, site } = await requireCustomerSite(context",
-    "lib/partner-api/simple.ts:1172#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/simple.ts:1185#const { customer, site } = await requireCustomerSite(context",
+    "lib/partner-api/simple.ts:1201#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
