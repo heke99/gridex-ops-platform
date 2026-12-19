@@ -325,15 +325,27 @@ export async function savePowerOfAttorney(
 
     // Tenant guard: an update by id must stay inside the customer's company so
     // a mistaken/forged id can never mutate another tenant's power of attorney.
+    // The update only applies to the row as it was read: a revocation (or any
+    // other status change) committed in between makes it match nothing, so it
+    // can never put a just-revoked fullmakt back in force.
     let updateQuery = supabase
       .from("powers_of_attorney")
       .update(payload)
       .eq("id", input.id);
     if (companyId) updateQuery = updateQuery.eq("company_id", companyId);
+    updateQuery = existing.status == null
+      ? updateQuery.is("status", null)
+      : updateQuery.eq("status", existing.status);
+    updateQuery = existing.revoked_at == null
+      ? updateQuery.is("revoked_at", null)
+      : updateQuery.eq("revoked_at", existing.revoked_at);
 
-    const { data, error } = await updateQuery.select("*").single();
+    const { data, error } = await updateQuery.select("*").maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      throw new Error("Fullmakten ändrades samtidigt av någon annan. Läs in den igen och försök på nytt.");
+    }
     return data as PowerOfAttorneyRow;
   }
 
