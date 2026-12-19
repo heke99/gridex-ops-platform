@@ -52,6 +52,28 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_html: '<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} hos {{company_name}} är tecknat.</p><p>Avtalsnummer: {{contract_number}}.<br>Kundnummer: {{customer_number}}.<br>Tecknat: {{signed_at}}.<br>Önskat startdatum: {{start_date}}.</p><p>Pris: {{price_summary}}</p><p>Villkor och information: {{legal_versions_summary}}</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
     body_text: 'Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är tecknat. Avtalsnummer: {{contract_number}}. Kundnummer: {{customer_number}}. Tecknat: {{signed_at}}. Önskat startdatum: {{start_date}}. Pris: {{price_summary}}. Villkor och information: {{legal_versions_summary}}. {{agreement_pdf_note}}',
   },
+  // AVT-021: the signed contract reaches the customer as three deliveries of
+  // their own: the summary of the key terms (contract.summary_sent), the full
+  // package with the signed agreement and any fullmakt as PDF files
+  // (contract.package_sent) and the confirmation that the contract is
+  // concluded (contract.confirmation_sent, without attachments). AVT-088: each
+  // subject and first heading names the assignment (contract name and number),
+  // and the package has a heading per part. Seeded per company by
+  // 20261219611000; a template a company has saved is never overwritten.
+  {
+    template_key: 'contract.summary_sent',
+    name: 'Avtalssammanfattning',
+    subject: 'Sammanfattning av ditt avtal {{contract_name}} ({{contract_number}})',
+    body_html: '<h2>Sammanfattning: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kort sammanfattning av de viktigaste villkoren i ditt avtal hos {{company_name}}. Det fullständiga avtalet och bekräftelsen kommer i två separata mejl.</p><p>Avtal: {{contract_name}}<br>Avtalsnummer: {{contract_number}}<br>Kundnummer: {{customer_number}}<br>Önskat startdatum: {{start_date}}</p><p>Pris: {{price_summary}}</p><p>Villkor och information: {{legal_versions_summary}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Sammanfattning: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kort sammanfattning av de viktigaste villkoren i ditt avtal hos {{company_name}}. Det fullständiga avtalet och bekräftelsen kommer i två separata mejl. Avtal: {{contract_name}}. Avtalsnummer: {{contract_number}}. Kundnummer: {{customer_number}}. Önskat startdatum: {{start_date}}. Pris: {{price_summary}}. Villkor och information: {{legal_versions_summary}}. Frågor: {{support_email}}.',
+  },
+  {
+    template_key: 'contract.package_sent',
+    name: 'Fullständigt avtal och villkor',
+    subject: 'Ditt avtal och dina villkor: {{contract_name}} ({{contract_number}})',
+    body_html: '<h2>Avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är ditt fullständiga avtal hos {{company_name}}. Spara mejlet och filerna.</p><p>{{agreement_pdf_note}}</p><h2>Villkor och information</h2><p>{{legal_versions_summary}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är ditt fullständiga avtal hos {{company_name}}. Spara mejlet och filerna. {{agreement_pdf_note}} Villkor och information: {{legal_versions_summary}}. Frågor: {{support_email}}.',
+  },
   {
     template_key: 'contract.cooling_off_sent',
     name: 'Ångerrätt',
@@ -190,6 +212,20 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{first_name}}, välkommen som aktiv kund hos {{company_name}}. Ditt kundnummer är {{customer_number}}. Kundportal: {{portal_url}}.',
   },
 ]
+
+/** AVT-021: the three deliveries of a signed contract, in sending order. */
+export const SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS = {
+  summary: 'contract.summary_sent',
+  package: 'contract.package_sent',
+  confirmation: 'contract.confirmation_sent',
+} as const
+
+/**
+ * AVT-021: the confirmation carries no file; this fills its {{agreement_pdf_note}}
+ * so a saved company template that uses the note still reads correctly.
+ */
+export const SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE =
+  'Det fullständiga avtalet med villkor finns som PDF i ett separat mejl med rubriken "Ditt avtal och dina villkor". Spara det mejlet.'
 
 const DEFAULT_BY_KEY = new Map(DEFAULT_EMAIL_TEMPLATES.map((template) => [template.template_key, template]))
 

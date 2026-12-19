@@ -22,6 +22,8 @@ export type EmailEventRule = {
 
 export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'contract.application_received': 'Ansökan mottagen',
+  'contract.summary_sent': 'Avtalssammanfattning',
+  'contract.package_sent': 'Fullständigt avtal och villkor',
   'contract.confirmation_sent': 'Avtalsbekräftelse',
   'contract.cooling_off_sent': 'Ångerrätt',
   'contract.power_of_attorney_required': 'Begäran om fullmakt',
@@ -53,6 +55,9 @@ export type EmailEventRuleRepairReport = {
 
 export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'contract.application_received', template_key: 'contract.application_received' },
+  // AVT-021: sammanfattning, fullständigt paket och bekräftelse är tre egna utskick.
+  { event_key: 'contract.summary_sent', template_key: 'contract.summary_sent' },
+  { event_key: 'contract.package_sent', template_key: 'contract.package_sent' },
   { event_key: 'contract.confirmation_sent', template_key: 'contract.confirmation_sent' },
   { event_key: 'contract.cooling_off_sent', template_key: 'contract.cooling_off_sent' },
   { event_key: 'contract.power_of_attorney_required', template_key: 'contract.power_of_attorney_required' },

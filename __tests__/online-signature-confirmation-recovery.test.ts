@@ -54,14 +54,19 @@ beforeEach(() => {
     customer_contract_documents: [{ id: 'synthetic-document', company_id: COMPANY, customer_contract_id: CONTRACT, document_type: 'signed_contract_pdf', document_sha256: HASH, storage_bucket: 'customer-contract-documents', storage_path: `${COMPANY}/${CONTRACT}/signed-contract-${HASH}.pdf`, mime_type: 'application/pdf', archived_at: '2026-10-12T12:00:00Z', verified_at: '2026-10-12T12:00:00Z' }],
   }
 })
+// AVT-021: summary, package (with the files) and confirmation are three mails.
+const packageMail = () => io.mail.find((mail) => mail.eventKey === 'contract.package_sent') as Record<string, unknown>
+const DELIVERIES = ['contract.summary_sent', 'contract.package_sent', 'contract.confirmation_sent']
 describe('signed receipt confirmation recovery', () => {
   it('reuses the bound verified PDF and signed recipient despite later contact changes', async () => {
     await expect(deliverSignedContractReceipt(receipt)).resolves.toMatchObject({ documentSha256: HASH, confirmationQueued: true })
     expect(io.writes).toEqual([])
-    expect(io.mail).toHaveLength(1)
-    expect(io.mail[0].to).toBe('original-signer@example.invalid')
-    expect((io.mail[0].variables as Record<string, unknown>).customer_name).toBe('Original signer name')
-    const attachment = (io.mail[0].attachments as Array<{ content: string }>)[0]
+    expect(io.mail.map((mail) => mail.eventKey)).toEqual(DELIVERIES)
+    for (const mail of io.mail) {
+      expect(mail.to).toBe('original-signer@example.invalid')
+      expect((mail.variables as Record<string, unknown>).customer_name).toBe('Original signer name')
+    }
+    const attachment = (packageMail().attachments as Array<{ content: string }>)[0]
     expect(Buffer.from(attachment.content, 'base64')).toEqual(originalPdf)
     expect(io.downloads).toEqual([`customer-contract-documents/${COMPANY}/${CONTRACT}/signed-contract-${HASH}.pdf`])
   })
@@ -74,10 +79,10 @@ describe('signed receipt confirmation recovery', () => {
   it('displays the persisted deadline across the Stockholm DST boundary in both messages', async () => {
     io.rows.customer_contracts[0].withdrawal_deadline_at = '2026-03-29T22:30:00Z'
     await deliverSignedContractReceipt(receipt)
-    expect(io.mail).toHaveLength(2)
+    expect(io.mail.map((mail) => mail.eventKey)).toEqual([...DELIVERIES, 'contract.cooling_off_sent'])
     for (const mail of io.mail) expect((mail.variables as Record<string, unknown>).cancellation_deadline).toBe('2026-03-30')
     expect(io.writes).toEqual([])
-    const attachment = (io.mail[0].attachments as Array<{ content: string }>)[0]
+    const attachment = (packageMail().attachments as Array<{ content: string }>)[0]
     expect(Buffer.from(attachment.content, 'base64')).toEqual(originalPdf)
   })
   it.each([
@@ -110,8 +115,8 @@ describe('signed receipt confirmation recovery', () => {
     io.rows.customer_contracts[0].document_sha256 = null
     const result = await deliverSignedContractReceipt(receipt)
     expect(io.rows.customer_contracts[0].document_sha256).toBe(result.documentSha256)
-    expect(io.mail).toHaveLength(1)
-    const attachment = (io.mail[0].attachments as Array<{ content: string }>)[0]
+    expect(io.mail.map((mail) => mail.eventKey)).toEqual(DELIVERIES)
+    const attachment = (packageMail().attachments as Array<{ content: string }>)[0]
     expect(createHash('sha256').update(Buffer.from(attachment.content, 'base64')).digest('hex')).toBe(result.documentSha256)
   })
 })

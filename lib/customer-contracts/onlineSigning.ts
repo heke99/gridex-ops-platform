@@ -13,8 +13,9 @@ import { contractBillingEndText, contractConfirmationPdfNote, withdrawalRightTex
 import { storedPoaScopes } from "@/lib/customers/poaPurposes";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
+import type { EmailAttachment } from "@/lib/email/providers/types";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
-import { getCompanyEmailTemplate } from "@/lib/email/emailTemplates";
+import { getCompanyEmailTemplate, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE, SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS } from "@/lib/email/emailTemplates";
 import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
@@ -815,7 +816,7 @@ type SignedReceiptContext = {
   withdrawalRight: ContractWithdrawalRight | null;
   /** Customer-facing last withdrawal day (YYYY-MM-DD); null without a withdrawal right. */
   withdrawalLastDay: string | null;
-  /** Variables shared by both emails; the confirmation adds its own. */
+  /** Variables shared by every email; the three deliveries add their own. */
   variables: Record<string, string>;
 };
 
@@ -862,17 +863,24 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     },
   };
 
-  // The withdrawal information is a legal notice of its own: it is queued even
-  // when any step of the confirmation failed, whether a call returned ok:false
-  // or threw (L8), and a retry repeats neither email (stable idempotency keys).
-  // The confirmation keeps going first. The delivery's last_error names every
-  // email that failed.
-  let confirmation: { documentSha256: string; queued: boolean } | null = null;
-  let confirmationError: unknown = null;
+  // AVT-021: the summary, the full package and the confirmation are three
+  // deliveries of their own, queued in that order once the signed documents
+  // are archived. The withdrawal information is a legal notice of its own: it
+  // is queued even when the documents or any of the three failed, whether a
+  // call returned ok:false or threw (L8), and a retry repeats no email (stable
+  // idempotency keys). The delivery's last_error names every email that failed.
+  let documents: SignedContractDocuments | null = null;
+  let documentsError: unknown = null;
   try {
-    confirmation = await queueSignedContractConfirmation(receipt, context);
+    documents = await prepareSignedContractDocuments(receipt, context);
   } catch (error) {
-    confirmationError = error;
+    documentsError = error;
+  }
+  const failed: SignedContractDelivery[] = [];
+  if (documents) {
+    for (const delivery of SIGNED_CONTRACT_DELIVERIES) {
+      if (!await legalEmailQueued(() => sendCompanyEmail(signedContractDeliveryEmail(delivery, receipt, context, documents!)))) failed.push(delivery);
+    }
   }
   // Sent to every holder of the right, a sole trader included (no stored deadline).
   const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(() => sendCompanyEmail({
@@ -890,27 +898,91 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       signature_request_id: receipt.request_id,
       signature_snapshot_sha256: receipt.signature_snapshot_sha256,
       source: "canonical_online_signature",
+      ...assignmentMetadata(receipt, contractNumber, "withdrawal_information"),
     },
   }));
-  if (!confirmation) {
-    if (coolingOffQueued) throw confirmationError;
-    const message = confirmationError instanceof Error ? confirmationError.message : String(confirmationError);
+  if (!documents) {
+    if (coolingOffQueued) throw documentsError;
+    const message = documentsError instanceof Error ? documentsError.message : String(documentsError);
     throw new Error(`signed_contract_cooling_off_queue_failed: ${message}`);
   }
-  if (!confirmation.queued) {
-    throw new Error(coolingOffQueued
-      ? "signed_contract_confirmation_queue_failed"
-      : "signed_contract_confirmation_and_cooling_off_queue_failed");
-  }
-  if (!coolingOffQueued) {
-    throw new Error("signed_contract_cooling_off_queue_failed");
-  }
+  if (!coolingOffQueued) failed.push("cooling_off");
+  if (failed.length > 0) throw new Error(`signed_contract_${failed.join("_and_")}_queue_failed`);
 
-  return { documentSha256: confirmation.documentSha256, confirmationQueued: true };
+  return { documentSha256: documents.documentSha256, confirmationQueued: true };
 }
 
-/** Archives and binds the confirmation PDF, then queues the confirmation email. */
-async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureReceipt, context: SignedReceiptContext) {
+type SignedContractDelivery = keyof typeof SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS | "cooling_off";
+/** AVT-021: sending order of the three deliveries. */
+const SIGNED_CONTRACT_DELIVERIES = ["summary", "package", "confirmation"] as const;
+
+type SignedContractDocuments = {
+  documentSha256: string;
+  attachments: EmailAttachment[];
+  /** Names exactly the attached files of the package. */
+  packageNote: string;
+  legalVersionsSummary: string;
+  powerOfAttorney: PowerOfAttorneyChoice;
+};
+
+/** The confirmation carries no files; it says where the signed documents are. */
+export { SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE };
+
+/**
+ * AVT-088: every delivery names the assignment it belongs to, so a customer
+ * with several contracts or mandates can tell the mails apart; the customer
+ * card and Mina sidor can group the communication log by it.
+ */
+function assignmentMetadata(receipt: OnlineSignatureReceipt, contractNumber: string, delivery: string) {
+  return {
+    delivery,
+    assignment_type: "contract",
+    assignment_id: receipt.contract_id,
+    assignment_heading: `${receipt.contract_name} (${contractNumber})`,
+  };
+}
+
+function signedContractDeliveryEmail(
+  delivery: (typeof SIGNED_CONTRACT_DELIVERIES)[number],
+  receipt: SignedOnlineSignatureReceipt,
+  context: SignedReceiptContext,
+  documents: SignedContractDocuments,
+): Parameters<typeof sendCompanyEmail>[0] {
+  const templateKey = SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS[delivery];
+  const variables = {
+    ...context.variables,
+    legal_versions_summary: documents.legalVersionsSummary,
+    agreement_pdf_note: delivery === "package" ? documents.packageNote : SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE,
+  };
+  return {
+    companyId: receipt.company_id,
+    customerId: receipt.customer_id,
+    eventKey: templateKey,
+    templateKey,
+    to: context.customerEmail,
+    legalOrCritical: true,
+    idempotencyKey: `online_signature:${receipt.request_id}:${delivery}`,
+    variables,
+    ...(delivery === "package" ? { attachments: documents.attachments } : {}),
+    metadata: {
+      contract_id: receipt.contract_id,
+      customer_number: context.customerNumber,
+      signature_request_id: receipt.request_id,
+      pricing_snapshot_sha256: receipt.pricing_snapshot_sha256,
+      signature_snapshot_sha256: receipt.signature_snapshot_sha256,
+      document_sha256: documents.documentSha256,
+      contract_publication_version_id: receipt.contract_publication_version_id,
+      price_plan_version_id: receipt.price_plan_version_id,
+      legal_bundle_version_id: receipt.legal_bundle_version_id,
+      power_of_attorney_choice: documents.powerOfAttorney,
+      source: "canonical_online_signature",
+      ...assignmentMetadata(receipt, context.contractNumber, delivery),
+    },
+  };
+}
+
+/** Archives and binds the signed agreement PDF and the fullmakt for the package. */
+async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureReceipt, context: SignedReceiptContext): Promise<SignedContractDocuments> {
   const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline, withdrawalRight, withdrawalLastDay: lastDay } = context;
   const archivedPoa = await archiveOnlineSignaturePoaWithValidity(receipt, contractState.signature_snapshot);
   const poaAttachment = archivedPoa?.attachment ?? null;
@@ -1042,38 +1114,14 @@ async function queueSignedContractConfirmation(receipt: SignedOnlineSignatureRec
     }
   }
 
-  const variables = {
-    ...context.variables,
-    legal_versions_summary: legalVersionsSummary(legalChoices),
-    // Names exactly the attached files; the customer PDF holds no evidence data.
-    agreement_pdf_note: contractConfirmationPdfNote(poaAttachment ? archivedPoa?.scopes ?? [] : null),
-  };
-
-  const queued = await legalEmailQueued(() => sendCompanyEmail({
-    companyId: receipt.company_id,
-    customerId: receipt.customer_id,
-    eventKey: "contract.confirmation_sent",
-    templateKey: "contract.confirmation_sent",
-    to: customerEmail,
-    legalOrCritical: true,
-    idempotencyKey: `online_signature:${receipt.request_id}:confirmation`,
-    variables,
+  return {
+    documentSha256,
     attachments: [attachment, ...(poaAttachment ? [poaAttachment] : [])],
-    metadata: {
-      contract_id: receipt.contract_id,
-      customer_number: customerNumber,
-      signature_request_id: receipt.request_id,
-      pricing_snapshot_sha256: receipt.pricing_snapshot_sha256,
-      signature_snapshot_sha256: receipt.signature_snapshot_sha256,
-      document_sha256: documentSha256,
-      contract_publication_version_id: receipt.contract_publication_version_id,
-      price_plan_version_id: receipt.price_plan_version_id,
-      legal_bundle_version_id: receipt.legal_bundle_version_id,
-      power_of_attorney_choice: legalChoices.powerOfAttorney,
-      source: "canonical_online_signature",
-    },
-  }));
-  return { documentSha256, queued };
+    legalVersionsSummary: legalVersionsSummary(legalChoices),
+    // Names exactly the attached files; the customer PDF holds no evidence data.
+    packageNote: contractConfirmationPdfNote(poaAttachment ? archivedPoa?.scopes ?? [] : null),
+    powerOfAttorney: legalChoices.powerOfAttorney,
+  };
 }
 
 export async function finalizeOnlineContractSignature(input: {
