@@ -222,7 +222,7 @@ function arrangeTestRun(changes: Row = {}) {
     application_system_selected: true, edi_system_selected: true, readiness_status: 'portal_ready',
   }]
   external.tables.ediel_test_runs = [{
-    id: 'prior-tgt', company_id: companyId, environment_type: 'tgt_test', role_code: 'supplier',
+    id: 'prior-tgt', actor_role: 'supplier', company_id: companyId, environment_type: 'tgt_test', role_code: 'supplier',
     message_family: 'PRODAT', environment: 'test', status: 'passed', is_stale: false,
     completed_at: '2026-10-12T10:00:00Z', failure_reason: null,
   }]
@@ -236,11 +236,20 @@ describe('test-run recipient preparation with actual AGT gates and persistence',
   it.each([
     { status: 'completed' }, { is_stale: true }, { failure_reason: 'failed' }, { completed_at: null },
     { company_id: otherCompanyId }, { environment: 'production' }, { environment_type: 'agt_test' },
-    { role_code: 'esco' }, { message_family: 'UTILTS' },
+    { role_code: 'esco' }, { message_family: 'UTILTS' }, { actor_role: 'energy_service_company' },
   ])('blocks inadequate TGT evidence %j before any AGT writes', async change => {
     const input = arrangeTestRun()
     Object.assign(external.tables.ediel_test_runs[0], change)
     await expect(prepareEdielTestRunTransportMetadata(input)).rejects.toThrow('TGT/systemkombination')
+    expect(external.mutations).toEqual([])
+  })
+  it.each(['supplier', 'energy_service_company'])('checks ESCO evidence against the stored actor role %s', async actorRole => {
+    arrangeTestRun()
+    external.tables.ediel_agt_readiness[0].actor_role = 'esco'
+    Object.assign(external.tables.ediel_test_runs[0], { role_code: 'esco', actor_role: actorRole })
+    const { evaluateEdielEnvironmentGate } = await import('@/lib/ediel/testing/environmentGate')
+    const result = await evaluateEdielEnvironmentGate({ companyId, actorRole: 'esco', messageFamily: 'PRODAT', environmentType: 'agt_test' })
+    expect(result.ok).toBe(actorRole === 'energy_service_company')
     expect(external.mutations).toEqual([])
   })
   it('finds the current TGT proof even when stale evidence comes first', async () => {

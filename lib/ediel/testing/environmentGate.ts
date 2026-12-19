@@ -60,12 +60,17 @@ export async function evaluateEdielEnvironmentGate(input: {
       }
     }
 
+    // The configuration trigger stores canonical actor roles independently
+    // of the test suite's role_code. Both must identify the requested role.
+    const storedRole = input.actorRole === 'esco' ? 'energy_service_company'
+      : input.actorRole === 'electricity_supplier' ? 'supplier' : input.actorRole
     const { data: tgtRuns, error: tgtError } = await supabaseService
       .from('ediel_test_runs')
       .select('id,status')
       .eq('company_id', input.companyId)
       .eq('environment_type', 'tgt_test')
       .eq('role_code', input.actorRole)
+      .eq('actor_role', storedRole)
       .eq('message_family', input.messageFamily)
       // A completed run alone does not establish a successful system test.
       // Filter before limiting so stale runs cannot hide a current result.
