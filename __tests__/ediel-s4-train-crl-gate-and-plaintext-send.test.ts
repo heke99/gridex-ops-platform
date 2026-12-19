@@ -33,10 +33,14 @@ const io = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
+    const filters: Array<[string, unknown]> = []
     const rows = (): Record<string, unknown>[] => {
+      if (['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)) {
+        expect(filters).toContainEqual(['company_id', uid(2)])
+      }
       const scope = {company_id:uid(2), customer_id:uid(41), site_id:uid(42), metering_point_id:uid(43), requested_start_date:'2027-01-15'}
       if (table === 'customers') return [{company_id:uid(2),id:uid(41),customer_type:'private'}]
-      if (table === 'customer_contracts') return [{...scope,id:uid(44),signed_at:'2026-11-01T00:00:00Z',status:'signed',requested_start_mode:'specific_date'}]
+      if (table === 'customer_contracts') return [{...scope,id:uid(44),signed_at:'2026-09-01T00:00:00Z',status:'signed',requested_start_mode:'specific_date'}]
       if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
       if (table === 'ediel_certificates') return io.certificates
@@ -44,9 +48,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       if (table === 'ediel_messages') return []
       throw Error(`UNDECLARED_TABLE:${table}`)
     }
-    const result = () => ({ data: rows(), error: null })
+    const result = () => {
+      const scoped = ['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)
+      const data = rows().filter(row => !scoped || filters.every(([key, value]) => row[key] === value))
+      return { data, error: null }
+    }
     const q: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+    for (const method of ['select', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+    q.eq = (key: string, value: unknown) => { filters.push([key, value]); return q }
     q.update = () => { if (table !== 'ediel_messages') throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`); io.order.push('update:ediel_messages'); return q }
     q.insert = () => { throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`) }
     q.maybeSingle = async () => ({ data: result().data[0] ?? null, error: null })
