@@ -61,6 +61,7 @@ function z04(n: number, minute: string) {
       payloadHash: sourcePayloadHash, assessments: [assessment] }),
     basis: { ...customer, companyId: OWNER.company, qualified: true, periodId: supplyPeriodId, switchId: switchRequestId,
       initialSourceMessageId: sourceMessageId, originalMessageId: outboundSourceMessageId,
+      sourceObjects: [{ point: input.objectId, identityAgency: input.identityAgency }],
       dsoEdielId: '12345', marketStartAt: wire.effectiveFrom.utc },
   }
 }
@@ -118,4 +119,15 @@ it('R18 never reads the snapshot for a forbidden tenant actor', async () => {
   io.actor.mockRejectedValueOnce(Error('ediel_tenant_actor_forbidden'))
   await expect(hasConflictingS02Dates(input)).rejects.toThrow('ediel_tenant_actor_forbidden')
   expect(io.rpc).not.toHaveBeenCalled()
+})
+
+it.each(['point', 'identityAgency', 'duplicate', 'missing'])('R18 rejects ambiguous or mismatched source object %s', async fault => {
+  const b = z04(102, '202610150000')
+  const objects = b.basis.sourceObjects
+  if (fault === 'missing') objects.pop()
+  else if (fault === 'duplicate') objects.push({ ...objects[0] })
+  else if (fault === 'point') objects[0].point = '999999'
+  else objects[0].identityAgency = '999'
+  provide([z04(101, '202610010000'), b])
+  expect(await hasConflictingS02Dates(input)).toBe(false)
 })

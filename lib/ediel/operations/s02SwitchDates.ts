@@ -61,6 +61,8 @@ export async function hasConflictingS02Dates(input: DatedCustomerStructureReques
       || basis.dsoEdielId !== legalNetwork || basis.periodId !== coverage.supplyPeriodId
       || basis.switchId !== coverage.switchRequestId || basis.initialSourceMessageId !== coverage.baselineSourceMessageId
       || basis.originalMessageId !== coverage.outboundSourceMessageId
+      || !Array.isArray(basis.sourceObjects) || basis.sourceObjects.length !== 1 || !isEvidenceRecord(basis.sourceObjects[0])
+      || basis.sourceObjects[0].point !== objectId || basis.sourceObjects[0].identityAgency !== identityAgency
       || parseSourceReceiptInstant(basis.marketStartAt) !== parseSourceReceiptInstant(coverage.validFrom)) continue
     if (confirmed.some(other => other.date !== date && other.coverage.supplyPeriodId !== coverage.supplyPeriodId
       && other.coverage.switchRequestId !== coverage.switchRequestId
