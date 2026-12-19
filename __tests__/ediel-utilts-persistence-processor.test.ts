@@ -1866,3 +1866,70 @@ it('E33 preserves the actual field 516 error on a separate IDE', async () => {
   expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome]))
     .toEqual([['CONTRL', 'positive'], ['APERAK', 'negative']])
 })
+
+it.each([
+  ['23-DDK-S01-S', 'DDK'],
+  ['23-DEA-S01-T', 'DDK'],
+  ['23-DEA-S01-T', 'DEA'],
+])('E33 checks both S01 process %s and own role %s in production', async (app, role) => {
+  const message = incoming(false, false, '2026-10-01')
+  message.environment = 'production'
+  message.message_code = 'S01'
+  message.application_reference = app
+  message.customer_id = null
+  message.site_id = null
+  message.metering_point_id = null
+  message.raw_payload = s01L359AggregateWire(message.raw_payload!, [
+    { transactionId: 'AREA01', latestUpdateDate: '202607010040', quantity: '500' },
+  ]).replace('23-DDK-S01-S', app).replace("NAD+DDK'", `NAD+${role}'`)
+  io.get.mockResolvedValue(declaredTestSource(message))
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const persisted = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1]
+  if (role === 'DEA') {
+    expect(persisted.p_transactions).toMatchObject([{ transactionId: 'AREA01', disposition: 'accepted' }])
+    return
+  }
+  expect(persisted.p_transactions).toMatchObject([
+    { transactionId: 'AREA01', disposition: 'internal_review', responseType: 'none', quantities: [] },
+  ])
+  expect(result.manualReviewReason).toBe('E33')
+  expect(result.internalReviewRequired).toBe(true)
+  expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([['CONTRL', 'positive']])
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('R18 keeps ambiguous supply periods out of date comparisons regardless of row order', async () => {
+  const { utiltsTransactionSupplyPeriods } = await import('@/lib/ediel/utiltsEngine.part-1')
+  const row = { transactionReference: 'SWITCH', meteringPointId: 'POINT', supplyFrom: '2027-01-01T00:00:00+01:00' }
+  const other = { ...row, transactionReference: 'OTHER' }
+  for (const change of [{ supplyFrom: '2027-01-02T00:00:00+01:00' }, { supplyTo: '2027-02-01T00:00:00+01:00' }, { meteringPointId: 'OTHER' }]) {
+    const conflicting = { ...row, ...change }
+    for (const candidates of [[row, conflicting, row], [conflicting, row], [row, conflicting]]) {
+      const message = incoming()
+      message.parsed_payload = { utiltsTransactionMatches: [...candidates, other, other] }
+      const periods = utiltsTransactionSupplyPeriods(message)
+      expect(periods.has('SWITCH')).toBe(false)
+      expect(periods.get('OTHER')).toEqual({ fran: row.supplyFrom, till: null })
+    }
+  }
+})
+
+it.each([true, false])('R18 flags only the conflicting S02 transaction, own first %s', async first => {
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const source = s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) })
+  const match = { transactionReference: 'S02-OWN', meteringPointId: 'POINT', supplyFrom: '2026-10-01T00:00:00+02:00' }
+  source.parsed_payload = { utiltsTransactionMatches: [match, { ...match, supplyFrom: '2026-10-02T00:00:00+02:00' }] }
+  io.get.mockResolvedValue(declaredTestSource(source))
+  results = undefined
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+  expect(io.event.mock.calls.filter(([row]) => row.payload?.s02ConflictingSupplyIndices).map(([row]) => row.payload))
+    .toEqual([{ s02ConflictingSupplyIndices: [first ? 0 : 1] }])
+  expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
+    ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+  ])
+  expect(io.bill).not.toHaveBeenCalled()
+  expect(io.meter).not.toHaveBeenCalled()
+})

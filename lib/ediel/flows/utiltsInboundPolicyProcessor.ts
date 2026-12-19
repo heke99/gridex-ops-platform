@@ -19,6 +19,7 @@ import {
   persistUtiltsTransactionResults,
   resolveUtiltsTransactionId,
 } from '@/lib/ediel/utilts/transactionPersistence'
+import { utiltsSupplyPeriodReview } from '@/lib/ediel/utiltsEngine.part-1'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -209,6 +210,21 @@ async function processExplicitNonBillingOutcome(params: {
       .then(({ reviewRegisteredS02 }) => reviewRegisteredS02(params.message, persisted.dispositions,
         persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority)).catch(() => [])
     : []
+  // R18. Flag only the ambiguous dates, never restart an ACK deadline
+  // or turn a local matching conflict into an external rejection.
+  if (s02Review) {
+    const { conflicts } = utiltsSupplyPeriodReview(params.message)
+    const indices = s02Review.transactions.map(row => row.transactionIndex)
+      .filter(index => {
+        const ref = persisted.dispositions[index]?.transactionId
+        return ref != null && conflicts.has(ref)
+      })
+    if (indices.length) await createEdielMessageEvent({
+      actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
+      message: 'Granska motstridiga leveransperioder för berörda S02-transaktioner omgående. Ursprunglig tidsfrist gäller.',
+      payload: { s02ConflictingSupplyIndices: indices },
+    })
+  }
   const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
