@@ -288,12 +288,27 @@ type UtiltsTransactionMatchSnapshot = {
  * värden ligger utanför leveransen, beslut E14). Saknas perioden prövas inget.
  */
 export function utiltsTransactionSupplyPeriods(message?: EdielMessageRow | null): ReadonlyMap<string, { fran: string; till: string | null }> {
-  const perioder = new Map<string, { fran: string; till: string | null }>()
-  for (const match of transactionMatchesFromMessage(message)) {
-    if (!match.transactionReference || !match.meteringPointId || !match.supplyFrom) continue
-    perioder.set(match.transactionReference, { fran: match.supplyFrom, till: match.supplyTo ?? null })
+  return utiltsSupplyPeriodReview(message).periods
+}
+
+// A conflicting match cannot settle E47 or E50. Identical repetitions are
+// harmless, but a later duplicate must never undo a previously seen conflict.
+export function utiltsSupplyPeriodReview(message?: EdielMessageRow | null) {
+  const periods = new Map<string, { fran: string; till: string | null }>()
+  const points = new Map<string, string>()
+  const conflicts = new Set<string>()
+  for (const {transactionReference: ref, meteringPointId, supplyFrom, supplyTo} of transactionMatchesFromMessage(message)) {
+    if (!ref || !meteringPointId || !supplyFrom || conflicts.has(ref)) continue
+    const previous = periods.get(ref)
+    if (previous && (points.get(ref) !== meteringPointId || previous.fran !== supplyFrom || previous.till !== (supplyTo ?? null))) {
+      conflicts.add(ref)
+      periods.delete(ref)
+      continue
+    }
+    points.set(ref, meteringPointId)
+    periods.set(ref, { fran: supplyFrom, till: supplyTo ?? null })
   }
-  return perioder
+  return { periods, conflicts }
 }
 
 /** F-E10: anläggnings-id (LOC+172) som matchningen har prövat, med om anläggningen är känd för tenanten. */

@@ -77,3 +77,25 @@ it('the later F302 needs network contract evidence, not the echoed request', () 
   const networkStart = { ...reply.requested, value: later }
   expect(check({ ...reply, networkStart }).status).toBe('investigate')
 })
+
+it.each([
+  ['2027-04-04T08:00:00.123456Z', '2027-04-04T08:30:00.123456Z'],
+  ['2027-04-04T01:45:59.9999+02:00', '2027-04-04T00:15:59.9999Z'],
+  ['2027-04-04T07:45:00.00001-01:00', '2027-04-04T09:15:00.00001Z'],
+  ['2027-04-04T10:00:00.100+02:00', '2027-04-04T08:30:00.100Z'],
+])('R03/R14/R15/R18 retain K02 precision for KQ7 and KQ9 at %s', (anchor, due) => {
+  for (const original of [sharing, reply]) {
+    expect(check({ ...original, k02: anchor }).deadline).toEqual({ rule: 'KQ7', due })
+  }
+  expect(check({ ...dates, k02: anchor })).toMatchObject({
+    status: 'investigate', question: 'switch_date', deadline: { rule: 'KQ9', due }, externalCode: null,
+  })
+})
+
+it.each(['2027-04-04T08:00:00.1234567Z', '2027-04-04T08:00:00.123456'])(
+  'rejects invalid K02 precision or missing zone at %s', anchor => {
+    for (const original of [sharing, reply, dates]) {
+      expect(check({ ...original, k02: anchor })).toMatchObject({ status: 'investigate', deadline: null })
+    }
+  },
+)
