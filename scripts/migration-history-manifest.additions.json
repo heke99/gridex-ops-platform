@@ -539,6 +539,8 @@
     "20261219150000_manual_outbox_fullmakt_binding_guard.sql": "13a001948e1d8494fe72238b8f6b3bf74c2c70b56d8ff79d4f26e60e34c29fbf",
     "20261219200000_manual_supplier_send_fullmakt_contact_types.sql": "670223d601200c19bab860b7db8a48bc7fd9c8bbdfd87b46cda5bf0dde4685f1",
     "20261219180000_poa_default_validity_twelve_months.sql": "04dc30968329f926cbc99bde09a7584f6a825ce5c731a7bb924a7b0e43112289",
-    "20261219190000_poa_signing_links.sql": "5034d38c57a180a990308b5db1c8a35d65215eec5eb16b2fca8e1bb9f8d421bf"
+    "20261219190000_poa_signing_links.sql": "5034d38c57a180a990308b5db1c8a35d65215eec5eb16b2fca8e1bb9f8d421bf",
+    "20261219170000_withdrawal_fourteen_days_early_start.sql": "14dac1ae270aa085db555743176897296b1ce5a4203fbebe2f4ea8ac378a27c9",
+    "20261219210000_manual_outbox_customer_wide_fullmakt.sql": "65451737fad4255697609874fb14dcc4576b50c5305905c788211147d2567ffb"
   }
 }

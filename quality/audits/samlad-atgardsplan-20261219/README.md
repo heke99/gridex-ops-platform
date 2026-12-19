@@ -321,6 +321,7 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Testdata i ops-dev | Radera allt. Raderat: 228 prisförfrågningar med 429 tillhörande energiflödeshändelser, 6 manuella utgående mejl, 3 manuellt inkomna mejl (med 3 händelser). Kvar: 2 supportbilagor i lagringen (kräver lagrings-API eller panelen) och 43 inkommande Ediel-mejl (rörs inte utan nytt besked, påverkar Codex Ediel-data) |
 | Gammal textkolumn för ändamål | Godtas (redan så: ett uttryckligt ändamål när signerad lista saknas; aldrig `all` eller standardvärdet) |
 | Fullmaktens 12 månader (öppna detaljer) | Sista dag = samma datum 12 månader senare (inklusive); räknas från godkännandet även om giltig-från är senare; dokument utan kopplad fullmakt nekas också utlämning till myndighet/tvist. Väntar på bekräftelse |
+| Nya frågor 2v | Företag utan organisationsnummer: ingen ångerrätt? Sen ånger i portalen nekas i stället för att registreras för granskning? Kundövergripande fullmakt för avtalsbundna steg (Z03-spärren kräver anläggning, Codex) och för leverantörsmejl? Platsbunden eller nyaste fullmakt vinner? Företrädarfullmakt via e-postlänk direkt giltig? Länkens giltighet 7 dagar? 12 månader räknat från godkännandet även om giltig-från är senare? |
 | Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
 ---
@@ -382,6 +383,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Hela testsviten på grenen: 2312 filer gröna, 10 röda (alla Ediel). Nio av dem faller likadant på main `05604050` (114 tester) och är inte orsakade här. Den tionde (`ediel-at-z01l-z01lk-supplier-profile`, 4 tester) orsakades av delspår 7. Avtalsfiltret i fullmaktsfrågan flyttat till koden (beteendet oförändrat). Kvar är en verklig konflikt med Codex, se avsnitt 13. Lint: 0 fel |
 | 2026-12-19 | Andra vågen startad (ånger 14 dagar och tidig start, fullmaktens giltighet och typsnitt, fullmaktslänk och företrädare, adminkö, fullmakt för flera anläggningar). Adminkön klar och sammanslagen (6 av 7 punkter, migration `20261219200000` registrerad, 181 tester gröna). Punkt 5 (länkar till Kontrollera kund) hoppades över: öppna Codex-PR #1522 och #1489 rör filerna |
 | 2026-12-19 | Fullmaktens giltighet och typsnitt klart och sammanslaget: 12 månader som standard (migration `20261219180000` registrerad), Noto Sans via `@pdf-lib/fontkit` 1.1.1, omkoppling av arkiv, utlämning till tredje part nekas utan giltig fullmakt, arkivknappar. Fem ankare i tvåbolagsmatrisen omräknade. 40 testfiler gröna |
+| 2026-12-19 | Andra vågen klar och sammanslagen: ånger 14 dagar för konsument och enskild firma, uttrycklig tidig start, knappen "Teckna elavtal" med text under (migration `20261219170000`); separat fullmaktslänk med företrädare (migration `20261219190000`, egen sida `/admin/customers/[id]/fullmaktslank` eftersom Codex-PR #1522/#1489 rör kundkortets sida); länkfullmakt hålls tills arkivet är bundet; kundövergripande fullmakt för manuella nätägarmejl (migration `20261219210000`). 220 testfiler, 3816 tester gröna; typkontroller gröna |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -428,3 +430,9 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 2v | Signerade avtals-PDF:er ersätter tecken utanför Latin-1 med `?` (Łódź blir fel) | `lib/customer-contracts/agreementPdf.ts:139` | Kö. Samma Noto Sans-lösning; ägs av spåret för ånger och tidig start just nu |
 | 2v | "Lämna ut kopia" är ett vanligt GET-formulär; ett nekande visar rå JSON | Dokumentkortet | Kö. Klienthanterad felvisning |
 | 2v | Typsnittsfilen läses från `assets/`; driftsättningen kan behöva `outputFileTracingIncludes` | `next.config.ts` | Kontrolleras vid förhandsdriftsättning |
+| 2v | **Leveransstart hålls inte tillbaka** till efter ångerfristen utan begäran om tidig start. PDF och sida säger redan att start sker tidigast efter fristen | `lib/customer-portal/supplierSwitchOrchestration.ts`, Z03 i `lib/ediel` | Kö. Orkestreringen kan rättas här; Z03 är Codex zon |
+| 2v | Personalens ångerregistrering får nytt fel `contract_withdrawal_case_already_open` utan vänligt meddelande | `app/admin/customers/[id]/actions.part-4.ts` | Kö |
+| 2v | Webbens signering saknar kryssruta för tidig start | Webbflödet | Kö |
+| 2v | Bekräftelsemejl visar `signed_at` som rå ISO-tid; personalmenyn säger fortfarande "Signera avtal" | Mejlmallar, `layout.tsx:67` | Kö |
+| 2v | Beredskapsvyn visar kundövergripande fullmakt som ej klar för anläggningsuppgifter | `lib/customers/sitePoaReadiness.server.ts` (`poaCoversFacility`) | Kö |
+| 2v | Fullmaktslänk: ingen schemalagd omkörning av arkiv/bekräftelse; bytesjobb som väntar på fullmakt köas inte om vid godkännande | `lib/customers/poaSigningLink.ts` | Kö |
