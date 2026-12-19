@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
@@ -432,14 +433,14 @@ export async function readManualPoaBindingIssue(input: { companyId: string; requ
   const { companyId, request, poa } = input
   const customerId = String(request.customer_id)
   const siteId = String(request.customer_site_id)
-  const site = await supabaseService.from('customer_sites').select('id,company_id,customer_id')
-    .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).maybeSingle()
+  const site = await tenantSelect(companyId, 'customer_sites', 'id,company_id,customer_id')
+    .eq('customer_id', customerId).eq('id', siteId).maybeSingle()
   if (site.error) throw site.error
   if (!site.data) return { code: 'poa_facility_mismatch', message: 'Anläggningen hör inte längre till kunden i samma bolag. Utskicket stoppades.' }
   const meteringPointId = clean(poa.metering_point_id)
   if (meteringPointId) {
-    const point = await supabaseService.from('metering_points').select('id,company_id,customer_id,site_id')
-      .eq('company_id', companyId).eq('id', meteringPointId).maybeSingle()
+    const point = await tenantSelect(companyId, 'metering_points', 'id,company_id,customer_id,site_id')
+      .eq('id', meteringPointId).maybeSingle()
     if (point.error) throw point.error
     const row = point.data as JsonRecord | null
     if (!row || clean(row.customer_id) !== customerId || clean(row.site_id) !== siteId) {
@@ -449,8 +450,8 @@ export async function readManualPoaBindingIssue(input: { companyId: string; requ
   const contractIds = [...new Set([clean(poa.customer_contract_id), clean(poa.contract_id)].filter((id): id is string => Boolean(id)))]
   if (contractIds.length > 1) return { code: 'poa_contract_link_contradicts', message: 'Fullmakten pekar på två olika avtal. Ärendet ska granskas.' }
   if (contractIds.length) {
-    const contract = await supabaseService.from('customer_contracts').select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id')
-      .eq('company_id', companyId).eq('id', contractIds[0]).maybeSingle()
+    const contract = await tenantSelect(companyId, 'customer_contracts', 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id')
+      .eq('id', contractIds[0]).maybeSingle()
     if (contract.error) throw contract.error
     const row = contract.data as JsonRecord | null
     const contractSites = [clean(row?.site_id), clean(row?.customer_site_id)].filter((id): id is string => Boolean(id))
