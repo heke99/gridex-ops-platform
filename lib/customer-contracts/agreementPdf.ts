@@ -1,4 +1,6 @@
 import type { EmailAttachment } from '@/lib/email/providers/types'
+import { customerLegalAcceptanceCategoryForModule } from '@/lib/legal/customerDocumentPackage'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 export type AgreementPdfLegalVersion = {
   type: string
@@ -6,6 +8,58 @@ export type AgreementPdfLegalVersion = {
   version: string
   id: string
   body?: string | null
+}
+
+/**
+ * The customer's proven power-of-attorney choice at signing:
+ * - 'given': the signing created the mandate;
+ * - 'not_given': a fullmakt was offered and the customer signed without it;
+ * - 'not_offered': no fullmakt was part of the signing.
+ */
+export type PowerOfAttorneyChoice = 'given' | 'not_given' | 'not_offered'
+
+export type AgreementLegalSections = {
+  /** Terms the customer accepted by signing. */
+  accepted: AgreementPdfLegalVersion[]
+  /** Information the customer received; not terms they accepted. */
+  information: AgreementPdfLegalVersion[]
+  /** Null when no fullmakt was part of the signing. */
+  powerOfAttorney: { choice: 'given' | 'not_given'; document: AgreementPdfLegalVersion | null } | null
+}
+
+// Legacy acceptance types used before canonical module keys.
+const LEGACY_INFORMATION_TYPES = new Set(['withdrawal', 'withdrawal_info'])
+
+function isPowerOfAttorneyDocument(version: AgreementPdfLegalVersion) {
+  return version.type.trim().toLowerCase() === 'power_of_attorney'
+}
+
+function isInformationDocument(version: AgreementPdfLegalVersion) {
+  const category = customerLegalAcceptanceCategoryForModule(version.type)
+  return category === 'privacy_policy' || category === 'withdrawal'
+    || LEGACY_INFORMATION_TYPES.has(version.type.trim().toLowerCase())
+}
+
+/**
+ * Splits the documents of a signing into what the customer accepted, the
+ * information they received and their fullmakt choice. A fullmakt document is
+ * never an accepted term: it is listed only when the choice is 'given'. Without
+ * a choice (callers whose every listed document was explicitly accepted, such
+ * as the website application API) a listed fullmakt counts as given.
+ */
+export function agreementLegalSections(
+  versions: AgreementPdfLegalVersion[],
+  powerOfAttorney?: PowerOfAttorneyChoice,
+): AgreementLegalSections {
+  const poaDocument = versions.find(isPowerOfAttorneyDocument) ?? null
+  const choice = powerOfAttorney ?? (poaDocument ? 'given' : 'not_offered')
+  const rest = versions.filter((version) => !isPowerOfAttorneyDocument(version))
+  return {
+    accepted: rest.filter((version) => !isInformationDocument(version)),
+    information: rest.filter(isInformationDocument),
+    powerOfAttorney: choice === 'not_offered' ? null
+      : { choice, document: choice === 'given' ? poaDocument : null },
+  }
 }
 
 export type AgreementPdfInput = {
@@ -42,7 +96,10 @@ export type AgreementPdfInput = {
   priceLines?: string[]
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** Every document of the signing; see agreementLegalSections for how they are labelled. */
   legalVersions: AgreementPdfLegalVersion[]
+  /** The proven fullmakt choice. Omit only when every listed document was explicitly accepted. */
+  powerOfAttorney?: PowerOfAttorneyChoice
   signatureSnapshotSha256?: string | null
 }
 
@@ -150,6 +207,11 @@ function formatDate(value: string | null | undefined) {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'Europe/Stockholm' }).format(date)
 }
 
+/** A bare Swedish calendar date (YYYY-MM-DD) in long form, without any time zone shift. */
+function formatIsoDate(value: string) {
+  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
+}
+
 function formatAmount(value: number | null | undefined, unit: string) {
   if (value === null || value === undefined || !Number.isFinite(value)) return null
   return `${new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 4 }).format(value)} ${unit}`
@@ -188,7 +250,6 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
 
   lines.push({ text: brand.toUpperCase(), style: 'small' })
   lines.push({ text: 'AVTALSBEKRÄFTELSE', style: 'title' })
-  lines.push({ text: `Avtalsnummer ${input.contractNumber}`, style: 'small' })
   lines.push({ text: '' })
   addWrapped(lines, `Hej ${input.customerName},`, 'body')
   addWrapped(lines, `Tack för att du har valt ${brand}. Här är en sammanfattning av det elavtal du tecknade ${formatDateTime(input.signedAt)}. Spara denna bekräftelse.`, 'body')
@@ -212,19 +273,38 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   }
 
   if (input.withdrawalDeadline) {
+    // The same last day as the withdrawal e-mail and the case engine (lag 1930:173).
+    const lastDay = withdrawalLastDayForDisplay(input.withdrawalDeadline)
     lines.push({ text: '' })
     lines.push({ text: 'ÅNGERRÄTT', style: 'heading' })
-    addWrapped(lines, `Din ångerfrist gäller till ${formatDateTime(input.withdrawalDeadline)}. Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
+    addWrapped(lines, `${lastDay ? `Din ångerfrist gäller till och med ${formatIsoDate(lastDay)}. ` : ''}Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
   }
+
+  const sections = agreementLegalSections(input.legalVersions, input.powerOfAttorney)
+  const documentLine = (version: AgreementPdfLegalVersion) =>
+    addWrapped(lines, `- ${version.title}${version.version ? ` (version ${version.version})` : ''}`, 'small', 88)
 
   lines.push({ text: '' })
   lines.push({ text: 'ACCEPTERADE VILLKOR OCH DOKUMENT', style: 'heading' })
-  if (input.legalVersions.length === 0) {
+  if (sections.accepted.length === 0) {
     lines.push({ text: 'Inga separata juridiska dokument registrerades.' })
   } else {
-    for (const version of input.legalVersions) {
-      addWrapped(lines, `- ${version.title}${version.version ? ` (version ${version.version})` : ''}`, 'small', 88)
-    }
+    sections.accepted.forEach(documentLine)
+  }
+
+  if (sections.powerOfAttorney) {
+    const document = sections.powerOfAttorney.document
+    lines.push({ text: '' })
+    lines.push({ text: 'FULLMAKT', style: 'heading' })
+    addWrapped(lines, sections.powerOfAttorney.choice === 'given'
+      ? `Du gav ${brand} fullmakt${document ? ` enligt ${document.title}${document.version ? ` (version ${document.version})` : ''}` : ''}.`
+      : 'Du lämnade ingen fullmakt när du tecknade avtalet.')
+  }
+
+  if (sections.information.length > 0) {
+    lines.push({ text: '' })
+    lines.push({ text: 'INFORMATION DU HAR FÅTT', style: 'heading' })
+    sections.information.forEach(documentLine)
   }
   addWrapped(lines, 'De fullständiga, versionslåsta dokumenten finns bevarade tillsammans med ditt avtal. Den här bekräftelsen återger kunduppgifterna och de kommersiella huvudvillkoren utan interna system- eller bevisuppgifter.', 'small', 88)
 
@@ -236,7 +316,7 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
   if (input.companyWebsite) lines.push({ text: `Webbplats: ${input.companyWebsite}` })
 
   lines.push({ text: '' })
-  addWrapped(lines, `Bekräftelsen är digitalt skapad och hör till avtal ${input.contractNumber}. Tekniska versions- och signaturbevis lagras säkert separat och visas inte i kunddokumentet.`, 'small', 88)
+  addWrapped(lines, 'Bekräftelsen är digitalt skapad. Tekniska versions- och signaturbevis lagras säkert separat och visas inte i kunddokumentet.', 'small', 88)
 
   return lines
 }

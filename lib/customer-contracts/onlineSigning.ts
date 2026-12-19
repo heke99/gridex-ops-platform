@@ -8,7 +8,7 @@ import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerR
 import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import { agreementLegalSections, buildAgreementPdfAttachment, type AgreementPdfLegalVersion, type PowerOfAttorneyChoice } from "@/lib/customer-contracts/agreementPdf";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
@@ -131,10 +131,62 @@ function legalVersionsForPdf(receipt: OnlineSignatureReceipt) {
   });
 }
 
-function legalVersionsSummary(receipt: OnlineSignatureReceipt): string {
-  return legalVersionsForPdf(receipt)
-    .map((version) => `${version.title} v${version.version}`)
-    .join(", ");
+type SigningLegalChoices = {
+  shown: AgreementPdfLegalVersion[];
+  powerOfAttorney: PowerOfAttorneyChoice;
+  powerOfAttorneyId: string | null;
+};
+
+/**
+ * The customer's receipt is built from proven choices only. Every bundle
+ * document was shown; the frozen signature snapshot names the fullmakt only
+ * when the customer ticked it, and the archive step has already verified the
+ * mandate the signing created (`poaVerified`). An unticked optional fullmakt
+ * stays "not given" even though its text was shown.
+ */
+function signingLegalChoices(
+  shown: AgreementPdfLegalVersion[],
+  signatureSnapshot: Record<string, unknown>,
+  poaVerified: boolean,
+): SigningLegalChoices {
+  const powerOfAttorneyId = optionalString(asObject(asObject(signatureSnapshot).power_of_attorney_snapshot).power_of_attorney_id);
+  if (powerOfAttorneyId) {
+    // Never describe a ticked fullmakt as declined, nor an unverified one as given.
+    if (!poaVerified) throw new Error("signed_contract_poa_receipt_unverified");
+    return { shown, powerOfAttorney: "given", powerOfAttorneyId };
+  }
+  const offered = shown.some((version) => version.type.trim().toLowerCase() === "power_of_attorney");
+  return { shown, powerOfAttorney: offered ? "not_given" : "not_offered", powerOfAttorneyId: null };
+}
+
+function legalVersionsSummary(choices: SigningLegalChoices): string {
+  const sections = agreementLegalSections(choices.shown, choices.powerOfAttorney);
+  const list = (versions: AgreementPdfLegalVersion[]) =>
+    versions.map((version) => `${version.title} v${version.version}`).join(", ");
+  const poa = sections.powerOfAttorney;
+  // No trailing period: the templates add their own after the variable.
+  return [
+    sections.accepted.length > 0 ? `Godkända villkor: ${list(sections.accepted)}` : null,
+    sections.information.length > 0 ? `Information: ${list(sections.information)}` : null,
+    poa?.choice === "given"
+      ? (poa.document ? `Fullmakt lämnad: ${list([poa.document])}` : "Fullmakt lämnad")
+      : poa ? "Ingen fullmakt lämnad" : null,
+  ].filter(Boolean).join(". ");
+}
+
+function receiptLegalChoicesSnapshot(choices: SigningLegalChoices) {
+  const sections = agreementLegalSections(choices.shown, choices.powerOfAttorney);
+  return {
+    schema: "gridex_signing_receipt_legal_choices_v1",
+    shown_document_ids: choices.shown.map((version) => version.id),
+    accepted_document_ids: sections.accepted.map((version) => version.id),
+    information_document_ids: sections.information.map((version) => version.id),
+    power_of_attorney: {
+      choice: choices.powerOfAttorney,
+      document_id: sections.powerOfAttorney?.document?.id ?? null,
+      power_of_attorney_id: choices.powerOfAttorneyId,
+    },
+  };
 }
 
 /** A queueing call that throws has the same outcome as ok:false: not queued. */
@@ -563,6 +615,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
   const price = pricingFacts(receipt.pricing_snapshot);
   const legalVersions = legalVersionsForPdf(receipt);
+  const legalChoices = signingLegalChoices(legalVersions, contractState.signature_snapshot, poaAttachment !== null);
   const customerEmail = requiredString(
     asObject(contractState.signature_snapshot).recipient_email,
     "signed_contract_recipient_evidence_missing",
@@ -613,6 +666,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     bindingMonths: price.bindingMonths,
     noticeMonths: price.noticeMonths,
     legalVersions,
+    powerOfAttorney: legalChoices.powerOfAttorney,
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,
   });
   let pdfBuffer: Buffer;
@@ -659,6 +713,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       tenant_communication_snapshot_sha256:
         contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
       legal_document_ids: legalVersions.map((version) => version.id),
+      receipt_legal_choices: receiptLegalChoicesSnapshot(legalChoices),
     },
   });
 
@@ -694,7 +749,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     signed_at: receipt.signed_at,
     offer_reference: receipt.offer_reference,
     price_summary: frozenPriceSummary(receipt.pricing_snapshot),
-    legal_versions_summary: legalVersionsSummary(receipt),
+    legal_versions_summary: legalVersionsSummary(legalChoices),
     agreement_pdf_note:
       "En PDF med den frysta avtals-, pris-, juridik- och bevisinformationen bifogas detta mejl.",
     start_date: contractStartDateForEmail(receipt.starts_at),
@@ -727,6 +782,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       contract_publication_version_id: receipt.contract_publication_version_id,
       price_plan_version_id: receipt.price_plan_version_id,
       legal_bundle_version_id: receipt.legal_bundle_version_id,
+      power_of_attorney_choice: legalChoices.powerOfAttorney,
       source: "canonical_online_signature",
     },
   }));
