@@ -7,7 +7,9 @@ import {
   type PortalWithdrawalOpenRequest,
   type ReceiptEmailState,
 } from "@/lib/customer-legal/portalWithdrawal";
+import { readWithdrawalLateNotice } from "@/lib/email/withdrawalLateNotice";
 import { stockholmDateForInstant } from "@/lib/time/stockholm";
+import { isUuid } from "@/lib/validation/uuid";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
@@ -65,11 +67,39 @@ function receiptEmailText(state: ReceiptEmailState | null): string {
  * G2-ANGERFUNKTION: the outcome after the withdrawal action. A receipt is shown
  * only when it is stored for this customer; the URL alone never proves one.
  */
+/**
+ * Owner decision 2026-12-19: a late attempt is refused. The page says an e-mail
+ * with the customer service contact was sent only when that e-mail is stored
+ * for one of the customer's own customers, this contract and this day.
+ */
+async function lateWithdrawalNotice(
+  context: Awaited<ReturnType<typeof getCustomerPortalContext>>,
+  contractId: string | string[] | undefined,
+  day: string | string[] | undefined,
+): Promise<WithdrawalNotice> {
+  const passed = "Ångerfristen på 14 dagar från att du tecknade avtalet har gått ut, så avtalet kan inte ångras här.";
+  let stored: Awaited<ReturnType<typeof readWithdrawalLateNotice>> = null;
+  if (typeof contractId === "string" && isUuid(contractId) && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    stored = await readWithdrawalLateNotice({
+      companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, attemptDay: day,
+    }).catch(() => null);
+  }
+  const lastDay = stored?.lastWithdrawalDay
+    ? `Ångerfristen på 14 dagar från att du tecknade avtalet gick ut ${stored.lastWithdrawalDay}, så avtalet kan inte ångras här.`
+    : passed;
+  if (stored?.state === "sent") {
+    return { tone: "warning", message: `${lastDay} Vi har skickat ett mejl till dig med kundtjänstens kontaktuppgifter. Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.` };
+  }
+  return { tone: "warning", message: `${lastDay} Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.` };
+}
+
 async function withdrawalNotice(
   context: Awaited<ReturnType<typeof getCustomerPortalContext>>,
   outcome: string | string[] | undefined,
   receipt: string | string[] | undefined,
+  late: { contractId: string | string[] | undefined; day: string | string[] | undefined },
 ): Promise<WithdrawalNotice | null> {
+  if (outcome === "forsent") return lateWithdrawalNotice(context, late.contractId, late.day);
   if (outcome === "fel") {
     return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
   }
@@ -180,11 +210,14 @@ function WithdrawalSection({ contract, lastDay, owner, customerName, customerEma
 export default async function PortalContractsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[]; anger?: string | string[]; kvitto?: string | string[] }>;
+  searchParams?: Promise<{
+    site_id?: string | string[]; cursor?: string | string[]; anger?: string | string[]; kvitto?: string | string[];
+    avtal?: string | string[]; dag?: string | string[];
+  }>;
 } = {}) {
   const context = await getCustomerPortalContext();
-  const { site_id: selection, cursor, anger, kvitto } = await searchParams ?? {};
-  const withdrawal = await withdrawalNotice(context, anger, kvitto);
+  const { site_id: selection, cursor, anger, kvitto, avtal, dag } = await searchParams ?? {};
+  const withdrawal = await withdrawalNotice(context, anger, kvitto, { contractId: avtal, day: dag });
   const selectedSite = await getPortalSelectedSite(context, selection);
   const invalidSite = selection !== undefined && !selectedSite;
   let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);

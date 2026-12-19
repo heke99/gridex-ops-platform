@@ -173,6 +173,16 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{customer_name}}, ditt kundförhållande hos {{company_name}} har upphört och din åtkomst till kundportalen stängs den {{access_closure_date}}. Spara det du behöver före dess: {{portal_url}}. Frågor: {{support_email}}.',
   },
   {
+    // Ägarbeslut 2026-12-19 (samlad åtgärdsplan 8.1 "Svar 2v"): ett försök att
+    // ångra i kundportalen efter de 14 dagarna nekas, och kunden får det här
+    // mejlet med bolagets egna kundtjänstuppgifter (lib/email/withdrawalLateNotice.ts).
+    template_key: 'withdrawal.portal_late_notice',
+    name: 'Ångerfristen har gått ut',
+    subject: 'Ångerfristen för ditt avtal hos {{company_name}} har gått ut',
+    body_html: '<p>Hej {{customer_name}},</p><p>Vi har sett att du försökte ångra avtalet {{contract_name}} i kundportalen. Ångerfristen är 14 dagar från den dag du tecknade avtalet ({{signed_at}}) och gick ut {{cancellation_deadline}}. Avtalet kan därför inte ångras i kundportalen.</p><p>Vill du avsluta avtalet eller har du frågor, kontakta vår kundtjänst: {{customer_service_contact}}.</p>',
+    body_text: 'Hej {{customer_name}}, vi har sett att du försökte ångra avtalet {{contract_name}} i kundportalen. Ångerfristen är 14 dagar från den dag du tecknade avtalet ({{signed_at}}) och gick ut {{cancellation_deadline}}. Avtalet kan därför inte ångras i kundportalen. Vill du avsluta avtalet eller har du frågor, kontakta vår kundtjänst: {{customer_service_contact}}.',
+  },
+  {
     template_key: 'customer.welcome_active',
     name: 'Välkommen som aktiv kund',
     subject: 'Välkommen som kund hos {{company_name}}',

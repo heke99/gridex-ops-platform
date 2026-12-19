@@ -7,8 +7,16 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { resendPortalWithdrawalReceipt, submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
 import { isUuid } from '@/lib/validation/uuid'
 
-function outcomeForError(error: unknown): string {
+function outcomeForError(error: unknown, contractId: string): string {
+  // The page reads the stored notice for this contract and day; the link
+  // alone never makes it say an e-mail was sent.
   const message = error instanceof Error ? error.message : ''
+  // PortalWithdrawalPeriodPassedError: refused after the last day.
+  const attemptDay = (error as { attemptDay?: unknown } | null)?.attemptDay
+  if (message === 'portal_withdrawal_period_passed' && typeof attemptDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(attemptDay)) {
+    return `forsent&avtal=${encodeURIComponent(contractId)}&dag=${attemptDay}`
+  }
+  if (message === 'portal_withdrawal_period_passed') return 'forsent'
   if (message === 'portal_withdrawal_already_registered') return 'finns'
   if (message === 'portal_withdrawal_no_withdrawal_right') return 'saknas'
   return 'fel'
@@ -33,7 +41,7 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
     // The page reads the stored receipt; the outcome in the link decides nothing.
     target = `/portal/avtal?anger=${receipt.withinDeadline === false ? 'sen' : 'mottagen'}&kvitto=${encodeURIComponent(receipt.reference)}`
   } catch (error) {
-    target = `/portal/avtal?anger=${outcomeForError(error)}`
+    target = `/portal/avtal?anger=${outcomeForError(error, contractId)}`
   }
   redirect(target)
 }
