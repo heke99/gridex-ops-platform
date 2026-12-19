@@ -57,7 +57,7 @@ function communicationTraceFields(input: SendCompanyEmailInput) {
 
 export function isLegalOrCritical(input: Pick<SendCompanyEmailInput, 'legalOrCritical' | 'eventKey' | 'templateKey'>) {
   if (input.legalOrCritical) return true
-  return ['contract.confirmation_sent', 'contract.cooling_off_sent', 'switch.started', 'switch.confirmed', 'switch.action_required', 'switch.cancellation_failed', 'switch.current_supplier_information', 'customer.welcome_active', 'supply.assigned_information', 'supply.assigned_quarterly_information', 'contract.end_information', 'withdrawal.portal_late_notice']
+  return ['contract.summary_sent', 'contract.package_sent', 'contract.confirmation_sent', 'contract.cooling_off_sent', 'switch.started', 'switch.confirmed', 'switch.action_required', 'switch.cancellation_failed', 'switch.current_supplier_information', 'customer.welcome_active', 'supply.assigned_information', 'supply.assigned_quarterly_information', 'contract.end_information', 'withdrawal.portal_late_notice']
     .includes(input.eventKey ?? input.templateKey)
 }
 

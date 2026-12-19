@@ -7,6 +7,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
+import { SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE } from "@/lib/email/emailTemplates";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { renderAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import type { ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
@@ -380,6 +381,15 @@ export function communicationStatusSnapshot(input: {
   };
 }
 
+/** AVT-021: sending order of a signed contract's three deliveries. */
+const WEBSITE_SIGNED_CONTRACT_DELIVERIES = ["contract.summary_sent", "contract.package_sent", "contract.confirmation_sent"];
+const WEBSITE_DELIVERY_NAME: Record<string, string> = {
+  "contract.summary_sent": "summary",
+  "contract.package_sent": "package",
+  "contract.confirmation_sent": "confirmation",
+  "contract.cooling_off_sent": "withdrawal_information",
+};
+
 export async function dispatchInitialWebsiteApplicationEmails(input: {
   companyId: string;
   applicationId: string;
@@ -596,13 +606,17 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
       legalVersions: input.legalVersions,
     }),
   );
+  // AVT-021: summary, full package (with the signed agreement PDF) and
+  // confirmation are three deliveries of their own, as in online signing.
   const events = [
     "contract.application_received",
     ...(legalMailReady
       // Withdrawal information only to a holder of the right (not to an AB).
-      ? ["contract.confirmation_sent", ...(withdrawalLastDayValue ? ["contract.cooling_off_sent"] : [])]
+      ? [...WEBSITE_SIGNED_CONTRACT_DELIVERIES, ...(withdrawalLastDayValue ? ["contract.cooling_off_sent"] : [])]
       : []),
   ];
+  const contractNumber = input.contract?.contract_number ?? null;
+  const contractName = input.contract?.contract_name ?? input.publicOffer?.public_name ?? null;
 
   // Preserve the legal communication order. The next message is not queued
   // until the previous event has produced its canonical communication row.
@@ -616,9 +630,11 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
         eventKey,
         to: email,
         adminTo: company.adminEmail,
-        variables,
+        variables: eventKey === "contract.confirmation_sent"
+          ? { ...variables, agreement_pdf_note: SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE }
+          : variables,
         attachments:
-          eventKey === "contract.confirmation_sent" && agreementAttachment
+          eventKey === "contract.package_sent" && agreementAttachment
             ? [agreementAttachment]
             : [],
         idempotencyKey: `website_application:${input.applicationId}:${eventKey}`,
@@ -640,6 +656,13 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           external_customer_id: input.externalCustomerId,
           customer_number: input.customerNumber,
           source: "website_customer_applications",
+          // AVT-088: the delivery and the assignment it belongs to.
+          ...(WEBSITE_DELIVERY_NAME[eventKey] && input.contract?.id ? {
+            delivery: WEBSITE_DELIVERY_NAME[eventKey],
+            assignment_type: "contract",
+            assignment_id: input.contract.id,
+            assignment_heading: [contractName, contractNumber ? `(${contractNumber})` : null].filter(Boolean).join(" "),
+          } : {}),
         },
       }).catch((error) => [
         { ok: false, eventKey, error: errorMessage(error) },

@@ -74,6 +74,18 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ],
     ['first_name', 'last_name', 'portal_url'],
   ),
+  // AVT-021: the summary of the key terms and the full package with the
+  // signed agreement and any fullmakt are deliveries of their own.
+  'contract.summary_sent': contract(
+    'contract.summary_sent',
+    ['customer_name', 'company_name', 'contract_name', 'contract_number', 'start_date', 'price_summary', 'support_email'],
+    ['first_name', 'last_name', 'customer_number', 'signed_at', 'legal_versions_summary', 'offer_reference', 'portal_url'],
+  ),
+  'contract.package_sent': contract(
+    'contract.package_sent',
+    ['customer_name', 'company_name', 'contract_name', 'contract_number', 'agreement_pdf_note', 'legal_versions_summary', 'support_email'],
+    ['first_name', 'last_name', 'customer_number', 'signed_at', 'start_date', 'price_summary', 'offer_reference', 'portal_url'],
+  ),
   'contract.cooling_off_sent': contract(
     'contract.cooling_off_sent',
     ['customer_name', 'company_name', 'cancellation_deadline', 'support_email'],

@@ -191,7 +191,9 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
     const [confirmation] = mailFor('contract.confirmation_sent')
     expect(confirmation.variables.legal_versions_summary).toBe(
       'Godkända villkor: Allmänna villkor v3, Prisvillkor v2. Information: Integritetspolicy v1, Ångerrätt v1. Ingen fullmakt lämnad')
-    expect(confirmation.attachments).toHaveLength(1)
+    // AVT-021: the files travel in the package; the confirmation carries none.
+    expect(confirmation.attachments).toBeUndefined()
+    expect(mailFor('contract.package_sent')[0].attachments).toHaveLength(1)
     // The withdrawal information carries no document list at all.
     expect(mailFor('contract.cooling_off_sent')[0].variables).not.toHaveProperty('legal_versions_summary')
     expect(io.completions).toEqual([])
@@ -222,7 +224,8 @@ describe('AVT-044: the receipt is built from the customer\'s proven choices', ()
     const [confirmation] = mailFor('contract.confirmation_sent')
     expect(confirmation.variables.legal_versions_summary).toBe(
       'Godkända villkor: Allmänna villkor v3, Prisvillkor v2. Information: Integritetspolicy v1, Ångerrätt v1. Fullmakt lämnad: Fullmakt v1')
-    expect(confirmation.attachments.map((attachment: Row) => attachment.filename)).toEqual(['avtalsbekraftelse-AVT-1001.pdf', 'fullmakt-FM-1.pdf'])
+    expect(mailFor('contract.package_sent')[0].attachments.map((attachment: Row) => attachment.filename)).toEqual(['avtalsbekraftelse-AVT-1001.pdf', 'fullmakt-FM-1.pdf'])
+    expect(confirmation.attachments).toBeUndefined()
     expect(io.completions).toHaveLength(1)
     expect(io.archived[0].generationSnapshot.receipt_legal_choices.power_of_attorney).toEqual({
       choice: 'given', document_id: 'doc-poa', power_of_attorney_id: 'poa-a',
@@ -265,8 +268,9 @@ describe('AVT-023: the contract number appears once in the confirmation PDF', ()
 })
 
 // Related fix: the e-mail's note on the attachments must match what is attached
-// and must not promise evidence data that the customer PDF leaves out.
-describe('the confirmation e-mail describes exactly the attached PDFs', () => {
+// and must not promise evidence data that the customer PDF leaves out. AVT-021:
+// the files are attached to the package e-mail, which carries that note.
+describe('the package e-mail describes exactly the attached PDFs', () => {
   it.each([
     { poaGiven: false, note: 'Din avtalsbekräftelse bifogas som PDF.', files: 1 },
     // AVT-026/AVT-067: with the fullmakt attached the note also names what it covers.
@@ -278,9 +282,9 @@ describe('the confirmation e-mail describes exactly the attached PDFs', () => {
 
     await deliverSignedContractReceipt(receiptFor('2026-12-05T10:00:00Z'))
 
-    const [confirmation] = mailFor('contract.confirmation_sent')
-    expect(confirmation.attachments).toHaveLength(files)
-    expect(confirmation.variables.agreement_pdf_note).toBe(note)
+    const [pkg] = mailFor('contract.package_sent')
+    expect(pkg.attachments).toHaveLength(files)
+    expect(pkg.variables.agreement_pdf_note).toBe(note)
     expect(pdfLines(generatedPdf()).join(' ')).toContain('utan interna system- eller bevisuppgifter')
   })
 })

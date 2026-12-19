@@ -270,9 +270,10 @@ describe('V2: confirmation and withdrawal information without a known start date
 
     expect(result.confirmationState).toBe('pending')
     expect(sentFor('contract.cooling_off_sent')).toHaveLength(1)
+    // AVT-021: each of the three deliveries is named on its own.
     expect(h.deliveries.get('request-1')).toMatchObject({
       state: 'pending',
-      last_error: 'signed_contract_confirmation_and_cooling_off_queue_failed',
+      last_error: 'signed_contract_summary_and_package_and_confirmation_and_cooling_off_queue_failed',
     })
   })
 })
@@ -303,7 +304,7 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
     const first = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
 
     expect(first.confirmationState).toBe('pending')
-    expect([...queued.keys()]).toEqual(['online_signature:request-1:cooling_off'])
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:summary', 'online_signature:request-1:package', 'online_signature:request-1:cooling_off'])
     expect(h.deliveries.get('request-1')).toMatchObject({
       state: 'pending', attempts: 1, last_error: 'signed_contract_confirmation_queue_failed',
     })
@@ -323,7 +324,8 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
 
     expect(run.results).toEqual([{ signatureRequestId: 'request-1', state: 'queued', error: null }])
     expect(h.signCount).toBe(1)
-    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off'])
+    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off',
+      'online_signature:request-1:package', 'online_signature:request-1:summary'])
     expect(new Set(sentFor('contract.cooling_off_sent').map((input) => input.idempotencyKey)))
       .toEqual(new Set(['online_signature:request-1:cooling_off']))
     expect(h.deliveries.get('request-1')).toMatchObject({ state: 'queued', last_error: null })
@@ -337,7 +339,7 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
 
     expect(result.confirmationState).toBe('pending')
     expect(sentFor('contract.cooling_off_sent')).toHaveLength(1)
-    expect(queued.size).toBe(0)
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:summary', 'online_signature:request-1:package'])
     expect(h.deliveries.get('request-1')).toMatchObject({
       state: 'pending', last_error: 'signed_contract_confirmation_and_cooling_off_queue_failed',
     })
@@ -362,7 +364,8 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
     const run = await processPendingContractConfirmations(10)
 
     expect(run.results).toEqual([{ signatureRequestId: 'request-1', state: 'queued', error: null }])
-    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off'])
+    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off',
+      'online_signature:request-1:package', 'online_signature:request-1:summary'])
     expect(new Set(sentFor('contract.cooling_off_sent').map((input) => input.idempotencyKey)))
       .toEqual(new Set(['online_signature:request-1:cooling_off']))
   })
@@ -387,7 +390,7 @@ describe('L8: withdrawal information when the confirmation call throws', () => {
     const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
 
     expect(result.confirmationState).toBe('pending')
-    expect([...queued.keys()]).toEqual(['online_signature:request-1:confirmation'])
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:summary', 'online_signature:request-1:package', 'online_signature:request-1:confirmation'])
     expect(h.deliveries.get('request-1')).toMatchObject({
       state: 'pending', last_error: 'signed_contract_cooling_off_queue_failed',
     })
