@@ -122,6 +122,19 @@ describe('stored V1 bindings keep verifying', () => {
     expect(io.db.storageFiles.get(`customer-documents/${historicPath}`)).toEqual(historicPdf)
   })
 
+  it('gives callers the same fingerprint before and after a stale V1 original is re-archived', async () => {
+    // Callers take the fingerprint before ensurePoaPdfArchive and compare it with
+    // the archive afterwards (manual supplier request, queued mail, online signing).
+    io.db.tables.powers_of_attorney[0].signed_at = '2026-10-03T08:15:00Z' // verified after the V1 archive
+    const before = poaMailEvidenceFingerprint(io.db.tables.powers_of_attorney[0])
+    const revision = await ensurePoaPdfArchive(scope)
+    const poa = io.db.tables.powers_of_attorney[0], archive = (poa.metadata as Row).document_archive as Row
+    expect(revision.path).not.toBe(historicPath)
+    expect(archive.evidence_sha256).toBe(before)
+    expect(poaMailEvidenceFingerprint(poa)).toBe(before)
+    expect(io.db.storageFiles.get(`customer-documents/${historicPath}`)).toEqual(historicPdf)
+  })
+
   it('honours an interrupted reservation recorded with a V1 hash and keeps its first upload', async () => {
     const poa = io.db.tables.powers_of_attorney[0]
     const firstSha = createHash('sha256').update(historicPdf).digest('hex')

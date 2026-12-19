@@ -109,12 +109,14 @@ export function poaEvidenceFingerprintMatches(poa: Row, stored: { sha256: unknow
   return stored.version === 2 ? hash === poaEvidenceFingerprintV2(poa) : stored.version == null && hash === poaEvidenceFingerprintV1(poa)
 }
 
-/** The fingerprint this POA's evidence is bound under: the version of its
- * existing archive (a historic V1 archive keeps verifying as V1), else V2. */
+/** The fingerprint this POA's evidence is bound under. A historic V1 archive
+ * that still matches keeps verifying as V1. Anything else, including a V1
+ * archive whose evidence has since changed, binds V2: the version the next
+ * archive is written under, so a value taken before re-archiving still matches. */
 export function poaMailEvidenceFingerprint(poa: Row): string {
   const archive = record(record(poa.metadata).document_archive)
-  return clean(archive.evidence_sha256) && archive.evidence_fingerprint_version !== 2
-    ? poaEvidenceFingerprintV1(poa) : poaEvidenceFingerprintV2(poa)
+  const v1 = clean(archive.evidence_sha256) && archive.evidence_fingerprint_version == null ? poaEvidenceFingerprintV1(poa) : null
+  return v1 && v1 === clean(archive.evidence_sha256) ? v1 : poaEvidenceFingerprintV2(poa)
 }
 
 // Electronic consent exported through the API needs an auditable verification
