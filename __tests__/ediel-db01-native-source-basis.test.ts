@@ -1196,6 +1196,10 @@ with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  git('init','--quiet');git('remote','add','origin',repo.as_uri())
  head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
  git('fetch','--quiet','--no-tags','--depth=1','origin',head)
+ # Keep the shallow tip reachable for negotiation, as in actions/checkout.
+ git('update-ref','HEAD',head)
+ assert git('rev-parse','--is-shallow-repository').stdout.strip()==b'true'
+ assert git('rev-parse','HEAD').stdout.decode().strip()==head
  missing=[git('cat-file','blob',oid,check=False).returncode!=0 for oid in expected]
  assert all(missing),'sc071_shallow_negative_not_exercised'
  for fetch in fetches:git(*shlex.split(fetch)[1:])
