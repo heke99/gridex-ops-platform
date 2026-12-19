@@ -5,6 +5,7 @@ import { ApiInputError, readJsonObject } from '@/lib/api/strictRequest'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
 import { supabaseService } from '@/lib/supabase/service'
+import { readSingleCreditCap, singleCreditExceedsAmountToPay } from '@/lib/billing/invoiceCreditDeduction'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -82,6 +83,11 @@ const singleCreditReceiptSchema = z.object({
     originalLineId: uuid, vatRate: z.string(), amountExVat: money, vatAmount: money, amountIncVat: money,
   }).strict()).min(1),
 }).strict()
+// QB8-3: a credit on an invoice with deducted credit notes never exceeds what the customer was charged.
+const singleCreditExceedsAmountToPayFault = {
+  status: 409, code: 'single_credit_exceeds_amount_to_pay',
+  error: 'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor.',
+}
 const singleCreditFaults = new Map([
   ['42501:single_invoice_credit_forbidden',
     { status: 403, code: 'single_credit_forbidden', error: 'Saknar behörighet att kreditera fakturor i bolaget.' }],
@@ -95,6 +101,7 @@ const singleCreditFaults = new Map([
     { status: 409, code: 'single_credit_exceeds_remaining', error: 'Krediten överstiger kvarvarande krediterbart belopp.' }],
   ['23514:single_invoice_credit_line_invalid',
     { status: 409, code: 'single_credit_exceeds_remaining', error: 'Krediten överstiger kvarvarande krediterbart belopp.' }],
+  ['23514:single_invoice_credit_exceeds_amount_to_pay', singleCreditExceedsAmountToPayFault],
   ['23505:single_invoice_credit_idempotency_conflict',
     { status: 409, code: 'single_credit_idempotency_conflict', error: 'Idempotensnyckeln har redan använts för en annan kredit.' }],
 ])
@@ -122,6 +129,11 @@ async function issueSingleCredit(request: NextRequest, id: string) {
       throw new ApiInputError('Ange idempotensnyckel, motivering och giltiga rader.', 'single_credit_input_invalid', 400)
     }
     const companyId = await requireAdminOperationalCompany(access.guard)
+    // QB8-3: refuse early what certainly exceeds the amount to pay; the database enforces the cap itself.
+    if (singleCreditExceedsAmountToPay(await readSingleCreditCap(companyId, invoiceId), input.data.lines)) {
+      const fault = singleCreditExceedsAmountToPayFault
+      return NextResponse.json({ code: fault.code, error: fault.error }, { status: fault.status, headers })
+    }
     const { data, error } = await supabaseService.rpc('gridex_issue_single_invoice_credit_v1', {
       p_company_id: companyId,
       p_original_invoice_id: invoiceId,
