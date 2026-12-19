@@ -34,6 +34,10 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const rows = (): Record<string, unknown>[] => {
+      const scope = {company_id:uid(2), customer_id:uid(41), site_id:uid(42), metering_point_id:uid(43), requested_start_date:'2027-01-15'}
+      if (table === 'customers') return [{company_id:uid(2),id:uid(41),customer_type:'private'}]
+      if (table === 'customer_contracts') return [{...scope,id:uid(44),signed_at:'2026-11-01T00:00:00Z',status:'signed',requested_start_mode:'specific_date'}]
+      if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
       if (table === 'ediel_certificates') return io.certificates
       if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes'].includes(table)) return []
@@ -183,7 +187,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 function original(family: Family): EdielMessageRow {
   const specs = {
     PRODAT: { code: 'Z03', token: 'PRODAT:D:97A:UN:E2SE6A', application: '23-DDQ-PRODAT',
-      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1'] },
+      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1', 'DTM+92:202701150000:203', 'CCI++Z13', 'CAV+Z22'] },
     UTILTS: { code: 'E73', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
       body: ['BGM+E73::260+DOC+9', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
     CONTRL: { code: 'CONTRL', token: 'CONTRL:2:2:UN:EDIEL2', application: '23-DDQ-PRODAT', body: ['UCI+SOURCE+22222:14+11111:14+7'] },
@@ -193,7 +197,8 @@ function original(family: Family): EdielMessageRow {
     interchangeReference: `S4${family}`, applicationReference: spec.application, environment: 'production',
     acknowledgementRequest: family !== 'CONTRL', createdAt: new Date('2026-09-30T12:00:00Z'),
     messages: [{ messageReference: 'M1', messageTypeToken: spec.token, businessSegments: spec.body }] })
-  return { id: uid(1), company_id: uid(2), direction: 'outbound', environment: 'production', status: 'queued',
+  return { id: uid(1), company_id: uid(2), direction: 'outbound',
+    ...(family === 'PRODAT' ? {customer_id:uid(41),site_id:uid(42),metering_point_id:uid(43),grid_owner_id:uid(46),switch_request_id:uid(45),source_operation_id:uid(45)} : {}), environment: 'production', status: 'queued',
     communication_route_id: uid(4), message_standard: 'edifact', message_family: family, message_code: spec.code,
     message_version: family === 'UTILTS' ? 'E5SE5A' : family === 'CONTRL' ? 'EDIEL2' : 'E2SE6A',
     raw_payload: raw, parsed_payload: {}, receiver_email: 'recipient@example.invalid', sender_email: 'sender@example.invalid',
