@@ -1,5 +1,6 @@
 import { instant } from '@/lib/ediel/rules/tid'
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
+import { preserveFraction } from '@/lib/ediel/sla/ackFollowUp'
 import { wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { isProdatCalendarDate } from '@/lib/ediel/prodat/render/dates'
 import { validProdatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
@@ -28,7 +29,7 @@ const keys = ['tenant', 'principal', 'counterpart', 'point', 'reference', 'envir
 function originalDeadline(c: ApplicationCase) {
   if (c.kind === 'producer' || (c.kind === 'switch' && c.guidePassed !== true)) return null
   try {
-    const due = addEdielAckDeadline(new Date(instant(c.k02).epochMs)).toISOString()
+    const due = preserveFraction(addEdielAckDeadline(new Date(instant(c.k02).epochMs)), c.k02)
     return { rule: c.kind === 'switch' ? 'KQ9' : 'KQ7', due }
   } catch {
     return null
