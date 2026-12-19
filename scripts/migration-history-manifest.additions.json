@@ -556,6 +556,7 @@
     "20261219332000_invoice_credit_deduction_amount_to_pay.sql": "eabcab9e3ee4f94c02ffd65917f5703e123b3b6b7a350c9302953e7014483cfa",
     "20261219340000_store_preliminary_reconciliation_pair.sql": "4c2f95673d4a4ec340630f4f4dedb4c11e6e40a249e08f865a6ebd25120a96fb",
     "20261219341000_bill_supply_to_market_end.sql": "64bfd871a12213bbbc9dc0390f78d8dd266046a29dd4b8e5903d6f6c2906935e",
-    "20261219370000_legal_mail_platform_sender_readiness.sql": "c9bc2acb0464295589037cdb7ec2649f4342d7922d4db0e738ab46d33410dda3"
+    "20261219370000_legal_mail_platform_sender_readiness.sql": "c9bc2acb0464295589037cdb7ec2649f4342d7922d4db0e738ab46d33410dda3",
+    "20261219390000_cap_market_end_billing_at_contract_end.sql": "ffa25086e633852c8d58a5a52b1255f38a5f171fdb553ee006d21645a7a55c2f"
   }
 }
