@@ -258,6 +258,24 @@ describe('AVT-023: the contract number appears once in the confirmation PDF', ()
   })
 })
 
+// Related fix: the e-mail's note on the attachments must match what is attached
+// and must not promise evidence data that the customer PDF leaves out.
+describe('the confirmation e-mail describes exactly the attached PDFs', () => {
+  it.each([
+    { poaGiven: false, note: 'Din avtalsbekräftelse bifogas som PDF.', files: 1 },
+    { poaGiven: true, note: 'Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer.', files: 2 },
+  ])('fullmakt given: $poaGiven', async ({ poaGiven, note, files }) => {
+    seed({ signedAt: '2026-12-05T10:00:00Z', withdrawalDeadlineAt: null, poaGiven })
+
+    await deliverSignedContractReceipt(receiptFor('2026-12-05T10:00:00Z'))
+
+    const [confirmation] = mailFor('contract.confirmation_sent')
+    expect(confirmation.attachments).toHaveLength(files)
+    expect(confirmation.variables.agreement_pdf_note).toBe(note)
+    expect(pdfLines(generatedPdf()).join(' ')).toContain('utan interna system- eller bevisuppgifter')
+  })
+})
+
 function pdfInput(overrides: Partial<AgreementPdfInput>): AgreementPdfInput {
   return {
     companyName: 'Exempel Energi AB', brandName: 'Exempel Energi', customerName: 'Anna Andersson', customerNumber: 'KUND-77',

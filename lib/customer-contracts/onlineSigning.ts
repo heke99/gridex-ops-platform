@@ -750,8 +750,10 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     offer_reference: receipt.offer_reference,
     price_summary: frozenPriceSummary(receipt.pricing_snapshot),
     legal_versions_summary: legalVersionsSummary(legalChoices),
-    agreement_pdf_note:
-      "En PDF med den frysta avtals-, pris-, juridik- och bevisinformationen bifogas detta mejl.",
+    // Names exactly the attached files; the customer PDF holds no evidence data.
+    agreement_pdf_note: poaAttachment
+      ? "Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer."
+      : "Din avtalsbekräftelse bifogas som PDF.",
     start_date: contractStartDateForEmail(receipt.starts_at),
     support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
     cancellation_deadline: cancellationDeadline,
