@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { reviewLastResort, type LastResortCase } from '@/lib/ediel/rulebook/lastResort'
+import { parseSwedishAnnualKwh, reviewLastResort, reviewLastResortQuantity, type LastResortCase } from '@/lib/ediel/rulebook/lastResort'
 
 const period = { from: '2027-07-01', untilExclusive: '2028-01-01', tenant: 'A', environment: 'test' as const, reviewed: true }
 const assignment = { ...period, area: 'frame-1', operator: 'DSO', source: 'https://grid.example.test/publication',
@@ -141,5 +141,27 @@ it('J07 checks the catalogue and the responsible supplier on the choice day with
     { publications: [assignment, { ...assignment, from: tomorrow, organisation: 'other' }] }]) {
     expect(check({ ...patch, selection: later })).toMatchObject({ status: 'request_conditions_met',
       supplier: { organisation: assignment.organisation }, agreementChoice: { status: 'review' } })
+  }
+})
+
+it('separates the request threshold from takeover and injection in the manual guide', () => {
+  expect(reviewLastResortQuantity('2027-06-30', 'request', '1')).toBe('outside_period')
+  expect(reviewLastResortQuantity('2027-02-29', 'request', '1')).toBe('invalid_date')
+  expect(reviewLastResortQuantity(input.day, 'request', '99999.9999999999999')).toBe('request_below')
+  expect(reviewLastResortQuantity(input.day, 'request', '100000')).toBe('request_limit')
+  expect(reviewLastResortQuantity(input.day, 'takeover', '100000')).toBe('choice_limit')
+  expect(reviewLastResortQuantity(input.day, 'takeover', '0')).toBe('choice_below')
+  expect(reviewLastResortQuantity(input.day, 'takeover', null)).toBe('unknown')
+  expect(reviewLastResortQuantity(input.day, 'request', '1e3')).toBe('unknown')
+  expect(reviewLastResortQuantity(input.day, 'injection', null)).toBe('injection')
+})
+
+it('reads only Swedish ungrouped kWh input and keeps decimal precision in the manual guide', () => {
+  expect(parseSwedishAnnualKwh(' 99999,99999999999999 ')).toBe('99999.99999999999999')
+  expect(parseSwedishAnnualKwh('100000,00')).toBe('100000')
+  expect(parseSwedishAnnualKwh('100,000')).toBe('100')
+  expect(parseSwedishAnnualKwh('00000,00100')).toBe('0.001')
+  for (const value of ['100.000', '100 000', '99.999,99', '1,2,3', '-1', '1e5', '1,', '']) {
+    expect(parseSwedishAnnualKwh(value)).toBeNull()
   }
 })

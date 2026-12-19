@@ -85,6 +85,30 @@ function quantityMet(value: string | null) {
   return value.split('.')[0].replace(/^0+/, '').length < 6
 }
 
+const lastResortStart = '2027-07-01'
+export type LastResortScenario = 'request' | 'takeover' | 'injection'
+
+// Keep localized manual input separate from canonical decimal strings.
+export function parseSwedishAnnualKwh(raw: string): string | null {
+  const value = raw.trim()
+  if (!/^\d+(,\d+)?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split(',')
+  let end = fraction.length
+  while (end && fraction[end - 1] === '0') end--
+  return (whole.replace(/^0+/, '') || '0') + (end ? '.' + fraction.slice(0, end) : '')
+}
+
+// Manual guidance has no authenticated case, appointment or contract evidence.
+export function reviewLastResortQuantity(day: string, scenario: LastResortScenario, forecastKwh: string | null) {
+  if (!date(day)) return 'invalid_date'
+  if (day < lastResortStart) return 'outside_period'
+  if (scenario === 'injection') return 'injection'
+  const quantity = quantityMet(forecastKwh)
+  if (quantity === null) return 'unknown'
+  if (scenario === 'request') return quantity ? 'request_below' : 'request_limit'
+  return quantity ? 'choice_below' : 'choice_limit'
+}
+
 // J07 and 11:30. A catalogue match documents the choice only. Contract
 // validity, authority and any ordinary Z03 remain separate checks.
 function reviewChoice(c: LastResortCase, link: Mapping, supplier: Publication, quantity: boolean | null) {
@@ -128,7 +152,7 @@ function reviewChoice(c: LastResortCase, link: Mapping, supplier: Publication, q
 export function reviewLastResort(c: LastResortCase) {
   const held = { status: 'urgent_review', supplier: null, route: 'manual', marketMessage: null } as const
   if (!date(c.day) || !date(c.reviewedOn) || c.reviewedOn < c.day) return held
-  if (c.day < '2027-07-01') return { ...held, status: 'outside_period' } as const
+  if (c.day < lastResortStart) return { ...held, status: 'outside_period' } as const
   if (![c.tenant, c.eventId, c.point, c.grid, c.party, c.proof].every(present) ||
       !['test', 'live'].includes(c.environment) || !['withdrawal', 'injection'].includes(c.direction)) return held
 
