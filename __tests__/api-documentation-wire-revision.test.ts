@@ -116,6 +116,29 @@ describe('documentation releases preserve the business wire revision', () => {
             expect(withoutDescriptions(actual.properties![field])).toEqual({ type: ['number', 'null'] })
             delete actual.properties![field]
           }
+          // QB6-4 (owner decision 2026-12-19, documentation 2026-12-19.1): optional, only on invoices with
+          // deducted credit notes.
+          expect(withoutDescriptions(actual.properties!.amount_to_pay)).toEqual({ type: 'number', minimum: 0 })
+          expect(withoutDescriptions(actual.properties!.credit_deducted_amount)).toEqual({ type: 'number', minimum: 0 })
+          expect((actual.properties!.deducted_credit_notes as { type: string }).type).toBe('array')
+          for (const field of ['amount_to_pay', 'credit_deducted_amount', 'deducted_credit_notes']) delete actual.properties![field]
+        }
+        // Owner decision 2026-12-19 (00e1637957, documentation 2026-12-19.1): the quote's optional early-start
+        // request; not required, default false, so a request without it keeps its meaning.
+        if (name === 'website-integration-v1' && schema === 'WebsiteQuoteRequest') {
+          expect(withoutDescriptions(actual.properties!.early_start_requested)).toEqual({ type: 'boolean', default: false })
+          expect((actual as { required?: string[] }).required ?? []).not.toContain('early_start_requested')
+          delete actual.properties!.early_start_requested
+        }
+        // Same release: the optional earliest_start result and the discount period on a quote's discount line.
+        if (name === 'website-integration-v1' && schema === 'WebsiteQuoteData') {
+          expect(actual.properties!.earliest_start).toEqual({ $ref: '#/components/schemas/WebsiteQuoteEarliestStart' })
+          expect((actual as { required?: string[] }).required ?? []).not.toContain('earliest_start')
+          delete actual.properties!.earliest_start
+          const items = (actual.properties!.lines as { items: { properties?: Record<string, { required?: string[] }> } }).items
+          expect(Object.keys(items.properties ?? {})).toEqual(['discount_period'])
+          expect(items.properties!.discount_period.required).toEqual(['text'])
+          delete items.properties
         }
         // API-178 variant: the mounted route always rejected null elements with 422; 2026-12-01.2 documents it.
         if (name === 'customer-portal-v1' && schema === 'CustomerNotificationReadRequest') {

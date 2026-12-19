@@ -42,6 +42,24 @@ Responses carry `X-Gridex-Contract-Version` and `contract_schema_version` with t
 
 Legal and price versions are a different thing: the exact legal document the customer accepted (for example `textVersionId`), its hash and the selected offer and quote must still match exactly.
 
+## Release 2026-12-19.1 (documentation only)
+
+This release documents behaviour the API already has. The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes.
+
+### Website
+
+- `POST /api/v1/website/quote` accepts the optional `early_start_requested` (default `false`) and returns `earliest_start`. A consumer who has not asked for an early start is supplied from the day after the 14-day withdrawal period counted from signing today, never earlier than the market lead time. The flag is not the consent itself; the consent is given at signing.
+- Published offers describe how long the discount lasts (`discount.duration_months`, `discount.period_text`), and a discount line of a quote carries `discount_period`, stated as a rule (N months from the month supply starts), never as dates.
+
+### Customer Portal
+
+- `remaining_amount` on an invoice is the invoice's own amount to pay (owner decision 2026-12-19): `amount_to_pay` when credit notes were deducted on it, otherwise `amount_inc_vat`. A credit note issued against an invoice never reduces that invoice; the credit is deducted on a later invoice and shown there. Earlier documents described `remaining_amount` as `amount_inc_vat` minus `credited_amount`; a client that used it as the outstanding amount of a credited original must read the later invoice instead.
+- An invoice where credit notes were deducted carries the additive optional `credit_deducted_amount`, `amount_to_pay` and `deducted_credit_notes` (`credit_number`, `original_invoice_number`, `amount_inc_vat`, `released`). Required fields are unchanged.
+
+### Staff and POA archive
+
+- No operation or schema changes.
+
 ## Release 2026-12-10.1 (documentation only)
 
 This release corrects descriptions of behaviour that the API already has. The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes.

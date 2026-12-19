@@ -107,10 +107,11 @@ async function loggedRequestIds() {
 beforeEach(() => { io.afterTasks = []; io.logged = []; io.refuse = false })
 
 describe('documentation release 2026-12-10.1', () => {
-  it('is the current documentation and every current document equals its immutable artifact', () => {
-    expect(API_DOCUMENTATION_VERSION).toBe(VERSION)
+  // 2026-12-19.1 superseded this release as the current documentation
+  // (__tests__/openapi-2026-12-19-1-release.test.ts); its artifacts stay immutable.
+  it('keeps every immutable artifact at its own version after the next release', () => {
+    expect(API_DOCUMENTATION_VERSION).not.toBe(VERSION)
     for (const name of ['website-integration-v1', 'customer-portal-v1', 'staff-v1', 'poa-archive-v1']) {
-      expect(read(`docs/openapi/${name}.json`)).toBe(read(`docs/openapi/releases/${VERSION}/${name}.json`))
       expect(release(VERSION, name).info.version).toBe(VERSION)
     }
   })

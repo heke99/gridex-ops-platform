@@ -12,6 +12,8 @@ const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, mutations: []
   atomicResult: 'normal' | 'unavailable' | 'lost_receipt' | 'existing'
   atomicCalls: number
 } }))
+// QB6-4: the v2 read's deduction columns for the synthetic invoice; null means nothing was deducted.
+let creditDeduction: Row | null = null
 const COMPANY = '00000000-0000-4000-8000-000000000001'
 const CUSTOMER = '00000000-0000-4000-8000-000000000002'
 const RESOURCE = '00000000-0000-4000-8000-000000000003'
@@ -129,6 +131,7 @@ vi.mock('@/lib/customer-portal/externalApi', async (original) => ({
   logCustomerPortalSuccess: vi.fn(),
 }))
 beforeEach(() => {
+  creditDeduction = null
   m.mutations = []
   m.reads = []
   m.missingContractColumns = null
@@ -172,7 +175,7 @@ beforeEach(() => {
         .filter(row => row.company_id === args.p_company_id && ids.includes(String(row.id)))
         .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null,
           ...(name === 'gridex_invoice_credit_totals_v2'
-            ? { credit_deducted_inc_vat: null, amount_to_pay_inc_vat: null, deducted_credit_notes: [] }
+            ? creditDeduction ?? { credit_deducted_inc_vat: null, amount_to_pay_inc_vat: null, deducted_credit_notes: [] }
             : {}) })),
         error: null }
     }
@@ -278,6 +281,29 @@ describe('finite synthetic mounted customer operation contract probes', () => {
       expect(body.data.contracts).toHaveLength(1)
       expect(body.data.invoices[0].amount_inc_vat).toBe(125)
     }
+  })
+  // QB6-4 and QB8-1 (owner decisions 2026-12-19), documentation 2026-12-19.1: remaining_amount is the
+  // invoice's own amount to pay; deducted credit notes and the amount to pay are additive optional fields.
+  it.each(['invoices', 'portal-bundle'])('documents deducted credit notes and the amount to pay for %s', async name => {
+    creditDeduction = { credit_deducted_inc_vat: '25.00', amount_to_pay_inc_vat: '100.00',
+      deducted_credit_notes: [{ creditNumber: 'KR-000123', originalInvoiceNumber: 'F-1001', amountIncVat: '25.00', released: false }] }
+    const path = `/api/v1/customer/${name}`
+    const load = readOperations.find(([resource]) => resource === name)![1]
+    const response = await (await load()).GET(new NextRequest(`https://synthetic.example${path}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(validateResponse(spec(), path, body, 'get', '200')).toEqual([])
+    const invoice = name === 'invoices' ? body.data[0] : body.data.invoices[0]
+    expect(invoice).toMatchObject({ amount_inc_vat: 125, credited_amount: 0, remaining_amount: 100,
+      amount_to_pay: 100, credit_deducted_amount: 25,
+      deducted_credit_notes: [{ credit_number: 'KR-000123', original_invoice_number: 'F-1001', amount_inc_vat: 25, released: false }] })
+  })
+  it('leaves the deduction fields out of an invoice without deducted credit notes', async () => {
+    const response = await (await readOperations.find(([resource]) => resource === 'invoices')![1]()).GET(
+      new NextRequest('https://synthetic.example/api/v1/customer/invoices'))
+    const invoice = (await response.json()).data[0]
+    expect(invoice.remaining_amount).toBe(125)
+    for (const key of ['amount_to_pay', 'credit_deducted_amount', 'deducted_credit_notes']) expect(invoice).not.toHaveProperty(key)
   })
   it.each(['contracts', 'portal-bundle'])('negotiates separate contract dates for %s', async name => {
     const dates = { requested_start_date: '2026-12-05', confirmed_start_date: '2026-12-14', actual_start_date: null }

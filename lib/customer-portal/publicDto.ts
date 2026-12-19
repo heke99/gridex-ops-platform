@@ -232,6 +232,30 @@ export function publicPortalSiteRows(companyId: string, sites: unknown[], meteri
   }
 }
 
+/**
+ * QB6-4 (owner decision 2026-12-19, documentation 2026-12-19.1): additive fields, present only on an
+ * invoice where credit notes were deducted: the deducted amount, the amount to pay and the deducted notes.
+ */
+function publicInvoiceCreditDeduction(row: JsonRecord): JsonRecord {
+  const deducted = numberOrNull(row.credit_deducted_amount)
+  const toPay = numberOrNull(row.amount_to_pay)
+  if (deducted === null || toPay === null) return {}
+  const notes = Array.isArray(row.deducted_credit_notes) ? row.deducted_credit_notes : []
+  return {
+    credit_deducted_amount: deducted,
+    amount_to_pay: toPay,
+    deducted_credit_notes: notes.map((value) => {
+      const note = record(value)
+      return {
+        credit_number: text(note.creditNumber),
+        original_invoice_number: text(note.originalInvoiceNumber),
+        amount_inc_vat: numberOrNull(note.amountIncVat),
+        released: note.released === true,
+      }
+    }),
+  }
+}
+
 export function publicPortalInvoice(
   companyId: string,
   value: unknown,
@@ -252,7 +276,10 @@ export function publicPortalInvoice(
     amount_inc_vat: numberOrNull(row.amount_inc_vat),
     // Inc. VAT, from issued credit notes; null only while the credit read model is unavailable.
     credited_amount: numberOrNull(row.credited_amount),
+    // QB8-1 (owner decision 2026-12-19): the invoice's own amount to pay; a credit note issued against
+    // this invoice never reduces it (the credit is deducted on a later invoice).
     remaining_amount: numberOrNull(row.remaining_amount),
+    ...publicInvoiceCreditDeduction(row),
     currency: text(row.currency) ?? 'SEK',
     issued_at: text(row.issued_at),
     due_date: text(row.due_date),

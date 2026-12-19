@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-12-10.1",
+    "version": "2026-12-19.1",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -13507,6 +13507,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-19.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-19.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-19.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-19.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-19.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612191CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-10.1/customer-portal-v1.json": {
       "get": {
         "summary": "Immutable Customer Portal OpenAPI release 2026-12-10.1",
@@ -15345,7 +15429,58 @@
               "number",
               "null"
             ],
-            "description": "amount_inc_vat minus credited_amount, never below 0, in the same unit as amount_inc_vat. Equals amount_inc_vat when the invoice has not been credited and 0 when it is fully credited. Null when amount_inc_vat is null or the credit read model is unavailable."
+            "description": "The invoice's own amount to pay, including VAT, in the same unit as amount_inc_vat: amount_to_pay when credit notes were deducted on this invoice, otherwise amount_inc_vat. A credit note issued against this invoice never reduces it: the credit is deducted on a later invoice of the customer and appears there in deducted_credit_notes. credited_amount on this invoice still shows what was credited against it. Null only while the credit read model is unavailable."
+          },
+          "credit_deducted_amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Present only when credit notes were deducted on this invoice: the deducted amount, including VAT, as a positive amount in the invoice currency. amount_inc_vat stays the invoice total."
+          },
+          "amount_to_pay": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Present only when credit notes were deducted on this invoice: what the customer is asked to pay, including VAT (amount_inc_vat minus credit_deducted_amount, never below 0; a surplus moves to the next invoice). Equals remaining_amount."
+          },
+          "deducted_credit_notes": {
+            "type": "array",
+            "description": "Present only when credit notes were deducted on this invoice: each deducted credit note with the invoice it credits.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "credit_number",
+                "original_invoice_number",
+                "amount_inc_vat",
+                "released"
+              ],
+              "properties": {
+                "credit_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Credit note number (KR-…)."
+                },
+                "original_invoice_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Number of the invoice the credit note was issued against."
+                },
+                "amount_inc_vat": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Deducted on this invoice, including VAT, positive."
+                },
+                "released": {
+                  "type": "boolean",
+                  "description": "True when this invoice was cancelled and the deduction was released to a later invoice."
+                }
+              }
+            }
           },
           "currency": {
             "type": "string"
@@ -17230,19 +17365,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -17250,7 +17385,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "released_at": {
             "type": "string",
@@ -17338,7 +17473,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-10.1"
+            "const": "2026-12-19.1"
           },
           "url": {
             "type": "string",
@@ -17542,7 +17677,7 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-12-10.1",
+  "x-gridex-release-version": "2026-12-19.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",
