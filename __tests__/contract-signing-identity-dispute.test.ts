@@ -49,7 +49,8 @@ import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, 
 const SECRET = 'synthetic-signature-evidence-secret-0123456789abcdef'
 const token = 'c'.repeat(64)
 const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex')
-const okReceipt = { replayed: false, task_id: 'task-a', company_id: 'company-a', contract_id: 'contract-a', signature_request_id: 'request-a' }
+const okReceipt = { replayed: false, task_id: 'task-a', company_id: 'company-a', contract_id: 'contract-a', signature_request_id: 'request-a',
+  contract_status: 'signature_failed' }
 
 beforeEach(() => {
   h.rpc.mockReset().mockResolvedValue({ data: okReceipt, error: null })
@@ -85,9 +86,19 @@ describe('the masked personal number view-model', () => {
 })
 
 describe('"Stämmer inte" service', () => {
+  it('a replay (and a receipt from before 20261219500000) is accepted; the failed status is passed on when present', async () => {
+    h.rpc.mockResolvedValueOnce({ data: { ...okReceipt, replayed: true }, error: null })
+    expect(await disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' }))
+      .toMatchObject({ replayed: true, taskId: 'task-a', contractStatus: 'signature_failed' })
+    const legacy: Record<string, unknown> = { ...okReceipt }
+    delete legacy.contract_status
+    h.rpc.mockResolvedValueOnce({ data: legacy, error: null })
+    expect(await disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' })).toMatchObject({ contractStatus: null })
+  })
+
   it('sends only the token hash, the reason, the comment and the evidence HMAC; company and contract come from the database', async () => {
     const result = await disputeSigningIdentity({ token, reasonCode: 'other', comment: '  Fel person  ', ipAddress: '198.51.100.4', userAgent: 'u'.repeat(1200) })
-    expect(result).toEqual({ replayed: false, taskId: 'task-a', companyId: 'company-a', contractId: 'contract-a' })
+    expect(result).toEqual({ replayed: false, taskId: 'task-a', companyId: 'company-a', contractId: 'contract-a', contractStatus: 'signature_failed' })
     expect(h.rpc).toHaveBeenCalledTimes(1)
     const [name, args] = h.rpc.mock.calls[0]
     expect(name).toBe('gridex_dispute_contract_signature_identity_v1')
@@ -112,6 +123,8 @@ describe('"Stämmer inte" service', () => {
     h.rpc.mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'signature_exact_locked_chain_invalid' } })
     await expect(disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' })).rejects.toMatchObject({ message: 'signature_exact_locked_chain_invalid' })
     h.rpc.mockResolvedValueOnce({ data: { replayed: false }, error: null })
+    await expect(disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' })).rejects.toThrow('signature_identity_dispute_receipt_invalid')
+    h.rpc.mockResolvedValueOnce({ data: { ...okReceipt, contract_status: 7 }, error: null })
     await expect(disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' })).rejects.toThrow('signature_identity_dispute_receipt_invalid')
     expect(signingIdentityDisputeFailureCode({ message: 'signature_exact_locked_chain_invalid' })).toBe('signature_identity_dispute_failed')
     expect(signingIdentityDisputeFailureCode(new Error('signature_link_already_used'))).toBe('signature_link_already_used')
@@ -151,6 +164,7 @@ describe('mountable components', () => {
     expect(html).toContain('Stämmer inte')
     expect(html).toContain('name="identity_dispute_reason"')
     expect(html).toContain(`value="${token}"`)
+    expect(html).toContain('signeringen misslyckas')
     const signed = renderToStaticMarkup(SigningIdentityCheck({ token, view: { maskedPersonalNumber: '19900101-****', canDispute: false } }))
     expect(signed).not.toContain('Stämmer inte')
     expect(SigningIdentityCheck({ token, view: { maskedPersonalNumber: null, canDispute: false } })).toBeNull()
@@ -162,7 +176,10 @@ describe('mountable components', () => {
     expect(showsSigningIdentityStop(undefined, revoked)).toBe(false)
     expect(showsSigningIdentityStop('disputed', { code: '55000', message: 'signature_link_expired' })).toBe(false)
     expect(showsSigningIdentityStop('disputed', null)).toBe(false)
-    expect(renderToStaticMarkup(SigningIdentityStopped())).toContain('Signeringen är stoppad')
+    const stopped = renderToStaticMarkup(SigningIdentityStopped())
+    expect(stopped).toContain('Signeringen misslyckades')
+    expect(stopped).toContain('ny signeringslänk')
+    expect(stopped).not.toContain('stoppad')
     expect(signingIdentityNotice('failed')).toBe('failed')
     expect(signingIdentityNotice('disputed')).toBeNull()
   })

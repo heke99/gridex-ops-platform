@@ -46,7 +46,7 @@ export default function SigningIdentityCheck({ token, view, notice }: {
           <form action={disputeSigningIdentityAction} className="mt-3 space-y-3 text-sm leading-6">
             <input type="hidden" name="token" value={token} />
             <p className="text-slate-700">
-              Om personnumret inte är ditt stoppar vi signeringen. Länken slutar gälla och din elhandlare kontaktar dig.
+              Om personnumret inte är ditt avbryter vi signeringen och signeringen misslyckas. Länken slutar gälla. Din elhandlare kontrollerar uppgifterna och skickar en ny signeringslänk.
             </p>
             <fieldset className="space-y-2">
               <legend className="font-medium">Vad stämmer inte?</legend>
@@ -79,14 +79,17 @@ export function showsSigningIdentityStop(identityParam: string | undefined, rece
   return code === '55000' && message === 'signature_link_revoked'
 }
 
-/** Shown instead of "the link cannot be used" when the link was stopped with "Stämmer inte". */
+/** Shown instead of "the link cannot be used" when signing failed with "Stämmer inte" (contract signature_failed). */
 export function SigningIdentityStopped() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-950">
       <div role="status" className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-semibold">Signeringen är stoppad</h1>
+        <h1 className="text-2xl font-semibold">Signeringen misslyckades</h1>
         <p className="mt-3 text-sm leading-6 text-slate-700">
-          Du har meddelat att personnumret inte stämmer. Avtalet har inte tecknats och länken går inte längre att använda. Din elhandlare kontaktar dig.
+          Du har meddelat att personnumret inte stämmer. Signeringen har därför misslyckats och avtalet har inte tecknats. Länken går inte längre att använda.
+        </p>
+        <p className="mt-3 text-sm leading-6 text-slate-700">
+          Din elhandlare kontrollerar dina uppgifter och skickar en ny signeringslänk om avtalet ska tecknas.
         </p>
       </div>
     </main>
