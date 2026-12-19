@@ -53,6 +53,11 @@ function query(table: string) {
     eq(c: string, v: unknown) { where.push(`${c}=${p(v)}`); return q },
     in(c: string, list: unknown[]) { where.push(`${c} IN (${list.map(p).join(',')})`); return q },
     lt(c: string, v: unknown) { where.push(`${c}<${p(v)}`); return q },
+    or(filter: string) {
+      expect(filter).toBe('metadata->>overdue.is.null,metadata->>overdue.eq.false')
+      where.push("(metadata->>'overdue' IS NULL OR metadata->>'overdue' = 'false')")
+      return q
+    },
     order() { return q },
     limit(n: number) { maximum = n; return q },
     async then<T>(resolve: (value: { data: Row[]; error: null }) => T) {
@@ -164,10 +169,29 @@ describe('kvitto och bevakning', () => {
     const taskId = await created()
     expect(await watchGridTerminationNotices({ checkedAt: '2027-01-04T23:00:00+01:00' })).toEqual({ scanned: 0, overdue: 0, failed: 0 })
     expect(await watchGridTerminationNotices({ checkedAt: '2027-01-05T00:00:01+01:00' })).toEqual({ scanned: 1, overdue: 1, failed: 0 })
-    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-05T01:00:00+01:00' })).toEqual({ scanned: 1, overdue: 0, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-05T01:00:00+01:00' })).toEqual({ scanned: 0, overdue: 0, failed: 0 })
     const [row] = await tasks()
     expect(row).toMatchObject({ id: taskId, priority: 'urgent' })
     expect(row.metadata).toMatchObject({ overdue: true })
+  })
+
+  it('låter nästa bolags uppgift nå bevakningen när den första redan har eskalerats', async () => {
+    await created()
+    await ensureGridTerminationNoticeTask({
+      companyId: companyB, contractId: contractB, sourceEvent: 'termination_notice_received',
+      registeredAt: '2027-01-05T09:15:00+01:00',
+    })
+    await db().query(`UPDATE customer_operation_tasks SET metadata = metadata || '{"overdue": false}'::jsonb WHERE company_id = $1`, [companyB])
+    const watch = () => watchGridTerminationNotices({ checkedAt: '2027-01-06T09:00:00+01:00', limit: 1 })
+    expect(await watch()).toEqual({ scanned: 1, overdue: 1, failed: 0 })
+    const first = await tasks()
+    expect(first.find(row => row.company_id === companyA)?.priority).toBe('urgent')
+    expect(first.find(row => row.company_id === companyB)?.priority).toBe('high')
+    expect(await watch()).toEqual({ scanned: 1, overdue: 1, failed: 0 })
+    const second = await tasks()
+    expect(second.find(row => row.company_id === companyB)?.priority).toBe('urgent')
+    expect(second.find(row => row.company_id === companyA)).toEqual(first.find(row => row.company_id === companyA))
+    expect(await watch()).toEqual({ scanned: 0, overdue: 0, failed: 0 })
   })
 
   it('funktionerna kan inte anropas av authenticated eller anon', async () => {
