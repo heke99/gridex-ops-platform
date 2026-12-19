@@ -40,7 +40,7 @@ beforeEach(()=>{
   })
 })
 
-for(const status of ['not_found','ambiguous'] as const)
+for(const status of ['unresolved','ambiguous'] as const)
 for(const custody of [company,null])
 for(const environment of ['test','production'] as const)
 it(`keeps ${status} business resolution held and binds diagnostic to persisted ${custody??'unattributed'} ${environment} custody`,async()=>{
@@ -50,7 +50,9 @@ it(`keeps ${status} business resolution held and binds diagnostic to persisted $
   const message={...msg('Z15','Z24','CASE-ALPHA'),company_id:foreign,environment,
     parsed_payload:{companyId:foreign}} as EdielMessageRow
   io.stored={...message,company_id:custody}
-  io.resolve.mockResolvedValue({status,companyId:null,evidence:[],candidateCompanyIds:[foreign],
+  io.resolve.mockResolvedValue({status,companyId:null,evidence:[{
+    companyId:foreign,source:'verified_legal_identity',score:900,details:{identityEvidence:'private-marker-A'},
+  }],candidateCompanyIds:[foreign],
     reasons:['Synthetic directory refusal'],warnings:[],confidence:0,source:null})
   const result=await resolveInboundTenantForMessage({actorUserId:'synthetic-actor',message})
   expect(result.status).toBe(status==='ambiguous'?'tenant_ambiguous':'tenant_not_found')
@@ -60,6 +62,10 @@ it(`keeps ${status} business resolution held and binds diagnostic to persisted $
   expect(io.diagnostics).toHaveLength(1)
   expect(io.diagnostics[0]).toMatchObject({company_id:custody,environment,source_message_id:message.id,status:'open',
     issue_type:result.status,extracted_identifiers:{tenantResolution:{status,companyId:null}}})
+  for(const projection of [io.updates[0].parsed_payload,io.updates[0].validation_report,io.diagnostics[0],io.event.mock.calls,result.evidence]){
+    expect(JSON.stringify(projection)).not.toContain('private-marker-A')
+  }
+  expect(io.diagnostics[0]).toMatchObject({suggested_matches:[],extracted_identifiers:{tenantResolution:{candidateCompanyIds:[],evidence:[]}}})
   // The same held original reuses its diagnostic rather than widening custody.
   await resolveInboundTenantForMessage({actorUserId:'synthetic-actor',message:result.message})
   expect(io.diagnostics).toHaveLength(1)

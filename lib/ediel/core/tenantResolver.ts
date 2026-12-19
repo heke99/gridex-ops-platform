@@ -529,15 +529,12 @@ export async function resolveInboundTenantForMessage(params: {
   }
 
   const reference = referenceFallbackAllowed ? await resolveAckTenantFromOriginalReferences(params.message) : null
-  const referenceEvidence = reference?.evidence ?? []
-  const evidence = compactEvidence([
-    ...evidenceFromSharedResolution(sharedResolution),
-    ...referenceEvidence,
-  ])
-  // Routing hints are diagnostics, never an ACK original-context authority.
+  // Only the qualified original can supply company-specific ACK evidence.
+  // A transport hint may describe another company using the same mailbox.
   const choice = reference ?? chooseCompany([])
 
   if (choice.status === 'tenant_resolved' && choice.companyId) {
+    const evidence = compactEvidence((reference?.evidence ?? []).filter(item => item.companyId === choice.companyId))
     const referenceResolution = tenantResolutionFromReferenceChoice({
       rawPayload: params.message.raw_payload,
       receiver: snapshot.receiver,
@@ -573,19 +570,31 @@ export async function resolveInboundTenantForMessage(params: {
   const issueType = sharedResolution.status === 'ambiguous' || choice.status === 'tenant_ambiguous'
     ? 'tenant_ambiguous'
     : 'tenant_not_found'
+  // A held message may still belong to a different persisted company.
+  // Keep the hold reasons, never the directory candidates or their proofs.
+  const evidence: TenantEvidence[] = []
+  const heldResolution: InboundTenantResolution = {
+    ...sharedResolution,
+    status: issueType === 'tenant_ambiguous' ? 'ambiguous' : 'unresolved',
+    companyId: null,
+    source: null,
+    confidence: 0,
+    candidateCompanyIds: [],
+    evidence: [],
+  }
   const message = await patchMessageTenant({
     message: params.message,
     snapshot,
     companyId: null,
     status: issueType,
-    tenantResolution: sharedResolution,
+    tenantResolution: heldResolution,
   })
   const issueId = await createUnresolvedTenantItem({
     message,
     issueType,
     snapshot,
     evidence,
-    tenantResolution: sharedResolution,
+    tenantResolution: heldResolution,
   })
 
   await createEdielMessageEvent({
@@ -603,7 +612,7 @@ export async function resolveInboundTenantForMessage(params: {
       snapshot,
       referenceFallbackAllowed,
       referenceFallbackRule: 'Business-reference fallback is only allowed for ACK/response messages (CONTRL, APERAK, UTILTS_ERR). New inbound PRODAT/UTILTS must resolve through EDIFACT route/actor evidence first.',
-      tenantResolution: tenantResolutionForStorage(sharedResolution),
+      tenantResolution: tenantResolutionForStorage(heldResolution),
     },
   })
 

@@ -51,6 +51,10 @@ it('qualifies the actual sent original before a stronger mutable transport hint'
   const result = await resolveInboundTenantForMessage({ actorUserId: 'user', message: ack() })
   expect(result).toMatchObject({ status: 'tenant_resolved', companyId: 'tenant-b' })
   expect(io.identity).toHaveBeenCalledWith('tenant-b', 'source')
+  expect(result.evidence).toContainEqual(expect.objectContaining({ companyId: 'tenant-b', source: 'ediel_business_references' }))
+  for (const projection of [io.writes, io.events.mock.calls, result.evidence]) {
+    expect(JSON.stringify(projection)).not.toContain('tenant-a')
+  }
 })
 it('a shared mailbox hint cannot authorize an invalid original scope', async () => {
   const message = ack(); message.raw_payload = message.raw_payload!.replace('ACW:SOURCE-T', 'ACW:OTHER')
