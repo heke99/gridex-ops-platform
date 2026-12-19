@@ -1799,7 +1799,7 @@ it('native prospective persistence and immutable replay require a current own op
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.ack).not.toHaveBeenCalled()
 })
 
-it.each([true, false])('R04 AV10 persists separate peak and energy without a partial underlay, peak first=%s', async (peakFirst) => {
+async function separatePeakSource(peakFirst: boolean) {
   const f = await seed({ matchSentRequest: true, withImapReceipt: true })
   const lines = f.original.raw_payload!.split('\n')
   const start = lines.findIndex(line => line.startsWith('IDE+24+'))
@@ -1815,6 +1815,72 @@ it.each([true, false])('R04 AV10 persists separate peak and energy without a par
   expect(peak).toContain("QTY+42:7.5'")
   lines.splice(start, close - start, ...(peakFirst ? [peak, energy] : [energy, peak]))
   const source = await f.insertSource(utiltsRecountUnt(lines.join('\n')))
+  return { f, source }
+}
+
+it.each([true, false])('AV10 native queue holds both accepted IDE without billing or losing replay identity, peak first=%s', async peakFirst => {
+  const { f, source } = await separatePeakSource(peakFirst)
+  const { company, actor } = f.ids
+  const id = source.id
+  const scope = sql<{ mailbox: string; mail: string; parse: string }>(`
+    SELECT jsonb_build_object('mailbox',m.mailbox_id,'mail',m.id,'parse',r.parse_result_id)
+    FROM gridex_ediel_inbound_receptions.receptions r
+    JOIN public.inbound_email_messages m ON m.id=r.inbound_email_message_id
+    WHERE r.company_id=${lit(company)} AND r.source_message_id=${lit(id)}
+      AND r.environment='test' AND r.classification='first_reception'`)
+  const job = randomUUID()
+  // Only the isolated synthetic job is seeded as claimed. Never claim a shared mailbox.
+  const handoff = sql(`BEGIN;
+    INSERT INTO public.inbound_processing_jobs(id,company_id,mailbox_id,inbound_email_message_id,status,locked_at,locked_by,started_at)
+      VALUES(${lit(job)},${lit(company)},${lit(scope.mailbox)},${lit(scope.mail)},'processing',now(),'av10-native',now());
+    SET LOCAL ROLE service_role;
+    SELECT public.gridex_finish_e66_classification_v1(${lit(job)},${lit(company)},'test',${lit(scope.mailbox)},
+      ${lit(id)},${lit(scope.parse)},${lit(actor)},'av10-native',now(),'done');
+    COMMIT;`)
+  expect(handoff).toMatchObject({ sourceId: id, replayed: false })
+  const args = `${lit(company)},'test',${lit(scope.mailbox)},${lit(actor)}`
+  const claim = () => sql<{ kind: string; sourceId?: string; leaseToken?: string }>(
+    `SET ROLE service_role; SELECT public.gridex_claim_e66_qualification_v1(${args}); RESET ROLE;`)
+  const lease = claim()
+  expect(lease).toMatchObject({ kind: 'claimed', sourceId: id, leaseToken: expect.any(String) })
+  const runtime = await recordUtiltsFinalRuntime(source)
+  expect(sql(`SELECT to_jsonb(gridex_ediel_source_rules.require_v1(${lit(company)},${lit(id)})->>'version')`)).toBe('25-A-5:r5')
+  const peak = 'GRIDEX2607E66003', energy = 'GRIDEX2607E66002'
+  expect(runtime.transactionDispositions.map(t => [t.transactionId,t.disposition,t.responseType]))
+    .toEqual((peakFirst ? [peak,energy] : [energy,peak]).map(tx => [tx,'accepted','positive_aperak']))
+  const assessmentId = sql<string>(`SELECT to_jsonb(a.id) FROM gridex_received_sources.validation_assessments a
+    JOIN gridex_received_sources.utilts_transaction_validations t ON t.assessment_id=a.id
+    WHERE a.company_id=${lit(company)} AND a.source_message_id=${lit(id)} AND a.environment='test'
+      AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments n WHERE n.previous_assessment_id=a.id)`)
+  expect(assessmentId).toBeTruthy()
+  const fields = { assessmentId, transactionId: peak, energyTransactionId: energy }
+  const commit = (energyTransactionId = energy, token = lease.leaseToken, tenant = company) => sql(`SET ROLE service_role;
+    SELECT public.gridex_commit_e66_qualification_v1(${lit(tenant)},'test',${lit(scope.mailbox)},${lit(id)},
+      ${lit(actor)},${lit(token)},${lit({ operation: 'hold_separate_peak_review', ...fields, energyTransactionId })}::jsonb);
+    RESET ROLE;`)
+  const receipt = { kind: 'separate_peak_review', sourceId: id, ...fields }
+  expect(() => commit(energy, randomUUID())).toThrow('e66_registration_rejection_claim_changed')
+  expect(() => commit(energy, lease.leaseToken, randomUUID())).toThrow()
+  expect(commit()).toMatchObject({ ...receipt, replayed: false })
+  expect(() => commit('OTHER')).toThrow('e66_separate_peak_replay_changed')
+  expect(commit()).toMatchObject({ ...receipt, replayed: true })
+  expect(claim()).toEqual({ kind: 'idle' })
+  expect(sql(`SELECT jsonb_build_object('phase',w.phase,'released',
+      w.lease_actor IS NULL AND w.lease_token IS NULL AND w.lease_until IS NULL,
+      'businessAcks',(SELECT count(*) FROM public.ediel_messages WHERE company_id=w.company_id
+        AND related_message_id=w.source_id AND direction='outbound' AND (message_family IN ('APERAK','UTILTS_ERR')
+          OR (message_family='UTILTS' AND message_code IN ('ERR','UTILTS_ERR')))),
+      'holds',(SELECT count(*) FROM gridex_e66_intake.separate_peak_holds WHERE source_id=w.source_id),
+      'warnings',(SELECT count(*) FROM public.ediel_message_events WHERE company_id=w.company_id
+        AND ediel_message_id=w.source_id AND payload->>'kind'='separate_peak_review' AND event_status='warning'),
+      'contracts',(SELECT count(*) FROM gridex_utilts_binding.contracts WHERE source_message_id=w.source_id))
+    FROM gridex_e66_intake.work w WHERE w.company_id=${lit(company)} AND w.source_id=${lit(id)}`))
+    .toEqual({ phase: 'separate_peak_review', released: true, businessAcks: 0, contracts: 0, holds: 1, warnings: 1 })
+  expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+})
+
+it.each([true, false])('R04 AV10 persists separate peak and energy without a partial underlay, peak first=%s', async (peakFirst) => {
+  const { f, source } = await separatePeakSource(peakFirst)
   await realSinks()
   await observeE66CompletionAndStoreStatus()
   const run = () => processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })
