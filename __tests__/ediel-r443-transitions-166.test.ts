@@ -43,7 +43,7 @@ it('C07 keeps overlapping certificate orders in their own cases at the Stockholm
   function renewal(caseId:string, certificate:string) {
     const own = { ...scope, caseId }
     const input = {
-      certificate, handler:'user', edition:'T', address:'a@example.org', nextAddress:'a@example.org',
+      reviewedAt:'2027-03-20T12:00:00Z', certificate, handler:'user', edition:'T', address:'a@example.org', nextAddress:'a@example.org',
       issued:{ ...own, reference:certificate, at:'2026-01-01T12:00:00Z' },
       expiresAt:'2027-04-01T12:00:00Z',
       opened:{ ...own, reference:caseId, at:'2027-03-17T10:00:00Z' },
@@ -65,14 +65,18 @@ it('C07 keeps overlapping certificate orders in their own cases at the Stockholm
 })
 
 it('C07 separates renewal cases and uses actual expiry across DST without carrying key material', () => {
-  const input = { issued:event('cert','2026-01-01T12:00:00Z'), expiresAt:'2027-04-01T12:00:00Z',
+  const input = { reviewedAt:'2027-03-18T22:59:59Z', issued:event('cert','2026-01-01T12:00:00Z'), expiresAt:'2027-04-01T12:00:00Z',
     opened:event('case','2027-03-17T10:00:00Z'), ordered:event('order','2027-03-18T10:00:00Z'),
     certificate:'cert', handler:'user', edition:'T', address:'a@example.org', nextAddress:'a@example.org', privateKey:'fixture' }
   const plan = reviewRenewal(scope,input)
   expect(plan).toMatchObject({ status:'install_promptly', lastOrderDay:'2027-03-18', orderedOn:'2027-03-18', handler:'user', edition:'T', expiresAt:input.expiresAt })
   expect(plan).not.toHaveProperty('privateKey')
+  expect(reviewRenewal(scope,{ ...input,ordered:null,reviewedAt:'2027-03-18T23:00:00Z' }).status).toBe('escalate')
+  expect(reviewRenewal(scope,{ ...input,reviewedAt:'2027-03-18T09:59:59.999999Z' }).status).toBe('held')
+  expect(reviewRenewal(scope,{ ...input,ordered:null,reviewedAt:'2027-03-17T09:59:59Z' }).status).toBe('held')
+  expect(reviewRenewal(scope,{ ...input,reviewedAt:'2027-03-18' }).status).toBe('held')
   expect(reviewRenewal(scope,{ ...input,ordered:null }).status).toBe('order')
-  expect(reviewRenewal(scope,{ ...input,ordered:event('late','2027-03-19T10:00:00Z') }).status).toBe('escalate')
+  expect(reviewRenewal(scope,{ ...input,reviewedAt:'2027-03-19T11:00:00Z',ordered:event('late','2027-03-19T10:00:00Z') }).status).toBe('escalate')
   expect(reviewRenewal(scope,{ ...input,opened:event('late','2027-03-18T09:00:00Z') }).status).toBe('escalate')
   expect(reviewRenewal(scope,{ ...input,nextAddress:'b@example.org' })).toMatchObject({ status:'new_address_required' })
   expect(reviewRenewal(scope,{ ...input,handler:'' }).status).toBe('held')
