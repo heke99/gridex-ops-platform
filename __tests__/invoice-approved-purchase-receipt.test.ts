@@ -1,5 +1,6 @@
 // finding: OPS-1811-09
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { syntheticSellerCompanyColumns } from './helpers/capwaySellerFixture'
 import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/send/route'
 import { POST as resetInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/retry/route'
 import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purchase/route'
@@ -93,7 +94,7 @@ function seedRows(): Record<string, Row[]> {
     customers: [{ ...company, id: ids.customer, customer_type: 'business' }],
     billing_underlays: [{ ...company, id: ids.underlay, underlay_year: 2026, underlay_month: 11, status: 'validated',
       readiness_status: 'ready', customer_id: ids.customer, customer_contract_id: ids.contract, price_area: 'SE3', total_kwh: 20 }],
-    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true }],
+    companies: [{ id: ids.company, invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true, ...syntheticSellerCompanyColumns }],
     customer_invoices: [{ ...company, ...approval, ...totals, id: ids.invoice, invoice_export_item_id: ids.item,
       status: 'draft', calculation_snapshot_sha256: 'a'.repeat(64) }],
     // FK-01: the prepared distribution row the Capway export reads.
@@ -1016,6 +1017,15 @@ it('stops the run before any partner call when the deduction list does not add u
   port.creditDeductions = [{ ...deduction, amountIncVat: '-124.00' }]
   expect((await send()).status).toBe(500)
   expect(tables.invoice_export_items[0].status).not.toBe('sent')
+  expect(port.payloads).toHaveLength(0)
+  expect(providerCalls).toHaveLength(0)
+})
+
+// masterplan: FK-11 (C5). Missing seller details stop the invoice before Capway is contacted.
+it('stops an invoice whose issuer has no VAT number before any partner call', async () => {
+  useDirectDeliveryFixture('email')
+  tables.companies[0].vat_number = null
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1 } })
   expect(port.payloads).toHaveLength(0)
   expect(providerCalls).toHaveLength(0)
 })

@@ -5,7 +5,8 @@ import type { CapwayConnectionConfig } from './types'
 type Row = Record<string, unknown>
 type FamilyCompany = Pick<Database['public']['Tables']['companies']['Row'],
   'id' | 'legal_company_id' | 'legal_name' | 'normalized_org_number' | 'status' |
-  'is_active' | 'is_paused' | 'customer_number_prefix'>
+  'is_active' | 'is_paused' | 'customer_number_prefix' | 'vat_number' | 'address_line_1' | 'postal_code' | 'city' |
+  'country_code' | 'billing_address_line_1' | 'billing_postal_code' | 'billing_city' | 'billing_country_code'>
 type FamilyDb = ReturnType<TenantScopedDb['unscoped']>
 const clean = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
@@ -38,7 +39,7 @@ export async function resolveCapwayIssuer(
   // legal identity, then restrict number checks to the verified family IDs.
   const familyDb = tenantDb(config.companyId).unscoped()
   const { data, error, count } = await familyDb.from('companies')
-    .select('id,legal_company_id,legal_name,normalized_org_number,status,is_active,is_paused,customer_number_prefix', { count: 'exact' })
+    .select('id,legal_company_id,legal_name,normalized_org_number,status,is_active,is_paused,customer_number_prefix,vat_number,address_line_1,postal_code,city,country_code,billing_address_line_1,billing_postal_code,billing_city,billing_country_code', { count: 'exact' })
     .eq('normalized_org_number', org)
   if (error || !data || count !== data.length) block('kunde inte verifiera fakturautställaren.')
   const family: FamilyCompany[] = data
@@ -74,5 +75,10 @@ export async function resolveCapwayIssuer(
   if (reference != null && clean(reference).replace(/[- ]/g, '') !== org) {
     block('fordringsägarreferensen måste verifieras mot juridisk ägare.')
   }
-  return { ...company, name: clean(owner.legal_name), org_number: org }
+  // FK-11: the seller printed by Capway is the legal owner: its name, VAT number and address, never the workspace's.
+  return { ...company, name: clean(owner.legal_name), legal_name: clean(owner.legal_name), org_number: org,
+    normalized_org_number: org, vat_number: owner.vat_number,
+    address_line_1: owner.address_line_1, postal_code: owner.postal_code, city: owner.city, country_code: owner.country_code,
+    billing_address_line_1: owner.billing_address_line_1, billing_postal_code: owner.billing_postal_code,
+    billing_city: owner.billing_city, billing_country_code: owner.billing_country_code }
 }

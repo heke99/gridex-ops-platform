@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { parseCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
 
@@ -191,7 +192,7 @@ describe('FK-02 kreditnota dras av på nästa Capway-faktura', () => {
     const payload = buildCapwayInvoicePayload({
       config: { companyId: companyA, environment: 'production', provider: 'capway_aptic', baseUrl: 'http://127.0.0.1',
         authMode: 'apikey', defaultService: 'synthetic-service', defaultFinancingMode: 'invoice_service' },
-      company: null, customer: { id: customerA }, underlay: { price_area: 'SE3' },
+      seller: syntheticCapwaySeller, customer: { id: customerA }, underlay: { price_area: 'SE3' },
       pricingRun: { id: 'run-next', total_inc_vat: 500 },
       invoiceDate: '2026-12-19T12:00:00.000Z', dueDate: '2027-01-28T12:00:00.000Z',
       pricingLines: [{ id: 'energy-1', description: 'Energi', amount_ex_vat: 400, vat_rate: 0.25, vat_amount: 100, amount_inc_vat: 500 }],

@@ -2,6 +2,7 @@ import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow,
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 import type { CapwayCreditDeduction } from '@/lib/integrations/billing/capway/creditDeductions'
+import type { CapwaySeller } from '@/lib/integrations/billing/capway/seller'
 
 function moneyValue(value: unknown): number {
   if (value === null || value === undefined) return 0
@@ -105,9 +106,21 @@ function assertCapwayDebtRowsAreExVat(input: {
   })
 }
 
+// FK-11 (B1b): the seller details Capway prints. Field names need Capway's confirmation of its print template.
+function sellerExtraFields(seller: CapwaySeller) {
+  return [
+    { name: 'seller_legal_name', value: [seller.legalName] },
+    { name: 'seller_org_number', value: [seller.orgNumber] },
+    { name: 'seller_vat_number', value: [seller.vatNumber] },
+    { name: 'seller_address', value: [`${seller.street}, ${seller.postalCode} ${seller.city}`, seller.country] },
+    ...(seller.fTaxStatement ? [{ name: 'seller_f_tax', value: [seller.fTaxStatement] }] : []),
+  ]
+}
+
 export function buildCapwayInvoicePayload(input: {
   config: CapwayConnectionConfig
-  company: Record<string, unknown> | null
+  /** FK-11: the validated issuing legal entity (capwaySeller); the company UUID is never a reference. */
+  seller: CapwaySeller
   customer: Record<string, unknown>
   pricingRun: Record<string, unknown>
   pricingLines: Record<string, unknown>[]
@@ -215,12 +228,12 @@ export function buildCapwayInvoicePayload(input: {
     : null
 
   return {
-    creditorReference: stringValue(input.config.rawSettings?.creditor_reference) ?? stringValue(input.company?.org_number) ?? input.config.companyId,
+    creditorReference: input.seller.creditorReference,
     referenceNumber: customerRef,
     deliverySystemCode: 'Gridex',
     paymentReference: stringValue(input.pricingRun.provider_payment_reference) ?? null,
     service: input.config.defaultService,
-    claimantName: stringValue(input.company?.name) ?? null,
+    claimantName: input.seller.legalName,
     purchasable: purchasableValue(financingMode),
     invoiceDate,
     paymentCode: input.config.defaultPaymentCode ?? null,
@@ -289,6 +302,7 @@ export function buildCapwayInvoicePayload(input: {
       { name: 'gridex_customer_number', value: [customerNumber ?? ''] },
       { name: 'gridex_financing_mode', value: [financingMode] },
       { name: 'Elområde', value: [priceArea] },
+      ...sellerExtraFields(input.seller),
     ],
     note: [
       {

@@ -1,6 +1,7 @@
 import { expect, it, vi, beforeEach } from 'vitest'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
+import { capwaySeller } from '@/lib/integrations/billing/capway/seller'
 import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/types'
 
 import { sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
@@ -19,9 +20,12 @@ const config: CapwayConnectionConfig = {
 const owner = {
   id: 'owner', normalized_org_number: '5599990000', legal_name: 'Gridex El AB',
   legal_company_id: null, status: 'active', is_active: true, is_paused: false, customer_number_prefix: 'DX',
+  vat_number: 'SE559999000001', address_line_1: 'Ägargatan 1', postal_code: '11120', city: 'Stockholm', country_code: 'SE',
+  billing_address_line_1: null, billing_postal_code: null, billing_city: null, billing_country_code: null,
 }
+// FK-11: the workspace has its own VAT number and address; Capway must still get the owner's.
 const workspace = { ...owner, id: 'workspace', legal_company_id: owner.id, name: 'Gridex El AB 2',
-  legal_name: 'Internal', customer_number_prefix: 'GE2' }
+  legal_name: 'Internal', customer_number_prefix: 'GE2', vat_number: 'SE559999000099', address_line_1: 'Arbetsytegatan 2' }
 const customer = { id: 'customer', customer_number: 'GE2-00012' }
 beforeEach(() => {
   rpc.mockReset()
@@ -39,7 +43,7 @@ it('uses the owner on the invoice while preserving customer, workspace, pricing 
   expect(company.id).toBe(workspace.id)
   expect(workspace.name).toBe('Gridex El AB 2')
   const payload = buildCapwayInvoicePayload({
-    config, company, customer, pricingRun: { id: 'pricing', total_inc_vat: 125 },
+    config, seller: capwaySeller(company, config), customer, pricingRun: { id: 'pricing', total_inc_vat: 125 },
     underlay: { price_area: 'SE3' },
     pricingLines: [{ description: 'El', amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
     delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Kundgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE', channelCode: 'Email' },
@@ -50,6 +54,12 @@ it('uses the owner on the invoice while preserving customer, workspace, pricing 
     customer: { customerReference: customer.customer_number },
   })
   expect(payload.extraFields).toContainEqual({ name: 'gridex_company_id', value: [workspace.id] })
+  expect(payload.extraFields).toEqual(expect.arrayContaining([
+    { name: 'seller_legal_name', value: [owner.legal_name] },
+    { name: 'seller_org_number', value: [owner.normalized_org_number] },
+    { name: 'seller_vat_number', value: [owner.vat_number] },
+    { name: 'seller_address', value: ['Ägargatan 1, 11120 Stockholm', 'SE'] },
+  ]))
   expect(payload.debts[0].debtRows?.[0]).toMatchObject({ includingVAT: false, vatCode: 'SE25', rowPrincipalAmount: 100 })
 })
 it('leaves standalone companies unchanged', async () => {

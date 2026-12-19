@@ -17,6 +17,7 @@ import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { loadCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
+import { capwaySeller } from '@/lib/integrations/billing/capway/seller'
 import { capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
@@ -474,6 +475,8 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const issuer = context.company?.legal_company_id
         ? await resolveCapwayIssuer(context.company, config, customer)
         : context.company
+      // FK-11: legal name, organisation number, VAT number and address of the issuer, checked before any send.
+      const seller = capwaySeller(issuer, config)
       // FK-01: recipient, e-mail, reference, address and channel come from the frozen distribution and the
       // delivery method frozen at preparation, the same reader as the invoice file. Checked before any send.
       const delivery = capwayInvoiceDelivery(config, readFrozenInvoiceDelivery({
@@ -496,7 +499,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const creditDeductions = purchaseAfterCreate ? [] : await loadCapwayCreditDeductions(input.companyId, invoiceId)
       const payload = buildCapwayInvoicePayload({
         config,
-        company: issuer,
+        seller,
         customer,
         pricingRun: context.pricingRun,
         pricingLines: context.lines,

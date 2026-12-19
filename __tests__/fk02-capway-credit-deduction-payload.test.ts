@@ -1,5 +1,6 @@
 // masterplan: FK-02 (C3), owner decision B1d 2026-12-19
 import { describe, expect, it } from 'vitest'
+import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { parseCapwayCreditDeductions, type CapwayCreditDeduction } from '@/lib/integrations/billing/capway/creditDeductions'
 import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/types'
@@ -21,7 +22,7 @@ const rawNote = {
 
 function build(creditDeductions: CapwayCreditDeduction[], total = 500.01) {
   return buildCapwayInvoicePayload({
-    config, company: null, customer: { id: 'synthetic-customer' }, underlay: { price_area: 'SE3' },
+    config, seller: syntheticCapwaySeller, customer: { id: 'synthetic-customer' }, underlay: { price_area: 'SE3' },
     pricingRun: { id: 'synthetic-pricing-run', total_inc_vat: total },
     invoiceDate: '2026-12-19T12:00:00.000Z', dueDate: '2027-01-28T12:00:00.000Z',
     pricingLines: [{ id: 'line-1', description: 'Energi', amount_ex_vat: 400, vat_rate: 0.25, vat_amount: 100, amount_inc_vat: 500 }],

@@ -1,5 +1,6 @@
 // finding: FK-01 (C1, N5)
 import { describe, expect, it, vi } from 'vitest'
+import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { buildInvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 import { capwayChannelCode, capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
@@ -84,7 +85,7 @@ describe('FK-01 Capway channel codes (B1c)', () => {
 
 describe('FK-01 Capway payload carries the frozen delivery', () => {
   const build = (deliveryMethod: 'email' | 'paper', customer: Record<string, unknown>) => buildCapwayInvoicePayload({
-    config: { ...config, rawSettings: { channel_codes: { paper: 'SYNTHETIC-PAPER' } } }, company: null, customer,
+    config: { ...config, rawSettings: { channel_codes: { paper: 'SYNTHETIC-PAPER' } } }, seller: syntheticCapwaySeller, customer,
     pricingRun: { id: 'pricing', total_inc_vat: 125 }, underlay: { price_area: 'SE3' },
     pricingLines: [{ description: 'El', amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
     invoiceDate: '2026-12-01T12:00:00.000Z', dueDate: '2026-12-28T12:00:00.000Z',
