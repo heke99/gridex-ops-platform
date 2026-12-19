@@ -19,6 +19,7 @@ import { ensureAuthorizationDocumentFromPowerOfAttorney } from '@/lib/legal/auth
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
+import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 
 type JsonRecord = Record<string, unknown>
@@ -868,6 +869,9 @@ type ExistingTenantPowerOfAttorney = {
   method?: string | null
   metadata?: unknown
   status?: string | null
+  revoked_at?: string | null
+  valid_from?: string | null
+  valid_to?: string | null
 }
 
 function normalizeTenantPowerOfAttorneyScopes(scopes: string[]): string[] {
@@ -921,6 +925,19 @@ function existingPowerOfAttorneyDocumentId(
   )
 }
 
+const ENDED_POWER_OF_ATTORNEY_LIFECYCLES = new Set(['revoked', 'replaced', 'expired'])
+
+/**
+ * A revoked, replaced, expired or rejected fullmakt has ended and stays ended:
+ * the sync never updates it back into force. Same rule as savePowerOfAttorney.
+ */
+function existingPowerOfAttorneyHasEnded(row: ExistingTenantPowerOfAttorney): boolean {
+  if ((clean(row.status) ?? '').toLowerCase() === 'rejected') return true
+  return ENDED_POWER_OF_ATTORNEY_LIFECYCLES.has(
+    derivePowerOfAttorneyLifecycleStatus(row as Record<string, unknown>),
+  )
+}
+
 function existingPowerOfAttorneyIsExternallySendable(
   row: ExistingTenantPowerOfAttorney,
 ): boolean {
@@ -943,7 +960,7 @@ async function listExistingPowerOfAttorneys(input: {
   contractId: string | null
 }): Promise<ExistingTenantPowerOfAttorney[]> {
   const selection =
-    'id,reference,legal_text_version_id,signed_scope_snapshot,scope_summary,fullmakt_snapshot,evidence_payload,signer_name,signer_identity_number,method,metadata,status'
+    'id,reference,legal_text_version_id,signed_scope_snapshot,scope_summary,fullmakt_snapshot,evidence_payload,signer_name,signer_identity_number,method,metadata,status,revoked_at,valid_from,valid_to'
   if (input.reference) {
     const byRef = await supabaseService
       .from('powers_of_attorney')
@@ -1078,7 +1095,15 @@ async function writePowerOfAttorney(input: {
     reference,
     contractId,
   })
-  const exactExisting = existingRows.find((row) => {
+  if (reference && existingRows.some(existingPowerOfAttorneyHasEnded)) {
+    // The reference belongs to a fullmakt that has ended. It is never put back
+    // into force, and the reference is unique per company, so a new fullmakt
+    // needs a new reference.
+    throw new Error('POWER_OF_ATTORNEY_REFERENCE_CONFLICT')
+  }
+  // Without a reference, an ended fullmakt with the same scope and document is
+  // left as it is and the resend is recorded as a new fullmakt.
+  const exactExisting = existingRows.filter((row) => !existingPowerOfAttorneyHasEnded(row)).find((row) => {
     const existingScopes = existingPowerOfAttorneyScopes(row)
     const exactScopes =
       existingScopes.length === scopes.length &&
@@ -1165,6 +1190,9 @@ async function writePowerOfAttorney(input: {
     existingPowerOfAttorneyIsExternallySendable(exactExisting)
 
   if (!exactExisting || (externallySendable && !persistedAsSigned)) {
+    // Update only the row as it was read: if it was revoked or otherwise changed
+    // meanwhile, nothing is updated and the sync fails without persisting.
+    const stillOpen: JsonRecord = exactExisting?.status ? { status: exactExisting.status } : {}
     for (const payload of [fullPayload, fallbackPayload]) {
       const updatePayload = exactExisting ? { ...payload } : payload
       if (
@@ -1184,6 +1212,8 @@ async function writePowerOfAttorney(input: {
             .update(updatePayload)
             .eq('id', exactExisting.id)
             .eq('company_id', input.client.company_id)
+            .match(stillOpen)
+            .is('revoked_at', null)
             .select('id,status')
             .maybeSingle()
         : await supabaseService
@@ -1214,6 +1244,8 @@ async function writePowerOfAttorney(input: {
                 .update(retry)
                 .eq('id', exactExisting.id)
                 .eq('company_id', input.client.company_id)
+                .match(stillOpen)
+                .is('revoked_at', null)
                 .select('id,status')
                 .maybeSingle()
             : await supabaseService
