@@ -21,15 +21,17 @@ export function formatInvoiceMoney(value: number | null | undefined, currency: s
   return new Intl.NumberFormat('sv-SE', { style: 'currency', currency }).format(value)
 }
 
-/** One portal line for a credited invoice; null when nothing has been credited. */
+/**
+ * The credit line shown on a portal invoice. QB8-1 (owner decision 2026-12-19): a credit note issued against
+ * an invoice is never shown on, nor subtracted from, that invoice; the credit appears only on the invoice
+ * where it is deducted, as "Avdragna kreditnotor: … · Att betala: …". Null when nothing was deducted.
+ */
 export function portalInvoiceCreditLine(invoice: {
-  credited_amount?: number | null
-  remaining_amount?: number | null
+  credit_deducted_amount?: number | null
+  amount_to_pay?: number | null
   currency: string | null | undefined
 }): string | null {
-  const credited = invoice.credited_amount
-  if (typeof credited !== 'number' || !Number.isFinite(credited) || credited <= 0) return null
-  return `Krediterat: ${formatInvoiceMoney(credited, invoice.currency)} · Kvar att betala: ${formatInvoiceMoney(invoice.remaining_amount, invoice.currency)}`
+  return portalInvoiceDeductionSummary(invoice)
 }
 
 /**
