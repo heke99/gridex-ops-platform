@@ -1,0 +1,216 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { readActivityMetrics } from '@/lib/analytics/activityMetrics'
+
+type Row = Record<string, string | number | null>
+const select = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: select }))
+
+const period = {
+  from: '2027-03-01',
+  to: '2027-03-31',
+  start: '2027-02-28T23:00:00.000Z',
+  end: '2027-03-31T22:00:00.000Z',
+}
+let tables: Record<string, Row[]>
+let failure = ''
+let corrupt = false
+
+beforeEach(() => {
+  tables = {}
+  failure = ''
+  corrupt = false
+  select.mockReset().mockImplementation((companyId: string, table: string) => {
+    let rows = (tables[table] ?? []).filter((row) => row.company_id === companyId)
+    let cursor = false
+    const query = {
+      order: () => query,
+      limit: () => query,
+      eq(k: string, v: string) {
+        rows = rows.filter((r) => r[k] === v)
+        return query
+      },
+      neq(k: string, v: string) {
+        rows = rows.filter((r) => r[k] !== v)
+        return query
+      },
+      or(condition: string) {
+        const accepted = condition.split(',').map((part) => part.replace(/^quality_status\.ilike\./, ''))
+        rows = rows.filter((r) => accepted.includes(String(r.quality_status).toLowerCase()))
+        return query
+      },
+      in(k: string, vs: string[]) {
+        rows = rows.filter((r) => vs.includes(String(r[k])))
+        return query
+      },
+      gt(k: string, v: string | number) {
+        cursor = k === 'id'
+        rows = rows.filter((r) => r[k] !== null && r[k]! > v)
+        return query
+      },
+      gte(k: string, v: string) {
+        rows = rows.filter((r) => r[k] !== null && String(r[k]) >= v)
+        return query
+      },
+      lt(k: string, v: string) {
+        rows = rows.filter((r) => r[k] !== null && String(r[k]) < v)
+        return query
+      },
+      lte(k: string, v: string) {
+        rows = rows.filter((r) => r[k] !== null && String(r[k]) <= v)
+        return query
+      },
+      then(resolve: (result: unknown) => void) {
+        const data = rows.slice(0, 2)
+        if (corrupt && cursor && data.length) data[0] = { ...data[0], company_id: 'B' }
+        resolve({
+          data,
+          count: rows.length,
+          error: failure === table || (failure === 'cursor' && cursor) ? {} : null,
+        })
+      },
+    }
+    return query
+  })
+})
+
+function supply(id: string, customer: string, start: string, end: string | null, status = 'active') {
+  return { company_id: 'A', id, customer_id: customer, start_date: start, end_date: end, status }
+}
+
+it('counts customers across points and short pages without counting a returning customer as new', async () => {
+  tables.customer_supply_periods = [
+    supply('1', 'first', '2027-01-01', period.from),
+    supply('2', 'first', period.from, null),
+    supply('3', 'second', period.to, null),
+    supply('4', 'third', '2027-02-01', period.to),
+    supply('5', 'second', '2026-01-01', null, 'cancelled'),
+    { ...supply('6', 'outside', period.to, null), company_id: 'B' },
+  ]
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Nya kunder vid första leveransstart': 1,
+    Avslut: 1,
+    'Aktiva kunder vid periodstart': 2,
+    'Aktiva kunder vid periodslut': 2,
+    'Nettoförändring av aktiva kunder': 0,
+    'Kundbortfall (%)': 50,
+  })
+  expect(select.mock.calls.every(([id]) => id === 'A')).toBe(true)
+  expect(select.mock.calls.filter(([, table]) => table === 'customer_supply_periods')).toHaveLength(2)
+})
+
+it('counts only current non-quarantined values using the exclusive end across the Stockholm DST boundary', async () => {
+  const meter = {
+    company_id: 'A',
+    status: 'stored',
+    revision_status: 'current',
+    period_start: period.start,
+    revision_number: 1,
+  }
+  const point = {
+    company_id: 'A',
+    'observations.company_id': 'A',
+    'observations.period_start': period.start,
+    'observations.status': 'stored',
+    'observations.revision_status': 'current',
+  }
+  tables.metering_points = [
+    point,
+    { ...point, 'observations.company_id': 'B' },
+    { ...point, 'observations.status': 'quarantined' },
+  ]
+  tables.normalized_metering_values = [
+    meter,
+    { ...meter, quality_status: 'PRELIMINARY' },
+    { ...meter, revision_number: 2 },
+    { ...meter, revision_status: 'replaced' },
+    { ...meter, status: 'quarantined' },
+    { ...meter, company_id: 'B' },
+    { ...meter, period_start: period.end },
+  ]
+  tables.metering_series_watch = ['efterlys', 'forsenad', 'saknas', 'mottagen'].map((status) => ({
+    company_id: 'A',
+    status,
+    measurement_day: period.to,
+  }))
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Unika mätpunkter med mätvärden': 1,
+    'Mätvärden för perioden (aktuella versioner)': 3,
+    'Preliminära eller beräknade mätvärden': 1,
+    'Reviderade mätvärden': 1,
+    'Saknade mätserier för perioden, öppna nu': 3,
+  })
+  expect(select).toHaveBeenCalledWith('A', 'normalized_metering_values', 'id', { head: true, count: 'exact' })
+})
+
+it('separates recorded events from current statuses and excludes other companies', async () => {
+  const own = { company_id: 'A', created_at: period.start, status: 'active' }
+  tables.powers_of_attorney = [
+    { ...own, revoked_at: period.start, signed_at: period.end, status: 'revoked' },
+    { ...own, company_id: 'B', signed_at: period.start },
+    { ...own, created_at: period.end },
+  ]
+  tables.customer_contracts = [{ ...own, id: '1', customer_id: 'a', signed_at: period.start }]
+  tables.customers = [own]
+  tables.metering_permissions = [own, { ...own, status: 'ended' }]
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Skapade fullmakter': 1,
+    'Signerade fullmakter': 0,
+    'Återkallade fullmakter': 1,
+    'Fullmakter med status aktiv nu': 1,
+    'Signerade avtal': 1,
+    'Aktiva avtal nu': 1,
+    'Registrerade kundposter': 1,
+    'Aktiva mättillstånd nu': 1,
+    'Avslutade mättillstånd nu': 1,
+  })
+})
+
+it.each(['cursor', 'foreign'])(
+  'withholds partial counts when a later page fails validation (%s)',
+  async (mode) => {
+    tables.customer_supply_periods = ['1', '2', '3'].map((id) => supply(id, id, period.from, null))
+    failure = mode
+    corrupt = mode === 'foreign'
+    expect((await readActivityMetrics('A', period))['Nya kunder vid första leveransstart']).toBeNull()
+  },
+)
+
+it('keeps unavailable metrics separate from a real zero and rejects blank scope before reads', async () => {
+  await expect(readActivityMetrics(' ', period)).rejects.toThrow()
+  expect(select).not.toHaveBeenCalled()
+  failure = 'customers'
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Registrerade kundposter': null,
+    'Signerade avtal': 0,
+    'Kundbortfall (%)': null,
+  })
+})
+
+it('counts only the first signing per linked customer and does not infer a signing from a delivery', async () => {
+  const agreement = { company_id: 'A', signed_at: period.start, customer_id: 'a' }
+  tables.customer_contracts = [
+    { ...agreement, id: '1' },
+    { ...agreement, id: '2' },
+    { ...agreement, id: '3', customer_id: 'b' },
+    { ...agreement, id: '4', customer_id: 'b', signed_at: '2027-01-01T10:00:00Z' },
+    { ...agreement, id: '5', customer_id: null },
+    { ...agreement, id: '6', customer_id: 'c', signed_at: period.end },
+  ]
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Nya kunder vid första signering': 1,
+    'Signerade avtal': 4,
+    'Nya kunder vid första leveransstart': 0,
+  })
+})
+
+it('counts one final exit for multiple supply points for the same customer', async () => {
+  tables.customer_supply_periods = [
+    supply('1', 'first', '2027-01-01', period.from),
+    supply('2', 'first', period.from, period.to),
+    supply('3', 'second', '2027-01-01', period.from),
+    supply('4', 'second', period.to, null),
+  ]
+  const result = await readActivityMetrics('A', period)
+  expect(result).toMatchObject({ Avslut: 1, 'Aktiva kunder vid periodstart': 2, 'Kundbortfall (%)': 50 })
+  expect(Object.keys(result).filter((k) => /utflytt|leverantörsbyte|uppsagda/i.test(k))).toEqual([])
+})

@@ -1,0 +1,214 @@
+import { tenantSelect, type TenantSelectQuery } from '@/lib/supabase/tenantQuery'
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import { strictIsoDate } from '@/lib/time/stockholm'
+
+type Period = { from: string; to: string; start: string; end: string }
+type Metric = Record<string, number | null>
+type Filter = (query: TenantSelectQuery) => TenantSelectQuery
+const customerKeys = [
+  'Nya kunder vid första leveransstart',
+  'Avslut',
+  'Aktiva kunder vid periodstart',
+  'Aktiva kunder vid periodslut',
+  'Nettoförändring av aktiva kunder',
+  'Kundbortfall (%)',
+] as const
+
+async function readHistory(
+  companyId: string,
+  build: () => TenantSelectQuery,
+  consume: (row: Record<string, unknown>, customerId: string) => void,
+  allowUnlinked = false,
+): Promise<boolean> {
+  let cursor = ''
+  let seen = 0
+  let total: number | undefined
+  try {
+    for (let page = 0; page < 200; page++) {
+      const query = build().order('id', { ascending: true }).limit(500)
+      if (cursor) query.gt('id', cursor)
+      const { data, error, count } = await query
+      if (
+        error ||
+        !Array.isArray(data) ||
+        count === null ||
+        !Number.isSafeInteger(count) ||
+        count > 100_000 ||
+        count < data.length
+      )
+        return false
+      total ??= count
+      if (seen + count !== total) return false
+      for (const row of data as unknown as Record<string, unknown>[]) {
+        const { id, company_id, customer_id } = row
+        if (company_id !== companyId || typeof id !== 'string' || id <= cursor) return false
+        if (customer_id !== null) {
+          if (typeof customer_id !== 'string' || !customer_id) return false
+          consume(row, customer_id)
+        } else if (!allowUnlinked) return false
+        cursor = id
+        seen++
+      }
+      if (seen === total) break
+      if (!data.length) return false
+    }
+    return seen === total
+  } catch {
+    return false
+  }
+}
+
+async function firstSignatures(companyId: string, period: Period): Promise<number | null> {
+  const prior = new Set<string>()
+  const signed = new Set<string>()
+  const complete = await readHistory(
+    companyId,
+    () =>
+      tenantSelect(companyId, 'customer_contracts', 'id,company_id,customer_id,signed_at', { count: 'exact' }).lt(
+        'signed_at',
+        period.end,
+      ),
+    (row, customerId) => {
+      const signedAt = typeof row.signed_at === 'string' ? Date.parse(row.signed_at) : NaN
+      if (!Number.isFinite(signedAt)) throw new Error('Ogiltig signeringstid')
+      if (signedAt < Date.parse(period.start)) prior.add(customerId)
+      else signed.add(customerId)
+    },
+    true,
+  )
+  if (!complete) return null
+  for (const id of prior) signed.delete(id)
+  return signed.size
+}
+
+// Match gridex_customer_portfolio_monthly_internal for arbitrary day ranges.
+// The first and last period must be resolved over the whole customer history,
+// including other points, gaps and future continuations.
+async function customerCounts(companyId: string, period: Period): Promise<Metric> {
+  const unknown = Object.fromEntries(customerKeys.map((key) => [key, null]))
+  const customers = new Map<string, { first: string; last: string | null; opening: boolean; closing: boolean }>()
+  const complete = await readHistory(
+    companyId,
+    () =>
+      tenantSelect(companyId, 'customer_supply_periods', 'id,company_id,customer_id,start_date,end_date', {
+        count: 'exact',
+      }).neq('status', 'cancelled'),
+    ({ start_date, end_date }, customer_id) => {
+      const start = strictIsoDate(start_date)
+      const end = end_date === null ? null : strictIsoDate(end_date)
+      if (end && end < start) throw new Error('Ogiltig period')
+      const span = customers.get(customer_id) ?? { first: start, last: end, opening: false, closing: false }
+      if (start < span.first) span.first = start
+      if (!end || (span.last && end > span.last)) span.last = end
+      span.opening ||= start < period.from && (!end || end >= period.from)
+      span.closing ||= start <= period.to && (!end || end > period.to)
+      customers.set(customer_id, span)
+    },
+  )
+  if (!complete) return unknown
+  let starts = 0,
+    ends = 0,
+    opening = 0,
+    closing = 0
+  for (const span of customers.values()) {
+    if (span.first >= period.from && span.first <= period.to) starts++
+    if (span.last && span.last >= period.from && span.last <= period.to) ends++
+    if (span.opening) opening++
+    if (span.closing) closing++
+  }
+  return {
+    [customerKeys[0]]: starts,
+    [customerKeys[1]]: ends,
+    [customerKeys[2]]: opening,
+    [customerKeys[3]]: closing,
+    [customerKeys[4]]: closing - opening,
+    [customerKeys[5]]: opening ? Math.round((ends * 10000) / opening) / 100 : null,
+  }
+}
+
+// Server only. Pass a company from the authenticated portfolio scope, never a request parameter.
+export async function readActivityMetrics(
+  companyId: string,
+  period: Period,
+): Promise<Record<string, number | null>> {
+  if (!companyId?.trim() || companyId !== companyId.trim()) throw new Error('Ogiltigt bolag')
+  if (
+    strictIsoDate(period.from) > strictIsoDate(period.to) ||
+    !(Date.parse(period.start) < Date.parse(period.end))
+  ) {
+    throw new Error('Ogiltig period')
+  }
+  const instant = (q: TenantSelectQuery, field: string) => q.gte(field, period.start).lt(field, period.end)
+  const day = (q: TenantSelectQuery, field: string) => q.gte(field, period.from).lte(field, period.to)
+  const values = (q: TenantSelectQuery) =>
+    instant(q, 'period_start').eq('revision_status', 'current').neq('status', 'quarantined')
+  const tasks: [string, string, Filter][] = [
+    ['Mätvärden för perioden (aktuella versioner)', 'normalized_metering_values', values],
+    [
+      'Preliminära eller beräknade mätvärden',
+      'normalized_metering_values',
+      (q) =>
+        values(q).or(
+          'quality_status.ilike.estimated,quality_status.ilike.preliminary,quality_status.ilike.temp,quality_status.ilike.temporary,quality_status.ilike.calculated',
+        ),
+    ],
+    ['Reviderade mätvärden', 'normalized_metering_values', (q) => values(q).gt('revision_number', 1)],
+    [
+      'Saknade mätserier för perioden, öppna nu',
+      'metering_series_watch',
+      (q) => day(q, 'measurement_day').in('status', ['saknas', 'efterlys', 'forsenad']),
+    ],
+    ['Skapade fullmakter', 'powers_of_attorney', (q) => instant(q, 'created_at')],
+    ['Signerade fullmakter', 'powers_of_attorney', (q) => instant(q, 'signed_at')],
+    ['Återkallade fullmakter', 'powers_of_attorney', (q) => instant(q, 'revoked_at')],
+    ['Fullmakter med status skickad nu', 'powers_of_attorney', (q) => q.eq('status', 'sent')],
+    ['Fullmakter med status aktiv nu', 'powers_of_attorney', (q) => q.eq('status', 'active')],
+    ['Fullmakter med status utgången nu', 'powers_of_attorney', (q) => q.eq('status', 'expired')],
+    ['Registrerade kundposter', 'customers', (q) => instant(q, 'created_at')],
+    ['Signerade avtal', 'customer_contracts', (q) => instant(q, 'signed_at')],
+    ['Aktiva avtal nu', 'customer_contracts', (q) => q.eq('status', 'active')],
+    ['Aktiva mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'active')],
+    ['Avslutade mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'ended')],
+  ]
+  // Count parent points via the composite tenant FK, regardless of how many
+  // normalized rows belong to one point. No meter payloads leave PostgREST.
+  const pointCounts = async () => {
+    try {
+      const { count, error } = await tenantSelect(
+        companyId,
+        'metering_points',
+        'id,observations:normalized_metering_values!normalized_metering_values_company_meter_fkey!inner(id)',
+        { head: true, count: 'exact' },
+      )
+        .eq('observations.company_id', companyId)
+        .eq('observations.revision_status', 'current')
+        .neq('observations.status', 'quarantined')
+        .gte('observations.period_start', period.start)
+        .lt('observations.period_start', period.end)
+      if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return count
+    } catch {
+      return null
+    }
+    return null
+  }
+  const [customers, signings, points, counts] = await Promise.all([
+    customerCounts(companyId, period),
+    firstSignatures(companyId, period),
+    pointCounts(),
+    mapWithConcurrency(tasks, 3, async ([key, table, apply]) => {
+      try {
+        const { count, error } = await apply(tenantSelect(companyId, table, 'id', { head: true, count: 'exact' }))
+        if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return [key, count] as const
+      } catch {
+        // An unavailable source is not an empty cohort.
+      }
+      return [key, null] as const
+    }),
+  ])
+  return {
+    ...customers,
+    'Nya kunder vid första signering': signings,
+    'Unika mätpunkter med mätvärden': points,
+    ...Object.fromEntries(counts),
+  }
+}
