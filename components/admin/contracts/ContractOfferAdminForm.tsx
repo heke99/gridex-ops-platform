@@ -673,8 +673,8 @@ export default function ContractOfferAdminForm({
         </p>
         <h3 className="mt-1 font-black text-sky-950">Avgifter</h3>
         <p className="mt-1 text-xs leading-5 text-sky-900">
-          För ett normalt avtal räcker månadsavgift och fakturaavgift. Övriga
-          avgifter ligger under valfria inställningar.
+          För ett normalt avtal räcker månadsavgiften. Fakturaavgiften är
+          alltid 0 kr. Övriga avgifter ligger under valfria inställningar.
         </p>
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
           <WebsitePricingField
@@ -705,8 +705,9 @@ export default function ContractOfferAdminForm({
             required
             type="number"
             min={0}
+            max={0}
             step={0.01}
-            helpText="Ange alltid ett värde. Skriv 0 när avtalet är avgiftsfritt."
+            helpText="Elavtal får inte ha någon avgift för fakturan. Fältet ska vara 0. En fast avgift läggs in som månadsavgift."
           />
         </div>
 

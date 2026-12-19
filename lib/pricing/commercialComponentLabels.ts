@@ -92,10 +92,14 @@ export function lifecyclesForUnit(unit: Unit): CommercialComponentLifecycle[] {
 /**
  * Units offered for a row. A row per event bills only when its event is set,
  * which the editor cannot do, so it is offered only to rows that already have it.
+ * A fee per invoice is not allowed on an electricity contract (AVT-059), so
+ * "kr per faktura" is shown only on a stored row that already has it, where
+ * saving then explains what to change.
  */
 export function unitsForRow(current: Unit): Unit[] {
   return COMPONENT_UNITS.filter(
-    (unit) => unit !== "sek_event" || current === "sek_event",
+    (unit) =>
+      (unit !== "sek_event" && unit !== "sek_invoice") || current === unit,
   );
 }
 

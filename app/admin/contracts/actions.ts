@@ -13,6 +13,7 @@ import { isCompanyWritableInTenantWorkspace } from "@/lib/tenant/lifecycle";
 import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
 import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
 import { buildCanonicalContractPricingCommand } from "@/lib/pricing/canonicalInvoiceFee";
+import { commercialRowInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
 import {
   commercialComponentAsPriceComponent,
   unitLifecycleConflict,
@@ -212,6 +213,9 @@ async function saveContractOfferActionImpl(
     );
     if (lifecycleProblem)
       throw new Error(`${component.customer_name}: ${lifecycleProblem}`);
+    const invoiceFeeProblem = commercialRowInvoiceFeeProblem(component);
+    if (invoiceFeeProblem)
+      throw new Error(`${component.customer_name}: ${invoiceFeeProblem}`);
   }
 
   const normalizedPricing = normalizeContractPricing({

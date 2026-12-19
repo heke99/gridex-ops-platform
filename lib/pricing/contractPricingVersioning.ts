@@ -1,5 +1,11 @@
 import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
+// AVT-059: the same text as ELECTRICITY_INVOICE_FEE_FORBIDDEN in
+// electricityInvoiceFee.ts. Kept here because the staging and regression
+// scripts load this file with only "@/lib/pricing/vat" resolvable.
+const INVOICE_FEE_FORBIDDEN =
+  "Elavtal får inte ha någon avgift för fakturan. Ange 0 kr i fakturaavgift. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+
 export type ContractPricingModel =
   | "spot"
   | "variable_monthly"
@@ -448,6 +454,9 @@ function parseOptionalFeeLines(
       integer: true,
     }) ?? 900 + index;
     const vatTreatment = String(row.vat_treatment ?? "standard");
+    // AVT-059: an optional fee charged per invoice is an invoice fee.
+    if (amount > 0 && (unit === "sek_invoice" || lifecycle === "per_invoice"))
+      throw new Error(`${name}: ${INVOICE_FEE_FORBIDDEN}`);
 
     return {
       component_code: String(row.id ?? `optional_${index + 1}`),
@@ -559,6 +568,9 @@ export function normalizeContractPricing(
   const invoiceFeeSek = optionalNumber(input.invoiceFeeSek, "Fakturaavgift", {
     min: 0,
   });
+  // AVT-059: an electricity contract may not charge for the invoice.
+  if (invoiceFeeSek !== null && invoiceFeeSek > 0)
+    throw new Error(INVOICE_FEE_FORBIDDEN);
   const markupOrePerKwh = optionalNumber(
     input.markupOrePerKwh,
     "Generellt påslag",

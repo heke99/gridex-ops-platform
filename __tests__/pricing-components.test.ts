@@ -112,8 +112,8 @@ describe("calculatePriceComponents", () => {
     expect(fullLines[0].amountExVat).toBeCloseTo(62, 2);
   });
 
-  it("charges an invoice fee once", () => {
-    const { lines } = calculatePriceComponents({
+  it("never charges an invoice fee (AVT-059)", () => {
+    const { lines, errors } = calculatePriceComponents({
       underlay: underlay(),
       components: [
         component({
@@ -128,11 +128,11 @@ describe("calculatePriceComponents", () => {
       vatRate: 0.25,
     });
 
-    expect(lines).toHaveLength(1);
-    expect(lines[0].amountExVat).toBeCloseTo(29, 2);
+    expect(lines).toHaveLength(0);
+    expect(errors).toEqual([expect.stringMatching(/avgift för fakturan/)]);
   });
 
-  it("calculates a hidden canonical invoice fee and preserves zero", () => {
+  it("blocks a hidden canonical invoice fee and preserves zero", () => {
     const hidden = component({
       componentType: "invoice_fee",
       name: "Fakturaavgift",
@@ -143,18 +143,15 @@ describe("calculatePriceComponents", () => {
         visibility: { website_card: false, quote_breakdown: true },
       },
     });
-    const { lines } = calculatePriceComponents({
+    const { lines, errors } = calculatePriceComponents({
       underlay: underlay(),
       components: [hidden],
       baseAmountExVat: 0,
       vatRate: 0.25,
     });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({
-      amountExVat: 19,
-      vatAmount: 4.75,
-      amountIncVat: 23.75,
-    });
+    // AVT-059: hidden or not, a fee for the invoice is not charged.
+    expect(lines).toHaveLength(0);
+    expect(errors).toHaveLength(1);
 
     const zero = calculatePriceComponents({
       underlay: underlay(),

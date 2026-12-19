@@ -1,3 +1,5 @@
+import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
+
 export type InvoiceFeeReadinessCode =
   "invoice_fee_missing" | "invoice_fee_conflict" | "invoice_fee_ambiguous";
 
@@ -68,6 +70,10 @@ export function parseCanonicalInvoiceFee(
   }
   if (parsed < 0) {
     throw new Error("Fakturaavgift kan inte vara negativ.");
+  }
+  // AVT-059: an electricity contract may not charge for the invoice.
+  if (parsed > 0) {
+    throw new Error(ELECTRICITY_INVOICE_FEE_FORBIDDEN);
   }
   return parsed;
 }

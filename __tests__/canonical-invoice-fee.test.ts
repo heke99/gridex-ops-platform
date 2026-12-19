@@ -39,8 +39,11 @@ describe("canonical invoice fee", () => {
     });
   });
 
-  it("preserves a positive fee", () => {
-    expect(parseCanonicalInvoiceFee("19", { required: true })).toBe(19);
+  it("refuses a positive fee for a new contract but still reads a stored one", () => {
+    // AVT-059: an electricity contract may not charge for the invoice.
+    expect(() => parseCanonicalInvoiceFee("19", { required: true })).toThrow(
+      /avgift för fakturan/,
+    );
     expect(canonicalInvoiceFeeFromSnapshot(snapshot(19))).toBe(19);
   });
 

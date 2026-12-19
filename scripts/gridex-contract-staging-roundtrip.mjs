@@ -72,7 +72,8 @@ const expected = {
   contract_type: "variable_hourly",
   customer_type: "both",
   monthly_fee_sek: 49.75,
-  invoice_fee_sek: 19.25,
+  // AVT-059: an electricity contract has no invoice fee.
+  invoice_fee_sek: 0,
   spot_markup_ore_per_kwh: 4.125,
   variable_fee_ore_per_kwh: 1.375,
   discount_value: 10,

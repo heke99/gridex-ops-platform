@@ -13,6 +13,7 @@ import {
   normalizePricingUnitForComponent,
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
+import { separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
@@ -284,6 +285,20 @@ export function calculatePriceComponents(input: {
         input.underlay.contractEvent !==
           metadataString(component.metadata, "event"))
     ) {
+      continue;
+    }
+    // AVT-059: the final check for every channel. A separate charge for the
+    // electricity invoice never becomes a row; the run fails instead.
+    const invoiceFeeProblem = separateInvoiceFeeProblem({
+      componentCode: component.componentCode,
+      componentType: component.componentType,
+      unit: component.unit,
+      lifecycle: component.lifecycle ?? metadataString(component.metadata, "lifecycle"),
+      calculationType: component.calculationType,
+      amount: component.amount,
+    });
+    if (invoiceFeeProblem) {
+      errors.push(`${component.name}: ${invoiceFeeProblem}`);
       continue;
     }
     const type = normalizedCalculationType(component);
