@@ -1,0 +1,71 @@
+diff --git a/__tests__/qb9-customer-card-pending-credit-wiring.test.ts b/__tests__/qb9-customer-card-pending-credit-wiring.test.ts
+new file mode 100644
+index 0000000000..6c964eaf2c
+--- /dev/null
++++ b/__tests__/qb9-customer-card-pending-credit-wiring.test.ts
+@@ -0,0 +1,15 @@
++// QB8-2 (owner decision 2026-12-19): staff see on the customer card the credit that will be deducted from the
++// next invoice. The card's behaviour is proven in qb8-customer-pending-credit-card.test.ts; this checks that the
++// customer page mounts it in the billing tab with the customer's own company (not the selected company) and the
++// same billing read right as the billing card. A full page render needs the whole customer-card IO graph.
++import fs from 'node:fs'
++import { expect, it } from 'vitest'
++
++it('mounts the pending credit card in the billing tab with the customer company and billing read right', () => {
++  const source = fs.readFileSync('app/admin/customers/[id]/page.part-4.tsx', 'utf8')
++  expect(source).toContain('import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"')
++  const billingTab = source.slice(source.indexOf('{activeTab === "billing-metering" ? ('), source.indexOf('{isPlatformAdmin && activeTab === "analytics" ? ('))
++  expect(billingTab).toContain('<CustomerBillingMeteringCard')
++  expect(billingTab).toContain('<CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />')
++  expect(billingTab.indexOf('<CustomerBillingMeteringCard')).toBeLessThan(billingTab.indexOf('<CustomerPendingCreditCard'))
++})
+diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
+index f54f2ce37e..5a1e383174 100644
+--- a/app/admin/customers/[id]/page.part-4.tsx
++++ b/app/admin/customers/[id]/page.part-4.tsx
+@@ -31,6 +31,7 @@ import type { PowerOfAttorneyRow, CustomerAuthorizationDocumentRow, CustomerBloc
+ import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
+ import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
+ import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
++import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
+ import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
+ import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
+ import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
+@@ -1088,20 +1089,23 @@ export async function CustomerAdminDetailPage({
+           title="Fakturering"
+           description="Status för mätvärden, fakturaunderlag och fakturapartner."
+         >
+-          <CustomerBillingMeteringCard
+-            customerId={id}
+-            canReadBilling={canReadBilling}
+-            billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
+-            meterImportOutcomes={meterImportOutcomes}
+-            sites={sites}
+-            meteringPoints={meteringPoints}
+-            gridOwners={gridOwners}
+-            dataRequests={dataRequests}
+-            meteringValues={meteringValues}
+-            billingUnderlays={billingUnderlays}
+-            outboundRequests={outboundRequests}
+-            isPlatformAdmin={isPlatformAdmin}
+-          />
++          <div className="space-y-6">
++            <CustomerBillingMeteringCard
++              customerId={id}
++              canReadBilling={canReadBilling}
++              billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
++              meterImportOutcomes={meterImportOutcomes}
++              sites={sites}
++              meteringPoints={meteringPoints}
++              gridOwners={gridOwners}
++              dataRequests={dataRequests}
++              meteringValues={meteringValues}
++              billingUnderlays={billingUnderlays}
++              outboundRequests={outboundRequests}
++              isPlatformAdmin={isPlatformAdmin}
++            />
++            <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
++          </div>
+         </SectionAnchor>
+       ) : null}
+ 

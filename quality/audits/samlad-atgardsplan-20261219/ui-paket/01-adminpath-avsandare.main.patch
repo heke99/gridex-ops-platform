@@ -1,0 +1,12 @@
+diff --git a/lib/admin/adminPathAccess.ts b/lib/admin/adminPathAccess.ts
+index 8b352b8cfb..d4aec04b40 100644
+--- a/lib/admin/adminPathAccess.ts
++++ b/lib/admin/adminPathAccess.ts
+@@ -67,6 +67,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
+   // requireAdminPageAccess, then every company role is redirected to /admin.
+   '/admin/company-actor-status': platform,
+   '/admin/company-settings': key('company.settings'),
++  '/admin/company-settings/avsandare-och-f-skatt': key('company.settings'),
+   '/admin/contracts': anyOf('contracts.read'),
+   '/admin/contracts/villkorsandring': key('contracts.catalog'),
+   '/admin/controltower': key('operations.control_tower'),
