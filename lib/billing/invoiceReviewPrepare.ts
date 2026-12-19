@@ -298,7 +298,7 @@ export class InvoiceBillingSettingsNotFrozenError extends Error {
   readonly settingsPath = BILLING_SETTINGS_PATH
   constructor(readonly code: 'invoice_billing_settings_missing' | 'invoice_billing_configuration_not_frozen') {
     super(code === 'invoice_billing_settings_missing'
-      ? `Bolagets betalvillkor eller fakturaprofil saknas, så fakturan kan inte beredas. Ange dem under Fakturering → Faktureringsinställningar (${BILLING_SETTINGS_PATH}) och bered fakturan igen.`
+      ? `Bolagets betalvillkor eller fakturaprofil saknas, så fakturan kan inte beredas. Ange dem under Fakturering → Fakturainställningar (${BILLING_SETTINGS_PATH}) och bered fakturan igen.`
       : 'Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen.')
     this.name = 'InvoiceBillingSettingsNotFrozenError'
   }

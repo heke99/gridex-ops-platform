@@ -49,7 +49,7 @@ beforeAll(async () => {
 }, 120_000)
 function actAsAdminOf(companyId: string | null) {
   io.guard = { userId: '23000000-0000-4000-8000-0000000005b1', companyId, roles: ['admin'], isPlatformAdmin: false,
-    permissions: ['metering.write', 'billing_underlay.write', 'billing_underlay.read', 'billing_underlay.export'] }
+    permissions: ['metering.write', 'billing_underlay.write', 'billing_underlay.read', 'billing_underlay.export', 'billing.settings.manage'] }
 }
 beforeEach(() => { io.calls = [] })
 const json = (url: string, body: Row) => new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })

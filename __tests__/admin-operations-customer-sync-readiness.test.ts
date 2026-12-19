@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import OperationsSyncPage from '@/app/admin/operations/sync/page'
 
@@ -12,7 +12,11 @@ const backend = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: backend.guard, isPlatformAdminContext: () => false }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminPageKeyAccess: backend.guard,
+  requireAdminAccess: vi.fn(async () => ({ userId: id(10), permissions: ['customers.read'] })),
+  isPlatformAdminContext: () => false,
+}))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: vi.fn(async () => ({ companyId: company, isPlatformAdmin: false })),
 }))
@@ -78,7 +82,9 @@ function power(changes: Record<string, unknown> = {}) {
 }
 
 async function renderBoard() {
-  const html = renderToStaticMarkup(await OperationsSyncPage())
+  const stream = await renderToReadableStream(await OperationsSyncPage())
+  await stream.allReady
+  const html = await new Response(stream).text()
   const article = html.match(/<article\b[^>]*>(.*?)<\/article>/)?.[1]
   expect(article).toContain('Syntetisk synkkund')
   return { html, article }

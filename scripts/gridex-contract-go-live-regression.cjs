@@ -275,7 +275,7 @@ includesAll(tenantActions, [
   "gridex_unpublish_contract_channel",
   "gridex_remove_internal_contract_offer",
   "source_contract_offer_id",
-  "requireContractPermissionAction",
+  "requireContractPermissionForCompany",
 ], "company page uses canonical channel commands");
 check(!tenantActions.includes("normalizeContractPricing"), "company page cannot create a parallel price model");
 check(!tenantActions.includes("gridex_publish_contract_version"), "company page cannot create a parallel public product");

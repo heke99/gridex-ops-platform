@@ -58,7 +58,7 @@ async function readInvoiceMonthCommandScope(formData: FormData) {
     .eq('id', companyId)
     .maybeSingle()
   if (company.error) throw company.error
-  if (!company.data) throw new Error('Tenant saknas.')
+  if (!company.data) throw new Error('Välj bolag först.')
   const { environment, provider } = requireTenantInvoiceProvider(company.data)
   if (!exactApprovalField(formData, 'expected_provider', provider)
       || !exactApprovalField(formData, 'expected_environment', environment)) {

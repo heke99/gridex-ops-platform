@@ -72,7 +72,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const fileValue = formData.get("document_file");
 
   if (!customerId) {
-    throw new Error("Customer ID saknas");
+    throw new Error("Kunden kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   if (!(fileValue instanceof File) || fileValue.size === 0) {
@@ -191,8 +191,11 @@ export async function runSwitchReadinessAction(
   const customerId = formValue(formData, "customer_id") ?? "";
   const siteId = formValue(formData, "site_id") ?? "";
 
-  if (!customerId || !siteId) {
-    throw new Error("Customer ID eller site ID saknas");
+  if (!customerId) {
+    throw new Error("Kunden kunde inte hittas. Ladda om sidan och försök igen.");
+  }
+  if (!siteId) {
+    throw new Error("Anläggningen kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
@@ -252,8 +255,11 @@ export async function createSupplierSwitchRequestAction(
     formValue(formData, "requested_start_date"),
   );
 
-  if (!customerId || !siteId) {
-    throw new Error("Customer ID eller site ID saknas");
+  if (!customerId) {
+    throw new Error("Kunden kunde inte hittas. Ladda om sidan och försök igen.");
+  }
+  if (!siteId) {
+    throw new Error("Anläggningen kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
@@ -571,8 +577,8 @@ export function customerOperationActionError(error: unknown, fallback: string): 
     return {
       ok: false,
       status: "error",
-      title: "Kundautomation behöver en systemuppdatering",
-      message: `Databasschemat för kundautomation saknas eller är inte uppdaterat. Kör den senaste OPS-migrationen. Referens: ${traceId}`,
+      title: "Åtgärden kunde inte slutföras",
+      message: `Något gick fel. Kontakta support och ange referens ${traceId}.`,
     };
   }
   if (/nätägare|nätområde|papilite|address|adress/i.test(message)) {

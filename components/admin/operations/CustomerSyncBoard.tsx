@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import type { CustomerSyncBuildResult, CustomerSyncProfile, CustomerSyncSignal } from '@/lib/operations/customerSync'
 
 type Props = {
@@ -50,7 +51,7 @@ function Kpi({ label, value, hint }: { label: string; value: number; hint: strin
  )
 }
 
-function CompactProfileCard({ profile }: { profile: CustomerSyncProfile }) {
+function CompactProfileCard({ profile, showContactDetails }: { profile: CustomerSyncProfile; showContactDetails: boolean }) {
  const visibleIssues = [...profile.blockers, ...profile.warnings].slice(0, 3)
 
  return (
@@ -64,7 +65,7 @@ function CompactProfileCard({ profile }: { profile: CustomerSyncProfile }) {
  {profile.customerName}
  </Link>
  <p className="mt-1 text-sm text-slate-700 ">
- {profile.customerNumber ?? 'Kundnummer saknas'} · {profile.email ?? 'e-post saknas'}
+ {profile.customerNumber ?? 'Kundnummer saknas'} · {showContactDetails ? (profile.email ?? 'e-post saknas') : 'Kontaktuppgifter visas för roller med kundläsrätt'}
  </p>
  </div>
 
@@ -119,9 +120,34 @@ function CompactProfileCard({ profile }: { profile: CustomerSyncProfile }) {
  )
 }
 
-export default function CustomerSyncBoard({ result, limit = 10 }: Props) {
+/** H29: identity keys that are customer contact or identity details, not sync keys. */
+const CONTACT_IDENTITY_LABELS: ReadonlySet<string> = new Set(['E-post', 'Personnr', 'Org.nr', 'Adress'])
+
+export function withoutContactDetails(profile: CustomerSyncProfile): CustomerSyncProfile {
+ return {
+ ...profile,
+ email: null,
+ identityKeys: profile.identityKeys.filter((key) => !CONTACT_IDENTITY_LABELS.has(key.label)),
+ }
+}
+
+/**
+ * H29: the page opens for roles without customer read access (pricing.read, communication.read),
+ * and the database lets every member read customer rows. Contact and identity details are shown
+ * only with customers.read in the selected company, or to a platform admin. Resolved on the
+ * server, so hidden values never reach the browser.
+ */
+export default async function CustomerSyncBoard(props: Props) {
+ const viewer = await requireAdminAccess()
+ const showContactDetails = isPlatformAdminContext(viewer) || viewer.permissions.includes('customers.read')
+ return <CustomerSyncBoardView {...props} showContactDetails={showContactDetails} />
+}
+
+function CustomerSyncBoardView({ result, limit = 10, showContactDetails }: Props & { showContactDetails: boolean }) {
  const { summary } = result
- const profiles = result.profiles.slice(0, limit)
+ const profiles = result.profiles
+ .slice(0, limit)
+ .map((profile) => (showContactDetails ? profile : withoutContactDetails(profile)))
 
  return (
  <section className="space-y-6">
@@ -162,7 +188,7 @@ export default function CustomerSyncBoard({ result, limit = 10 }: Props) {
  </div>
  ) : (
  profiles.map((profile) => (
- <CompactProfileCard key={profile.customerId} profile={profile} />
+ <CompactProfileCard key={profile.customerId} profile={profile} showContactDetails={showContactDetails} />
  ))
  )}
  </div>

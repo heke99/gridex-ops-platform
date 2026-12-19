@@ -66,7 +66,7 @@ export async function mergeCustomersAction(formData: FormData) {
   })
   if (error) {
     if (error.message === 'customer_merge_source_not_found_for_tenant') {
-      throw new Error('Merge mellan olika bolag/tenants är blockerad.')
+      throw new Error('Kunder i olika bolag kan inte slås ihop.')
     }
     throw error
   }

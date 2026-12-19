@@ -169,7 +169,7 @@ export async function updateOperationTaskStatusFromAdminAction(
 
   const taskId = formValue(formData, 'task_id') ?? ''
   const status = requireTaskStatus(formValue(formData, 'status'))
-  if (!taskId) throw new Error('Task ID saknas')
+  if (!taskId) throw new Error('Uppgiften kunde inte hittas. Ladda om sidan och försök igen.')
 
   let taskQuery = supabase.from('customer_operation_tasks').select('company_id').eq('id', taskId)
   if (scope.companyId) taskQuery = taskQuery.eq('company_id', scope.companyId)
@@ -220,7 +220,7 @@ export async function updateSupplierSwitchStatusFromAdminAction(
   const failureReason = formValue(formData, 'failure_reason')?.trim() || null
   const externalReference = formValue(formData, 'external_reference')?.trim() || null
 
-  if (!requestId) throw new Error('Switch request ID saknas')
+  if (!requestId) throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   if (!isManualSwitchStatusSelection(status)) throw new Error('Välj en giltig manuell switchstatus.')
   const reloadMessage = 'Ladda om ärendet och kontrollera aktuell status innan du sparar.'
   if (!canEditManualSwitchStatus(expectedStatus) || !expectedUpdatedAt) throw new Error(reloadMessage)
@@ -277,7 +277,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
   const requestId = formValue(formData, 'request_id') ?? ''
 
   if (!requestId) {
-    throw new Error('Switch request ID saknas')
+    throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const request = await getSupplierSwitchRequestById(supabase, requestId)
@@ -412,7 +412,7 @@ export async function finalizeSupplierSwitchExecutionAction(
   const requestId = formValue(formData, 'request_id') ?? ''
 
   if (!requestId) {
-    throw new Error('Switch request ID saknas')
+    throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   }
 
   const result = await finalizeSupplierSwitchExecution(supabase, {

@@ -48,6 +48,8 @@ export async function GET(request: Request) {
   }
 }
 
+const PERIOD_REOPEN_PERMISSIONS = ['billing_underlay.export', 'billing.settings.manage'] as const
+
 export async function POST(request: Request) {
   const access = await requireAdminApiAccess(['billing_underlay.export'])
   if (access.response) return access.response
@@ -69,6 +71,14 @@ export async function POST(request: Request) {
     }
 
     if (action === 'unlock' || action === 'reopen') {
+      // F014: reopening also unlocks the month's price lock and pricing runs. Locking needs
+      // billing_underlay.export; reopening needs the billing administration right as well.
+      if (!access.guard.isPlatformAdmin && !PERIOD_REOPEN_PERMISSIONS.every((permission) => access.guard.permissions.includes(permission))) {
+        return NextResponse.json(
+          { error: 'Du saknar behörighet att öppna en låst fakturaperiod. Be en bolagsadministratör om hjälp.' },
+          { status: 403 },
+        )
+      }
       const lock = await unlockBillingPeriod({
         companyId,
         billingMonth,

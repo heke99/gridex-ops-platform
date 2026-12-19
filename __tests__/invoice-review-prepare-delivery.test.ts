@@ -1023,7 +1023,7 @@ describe('single invoice preparation freezes the company billing terms and profi
         const result = await run();
         expect(result).toMatchObject({ created: 0, failed: 1 });
         expect(result.errors[0].error).toContain('/admin/billing/settings');
-        expect(result.errors[0].error).toContain('Faktureringsinställningar');
+        expect(result.errors[0].error).toContain('Fakturering → Fakturainställningar');
         expect(state.freezes).toHaveLength(1);
         expect(state.calls).toEqual([]);
     });

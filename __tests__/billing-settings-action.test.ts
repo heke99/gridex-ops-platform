@@ -117,7 +117,7 @@ describe('saveBillingSettingsAction', () => {
   it('saves through the single native writer with the server company, actor and expected revision', async () => {
     await expect(saveBillingSettingsAction(IDLE_BILLING_SETTINGS_STATE, form({ payment_terms_due_days: '20', distribution_method: 'email' }))).resolves.toEqual({
       status: 'saved', revision: 1,
-      message: 'Faktureringsinställningarna sparades (version 1). De gäller fakturor som bereds från och med nu; redan beredda fakturor behåller sina värden.',
+      message: 'Fakturainställningarna sparades (version 1). De gäller fakturor som bereds från och med nu; redan beredda fakturor behåller sina värden.',
     })
     expect(io.rpcCalls).toEqual([{
       name: 'gridex_save_company_billing_settings_v1',
@@ -141,7 +141,7 @@ describe('saveBillingSettingsAction', () => {
     [{ code: '40001', message: 'billing_settings_revision_conflict' }, 'Inställningarna har ändrats av någon annan sedan sidan visades. Ladda om sidan och gör ändringen igen.'],
     [{ code: '22023', message: 'billing_settings_invalid' }, 'Inställningarna kunde inte valideras. Kontrollera fälten och försök igen.'],
     [{ code: '55000', message: 'billing_settings_company_not_operational' }, 'Bolaget är inte i drift. Inställningarna kan inte ändras just nu.'],
-    [{ code: 'XX000', message: 'connection reset' }, 'Faktureringsinställningarna kunde inte sparas. Försök igen.'],
+    [{ code: 'XX000', message: 'connection reset' }, 'Fakturainställningarna kunde inte sparas. Försök igen.'],
   ])('maps the native refusal %j to a clear message', async (error, message) => {
     io.rpcResult = { data: null, error }
     await expect(saveBillingSettingsAction(IDLE_BILLING_SETTINGS_STATE, form())).resolves.toEqual({ status: 'error', message })

@@ -46,7 +46,7 @@ export async function createGridOwnerDataRequestAction(
   const customerId = normalizeUuidOrNull(formValue(formData, "customer_id"), "customer_id");
 
   if (!customerId) {
-    throw new Error("Customer ID saknas");
+    throw new Error("Kunden kunde inte hittas. Ladda om sidan och försök igen.");
   }
 
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
