@@ -22,7 +22,7 @@ type CustomerOptionPayload = {
  last_name: string | null
  company_name: string | null
  org_number: string | null
- personal_number: string | null
+ personal_number_masked: string | null
  } | null
  suppliers: SupplierOption[]
  ownSupplier: SupplierOption | null
@@ -97,7 +97,7 @@ export default function CustomerSwitchCreatePanel({
 
  if (customer.customer_type === 'private') {
  const name = [customer.first_name, customer.last_name].filter(Boolean).join(' ')
- return `${name || 'Privatkund'}${customer.personal_number ? ` • ${customer.personal_number}` : ''}`
+ return `${name || 'Privatkund'}${customer.personal_number_masked ? ` • ${customer.personal_number_masked}` : ''}`
  }
 
  return `${customer.company_name || 'Organisationskund'}${customer.org_number ? ` • ${customer.org_number}` : ''}`

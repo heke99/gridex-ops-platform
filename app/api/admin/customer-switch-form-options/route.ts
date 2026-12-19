@@ -10,6 +10,7 @@ import {
   type OwnElectricitySupplierResolution,
 } from '@/lib/masterdata/selfSupplier'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
+import { maskIdentityNumber } from '@/lib/customer-service/identityChange'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,8 +87,18 @@ export async function GET(request: NextRequest) {
       }
     : null
 
+  // F011: the form only labels the customer. Like the customer card, it gets the last four digits
+  // of a personal number, never the full number.
+  const customerRow = customerResponse.data as (Record<string, unknown> & { personal_number?: string | null }) | null
+  const customer = customerRow
+    ? (({ personal_number: personalNumber, ...rest }) => ({
+        ...rest,
+        personal_number_masked: maskIdentityNumber(personalNumber ?? null),
+      }))(customerRow)
+    : null
+
   return NextResponse.json({
-    customer: customerResponse.data,
+    customer,
     suppliers: (suppliersResponse.data ?? []) as SupplierOption[],
     ownSupplier,
     ownSupplierResolution:
