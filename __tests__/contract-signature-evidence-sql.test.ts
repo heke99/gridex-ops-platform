@@ -281,6 +281,8 @@ describe('"Stämmer inte" stops the signing and records a staff follow-up in the
       from public.customer_contract_signature_requests order by token_hash`)
     expect(requests.filter((row) => row.company_id === A).every((row) => row.revoked)).toBe(true)
     expect(requests.find((row) => row.token_hash === tokenB)?.revoked).toBe(false)
+    // The 20261219481000 body only; 20261219500000 replaces it and moves the contract to signature_failed
+    // (contract-signing-identity-dispute-signature-failed-sql.test.ts).
     expect(await q(`select status from public.customer_contracts where id = $1`, [TA.contract])).toEqual([{ status: 'pending_signature' }])
     expect(await q(`select company_id, action, entity_id from public.audit_logs`))
       .toEqual([{ company_id: A, action: 'contract_signing_identity_disputed', entity_id: TA.contract }])

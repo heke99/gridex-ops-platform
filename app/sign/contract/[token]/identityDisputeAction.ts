@@ -5,8 +5,9 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { disputeSigningIdentity, signingIdentityDisputeFailureCode } from '@/lib/customer-contracts/signingIdentity'
 
 // 6B: the "Stämmer inte" button next to the masked personal number. The token
-// alone decides the company and contract (in the database); the result page
-// is the signing page, which shows the stop only when the link is revoked.
+// alone decides the company and contract (in the database), where the contract
+// moves to signature_failed; the result page is the signing page, which shows
+// "Signeringen misslyckades" only when the link is revoked.
 
 function firstForwardedIp(value: string | null): string | null {
   const first = value?.split(',')[0]?.trim()
