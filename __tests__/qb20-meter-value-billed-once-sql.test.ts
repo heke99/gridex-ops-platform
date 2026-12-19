@@ -21,7 +21,7 @@ const pointA = id(10), pointA2 = id(11), pointB = id(12)
 const valueX = id(20), valueY = id(21), valueZ = id(22)
 
 let db: PGlite
-afterEach(async () => { await db?.close() })
+afterEach(async () => { if (db && !db.closed) await db.close() })
 
 async function setup() {
   db = new PGlite()

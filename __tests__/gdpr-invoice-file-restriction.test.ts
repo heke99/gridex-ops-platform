@@ -189,6 +189,8 @@ vi.mock('@/lib/supabase/service', () => ({
                 return { data: { heldItemIds: (args.p_item_ids as string[]).filter(id => state.holds.has(id)), heldGroupInvoiceIds: [] }, error: null };
             }
             if (name === 'gridex_begin_invoice_file_transfer_v1') return { data: state.transfer, error: null };
+            // Row 4v: no credit notes to deduct in these fixtures.
+            if (name === 'gridex_invoice_file_credit_deductions_v1') return { data: [], error: null };
             if (name === 'gridex_record_invoice_file_rebuild_v1') {
                 return { data: { fileId: args.p_stopped_file_id, rebuiltFileId: args.p_rebuilt_file_id, replayed: false }, error: null };
             }

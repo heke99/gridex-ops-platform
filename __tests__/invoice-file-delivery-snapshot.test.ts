@@ -166,6 +166,8 @@ vi.mock('@/lib/supabase/service', () => ({
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: FileRpcArgs) {
             if (name === 'gridex_read_invoice_file_intent_v2') return { data: state.storedReceipt, error: null };
+            // Row 4v: no credit notes to deduct in these fixtures.
+            if (name === 'gridex_invoice_file_credit_deductions_v1') return { data: [], error: null };
             if (name !== 'gridex_write_invoice_file_intent_v2')
                 throw new Error('Unexpected RPC ' + name);
             state.calls.push({

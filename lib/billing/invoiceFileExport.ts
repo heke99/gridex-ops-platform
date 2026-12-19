@@ -21,6 +21,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
+import { parseCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
 
 /**
  * Invoice file export: for tenants whose invoice provider reads a file instead of an API.
@@ -68,6 +69,24 @@ export type InvoiceFileRow = {
   electricity?: InvoiceFileElectricity | null
   /** Nordfin client id, fixed when the file is created. */
   nordfin_client_id?: string | null
+  /**
+   * Row 4v (owner decision 2026-12-19): credit notes deducted on this invoice in the neutral file, exactly as
+   * the database derives them (gridex_invoice_file_credit_deductions_v1). The database allocates them when the
+   * file is created and refuses the file if they differ. `lines` and the amounts above stay the invoice's own.
+   */
+  credit_deductions?: InvoiceFileCreditDeduction[]
+  /** Deducted credit notes inc. VAT (positive); present only when something is deducted. */
+  credit_deducted_inc_vat?: number
+  /** The invoice's own total minus the deduction; what the customer is asked to pay. */
+  amount_to_pay_inc_vat?: number
+}
+
+export type InvoiceFileCreditDeduction = {
+  creditNumber: string
+  originalInvoiceNumber: string
+  /** Deducted on this invoice inc. VAT, negative, two decimals as written by the database. */
+  amountIncVat: string
+  rows: Array<{ rowReference: string; vatRate: string; amountExVat: string; vatAmount: string }>
 }
 
 export type InvoiceFileFacility = {
@@ -106,6 +125,8 @@ export type InvoiceFileReconciliation = {
   preliminary_kwh: number | null
   final_kwh: number | null
   difference_kwh: number | null
+  /** FK-10 N6: on a credit leg, the number of the invoice it credits. */
+  credited_invoice_number?: string | null
 }
 
 export type InvoiceFileElectricity = {
@@ -190,6 +211,48 @@ function approvedCustomerIdentity(item: Row, invoice: Row, customer: Row) {
     throw staleSelection()
   }
   return { number: snapshot.number, name: snapshot.name }
+}
+
+function creditDeductionUnreadable(): never {
+  throw new InvoiceProviderConfigError('invoice_file_credit_deduction_invalid', 'Kreditnotornas avdrag på fakturan kunde inte läsas. Ingen fil skapades.')
+}
+
+/**
+ * Row 4v: the credit deduction section of a neutral file row from the database's derivation. The strict
+ * reader checks every note and row; the written values are the database's own strings, so the file row
+ * equals what the allocation trigger re-derives. Nothing is computed here except the sum of the deduction.
+ */
+export function invoiceFileCreditSection(raw: unknown, invoiceAmountIncVat: unknown):
+  Pick<InvoiceFileRow, 'credit_deductions' | 'credit_deducted_inc_vat' | 'amount_to_pay_inc_vat'> {
+  try {
+    parseCapwayCreditDeductions(raw)
+  } catch {
+    creditDeductionUnreadable()
+  }
+  const notes = (raw as Row[]).map(note => ({
+    creditNumber: note.creditNumber as string,
+    originalInvoiceNumber: note.originalInvoiceNumber as string,
+    amountIncVat: note.amountIncVat as string,
+    rows: (note.rows as Row[]).map(row => {
+      if (typeof row.vatRate !== 'string' || typeof row.amountExVat !== 'string' || typeof row.vatAmount !== 'string') {
+        creditDeductionUnreadable()
+      }
+      return { rowReference: row.rowReference as string, vatRate: row.vatRate, amountExVat: row.amountExVat, vatAmount: row.vatAmount }
+    }),
+  }))
+  const deductedOre = notes.reduce((sum, note) => sum - Math.round(Number(note.amountIncVat) * 100), 0)
+  const totalOre = Math.round((num(invoiceAmountIncVat) ?? NaN) * 100)
+  if (deductedOre === 0) return { credit_deductions: notes }
+  if (!Number.isSafeInteger(totalOre) || deductedOre < 0 || deductedOre > totalOre) creditDeductionUnreadable()
+  return { credit_deductions: notes, credit_deducted_inc_vat: deductedOre / 100, amount_to_pay_inc_vat: (totalOre - deductedOre) / 100 }
+}
+
+async function loadInvoiceFileCreditSection(companyId: string, invoiceId: string, invoiceAmountIncVat: unknown) {
+  // Company-scoped by its arguments and callable only by the service role.
+  const { data, error } = await tenantDb(companyId).unscoped()
+    .rpc('gridex_invoice_file_credit_deductions_v1', { p_company: companyId, p_invoice: invoiceId })
+  if (error) creditDeductionUnreadable()
+  return invoiceFileCreditSection(data, invoiceAmountIncVat)
 }
 
 /** Format check for a frozen invoice e-mail: one @, a dotted domain, no whitespace or control characters. */
@@ -350,6 +413,9 @@ function buildReconciliation(underlay: Row): InvoiceFileReconciliation | null {
     preliminary_kwh: num(payload.preliminary_kwh),
     final_kwh: num(payload.final_kwh),
     difference_kwh: num(payload.difference_kwh),
+    // FK-10 N6: the credit leg names the preliminary invoice it credits (bound by 20261219340000).
+    ...(role === 'credit_preliminary' && text(payload.credited_invoice_number)
+      ? { credited_invoice_number: text(payload.credited_invoice_number) } : {}),
   }
 }
 
@@ -854,6 +920,11 @@ async function prepareInvoiceFileRows(
       now,
       paymentDays: snapshotPaymentDays(snapshot),
     })
+    // Row 4v: credit notes on earlier invoices of this customer and contract in the neutral file are deducted
+    // here. The database derives them and allocates them once when the file is created (20261219641000).
+    if (selected.provider === 'file_export') {
+      Object.assign(row, await loadInvoiceFileCreditSection(input.companyId, invoiceId, context.invoice.amount_inc_vat))
+    }
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country
     if (row.delivery_method === 'paper' && !completePostalAddress) {
@@ -1066,9 +1137,25 @@ const CSV_COLUMNS: Array<[keyof InvoiceFileRow, string]> = [
   ['invoice_export_item_id', 'Gridex-ID'],
 ]
 
+/** FK-10 N6: a number is written as a plain decimal, never in exponent form (1e-7). */
+function plainNumber(value: number) {
+  const raw = String(value)
+  return /e/i.test(raw) && Number.isFinite(value)
+    ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 20 }).format(value)
+    : raw
+}
+
+/** Row 4v: the deduction columns, only in files where an invoice carries a deduction (older files render unchanged). */
+const CREDIT_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Avdragna kreditnotor', row => row.credit_deducted_inc_vat ?? null],
+  ['Kreditnotor', row => (row.credit_deductions ?? [])
+    .map(note => `${note.creditNumber} (faktura ${note.originalInvoiceNumber}) ${note.amountIncVat}`).join(', ') || null],
+  ['Att betala', row => row.amount_to_pay_inc_vat ?? null],
+]
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
-  const raw = String(value)
+  const raw = typeof value === 'number' ? plainNumber(value) : String(value)
   // Guard against spreadsheet formula injection from customer-entered text.
   const safe = /^[=+\-@\t\r]/.test(raw) && typeof value === 'string' ? `'${raw}` : raw
   return /[;"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
@@ -1104,12 +1191,16 @@ export function renderInvoiceFile(
       }, null, 2),
     }
   }
-  const columns: Array<[keyof InvoiceFileRow, string]> = neutral
+  const baseColumns: Array<[keyof InvoiceFileRow, string]> = neutral
     ? [...CSV_COLUMNS, ['invoice_reference', 'Fakturareferens']]
     : CSV_COLUMNS
+  const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => row[key]]),
+    ...(neutral && file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
+  ]
   if (format === 'xlsx') {
-    const headers = columns.map(([, label]) => label)
-    const rows = file.rows.map((row) => Object.fromEntries(columns.map(([key, label]) => [label, row[key] as unknown])))
+    const headers = columns.map(([label]) => label)
+    const rows = file.rows.map((row) => Object.fromEntries(columns.map(([label, read]) => [label, read(row)])))
     return {
       fileName: `${base}.xlsx`,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1117,8 +1208,8 @@ export function renderInvoiceFile(
     }
   }
   const lines = [
-    columns.map(([, label]) => csvCell(label)).join(';'),
-    ...file.rows.map((row) => columns.map(([key]) => csvCell(row[key])).join(';')),
+    columns.map(([label]) => csvCell(label)).join(';'),
+    ...file.rows.map((row) => columns.map(([, read]) => csvCell(read(row))).join(';')),
   ]
   return {
     fileName: `${base}.csv`,
