@@ -1,4 +1,4 @@
-// Contract review 2026-12-17: AVT-075, AVT-076, AVT-077, AVT-078, AVT-079, AVT-082
+// Contract review 2026-12-17: AVT-075, AVT-076, AVT-077, AVT-078, AVT-079, AVT-081, AVT-082
 // The manual e-mail worker re-reads the case, its fullmakt and the exact
 // attachment bytes right before the provider call. No real network: the
 // provider is a stub that records calls.
@@ -313,5 +313,41 @@ describe('AVT-082 the reserved row, not the scanned candidate, is what gets sent
     }
     expect((await processManualEmailOutbox({ companyId: CO })).sent).toBe(1)
     expect(port.sends[0].subject).toBe('Ändrad ämnesrad före reservation')
+  })
+})
+
+describe('AVT-081 sender profile, addresses, agent and environment are bound to the attempt', () => {
+  const binding = (db: FakeDb) => (outbox(db).recipient_resolution as Row).sender_binding as Row
+  it('stops a row queued without a sender binding', async () => {
+    const db = seed()
+    delete (outbox(db).recipient_resolution as Row).sender_binding
+    await expectStopped(db, 'sender_binding_missing')
+  })
+  it('stops a row queued in another environment', async () => {
+    const db = seed()
+    binding(db).environment = 'test'
+    await expectStopped(db, 'sender_environment_changed')
+  })
+  it('stops when the verified mailbox was deactivated or replaced after queueing', async () => {
+    const db = seed()
+    db.tables.manual_communication_mailboxes[0].is_active = false
+    await expectStopped(db, 'sender_profile_changed')
+    port.sends = []
+    const replaced = seed()
+    replaced.tables.manual_communication_mailboxes[0].id = 'mbx-2'
+    await expectStopped(replaced, 'sender_profile_changed')
+  })
+  it('stops when from or reply-to on the row differ from the bound identity', async () => {
+    const db = seed({ outbox: { reply_to: 'annan@gridex.example' } })
+    await expectStopped(db, 'sender_binding_mismatch')
+  })
+  it('stops when the acting company or its organisation number changed', async () => {
+    const db = seed()
+    db.tables.companies[0].org_number = '556000-0000'
+    await expectStopped(db, 'sender_agent_changed')
+    port.sends = []
+    const other = seed()
+    binding(other).agent_company_id = OTHER_CO
+    await expectStopped(other, 'sender_agent_mismatch')
   })
 })

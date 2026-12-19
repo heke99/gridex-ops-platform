@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
 import type { EmailAttachment } from '@/lib/email/providers/types'
-import { isEdielReservedSender, resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
+import { MANUAL_SENDER_AGENT_ROLE, isEdielReservedSender, resolveManualMailboxEnvironment, resolveManualOperationsMailbox, type ManualMailboxChannelType } from '@/lib/email/manualOperationsMailbox'
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
   findGridOwnerManualContact,
@@ -410,6 +410,45 @@ export function normalizeRfcMessageId(value: string): string {
   return value.replace(/^<|>$/g, '').trim().toLowerCase()
 }
 
+// AVT-081: the sender profile, from/reply-to, agent and environment are bound
+// to the attempt at queueing and re-checked at handover. A changed or
+// deactivated mailbox, another environment or another acting company stops
+// the row instead of sending under a different identity.
+const MAILBOX_CHANNEL_TYPES = new Set(['facility_information_request', 'supplier_switch_manual', 'power_of_attorney', 'ai_list', 'escalation'])
+
+async function manualSenderBindingIssue(input: { companyId: string; row: JsonRecord; resolution: JsonRecord; environment: 'test' | 'production' }): Promise<ManualSendIssue | null> {
+  const binding = jsonObject(input.resolution.sender_binding)
+  const stop = (code: string, message: string, detail?: JsonRecord): ManualSendIssue => ({ code, message, ...(detail ? { detail } : {}) })
+  if (!binding) return stop('sender_binding_missing', 'Utskicket saknar bunden avsändarprofil. Skapa om utskicket.')
+  const from = clean(input.row.from_email)?.toLowerCase() ?? null
+  const replyTo = clean(input.row.reply_to)?.toLowerCase() ?? null
+  const channelType = clean(binding.channel_type)
+  if (clean(binding.environment) !== input.environment) {
+    return stop('sender_environment_changed', 'Utskicket köades i en annan miljö. Det skickas inte härifrån.', { bound: binding.environment ?? null, current: input.environment })
+  }
+  if (clean(binding.agent_company_id) !== input.companyId || (binding.agent_role != null && binding.agent_role !== MANUAL_SENDER_AGENT_ROLE)) {
+    return stop('sender_agent_mismatch', 'Utskickets ombud är inte detta bolag. Utskicket stoppades.')
+  }
+  if (!from || clean(binding.from_email)?.toLowerCase() !== from || clean(binding.reply_to)?.toLowerCase() !== replyTo) {
+    return stop('sender_binding_mismatch', 'Avsändare eller svarsadress ändrades efter köläggning. Utskicket stoppades.')
+  }
+  if (!channelType || !MAILBOX_CHANNEL_TYPES.has(channelType)) return stop('sender_binding_missing', 'Utskickets avsändarprofil saknar kanal. Skapa om utskicket.')
+  const mailbox = await resolveManualOperationsMailbox({ companyId: input.companyId, channelType: channelType as ManualMailboxChannelType, environment: input.environment })
+  if (!mailbox || mailbox.id !== clean(binding.mailbox_id) || mailbox.fromEmail.toLowerCase() !== from
+    || (mailbox.replyToEmail ?? mailbox.fromEmail).toLowerCase() !== replyTo) {
+    return stop('sender_profile_changed', 'Den verifierade avsändarbrevlådan har ändrats eller inaktiverats. Skapa om utskicket.')
+  }
+  const company = await supabaseService.from('companies').select('*').eq('id', input.companyId).maybeSingle()
+  if (company.error) throw company.error
+  const companyRow = (company.data as JsonRecord | null) ?? {}
+  // Same aliases as the queue producers read.
+  const organizationNumber = clean(companyRow.org_number) ?? clean(companyRow.organization_number) ?? clean(companyRow.organisation_number)
+  if (!organizationNumber || organizationNumber !== clean(binding.agent_organization_number)) {
+    return stop('sender_agent_changed', 'Ombudets organisationsnummer har ändrats sedan utskicket köades. Skapa om utskicket.')
+  }
+  return null
+}
+
 async function readRequestForSend(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
@@ -661,6 +700,8 @@ export async function processManualEmailOutbox(input?: {
       }
       const stateIssue = manualRequestStateIssue({ request, followUpKind, followUpReplySourceHash: clean(recipientResolution.follow_up_reply_source_hash) })
       if (stateIssue || !request) throw permanentFromIssue(stateIssue ?? { code: 'manual_request_missing', message: 'Det kopplade ärendet saknas.' })
+      const senderIssue = await manualSenderBindingIssue({ companyId, row, resolution: recipientResolution, environment })
+      if (senderIssue) throw permanentFromIssue(senderIssue)
       let validatedPoa: JsonRecord | null = null
       if (isManualSupplierInformationRequest(request)) {
         const supplierContext = await readManualSupplierSendContext({ companyId, request })

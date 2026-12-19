@@ -1,4 +1,4 @@
-// Contract review 2026-12-17: AVT-075 (selection), AVT-078 (queue lock), AVT-079
+// Contract review 2026-12-17: AVT-075 (selection), AVT-078 (queue lock), AVT-079, AVT-081 (queue binding)
 // One purpose decision rule from the signed scope list for selection,
 // display (poaScopeAllows is the readiness consumer) and sending.
 import { createHash } from 'node:crypto'
@@ -109,5 +109,18 @@ describe('selection uses the same rule and both facility fields', () => {
     const archived = db.tables.powers_of_attorney[0]
     expect(archived.document_path).toBe(attachments[0].poa_document_path)
     expect((archived.metadata as { document_archive: Row }).document_archive.sha256).toBe(sha)
+  })
+})
+
+describe('AVT-081 the queued first request carries its sender binding', () => {
+  it('binds mailbox, addresses, environment and the acting company', async () => {
+    const db = seed([poa()]); port.db = db
+    expect((await run()).status).toBe('manual_email_queued')
+    const resolution = db.tables.manual_email_outbox[0].recipient_resolution as Row
+    expect(resolution.sender_binding).toEqual({
+      mailbox_id: 'mbx', channel_type: 'facility_information_request', environment: 'production',
+      from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example',
+      agent_company_id: CO, agent_organization_number: '559999-9984', agent_role: 'tenant_power_of_attorney_agent',
+    })
   })
 })

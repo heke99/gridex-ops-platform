@@ -202,6 +202,23 @@ export async function resolveManualOperationsMailbox(input: {
   return winner
 }
 
+// AVT-081: sender identity bound to one queued attempt; the outbox worker
+// re-resolves the mailbox and compares it with this binding at handover.
+export const MANUAL_SENDER_AGENT_ROLE = 'tenant_power_of_attorney_agent'
+export function manualSenderBinding(input: {
+  mailbox: { id: string; fromEmail: string; replyToEmail: string | null }
+  channelType: string
+  environment: 'test' | 'production'
+  companyId: string
+  organizationNumber: string | null
+}): Record<string, unknown> {
+  return {
+    mailbox_id: input.mailbox.id, channel_type: input.channelType, environment: input.environment,
+    from_email: input.mailbox.fromEmail, reply_to: input.mailbox.replyToEmail ?? input.mailbox.fromEmail,
+    agent_company_id: input.companyId, agent_organization_number: input.organizationNumber, agent_role: MANUAL_SENDER_AGENT_ROLE,
+  }
+}
+
 const MANUAL_MAILBOX_SECRET_NAME = /^MANUAL_MAILBOX_[A-Z0-9_]{1,120}$/
 const LEGACY_MANUAL_MAILBOX_SECRET_NAMES = new Set(['MANUAL_OPS_IMAP_PASS', 'MANUAL_OPS_IMAP_PASSWORD'])
 

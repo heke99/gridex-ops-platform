@@ -32,6 +32,7 @@ import {
 import {
   resolveManualOperationsMailbox,
   resolveManualMailboxEnvironment,
+  manualSenderBinding,
   type ManualOperationsMailbox,
 } from '@/lib/email/manualOperationsMailbox'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
@@ -1162,7 +1163,10 @@ export async function requestMissingFacilityInformation(
       external_delivery: true,
       next_attempt_at: now,
       queued_at: now,
-      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt },
+      recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt,
+        // AVT-081: the worker re-checks this exact sender identity at handover.
+        sender_binding: manualSenderBinding({ mailbox: manualMailbox, channelType, environment: resolveManualMailboxEnvironment(),
+          companyId: input.companyId, organizationNumber: tenantCompany.organizationNumber }) },
     }
     const queued = await supabaseService
       .from('manual_email_outbox')

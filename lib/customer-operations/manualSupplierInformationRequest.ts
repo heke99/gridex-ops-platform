@@ -8,7 +8,7 @@ import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError } from '@/lib/customers/poaDocuments'
 import { poaMailEvidence, poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
-import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
+import { manualSenderBinding, resolveManualMailboxEnvironment, resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { resolveManualRecipient } from './requestMissingFacilityInformationCore'
 import { renderManualEmailTemplate } from '@/lib/email/manualGridOwnerTemplates'
 
@@ -228,6 +228,7 @@ export async function queueManualSupplierInformationRequest(input: {
       expected_sha256: createHash('sha256').update(archive.pdf).digest('hex'), size_bytes: archive.pdf.length }],
     status: 'queued', provider: 'resend', idempotency_key: idempotencyKey, provider_idempotency_key: idempotencyKey, external_delivery: true,
     next_attempt_at: new Date().toISOString(), queued_at: new Date().toISOString(), recipient_resolution: { ...recipient, supplier_id: contact.supplierId, supplier_actor_id: contact.actorId, supplier_contact_id: contact.contactChannelId, contact_channel_type: 'supplier_switch_manual',
+      sender_binding: manualSenderBinding({ mailbox, channelType: 'supplier_switch_manual', environment: resolveManualMailboxEnvironment(), companyId: input.companyId, organizationNumber: clean(company?.org_number) }),
       ...(review ? { review_resolution_key: review.key } : {}) },
   }).select('id').maybeSingle()
   if (queued.error) {
