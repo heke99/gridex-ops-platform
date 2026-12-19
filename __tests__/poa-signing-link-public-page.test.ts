@@ -66,7 +66,7 @@ describe('the fullmakt text', () => {
       { label: 'Mätpunkt', value: '735999000000000017' },
       { label: 'Avtal', value: 'A-1 · Rörligt elavtal' },
       { label: 'Ändamål', value: 'Byte av elleverantör och inhämtning av anläggnings- och mätuppgifter.' },
-      { label: 'Giltighet', value: 'Fullmakten gäller från den dag du signerar och 12 månader framåt.' },
+      { label: 'Giltighet', value: 'Fullmakten gäller i 12 månader från godkännandet, till och med dagen före samma datum.' },
     ])
   })
 

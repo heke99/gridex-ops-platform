@@ -108,7 +108,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           content: { 'application/json': { schema: { $ref: '#/components/schemas/PowerOfAttorneyInput' } } },
         },
         responses: {
-          '201': { description: 'Power of attorney created', content: { 'application/json': { schema: { $ref: '#/components/schemas/EntityResponse' } } } },
+          '201': { description: 'Power of attorney created, with its first and last valid day', content: { 'application/json': { schema: { $ref: '#/components/schemas/PowerOfAttorneyCreated' } } } },
           '400': errorResponse,
           '401': errorResponse,
           '403': errorResponse,
@@ -386,6 +386,30 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           transaction_type: { type: 'string', enum: ['SWITCH', 'MOVE_OUT'] },
           file_base64: { type: 'string', description: 'Signed PDF encoded as base64. Maximum decoded size 5 MB. The file must be a readable PDF document (header, cross-reference, catalog and at least one page); otherwise 422 poa_file_signature_invalid and nothing is stored. Structural validation does not verify a digital signature.' },
           file_extension: { type: 'string', enum: ['pdf'] },
+          validity: { $ref: '#/components/schemas/PowerOfAttorneyValidityInput' },
+        },
+      },
+      PowerOfAttorneyValidityInput: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Optional. How long the power of attorney is valid. Omitted: from the acceptance day for 12 months, through the day before the same date 12 months later. '
+          + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a chosen last day that has passed 422 power_of_attorney_validity_elapsed, and nothing is stored.',
+        properties: {
+          starts: { type: 'string', enum: ['on_signing', 'fixed_date'], default: 'on_signing', description: 'on_signing: the acceptance day. fixed_date: start_date.' },
+          start_date: { type: 'string', format: 'date', description: 'Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm).' },
+          ends: { type: 'string', enum: ['months', 'end_date'], default: 'months' },
+          months: { type: 'integer', minimum: 1, maximum: 36, default: 12, description: 'With ends=months: valid through the day before the same date this many months after the start.' },
+          end_date: { type: 'string', format: 'date', description: 'Required with ends=end_date: the last valid day (inclusive), within 36 months of the start.' },
+        },
+      },
+      PowerOfAttorneyCreated: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['entity_id', 'valid_from', 'valid_until'],
+        properties: {
+          entity_id: { type: 'string' },
+          valid_from: { type: ['string', 'null'], format: 'date', description: 'First valid day (Europe/Stockholm).' },
+          valid_until: { type: ['string', 'null'], format: 'date', description: 'Last valid day, inclusive (Europe/Stockholm).' },
         },
       },
       PowerOfAttorney: {
@@ -399,6 +423,10 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           file_base64: { type: ['string', 'null'] },
           file_extension: { type: ['string', 'null'] },
           document_available: { type: 'boolean', description: 'Present only when include_document=false: whether a document is stored.' },
+          status: { type: 'string', description: 'Effective status: expired from the validity boundary, revoked when revoked.' },
+          valid_from: { type: ['string', 'null'] },
+          valid_to: { type: ['string', 'null'] },
+          revoked_at: { type: ['string', 'null'] },
         },
       },
       CreateContractRequest: {
@@ -419,7 +447,18 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           entity_id: { type: 'string' },
           customer: { $ref: '#/components/schemas/EntityResponse' },
           site: { $ref: '#/components/schemas/EntityResponse' },
-          power_of_attorney: { anyOf: [{ $ref: '#/components/schemas/EntityResponse' }, { type: 'null' }] },
+          power_of_attorney: {
+            anyOf: [{
+              type: 'object',
+              additionalProperties: false,
+              required: ['entity_id'],
+              properties: {
+                entity_id: { type: 'string' },
+                valid_from: { type: ['string', 'null'], format: 'date', description: 'Present when power_of_attorney.validity was sent.' },
+                valid_until: { type: ['string', 'null'], format: 'date', description: 'Present when power_of_attorney.validity was sent.' },
+              },
+            }, { type: 'null' }],
+          },
         },
       },
       ContractState: {

@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
-import { renderFullmaktPdf, type FullmaktPdfInput, type FullmaktPdfProvenance } from '@/lib/email/fullmaktPdf'
-import { poaAcceptanceParties, poaApprovedValidity, poaPrintedValidity, poaEvidenceBinding, poaEvidenceFingerprintMatches, poaEvidenceFingerprintV2,
+import { FULLMAKT_PDF_LAYOUTS, renderFullmaktPdf, type FullmaktPdfInput, type FullmaktPdfLayout, type FullmaktPdfProvenance } from '@/lib/email/fullmaktPdf'
+import { poaAcceptanceParties, poaApprovedValidity, poaPrintedValidity, poaPrintedValidityText, poaSignedRepresentative, poaEvidenceBinding, poaEvidenceFingerprintMatches, poaEvidenceFingerprintV2,
   poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
@@ -246,7 +246,7 @@ export class PoaAcceptanceIdentityUncertainError extends Error {
 
 type PoaPdfParties = Pick<FullmaktPdfInput, 'customerName' | 'customerIdentity' | 'siteAddress' | 'sitePostalCode' | 'siteCity'
   | 'facilityId' | 'meteringPointId' | 'facilityReference' | 'representativeName' | 'representativeOrganizationNumber'
-  | 'executorName' | 'executorOrganizationNumber' | 'validFrom' | 'validTo' | 'validToRule'>
+  | 'executorName' | 'executorOrganizationNumber' | 'validFrom' | 'validTo' | 'validToRule' | 'validityText'>
   & { provenance: Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance> }
 
 /** Render only from the database freeze at acceptance and the signing snapshot. */
@@ -269,7 +269,7 @@ function frozenPoaParties(poa: Row, frozen: Row): PoaPdfParties {
     facilityId: clean(facility.facility_id) ?? clean(meter.site_facility_id), meteringPointId: clean(meter.metering_point_id), facilityReference: siteId ?? meterId,
     representativeName: clean(holder.name), representativeOrganizationNumber: clean(holder.organization_number),
     executorName: clean(executor.name), executorOrganizationNumber: clean(executor.organization_number),
-    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule,
+    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule, validityText: poaPrintedValidityText(poa),
     provenance: { holder: 'acceptance', customer: 'acceptance', facility: 'acceptance', validity: 'acceptance' },
   }
 }
@@ -319,7 +319,7 @@ async function legacyPoaParties(poa: Row, scope: PoaDocumentScope): Promise<PoaP
     representativeOrganizationNumber: bundleHolder ? clean(profile.organization_number) : clean(owner.org_number) ?? clean(owner.organization_number),
     executorName: !bundleHolder && ownerId ? clean(company.name) : null,
     executorOrganizationNumber: null,
-    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule,
+    validFrom: validity.validFrom, validTo: validity.validTo, validToRule: validity.validToRule, validityText: poaPrintedValidityText(poa),
     provenance: { holder: bundleHolder ? 'acceptance' : 'registry', customer: clean(signed.name) ? 'acceptance' : 'registry',
       facility: siteId || meterId ? 'registry' : 'acceptance', validity: approved.frozen ? 'acceptance' : 'registry' },
   }
@@ -343,7 +343,8 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
 
 /** The document the current approval record renders to. Reads only; writes
  * nothing. `beforeParties` runs once the approved text is established. */
-async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: () => void): Promise<{ pdf: Buffer; identity: PoaArchiveIdentity }> {
+async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: () => void,
+  layouts: readonly FullmaktPdfLayout[] = [2]): Promise<{ pdf: Buffer; identity: PoaArchiveIdentity; layouts: Buffer[] }> {
   // pending_verification holds the customer's captured acceptance; its PDF is
   // the evidence the manual verification reviews. Status still gates any use.
   if (!['signed', 'pending_verification', 'active', 'accepted', 'completed', 'expired', 'revoked', 'replaced', 'superseded'].includes(String(poa.status))) {
@@ -376,16 +377,22 @@ async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: (
   // A capture with that freeze never reads today's company or site registry.
   const frozen = poaAcceptanceParties(poa)
   const { provenance, ...parties } = frozen ? frozenPoaParties(poa, frozen) : await legacyPoaParties(poa, scope)
-  const pdf = await renderFullmaktPdf({
+  const representative = poaSignedRepresentative(poa)
+  const input: FullmaktPdfInput = {
     powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference, ...parties, provenance,
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
     signerIpAddress: proof.signerIpAddress, bankidVerified: proof.bankidVerified, bankidReference: proof.bankidReference,
     acceptedAt: clean(poa.accepted_at) ?? clean(poa.signed_at), signerName: clean(poa.signer_name),
     signerIdentityNumber: clean(poa.signer_identity_number), method: clean(poa.method), source: clean(poa.source),
-  })
+    signerRoleLabel: representative?.roleLabel ?? null, signerSignsFor: representative?.signsFor ?? null,
+    signerSignsForOrganizationNumber: representative?.signsForOrganizationNumber ?? null,
+  }
+  // No I/O in the loop: one render per requested layout (at most two).
+  const rendered: Buffer[] = []
+  for (const layout of layouts) rendered.push(await renderFullmaktPdf({ ...input, layout }))
   const unfrozen = Object.entries(provenance).filter(([, value]) => value === 'registry').map(([key]) => key).sort()
-  return { pdf, identity: { source: frozen ? 'acceptance_parties' : 'legacy_capture', unfrozen } }
+  return { pdf: rendered[0], identity: { source: frozen ? 'acceptance_parties' : 'legacy_capture', unfrozen }, layouts: rendered }
 }
 
 export type PoaOriginalRead =
@@ -534,8 +541,10 @@ export async function rebindPoaPdfArchive(scope: PoaDocumentScope, input: { acto
   if (original.status !== 'verified' || original.path !== path || original.sha256 !== sha256) return refuse('integrity_failed')
   if (original.evidence === 'current') return refuse('already_current')
 
-  const rendered = await renderPoaPdf(scope, before)
-  if (createHash('sha256').update(rendered.pdf).digest('hex') !== sha256) return refuse('printed_content_changed')
+  // An archive made with an earlier layout is compared with that layout: the
+  // original is never re-rendered into new text.
+  const rendered = await renderPoaPdf(scope, before, undefined, FULLMAKT_PDF_LAYOUTS)
+  if (!rendered.layouts.some((pdf) => createHash('sha256').update(pdf).digest('hex') === sha256)) return refuse('printed_content_changed')
 
   const binding = poaEvidenceBinding(before)
   const reboundAt = new Date().toISOString()

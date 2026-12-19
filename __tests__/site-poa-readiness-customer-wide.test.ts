@@ -65,6 +65,17 @@ describe('customer-wide fullmakt in the site readiness view', () => {
     expect(result.usableNow).not.toBe(true)
   })
 
+  it('holds a supplier-switch row naming this facility whose acceptance record froze another facility', () => {
+    const frozenB = { acceptance_parties: { schema: 'gridex_poa_acceptance_parties_v1', facility: { site_id: siteB } } }
+    const result = readiness([poa({ site_id: siteA, evidence_payload: frozenB })], 'supplier_switch')
+    expect(result.rows).toHaveLength(1)
+    expect(result.rows[0].usableNow).not.toBe(true)
+    expect(result.usableNow).not.toBe(true)
+    // The same row frozen for this facility is usable for the switch.
+    const frozenA = { acceptance_parties: { schema: 'gridex_poa_acceptance_parties_v1', facility: { site_id: siteA } } }
+    expect(readiness([poa({ site_id: siteA, evidence_payload: frozenA })], 'supplier_switch')).toMatchObject({ kind: 'ready', usableNow: true })
+  })
+
   it('a fullmakt bound to facility B still does not cover facility A', () => {
     expect(readiness([poa({ site_id: siteB })], 'facility_information_lookup').usableNow).not.toBe(true)
   })

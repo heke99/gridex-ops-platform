@@ -20,7 +20,7 @@ vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: mocks.ensu
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: mocks.tenantSelect, tenantInsert: mocks.tenantInsert }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: mocks.requireContractRecordsAvailable }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ evidenceIpHash: (ip: string | null) => (ip ? `hmac:${ip}` : null) }))
-vi.mock('@/lib/email/poaMailEvidence', () => ({ poaMailEvidenceFingerprint: () => 'e'.repeat(64) }))
+vi.mock('@/lib/email/poaMailEvidence', async (importOriginal) => ({ ...await importOriginal<object>(), poaMailEvidenceFingerprint: () => 'e'.repeat(64) }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://sign.example.invalid' }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({
   companyEmailContext: async () => ({ name: 'Alpha El', supportEmail: 'support@alpha.example.invalid', replyTo: null }),
@@ -31,6 +31,7 @@ import {
   createAndSendPoaSigningLink,
   hashPoaSigningLinkToken,
   openPoaSigningLink,
+  readPoaSigningLinkFollowUp,
   revokePoaSigningLink,
 } from '@/lib/customers/poaSigningLink'
 
@@ -44,7 +45,7 @@ const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest
 
 function chain(result: unknown) {
   const query: Record<string, unknown> = {}
-  for (const method of ['eq', 'select', 'is', 'order', 'limit']) query[method] = vi.fn(() => query)
+  for (const method of ['eq', 'in', 'select', 'is', 'order', 'limit']) query[method] = vi.fn(() => query)
   query.maybeSingle = vi.fn(async () => result)
   query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve)
   return query
@@ -221,10 +222,45 @@ describe('the token link', () => {
     expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
   })
 
+  it('keeps the specific status when the archive fails for a known cause', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: acceptedView, error: null })
+    mocks.tenantSelect.mockImplementation(() => chain({ data: { id: POA }, error: null }))
+    mocks.ensurePoaPdfArchive.mockRejectedValue(Object.assign(new Error('Fullmaktens kund vid godkännandet kan inte fastställas.'),
+      { code: 'poa_acceptance_identity_uncertain', uncertain: ['kund'] }))
+    const result = await acceptPoaSigningLink({ token: 'e'.repeat(64), termsSha256: 't'.repeat(64), ipAddress: '203.0.113.7' })
+    expect(result.followUp).toEqual({ archive: 'pending', confirmation: 'pending', archiveIssue: {
+      code: 'poa_acceptance_identity_uncertain', message: 'Fullmaktens kund vid godkännandet kan inte fastställas.', detail: { uncertain: ['kund'] } } })
+    expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
+  })
+
   it('a refusal runs no follow-up', async () => {
     mocks.rpc.mockResolvedValueOnce({ data: { ok: false, code: 'superseded' }, error: null })
     expect(await acceptPoaSigningLink({ token: 'd'.repeat(64), termsSha256: 't'.repeat(64), ipAddress: '203.0.113.7' }))
       .toEqual({ read: { ok: false, code: 'superseded' }, followUp: null })
     expect(mocks.ensurePoaPdfArchive).not.toHaveBeenCalled()
+  })
+})
+
+describe('reading the follow-up state when the accepted page is viewed again', () => {
+  const view = { linkId: LINK, companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, powerOfAttorneyId: POA,
+    status: 'accepted', acceptedAt: '2026-12-19T12:00:00Z' } as unknown as Parameters<typeof readPoaSigningLinkFollowUp>[0]
+  const reads = (poa: unknown, logs: unknown[]) => mocks.tenantSelect.mockImplementation((_company: string, table: string) =>
+    chain(table === 'communication_logs' ? { data: logs, error: null } : { data: poa, error: null }))
+
+  it('reports a completed follow-up without running anything', async () => {
+    reads({ id: POA, document_id: 'doc-1', metadata: {} }, [{ id: 'log-1' }])
+    expect(await readPoaSigningLinkFollowUp(view)).toEqual({ archive: 'archived', confirmation: 'queued' })
+    expect(mocks.ensurePoaPdfArchive).not.toHaveBeenCalled()
+    expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    expect(mocks.tenantSelect.mock.calls.every(([company]) => company === COMPANY)).toBe(true)
+  })
+
+  it('reports a pending archive or confirmation, and nothing for a fullmakt it cannot read', async () => {
+    reads({ id: POA, document_id: null, metadata: { poa_signing_link_archive_pending: true } }, [])
+    expect(await readPoaSigningLinkFollowUp(view)).toEqual({ archive: 'pending', confirmation: 'pending' })
+    reads(null, [])
+    expect(await readPoaSigningLinkFollowUp(view)).toBeNull()
+    expect(await readPoaSigningLinkFollowUp({ ...view, status: 'pending' } as typeof view)).toBeNull()
   })
 })

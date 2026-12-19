@@ -13,6 +13,12 @@
 //
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
+//
+// Layout 2 (owner decision 2026-12-19, the default) states the approved period
+// in words ("Fullmakten gäller från och med ... till och med ...") and who
+// signed for a company customer. Layout 1 is the earlier text, byte for byte:
+// it is kept only so an archive made with it can still be compared with the
+// record it was made from (rebind). An archived original is never changed.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -20,6 +26,9 @@ import { join } from 'node:path'
 /** Where a section's values come from. `acceptance` is evidence frozen when the
  * customer approved; `registry` marks a legacy capture read at archiving time. */
 export type FullmaktPdfProvenance = 'acceptance' | 'registry'
+
+export type FullmaktPdfLayout = 1 | 2
+export const FULLMAKT_PDF_LAYOUTS: readonly FullmaktPdfLayout[] = [2, 1]
 
 export type FullmaktPdfInput = {
   caseReference?: string | null
@@ -46,6 +55,14 @@ export type FullmaktPdfInput = {
   validTo?: string | null
   /** default_12_months: no end date was given and the 12-month rule applies. */
   validToRule?: 'approved' | 'default_12_months' | null
+  /** The approved period in words (poaValidityPeriodText). Layout 2 only. */
+  validityText?: string | null
+  /** A company customer signed through a representative: role and the company signed for. Layout 2 only. */
+  signerRoleLabel?: string | null
+  signerSignsFor?: string | null
+  signerSignsForOrganizationNumber?: string | null
+  /** 2 (default) for every new document; 1 reproduces earlier originals. */
+  layout?: FullmaktPdfLayout
   provenance?: Partial<Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance>>
   legalTextTitle?: string | null
   legalTextVersion?: string | null
@@ -141,6 +158,12 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
   const meteringPointId = input.meteringPointId?.trim() || null
   const hasFacility = Boolean(address || facilityId || meteringPointId || input.facilityReference?.trim())
   const executor = input.executorName?.trim() || null
+  const layout: FullmaktPdfLayout = input.layout ?? 2
+  const role = input.signerRoleLabel?.trim() || null, signsFor = input.signerSignsFor?.trim() || null
+  const signsForNumber = input.signerSignsForOrganizationNumber?.trim() || null
+  const representative = role
+    ? `${role}${signsFor ? ` för ${signsFor}${signsForNumber ? ` (org.nr ${signsForNumber})` : ''}` : ''}, behörig att företräda kunden`
+    : null
   const unfrozen = (Object.keys(SECTION_NAMES) as Array<keyof typeof SECTION_NAMES>)
     .filter((section) => input.provenance?.[section] === 'registry').map((section) => SECTION_NAMES[section])
 
@@ -170,9 +193,12 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     '',
     'Giltighet enligt godkännandet:',
     `  Giltig från: ${val(input.validFrom)}`,
-    `  Sista giltighetsdag: ${input.validTo?.trim()
+    ...(layout === 1 ? [`  Sista giltighetsdag: ${input.validTo?.trim()
       ? `${input.validTo.trim()}${input.validToRule === 'default_12_months' ? ' (12 månader från godkännandet, ingen sista dag angavs)' : ''}`
-      : 'ingen sista dag angavs vid godkännandet'}`,
+      : 'ingen sista dag angavs vid godkännandet'}`] : [
+      `  Sista giltighetsdag: ${input.validTo?.trim() || 'ingen sista dag angavs vid godkännandet'}`,
+      ...(input.validityText?.trim() ? [`  ${input.validityText.trim()}`] : []),
+    ]),
     '',
     'Omfattning:',
     ...(input.signedScopes?.length
@@ -189,6 +215,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     'Godkännande:',
     `  Accepterad: ${val(input.acceptedAt)}`,
     `  Undertecknare: ${val(input.signerName)}`,
+    ...(layout === 2 && representative ? [`  Undertecknat som: ${representative}`] : []),
     `  Undertecknarens person-/org.nr: ${val(input.signerIdentityNumber)}`,
     `  Metod: ${val(input.method)}`,
     `  Källa: ${val(input.source)}`,

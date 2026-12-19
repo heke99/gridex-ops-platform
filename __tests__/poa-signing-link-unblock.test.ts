@@ -156,3 +156,28 @@ describe('unblocking after the link fullmakt is archived', () => {
     await expect(unblockWorkWaitingForPoaSigningLink({ ...input, acceptedAt: 'x' }, { resumeCustomerIntake: vi.fn() })).rejects.toThrow('poa_signing_link_unblock_scope_invalid')
   })
 })
+
+describe('a fullmakt chosen to start on a later day (owner decision 2026-12-19)', () => {
+  it('queues the held switch job for the start of the first valid Stockholm day and keeps facility requests held', async () => {
+    mocks.results['select:powers_of_attorney'] = { data: { ...archivedPoa, valid_from: '2027-01-04' }, error: null }
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-later')], error: null }
+    mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'req-1', customer_contract_id: CONTRACT, updated_at: BEFORE, created_at: BEFORE }], error: null }
+    const result = await unblockWorkWaitingForPoaSigningLink(input, undefined, new Date('2026-12-19T13:00:00Z'))
+    expect(result).toEqual({ requeuedJobIds: ['job-later'], resumedFacilityRequestIds: [] })
+    const update = mocks.calls.find((call) => call.kind === 'update' && call.table === 'customer_operation_jobs')
+    // 2027-01-04 00:00 in Stockholm (CET) is 2027-01-03 23:00 UTC.
+    expect(update?.values).toMatchObject({ status: 'queued', run_after: '2027-01-03T23:00:00.000Z' })
+    expect(mocks.calls.some((call) => call.table === 'grid_owner_information_requests')).toBe(false)
+    expect(mocks.calls.every((call) => call.company === COMPANY)).toBe(true)
+  })
+
+  it('a fullmakt valid from today unblocks at once', async () => {
+    mocks.results['select:powers_of_attorney'] = { data: { ...archivedPoa, valid_from: '2026-12-19' }, error: null }
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-now')], error: null }
+    const result = await unblockWorkWaitingForPoaSigningLink(input, undefined, new Date('2026-12-19T13:00:00Z'))
+    expect(result.requeuedJobIds).toEqual(['job-now'])
+    const update = mocks.calls.find((call) => call.kind === 'update' && call.table === 'customer_operation_jobs')
+    expect(Date.parse(String((update?.values as Record<string, unknown>).run_after))).toBeLessThanOrEqual(Date.now())
+    expect(mocks.calls.some((call) => call.table === 'grid_owner_information_requests')).toBe(true)
+  })
+})
