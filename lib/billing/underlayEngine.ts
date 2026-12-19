@@ -152,6 +152,7 @@ function normalizedBillingRow(row: JsonRecord): JsonRecord {
   return {
     ...row,
     direction: energyDirection,
+    source_direction: explicitDirection,
     quantity_kwh: quantityKwh(row),
     unit: "kWh",
     energy_direction_inference:
@@ -1375,6 +1376,23 @@ async function generateBillingUnderlaysOnce(
         if (!contractCoversSegment(contract, entry.start, entry.end)) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
+          );
+        }
+        // FK-13 U4: the values' economic direction must be the contract's.
+        // A consumption correction is a consumption-contract credit.
+        if (!canonicalContractDirection) {
+          warnings.push("energy_direction_missing: Kundavtalet saknar explicit consumption/production-riktning.");
+        } else if ((energyDirection === "production") !== (canonicalContractDirection === "production")) {
+          warnings.push(
+            `energy_direction_contract_mismatch: Mätvärdenas energiriktning (${energyDirection}) stämmer inte med avtalets (${canonicalContractDirection}).`,
+          );
+        }
+        // The store reads only direction='production' as production and books
+        // net_production by sign as consumption. A net series is not a gross
+        // quantity either way, so it is held instead of billed in one direction.
+        if (segmentRows.some((row) => text(row.source_direction) === "net_production")) {
+          warnings.push(
+            "energy_direction_net_series_unsupported: Nettoproduktion (net_production) är inte en bruttokvantitet och faktureras inte. Underlaget behöver granskas.",
           );
         }
         const bindingReview = fixedPriceBindingEndedReview(contract, snapshot, entry.end);
