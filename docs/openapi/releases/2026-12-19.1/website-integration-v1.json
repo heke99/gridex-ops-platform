@@ -2570,7 +2570,7 @@
             }
           },
           "409": {
-            "description": "Expired, consumed or mismatched quote/idempotency state power_of_attorney_offer_version_mismatch: powerOfAttorney.textVersionId is not the power-of-attorney document of the accepted legal bundle; nothing is stored.",
+            "description": "Expired, consumed or mismatched quote/idempotency state power_of_attorney_offer_version_mismatch: powerOfAttorney.textVersionId is not the power-of-attorney document of the accepted legal bundle; nothing is stored. poa_acceptance_identity_uncertain and poa_pdf_unsupported_characters (action manual_review_required): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2633,7 +2633,7 @@
             }
           },
           "422": {
-            "description": "Application validation error",
+            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the chosen last day has already passed. field is powerOfAttorney.validity; nothing is stored.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12461,6 +12461,22 @@
                   "signed",
                   "missing"
                 ]
+              },
+              "valid_from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "First valid day of the stored power of attorney (Europe/Stockholm). Present together with valid_until once the period is stored."
+              },
+              "valid_until": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "Last valid day, inclusive (Europe/Stockholm): the chosen validity, or the day before the same date 12 months after the first day."
               }
             },
             "additionalProperties": false
@@ -14270,6 +14286,9 @@
           },
           "userAgent": {
             "type": "string"
+          },
+          "validity": {
+            "$ref": "#/components/schemas/PowerOfAttorneyValidityInput"
           }
         },
         "additionalProperties": false,
@@ -17532,6 +17551,47 @@
           },
           "note": {
             "type": "string"
+          }
+        }
+      },
+      "PowerOfAttorneyValidityInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional. How long the power of attorney is valid. Omitted: from the acceptance day for 12 months, through the day before the same date 12 months later. Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a chosen last day that has passed 422 power_of_attorney_validity_elapsed, and nothing is stored.",
+        "properties": {
+          "starts": {
+            "type": "string",
+            "enum": [
+              "on_signing",
+              "fixed_date"
+            ],
+            "default": "on_signing",
+            "description": "on_signing: the acceptance day. fixed_date: start_date."
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm)."
+          },
+          "ends": {
+            "type": "string",
+            "enum": [
+              "months",
+              "end_date"
+            ],
+            "default": "months"
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36,
+            "default": 12,
+            "description": "With ends=months: valid through the day before the same date this many months after the start."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required with ends=end_date: the last valid day (inclusive), within 36 months of the start."
           }
         }
       }

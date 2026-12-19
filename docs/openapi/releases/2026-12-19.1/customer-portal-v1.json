@@ -271,7 +271,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5775,7 +5775,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s powers of attorney. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
+        "description": "Retrieve the customer’s powers of attorney. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true. Each item follows components.schemas.CustomerPowerOfAttorney, including validity_status (2026-12-19.1).",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -6840,7 +6840,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference. POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference. POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -17576,6 +17576,118 @@
                   }
                 }
               }
+            ]
+          }
+        }
+      },
+      "CustomerPowerOfAttorney": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "power_of_attorney_reference",
+          "status"
+        ],
+        "description": "One item of GET /api/v1/customer/powers-of-attorney (data[]).",
+        "properties": {
+          "power_of_attorney_reference": {
+            "type": "string"
+          },
+          "contract_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facility_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "supplier_switch",
+                "facility_information_lookup"
+              ]
+            },
+            "description": "Present only on a signed power of attorney: the signed scopes."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Effective status: expired from the validity boundary, revoked when revoked."
+          },
+          "signed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First valid day (Europe/Stockholm)."
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last valid day, inclusive (Europe/Stockholm)."
+          },
+          "validity_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "valid",
+              "upcoming",
+              "expired",
+              "revoked",
+              "replaced",
+              "not_yet_valid",
+              "awaiting_signature",
+              "missing",
+              null
+            ],
+            "description": "The same validity rule as the staff views: valid, upcoming (signed, first day still ahead), expired, revoked, replaced, not_yet_valid, awaiting_signature or missing. Null when the read could not prove the acceptance."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }

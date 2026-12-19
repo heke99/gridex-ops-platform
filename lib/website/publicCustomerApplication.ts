@@ -178,7 +178,18 @@ export function publicWebsiteCustomerApplicationData(
   })
 
   if (text(input.power_of_attorney_id)) {
-    output.power_of_attorney = { status: 'signed' }
+    // The stored period (owner decision 2026-12-19, documentation 2026-12-19.1): the chosen validity, or the
+    // acceptance day and 12 months. Only plain dates; absent on responses stored before the period was kept.
+    const stored = input.power_of_attorney && typeof input.power_of_attorney === 'object' && !Array.isArray(input.power_of_attorney)
+      ? input.power_of_attorney as Record<string, unknown>
+      : {}
+    const date = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+    const validFrom = date(stored.valid_from)
+    const validUntil = date(stored.valid_until)
+    output.power_of_attorney = {
+      status: 'signed',
+      ...(validFrom || validUntil ? { valid_from: validFrom, valid_until: validUntil } : {}),
+    }
   } else if (publicStringArray(input.missing_fields).includes('power_of_attorney')) {
     output.power_of_attorney = { status: 'missing' }
   }

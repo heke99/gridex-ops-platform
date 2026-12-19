@@ -8,6 +8,10 @@
 //   note issued against an invoice never reduces it (QB8-1). An invoice where credit notes were
 //   deducted carries the additive optional credit_deducted_amount, amount_to_pay and
 //   deducted_credit_notes (QB6-4). Required fields are unchanged.
+// - Fullmakt validity (owner decision 2026-12-19): the website application's optional
+//   powerOfAttorney.validity, the stored period on the public power_of_attorney, the validity
+//   refusals and archive-failure conflicts; the sync conflicts and archive failures, and
+//   validity_status on the portal power of attorney.
 // - Staff and POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
 // immutable artifact is preserved byte for byte. Idempotent: running it again on the prepared
@@ -111,9 +115,94 @@ function documentInvoiceAmountToPay(spec) {
   invoice.properties = properties
 }
 
+// ------------------------------------------------------- fullmakt validity (owner decision 2026-12-19)
+// lib/customers/poaApiValidity.ts, lib/website/customerApplicationSchemas.ts and
+// customerApplicationLegal.ts (website), lib/customer-portal/tenantSync.ts and externalApi.ts (sync),
+// lib/customers/poaValidityStatus.ts and publicDto.ts (portal read). Same shape as the partner API.
+const VALIDITY_INPUT = {
+  type: 'object',
+  additionalProperties: false,
+  description: 'Optional. How long the power of attorney is valid. Omitted: from the acceptance day for 12 months, through the day before the same date 12 months later. '
+    + 'Validated on the server; an invalid choice returns 422 power_of_attorney_validity_invalid, a chosen last day that has passed 422 power_of_attorney_validity_elapsed, and nothing is stored.',
+  properties: {
+    starts: { type: 'string', enum: ['on_signing', 'fixed_date'], default: 'on_signing', description: 'on_signing: the acceptance day. fixed_date: start_date.' },
+    start_date: { type: 'string', format: 'date', description: 'Required with starts=fixed_date. Not before the acceptance day (Europe/Stockholm).' },
+    ends: { type: 'string', enum: ['months', 'end_date'], default: 'months' },
+    months: { type: 'integer', minimum: 1, maximum: 36, default: 12, description: 'With ends=months: valid through the day before the same date this many months after the start.' },
+    end_date: { type: 'string', format: 'date', description: 'Required with ends=end_date: the last valid day (inclusive), within 36 months of the start.' },
+  },
+}
+const WEBSITE_VALIDITY_422 = 'power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the chosen last day has already passed. field is powerOfAttorney.validity; nothing is stored.'
+const WEBSITE_ARCHIVE_409 = 'poa_acceptance_identity_uncertain and poa_pdf_unsupported_characters (action manual_review_required): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.'
+const SYNC_POA_409 = [
+  'POWER_OF_ATTORNEY_REFERENCE_CONFLICT: the power_of_attorney_reference belongs to a power of attorney that has ended or covers another document or scope; a new power of attorney needs a new reference.',
+  'POWER_OF_ATTORNEY_IMMUTABLE: the power of attorney has ended, or it is signed and its signing evidence cannot change; send a new power of attorney with a new reference.',
+  'POA_ACCEPTANCE_IDENTITY_UNCERTAIN and POA_PDF_UNSUPPORTED_CHARACTERS (field power_of_attorney): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.',
+].join(' ')
+const VALIDITY_STATES = ['valid', 'upcoming', 'expired', 'revoked', 'replaced', 'not_yet_valid', 'awaiting_signature', 'missing']
+const NULLABLE_TEXT = { type: ['string', 'null'] }
+const PORTAL_POWER_OF_ATTORNEY = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['power_of_attorney_reference', 'status'],
+  description: 'One item of GET /api/v1/customer/powers-of-attorney (data[]).',
+  properties: {
+    power_of_attorney_reference: { type: 'string' },
+    contract_reference: NULLABLE_TEXT,
+    facility_reference: NULLABLE_TEXT,
+    scope: NULLABLE_TEXT,
+    scopes: { type: 'array', items: { type: 'string', enum: ['supplier_switch', 'facility_information_lookup'] }, description: 'Present only on a signed power of attorney: the signed scopes.' },
+    status: { type: ['string', 'null'], description: 'Effective status: expired from the validity boundary, revoked when revoked.' },
+    signed_at: NULLABLE_TEXT,
+    accepted_at: NULLABLE_TEXT,
+    valid_from: { type: ['string', 'null'], description: 'First valid day (Europe/Stockholm).' },
+    valid_to: { type: ['string', 'null'], description: 'Last valid day, inclusive (Europe/Stockholm).' },
+    validity_status: {
+      type: ['string', 'null'],
+      enum: [...VALIDITY_STATES, null],
+      description: 'The same validity rule as the staff views: valid, upcoming (signed, first day still ahead), expired, revoked, replaced, not_yet_valid, awaiting_signature or missing. Null when the read could not prove the acceptance.',
+    },
+    expires_at: NULLABLE_TEXT,
+    revoked_at: NULLABLE_TEXT,
+    created_at: NULLABLE_TEXT,
+  },
+}
+
+/** Appends a sentence to a response description once. */
+function appendDescription(response, text, where) {
+  if (!response || response.$ref || typeof response.description !== 'string') throw new Error(`${where} response missing`)
+  if (!response.description.includes(text)) response.description = `${response.description} ${text}`
+}
+
+function documentWebsitePoaValidity(spec) {
+  const input = spec.components?.schemas?.PowerOfAttorneyInput
+  if (!input?.properties || input.additionalProperties !== false) throw new Error('PowerOfAttorneyInput missing')
+  input.properties.validity = { $ref: '#/components/schemas/PowerOfAttorneyValidityInput' }
+  spec.components.schemas.PowerOfAttorneyValidityInput = structuredClone(VALIDITY_INPUT)
+  const poa = spec.components.schemas.WebsiteCustomerApplicationData?.properties?.power_of_attorney
+  if (!poa?.properties?.status) throw new Error('WebsiteCustomerApplicationData.power_of_attorney missing')
+  poa.properties.valid_from = { type: ['string', 'null'], format: 'date', description: 'First valid day of the stored power of attorney (Europe/Stockholm). Present together with valid_until once the period is stored.' }
+  poa.properties.valid_until = { type: ['string', 'null'], format: 'date', description: 'Last valid day, inclusive (Europe/Stockholm): the chosen validity, or the day before the same date 12 months after the first day.' }
+  const application = spec.paths['/api/v1/website/customer-applications']?.post
+  appendDescription(application?.responses?.['422'], WEBSITE_VALIDITY_422, 'customer-applications 422')
+  appendDescription(application?.responses?.['409'], WEBSITE_ARCHIVE_409, 'customer-applications 409')
+}
+
+function documentPortalPoaValidity(spec) {
+  const syncPaths = Object.keys(spec.paths).filter(path => /\/sync$/.test(path))
+  if (syncPaths.length !== 2) throw new Error('customer sync paths missing')
+  for (const path of syncPaths) appendDescription(spec.paths[path].post?.responses?.['409'], SYNC_POA_409, `${path} 409`)
+  spec.components.schemas.CustomerPowerOfAttorney = structuredClone(PORTAL_POWER_OF_ATTORNEY)
+  const list = spec.paths['/api/v1/customer/powers-of-attorney']?.get
+  if (!list) throw new Error('powers-of-attorney list missing')
+  const note = 'Each item follows components.schemas.CustomerPowerOfAttorney, including validity_status (2026-12-19.1).'
+  list.description = typeof list.description === 'string' && list.description.includes(note) ? list.description
+    : [list.description, note].filter(Boolean).join(' ')
+}
+
 const documenters = {
-  'website-integration-v1': [],
-  'customer-portal-v1': [documentInvoiceAmountToPay],
+  'website-integration-v1': [documentWebsitePoaValidity],
+  'customer-portal-v1': [documentInvoiceAmountToPay, documentPortalPoaValidity],
   'staff-v1': [],
   'poa-archive-v1': [],
 }

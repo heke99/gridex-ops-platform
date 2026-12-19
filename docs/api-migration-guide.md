@@ -49,11 +49,13 @@ This release documents behaviour the API already has. The default wire represent
 ### Website
 
 - `POST /api/v1/website/quote` accepts the optional `early_start_requested` (default `false`) and returns `earliest_start`. A consumer who has not asked for an early start is supplied from the day after the 14-day withdrawal period counted from signing today, never earlier than the market lead time. The flag is not the consent itself; the consent is given at signing.
+- `powerOfAttorney.validity` (optional) chooses the validity period of the power of attorney; without it the period is the acceptance day and 12 months. Invalid or elapsed choices return `422 power_of_attorney_validity_invalid` or `422 power_of_attorney_validity_elapsed`. The response's `power_of_attorney` carries `valid_from` and `valid_until`. `409 poa_acceptance_identity_uncertain` and `409 poa_pdf_unsupported_characters` mean the power of attorney is stored but its PDF needs staff review.
 - Published offers describe how long the discount lasts (`discount.duration_months`, `discount.period_text`), and a discount line of a quote carries `discount_period`, stated as a rule (N months from the month supply starts), never as dates.
 
 ### Customer Portal
 
 - `remaining_amount` on an invoice is the invoice's own amount to pay (owner decision 2026-12-19): `amount_to_pay` when credit notes were deducted on it, otherwise `amount_inc_vat`. A credit note issued against an invoice never reduces that invoice; the credit is deducted on a later invoice and shown there. Earlier documents described `remaining_amount` as `amount_inc_vat` minus `credited_amount`; a client that used it as the outstanding amount of a credited original must read the later invoice instead.
+- Powers of attorney carry `validity_status` (documented as `CustomerPowerOfAttorney`). The sync endpoints document `409 POWER_OF_ATTORNEY_REFERENCE_CONFLICT`, `POWER_OF_ATTORNEY_IMMUTABLE`, `POA_ACCEPTANCE_IDENTITY_UNCERTAIN` and `POA_PDF_UNSUPPORTED_CHARACTERS`.
 - An invoice where credit notes were deducted carries the additive optional `credit_deducted_amount`, `amount_to_pay` and `deducted_credit_notes` (`credit_number`, `original_invoice_number`, `amount_inc_vat`, `released`). Required fields are unchanged.
 
 ### Staff and POA archive

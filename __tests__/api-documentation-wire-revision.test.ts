@@ -130,6 +130,21 @@ describe('documentation releases preserve the business wire revision', () => {
           expect((actual as { required?: string[] }).required ?? []).not.toContain('early_start_requested')
           delete actual.properties!.early_start_requested
         }
+        // Fullmakt validity (owner decision 2026-12-19, documentation 2026-12-19.1): an optional request choice
+        // validated on the server and the stored period on the public power_of_attorney, both additive.
+        if (name === 'website-integration-v1' && schema === 'PowerOfAttorneyInput') {
+          expect(actual.properties!.validity).toEqual({ $ref: '#/components/schemas/PowerOfAttorneyValidityInput' })
+          expect((actual as { required?: string[] }).required ?? []).not.toContain('validity')
+          delete actual.properties!.validity
+        }
+        if (name === 'website-integration-v1' && schema === 'WebsiteCustomerApplicationData') {
+          const poa = actual.properties!.power_of_attorney as { properties: Record<string, unknown>; required: string[] }
+          for (const field of ['valid_from', 'valid_until']) {
+            expect(withoutDescriptions(poa.properties[field])).toEqual({ type: ['string', 'null'], format: 'date' })
+            expect(poa.required).not.toContain(field)
+            delete poa.properties[field]
+          }
+        }
         // Same release: the optional earliest_start result and the discount period on a quote's discount line.
         if (name === 'website-integration-v1' && schema === 'WebsiteQuoteData') {
           expect(actual.properties!.earliest_start).toEqual({ $ref: '#/components/schemas/WebsiteQuoteEarliestStart' })
