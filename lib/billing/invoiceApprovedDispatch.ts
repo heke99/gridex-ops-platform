@@ -25,6 +25,7 @@ import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isConsumerInvoiceCustomer, paymentPeriodDays } from '@/lib/billing/invoicePaymentPeriod'
 import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
+import { assertInvoiceLinesReconcile } from '@/lib/billing/singleInvoiceLines'
 
 type Row = Record<string, unknown>
 const PURCHASE_RECONCILIATION_KEY = 'automatic_purchase_reconciliation'
@@ -152,6 +153,10 @@ export async function assertItemStillReady(context: Awaited<ReturnType<typeof lo
     [num(context.invoice.amount_inc_vat), num(context.pricingRun.total_inc_vat)],
   ]
   if (pairs.some(([a, b]) => a === null || b === null || Math.abs(a - b) > 0.01)) throw new Error('Fakturabeloppet matchar inte den låsta prisberäkningen.')
+  // FK-03: the database stores these lines on the invoice when it is issued and refuses lines
+  // that do not reconcile on the öre. Refuse here too, before a partner or file receives it.
+  assertInvoiceLinesReconcile({ lines: context.lines, amountExVat: context.invoice.amount_ex_vat,
+    vatAmount: context.invoice.vat_amount, amountIncVat: context.invoice.amount_inc_vat })
 }
 
 /** Rows whose fields the file or provider export reads; frozen into the approval. */

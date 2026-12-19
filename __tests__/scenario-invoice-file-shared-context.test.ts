@@ -288,7 +288,9 @@ beforeEach(() => {
             vat_amount: 25,
             total_inc_vat: 125
             }],
-        pricing_preview_lines: [],
+        // FK-03: a locked run carries lines that reconcile with the invoice on the öre.
+        pricing_preview_lines: [{ id: 'line-A', company_id: 'company-A', pricing_run_id: 'pricing-A', sort_order: 1, line_type: 'energy',
+            description: 'El', quantity: 20, unit: 'kWh', unit_price_ex_vat: 5, amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
         customers: [{
             id: 'customer-A',
             company_id: 'company-A',

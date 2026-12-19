@@ -85,7 +85,9 @@ function seedRows(): Record<string, Row[]> {
     invoice_export_runs: [{ ...company, id: ids.run, provider: 'capway_aptic', environment: 'test', status: 'pending', billing_month: '2026-11', financing_mode: 'factoring_with_recourse' }],
     pricing_runs: [{ ...company, id: ids.pricingRun, billing_underlay_id: ids.underlay,
       status: 'locked', locked_at: '2026-11-01T00:00:00Z', total_ex_vat: 100, vat_amount: 25, total_inc_vat: 125 }],
-    pricing_preview_lines: [],
+    // FK-03: a locked run carries lines that reconcile with the invoice on the öre.
+    pricing_preview_lines: [{ ...company, id: 'line-1', pricing_run_id: ids.pricingRun, sort_order: 1, line_type: 'energy', description: 'El',
+      quantity: 20, unit: 'kWh', unit_price_ex_vat: 5, amount_ex_vat: 100, vat_rate: 0.25, vat_amount: 25, amount_inc_vat: 125 }],
     customers: [{ ...company, id: ids.customer, customer_type: 'business' }],
     billing_underlays: [{ ...company, id: ids.underlay, underlay_year: 2026, underlay_month: 11, status: 'validated',
       readiness_status: 'ready', customer_id: ids.customer, customer_contract_id: ids.contract, price_area: 'SE3', total_kwh: 20 }],
@@ -607,6 +609,7 @@ it('keeps chronological approval order even when stable IDs have the inverse ord
   tables.customer_invoices.push({ ...tables.customer_invoices[0], id: laterInvoiceId, invoice_export_item_id: laterItemId })
   tables.billing_underlays.push({ ...tables.billing_underlays[0], id: laterUnderlayId })
   tables.pricing_runs.push({ ...tables.pricing_runs[0], id: laterPriceId, billing_underlay_id: laterUnderlayId })
+  tables.pricing_preview_lines.push({ ...tables.pricing_preview_lines[0], id: `${laterPriceId}-line`, pricing_run_id: laterPriceId })
   listingCap = 1
   approvePendingFixture = true
   await expect(approveShown({ companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }))
@@ -629,6 +632,7 @@ function addDirectRunSibling() {
   tables.customer_invoices.push({ ...tables.customer_invoices[0], id: invoiceId, invoice_export_item_id: itemId })
   tables.billing_underlays.push({ ...tables.billing_underlays[0], id: underlayId })
   tables.pricing_runs.push({ ...tables.pricing_runs[0], id: pricingId, billing_underlay_id: underlayId })
+  tables.pricing_preview_lines.push({ ...tables.pricing_preview_lines[0], id: `${pricingId}-line`, pricing_run_id: pricingId })
   return item as Row
 }
 
