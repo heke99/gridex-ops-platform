@@ -24,6 +24,12 @@ import {
 } from "@/lib/operations/db";
 import { assertNoActiveSwitchLifecycleBlock } from "@/lib/operations/switchLifecycleBlocks";
 import { assertGridOwnerVerifiedForSwitch } from "@/lib/grid-owners/verification";
+import {
+  resolveSupplyStartWithdrawalFloor,
+  supplyStartInsideWithdrawalPeriod,
+  supplyStartWithdrawalEvidence,
+  supplyStartWithdrawalRefusal,
+} from "@/lib/customer-operations/supplyStartWithdrawalHold";
 
 type SwitchRequestType = "switch" | "move_in" | "move_out_takeover";
 type SwitchDirection = "to_us" | "from_us" | "manual";
@@ -449,6 +455,40 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
   const companyId = await assertCompanyAccessForGuard(site.company_id, guard);
 
+  // Ägarbeslut 2026-12-19 (samlad åtgärdsplan 8.1): without the customer's
+  // explicit early-start request at signing, supply to a consumer or sole
+  // trader starts no earlier than the day after the withdrawal period. Staff
+  // choose the date here, so a date inside the period is refused (before any
+  // write) rather than moved; an empty date is set to the first allowed day.
+  let plannedStartDate = requestedStartDate;
+  let supplyStartWithdrawalHold: ReturnType<typeof supplyStartWithdrawalEvidence> | null = null;
+  if (switchDirection === "to_us") {
+    const withdrawalFloor = await resolveSupplyStartWithdrawalFloor({ companyId, customerId, siteId: site.id });
+    if (withdrawalFloor.unavailable || supplyStartInsideWithdrawalPeriod(requestedStartDate, withdrawalFloor)) {
+      await insertAuditLog({
+        actorUserId: user.id,
+        entityType: "customer_site",
+        entityId: site.id,
+        action: "dynamic_switch_request_blocked_withdrawal_period",
+        companyId,
+        metadata: {
+          customerId,
+          siteId: site.id,
+          requestType,
+          switchDirection,
+          supplyStartWithdrawalHold: supplyStartWithdrawalEvidence({
+            floor: withdrawalFloor, requestedStartDate, effectiveStartDate: null,
+          }),
+        },
+      });
+      throw new Error(supplyStartWithdrawalRefusal(requestedStartDate, withdrawalFloor));
+    }
+    plannedStartDate = requestedStartDate ?? withdrawalFloor.earliestStartDay;
+    supplyStartWithdrawalHold = supplyStartWithdrawalEvidence({
+      floor: withdrawalFloor, requestedStartDate, effectiveStartDate: plannedStartDate,
+    });
+  }
+
   const currentSupplierId = formValue(formData, "current_supplier_id");
   const incomingSupplierId = formValue(formData, "incoming_supplier_id");
 
@@ -716,6 +756,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     candidateMeteringPointId: readiness.candidateMeteringPointId,
     latestPowerOfAttorneyId: readiness.latestPowerOfAttorneyId,
     validatedAt: new Date().toISOString(),
+    supplyStartWithdrawalHold,
   };
 
   const { data: requestRow, error: requestError } = await supabase
@@ -727,7 +768,7 @@ export async function createDynamicSupplierSwitchRequestAction(
       power_of_attorney_id: readiness.latestPowerOfAttorneyId,
       request_type: requestType,
       status: "queued",
-      requested_start_date: requestedStartDate,
+      requested_start_date: plannedStartDate,
       current_supplier_name:
         currentSupplierName ?? refreshedSite.current_supplier_name,
       current_supplier_org_number:
@@ -758,6 +799,8 @@ export async function createDynamicSupplierSwitchRequestAction(
       switchDirection,
       ownSupplierResolution: ownSupplierLookup.resolution,
       requestedStartDate,
+      plannedStartDate,
+      supplyStartWithdrawalHold,
       currentSupplierName,
       currentSupplierOrgNumber,
       incomingSupplierName,

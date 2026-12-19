@@ -13,6 +13,11 @@
 //     date, and the move-in date.
 //   * A move-in (Z03LK) is anchored to the move-in date itself and must not
 //     inherit the Z03L 14-day floor.
+//   * The customer's withdrawal period (lag 2005:59 2 kap. 10 a och 15 §§):
+//     without an explicit early-start request at signing, supply to a consumer
+//     or sole trader starts no earlier than the day after the period's last
+//     day. The caller resolves that day (supplyStartWithdrawalHold.ts); here it
+//     is one more floor, for every request type including move-in.
 //
 // This module is pure (no I/O) so it can be unit/regression tested. Callers
 // pass the raw stored fields and "today"; the function never guesses silently —
@@ -39,6 +44,12 @@ export type SwitchStartDateInput = {
   marketLeadDays?: number;
   /** Reference "today" (ISO date). Defaults to now. */
   today?: string | Date | null;
+  /**
+   * First day supply may start because of the customer's withdrawal period
+   * (ISO date), or null when nothing is held back (early start requested, no
+   * withdrawal right, or the period has ended). Applies to every request type.
+   */
+  withdrawalEarliestStartDate?: string | null;
 };
 
 export type SwitchStartDateResult = {
@@ -156,6 +167,9 @@ export function calculateEarliestSwitchStartDate(
     floors.push({ source: "move_in_date", date: moveInDate });
   }
 
+  const withdrawalFloor = toDate(input.withdrawalEarliestStartDate);
+  if (withdrawalFloor) floors.push({ source: "withdrawal_period", date: withdrawalFloor });
+
   const currentSupplierDates: Array<{ source: string; date: Date }> = [];
   if (!isMove) {
     const contractEnd = toDate(input.contractEndDate);
@@ -168,6 +182,7 @@ export function calculateEarliestSwitchStartDate(
 
   const earliest = floors.reduce((max, f) => (f.date > max ? f.date : max), floors[0].date);
   const earliestValidStartDate = isoDate(earliest);
+  const heldByWithdrawal = Boolean(withdrawalFloor && isoDate(withdrawalFloor) === earliestValidStartDate);
 
   const requested = toDate(input.requestedStartDate);
   let effective = earliest;
@@ -186,12 +201,15 @@ export function calculateEarliestSwitchStartDate(
       effective = earliest;
       requestedHonored = false;
       requestedTooEarly = true;
-      reason =
-        "Begärt startdatum är tidigare än tidigaste giltiga datum. Effektivt datum flyttades till marknadens tidigaste giltiga datum.";
+      reason = heldByWithdrawal
+        ? "Begärt startdatum ligger inom kundens ångerfrist och kunden har inte uttryckligen begärt tidig start. Effektivt datum flyttades till dagen efter ångerfristens sista dag."
+        : "Begärt startdatum är tidigare än tidigaste giltiga datum. Effektivt datum flyttades till marknadens tidigaste giltiga datum.";
     }
   } else {
     effective = earliest;
-    reason = isMove
+    reason = heldByWithdrawal
+      ? "Inget begärt datum – använder dagen efter kundens ångerfrist, eftersom kunden inte uttryckligen begärt tidig start."
+      : isMove
       ? "Inget begärt datum – använder tidigaste giltiga datum baserat på inflyttning/dagens datum."
       : "Inget begärt datum – använder tidigaste giltiga datum baserat på marknadsledtid.";
   }
