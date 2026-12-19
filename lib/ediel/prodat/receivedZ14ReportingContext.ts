@@ -54,6 +54,7 @@ function qualifiedObject(v:unknown,received:bigint):Known|null{
  const clocks=['originCreatedAt','sealedAt','acceptedObservedAt','evidenceReviewedAt','evidenceArchivedAt'].map(k=>parseSourceReceiptInstant(o[k]))
  if(clocks.some(clock=>clock===null||clock>received)||clocks[0]!>clocks[1]!||clocks[1]!>clocks[2]!
   ||clocks[4]!>clocks[3]!||clocks[3]!>clocks[0]!)return null
+ if((t.kind==='indefinite'&&Object.hasOwn(t,'endMinute'))||(p.kind==='absent'&&Object.hasOwn(p,'code')))return null
  if(t.kind!=='indefinite'&&(t.kind!=='bounded'||typeof t.endMinute!=='string'||!isProdatCalendarMinute(t.endMinute)))return null
  if(p.kind!=='absent'&&(p.kind!=='present'||!text(p.code)||!['B71','B72','B73','B74','B75','B76'].includes(p.code)))return null
  return {scope:{lineIndex:Number(s.lineIndex),objectId:s.objectId,identityAgency:s.identityAgency,

@@ -195,6 +195,15 @@ describe('received Z14 known reporting requirements before own APP projection',(
    io.basis={...b,...malformed[fault]}
    localHold(await canonical(m))
   })
+ it.each(['absent purpose with a code','indefinite term with an end'] as const)(
+  'holds conflicting protected facts locally: %s',async fault=>{
+   const m=wire(omitPurpose(permissionAckObject('Z14','S17','A74',null))),b=basis(m,'nonprivate')
+   const conflict=fault==='absent purpose with a code'
+    ? {purpose:{kind:'absent',code:'B71'}}
+    : {purpose:{kind:'absent'},term:{kind:'indefinite',endMinute:'202611010000'}}
+   io.basis={...b,objects:b.objects.map(o=>({...o,...conflict}))}
+   localHold(await canonical(m))
+  })
  it('does not convert a wrapped private classification to a legitimate F323 omission',async()=>{
   const m=wire(omitPurpose(permissionAckObject('Z14','S17','A74',null))),b=basis(m)
   io.basis={...b,objects:b.objects.map(o=>({...o,classification:['private'],purpose:{kind:'absent'}}))}
