@@ -1,0 +1,82 @@
+# UI-paket för låsta filer (QB9)
+
+Ändringar i gränssnittet som hör till våra beslut men som inte kan göras på
+`claude/quirky-bell-lr6qc0` eftersom filerna ingår i öppna PR:er (#1489, #1522,
+#1537, #1544, #1565, #1567, #1174). Inget här är tillämpat på grenen.
+
+- Bas: `claude/quirky-bell-lr6qc0` @ `37206650a0`.
+- PR-huvuden som de andra patcharna bygger på (hämtade 2026-12-19):
+  #1489 `e4ae22a9`, #1522 `9c5afaf6`, #1537 `950903f1`, #1544 `d0dc0704`,
+  #1565 `4bd8133c`, #1567 `18d659ca`, #1174 `005c7dd5`.
+
+## Filer
+
+- `NN-namn.main.patch`: mot grenen (`git apply` i repots rot).
+- `NN-namn.prN.patch`: samma ändring när PR N har mergats först. Filer som PR N
+  äger är tagna från PR-huvudet, övriga från grenen. Finns bara när PR:ens
+  version av en berörd fil skiljer sig från grenens. Saknas filen gäller
+  `.main.patch` även efter PR N (PR:ens fil är lika med grenens).
+- Tester som hör till en ändring ligger i samma patch, eftersom de bara blir
+  gröna tillsammans med ändringen.
+
+## Ordning och innehåll
+
+| Nr | Patch | Vad | Låst av | Tester som bevisar | Kontroll |
+|---|---|---|---|---|---|
+| 01 | `01-adminpath-avsandare` | Lägger `/admin/company-settings/avsandare-och-f-skatt` i sökvägsregistret (`company.settings`) | #1565, #1567 (`lib/admin/adminPathAccess.ts`) | `__tests__/role-contract/pathRegistry.test.ts` (röd utan patchen) | `npx vitest run __tests__/role-contract/pathRegistry.test.ts` |
+| 02 | `02-bolagskort-avsandare-lank` | Bolagskortet: formuläret under "1. Avsändare" ersätts med länk till Avsändare och F-skatt och texten om plattformens avsändare; texten om blockerade juridiska mejl rättas; oanvänd import tas bort | #1537, #1567 (`app/admin/companies/[id]/page.tsx`) | `__tests__/company-detail-disabled-email-readiness.test.ts` | `npx vitest run __tests__/company-detail-disabled-email-readiness.test.ts` |
+| 03 | `03-bolagsinstallningar-avsandare-lank` | Bolagsinställningar: menylänk och kort till Avsändare och F-skatt | #1489, #1522 (`app/admin/company-settings/page.tsx`) | `__tests__/company-settings-feedback.test.ts` | `npx vitest run __tests__/company-settings-feedback.test.ts` |
+| 04 | `04-portalfaktura-att-betala` | Portalens fakturasida: rubrikbelopp = `invoiceAmountDue` (belopp att betala efter avdrag på fakturan), etiketter från `lib/billing/creditDisplay`, avdragsrader via `PortalInvoiceCreditDeduction`; ingen kreditrad på originalet (QB8-1) | #1489, #1522 (`app/(portal-detail)/portal/fakturor/[id]/page.tsx`) | `__tests__/portal-invoice-payment-status.test.ts` (test-id `invoice-deduction-summary`) | `npx vitest run __tests__/portal-invoice-payment-status.test.ts` |
+| 05 | `05-personalmeny-teckna-elavtal` | Personalmenyn på kundkortet: "Signera avtal" blir "Teckna elavtal" | #1174 (`app/admin/customers/[id]/layout.tsx`) | `__tests__/customer-card-signature-presentation.test.ts`; för #1174 även `__tests__/admin-customer-contract-shortcut-access.test.ts` | `npx vitest run __tests__/customer-card-signature-presentation.test.ts` |
+| 06 | `06-fakturaavgift-bort-ur-formular` | Fakturaavgiften tas bort ur erbjudandeformuläret, kundkortets avtalsformulär (redigera, manuellt, mall), avtalskortet, kundregistreringen (fält, sammanfattning, förifyllning, typ), kundlistan, avtalskatalogen (rad och versionsjämförelse) och Mina sidor/avtal. Kundregistreringen nekar positiv avgift redan i valideringen med lagtexten | #1489, #1522, #1544 | `__tests__/qb9-locked-forms-no-invoice-fee.test.ts` (ny), `__tests__/contract-edit-feedback.test.ts`, `__tests__/customer-contracts-card-archive-link.test.ts`, `__tests__/portal-contract-binding-end.test.ts` | `npx vitest run __tests__/qb9-locked-forms-no-invoice-fee.test.ts __tests__/contract-edit-feedback.test.ts` |
+| 07 | `07-manuell-rabatt-manader-och-kampanjtext` | Fältet "Rabattens längd (hela månader)" (`discount_months`) i kundkortets avtalsformulär; åtgärderna skickar `discountMonths` (redigering behåller lagrat värde när fältet saknas; fältet är förseglat efter signering); kampanjtexten i båda formulären säger att kampanj märker rabatten och inte ändrar priset. Läggs efter 06 | #1489, #1522 (ContractForms), #1489/#1522/#1544 (ContractOfferAdminForm) | `__tests__/qb9-manual-discount-months-form.test.ts` (ny) | `npx vitest run __tests__/qb9-manual-discount-months-form.test.ts` |
+| 08 | `08-kontrollera-kund-lankar` | "Kontrollera kund" (`/admin/customers/match-reviews`) i båda menyerna; ansökans dubblettkort och läsvyn för externa ansökningar länkar till ärendet (`#arende-<id>`) i stället för till supporten; rollkontraktet får raderna | #1489, #1522 (`app/admin/website-applications/[id]/page.tsx`, `__tests__/role-contract/contract.ts`) | `__tests__/admin-website-application-copy.test.ts`, `__tests__/role-contract/*.test.ts` | `npx vitest run __tests__/role-contract __tests__/admin-website-application-copy.test.ts` |
+| 09 | `09-kundkort-kommande-kredit` | Kundkortets flik Fakturering visar `CustomerPendingCreditCard` (kommande kredit) efter faktureringskortet, med kundens bolag och samma läsrätt | #1489, #1522 (`app/admin/customers/[id]/page.part-4.tsx`) | `__tests__/qb9-customer-card-pending-credit-wiring.test.ts` (ny, kopplingskontroll); kortets beteende i `__tests__/qb8-customer-pending-credit-card.test.ts` | `npx vitest run __tests__/qb9-customer-card-pending-credit-wiring.test.ts` |
+
+`lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
+(07) är inte låsta men ligger i patcharna eftersom ändringen inte fungerar eller
+testerna inte blir gröna utan de låsta delarna.
+
+## Så tillämpas paketet
+
+```bash
+P=quality/audits/samlad-atgardsplan-20261219/ui-paket
+for p in $(ls $P/*.main.patch | sort); do git apply --check "$p" && git apply "$p"; done
+```
+
+Efter en PR-merge: använd `.prN.patch` för de nummer som har en sådan, annars
+`.main.patch`. Krockar två PR:er i samma fil (till exempel #1489 och #1522) är
+deras versioner av filerna här lika, så `.pr1489` och `.pr1522` är utbytbara.
+
+## Kontrollerat 2026-12-19
+
+- `git apply --check` på ren kopia av `37206650a0`: varje `.main.patch` för sig
+  och alla nio i följd. Resultatet i följd är byte för byte lika med
+  arbetskopian där testerna kördes.
+- `.prN.patch` är framtagna på PR-huvudets filer: 01, 02, 08 med `git apply`
+  (01, 02) eller `patch --fuzz` (08, granskad för hand); 05 för #1174 och 06 för
+  ContractOfferAdminForm handskrivna eftersom raderna skiljer sig; 07 ovanpå
+  respektive `06.prN`. PR #1174:s egen test kördes grön med dess layout plus
+  patchen.
+- Med alla nio patchar tillämpade på `37206650a0`: 84 testfiler som rör de
+  ändrade filerna (inklusive `__tests__/role-contract/` och `qb8-*`), 1691 tester
+  gröna; `npm run typecheck` och `tsc --noEmit -p tsconfig.tests.json` utan fel.
+- 07 läser `discount_months` med en smal typomvandling, eftersom
+  `CustomerContractRow` i `lib/customer-contracts/db.ts` saknar kolumnen
+  (raden läses med `select("*")`). Avtalsagenten kan lägga till fältet i typen.
+- Spärren för servicerollen: 2332 anrop (gräns 2336).
+
+## Kunde inte förberedas här
+
+- `lib/customer-contracts/frozenPriceDisplay.ts` (#1537): ingen ändring behövs.
+  Filen används bara via `lib/customer-contracts/customerPriceText.ts`, som redan
+  tar bort fakturaavgiften.
+- `app/admin/customers/actions.part-2.ts`/`part-3.ts`, `actionState.ts`: ingen
+  ändring behövs. Kundregistreringen nekar positiv avgift i valideringen (06) och
+  `buildIntakePriceSnapshot`; fältnamnet ligger kvar för äldre klienter och
+  CSV-import.
+- `app/admin/contracts/page.tsx` rad 704 (`invoice_fee_missing`) behålls: koden
+  kan fortfarande komma från databasens beredskapskontroll.
+- H36 F013 (kompletteringar från läs-/fakturakonton), H20 (avtalsbehörighet per
+  bolag) och H53 är behörighetslogik och migrationer, inte gränssnitt; de ingår
+  inte här.

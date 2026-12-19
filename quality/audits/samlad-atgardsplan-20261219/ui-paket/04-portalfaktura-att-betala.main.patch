@@ -1,0 +1,106 @@
+diff --git a/__tests__/portal-invoice-payment-status.test.ts b/__tests__/portal-invoice-payment-status.test.ts
+index c09d07a4cd..a7043aef9e 100644
+--- a/__tests__/portal-invoice-payment-status.test.ts
++++ b/__tests__/portal-invoice-payment-status.test.ts
+@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
+   status: 'issued', amount: 950 as number | null, paidAt: null as string | null, providerStatus: null as string | null,
+   credited: 0 as number | null, remaining: 950 as number | null,
+   deducted: undefined as number | undefined, toPay: undefined as number | undefined,
++  notes: [] as Array<{ creditNumber: string; originalInvoiceNumber: string; amountIncVat: number; released: boolean }>,
+ }))
+ 
+ vi.mock('next/link', () => ({
+@@ -27,7 +28,7 @@ vi.mock('@/lib/customer-portal/db', () => ({
+       source_system: 'file_export', amount_inc_vat: fixture.amount, amount_ex_vat: 760,
+       vat_amount: 190, issued_at: '2026-11-01', paid_at: fixture.paidAt,
+       credited_amount: fixture.credited, remaining_amount: fixture.remaining,
+-      credit_deducted_amount: fixture.deducted, amount_to_pay: fixture.toPay,
++      credit_deducted_amount: fixture.deducted, amount_to_pay: fixture.toPay, deducted_credit_notes: fixture.notes,
+     },
+     lines: [], documents: [], invoiceFileAvailability: null, providerStatus: fixture.providerStatus,
+   }),
+@@ -78,14 +79,29 @@ describe('portal invoice credit line', () => {
+   // against; the read model keeps remaining_amount at the invoice's own amount to pay.
+   it('shows no credit line and the full amount to pay on a partly credited original', async () => {
+     const html = await renderCredited(200, 950)
+-    expect(html).not.toContain('invoice-credit-line')
++    expect(html).not.toContain('invoice-deduction-summary')
+     expect(html).not.toMatch(/Krediterat|Kvar att betala/)
+     expect(html).toContain('>Att betala<')
+     expect(html).toMatch(/text-3xl font-bold text-slate-950">950,00\u00a0kr</)
+   })
+   it('shows the deducted credit notes and amount to pay on the invoice where they were deducted', async () => {
++    fixture.notes = [{ creditNumber: 'KR-000001', originalInvoiceNumber: 'F-1001', amountIncVat: 200, released: false }]
+     const html = await renderCredited(0, 750, 'sent', { deducted: 200, toPay: 750 })
+-    expect(html).toMatch(/data-testid="invoice-credit-line"[^>]*>Avdragna kreditnotor: 200,00\s*kr · Att betala: 750,00\s*kr</)
++    fixture.notes = []
++    expect(html).toMatch(/data-testid="invoice-deduction-summary"/)
++    expect(html).toMatch(/Avdrag kreditnota KR-000001 \(faktura F-1001\): −200,00\s*kr/)
++    expect(html).toMatch(/<div>Avdragna kreditnotor: 200,00\s*kr · Att betala: 750,00\s*kr<\/div>/)
++    // The headline is the amount to pay; the summary keeps the invoice's own total.
++    expect(html).toContain('>Att betala<')
++    expect(html).toMatch(/text-3xl font-bold text-slate-950">750,00\u00a0kr</)
++    expect(html).toMatch(/Totalt<\/span><strong>950,00\u00a0kr</)
++  })
++  it('keeps the neutral label and the total when deductions leave nothing to pay', async () => {
++    const html = await renderCredited(0, 0, 'sent', { deducted: 950, toPay: 0 })
++    expect(html).not.toContain('>Att betala<')
++    expect(html).toContain('>Fakturabelopp<')
++    expect(html).toMatch(/text-3xl font-bold text-slate-950">950,00\u00a0kr</)
++    expect(html).toMatch(/Avdragna kreditnotor: 950,00\s*kr · Att betala: 0,00\s*kr/)
+   })
+   it.each([[0, 950], [null, null]])('shows no credit line when credited_amount is %s', async (credited, remaining) => {
+     expect(await renderCredited(credited, remaining)).not.toContain('Krediterat:')
+diff --git a/app/(portal-detail)/portal/fakturor/[id]/page.tsx b/app/(portal-detail)/portal/fakturor/[id]/page.tsx
+index 65e00e0d7e..2e1967fa4b 100644
+--- a/app/(portal-detail)/portal/fakturor/[id]/page.tsx
++++ b/app/(portal-detail)/portal/fakturor/[id]/page.tsx
+@@ -13,8 +13,9 @@ import {
+   invoiceStatusLabel,
+   invoiceStatusTone,
+   isCancelledOrCreditedInvoice,
+-  portalInvoiceCreditLine,
+ } from '@/lib/customer-portal/format'
++import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/PortalInvoiceCreditDeduction'
++import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -36,7 +37,6 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
+   const isPriceSeries = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
+   const priceSeriesDocument = isPriceSeries ? await readPriceSeriesInvoiceDocument(context, invoice.id) : null
+   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
+-  const creditLine = portalInvoiceCreditLine(invoice)
+ 
+   const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
+   // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
+@@ -51,14 +51,12 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
+     && typeof invoicedTotal === 'number'
+     && Number.isFinite(invoicedTotal)
+     && invoicedTotal > 0
+-  // After a partial credit the customer owes the remaining amount, not the original total.
+-  const creditedAmount = invoice.credited_amount
+-  const remainingAmount = invoice.remaining_amount
+-  const partlyCredited = typeof creditedAmount === 'number' && Number.isFinite(creditedAmount) && creditedAmount > 0
+-    && typeof remainingAmount === 'number' && Number.isFinite(remainingAmount)
+-  const paymentDueAfterCredit = paymentDue && (!partlyCredited || remainingAmount > 0)
+-  const headlineAmount = paymentDueAfterCredit && partlyCredited ? remainingAmount : invoice.amount_inc_vat
+-  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? 'Att betala' : 'Fakturabelopp'
++  // QB8-1 (owner decision 2026-12-19): the amount to pay after credit notes deducted on this invoice; a credit
++  // note issued against this invoice never reduces it (it is deducted on a later invoice).
++  const amountDue = invoiceAmountDue(invoice)
++  const paymentDueAfterCredit = paymentDue && amountDue !== null && amountDue > 0
++  const headlineAmount = paymentDueAfterCredit ? amountDue : invoice.amount_inc_vat
++  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? AMOUNT_TO_PAY_LABEL : INVOICE_AMOUNT_LABEL
+   const hasRetiredCopy = invoiceFileAvailability === 'retired'
+     || documents.some((document) => document.fileAvailability === 'retired')
+ 
+@@ -181,7 +179,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
+               <div className="flex justify-between gap-4"><span>Exkl. moms</span><strong>{invoiceMoney(invoice.amount_ex_vat)}</strong></div>
+               <div className="flex justify-between gap-4"><span>Moms</span><strong>{invoiceMoney(invoice.vat_amount)}</strong></div>
+               <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>Totalt</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
+-              {creditLine ? <p data-testid="invoice-credit-line" className="text-right text-slate-700">{creditLine}</p> : null}
++              <PortalInvoiceCreditDeduction invoice={invoice} className="text-right text-slate-700" />
+               <div className="flex justify-between gap-4"><span>Utfärdad</span><strong>{formatDate(invoice.issued_at)}</strong></div>
+               <div className="flex justify-between gap-4"><span>Betald</span><strong>{formatDate(invoice.paid_at)}</strong></div>
+             </div>
