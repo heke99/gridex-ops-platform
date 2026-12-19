@@ -213,7 +213,10 @@ async function processInboundUtiltsMessageOnce(params: {
   polledE66RequestScope?: PolledE66RequestScope
   holdDurableE66Sg11FormatReview?: () => Promise<void>
   holdDurableE66MissingPeakReview?: (assessmentId: string, transactionId: string) => Promise<void>
-  holdDurableE66SeparatePeakReview?: (assessmentId: string, transactionId: string, energyTransactionId: string) => Promise<void>
+  holdDurableE66SeparatePeakReview?: (
+    assessmentId: string, transactionId: string, energyTransactionId: string,
+    transactions: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>['p_transactions'],
+  ) => Promise<string | null>
   holdDurableE66PeakEnergyReview?: (assessmentId: string, transactionId: string) => Promise<void>
   commitDurableE66MixedQualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
@@ -494,11 +497,27 @@ async function processInboundUtiltsMessageOnce(params: {
       ackPlan.contrlOutcome !== 'negative' && ackPlan.aperakOutcome === 'positive' &&
       transactionDispositions.length === 2 && transactionDispositions.every(tx =>
         tx.disposition === 'accepted' && tx.responseType === 'positive_aperak' && !tx.issueCodes.length)) {
-    const pair = separatePeakReviewPair(message.raw_payload, await prepareCurrentContracts())
+    const prepared = await prepareCurrentContracts()
+    const pair = separatePeakReviewPair(message.raw_payload, prepared)
     if (pair) {
+      // Preserve both physical IDEs and bind them to the exact source. The
+      // queue owns all writes, including the independent energy observation.
+      const command = prepareUtiltsPersistenceRpcArguments({
+        actorUserId, companyId, environment: runtimeSourceMessage.environment, sourceMessageId: runtimeSourceMessage.id,
+        messageCode, rawPayload: runtimeSourceMessage.raw_payload ?? '', contracts: prepared,
+        transactions: buildUtiltsTransactionPersistencePayload({
+          messageCode, transactions: runtime.facts.transactions, rawPayload: runtimeSourceMessage.raw_payload,
+          dispositions: transactionDispositions, matches: transactionMatches,
+        }),
+      })
       const ackIds = await preparePeakReviewAck(companyId)
-      await params.holdDurableE66SeparatePeakReview(canonicalAssessmentId, pair.transactionId, pair.energyTransactionId)
-      return { message, matchedDataRequest: canonicalLinks.matchedDataRequest, ackIds, internalReviewRequired: true }
+      const id = await params.holdDurableE66SeparatePeakReview(
+        canonicalAssessmentId, pair.transactionId, pair.energyTransactionId, command.p_transactions,
+      )
+      return {
+        message, matchedDataRequest: canonicalLinks.matchedDataRequest, ackIds, internalReviewRequired: true,
+        ingestedMeterValueId: id, ingestedMeterValueIds: id ? [id] : [], billingUnderlayId: null,
+      }
     }
   }
   if (classifyMixed && params.commitDurableE66MixedQualification) {

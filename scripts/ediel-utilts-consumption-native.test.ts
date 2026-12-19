@@ -85,7 +85,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
    INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,facility_id,grid_owner_id) VALUES(${lit(ids.site)},${lit(ids.company)},${lit(ids.customer)},'Synthetic','consumption','active','SE','735999260731000007',${lit(ids.grid)});
    INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,grid_owner_id) VALUES(${lit(ids.point)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.site)},'735999260731000007','735999260731000007',${lit(ids.grid)});
    ${withDataRequest ? `INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${lit(ids.request)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.point)},${lit(ids.grid)},'billing_underlay');` : ''}`)
-  const insertSource = async (raw: string, code = 'E66', environment = 'test', receivedAt = '2026-10-01T20:00:00Z' /* inside the 25-A-3 grace */) => {
+  const insertSource = async (raw: string, code = 'E66', environment = 'test', receivedAt = '2026-10-01T20:00:00Z' /* inside the 25-A-3 grace */, linkRequest = withDataRequest) => {
     raw=cleanE30SourceFixture(raw,code)
     // Template parties are bound to this fixture's own receiver and issuer.
     raw = raw.replaceAll('+91100:ZZ+', `+${ids.issuer}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${ids.issuer}:`)
@@ -106,7 +106,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
       companyId: ids.company, actorUserId: ids.actor, raw, parsed, receivedAt,
     }) : null
     sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,inbound_email_message_id,mailbox_message_id)
-     SELECT ${lit(id)},${lit(ids.company)},${code === 'S01' ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,withDataRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
+     SELECT ${lit(id)},${lit(ids.company)},${code === 'S01' ? 'NULL,NULL,NULL,NULL,NULL' : [ids.customer,ids.site,ids.point,ids.grid,linkRequest ? ids.request : null].map(lit).join(',')},${lit(environment)},'inbound','edifact','UTILTS',${lit(code)},'received',${lit(raw)},'{}',${lit(receivedAt)},'{}',${lit(parsed.applicationReference)},${lit(ids.issuer)},${lit(ids.ediel)},${lit(parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile,${lit(mailbox?.inboundEmailMessageId ?? null)},${lit(mailbox?.inboundEmailMessageId ?? null)}
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code=${lit(code)} AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
     if (mailbox) {
       const receipt = await recordInboundReception({ companyId: ids.company, actorUserId: ids.actor, messageId: id, ...mailbox })
@@ -1799,7 +1799,7 @@ it('native prospective persistence and immutable replay require a current own op
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.ack).not.toHaveBeenCalled()
 })
 
-async function separatePeakSource(peakFirst: boolean) {
+async function separatePeakSource(peakFirst: boolean, linked = true) {
   const f = await seed({ matchSentRequest: true, withImapReceipt: true })
   const lines = f.original.raw_payload!.split('\n')
   const start = lines.findIndex(line => line.startsWith('IDE+24+'))
@@ -1814,12 +1814,13 @@ async function separatePeakSource(peakFirst: boolean) {
     .replace("QTY+136:7'\nDTM+597:202607010000:203'\nSTS+7++21::260'", "QTY+42:7.5'\nCCI+++E07::260'\nCAV+E12::260'")
   expect(peak).toContain("QTY+42:7.5'")
   lines.splice(start, close - start, ...(peakFirst ? [peak, energy] : [energy, peak]))
-  const source = await f.insertSource(utiltsRecountUnt(lines.join('\n')))
+  const source = await f.insertSource(utiltsRecountUnt(lines.join('\n')), 'E66', 'test', undefined, linked)
   return { f, source }
 }
 
-it.each([true, false])('AV10 native queue holds both accepted IDE without billing or losing replay identity, peak first=%s', async peakFirst => {
-  const { f, source } = await separatePeakSource(peakFirst)
+it.each([[true,false,true],[false,false,true],[true,true,true],[false,true,true],[true,true,false]] as const)(
+  'AV10 native queue preserves both accepted IDE, peak first=%s apply=%s linked=%s', async (peakFirst, apply, linked) => {
+  const { f, source } = await separatePeakSource(peakFirst, linked)
   const { company, actor } = f.ids
   const id = source.id
   const scope = sql<{ mailbox: string; mail: string; parse: string }>(`
@@ -1843,10 +1844,11 @@ it.each([true, false])('AV10 native queue holds both accepted IDE without billin
     `SET ROLE service_role; SELECT public.gridex_claim_e66_qualification_v1(${args}); RESET ROLE;`)
   const lease = claim()
   expect(lease).toMatchObject({ kind: 'claimed', sourceId: id, leaseToken: expect.any(String) })
-  const runtime = await recordUtiltsFinalRuntime(source)
+  // f.prepare records the final source assessment once, before building both contracts.
+  const transactions = prepareUtiltsPersistenceRpcArguments(await f.prepare(source)).p_transactions
   expect(sql(`SELECT to_jsonb(gridex_ediel_source_rules.require_v1(${lit(company)},${lit(id)})->>'version')`)).toBe('25-A-5:r5')
   const peak = 'GRIDEX2607E66003', energy = 'GRIDEX2607E66002'
-  expect(runtime.transactionDispositions.map(t => [t.transactionId,t.disposition,t.responseType]))
+  expect(transactions.map(t => [t.transactionId,t.disposition,t.responseType]))
     .toEqual((peakFirst ? [peak,energy] : [energy,peak]).map(tx => [tx,'accepted','positive_aperak']))
   const assessmentId = sql<string>(`SELECT to_jsonb(a.id) FROM gridex_received_sources.validation_assessments a
     JOIN gridex_received_sources.utilts_transaction_validations t ON t.assessment_id=a.id
@@ -1854,6 +1856,56 @@ it.each([true, false])('AV10 native queue holds both accepted IDE without billin
       AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments n WHERE n.previous_assessment_id=a.id)`)
   expect(assessmentId).toBeTruthy()
   const fields = { assessmentId, transactionId: peak, energyTransactionId: energy }
+  if (apply) {
+    const command = (items = transactions, token = lease.leaseToken, tenant = company) =>
+      sql<{ meterValueId: string }>(`SET ROLE service_role;
+        SELECT public.gridex_commit_e66_qualification_v1(${lit(tenant)},'test',${lit(scope.mailbox)},${lit(id)},
+          ${lit(actor)},${lit(token)},${lit({ operation: 'apply_separate_energy_review', ...fields, transactions: items })}::jsonb);
+        RESET ROLE;`)
+    const state = () => sql(`SELECT jsonb_build_object(
+      'contracts',(SELECT jsonb_agg(c.transaction_id ORDER BY c.transaction_id)
+        FROM gridex_utilts_binding.contracts c WHERE c.company_id=w.company_id AND c.source_message_id=w.source_id),
+      'values',(SELECT jsonb_agg(jsonb_build_array(r.transaction_id,m.id,m.value_kwh,m.source_request_id))
+        FROM gridex_utilts_binding.metering_application_receipts r JOIN public.metering_values m
+          ON m.id=r.value_id AND m.company_id=r.company_id AND m.source_ediel_message_id=r.source_message_id
+          AND m.source_transaction_reference=r.transaction_id AND m.metering_point_id=${lit(f.ids.point)}
+          AND m.customer_id=${lit(f.ids.customer)}
+        WHERE r.source_message_id=w.source_id AND r.company_id=w.company_id AND r.environment=w.environment),
+      'businessAcks',(SELECT count(*) FROM public.ediel_messages WHERE company_id=w.company_id
+        AND related_message_id=w.source_id AND direction='outbound' AND (message_family IN ('APERAK','UTILTS_ERR')
+          OR (message_family='UTILTS' AND message_code IN ('ERR','UTILTS_ERR')))),
+      'holds',(SELECT count(*) FROM gridex_e66_intake.separate_peak_holds WHERE source_id=w.source_id),
+      'released',w.lease_token IS NULL AND w.lease_actor IS NULL AND w.lease_until IS NULL)
+      FROM gridex_e66_intake.work w WHERE w.source_id=${lit(id)} AND w.company_id=${lit(company)}`)
+    expect(() => command(transactions,randomUUID())).toThrow()
+    expect(() => command(transactions,lease.leaseToken,randomUUID())).toThrow()
+    expect(() => command(transactions.filter(t => t.transactionId === energy))).toThrow()
+    expect(state()).toMatchObject({ contracts: null, values: null, businessAcks: 0, holds: 0, released: false })
+    expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+    if (!linked) {
+      const held = { kind: 'separate_peak_review', sourceId: id, ...fields }
+      expect(command()).toMatchObject({ ...held, replayed: false })
+      expect(() => command([...transactions].reverse())).toThrow()
+      expect(command()).toMatchObject({ ...held, replayed: true })
+      expect(state()).toEqual({ contracts: null, values: null, businessAcks: 0, holds: 1, released: true })
+      expect(consumedCount(company)).toEqual({ meter: 0, billing: 0 })
+      return
+    }
+    expect(() => command(transactions.map(t => t.transactionId === energy ? { ...t, productId: '8716867000016' } : t))).toThrow()
+    const first = command()
+    const receipt = { kind: 'separate_energy_review', sourceId: id, ...fields }
+    expect(first).toMatchObject({ ...receipt, meterValueId: expect.any(String), replayed: false })
+    const expected = { contracts: [energy,peak], values: [[energy,first.meterValueId,7,f.ids.request]],
+      businessAcks: 0, holds: 1, released: true }
+    expect(state()).toEqual(expected)
+    expect(consumedCount(company)).toEqual({ meter: 1, billing: 0 })
+    expect(() => command(transactions.filter(t => t.transactionId === energy))).toThrow()
+    expect(command()).toMatchObject({ ...receipt, meterValueId: first.meterValueId, replayed: true })
+    expect(state()).toEqual(expected)
+    expect(consumedCount(company)).toEqual({ meter: 1, billing: 0 })
+    expect(claim()).toEqual({ kind: 'idle' })
+    return
+  }
   const commit = (energyTransactionId = energy, token = lease.leaseToken, tenant = company) => sql(`SET ROLE service_role;
     SELECT public.gridex_commit_e66_qualification_v1(${lit(tenant)},'test',${lit(scope.mailbox)},${lit(id)},
       ${lit(actor)},${lit(token)},${lit({ operation: 'hold_separate_peak_review', ...fields, energyTransactionId })}::jsonb);
