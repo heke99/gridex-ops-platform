@@ -584,3 +584,18 @@ for(const changed of ['agreement','relay'] as const)it('a different healthy '+ch
  expect(f.providerCalls).toHaveLength(0);expect(f.consumptions).toHaveLength(0);expect(f.attempts.get(MESSAGE)?.entered).toBe(true)
  f.protectedUnchanged()
 })
+
+it.each([2,3])('stops before transport if the AV07 decision is withdrawn at read %i',async at=>{
+ const accept=av07.getMockImplementation()!
+ let reads=0
+ av07.mockImplementation(async (...args:unknown[])=>{
+   reads++
+   if(reads>=at)throw Error('AV07_UNIT_REVOKED')
+   return accept(...args)
+ })
+ const outcome=await send().catch((e:unknown)=>String(e))
+ expect(reads).toBeGreaterThanOrEqual(at)
+ expect(f.providerCalls).toHaveLength(0)
+ expect(JSON.stringify(outcome)).toContain('AV07_UNIT_REVOKED')
+ f.protectedUnchanged()
+})
