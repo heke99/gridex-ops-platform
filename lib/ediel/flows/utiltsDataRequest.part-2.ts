@@ -1,3 +1,4 @@
+import { needsSeparatePeakReview } from '@/lib/ediel/utilts/consumptionSinks'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { readExistingAckBeforeDraft } from '@/lib/ediel/core/ackDraftSource'
 import { technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
@@ -1000,6 +1001,9 @@ async function processInboundUtiltsMessageOnce(params: {
   })
   let outboundRequestId = isE66 ? null : (await acknowledgeOutbound())?.id ?? null
 
+  const separatePeakBillingReview = needsSeparatePeakReview({
+    actorUserId, message, boundOutcomes: transactionPersistenceResults,
+  })
   const ingestedMeterValues = await maybeIngestMeteringValue({
     boundOutcomes: transactionPersistenceResults,
     actorUserId,
@@ -1035,6 +1039,9 @@ async function processInboundUtiltsMessageOnce(params: {
         dataRequest.request_scope,
         billingUnderlay !== null,
       ),
+      ...(separatePeakBillingReview ? {
+        billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
+      } : {}),
       ingestedMeterValueIds,
       billingUnderlayId: billingUnderlay?.id ?? null,
     }
@@ -1122,6 +1129,9 @@ async function processInboundUtiltsMessageOnce(params: {
         validation: runtime.validation,
         ackPlan: ackPlan,
         createdAckMessageIds: ackIds,
+        ...(separatePeakBillingReview ? {
+          internalReviewRequired: true, manualReviewReason: 'AV10', separatePeakBillingReview: true,
+        } : {}),
       },
     },
   })
@@ -1130,12 +1140,15 @@ async function processInboundUtiltsMessageOnce(params: {
     actorUserId,
     edielMessageId: message.id,
     eventType: 'validated',
-    eventStatus: 'success',
-    message: historicalOnly
+    eventStatus: separatePeakBillingReview ? 'warning' : 'success',
+    message: separatePeakBillingReview
+      ? 'E66 innehåller separat maxeffekt. Kontrollera tilläggsavtalet och hela fakturaunderlaget före debitering.'
+      : historicalOnly
       ? 'Historiskt E66-källkvitto verifierat. Befintliga mottagna uppgifter för nätägarbegäran bevarades.'
       : 'Inbound UTILTS matchat mot data request, mätvärde/fakturaunderlag hanterat och kvitterat av produktionsruntime.',
     payload: {
       matchedGridOwnerDataRequestId: dataRequest.id,
+      ...(separatePeakBillingReview ? { separatePeakBillingReview: true } : {}),
       ...(historicalOnly ? { historicalOnly: true } : {}),
       createdAckMessageIds: ackIds,
       outboundRequestId,
@@ -1151,6 +1164,7 @@ async function processInboundUtiltsMessageOnce(params: {
   return {
     message,
     matchedDataRequest: dataRequest,
+    ...(separatePeakBillingReview ? { internalReviewRequired: true } : {}),
     ackIds,
     outboundRequestId,
     ingestedMeterValueId: ingestedMeterValue?.id ?? null,
