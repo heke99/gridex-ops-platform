@@ -2,7 +2,7 @@ import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02Planning
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { describe, beforeEach, expect, it, vi } from 'vitest'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
@@ -15,13 +15,13 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type { UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
 
-const io = vi.hoisted(() => ({ reuse: vi.fn(), timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
+const io = vi.hoisted(() => ({ reuse: vi.fn(), timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), readiness: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: async(...args:unknown[])=>{const message=await io.get(...args);if(!message)return message;if(args[0]!==message.id||message.execution_context_snapshot.receivedUtiltsContext.payloadHash!==hash(message.raw_payload))throw Error('fixture_actual_immutable_source_scope_required');return message}, updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event, linkEdielMessage: vi.fn(), listEdielTestRuns: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalAckMessage: io.ack }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ ensureActorUserId: (id: string) => id }))
 vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMeteringValue: io.meter }))
-vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: vi.fn() }))
+vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: io.readiness }))
 vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill, findOpenOutboundBySource: io.findOutbound, syncGridOwnerDataRequestReceivedFromEdiel: io.complete }))
 vi.mock('@/lib/ediel/matching', async importOriginal => ({
   findE66GridOwnerDataRequest: (await importOriginal<typeof import('@/lib/ediel/matching')>()).findE66GridOwnerDataRequest,
@@ -1691,4 +1691,68 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
     expect(io.meter).not.toHaveBeenCalled()
     expect(io.bill).not.toHaveBeenCalled()
   } finally { lookup.mockRestore(); history.mockRestore() }
+})
+
+describe('R04 AV10 – a separate numeric peak never supplies energy or a partial bill', () => {
+  function peakMessage(timed: boolean, first: boolean) {
+    const message = incoming(false, true, '2026-10-21')
+    const peak = "QTY+42:7.5'" + (timed ? "DTM+597:202607010000:203'" : '') + "CCI+++E07::260'CAV+E12::260'"
+    const raw = message.raw_payload!.replace('8716867000030', '8716867000016')
+      .replace('++KWH', '++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'", peak)
+    const one = raw.indexOf('IDE+24'), two = raw.indexOf('IDE+24', one + 1), end = raw.indexOf('UNT+')
+    message.raw_payload = recountEdifactUnt(first ? raw :
+      raw.slice(0, one) + raw.slice(two, end) + raw.slice(one, two) + raw.slice(end))
+    return message
+  }
+
+  it.each([
+    ['point', '735999260731000007', '735999260731000014'],
+    ['period', '202607010000202607010015', '202606302345202607010000'],
+  ])('keeps the conflict for a different %s', async (_, original, other) => {
+    const message = peakMessage(false, true)
+    message.raw_payload = message.raw_payload!.replace(original, other)
+    io.get.mockResolvedValue(declaredTestSource(message))
+    results = undefined
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .rejects.toThrow('billing_context_mismatch')
+    for (const effect of [io.meter, io.readiness, io.bill, io.ack]) expect(effect).not.toHaveBeenCalled()
+  })
+
+  for (const timed of [false, true]) for (const first of [false, true]) {
+    it(`keeps the separate energy and holds billing, timed=${timed} first=${first}`, async () => {
+      const message = peakMessage(timed, first)
+      io.get.mockResolvedValue(declaredTestSource(message))
+      results = undefined
+      const rpc = io.rpc.getMockImplementation()!
+      io.rpc.mockImplementation((name, args) => {
+        if (name !== 'gridex_sync_current_e66_request_v1') return rpc(name, args)
+        expect(args).toMatchObject({
+          p_company_id: message.company_id, p_source_message_id: message.id,
+          p_meter_value_ids: ['meter-value'], p_response_patch: {
+            billingUnderlayId: null,
+            billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
+          },
+        })
+        return Promise.resolve({ data: { status: 'received' }, error: null })
+      })
+      const outcome = await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR, edielMessageId:message.id})
+      const tx = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')![1].p_transactions
+      expect(tx[first ? 0 : 1]).toMatchObject({
+        responseType: 'positive_aperak', quantities: [expect.objectContaining({qualifier:'42'})],
+        consumptionContract: { observations: [], billing: { capability: 'skip' } },
+      })
+      expect(io.meter).toHaveBeenCalledTimes(1)
+      expect(io.meter).toHaveBeenCalledWith(expect.objectContaining({ sourceTransactionReference: 'GRIDEX2607E66002', quantityKwh: '7' }))
+      expect(io.readiness).toHaveBeenCalledTimes(1)
+      expect(io.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual([
+        ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+      ])
+      expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.separatePeakBillingReview).toBe(true)
+      expect(io.bill).not.toHaveBeenCalled()
+      expect(outcome).toMatchObject({ internalReviewRequired: true, billingUnderlayId: null })
+      expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+        eventStatus: 'warning', payload: expect.objectContaining({ separatePeakBillingReview: true }),
+      }))
+    })
+  }
 })
