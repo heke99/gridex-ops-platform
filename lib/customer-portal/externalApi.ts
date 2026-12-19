@@ -446,6 +446,14 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Fullmakten med denna referens är avslutad eller gäller ett annat dokument eller en annan omfattning. En ny fullmakt kräver en ny referens.',
     },
     {
+      // gridex_power_of_attorney_terminal_guard_v1 (20261219110000) refused the
+      // write: the fullmakt has ended, or it is signed and its evidence stays.
+      pattern: /^power_of_attorney_(ended|revocation_immutable|signed_evidence_immutable)$/,
+      status: 409,
+      code: 'POWER_OF_ATTORNEY_IMMUTABLE',
+      message: 'Fullmakten är avslutad eller redan signerad, och dess signeringsuppgifter kan inte ändras. Skicka en ny fullmakt med en ny referens.',
+    },
+    {
       pattern: /FACILITY_REFERENCE_NOT_FOUND/i,
       status: 404,
       code: 'RESOURCE_NOT_FOUND',

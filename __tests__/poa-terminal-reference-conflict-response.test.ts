@@ -16,6 +16,7 @@ const database = vi.hoisted(() => ({
   sideEffects: [] as string[],
   authorize: null as null | ((...args: unknown[]) => Promise<unknown>),
   log: [] as Row[],
+  evidenceGuard: false,
 }))
 
 function revocationStamp(row: Row) {
@@ -45,7 +46,21 @@ function query(table: string) {
     match: (values: Row) => { for (const [field, value] of Object.entries(values)) filters.push(row => row[field] === value); return port },
     order: () => port,
     limit: (value: number) => { maximum = value; return port },
-    update: (value: Row) => { patch = value; return port },
+    update: (value: Row) => {
+      patch = value
+      // gridex_power_of_attorney_terminal_guard_v1 (20261219110000): the signer
+      // of a signed fullmakt is never replaced.
+      if (table === 'powers_of_attorney' && database.evidenceGuard) {
+        const replacesSigner = (row: Row) => row.status === 'signed' && Boolean(row.signer_name) &&
+          'signer_name' in value && value.signer_name !== row.signer_name
+        const guarded = port
+        const original = guarded.maybeSingle
+        guarded.maybeSingle = async () => matching().some(replacesSigner)
+          ? { data: null, error: { code: '55000', message: 'power_of_attorney_signed_evidence_immutable' } }
+          : original()
+      }
+      return port
+    },
     insert: (value: Row) => {
       const row: Row = { id: `${table}-${database.tables[table].length + 1}`, ...value }
       if (table === 'powers_of_attorney') {
@@ -116,6 +131,9 @@ const SCOPES = ['supplier_switch']
 const CONFLICT_MESSAGE =
   'Fullmakten med denna referens är avslutad eller gäller ett annat dokument eller en annan omfattning. En ny fullmakt kräver en ny referens.'
 
+const IMMUTABLE_MESSAGE =
+  'Fullmakten är avslutad eller redan signerad, och dess signeringsuppgifter kan inte ändras. Skicka en ny fullmakt med en ny referens.'
+
 const client = {
   id: 'synthetic-client', company_id: COMPANY, name: 'Synthetic client', status: 'active',
   key_prefix: 'synthetic', secret_hash: 'synthetic-hash', scopes: ['customer_sync.write'], allowed_ips: [],
@@ -160,6 +178,7 @@ function storedPoa(overrides: Row): Row {
 }
 
 beforeEach(() => {
+  database.evidenceGuard = false
   database.sideEffects = []
   database.log = []
   database.authorize = async () => ({ ok: true, startedAt: Date.now(), client, identity })
@@ -230,6 +249,25 @@ describe('customer sync answers 409 for the reference of an ended fullmakt', () 
   })
 })
 
+describe('customer sync answers 409 when the database guard keeps a signed fullmakt', () => {
+  it('a signed fullmakt that is not yet sendable keeps its signer: 409 and the row stays as it was', async () => {
+    database.evidenceGuard = true
+    const stored = storedPoa({ status: 'signed', method: null, signer_name: 'Original Signer' })
+    database.tables.powers_of_attorney = [stored]
+    const before = structuredClone(stored)
+
+    const response = await POST(syncRequest('synthetic-poa-conflict-key-0003'))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      error: { code: 'POWER_OF_ATTORNEY_IMMUTABLE', message: IMMUTABLE_MESSAGE },
+    })
+    expect(database.tables.powers_of_attorney).toEqual([before])
+    expect(database.sideEffects).toEqual([])
+    expect(database.log).toContainEqual(expect.objectContaining({ statusCode: 409, errorCode: 'POWER_OF_ATTORNEY_IMMUTABLE' }))
+  })
+})
+
 describe('portal error mapper', () => {
   it('maps the reference conflict to 409 and logs it', async () => {
     const response = handleCustomerPortalRouteError({
@@ -247,6 +285,21 @@ describe('portal error mapper', () => {
       client, statusCode: 409, errorCode: 'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',
     }))
   })
+
+  it.each(['power_of_attorney_ended', 'power_of_attorney_revocation_immutable', 'power_of_attorney_signed_evidence_immutable'])(
+    'maps the database guard error %s to 409', async (message) => {
+      const response = handleCustomerPortalRouteError({
+        request: new NextRequest('https://gridex.test/api/v1/customer/sync', { method: 'POST' }),
+        client,
+        startedAt: Date.now(),
+        error: { code: '55000', message, details: 'internal detail' },
+      })
+
+      expect(response.status).toBe(409)
+      const body = await response.json()
+      expect(body).toMatchObject({ error: { code: 'POWER_OF_ATTORNEY_IMMUTABLE', message: IMMUTABLE_MESSAGE } })
+      expect(JSON.stringify(body)).not.toContain('internal detail')
+    })
 
   it('keeps an unrelated failure that only mentions the code as a generic 500', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
