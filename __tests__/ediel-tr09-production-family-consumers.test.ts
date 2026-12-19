@@ -153,6 +153,7 @@ beforeEach(() => {
   io.from.mockImplementation((table: string) => {
     const filters: Array<[string, unknown]> = []
     const rows = () => {
+      if (table === 'ediel_messages') return io.message ? [io.message] : []
       if (table === 'ediel_route_profiles') return io.route ? [io.route] : []
       if (['ediel_test_run_messages', 'ediel_counterparties'].includes(table)) return []
       throw Error(`UNDECLARED_TABLE:${table}`)
