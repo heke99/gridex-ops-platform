@@ -1,3 +1,4 @@
+import { lastCompletedMeteringDay } from '@/lib/ediel/operations/meteringDeadlines'
 import { supabaseService } from '@/lib/supabase/service'
 import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { addCalendarDays } from '@/lib/time/stockholm'
@@ -72,8 +73,7 @@ function checkedReceipt(data: unknown, companyId: string, measurementDay?: strin
 /** Mätdygnet som kontrolleras vid `now` och den sista dagen för slutgiltiga värden. */
 export function dailyMeteringControlDays(now: Date): { measurementDay: string; finalDueDate: string } {
   // K06. At 00:30 CEST the previous civil date is still an open measurement day.
-  const currentMeteringDate = new Date(now.getTime() + 3_600_000).toISOString().slice(0, 10)
-  const measurementDay = addCalendarDays(currentMeteringDate, -1)
+  const measurementDay = lastCompletedMeteringDay(now)
   return { measurementDay, finalDueDate: shiftToBusinessDay(addCalendarDays(measurementDay, 12)) }
 }
 
