@@ -68,6 +68,8 @@ export type CustomerSiteProcessContext = {
   facilityReady: boolean
   gridOwnerReady: boolean
   routeReady: boolean
+  /** False when case, metering point or grid owner cannot be chosen unambiguously for the contract. */
+  selectionReady: boolean
   currentSupplier: {
     id: string | null
     name: string | null
@@ -120,7 +122,7 @@ function explicitProcessType(...sources: unknown[]): CustomerProcessType | null 
 
 // A selection query never truncates silently: above this many rows the
 // caller gets a review blocker instead of a choice made on a partial list.
-const SELECTION_ROW_CAP = 1000
+export const SELECTION_ROW_CAP = 1000
 
 // Rows that have not been signed yet do not end a pre-contract chain.
 const PRE_SIGNATURE_POA_STATUSES = new Set([
@@ -602,6 +604,153 @@ export async function resolveAuthorizationForOperation(input: {
   }
 }
 
+const SELECTION_SOURCE = 'site_process_selection'
+
+export const OPEN_SWITCH_REQUEST_STATUSES = [
+  'draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required',
+] as const
+
+const RETIRED_METERING_POINT_STATUSES = new Set(['closed', 'inactive', 'archived', 'ended', 'terminated', 'removed', 'cancelled'])
+
+export type SwitchRequestSelection = {
+  /** The contract's own open request, or (without a contract) the newest open request. */
+  request: JsonRecord | null
+  /** Newest open request on the site, whatever contract it belongs to. */
+  newestOpen: JsonRecord | null
+  blockers: ProcessBlocker[]
+  evidence: JsonRecord
+}
+
+/**
+ * Selects the open supplier-switch request that belongs to the proven
+ * contract. Requests for another contract, without a contract link or with
+ * contradictory link fields are never used; their presence, or more than one
+ * own request, is a review blocker.
+ */
+export function selectContractBoundSwitchRequest(rows: JsonRecord[], contractId: string | null): SwitchRequestSelection {
+  const sorted = [...rows].sort(newestFirst)
+  const newestOpen = sorted[0] ?? null
+  const ids = (list: JsonRecord[]) => list.map((row) => clean(row.id))
+  if (!contractId) {
+    return { request: newestOpen, newestOpen, blockers: [], evidence: { mode: 'site_without_contract', open_request_ids: ids(sorted) } }
+  }
+  const target = contractId.toLowerCase()
+  const own: JsonRecord[] = []
+  const foreign: JsonRecord[] = []
+  const unlinked: JsonRecord[] = []
+  const conflicting: JsonRecord[] = []
+  for (const row of sorted) {
+    const link = linkedValue(row, ['customer_contract_id', 'contract_id'])
+    if (link.conflict) conflicting.push(row)
+    else if (!link.value) unlinked.push(row)
+    else if (link.value === target) own.push(row)
+    else foreign.push(row)
+  }
+  const blockers: ProcessBlocker[] = []
+  if (own.length > 1) {
+    blockers.push({ code: 'switch_request_ambiguous_for_contract', message: 'Flera öppna ärenden finns för samma avtal och anläggning.', source: SELECTION_SOURCE })
+  }
+  if (foreign.length > 0) {
+    blockers.push({ code: 'other_contract_open_case_on_site', message: 'Ett öppet ärende för ett annat avtal finns på samma anläggning. Granskning krävs.', source: SELECTION_SOURCE })
+  }
+  if (conflicting.length > 0) {
+    blockers.push({ code: 'switch_request_contract_link_conflict', message: 'Ett öppet ärende på anläggningen har motstridiga avtalsfält.', source: SELECTION_SOURCE })
+  }
+  if (unlinked.length > 0) {
+    blockers.push({ code: 'switch_request_contract_link_missing', message: 'Ett öppet ärende på anläggningen saknar avtalslänk och kan inte knytas till avtalet.', source: SELECTION_SOURCE })
+  }
+  return {
+    request: own.length === 1 ? own[0] : null,
+    newestOpen,
+    blockers,
+    evidence: {
+      mode: 'contract_bound',
+      contract_id: target,
+      own_request_ids: ids(own),
+      other_contract_request_ids: ids(foreign),
+      unlinked_request_ids: ids(unlinked),
+      conflicting_request_ids: ids(conflicting),
+    },
+  }
+}
+
+function directionOf(value: unknown): string | null {
+  const normalized = clean(value)?.toLowerCase() ?? null
+  if (!normalized) return null
+  if (normalized.startsWith('consumption')) return 'consumption'
+  if (normalized.startsWith('production')) return 'production'
+  return normalized
+}
+
+function meteringPointRetired(row: JsonRecord): boolean {
+  return Boolean(clean(row.archived_at) || clean(row.closed_at) || RETIRED_METERING_POINT_STATUSES.has(String(row.status ?? '').trim().toLowerCase()))
+}
+
+export type MeteringPointSelection = {
+  meteringPoint: JsonRecord | null
+  source: string | null
+  blockers: ProcessBlocker[]
+  evidence: JsonRecord
+}
+
+/**
+ * The contract's metering point (or its own request's) decides. Without one,
+ * a single open candidate in the contract's direction may be used; several
+ * candidates or disagreeing sources are a review blocker. Never "the first
+ * active row returned".
+ */
+export function selectContractMeteringPoint(input: {
+  meters: JsonRecord[]
+  contract: JsonRecord | null
+  switchRequest: JsonRecord | null
+}): MeteringPointSelection {
+  const blocked = (code: string, message: string, evidence: JsonRecord): MeteringPointSelection => ({
+    meteringPoint: null,
+    source: null,
+    blockers: [{ code, message, source: SELECTION_SOURCE }],
+    evidence,
+  })
+  const contractPoint = clean(input.contract?.metering_point_id)?.toLowerCase() ?? null
+  const requestPoint = clean(input.switchRequest?.metering_point_id)?.toLowerCase() ?? null
+  const contractDirection = directionOf(input.contract?.energy_direction)
+  if (contractPoint && requestPoint && contractPoint !== requestPoint) {
+    return blocked('metering_point_source_conflict', 'Avtalet och ärendet pekar på olika mätpunkter.', {
+      contract_metering_point_id: contractPoint,
+      switch_request_metering_point_id: requestPoint,
+    })
+  }
+  const target = contractPoint ?? requestPoint
+  if (target) {
+    const source = contractPoint ? 'customer_contracts.metering_point_id' : `supplier_switch_requests.metering_point_id:${clean(input.switchRequest?.id)}`
+    const row = input.meters.find((meter) => clean(meter.id)?.toLowerCase() === target) ?? null
+    if (!row) {
+      return blocked('contract_metering_point_not_on_site', 'Avtalets mätpunkt finns inte på exakt denna anläggning.', { target_metering_point_id: target, source })
+    }
+    const meterDirection = directionOf(row.product_direction)
+    if (meteringPointRetired(row) || (contractDirection && meterDirection && contractDirection !== meterDirection)) {
+      return blocked('contract_metering_point_not_usable', 'Avtalets mätpunkt är avslutad eller har fel riktning.', { target_metering_point_id: target, source })
+    }
+    return { meteringPoint: row, source, blockers: [], evidence: { target_metering_point_id: target, source } }
+  }
+
+  const open = input.meters.filter((meter) => {
+    if (meteringPointRetired(meter)) return false
+    const meterDirection = directionOf(meter.product_direction)
+    return !contractDirection || !meterDirection || meterDirection === contractDirection
+  })
+  const active = open.filter((meter) => meter.status === 'active')
+  const pool = active.length > 0 ? active : open
+  const candidateIds = pool.map((meter) => clean(meter.id))
+  if (pool.length > 1) {
+    return blocked('metering_point_ambiguous', 'Flera möjliga mätpunkter finns på anläggningen och avtalet anger ingen.', { candidate_metering_point_ids: candidateIds })
+  }
+  if (pool.length === 1) {
+    const source = active.length === 1 ? 'metering_points.single_active_on_site' : 'metering_points.single_open_on_site'
+    return { meteringPoint: pool[0], source, blockers: [], evidence: { candidate_metering_point_ids: candidateIds, source } }
+  }
+  return { meteringPoint: null, source: null, blockers: [], evidence: { candidate_metering_point_ids: [] } }
+}
+
 function deriveProcessType(input: {
   site: JsonRecord
   contract: JsonRecord | null
@@ -654,6 +803,7 @@ export async function resolveCustomerSiteProcessContext(input: {
     throw new Error('customer_site_not_found_or_wrong_scope')
   }
 
+  const selectionBlockers: ProcessBlocker[] = []
   const meterResult = await supabaseService
     .from('metering_points')
     .select('*')
@@ -661,10 +811,13 @@ export async function resolveCustomerSiteProcessContext(input: {
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .order('created_at', { ascending: false })
-    .limit(20)
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (meterResult.error && !missingSchema(meterResult.error)) throw meterResult.error
   const meters = ((meterResult.data ?? []) as JsonRecord[])
-  const meteringPoint = meters.find((row) => row.status === 'active') ?? meters[0] ?? null
+  if (meters.length > SELECTION_ROW_CAP) {
+    selectionBlockers.push({ code: 'metering_point_candidates_truncated', message: 'För många mätpunkter på anläggningen för ett säkert val.', source: SELECTION_SOURCE })
+  }
 
   const contractReady = await isContractOperationallyReadyForSite({
     companyId,
@@ -677,7 +830,7 @@ export async function resolveCustomerSiteProcessContext(input: {
   const contractResult = contractReady.contractId
     ? await supabaseService
         .from('customer_contracts')
-        .select('id,metadata,requested_start_date,starts_at')
+        .select('id,metadata,requested_start_date,starts_at,metering_point_id,energy_direction')
         .eq('company_id', companyId)
         .eq('customer_id', customerId)
         .eq('id', contractReady.contractId)
@@ -688,18 +841,39 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const switchResult = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,request_type,status,requested_start_date,metadata')
+    .select('id,company_id,customer_id,site_id,customer_site_id,request_type,status,requested_start_date,metadata,contract_id,customer_contract_id,metering_point_id,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
-    .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
+    .in('status', [...OPEN_SWITCH_REQUEST_STATUSES])
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (switchResult.error && !missingSchema(switchResult.error)) throw switchResult.error
-  const switchRequest = switchResult.data as JsonRecord | null
+  const switchRows = (switchResult.data ?? []) as JsonRecord[]
+  if (switchRows.length > SELECTION_ROW_CAP) {
+    selectionBlockers.push({ code: 'switch_request_candidates_truncated', message: 'För många öppna ärenden på anläggningen för ett säkert val.', source: SELECTION_SOURCE })
+  }
+  const switchSelection = selectContractBoundSwitchRequest(switchRows, contractReady.contractId)
+  selectionBlockers.push(...switchSelection.blockers)
+  // Contract-bound case: only this contract's request may decide date or
+  // metering point. Another contract's open case is never reused because the
+  // facility is shared.
+  const switchRequest = switchSelection.request
 
-  const processType = deriveProcessType({ site, contract, switchRequest })
+  const meterSelection = selectContractMeteringPoint({
+    meters,
+    contract: contractReady.contractId ? contract : null,
+    switchRequest: contractReady.contractId ? switchRequest : null,
+  })
+  selectionBlockers.push(...meterSelection.blockers)
+  const meteringPoint = meterSelection.meteringPoint
+
+  // AVT-096 boundary: the switch-vs-move-in decision keeps its exact input
+  // (the newest open request on the site). When that request is not this
+  // contract's own, the selection blockers above stop the flow for review
+  // instead of silently choosing another market process.
+  const processType = deriveProcessType({ site, contract, switchRequest: switchSelection.newestOpen })
   const variant = resolveProdatCustomerProcessVariant(processType)
   if (!variant.supported) {
     blockers.push({
@@ -730,11 +904,23 @@ export async function resolveCustomerSiteProcessContext(input: {
   // Operational context may trust a facility-verified metering-point owner or
   // the canonical site owner. selected_grid_owner_id is review-only and must
   // never become route/supplier-switch authority.
-  const gridOwnerId = clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
+  // Both trusted sources must agree; a disagreement is a review blocker, not
+  // a precedence choice.
+  const meteringPointOwner = clean(meteringPoint?.grid_owner_id)
+  const siteOwner = clean(site.grid_owner_id)
+  const gridOwnerConflict = Boolean(meteringPointOwner && siteOwner && meteringPointOwner.toLowerCase() !== siteOwner.toLowerCase())
+  if (gridOwnerConflict) {
+    selectionBlockers.push({ code: 'grid_owner_source_conflict', message: 'Mätpunktens och anläggningens nätägare skiljer sig. Granskning krävs.', source: SELECTION_SOURCE })
+  }
+  const gridOwnerId = gridOwnerConflict ? null : clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
   let gridOwnerReady = false
   let routeReady = false
-  let gridOwnerEvidence: JsonRecord = {}
-  if (!gridOwnerId) {
+  let gridOwnerEvidence: JsonRecord = gridOwnerConflict
+    ? { metering_point_grid_owner_id: meteringPointOwner, site_grid_owner_id: siteOwner, conflict: true }
+    : {}
+  if (gridOwnerConflict) {
+    // Reported as a selection blocker above; no owner is chosen.
+  } else if (!gridOwnerId) {
     blockers.push({ code: 'grid_owner_missing', message: 'Verifierad nätägare saknas för anläggningen.', source: 'grid_owner' })
   } else {
     const owner = await supabaseService
@@ -779,6 +965,22 @@ export async function resolveCustomerSiteProcessContext(input: {
     warnings.push({ code: 'facility_information_required', message: 'Anläggnings-/mätpunktsidentitet saknas och måste hämtas för exakt site.', source: 'facility' })
   }
 
+  blockers.push(...selectionBlockers)
+
+  const requestStart = clean(switchRequest?.requested_start_date)
+  const contractStart = contractReady.requestedStartDate
+  const siteStart = clean(site.move_in_date)
+  const requestedStartDate = requestStart ?? contractStart ?? siteStart ?? null
+  const requestedStartDateSource = requestStart
+    ? `supplier_switch_requests.requested_start_date:${clean(switchRequest?.id)}`
+    : contractStart
+      ? (clean(contract?.requested_start_date) ? 'customer_contracts.requested_start_date' : 'customer_contracts.starts_at')
+      : siteStart
+        ? 'customer_sites.move_in_date'
+        : null
+  const gridAreaCode = clean(meteringPoint?.grid_area_code) ?? clean(site.grid_area_code)
+  const priceAreaCode = clean(meteringPoint?.price_area_code) ?? clean(site.price_area_code) ?? clean(site.bidding_zone_code)
+
   return {
     companyId,
     customerId,
@@ -787,8 +989,8 @@ export async function resolveCustomerSiteProcessContext(input: {
     meteringPointId: clean(meteringPoint?.id),
     processType,
     gridOwnerId,
-    gridAreaCode: clean(meteringPoint?.grid_area_code) ?? clean(site.grid_area_code),
-    priceAreaCode: clean(meteringPoint?.price_area_code) ?? clean(site.price_area_code) ?? clean(site.bidding_zone_code),
+    gridAreaCode,
+    priceAreaCode,
     facilityId,
     meteringPointExternalId,
     contractReady: contractReady.ready,
@@ -796,6 +998,7 @@ export async function resolveCustomerSiteProcessContext(input: {
     facilityReady,
     gridOwnerReady,
     routeReady,
+    selectionReady: selectionBlockers.length === 0,
     currentSupplier: {
       id: clean(site.current_supplier_id),
       name: clean(site.current_supplier_name),
@@ -803,11 +1006,7 @@ export async function resolveCustomerSiteProcessContext(input: {
       edielId: clean(site.current_supplier_ediel_id),
       explicitlyUnknown: site.current_supplier_unknown === true,
     },
-    requestedStartDate:
-      clean(switchRequest?.requested_start_date) ??
-      contractReady.requestedStartDate ??
-      clean(site.move_in_date) ??
-      null,
+    requestedStartDate,
     blockers,
     warnings,
     evidence: {
@@ -821,6 +1020,20 @@ export async function resolveCustomerSiteProcessContext(input: {
         facility_id: facilityId,
         metering_point_record_id: clean(meteringPoint?.id),
         metering_point_external_id: meteringPointExternalId,
+      },
+      selection: {
+        switch_request: switchSelection.evidence,
+        metering_point: meterSelection.evidence,
+      },
+      field_sources: {
+        contract: input.contractId ? 'caller' : contractReady.contractId ? 'newest_signed_contract_on_site' : null,
+        switch_request: switchRequest ? `supplier_switch_requests:${clean(switchRequest.id)}` : null,
+        process_type_input: switchSelection.newestOpen ? `supplier_switch_requests:${clean(switchSelection.newestOpen.id)}` : 'contract_or_site',
+        metering_point: meterSelection.source,
+        grid_owner_id: gridOwnerConflict ? null : meteringPointOwner ? 'metering_points.grid_owner_id' : siteOwner ? 'customer_sites.grid_owner_id' : null,
+        grid_area_code: clean(meteringPoint?.grid_area_code) ? 'metering_points.grid_area_code' : gridAreaCode ? 'customer_sites.grid_area_code' : null,
+        price_area_code: clean(meteringPoint?.price_area_code) ? 'metering_points.price_area_code' : priceAreaCode ? 'customer_sites' : null,
+        requested_start_date: requestedStartDateSource,
       },
     },
   }
