@@ -31,7 +31,7 @@ const tables = ['companies', 'customers', 'customer_sites', 'metering_points', '
 const id = (prefix: string, n: number) => `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id('a', 1), B = id('b', 1), ACTOR = id('e', 1)
 const CONSUMER = id('c', 1), SITE = id('d', 1), CONTRACT = id('1', 1), BUNDLE = id('2', 1), DOC = id('3', 1)
-const ONLINE_CONTRACT = id('1', 2), REQUEST = id('4', 1)
+const ONLINE_CONTRACT = id('1', 2)
 const PRODUCT = id('5', 1), PRICE_PLAN = id('5', 2), PUBLICATION = id('5', 3), PUBLICATION_VERSION = id('5', 4), ASSIGNMENT = id('5', 5)
 const PRICE_SNAPSHOT = id('5', 6)
 const POA_TITLE = 'Fullmakt', POA_BODY = 'Kunden ger fullmaktshavaren rätt att byta elleverantör.'
