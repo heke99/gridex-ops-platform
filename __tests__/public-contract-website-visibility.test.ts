@@ -202,7 +202,7 @@ describe("public contract calculation and website visibility", () => {
       response.pricing.display_components,
       response.pricing.summary_components,
     ]) {
-      expect(list.map((component: { component_code: string }) => component.component_code)).not.toContain("invoice_fee");
+      expect(list.map((component) => component.component_code)).not.toContain("invoice_fee");
     }
     expect(response.pricing.calculation_contract).toEqual({
       includes_all_applicable_components: true,
@@ -372,7 +372,7 @@ describe("public contract calculation and website visibility", () => {
     expect(response.pricing.invoice_fee).toBeNull();
     expect(response.invoice_fee_sek).toBeNull();
     expect(
-      response.pricing.calculation_components.map((component: { component_code: string }) => component.component_code),
+      response.pricing.calculation_components.map((component) => component.component_code),
     ).not.toContain("invoice_fee");
   });
   it("never exposes internal market-source or database metadata", () => {
