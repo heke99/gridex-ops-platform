@@ -4,7 +4,7 @@ import { getBaseAppUrl } from '@/lib/auth/urls'
 import { evidenceIpHash } from '@/lib/customer-contracts/onlineSigning'
 import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
-import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidenceFingerprint, poaPrintedValidityText } from '@/lib/email/poaMailEvidence'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
@@ -280,12 +280,39 @@ function stockholmDateTime(value: string | null): string {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(date)
 }
 
-/** The stored validity of the signed fullmakt, as in its PDF. */
+/** The stored validity of the signed fullmakt, in the same words as its PDF. */
 export function poaValidityConfirmationText(poa: Row | null): string {
-  const snapshot = record(poa?.fullmakt_snapshot)
-  const from = clean(snapshot.valid_from) ?? clean(poa?.valid_from)
-  const to = clean(snapshot.valid_to) ?? clean(poa?.valid_to) ?? clean(poa?.valid_until)
-  return from && to ? `Fullmakten gäller från och med ${from} till och med ${to}.` : ''
+  return poa ? poaPrintedValidityText(poa) : ''
+}
+
+/** Confirmation statuses that mean the e-mail is on its way; the follow-up does not queue it again. */
+export const POA_SIGNING_LINK_CONFIRMATION_DELIVERED_STATUSES = ['queued', 'sent', 'delivered'] as const
+
+/** The archive of a link fullmakt is not completed yet. */
+export function poaSigningLinkArchivePending(poa: Row): boolean {
+  return !clean(poa.document_id) || record(poa.metadata).poa_signing_link_archive_pending === true
+}
+
+/**
+ * The state of the follow-up of an accepted link, read without doing it: the
+ * token page shows it instead of re-running the archive and confirmation on
+ * every view (samlad åtgärdsplan 3v). Two tenant-scoped reads.
+ */
+export async function readPoaSigningLinkFollowUp(view: PoaSigningLinkView): Promise<PoaSigningLinkFollowUp | null> {
+  if (view.status !== 'accepted' || !view.powerOfAttorneyId) return null
+  const [poa, confirmation] = await Promise.all([
+    tenantSelect(view.companyId, 'powers_of_attorney', 'id,document_id,metadata').eq('customer_id', view.customerId)
+      .eq('id', view.powerOfAttorneyId).eq('source', 'ops_poa_signing_link').maybeSingle(),
+    tenantSelect(view.companyId, 'communication_logs', 'id').eq('template_key', POA_SIGNING_LINK_CONFIRMATION_TEMPLATE_KEY)
+      .eq('metadata->>poa_signing_link_id', view.linkId).in('status', [...POA_SIGNING_LINK_CONFIRMATION_DELIVERED_STATUSES]).limit(1),
+  ])
+  if (poa.error) throw poa.error
+  if (confirmation.error) throw confirmation.error
+  if (!poa.data) return null
+  return {
+    archive: poaSigningLinkArchivePending(poa.data as Row) ? 'pending' : 'archived',
+    confirmation: (confirmation.data ?? []).length > 0 ? 'queued' : 'pending',
+  }
 }
 
 /** Never undoes or fails the follow-up: a failure is retried by the scheduled follow-up. */

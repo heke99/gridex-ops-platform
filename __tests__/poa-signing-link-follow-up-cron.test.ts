@@ -22,7 +22,10 @@ vi.mock('@/lib/supabase/tenantQuery', () => {
     for (const method of ['eq', 'in', 'gte', 'order', 'limit', 'select', 'is']) {
       query[method] = vi.fn((...args: unknown[]) => { call.filters.push([method, ...args]); return query })
     }
-    const result = () => mocks.results[call.table] ?? { data: [], error: null }
+    const result = () => {
+      const value = mocks.results[call.table]
+      return typeof value === 'function' ? (value as (c: Call) => unknown)(call) : value ?? { data: [], error: null }
+    }
     query.maybeSingle = vi.fn(async () => result())
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
     return query
@@ -38,7 +41,7 @@ vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: mocks.ensu
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: mocks.sendCompanyEmail }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ evidenceIpHash: () => null }))
-vi.mock('@/lib/email/poaMailEvidence', () => ({ poaMailEvidenceFingerprint: () => 'e'.repeat(64) }))
+vi.mock('@/lib/email/poaMailEvidence', () => ({ poaMailEvidenceFingerprint: () => 'e'.repeat(64), poaPrintedValidityText: () => '' }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://sign.example.invalid' }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({
   companyEmailContext: async () => ({ name: 'Alpha El', supportEmail: 'support@alpha.example.invalid', replyTo: null }),
@@ -125,7 +128,27 @@ describe('scheduled follow-up of accepted links, one company', () => {
       { companyId: COMPANY, ok: false, checked: 0, links: [], errorCode: 'poa_signing_link_follow_up_company_failed' },
       { companyId: OTHER_COMPANY, ok: true, checked: 0, links: [] },
     ])
-    expect(mocks.calls.map((call) => call.company)).toEqual([COMPANY, OTHER_COMPANY])
+    // Each company reads its accepted links and its fullmakter starting today, and nothing else.
+    expect(mocks.calls.map((call) => call.company)).toEqual([COMPANY, COMPANY, OTHER_COMPANY, OTHER_COMPANY])
+  })
+})
+
+describe('a fullmakt chosen to start later (owner decision 2026-12-19)', () => {
+  it('is followed up on its first valid day even when accepted outside the retry window', async () => {
+    const old = link(5, { accepted_at: '2026-11-01T12:00:00Z' })
+    // The retry-window read finds nothing; the read by fullmakt id finds the old link.
+    mocks.results.power_of_attorney_signing_links = (call: Call) => ({
+      data: call.filters.some(([method, column]) => method === 'in' && column === 'power_of_attorney_id') ? [old] : [], error: null })
+    mocks.results.powers_of_attorney = { data: [poa(5, { valid_from: '2026-12-19' })], error: null }
+    mocks.results.communication_logs = { data: [{ id: 'log-5', status: 'sent', metadata: { poa_signing_link_id: uuid(205) } }], error: null }
+    const unblock = vi.fn<PoaSigningLinkFollowUpDeps['unblock']>(async () => true)
+    const result = await runPoaSigningLinkFollowUpForCompany({ companyId: COMPANY, now: NOW }, { completeFollowUp: vi.fn(), unblock })
+    expect(unblock.mock.calls.map(([view]) => view.linkId)).toEqual([uuid(205)])
+    expect(result.links).toEqual([{ linkId: uuid(205), followUp: 'not_needed', unblock: 'done' }])
+    const starting = mocks.calls.find((call) => call.table === 'powers_of_attorney')
+    expect(starting?.filters).toEqual(expect.arrayContaining([['eq', 'source', 'ops_poa_signing_link'], ['eq', 'status', 'signed'],
+      ['is', 'revoked_at', null], ['in', 'valid_from', ['2026-12-18', '2026-12-19']]]))
+    expect(mocks.calls.every((call) => call.company === COMPANY)).toBe(true)
   })
 })
 

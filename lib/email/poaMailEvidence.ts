@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { createHash } from 'node:crypto'
 import { defaultPowerOfAttorneyLastValidDay, hasOnlineSignaturePoaArchive, hasPoaSigningLinkArchive, poaCaptureSource } from '@/lib/customers/poaReadiness'
+import { poaValidityPeriodText, storedPoaValidityChoice, type PoaValidityChoice } from '@/lib/customers/poaValidity'
 type Row = Record<string, unknown>
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
@@ -64,6 +65,30 @@ export function poaPrintedValidity(poa: Row): { validFrom: string | null; validT
   }
   const byRule = defaultPowerOfAttorneyLastValidDay(acceptedAt)
   return { validFrom: approved.validFrom, validTo: byRule, validToRule: byRule ? 'default_12_months' : null }
+}
+
+/** The validity choice frozen when the fullmakt was signed (signing link or
+ * online contract signing), or null when none was recorded. */
+export function poaSignedValidityChoice(poa: Row): PoaValidityChoice | null {
+  const snapshot = record(poa.fullmakt_snapshot)
+  if (snapshot.validity !== undefined && snapshot.validity !== null) return storedPoaValidityChoice(snapshot.validity)
+  const evidence = record(poa.evidence_payload)
+  return evidence.validity_choice !== undefined && evidence.validity_choice !== null ? storedPoaValidityChoice(evidence.validity_choice) : null
+}
+
+/** The approved period in words, exactly as the PDF and the confirmation e-mail state it. */
+export function poaPrintedValidityText(poa: Row): string {
+  const printed = poaPrintedValidity(poa)
+  return poaValidityPeriodText({ validFrom: printed.validFrom, validTo: printed.validTo, choice: poaSignedValidityChoice(poa),
+    byDefaultRule: printed.validToRule === 'default_12_months' })
+}
+
+/** Who signed for a company customer through a representative, as frozen at signing. */
+export function poaSignedRepresentative(poa: Row): { roleLabel: string; signsFor: string | null; signsForOrganizationNumber: string | null } | null {
+  const signer = record(record(poa.fullmakt_snapshot).signer)
+  const roleLabel = clean(signer.role_label)
+  if (signer.kind !== 'authorized_representative' || !roleLabel) return null
+  return { roleLabel, signsFor: clean(signer.signs_for), signsForOrganizationNumber: clean(signer.signs_for_organization_number) }
 }
 
 function canonical(value: unknown): unknown {

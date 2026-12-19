@@ -1,8 +1,12 @@
 import 'server-only'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { addCalendarDays } from '@/lib/time/stockholm'
+import { stockholmToday } from './poaReadiness'
 import {
+  POA_SIGNING_LINK_CONFIRMATION_DELIVERED_STATUSES,
   POA_SIGNING_LINK_CONFIRMATION_TEMPLATE_KEY,
   completePoaSigningLinkFollowUp,
+  poaSigningLinkArchivePending,
   unblockAfterArchive,
   type PoaSigningLinkFollowUp,
   type PoaSigningLinkTerms,
@@ -25,7 +29,7 @@ type Row = Record<string, unknown>
 export const POA_SIGNING_LINK_FOLLOW_UP_WINDOW_DAYS = 14
 export const POA_SIGNING_LINK_FOLLOW_UP_DEFAULT_LIMIT = 25
 const MAX_LIMIT = 100
-const DELIVERED_CONFIRMATION_STATUSES = ['queued', 'sent', 'delivered']
+const DELIVERED_CONFIRMATION_STATUSES = [...POA_SIGNING_LINK_CONFIRMATION_DELIVERED_STATUSES]
 
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
@@ -64,9 +68,7 @@ function linkView(link: Row): PoaSigningLinkView {
   }
 }
 
-function archivePending(poa: Row): boolean {
-  return !clean(poa.document_id) || record(poa.metadata).poa_signing_link_archive_pending === true
-}
+const archivePending = poaSigningLinkArchivePending
 
 /** Retries the follow-up of recently accepted links of ONE company. */
 export async function runPoaSigningLinkFollowUpForCompany(input: {
@@ -79,11 +81,30 @@ export async function runPoaSigningLinkFollowUpForCompany(input: {
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.trunc(input.limit ?? POA_SIGNING_LINK_FOLLOW_UP_DEFAULT_LIMIT)))
   const since = new Date(now.getTime() - POA_SIGNING_LINK_FOLLOW_UP_WINDOW_DAYS * 86_400_000).toISOString()
 
-  const links = await tenantSelect(companyId, 'power_of_attorney_signing_links',
-    'id,company_id,customer_id,customer_contract_id,customer_site_id,status,signer_kind,expires_at,accepted_at,power_of_attorney_id,terms_snapshot,terms_sha256')
-    .eq('status', 'accepted').gte('accepted_at', since).order('accepted_at', { ascending: true }).limit(limit)
+  const linkColumns = 'id,company_id,customer_id,customer_contract_id,customer_site_id,status,signer_kind,expires_at,accepted_at,power_of_attorney_id,terms_snapshot,terms_sha256'
+  // Also links whose fullmakt was chosen to start today or yesterday, however
+  // long ago it was accepted: its waiting work is unblocked on the first valid day.
+  const today = stockholmToday(now)
+  const [links, startingNow] = await Promise.all([
+    tenantSelect(companyId, 'power_of_attorney_signing_links', linkColumns)
+      .eq('status', 'accepted').gte('accepted_at', since).order('accepted_at', { ascending: true }).limit(limit),
+    tenantSelect(companyId, 'powers_of_attorney', 'id')
+      .eq('source', 'ops_poa_signing_link').eq('status', 'signed').is('revoked_at', null)
+      .in('valid_from', [addCalendarDays(today, -1), today]).limit(limit),
+  ])
   if (links.error) throw links.error
-  const rows = ((links.data ?? []) as Row[]).filter((link) => link.company_id === companyId && clean(link.power_of_attorney_id))
+  if (startingNow.error) throw startingNow.error
+  const seen = new Set(((links.data ?? []) as Row[]).map((link) => String(link.id)))
+  const startingIds = ((startingNow.data ?? []) as Row[]).map((poa) => String(poa.id))
+  let starting: Row[] = []
+  if (startingIds.length) {
+    const read = await tenantSelect(companyId, 'power_of_attorney_signing_links', linkColumns)
+      .eq('status', 'accepted').in('power_of_attorney_id', startingIds).limit(limit)
+    if (read.error) throw read.error
+    starting = ((read.data ?? []) as Row[]).filter((link) => !seen.has(String(link.id)))
+  }
+  const rows = [...((links.data ?? []) as Row[]), ...starting]
+    .filter((link) => link.company_id === companyId && clean(link.power_of_attorney_id))
   if (rows.length === 0) return { companyId, ok: true, checked: 0, links: [] }
 
   const poaIds = rows.map((link) => String(link.power_of_attorney_id))

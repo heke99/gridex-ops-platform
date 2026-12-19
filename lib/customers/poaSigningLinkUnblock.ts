@@ -1,5 +1,6 @@
 import 'server-only'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { stockholmDayStart, stockholmToday } from './poaReadiness'
 
 // Samlad åtgärdsplan 2026-12-19, gap L4: when a fullmakt accepted through a
 // signing link has been archived (signed, private PDF, authorization document),
@@ -16,6 +17,11 @@ import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 //
 // Only work last touched before the fullmakt was accepted is considered, so a
 // job the new fullmakt did not unblock is not requeued again and again.
+//
+// A fullmakt chosen to start on a later day (owner decision 2026-12-19) does
+// not unblock anything early: a held switch job is queued to run at the start
+// of that Stockholm day (run_after), and a held facility-information request is
+// resumed by the scheduled follow-up on or after that day.
 
 type Row = Record<string, unknown>
 
@@ -108,6 +114,7 @@ async function defaultDeps(): Promise<PoaSigningLinkUnblockDeps> {
 export async function unblockWorkWaitingForPoaSigningLink(
   input: PoaSigningLinkUnblockInput,
   deps?: PoaSigningLinkUnblockDeps,
+  now: Date = new Date(),
 ): Promise<PoaSigningLinkUnblockResult> {
   const acceptedAtMs = Date.parse(input.acceptedAt)
   if (!Number.isFinite(acceptedAtMs) || !clean(input.companyId) || !clean(input.customerId) || !clean(input.siteId)
@@ -117,7 +124,7 @@ export async function unblockWorkWaitingForPoaSigningLink(
 
   // The fullmakt must still be the archived, signed, unrevoked link fullmakt
   // of this exact customer and facility.
-  const poa = await tenantSelect(input.companyId, 'powers_of_attorney', 'id,customer_id,customer_site_id,site_id,status,revoked_at,document_id,source')
+  const poa = await tenantSelect(input.companyId, 'powers_of_attorney', 'id,customer_id,customer_site_id,site_id,status,revoked_at,document_id,source,valid_from')
     .eq('customer_id', input.customerId).eq('id', input.powerOfAttorneyId).maybeSingle()
   if (poa.error) throw poa.error
   const row = record(poa.data)
@@ -126,6 +133,12 @@ export async function unblockWorkWaitingForPoaSigningLink(
     || !clean(row.document_id) || poaSite?.toLowerCase() !== input.siteId.toLowerCase()) {
     return { requeuedJobIds: [], resumedFacilityRequestIds: [] }
   }
+
+  // The first valid day, when it is still ahead: work waits for that day.
+  const validFrom = clean(row.valid_from)?.slice(0, 10) ?? null
+  const startsLater = validFrom !== null && validFrom > stockholmToday(now)
+  const runAfter = startsLater ? stockholmDayStart(validFrom)?.toISOString() ?? null : null
+  if (startsLater && !runAfter) return { requeuedJobIds: [], resumedFacilityRequestIds: [] }
 
   const jobs = await tenantSelect(input.companyId, 'customer_operation_jobs', 'id,job_type,status,result,payload,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
@@ -136,18 +149,20 @@ export async function unblockWorkWaitingForPoaSigningLink(
   for (const job of (jobs.data ?? []) as Row[]) {
     if (!touchedBefore(job, acceptedAtMs) || !sameContractOrUnbound(record(job.payload).contract_id, input.contractId)
       || !jobBlockedOnlyForMissingPoa(job.result)) continue
-    const now = new Date().toISOString()
+    const touched = new Date().toISOString()
     // Compare-and-set on the held status and version: a job someone else moved
     // in the meantime is left as it is.
     const updated = await tenantUpdate(input.companyId, 'customer_operation_jobs', {
-      status: 'queued', run_after: now, locked_at: null, locked_by: null, lock_token: null, completed_at: null,
-      last_error: null, last_error_code: null, last_error_message: null, updated_at: now,
+      status: 'queued', run_after: runAfter ?? touched, locked_at: null, locked_by: null, lock_token: null, completed_at: null,
+      last_error: null, last_error_code: null, last_error_message: null, updated_at: touched,
     }).eq('id', String(job.id)).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
       .eq('status', String(job.status)).eq('updated_at', String(job.updated_at)).select('id')
     if (updated.error) throw updated.error
     for (const done of (updated.data ?? []) as Row[]) requeuedJobIds.push(String(done.id))
   }
 
+  // A facility request is resumed now only; before the first valid day it stays held.
+  if (startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [] }
   const requests = await tenantSelect(input.companyId, 'grid_owner_information_requests', 'id,customer_contract_id,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId).eq('status', 'blocked_missing_poa')
     .order('created_at', { ascending: false }).limit(ROW_CAP)

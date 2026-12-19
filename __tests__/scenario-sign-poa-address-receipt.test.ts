@@ -42,7 +42,7 @@ it('E03: the form shows the site address and requires the power of attorney', as
   expect(html).toContain('Anläggning: Synttorget 1, Stockholm.')
   expect(html).toMatch(/<input type="checkbox" required=""[^>]*name="power_of_attorney_accepted" value="yes"/)
   expect(html).toContain('Signera avtalet')
-  expect(html).toContain('Fullmakten gäller från den dag du signerar och 12 månader framåt. Fullmakten kan återkallas.')
+  expect(html).toContain('Fullmakten gäller i 12 månader från godkännandet, till och med dagen före samma datum. Fullmakten kan återkallas.')
 })
 
 it('the fullmakt text states the validity staff froze on the signing request (owner decision 2026-12-19)', async () => {

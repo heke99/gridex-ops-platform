@@ -65,7 +65,11 @@ export function buildSitePoaReadiness(input: {
   // A row that names this facility but whose facility facts contradict (the
   // other link field or the frozen acceptance record names another facility)
   // is kept and held below instead of being read as absent.
-  const covers = (row: Row) => poaCoversFacility(row, { companyId: context.companyId, customerId: context.customerId, siteId: site.id }).ok
+  const coverage = (row: Row) => poaCoversFacility(row, { companyId: context.companyId, customerId: context.customerId, siteId: site.id })
+  const covers = (row: Row) => coverage(row).ok
+  // Supplier switch: bound to this facility, and the frozen acceptance record
+  // must name it too (a frozen approval for another facility is held).
+  const boundToSite = (row: Row) => { const result = coverage(row); return result.ok && result.coverage === 'site' }
   const namesSite = (row: Row) => (text(row.site_id) ?? text(row.customer_site_id)) === site.id
   const matching = input.powersOfAttorney.filter(row => row && typeof row === 'object'
     && row.company_id === context.companyId && row.customer_id === context.customerId
@@ -89,7 +93,7 @@ export function buildSitePoaReadiness(input: {
       .every(field => known(row, field))
       && ['valid_from', 'valid_to', 'valid_until', 'expires_at', 'revoked_at', 'signed_at', 'accepted_at'].every(field => validNullableDate(row[field]))
       && !(text(row.site_id) && text(row.customer_site_id) && text(row.site_id) !== text(row.customer_site_id))
-      && (scope !== 'facility_information_lookup' || covers(row))
+      && (scope === 'facility_information_lookup' ? covers(row) : boundToSite(row))
     const acceptedForOperation = scope === 'supplier_switch' ? row.status === 'signed'
       : ['signed', 'active', 'accepted'].includes(String(row.status))
     const purpose = manualPoaPurposeDecision(row, scope).decision

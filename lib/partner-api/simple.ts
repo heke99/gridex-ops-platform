@@ -4,6 +4,7 @@ import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
+import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from '@/lib/customers/poaApiValidity'
 import { z } from 'zod'
 import {
   ApiInputError,
@@ -687,13 +688,25 @@ async function createSite(request: NextRequest, customerReference: string) {
   }
 }
 
+/** The optional validity choice of a partner fullmakt (owner decision 2026-12-19); null = acceptance day and 12 months. */
+function simplePoaValidity(value: unknown, acceptedAt: string, field: string): PoaApiValidity | null {
+  try {
+    return resolveApiPoaValidity(value, acceptedAt)
+  } catch (error) {
+    if (error instanceof PoaApiValidityError) throw new SimplePartnerApiError(error.message, error.code, 422, field)
+    throw error
+  }
+}
+
 async function createPowerOfAttorney(request: NextRequest, customerReference: string, siteReference: string) {
   const context = await auth(request, ['partner_power_of_attorney.write'])
   if (!context.ok) return context.response
   try {
     const body = await readJsonObject(request, 7 * 1024 * 1024)
     assertNoTenantSelectors(body)
-    ensureKeys(body, ['poa_type', 'transaction_type', 'file_base64', 'file_extension'])
+    ensureKeys(body, ['poa_type', 'transaction_type', 'file_base64', 'file_extension', 'validity'])
+    const acceptedAt = new Date().toISOString()
+    const validity = simplePoaValidity(body.validity, acceptedAt, 'validity')
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const poaType = normalizePoaType(body.poa_type)
     const transactionType = normalizeTransactionType(body.transaction_type)
@@ -701,7 +714,6 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
     const signerName = text(`${customer.first_name ?? ''} ${customer.last_name ?? ''}`)
       ?? text(customer.company_name)
       ?? 'Customer'
-    const acceptedAt = new Date().toISOString()
     const idempotencyPayload = {
       ...body,
       file_base64: `sha256:${file.sha256}`,
@@ -725,6 +737,8 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             status: 'signed',
             signed_at: acceptedAt,
             accepted_at: acceptedAt,
+            // A validity choice is applied as resolved; the database verifies it (20261219420000).
+            ...(validity ? { valid_from: validity.validFrom, valid_to: validity.validTo, valid_until: validity.validTo } : {}),
             signer_name: signerName,
             signer_identity_number: customer.customer_type === 'private' ? customer.identity_number : customer.organization_number,
             method: poaType,
@@ -735,21 +749,24 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             evidence_payload: {
               evidence_reference: `sha256:${file.sha256}`,
               transaction_type: transactionType,
+              ...(validity ? { validity_choice: validity.choice } : {}),
             },
             metadata: { source_channel: 'partner_api', api_client_id: context.client.id, partner_surface: 'simple_v1' },
             customer_number: customer.customer_number,
             external_customer_id: customer.external_customer_id,
           })
-          .select('power_of_attorney_reference,scope,evidence_payload')
+          .select('power_of_attorney_reference,scope,evidence_payload,valid_from,valid_to,valid_until')
           .single())
         if (result.error) throw result.error
         // Read back both the stored scope and the transaction type for this intent.
-        const stored = result.data as { power_of_attorney_reference: string; scope?: unknown; evidence_payload?: unknown }
+        const stored = result.data as { power_of_attorney_reference: string; scope?: unknown; evidence_payload?: unknown
+          valid_from?: string | null; valid_to?: string | null; valid_until?: string | null }
         if (stored.scope !== POA_SCOPE_BY_TRANSACTION[transactionType]
             || record(stored.evidence_payload).transaction_type !== transactionType) {
           throw new Error('partner_poa_scope_readback_mismatch')
         }
-        return { statusCode: 201, body: { entity_id: stored.power_of_attorney_reference } }
+        return { statusCode: 201, body: { entity_id: stored.power_of_attorney_reference,
+          valid_from: stored.valid_from ?? null, valid_until: stored.valid_to ?? stored.valid_until ?? null } }
       },
     })
     if (write.replayed) {
@@ -799,8 +816,10 @@ async function createContract(request: NextRequest) {
     let poaFile: PreparedPoaPdf | null = null
     let poaPayload: Json | undefined
     let poaIdempotency: Json | undefined
+    let poaValidity: PoaApiValidity | null = null
     if (Object.keys(poaBody).length) {
-      ensureKeys(poaBody, ['poa_type', 'transaction_type', 'file_base64', 'file_extension'])
+      ensureKeys(poaBody, ['poa_type', 'transaction_type', 'file_base64', 'file_extension', 'validity'])
+      poaValidity = simplePoaValidity(poaBody.validity, new Date().toISOString(), 'power_of_attorney.validity')
       const poaType = normalizePoaType(poaBody.poa_type)
       const transactionType = normalizeTransactionType(poaBody.transaction_type)
       const file = preparePoaPdf(context.client.company_id, poaBody.file_base64, poaBody.file_extension)
@@ -823,6 +842,8 @@ async function createContract(request: NextRequest) {
         poa_type: poaType,
         transaction_type: transactionType,
         file_sha256: file.sha256,
+        // Only present with a choice, so earlier requests keep their idempotency hash.
+        ...(poaValidity ? { validity: poaValidity.choice } : {}),
       }
     }
 
@@ -881,13 +902,20 @@ async function createContract(request: NextRequest) {
           siteType: site.siteType,
           field: 'site.site_electricity_type',
         })
-        const result = await withStoredPoaPdf(poaFile, () => supabaseService.rpc('gridex_create_partner_contract_v1', {
-          p_company_id: context.client.company_id,
-          p_api_client_id: context.client.id,
-          p_payload: rpcPayload,
-        }))
+        const result = await withStoredPoaPdf(poaFile, () => poaValidity
+          // The chosen fullmakt validity is applied and read back in the same transaction (20261219420000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_poa_validity_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: rpcPayload,
+            p_poa_validity: poaValidity.choice,
+          })
+          : supabaseService.rpc('gridex_create_partner_contract_v1', {
+            p_company_id: context.client.company_id,
+            p_api_client_id: context.client.id,
+            p_payload: rpcPayload,
+          }))
         if (result.error) throw result.error
         const data = record(result.data)
+        const poa = record(data.power_of_attorney)
         return {
           statusCode: 201,
           body: {
@@ -895,7 +923,8 @@ async function createContract(request: NextRequest) {
             customer: { entity_id: record(data.customer).customer_reference },
             site: { entity_id: record(data.site).site_reference },
             power_of_attorney: data.power_of_attorney
-              ? { entity_id: record(data.power_of_attorney).power_of_attorney_reference }
+              ? { entity_id: poa.power_of_attorney_reference,
+                ...(poaValidity ? { valid_from: poa.valid_from ?? null, valid_until: poa.valid_until ?? null } : {}) }
               : null,
           },
         }

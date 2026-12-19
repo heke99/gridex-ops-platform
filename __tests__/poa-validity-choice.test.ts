@@ -90,8 +90,8 @@ describe('validity stored at signing', () => {
 
 describe('text the customer reads', () => {
   it('states the start and end in plain Swedish', () => {
-    expect(poaValidityCustomerText(null)).toBe('Fullmakten gäller från den dag du signerar och 12 månader framåt.')
-    expect(poaValidityCustomerText({ ...DEFAULT_POA_VALIDITY, months: 1 })).toBe('Fullmakten gäller från den dag du signerar och 1 månad framåt.')
+    expect(poaValidityCustomerText(null)).toBe('Fullmakten gäller i 12 månader från godkännandet, till och med dagen före samma datum.')
+    expect(poaValidityCustomerText({ ...DEFAULT_POA_VALIDITY, months: 1 })).toBe('Fullmakten gäller i 1 månad från godkännandet, till och med dagen före samma datum.')
     expect(poaValidityCustomerText(normalizePoaValidityChoice({ ends: 'end_date', end_date: '2027-06-30' }, TODAY)))
       .toBe('Fullmakten gäller från den dag du signerar till och med 2027-06-30.')
     expect(poaValidityCustomerText(normalizePoaValidityChoice({ starts: 'fixed_date', start_date: '2027-01-15' }, TODAY)))
