@@ -1,9 +1,11 @@
 // finding: ägarbeslut 2026-12-19 — tillsvidareavtal faktureras enligt uppsägningstid eller bekräftelse på upphört
 // A tillsvidare contract (no ends_at) ended by its supply end: with a registered customer notice the engine bills to
-// min(confirmed market end, notice-period end) (deriveContractEndsAt: notice date + notice months, at least the
-// binding end); without a notice to the confirmed market end. ended_at (the civil-end stamp) does not cap it and the
+// min(confirmed market end, notice-period end), where the notice-period end is the one the database stored with the
+// latest notice receipt (read through gridex_read_contract_billing_ends_v1, never re-derived); without a notice to the
+// confirmed market end. ended_at (the civil-end stamp) does not cap it and the
 // contract coverage check accepts the extended segment. Move-out still caps. Two companies are covered.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { contractBillingEndsRpc } from './helpers/contractBillingEndsRpc'
 
 type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {}
@@ -41,6 +43,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => builder(table),
     rpc: async (fn: string, args: Row) => {
       if (fn === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
+      if (fn === 'gridex_read_contract_billing_ends_v1') return { data: contractBillingEndsRpc(tables, args), error: null }
       if (fn === 'gridex_store_billing_underlay_batch') {
         const commands = args.p_commands as Array<{ underlay: Row; items: Row[] }>
         stored.push(...commands)
@@ -81,7 +84,8 @@ function day(n: number) {
 function seed(input: {
   siteMoveOut?: string | null; customerMovedOut?: string | null; terminationReason?: string; plannedEndReason?: string
   contractEnd?: string; contractEndedAt?: string | null; priceValidTo?: string | null
-  noticeAt?: string | null; noticeMonths?: number; bindingMonths?: number | null
+  /** planned_contract_end_on of the latest notice receipt; null = a receipt without a planned end. */
+  noticePlannedEnd?: string | null
 } = {}) {
   stored.length = 0
   tables.customer_supply_periods = [{
@@ -92,7 +96,7 @@ function seed(input: {
   }]
   tables.customer_contracts = [{
     id: CT, company_id: C, customer_id: CU, metering_point_id: MP, status: 'terminated', starts_at: '2026-01-01', ends_at: input.contractEnd ?? null,
-    actual_start_date: '2026-01-01', notice_months: input.noticeMonths ?? 1, binding_months: input.bindingMonths ?? null,
+    actual_start_date: '2026-01-01', notice_months: 1,
     // The supply-end follow-up stamps the civil end into ended_at.
     ended_at: input.contractEndedAt === undefined ? '2026-11-10T00:00:00.000Z' : input.contractEndedAt, termination_reason: input.terminationReason ?? 'supply_end', site_id: SITE, customer_site_id: SITE,
     energy_direction: 'consumption',
@@ -104,9 +108,8 @@ function seed(input: {
     snapshot_json: { pricing_model: 'spot', price_area: 'SE3', interval_resolution: 'monthly', vat_rate: 25 },
   }]
   tables.normalized_metering_values = Array.from({ length: 30 }, (_, n) => day(n))
-  tables.customer_contract_events = input.noticeAt ? [{
-    id: uuid(60), company_id: C, customer_id: CU, customer_contract_id: CT, event_type: 'termination_notice_received',
-    happened_at: input.noticeAt, created_at: input.noticeAt,
+  tables.notice_receipts = input.noticePlannedEnd !== undefined ? [{
+    company_id: C, customer_id: CU, contract_id: CT, recorded_order: 1, planned_contract_end_on: input.noticePlannedEnd,
   }] : []
   tables.billing_underlays = []
   tables.billing_underlay_items = []
@@ -134,8 +137,7 @@ describe('tillsvidare contract: billed by its notice period or to the confirmed 
   })
 
   it('with a notice: notice-period end before the market end caps the billing', async () => {
-    // Notice 13 October 2026 + 1 month = 13 November.
-    seed({ noticeAt: '2026-10-13T08:00:00.000Z' })
+    seed({ noticePlannedEnd: '2026-11-13' })
     const { result, underlay, items, warnings } = await november()
     expect(warnings).toEqual([])
     expect(result.readyForPricing).toBe(1)
@@ -144,28 +146,20 @@ describe('tillsvidare contract: billed by its notice period or to the confirmed 
   })
 
   it('with a notice: notice-period end after the market end bills to the market end only', async () => {
-    seed({ noticeAt: '2026-10-25T08:00:00.000Z' })
+    seed({ noticePlannedEnd: '2026-11-25' })
     const { underlay } = await november()
     expect(underlay.billing_period_end).toBe(MARKET_END)
   })
 
-  it('a binding end later than notice + notice months is the notice-period end (existing notice rule)', async () => {
-    // Notice 1 September + 1 month = 1 October (before the civil end: no extension) ...
-    seed({ noticeAt: '2026-09-01T08:00:00.000Z' })
-    expect((await november()).underlay.billing_period_end).toBe(CIVIL_END)
-    // ... but a binding of 11 months from 1 January runs to 1 December, after the market end.
-    seed({ noticeAt: '2026-09-01T08:00:00.000Z', bindingMonths: 11 })
-    expect((await november()).underlay.billing_period_end).toBe(MARKET_END)
+  it('uses the stored notice-period end even when the contract terms changed afterwards', async () => {
+    seed({ noticePlannedEnd: '2026-11-12' })
+    tables.customer_contracts[0].notice_months = 3
+    expect((await november()).underlay.billing_period_end).toBe('2026-11-12T23:00:00.000Z')
   })
 
-  it('a notice registered after the contract was already final gives no extension', async () => {
-    seed({ noticeAt: '2026-11-12T08:00:00.000Z' })
-    tables.customer_contract_events.unshift({
-      id: uuid(61), company_id: C, customer_id: CU, customer_contract_id: CT, event_type: 'terminated',
-      happened_at: '2026-11-11T08:00:00.000Z', created_at: '2026-11-11T08:00:00.000Z',
-    })
-    const { underlay } = await november()
-    expect(underlay.billing_period_end).toBe(CIVIL_END)
+  it('a latest notice without a stored planned end gives no extension', async () => {
+    seed({ noticePlannedEnd: null })
+    expect((await november()).underlay.billing_period_end).toBe(CIVIL_END)
   })
 
   it('a move-out caps a tillsvidare contract', async () => {
@@ -189,14 +183,11 @@ describe('tillsvidare contract: billed by its notice period or to the confirmed 
       'contract_price_snapshots', 'normalized_metering_values']) {
       tables[table] = [...tables[table], ...asCompanyB(tables[table])]
     }
-    tables.customer_contract_events = [{
-      id: uuid(70), company_id: B, customer_id: remap(CU), customer_contract_id: remap(CT), event_type: 'termination_notice_received',
-      happened_at: '2026-10-13T08:00:00.000Z', created_at: '2026-10-13T08:00:00.000Z',
-    }, {
-      // A notice row carrying company A's contract id but company B's scope is never read for company A.
-      id: uuid(71), company_id: B, customer_id: CU, customer_contract_id: CT, event_type: 'termination_notice_received',
-      happened_at: '2026-10-11T08:00:00.000Z', created_at: '2026-10-11T08:00:00.000Z',
-    }]
+    tables.notice_receipts = [
+      { company_id: B, customer_id: remap(CU), contract_id: remap(CT), recorded_order: 1, planned_contract_end_on: '2026-11-13' },
+      // A receipt carrying company A's contract id but company B's scope is never read for company A.
+      { company_id: B, customer_id: CU, contract_id: CT, recorded_order: 2, planned_contract_end_on: '2026-11-11' },
+    ]
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-11' })
     await generateBillingUnderlaysForMonth({ companyId: B, billingMonth: '2026-11' })
