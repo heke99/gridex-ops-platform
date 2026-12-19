@@ -3,6 +3,8 @@
 // databasfunktionen larmar jobbet och fallerar för bolaget (ägarbeslut 2026-12-10, punkt 8).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as deadlines from '@/lib/ediel/operations/meteringDeadlines'
+
 const io = vi.hoisted(() => ({ rpc: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/analytics/alerts', () => ({ createDashboardAlert: io.alert }))
@@ -34,7 +36,24 @@ describe('daglig mätvärdeskontroll i jobbet', () => {
     })
   })
 
+  it('stoppar bevakningen före RPC när K06 inte kan fastställa ett avslutat mätdygn', async () => {
+    const failure = new RangeError('Ogiltig mättid')
+    const clock = vi.spyOn(deadlines, 'lastCompletedMeteringDay').mockImplementationOnce(() => { throw failure })
+    try {
+      const now = new Date('2027-03-28T07:00:00Z')
+      await expect(runDailyMeteringControl({ companyId: 'c1', now })).rejects.toBe(failure)
+      expect(clock).toHaveBeenCalledExactlyOnceWith(now)
+      expect(io.rpc).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it.each([
+    ['2027-03-28T22:59:59.999Z', '2027-03-27'],
+    ['2027-03-28T23:00:00Z', '2027-03-28'],
+    ['2027-10-31T22:59:59.999Z', '2027-10-30'],
+    ['2027-10-31T23:00:00Z', '2027-10-31'],
     ['2027-06-30T22:59:59Z', '2027-06-29'],
     ['2027-06-30T23:00:00Z', '2027-06-30'],
   ])('väljer senast avslutade mätdygn i fast UTC+01 vid %s', async (instant, expectedDay) => {
