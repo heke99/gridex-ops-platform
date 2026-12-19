@@ -574,6 +574,7 @@
     "20261219480000_contract_signature_raw_ip_and_identity.sql": "dcec87af971633a097d9a153d31e48d43e0e09bb3120dbee4916a667f1986ff9",
     "20261219481000_contract_signature_identity_dispute.sql": "a181991c4878bfbc4d6347b89eb26ecec34a70f64603ab954dcd202e9a5340a5",
     "20261219500000_contract_identity_dispute_signature_failed.sql": "ce6192269512449812bd99634a91a2152bf679a4a976a89b2a209e144a1782b5",
-    "20261219510000_poa_portal_sync_validity_choice.sql": "c7c86fc57c04538d72df79ccbdcba8abaab97281c37ef2c309a490e81a36574a"
+    "20261219510000_poa_portal_sync_validity_choice.sql": "c7c86fc57c04538d72df79ccbdcba8abaab97281c37ef2c309a490e81a36574a",
+    "20261219520000_authorization_scope_insert_matches_signed_scopes.sql": "11e2641cbc1f74ac1d3448173748ade91ce32dc18dad4c3d4b1737dd28295329"
   }
 }
