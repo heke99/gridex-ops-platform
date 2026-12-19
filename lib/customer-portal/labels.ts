@@ -125,6 +125,8 @@ const INVOICE_LINE_TYPE: Record<string, string> = {
   monthly_fee: 'Månadsavgift',
   fixed_fee: 'Fast avgift',
   invoice_fee: 'Fakturaavgift',
+  // Owner decision 2026-12-19 (9): produced volume, information only (0 kr).
+  production_information: 'Din elproduktion (information)',
   green_fee: 'Grön el',
   certificate: 'Elcertifikat',
   electricity_certificate: 'Elcertifikat',

@@ -1,4 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+// FK-12 P7 (owner decision 2026-12-19): the preliminary reconciliation pair is covered at the end of this file.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { buildConsumptionCorrectionLines } from '@/lib/pricing/consumptionCorrectionSettlement'
 import type { PricingPreviewLine } from '@/lib/pricing/types'
@@ -41,6 +42,10 @@ let existingReconciliations: Row[]
 let historicalEstimates: Row[]
 let companyWide: boolean
 let allowNewEstimates: boolean
+let issuedInvoices: Row[]
+let storedLines: Row[]
+let pairs: Row[]
+let pairRefusal: Row | null
 
 function value(n: number, period_start: string, period_end: string, quantity_kwh: string, override: Row = {}): Row {
   const rowId = id(n + 30), source = id(n + 60)
@@ -60,6 +65,12 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
     expect(body.p_company_id).toBe(company)
     return Response.json(values.filter(row => body.p_value_ids.includes(row.id)))
   }
+  if (url.pathname.endsWith('/rpc/gridex_store_preliminary_reconciliation_v1')) {
+    expect(body).toMatchObject({ p_company_id: company, p_actor_user_id: actor })
+    pairs.push(body)
+    if (pairRefusal) return Response.json(pairRefusal, { status: 400 })
+    return Response.json({ creditUnderlayId: id(301), chargeUnderlayId: id(302), invoiceId: body.p_invoice_id })
+  }
   if (url.pathname.endsWith('/rpc/gridex_store_billing_underlay_batch')) {
     expect(body).toMatchObject({ p_company_id: company, p_actor_user_id: actor })
     batches.push(body.p_commands)
@@ -75,7 +86,14 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
   expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
   let rows: Row[]
   if (table === 'customer_supply_periods') rows = []
-  else if (table === 'billing_underlays') {
+  else if (table === 'customer_invoices') {
+    expect(url.searchParams.get('billing_underlay_id')).toBe(`eq.${oldId}`)
+    expect(url.searchParams.get('customer_id')).toBe(`eq.${customer}`)
+    expect(url.searchParams.get('status')).toBe('in.(issued,sent,paid,overdue)')
+    rows = issuedInvoices
+  } else if (table === 'customer_invoice_lines') {
+    rows = storedLines.filter(row => `eq.${row.invoice_id}` === url.searchParams.get('invoice_id'))
+  } else if (table === 'billing_underlays') {
     if (url.searchParams.has('payload->>reconciliation_of')) {
       const originals = url.searchParams.get('payload->>reconciliation_of')?.slice(4, -1).split(',')
       rows = existingReconciliations.filter(row => originals?.includes((row.payload as Row).reconciliation_of as string))
@@ -120,6 +138,10 @@ beforeEach(() => {
   historicalEstimates = []
   companyWide = false
   allowNewEstimates = true
+  issuedInvoices = []
+  storedLines = []
+  pairs = []
+  pairRefusal = null
   batches.length = 0
   persistedOld = structuredClone(oldBasis)
   persistedOldItem = structuredClone(oldItem)
@@ -379,4 +401,79 @@ it.each([
   expect(persistedOldItem).toEqual(frozenItem)
   expect(port.history).not.toHaveBeenCalled()
   expect(batches).toEqual([])
+})
+
+// FK-12 P7 (owner decision 2026-12-19): with the issued preliminary invoice and its stored lines the
+// reconciliation no longer stops; the pair is stored atomically and both legs go to pricing.
+describe('FK-12 P7: issued preliminary invoice with stored lines', () => {
+  const invoice = id(500)
+  beforeEach(() => {
+    persistedOldItem.source_normalized_metering_value_id = id(22)
+    expectedOldItem = structuredClone(persistedOldItem)
+    issuedInvoices = [{ id: invoice, company_id: company, source_system: 'canonical_invoice_export' }]
+    storedLines = [{ id: id(501), company_id: company, invoice_id: invoice }]
+    const middle = '2026-10-31T23:05:00.000Z'
+    values = [value(1, start, middle, '4'), value(2, middle, end, '26')]
+  })
+
+  it('stores the credit and final charge pair from the final values and sends both legs to pricing', async () => {
+    const result = await run()
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    expect(result.results.filter(row => row.underlayId).map(row => [row.underlayId, row.status]))
+      .toEqual([[id(301), 'ready_for_pricing'], [id(302), 'ready_for_pricing']])
+    expect(batches).toEqual([])
+    expect(pairs).toHaveLength(1)
+    const [pair] = pairs as Array<{ p_charge: { underlay: Row; items: Row[] } } & Row>
+    expect(pair).toMatchObject({ p_company_id: company, p_original_underlay_id: oldId, p_invoice_id: invoice, p_actor_user_id: actor })
+    expect(pair.p_charge.underlay).toMatchObject({
+      customer_id: customer, metering_point_id: meter, supply_period_id: supply, contract_id: contract, customer_site_id: site,
+      underlay_year: 2026, underlay_month: 12, billing_period_start: start, billing_period_end: end,
+      energy_direction: 'consumption', settlement_type: 'invoice', status: 'validated', readiness_status: 'ready',
+      source_system: 'consumption_estimate_reconciliation', total_kwh: '30', price_area: 'SE3',
+      pricing_snapshot_id: id(11), contract_price_snapshot_id: id(11), price_plan_version_id: id(12), pricing_snapshot: { price_area: 'SE3' },
+      payload: { reconciliation_of: oldId, reconciliation_role: 'charge_final', credited_invoice_id: invoice, reconciled_month: '2026-11' },
+    })
+    expect(pair.p_charge.items.map((item: Row) => [item.source_normalized_metering_value_id, item.quantity_kwh, item.period_start, item.period_end]))
+      .toEqual([[id(31), '4', start, '2026-10-31T23:05:00.000Z'], [id(32), '26', '2026-10-31T23:05:00.000Z', end]])
+    // Every invoice read is scoped to the company.
+    for (const [input] of port.db.mock.calls) {
+      const url = new URL(String(input))
+      if (/customer_invoice/.test(url.pathname)) expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
+    }
+    unchanged()
+  })
+
+  it('holds the original when the issued invoice has no stored lines', async () => {
+    storedLines = []
+    expect(await run()).toMatchObject({ readyForPricing: 0, needsReview: 1,
+      results: [expect.objectContaining({ warnings: [expect.stringContaining('reconciliation_credit_lines_missing')] })] })
+    expect(pairs).toEqual([])
+    unchanged()
+  })
+
+  it('holds the original when two issued invoices name it', async () => {
+    issuedInvoices = [...issuedInvoices, { id: id(502), company_id: company, source_system: 'canonical_invoice_export' }]
+    expect(await run()).toMatchObject({ readyForPricing: 0, needsReview: 1,
+      results: [expect.objectContaining({ warnings: [expect.stringContaining('reconciliation_credit_invoice_ambiguous')] })] })
+    expect(pairs).toEqual([])
+  })
+
+  it('does not credit a consolidated invoice through the single-invoice pair', async () => {
+    issuedInvoices = [{ id: invoice, company_id: company, source_system: 'invoice_group_v1' }]
+    expect(await run()).toMatchObject({ readyForPricing: 0, needsReview: 1,
+      results: [expect.objectContaining({ warnings: [expect.stringContaining('reconciliation_credit_issued_basis_required')] })] })
+    expect(pairs).toEqual([])
+  })
+
+  it('reports a refused pair for review instead of failing the run', async () => {
+    pairRefusal = { code: '23505', message: 'preliminary_reconciliation_invoice_already_credited', details: null, hint: null }
+    expect(await run()).toMatchObject({ readyForPricing: 0, needsReview: 1,
+      results: [expect.objectContaining({ warnings: [expect.stringContaining('preliminary_reconciliation_invoice_already_credited')] })] })
+    expect(pairs).toHaveLength(1)
+  })
+
+  it('fails the run on an unexpected database error', async () => {
+    pairRefusal = { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null }
+    await expect(run()).rejects.toMatchObject({ code: '57014' })
+  })
 })

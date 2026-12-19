@@ -250,6 +250,7 @@ async function loadSupplyPeriods(
   companyId: string,
   startDate: string,
   endDateInclusive: string,
+  monthStartInstant: string,
 ): Promise<JsonRecord[]> {
   return paginatedRows<JsonRecord>(async (from, to) => {
     const response = await supabaseService
@@ -258,7 +259,9 @@ async function loadSupplyPeriods(
       .eq("company_id", companyId)
       .in("status", ["active", "confirmed_by_grid_owner", "ending", "ended"])
       .lte("start_date", endDateInclusive)
-      .or(`end_date.is.null,end_date.gte.${startDate}`)
+      // A supply whose confirmed market end is after its civil end is billed
+      // into the month of the market end (owner decision 2026-12-19, 10).
+      .or(`end_date.is.null,end_date.gte.${startDate},market_end_at.gt.${monthStartInstant}`)
       .order("start_date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to);
@@ -267,6 +270,64 @@ async function loadSupplyPeriods(
       error: response.error,
     };
   });
+}
+
+function civilDate(value: unknown): string | null {
+  const raw = text(value);
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  return Number.isFinite(Date.parse(raw)) ? stockholmCivilDate(raw) : null;
+}
+
+/**
+ * Owner decision 2026-12-19 (10): the customer's move-out day for each period
+ * whose confirmed market end is later than its civil end. A move-out is read
+ * from the supply period's planned end, the contract's move-out termination,
+ * the site and the customer, all within the company; the earliest day counts.
+ */
+async function loadMoveOutDates(companyId: string, periods: JsonRecord[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const extended = periods.filter((period) => {
+    const marketEnd = text(period.market_end_at);
+    const endDate = text(period.end_date);
+    return period.status === "ended" && marketEnd !== null && endDate !== null && /^\d{4}-\d{2}-\d{2}$/.test(endDate) &&
+      Date.parse(marketEnd) > Date.parse(localDateBoundary(addDays(endDate, 1)));
+  });
+  if (extended.length === 0) return result;
+  const db = tenantDb(companyId);
+  const read = async (table: string, columns: string, ids: string[]): Promise<Map<string, JsonRecord>> => {
+    const rows = new Map<string, JsonRecord>();
+    const unique = [...new Set(ids)].sort();
+    for (let index = 0; index < unique.length; index += RECONCILIATION_PAGE_SIZE) {
+      const response = await (db.from(table).select(columns) as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+        .in("id", unique.slice(index, index + RECONCILIATION_PAGE_SIZE));
+      if (response.error) throw response.error;
+      for (const row of (response.data ?? []) as unknown as JsonRecord[]) rows.set(String(row.id), row);
+    }
+    return rows;
+  };
+  const contracts = await read("customer_contracts", "id,customer_id,termination_reason,ends_at,ended_at,site_id,customer_site_id",
+    extended.map((period) => text(period.contract_id)).filter((id): id is string => Boolean(id)));
+  const siteOf = (period: JsonRecord) => {
+    const contract = contracts.get(String(period.contract_id));
+    return text(period.customer_site_id) ?? text(period.site_id) ?? text(contract?.customer_site_id) ?? text(contract?.site_id);
+  };
+  const sites = await read("customer_sites", "id,move_out_date",
+    extended.map(siteOf).filter((id): id is string => Boolean(id)));
+  const customers = await read("customers", "id,moved_out_at",
+    extended.map((period) => text(period.customer_id)).filter((id): id is string => Boolean(id)));
+  for (const period of extended) {
+    const contract = contracts.get(String(period.contract_id));
+    const candidates = [
+      object(period.metadata).planned_end_reason === "move_out" ? civilDate(period.end_date) : null,
+      contract && text(contract.customer_id) === text(period.customer_id) && contract.termination_reason === "move_out"
+        ? civilDate(contract.ended_at) ?? civilDate(contract.ends_at) ?? civilDate(period.end_date) : null,
+      civilDate(sites.get(siteOf(period) ?? "")?.move_out_date),
+      civilDate(customers.get(String(period.customer_id))?.moved_out_at),
+    ].filter((date): date is string => Boolean(date)).sort();
+    if (candidates[0]) result.set(String(period.id), candidates[0]);
+  }
+  return result;
 }
 
 type NeighbourMonthClaims = {
@@ -696,12 +757,13 @@ async function reviewLockedEstimateReconciliations(input: {
   month: number;
   customerScope: string | null;
   meteringPointScope: string | null;
+  actorUserId: string | null;
 }): Promise<UnderlayResult[]> {
   const reviews: UnderlayResult[] = [];
   const candidates = await readReconciliationPages((afterId) => {
     let query = supabaseService
       .from("billing_underlays")
-      .select("id,underlay_year,underlay_month,payload,customer_id,metering_point_id,supply_period_id,contract_id")
+      .select("id,underlay_year,underlay_month,payload,customer_id,metering_point_id,supply_period_id,contract_id,site_id,customer_site_id,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,price_book_id,campaign_id,price_area,pricing_snapshot")
       .eq("company_id", input.companyId)
       .eq("energy_direction", "consumption")
       .in("source_system", ESTIMATE_SOURCE_SYSTEMS)
@@ -819,15 +881,200 @@ async function reviewLockedEstimateReconciliations(input: {
       .limit(1);
     if (itemsResult.error) throw itemsResult.error;
     const missingSource = !itemsResult.data?.[0]?.source_normalized_metering_value_id;
-    // Positive metering provenance is evidence of actual consumption, not a
-    // financial reversal authority. Wait for the original invoice's owner.
-    reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
-      sourceRows: finalRows.length,
-      warnings: [missingSource
-        ? `reconciliation_credit_origin_unavailable: Det låsta originalets kreditkälla behöver styrkas före kreditering och omdebitering av underlag ${originalId}.`
-        : `reconciliation_credit_issued_basis_required: Bind den utfärdade fakturan och dess frysta rader före kreditering och omdebitering av underlag ${originalId}.`] });
+    if (missingSource) {
+      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        sourceRows: finalRows.length,
+        warnings: [`reconciliation_credit_origin_unavailable: Det låsta originalets kreditkälla behöver styrkas före kreditering och omdebitering av underlag ${originalId}.`] });
+      continue;
+    }
+    // FK-12 P7 (owner decision 2026-12-19): the issued preliminary invoice and
+    // its stored lines are the credit authority. The pair is stored at once:
+    // the credit takes exactly those lines, the final invoice is recalculated.
+    const issued = await issuedPreliminaryInvoice(input.companyId, originalId, customerId);
+    if (issued.kind !== "found") {
+      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        sourceRows: finalRows.length,
+        warnings: [issued.kind === "missing"
+          ? `reconciliation_credit_issued_basis_required: Den preliminära fakturan för underlag ${originalId} är inte utfärdad. Avstämningen väntar på den utfärdade fakturan och dess sparade rader.`
+          : issued.kind === "ambiguous"
+            ? `reconciliation_credit_invoice_ambiguous: Underlag ${originalId} har flera utfärdade fakturor. Avstämningen behöver granskas.`
+            : `reconciliation_credit_lines_missing: Den utfärdade preliminära fakturan för underlag ${originalId} saknar sparade fakturarader.`] });
+      continue;
+    }
+    const finalCharge = reconciliationChargeCommand({
+      original, originalId, finalRows, invoiceId: issued.invoiceId, year: input.year, month: input.month,
+      periodStart, periodEnd,
+    });
+    const stored = await supabaseService.rpc("gridex_store_preliminary_reconciliation_v1", {
+      p_company_id: input.companyId,
+      p_original_underlay_id: originalId,
+      p_invoice_id: issued.invoiceId,
+      p_charge: finalCharge,
+      p_actor_user_id: input.actorUserId,
+    });
+    if (stored.error) {
+      const refusal = object(stored.error);
+      const message = text(refusal.message) ?? "";
+      if (!["22023", "23505", "23514", "55000"].includes(String(refusal.code)) ||
+        !/^(preliminary_reconciliation_|billing_)/.test(message)) throw stored.error;
+      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        sourceRows: finalRows.length,
+        warnings: [`reconciliation_pair_refused: Avstämningen av underlag ${originalId} nekades (${message}) och behöver granskas.`] });
+      continue;
+    }
+    const pair = object(stored.data);
+    const creditId = text(pair.creditUnderlayId), chargeId = text(pair.chargeUnderlayId);
+    if (!creditId || !chargeId) throw new Error("preliminary_reconciliation_result_invalid");
+    for (const underlayId of [creditId, chargeId]) {
+      reviews.push({ underlayId, status: "ready_for_pricing", sourceTable: "normalized_metering_values",
+        sourceRows: underlayId === chargeId ? finalRows.length : 0, warnings: [] });
+    }
   }
   return reviews;
+}
+
+const ISSUED_INVOICE_STATUSES = ["issued", "sent", "paid", "overdue"];
+
+/** The single issued invoice of a preliminary underlay, read within the company. */
+async function issuedPreliminaryInvoice(
+  companyId: string,
+  underlayId: string,
+  customerId: string | null,
+): Promise<{ kind: "found"; invoiceId: string } | { kind: "missing" | "ambiguous" | "lines_missing" }> {
+  if (!customerId) return { kind: "missing" };
+  const db = tenantDb(companyId);
+  const invoices = await (db.from("customer_invoices").select("id,source_system") as
+      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("billing_underlay_id", underlayId)
+    .eq("customer_id", customerId)
+    .in("status", ISSUED_INVOICE_STATUSES)
+    .order("id", { ascending: true })
+    .limit(2);
+  if (invoices.error) throw invoices.error;
+  const rows = ((invoices.data ?? []) as JsonRecord[])
+    .filter((row) => !["invoice_group_v1", "invoice_price_series_test_v1"].includes(String(row.source_system)));
+  if (rows.length === 0) return { kind: "missing" };
+  if (rows.length > 1) return { kind: "ambiguous" };
+  const invoiceId = String(rows[0].id);
+  const lines = await (db.from("customer_invoice_lines").select("id") as
+      ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("invoice_id", invoiceId)
+    .limit(1);
+  if (lines.error) throw lines.error;
+  return (lines.data ?? []).length > 0 ? { kind: "found", invoiceId } : { kind: "lines_missing" };
+}
+
+/** The final invoice of a reconciled preliminary period: the final metered values. */
+function reconciliationChargeCommand(input: {
+  original: JsonRecord;
+  originalId: string;
+  finalRows: JsonRecord[];
+  invoiceId: string;
+  year: number;
+  month: number;
+  periodStart: string;
+  periodEnd: string;
+}): { underlay: JsonRecord; items: JsonRecord[] } {
+  const { original } = input;
+  const customerId = text(original.customer_id);
+  const meteringPointId = text(original.metering_point_id);
+  const contractId = text(original.contract_id);
+  const siteId = text(original.site_id) ?? text(original.customer_site_id);
+  const customerSiteId = text(original.customer_site_id) ?? siteId;
+  const priceArea = text(original.price_area);
+  const reconciledMonth = `${original.underlay_year}-${String(original.underlay_month).padStart(2, "0")}`;
+  const items = input.finalRows.map((row) => ({
+    source_normalized_metering_value_id: text(row.id),
+    customer_id: customerId,
+    customer_site_id: customerSiteId,
+    site_id: siteId,
+    metering_point_id: meteringPointId,
+    contract_id: contractId,
+    price_plan_id: text(original.price_plan_id),
+    price_plan_version_id: text(original.price_plan_version_id),
+    price_book_id: text(original.price_book_id),
+    campaign_id: text(original.campaign_id),
+    facility_id: text(row.facility_id),
+    price_area: priceArea,
+    grid_area: text(row.grid_area),
+    source_table: "normalized_metering_values",
+    source_transaction_reference: text(row.source_transaction_reference),
+    source_line_reference: text(row.source_line_reference),
+    period_start: row.period_start,
+    period_end: row.period_end,
+    quantity: absoluteQuantity(row),
+    quantity_kwh: absoluteQuantity(row),
+    energy_direction: "consumption",
+    settlement_type: "invoice",
+    unit: "kWh",
+    product_code: text(row.product_code),
+    register_code: text(row.register_code),
+    quality_code: text(row.quality_status),
+    resolution: text(row.resolution),
+    status: "ready_for_pricing",
+    warnings: [],
+    metadata: {
+      source_row_id: text(row.id),
+      source_metering_value_id: text(row.source_metering_value_id),
+      source_message_id: text(row.source_message_id),
+      revision_number: row.revision_number ?? null,
+      billing_gate_snapshot: object(row.billing_gate_snapshot),
+      source_basis: row.billing_source_basis,
+      energy_direction: "consumption",
+      original_quantity_kwh: quantityKwh(row),
+      reconciliation_of: input.originalId,
+    },
+  }));
+  const now = new Date().toISOString();
+  return {
+    underlay: {
+      customer_id: customerId,
+      site_id: siteId,
+      customer_site_id: customerSiteId,
+      metering_point_id: meteringPointId,
+      supply_period_id: text(original.supply_period_id),
+      contract_id: contractId,
+      customer_contract_id: contractId,
+      pricing_snapshot_id: text(original.pricing_snapshot_id),
+      price_plan_id: text(original.price_plan_id),
+      price_plan_version_id: text(original.price_plan_version_id),
+      price_book_id: text(original.price_book_id),
+      contract_price_snapshot_id: text(original.contract_price_snapshot_id),
+      billing_block_reason: null,
+      campaign_id: text(original.campaign_id),
+      price_area: isPriceArea(priceArea) ? priceArea : null,
+      energy_direction: "consumption",
+      settlement_type: "invoice",
+      underlay_month: input.month,
+      underlay_year: input.year,
+      billing_period_start: input.periodStart,
+      billing_period_end: input.periodEnd,
+      status: "validated",
+      readiness_status: "ready",
+      readiness_issues: [],
+      total_kwh: sumUtiltsDecimals(input.finalRows.map(absoluteQuantity)),
+      currency: "SEK",
+      source_system: "consumption_estimate_reconciliation",
+      source_meter_value_count: input.finalRows.length,
+      missing_values_count: 0,
+      payload: {
+        reconciliation_of: input.originalId,
+        reconciliation_role: "charge_final",
+        reconciled_month: reconciledMonth,
+        credited_invoice_id: input.invoiceId,
+        source_row_ids: input.finalRows.map((row) => text(row.id)),
+        supply_period_id: text(original.supply_period_id),
+        generated_from: "normalized_metering_values",
+        energy_direction: "consumption",
+        settlement_type: "invoice",
+        timezone: "Europe/Stockholm",
+      },
+      pricing_snapshot: object(original.pricing_snapshot),
+      received_at: now,
+      validated_at: now,
+    },
+    items,
+  };
 }
 
 function compactE66SourceMetadata(item: JsonRecord): JsonRecord {
@@ -967,6 +1214,7 @@ async function generateBillingUnderlaysOnce(
     input.companyId,
     bounds.start.slice(0, 10),
     addDays(bounds.endDateExclusive, -1),
+    bounds.start,
   );
   const periods = allPeriods.filter(
     (row) =>
@@ -986,9 +1234,11 @@ async function generateBillingUnderlaysOnce(
     [...new Set(periods.map((period) => text(period.metering_point_id)).filter((meter): meter is string => Boolean(meter)))].sort(),
     boundaryWindows,
   );
+  const moveOutDates = await loadMoveOutDates(input.companyId, periods);
   const periodSegments = new Map(periods.map((period) => {
     const meter = text(period.metering_point_id) ?? "";
-    const planned = segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime);
+    const planned = segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime,
+      moveOutDates.get(String(period.id)) ?? null);
     return [period, {
       ...planned,
       ...alignSegmentToNeighbourMonths(planned, boundaryWindows, periodOwnStart(period), {
@@ -1087,6 +1337,8 @@ async function generateBillingUnderlaysOnce(
       period: JsonRecord;
       contract: JsonRecord | null;
       priceTimeline: PriceTimeline | null;
+      /** Civil supply end when the segment runs on to a later confirmed market end. */
+      coverageEnd?: string;
     }> = [];
     for (const entry of overlappingPeriods) {
       if (entry.missingMarketEnd) {
@@ -1129,7 +1381,7 @@ async function generateBillingUnderlaysOnce(
         };
       }
       if (windows?.length === 1) {
-        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
+        pricedPeriods.push({ ...windows[0], period, contract, priceTimeline, coverageEnd: entry.coverageEnd });
         continue;
       }
       if (contractId) priceTimelineReviewContracts.add(contractId);
@@ -1163,7 +1415,7 @@ async function generateBillingUnderlaysOnce(
           sourceRows: scopedValues.length, warnings: [blocker] });
         continue;
       }
-      for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline });
+      for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline, coverageEnd: entry.coverageEnd });
     }
 
     for (const entry of pricedPeriods) {
@@ -1212,7 +1464,8 @@ async function generateBillingUnderlaysOnce(
           contract &&
           snapshot &&
           contractAreaContext.priceArea &&
-          contractCoversSegment(contract, entry.start, entry.end)
+          contractCoversSegment(contract, entry.start,
+            entry.coverageEnd && Date.parse(entry.coverageEnd) < Date.parse(entry.end) ? entry.coverageEnd : entry.end)
             ? await estimateMissingConsumption({
                 companyId: input.companyId,
                 meteringPointId,
@@ -1362,6 +1615,20 @@ async function generateBillingUnderlaysOnce(
         ]);
       }
 
+      // Owner decision 2026-12-19 (9): the customer's production in the segment
+      // is shown on the consumption invoice as information. A gross series is
+      // preferred; a net series is shown as such and is never billed here.
+      const productionRows = rowsByDirection.get("production") ?? [];
+      const grossProductionRows = productionRows.filter((row) => text(row.source_direction) !== "net_production");
+      const shownProductionRows = grossProductionRows.length ? grossProductionRows : productionRows;
+      const productionInformation = shownProductionRows.length ? {
+        produced_kwh: sumUtiltsDecimals(shownProductionRows.map(absoluteQuantity)),
+        series: grossProductionRows.length ? "production" : "net_production",
+        source_row_count: shownProductionRows.length,
+        period_start: entry.start,
+        period_end: entry.end,
+      } : null;
+
       for (const [energyDirection, segmentRows] of rowsByDirection) {
         const warnings: string[] = [];
         if (!customerId) warnings.push("Leveransperioden saknar kund.");
@@ -1373,7 +1640,10 @@ async function generateBillingUnderlaysOnce(
         if (contract && text(contract.customer_id) !== customerId) {
           warnings.push("Avtalet tillhör inte leveransperiodens kund.");
         }
-        if (!contractCoversSegment(contract, entry.start, entry.end)) {
+        // A segment extended to the confirmed market end is covered by the
+        // contract up to its civil end; the supply itself ran to the market end.
+        if (!contractCoversSegment(contract, entry.start,
+          entry.coverageEnd && Date.parse(entry.coverageEnd) < Date.parse(entry.end) ? entry.coverageEnd : entry.end)) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
@@ -1694,6 +1964,8 @@ async function generateBillingUnderlaysOnce(
           missing_values_count: coverage.missing,
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
+            ...(productionInformation && energyDirection === "consumption"
+              ? { production_information: productionInformation } : {}),
             billing_month: input.billingMonth,
             source_row_ids: segmentRows.map((row) => text(row.id)),
             supply_period_id: text(period.id),
@@ -1741,6 +2013,7 @@ async function generateBillingUnderlaysOnce(
     month: bounds.month,
     customerScope,
     meteringPointScope,
+    actorUserId: input.createdBy ?? null,
   });
   results.push(...reviews);
 
