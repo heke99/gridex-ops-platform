@@ -8,6 +8,7 @@ import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
 import { canonicalPortalCustomer } from '@/lib/customer-portal/customerLifecycle'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { poaExtractReference, verifyPoaRecipientExtract, type PoaExtractVerification } from '@/lib/customers/poaRecipientExtract'
 
 type Row = Record<string, unknown>
 export type PoaArchiveCustomerScope = { companyId: string; customerId: string }
@@ -176,4 +177,19 @@ export async function readCustomerPoaArchive(scope: PoaArchiveCustomerScope, ref
     bankid_verified: proof.bankidVerified, pdf_signature_validation: 'not_performed' as const,
     legal_text_version: proof.legalTextVersion, signed_scopes: proof.signedScopes,
   } }
+}
+
+/**
+ * AVT-074: checks an extract of the customer's fullmakt against the archived
+ * signed original: the extract's own checksum, the original's checksum as
+ * archived and the fullmakt's references. Reads only; the original must be
+ * archived and bound to this customer as for the evidence download.
+ */
+export async function verifyCustomerPoaExtract(scope: PoaArchiveCustomerScope, reference: string, extract: unknown): Promise<PoaExtractVerification> {
+  await requirePortalRetentionAccess(scope)
+  const row = await readRow(scope, reference), binding = archiveBinding(row, scope)
+  await requireArchiveOwner(binding.ownerCustomerId, scope)
+  const powerOfAttorneyReference = poaExtractReference(row)
+  if (!powerOfAttorneyReference) unavailable()
+  return verifyPoaRecipientExtract(extract, { sha256: binding.hash, powerOfAttorneyReference, verificationReference: binding.verificationReference })
 }

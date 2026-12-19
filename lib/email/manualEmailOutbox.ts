@@ -24,6 +24,7 @@ import { readTenantCompanyIdentity } from '@/lib/customer-operations/requestMiss
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
+import { buildPoaRecipientExtract, PoaRecipientExtractError, type PoaExtractRecipient } from '@/lib/customers/poaRecipientExtract'
 
 type JsonRecord = Record<string, unknown>
 const MAX_ATTEMPTS = 5
@@ -410,6 +411,35 @@ export function manualOutboxAttemptFingerprint(row: JsonRecord): string {
     from: row.from_email ?? null, reply_to: row.reply_to ?? null, to: row.to_email ?? null, subject: row.subject ?? null,
     html: row.body_html ?? null, text: row.body_text ?? null, attachments,
   })).digest('hex')
+}
+
+/** The recipient a queued send goes to, for the per-recipient extract. */
+export function manualPoaExtractRecipient(resolutionMode: string | null): PoaExtractRecipient | null {
+  if (resolutionMode === 'real_grid_owner_contact') return 'grid_owner'
+  if (resolutionMode === 'real_current_supplier_contact') return 'current_supplier'
+  return null
+}
+
+/**
+ * AVT-070/074: the evidence of the extract a recipient is entitled to, bound
+ * to the archived original's checksum and the fullmakt's references. Returns
+ * nothing for a send that is not to a grid owner or current supplier, and the
+ * reason when no extract can be made (for example a capture without frozen
+ * parties).
+ */
+export function manualPoaRecipientExtractEvidence(poa: JsonRecord, resolutionMode: string | null): JsonRecord {
+  const recipient = manualPoaExtractRecipient(resolutionMode)
+  if (!recipient) return {}
+  const archive = jsonObject(jsonObject(poa.metadata)?.document_archive) ?? {}
+  try {
+    const extract = buildPoaRecipientExtract({ poa, recipient, originalSha256: String(archive.sha256 ?? '') })
+    return { poa_recipient_extract: { recipient, schema: extract.schema, extract_sha256: extract.extract_sha256,
+      original_sha256: extract.original_sha256, power_of_attorney_reference: extract.power_of_attorney_reference,
+      verification_reference: extract.verification_reference, purposes: extract.purposes } }
+  } catch (error) {
+    const code = error instanceof PoaRecipientExtractError ? error.code : 'poa_extract_failed'
+    return { poa_recipient_extract: { recipient, issue: code } }
+  }
 }
 
 export function normalizeRfcMessageId(value: string): string {
@@ -812,6 +842,10 @@ export async function processManualEmailOutbox(input?: {
         expectedEvidenceFingerprint: poaMailEvidenceFingerprint(validatedPoa),
       })
       if (!verifiedAttachments.ok) throw permanentFromIssue(verifiedAttachments.issue)
+      // AVT-070/074: which extract of the signed original this recipient is
+      // entitled to, bound to the original's checksum. Recorded with the send;
+      // it never stops a send that passed every check above.
+      recipientResolution = { ...recipientResolution, ...manualPoaRecipientExtractEvidence(validatedPoa, clean(recipientResolution.resolution_mode)) }
       if (verifiedAttachments.attachments.length) {
         // Evidence without content: which exact file was handed over.
         console.info('[manual-email-outbox] attachment verified before handover', {
