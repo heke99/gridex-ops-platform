@@ -129,7 +129,7 @@ beforeEach(async () => {
     if (rpc === 'ediel_require_contract_records_available_v1') return invoke(args.p_company_id as string, args.p_contract_id as string)
     // The independent native OPS-1711-73 fixture exercises the real durable
     // command; here it is a port behind the actual retention guard and caller.
-    if (rpc === 'gridex_queue_customer_contract_signature_command_v1') {
+    if (rpc === 'gridex_queue_customer_contract_signature_command_v2') {
       if (!args.p_mail) return { data: null, error: null }
       effects.preparations.push(structuredClone(args))
       effects.marks.push({ p_request_id: own.request, p_company_id: args.p_company_id })

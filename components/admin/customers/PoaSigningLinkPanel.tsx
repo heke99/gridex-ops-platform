@@ -1,6 +1,7 @@
 import { CUSTOMER_DETAIL_PAGE_READ, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
 import { loadPoaSigningLinkCard, POA_SIGNING_LINK_PERMISSIONS } from '@/lib/customers/poaSigningLinkAdmin'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { PoaSigningLinkRevokeForm, PoaSigningLinkStartForm } from './PoaSigningLinkForm'
 
@@ -40,7 +41,8 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
       </p>
       <div className="mt-4">
         {contracts.length > 0 ? (
-          <PoaSigningLinkStartForm customerId={customerId} contracts={contracts} signerKind={card.signerKind} customerEmail={card.customerEmail} />
+          <PoaSigningLinkStartForm customerId={customerId} contracts={contracts} signerKind={card.signerKind} customerEmail={card.customerEmail}
+            today={currentStockholmCalendarDate()} />
         ) : (
           <p className="text-sm text-slate-600">Inget signerat avtal saknar giltig fullmakt.</p>
         )}
@@ -50,7 +52,8 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase text-slate-500">
               <tr><th className="py-2 pr-3">Avtal</th><th className="py-2 pr-3">Mottagare</th><th className="py-2 pr-3">Status</th>
-                <th className="py-2 pr-3">Skapad</th><th className="py-2 pr-3">Öppnad</th><th className="py-2 pr-3">Giltig till</th><th className="py-2" /></tr>
+                <th className="py-2 pr-3">Fullmaktens giltighet</th><th className="py-2 pr-3">Skapad</th><th className="py-2 pr-3">Öppnad</th>
+                <th className="py-2 pr-3">Länken gäller till</th><th className="py-2" /></tr>
             </thead>
             <tbody>
               {card.links.map((link) => {
@@ -62,6 +65,7 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
                       {link.delivery === 'send_failed' ? <span className="block text-xs text-red-700">E-post kunde inte köas</span> : null}</td>
                     <td className="py-2 pr-3">{expired ? 'Utgången' : STATUS_LABELS[link.status] ?? link.status}
                       {link.acceptedAt ? <span className="block text-xs text-slate-500">{dateTime(link.acceptedAt)}</span> : null}</td>
+                    <td className="py-2 pr-3">{link.validityLabel ?? '—'}</td>
                     <td className="py-2 pr-3">{dateTime(link.createdAt)}</td>
                     <td className="py-2 pr-3">{dateTime(link.openedAt)}</td>
                     <td className="py-2 pr-3">{dateTime(link.expiresAt)}</td>

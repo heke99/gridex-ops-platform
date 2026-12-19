@@ -12,6 +12,8 @@ import { sendContractSignatureLinkAction } from './actions'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import PoaValidityFields from '@/components/admin/customers/PoaValidityFields'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -271,6 +273,10 @@ export default async function ContractSignatureAdminPage({
                 className="rounded-2xl border border-slate-300 px-4 py-3"
               />
             </label>
+            <div className="grid gap-1">
+              <PoaValidityFields today={currentStockholmCalendarDate()} />
+              <p className="text-xs text-slate-500">Gäller fullmakten som kunden lämnar när avtalet signeras.</p>
+            </div>
             <button className="w-full rounded-2xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800">
               {contract.status === 'pending_signature' ? 'Skicka ny signeringslänk' : 'Skicka signeringslänk'}
             </button>

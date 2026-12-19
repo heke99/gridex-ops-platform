@@ -30,12 +30,14 @@ beforeEach(() => {
     { id: 'k2', contract_number: 'A-2', contract_name: 'Avtal 2', status: 'active', site_id: 's2' },
   ], error: null }
   tables.powers_of_attorney = { data: [
-    { id: 'p1', status: 'signed', accepted_at: '2026-01-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', customer_site_id: 's1' },
-    { id: 'p2', status: 'revoked', accepted_at: '2026-01-01T00:00:00Z', revoked_at: '2026-02-01T00:00:00Z', customer_site_id: 's2' },
+    { id: 'p1', company_id: COMPANY, customer_id: CUSTOMER, status: 'signed', accepted_at: '2026-01-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', customer_site_id: 's1' },
+    { id: 'p2', company_id: COMPANY, customer_id: CUSTOMER, status: 'revoked', accepted_at: '2026-01-01T00:00:00Z', revoked_at: '2026-02-01T00:00:00Z', customer_site_id: 's2' },
   ], error: null }
   tables.power_of_attorney_signing_links = { data: [
     { id: 'l1', customer_contract_id: 'k2', status: 'pending', signer_kind: 'authorized_representative', recipient_email: 'r@example.invalid',
-      created_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', delivery: { outcome: 'sent' } },
+      created_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', delivery: { outcome: 'sent' },
+      terms_snapshot: { validity: { schema: 'gridex_poa_validity_choice_v1', starts: 'fixed_date', start_date: '2027-01-15', ends: 'months',
+        months: 24, end_date: null } } },
   ], error: null }
   mocks.tenantSelect.mockImplementation((_company: string, table: string) => query(tables[table]))
 })
@@ -53,11 +55,51 @@ describe('customer card fullmakt link data', () => {
       { id: 'k1', label: 'A-1 · Avtal 1', siteId: 's1', hasValidPoa: true },
       { id: 'k2', label: 'A-2 · Avtal 2', siteId: 's2', hasValidPoa: false },
     ])
-    expect(card?.links[0]).toMatchObject({ id: 'l1', status: 'pending', expired: true, delivery: 'sent' })
+    expect(card?.links[0]).toMatchObject({ id: 'l1', status: 'pending', expired: true, delivery: 'sent',
+      validityLabel: 'från 2027-01-15, 24 månader' })
   })
 
   it('returns nothing for a customer outside the company', async () => {
     tables.customers = { data: null, error: null }
     expect(await loadPoaSigningLinkCard(COMPANY, CUSTOMER, now)).toBeNull()
+  })
+})
+
+// Owner decision 2026-12-19: a customer-wide fullmakt of the same company and
+// customer also counts as "a valid fullmakt already exists".
+describe('customer-wide fullmakt and the signing link', () => {
+  const OTHER = '00000000-0000-4000-8000-0000000000ff'
+  const wide = (values: Record<string, unknown> = {}) => ({ id: 'w1', company_id: COMPANY, customer_id: CUSTOMER, status: 'signed',
+    source: 'website_api', accepted_at: '2026-06-01T10:00:00Z', valid_from: '2026-06-01', valid_to: '2027-05-31',
+    expires_at: '2027-05-31T22:00:00Z', site_id: null, customer_site_id: null, metering_point_id: null, document_id: 'doc-1',
+    metadata: {}, ...values })
+  const flags = async (poas: unknown[]) => {
+    tables.powers_of_attorney = { data: poas, error: null }
+    return (await loadPoaSigningLinkCard(COMPANY, CUSTOMER, now))?.contracts.map((contract) => contract.hasValidPoa)
+  }
+
+  it('counts a valid, archived customer-wide fullmakt for every facility of the customer', async () => {
+    expect(await flags([wide()])).toEqual([true, true])
+  })
+
+  it('never counts another customer’s or company’s fullmakt', async () => {
+    expect(await flags([wide({ customer_id: OTHER })])).toEqual([false, false])
+    expect(await flags([wide({ company_id: OTHER })])).toEqual([false, false])
+    expect(await flags([{ id: 'p9', company_id: OTHER, customer_id: CUSTOMER, status: 'signed',
+      accepted_at: '2026-01-01T00:00:00Z', customer_site_id: 's1' }])).toEqual([false, false])
+  })
+
+  it('does not count an expired, revoked, ended, not yet started or unarchived customer-wide fullmakt', async () => {
+    expect(await flags([wide({ valid_to: '2026-12-18', expires_at: '2026-12-18T23:00:00Z' })])).toEqual([false, false])
+    expect(await flags([wide({ status: 'revoked', revoked_at: '2026-12-01T00:00:00Z' })])).toEqual([false, false])
+    expect(await flags([wide({ status: 'expired' })])).toEqual([false, false])
+    expect(await flags([wide({ valid_from: '2027-01-15' })])).toEqual([false, false])
+    expect(await flags([wide({ document_id: null })])).toEqual([false, false])
+    expect(await flags([wide({ source: 'ops_poa_signing_link', metadata: { poa_signing_link_archive_pending: true } })])).toEqual([false, false])
+  })
+
+  it('a site-bound fullmakt for another facility, or one bound only to a metering point, does not count', async () => {
+    expect(await flags([wide({ customer_site_id: 's9', site_id: 's9' })])).toEqual([false, false])
+    expect(await flags([wide({ metering_point_id: 'm1' })])).toEqual([false, false])
   })
 })

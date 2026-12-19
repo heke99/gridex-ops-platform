@@ -14,6 +14,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: io.poa,
+  loadOnlineSignaturePoaValidity: vi.fn(async () => null),
   loadSignedReceiptChoices: vi.fn(),
   loadSigningEarlyStartOffer: io.offer,
   frozenPriceSummary: vi.fn(() => 'pris'),

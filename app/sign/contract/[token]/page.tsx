@@ -5,6 +5,7 @@ import {
   frozenPriceSummary,
   loadOnlineSignatureReceipt,
   loadOnlineSignaturePoaTerms,
+  loadOnlineSignaturePoaValidity,
   loadSignedReceiptChoices,
   loadSigningEarlyStartOffer,
   ONLINE_POA_TERMS_VERSION,
@@ -17,6 +18,7 @@ import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
+import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
 
 const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
@@ -129,7 +131,10 @@ export default async function ContractSigningPage({
     ? await loadVerifiedCompanySupportMailto(receipt.company_id).catch(() => null)
     : null
   const legalVersions = receipt.legal_versions
-  const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  // The validity staff froze on this request. Unreadable: no fullmakt claim is shown (fail closed).
+  const poaValidity = signed ? null : await loadOnlineSignaturePoaValidity(token).then(
+    (value) => ({ read: true as const, value }), () => ({ read: false as const, value: null }))
+  const poaTerms = signed || !poaValidity?.read ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
   const signedChoices = signed ? await optional(() => loadSignedReceiptChoices(receipt)) : null
   const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
   const acceptedIds = signedChoices
@@ -327,7 +332,7 @@ export default async function ContractSigningPage({
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
                     className="mt-1 size-4 shrink-0" />
-                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal att hämta anläggnings-, mät- och avtalsuppgifter från nätägare och nuvarande elhandlare samt genomföra leverantörsbytet enligt avtalet och fullmaktstexten ovan. Fullmakten gäller från signeringsdagen till och med dagen före motsvarande datum om tolv månader och kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
+                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal att hämta anläggnings-, mät- och avtalsuppgifter från nätägare och nuvarande elhandlare samt genomföra leverantörsbytet enligt avtalet och fullmaktstexten ovan. {poaValidityCustomerText(poaValidity?.value ?? null)} Fullmakten kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
                 </label>
               ) : null}
               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (

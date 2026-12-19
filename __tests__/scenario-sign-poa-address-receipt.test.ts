@@ -8,10 +8,11 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ receipt: vi.fn(), poa: vi.fn(), state: vi.fn() }))
+const io = vi.hoisted(() => ({ receipt: vi.fn(), poa: vi.fn(), state: vi.fn(), validity: vi.fn() }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: io.poa,
+  loadOnlineSignaturePoaValidity: io.validity,
   frozenPriceSummary: vi.fn(() => 'pris'),
   ONLINE_POA_TERMS_VERSION: 'unit',
 }))
@@ -23,7 +24,7 @@ import ContractSigningPage from '@/app/sign/contract/[token]/page'
 
 beforeEach(() => {
   vi.stubGlobal('React', React)
-  io.receipt.mockReset(); io.poa.mockReset(); io.state.mockReset()
+  io.receipt.mockReset(); io.poa.mockReset(); io.state.mockReset(); io.validity.mockReset(); io.validity.mockResolvedValue(null)
 })
 const receipt = (signed: boolean) => ({
   request_id: 'r', company_id: 'c', company_name: 'Elbolaget', customer_name: 'K', customer_number: '1',
@@ -41,6 +42,27 @@ it('E03: the form shows the site address and requires the power of attorney', as
   expect(html).toContain('Anläggning: Synttorget 1, Stockholm.')
   expect(html).toMatch(/<input type="checkbox" required=""[^>]*name="power_of_attorney_accepted" value="yes"/)
   expect(html).toContain('Signera avtalet')
+  expect(html).toContain('Fullmakten gäller från den dag du signerar och 12 månader framåt. Fullmakten kan återkallas.')
+})
+
+it('the fullmakt text states the validity staff froze on the signing request (owner decision 2026-12-19)', async () => {
+  io.receipt.mockResolvedValue(receipt(false))
+  io.poa.mockResolvedValue({ available: true, required: true, siteAddress: 'Synttorget 1, Stockholm', facilityId: '735999000000000010' })
+  io.validity.mockResolvedValue({ schema: 'gridex_poa_validity_choice_v1', starts: 'fixed_date', start_date: '2027-01-15', ends: 'months',
+    months: 12, end_date: null })
+  const html = form(await render())
+  expect(html).toContain('Fullmakten gäller från och med 2027-01-15 till och med 2028-01-14.')
+  expect(html).not.toContain('tolv månader')
+  expect(io.validity).toHaveBeenCalledWith('tok')
+})
+
+it('an unreadable validity choice shows no fullmakt claim and no submit button', async () => {
+  io.receipt.mockResolvedValue(receipt(false))
+  io.poa.mockResolvedValue({ available: true, required: true, siteAddress: 'Synttorget 1, Stockholm', facilityId: '735999000000000010' })
+  io.validity.mockRejectedValue(new Error('poa_validity_unreadable'))
+  const html = await render()
+  expect(html).toContain('Fullmaktsvillkoren kunde inte verifieras')
+  expect(html).not.toContain('Signera avtalet')
 })
 
 it('E03: required but unverifiable terms give no submit button', async () => {

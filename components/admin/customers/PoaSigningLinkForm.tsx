@@ -7,6 +7,7 @@ import {
   type PoaSigningLinkActionState,
 } from '@/app/admin/customers/[id]/poa-signing-link-actions'
 import { POA_REPRESENTATIVE_ROLES } from '@/lib/customers/poaSigningLinkModel'
+import PoaValidityFields from './PoaValidityFields'
 
 const initialState: PoaSigningLinkActionState = { status: 'idle', message: '' }
 
@@ -26,11 +27,14 @@ export function PoaSigningLinkStartForm({
   contracts,
   signerKind,
   customerEmail,
+  today,
 }: {
   customerId: string
   contracts: Array<{ id: string; label: string }>
   signerKind: 'customer' | 'authorized_representative'
   customerEmail: string | null
+  /** Stockholm date the form is shown: the earliest start the staff member can pick. */
+  today: string
 }) {
   const [state, formAction, pending] = useActionState(startPoaSigningLinkAction, initialState)
   const representative = signerKind === 'authorized_representative'
@@ -63,6 +67,8 @@ export function PoaSigningLinkStartForm({
           <span className="text-xs text-slate-500">Lämna tomt för kundens registrerade e-post.</span>
         </label>
       )}
+      <PoaValidityFields today={today} />
+      <p className="text-xs text-slate-500">Länken till kunden gäller i 7 dagar.</p>
       <button disabled={pending}
         className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400">
         {pending ? 'Skickar…' : 'Skicka fullmaktslänk'}

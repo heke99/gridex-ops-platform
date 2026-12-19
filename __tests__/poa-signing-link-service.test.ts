@@ -67,7 +67,7 @@ beforeEach(() => {
 
 describe('starting a link', () => {
   it('stores only the token hash, mails the raw token link to the recipient and records the delivery', async () => {
-    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v1'
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v2'
       ? { data: created(), error: null } : { data: { outcome: 'sent' }, error: null }))
     mocks.sendCompanyEmail.mockResolvedValue({ ok: true, log: { id: 'log-1' } })
 
@@ -80,7 +80,9 @@ describe('starting a link', () => {
     const token = String(mail.variables.power_of_attorney_url).replace('https://sign.example.invalid/sign/fullmakt/', '')
     expect(token).toMatch(/^[0-9a-f]{64}$/)
     expect(createArgs).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT, p_actor_user_id: ACTOR,
-      p_token_hash: sha(token), p_representative: null })
+      p_token_hash: sha(token), p_representative: null,
+      p_validity: { schema: 'gridex_poa_validity_choice_v1', starts: 'on_signing', start_date: null, ends: 'months', months: 12, end_date: null } })
+    expect(createArgs).not.toHaveProperty('p_expires_in_hours')
     expect(JSON.stringify(createArgs)).not.toContain(token)
     expect(mail).toMatchObject({ companyId: COMPANY, customerId: CUSTOMER, to: 'kund@example.invalid',
       templateKey: 'contract.power_of_attorney_required', legalOrCritical: true, idempotencyKey: `poa_signing_link:${LINK}:request`,
@@ -90,7 +92,7 @@ describe('starting a link', () => {
   })
 
   it('sends a business customer link to the representative given, with a normalised identity', async () => {
-    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v1'
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v2'
       ? { data: created({ signer_kind: 'authorized_representative', recipient_email: 'rita@b.example.invalid' }), error: null }
       : { data: {}, error: null }))
     mocks.sendCompanyEmail.mockResolvedValue({ ok: true, log: { id: 'log-2' } })
@@ -109,7 +111,7 @@ describe('starting a link', () => {
   })
 
   it('records send_failed when the e-mail is not queued or the queue throws', async () => {
-    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v1'
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v2'
       ? { data: created(), error: null } : { data: {}, error: null }))
     mocks.sendCompanyEmail.mockResolvedValueOnce({ ok: false, log: { id: 'log-3' }, error: 'sender' })
     expect((await createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR })).delivery)
@@ -120,6 +122,22 @@ describe('starting a link', () => {
     await createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR })
     expect(mocks.rpc).toHaveBeenLastCalledWith('gridex_record_poa_signing_link_delivery_v1', expect.objectContaining({
       p_outcome: 'send_failed', p_error_code: 'email_queue_failed' }))
+  })
+
+  it('freezes the staff validity choice and refuses an invalid one before anything is written', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v2'
+      ? { data: created(), error: null } : { data: {}, error: null }))
+    mocks.sendCompanyEmail.mockResolvedValue({ ok: true, log: { id: 'log-v' } })
+    await createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR,
+      validity: { starts: 'on_signing', ends: 'months', months: '24' } })
+    expect(mocks.rpc.mock.calls[0][1]).toMatchObject({ p_validity: { starts: 'on_signing', ends: 'months', months: 24, end_date: null } })
+    mocks.rpc.mockClear()
+    await expect(createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR,
+      validity: { starts: 'fixed_date', start_date: '2020-01-01' } })).rejects.toThrow('Startdatumet kan inte ligga bakåt i tiden.')
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'poa_validity_too_long' } })
+    await expect(createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR }))
+      .rejects.toThrow('Fullmakten kan gälla högst 36 månader.')
   })
 
   it('refuses a database receipt for another company and maps database refusals to staff messages', async () => {
@@ -167,7 +185,8 @@ describe('the token link', () => {
     })
     mocks.tenantSelect.mockImplementation((_company: string, table: string) => chain(table === 'power_of_attorney_signing_links'
       ? { data: { recipient_email: 'kund@example.invalid' }, error: null }
-      : { data: { id: POA, reference: 'poa_verification_1', fullmakt_snapshot: { signer: { name: 'Kim Kund' } } }, error: null }))
+      : { data: { id: POA, reference: 'poa_verification_1', fullmakt_snapshot: { signer: { name: 'Kim Kund' },
+        valid_from: '2027-01-15', valid_to: '2028-01-14' } }, error: null }))
     mocks.tenantInsert.mockReturnValue(chain({ error: null }))
     mocks.ensurePoaPdfArchive.mockResolvedValue({ path: `companies/${COMPANY}/customers/${CUSTOMER}/powers-of-attorney/${POA}/fullmakt-x.pdf`, pdf })
     mocks.sendCompanyEmail.mockResolvedValue({ ok: true, log: { id: 'log-c' } })
@@ -186,7 +205,8 @@ describe('the token link', () => {
     expect(mocks.sendCompanyEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'kund@example.invalid',
       templateKey: 'poa.signing_link_confirmation', idempotencyKey: `poa_signing_link:${LINK}:confirmation`,
       attachments: [{ filename: 'fullmakt-poa_verification_1.pdf', content: pdf.toString('base64'), contentType: 'application/pdf' }],
-      variables: expect.objectContaining({ customer_name: 'Kim Kund', facility_id: '735999000000000017' }) }))
+      variables: expect.objectContaining({ customer_name: 'Kim Kund', facility_id: '735999000000000017',
+        poa_validity_text: 'Fullmakten gäller från och med 2027-01-15 till och med 2028-01-14.' }) }))
     // Every read in the follow-up is bound to the link's company.
     expect(mocks.tenantSelect.mock.calls.every(([company]) => company === COMPANY)).toBe(true)
   })

@@ -5,6 +5,7 @@ import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from 
 import { createAndSendPoaSigningLink, revokePoaSigningLink } from '@/lib/customers/poaSigningLink'
 import { POA_SIGNING_LINK_PERMISSIONS } from '@/lib/customers/poaSigningLinkAdmin'
 import { PoaSigningLinkInputError } from '@/lib/customers/poaSigningLinkModel'
+import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 
@@ -58,6 +59,8 @@ export async function startPoaSigningLinkAction(
         email: field(formData, 'representative_email'),
         personalNumber: field(formData, 'representative_personal_number') || null,
       } : null,
+      // Validated and frozen in the link terms by the server and the database.
+      validity: poaValidityInputFromForm(formData),
     })
     revalidatePath(`/admin/customers/${customerId}`)
     return result.delivery === 'sent'

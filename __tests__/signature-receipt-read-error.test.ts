@@ -6,6 +6,7 @@ const io = vi.hoisted(() => ({ receipt: vi.fn() }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: vi.fn(),
+  loadOnlineSignaturePoaValidity: vi.fn(async () => null),
   frozenPriceSummary: vi.fn(),
   ONLINE_POA_TERMS_VERSION: 'unit',
 }))

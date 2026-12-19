@@ -6,6 +6,7 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
+import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
@@ -204,6 +205,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       actorUserId: guard.userId,
       channel: 'internal',
       command: { id: commandId, expectedRequestId: expectedRequestId || null },
+      // Validated and frozen on the signing request by the server and the database.
+      poaValidity: poaValidityInputFromForm(formData),
     })
     deliveryStatus = result.deliveryStatus
 
