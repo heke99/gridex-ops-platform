@@ -8,6 +8,7 @@ import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
 import { companiesWithContradictingPoaLegalText, companiesWithPoaPurposeTemplateFindings, companiesWithStalePoaConfirmationTemplate, POA_LEGAL_TEXT_CONTRADICTION_WARNING, POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING,
   POA_PURPOSE_TEMPLATE_FINDING_TEXT, POA_PURPOSE_TEMPLATE_KEYS, POA_PURPOSE_TEMPLATE_WARNING } from '@/lib/customers/poaConfirmationTemplate'
 import { poaPurposeLabels, storedPoaScopes } from '@/lib/customers/poaPurposes'
+import { isPartnerDeclaredPoaScope, PARTNER_DECLARED_SCOPE_NOTE } from '@/lib/partner-api/poaScope'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { resolvePoaReplyAction, revokePowerOfAttorneyAction } from './actions'
 import PoaArchiveActions from './PoaArchiveActions'
@@ -94,7 +95,8 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                 {admin.isPlatformAdmin ? <td className="px-5 py-4">{text(company.legal_name) || text(company.name) || '—'}</td> : null}
                 <td className="px-5 py-4"><Link className="font-semibold underline" href={`/admin/customers/${encodeURIComponent(text(poa.customer_id))}`}>{text(customer.company_name) || text(customer.full_name) || 'Öppna kund'}</Link><div className="mt-1 text-slate-600">{text(customer.customer_number)}</div></td>
                 <td className="max-w-md px-5 py-4"><div>{text(poa.reference) || 'Fullmakt'}</div><div className="mt-1 break-all text-slate-600">Verifikatsnummer: {proof.verificationReference ?? 'Behöver kompletteras'}</div>
-                  {purposes.length ? <div className="mt-2 text-slate-700"><div className="font-semibold">Fullmakten omfattar</div><ul className="mt-1 list-disc pl-5">{purposes.map((purpose) => <li key={purpose}>{purpose}</li>)}</ul></div>
+                  {purposes.length ? <div className="mt-2 text-slate-700"><div className="font-semibold">Fullmakten omfattar</div><ul className="mt-1 list-disc pl-5">{purposes.map((purpose) => <li key={purpose}>{purpose}</li>)}</ul>
+                    {isPartnerDeclaredPoaScope(poa) ? <p className="mt-1 text-slate-600">{PARTNER_DECLARED_SCOPE_NOTE}</p> : null}</div>
                     : <div className="mt-2 text-slate-600">Omfattning framgår av den godkända fullmaktstexten.</div>}
                   {power.reviewRequests.map((review) => {
                     const reply = object(object(review.metadata).counterparty_reply)

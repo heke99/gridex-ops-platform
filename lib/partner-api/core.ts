@@ -6,6 +6,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { PoaApiValidityError, resolveApiPoaValidity, type PoaApiValidity } from '@/lib/customers/poaApiValidity'
+import { storedPoaScopes } from '@/lib/customers/poaPurposes'
+import { PARTNER_POA_SCOPE_BY_TRANSACTION, PartnerPoaScopeError, partnerPoaFacilityLookup, partnerPoaPurposes, partnerPoaScopeDeclaration,
+  partnerPoaSignedScopes, sameScopeList, type PartnerPoaTransactionType } from './poaScope'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import {
   ApiInputError,
@@ -576,11 +579,34 @@ function partnerPoaValidity(value: unknown, acceptedAt: string | null, field: st
   }
 }
 
+/** SWITCH or MOVE_OUT; anything else is refused before any write (OPS-1811-25, same rule as the simple surface). */
+function partnerPoaTransactionType(value: unknown, field: string): PartnerPoaTransactionType {
+  const normalized = (text(value) ?? 'SWITCH').toUpperCase()
+  if (normalized === 'SWITCH' || normalized === 'MOVE_OUT') return normalized
+  throw new PartnerApiError('transaction_type must be SWITCH or MOVE_OUT.', 'transaction_type_invalid', 422, field)
+}
+
+/**
+ * The frozen scope list of a partner fullmakt (owner decision 2026-12-19): a switch
+ * covers the switch, grid-owner data and the current contract; the optional
+ * facility_information_lookup adds metering data. Recorded by the database as
+ * declared by the partner for its uploaded document (20261219570000).
+ */
+function partnerPoaScopes(transactionType: PartnerPoaTransactionType, value: unknown, field: string) {
+  try {
+    const facilityLookup = partnerPoaFacilityLookup(value)
+    return { facilityLookup, scopes: partnerPoaSignedScopes(transactionType, facilityLookup) }
+  } catch (error) {
+    if (error instanceof PartnerPoaScopeError) throw new PartnerApiError(error.message, error.code, 422, field)
+    throw error
+  }
+}
+
 function poaNormalized(body: Json) {
   ensureKeys(body, [
     'customer_reference', 'site_reference', 'contract_reference', 'accepted', 'accepted_at',
     'signer_name', 'signer_identity_number', 'poa_type', 'transaction_type',
-    'evidence_reference', 'file_base64', 'file_extension', 'validity',
+    'evidence_reference', 'file_base64', 'file_extension', 'validity', 'facility_information_lookup',
   ])
   if (bool(body.accepted) !== true) {
     throw new PartnerApiError('accepted must be true for a signed power of attorney.', 'power_of_attorney_not_accepted', 422, 'accepted')
@@ -594,6 +620,7 @@ function poaNormalized(body: Json) {
   if (!signerName) throw new PartnerApiError('signer_name is required.', 'signer_name_required', 422)
   if (!evidenceReference) throw new PartnerApiError('evidence_reference is required.', 'evidence_reference_required', 422)
   const acceptedAt = acceptedAtValue(body.accepted_at)
+  const transactionType = partnerPoaTransactionType(body.transaction_type, 'transaction_type')
   return {
     customerReference,
     siteReference,
@@ -603,7 +630,8 @@ function poaNormalized(body: Json) {
     signerName,
     signerIdentityNumber: digits(body.signer_identity_number),
     poaType: lower(body.poa_type) ?? 'web',
-    transactionType: (text(body.transaction_type) ?? 'SWITCH').toUpperCase(),
+    transactionType,
+    poaScopes: partnerPoaScopes(transactionType, body.facility_information_lookup, 'facility_information_lookup'),
     evidenceReference,
   }
 }
@@ -661,7 +689,8 @@ async function createPowerOfAttorney(request: NextRequest) {
             customer_site_id: site.id,
             contract_id: contractId,
             customer_contract_id: contractId,
-            scope: 'supplier_switch',
+            // A move-out never gets supplier-switch scope (OPS-1811-25).
+            scope: PARTNER_POA_SCOPE_BY_TRANSACTION[normalized.transactionType],
             status: 'signed',
             signed_at: normalized.acceptedAt,
             accepted_at: normalized.acceptedAt,
@@ -675,22 +704,29 @@ async function createPowerOfAttorney(request: NextRequest) {
             source: 'partner_api',
             document_path: file?.path ?? null,
             document_hash: file?.sha256 ?? null,
+            // The partner's declared scope list for its uploaded document; the database
+            // records that basis and refuses any other list (20261219570000).
+            ...(normalized.poaScopes.scopes.length ? { signed_scope_snapshot: normalized.poaScopes.scopes } : {}),
             evidence_payload: {
               evidence_reference: normalized.evidenceReference,
               transaction_type: normalized.transactionType,
               ...(normalized.validity ? { validity_choice: normalized.validity.choice } : {}),
+              ...(normalized.poaScopes.scopes.length
+                ? { scope_declaration: partnerPoaScopeDeclaration(normalized.poaScopes.facilityLookup) } : {}),
             },
             metadata: { source_channel: 'partner_api', api_client_id: context.client.id },
             customer_number: customer.customer_number,
             external_customer_id: customer.external_customer_id,
           })
-          .select('power_of_attorney_reference,status,signed_at,method,valid_from,valid_to,valid_until')
+          .select('power_of_attorney_reference,status,signed_at,method,valid_from,valid_to,valid_until,signed_scope_snapshot')
           .single())
         if (result.error) throw result.error
         const stored = record(result.data)
+        if (!sameScopeList(stored.signed_scope_snapshot, normalized.poaScopes.scopes)) throw new Error('partner_poa_scope_readback_mismatch')
         return { statusCode: 201, body: { data: {
           power_of_attorney_reference: stored.power_of_attorney_reference, status: stored.status, signed_at: stored.signed_at,
           method: stored.method, valid_from: stored.valid_from ?? null, valid_until: stored.valid_to ?? stored.valid_until ?? null,
+          purposes: partnerPoaPurposes(normalized.poaScopes.scopes),
         } } }
       },
     })
@@ -759,9 +795,14 @@ async function createContract(request: NextRequest) {
     }
     let poaFile: PreparedPoaPdf | null = null
     let poaValidity: PoaApiValidity | null = null
+    let poaFacilityLookup = false
+    let poaTransaction: PartnerPoaTransactionType | null = null
     const poa = record(body.power_of_attorney)
     if (Object.keys(poa).length) {
       if (bool(poa.accepted) !== true) throw new PartnerApiError('power_of_attorney.accepted must be true.', 'power_of_attorney_not_accepted', 422)
+      // The registration stores SWITCH as supplier_switch and MOVE_OUT as move_out; facility lookup only with a switch.
+      poaTransaction = partnerPoaTransactionType(poa.transaction_type, 'power_of_attorney.transaction_type')
+      poaFacilityLookup = partnerPoaScopes(poaTransaction, poa.facility_information_lookup, 'power_of_attorney.facility_information_lookup').facilityLookup
       if (!text(poa.signer_name) || !text(poa.evidence_reference)) {
         throw new PartnerApiError('Power of attorney requires signer_name and evidence_reference.', 'power_of_attorney_evidence_required', 422)
       }
@@ -806,7 +847,13 @@ async function createContract(request: NextRequest) {
         // Bind the native mutation to exactly the direction validated above.
         // Keep the historical request hash unchanged for completed retries.
         const payload = { ...body, site: { ...record(body.site), electricity_type: siteType } }
-        const result = await withStoredPoaPdf(poaFile, () => poaValidity
+        const result = await withStoredPoaPdf(poaFile, () => poaFacilityLookup
+          // The declared facility lookup is frozen with the fullmakt and read back (20261219570000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_poa_scope_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
+            p_poa_validity: poaValidity?.choice ?? null,
+          })
+          : poaValidity
           // The chosen fullmakt validity is applied and read back in the same transaction (20261219420000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_validity_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
@@ -816,7 +863,13 @@ async function createContract(request: NextRequest) {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
           }))
         if (result.error) throw result.error
-        return { statusCode: 201, body: { data: result.data as unknown } }
+        const created = record(result.data)
+        // What the created fullmakt covers: the frozen list the database stores for it (20261219570000).
+        if (Object.keys(record(created.power_of_attorney)).length && poaTransaction) {
+          created.power_of_attorney = { ...record(created.power_of_attorney),
+            purposes: partnerPoaPurposes(partnerPoaSignedScopes(poaTransaction, poaFacilityLookup)) }
+        }
+        return { statusCode: 201, body: { data: created as unknown } }
       },
     })
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: write.statusCode, operation: 'contract.create', id: context.id })
@@ -925,7 +978,7 @@ async function getPoa(request: NextRequest, reference: string) {
   try {
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,valid_until,expires_at,method,revoked_at,document_path,evidence_payload')
+      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,valid_until,expires_at,method,revoked_at,document_path,evidence_payload,signed_scope_snapshot,scope_summary')
       .eq('company_id', context.client.company_id)
       .eq('power_of_attorney_reference', reference)
       .maybeSingle()
@@ -945,6 +998,7 @@ async function getPoa(request: NextRequest, reference: string) {
       document_available: Boolean(row.document_path),
       evidence_reference: text(record(row.evidence_payload).evidence_reference),
       transaction_type: text(record(row.evidence_payload).transaction_type),
+      purposes: partnerPoaPurposes(storedPoaScopes(row as Record<string, unknown>)),
     }
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'power_of_attorney.get', id: context.id })
     return partnerJson({ data }, 200, context.id)

@@ -47,6 +47,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
             // The database keeps a chosen period and fills the default 12 months otherwise (20261219420000, 20261219180000).
             const stored = row as Record<string, unknown>
             return { data: { power_of_attorney_reference: row.power_of_attorney_reference, scope: stored.scope, evidence_payload: stored.evidence_payload,
+              signed_scope_snapshot: stored.signed_scope_snapshot ?? [],
               valid_from: stored.valid_from ?? '2027-01-15', valid_to: stored.valid_to ?? '2028-01-14', valid_until: stored.valid_until ?? '2028-01-14' }, error: null }
           }
           return { data: state.rows.find(matches) ?? null, error: null }
@@ -73,6 +74,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 import { partnerOpenApi } from '@/lib/partner-api/openApi'
+import { partnerPoaPurposes } from '@/lib/partner-api/poaScope'
+
+// What a switch fullmakt covers (owner decision 2026-12-19, 20261219570000).
+const SWITCH_PURPOSES = partnerPoaPurposes(['supplier_switch'])
 
 beforeEach(() => {
   state.rows = []; state.ledger = null; state.uploads = 0; state.removals = 0
@@ -94,7 +99,7 @@ describe('partner fullmakt validity', () => {
   it('applies a chosen period, records the choice and returns the period', async () => {
     const response = (await createPoa({ starts: 'fixed_date', start_date: '2027-02-01', ends: 'months', months: 6 }))!
     expect(response.status).toBe(201)
-    expect(await response.json()).toEqual({ entity_id: 'poa_public_1', valid_from: '2027-02-01', valid_until: '2027-07-31' })
+    expect(await response.json()).toEqual({ entity_id: 'poa_public_1', valid_from: '2027-02-01', valid_until: '2027-07-31', purposes: SWITCH_PURPOSES })
     expect(state.rows[0]).toMatchObject({ company_id: 'company_synthetic', valid_from: '2027-02-01', valid_to: '2027-07-31', valid_until: '2027-07-31',
       evidence_payload: { validity_choice: { schema: 'gridex_poa_validity_choice_v1', starts: 'fixed_date', start_date: '2027-02-01', ends: 'months', months: 6 } } })
   })
@@ -102,7 +107,7 @@ describe('partner fullmakt validity', () => {
   it('without a choice stores no period itself and returns the default period', async () => {
     const response = (await createPoa(undefined))!
     expect(response.status).toBe(201)
-    expect(await response.json()).toEqual({ entity_id: 'poa_public_1', valid_from: '2027-01-15', valid_until: '2028-01-14' })
+    expect(await response.json()).toEqual({ entity_id: 'poa_public_1', valid_from: '2027-01-15', valid_until: '2028-01-14', purposes: SWITCH_PURPOSES })
     expect(state.rows[0]).not.toHaveProperty('valid_to')
     expect(state.rows[0].evidence_payload).not.toHaveProperty('validity_choice')
   })
@@ -134,7 +139,7 @@ describe('partner API documentation', () => {
     expect(schemas.PowerOfAttorneyInput.properties.validity).toEqual({ $ref: '#/components/schemas/PowerOfAttorneyValidityInput' })
     expect(schemas.PowerOfAttorneyInput.required).not.toContain('validity')
     expect(Object.keys(schemas.PowerOfAttorneyValidityInput.properties).sort()).toEqual(['end_date', 'ends', 'months', 'start_date', 'starts'])
-    expect(schemas.PowerOfAttorneyCreated.required).toEqual(['entity_id', 'valid_from', 'valid_until'])
+    expect(schemas.PowerOfAttorneyCreated.required).toEqual(['entity_id', 'valid_from', 'valid_until', 'purposes'])
     const post = (partnerOpenApi as any).paths['/customer/{customer_id}/site/{site_id}/powerofattorney'].post
     expect(post.responses['201'].content['application/json'].schema).toEqual({ $ref: '#/components/schemas/PowerOfAttorneyCreated' })
   })

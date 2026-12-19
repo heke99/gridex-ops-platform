@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{
   if(table==='customers')return{data:{id:'customer-db',customer_reference:'customer-reference',customer_type:'private',first_name:'Synthetic',last_name:'Person',identity_number:'199001011234'},error:null};
   if(table==='customer_sites')return{data:{id:'site-db',customer_id:'customer-db',facility_reference:'site-reference'},error:null};
   if(table==='powers_of_attorney'&&insert&&m.poaInsertError){m.sequence.push('business_rejected');return{data:null,error:m.poaInsertError}}
-  if(table==='powers_of_attorney'&&insert){m.rows.push(insert);m.sequence.push('business_committed');return{data:{power_of_attorney_reference:'poa-synthetic',scope:insert.scope,evidence_payload:insert.evidence_payload},error:null}}
+  if(table==='powers_of_attorney'&&insert){m.rows.push(insert);m.sequence.push('business_committed');return{data:{power_of_attorney_reference:'poa-synthetic',scope:insert.scope,evidence_payload:insert.evidence_payload,signed_scope_snapshot:insert.signed_scope_snapshot??[]},error:null}}
   if(table==='customer_portal_write_idempotency'&&insert){if(m.ledger)return{data:null,error:{code:'23505'}};m.ledger={...insert,id:'idempotent-row'};return{data:{id:'idempotent-row'},error:null}}
   if(table==='customer_portal_write_idempotency'&&!patch&&m.ledger?.status==='completed')return{data:m.ledger,error:null};
   if(table==='customer_portal_write_idempotency'&&patch?.status==='completed'){m.sequence.push('completion');if(!m.failComplete&&m.ledger)Object.assign(m.ledger,patch);return m.failComplete?{data:null,error:{code:'08006',message:'synthetic completion outage'}}:{data:{id:'idempotent-row'},error:null}}
