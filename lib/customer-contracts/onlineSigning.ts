@@ -137,6 +137,15 @@ function legalVersionsSummary(receipt: OnlineSignatureReceipt): string {
     .join(", ");
 }
 
+/** A queueing call that throws has the same outcome as ok:false: not queued. */
+async function legalEmailQueued(send: () => Promise<{ ok: boolean }>): Promise<boolean> {
+  try {
+    return (await send()).ok === true;
+  } catch {
+    return false;
+  }
+}
+
 export function hashOnlineSignatureToken(token: string): string {
   const normalized = token.trim().toLowerCase();
   if (!SIGNATURE_TOKEN_PATTERN.test(normalized)) {
@@ -694,7 +703,11 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     portal_url: company.portalUrl ?? getBaseAppUrl(),
   };
 
-  const confirmation = await sendCompanyEmail({
+  // The withdrawal information is a legal notice of its own: it is queued even
+  // when the confirmation could not be, whether that call returned ok:false or
+  // threw (L8), and a retry repeats neither (stable idempotency keys). The
+  // delivery's last_error names every email that failed.
+  const confirmationQueued = await legalEmailQueued(() => sendCompanyEmail({
     companyId: receipt.company_id,
     customerId: receipt.customer_id,
     eventKey: "contract.confirmation_sent",
@@ -716,13 +729,10 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       legal_bundle_version_id: receipt.legal_bundle_version_id,
       source: "canonical_online_signature",
     },
-  });
-  // The withdrawal information is a legal notice of its own: it is queued even
-  // when the confirmation could not be, and a retry repeats neither (stable
-  // idempotency keys). The delivery's last_error names every email that failed.
+  }));
   let coolingOffFailed = false;
   if (withdrawalDeadline) {
-    const coolingOff = await sendCompanyEmail({
+    coolingOffFailed = !(await legalEmailQueued(() => sendCompanyEmail({
       companyId: receipt.company_id,
       customerId: receipt.customer_id,
       eventKey: "contract.cooling_off_sent",
@@ -738,10 +748,9 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
         signature_snapshot_sha256: receipt.signature_snapshot_sha256,
         source: "canonical_online_signature",
       },
-    });
-    coolingOffFailed = !coolingOff.ok;
+    })));
   }
-  if (!confirmation.ok) {
+  if (!confirmationQueued) {
     throw new Error(coolingOffFailed
       ? "signed_contract_confirmation_and_cooling_off_queue_failed"
       : "signed_contract_confirmation_queue_failed");

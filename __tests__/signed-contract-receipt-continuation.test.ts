@@ -5,16 +5,21 @@ import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  archive: vi.fn(), send: vi.fn(), rpc: vi.fn(),
+  archive: vi.fn(), download: vi.fn(), send: vi.fn(), rpc: vi.fn(),
   deliveries: new Map<string, Record<string, unknown>>(),
   requests: new Map<string, Record<string, unknown>>(),
   contracts: new Map<string, Record<string, unknown>>(),
+  documents: new Map<string, Record<string, unknown>>(),
   signCount: 0,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
-vi.mock('@/lib/customer-contracts/documents', () => ({ archiveSignedCustomerContractPdf: h.archive }))
-vi.mock('@/lib/customer-contracts/agreementPdf', () => ({ buildAgreementPdfAttachment: () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
+vi.mock('@/lib/customer-contracts/documents', () => ({
+  archiveSignedCustomerContractPdf: h.archive,
+  downloadAndVerifyCustomerContractDocument: h.download,
+  CUSTOMER_CONTRACT_DOCUMENT_BUCKET: 'customer-contract-documents',
+}))
+vi.mock('@/lib/customer-contracts/agreementPdf', async (importOriginal) => ({ ...(await importOriginal<object>()), buildAgreementPdfAttachment: () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: h.send }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: vi.fn(async () => ({ name: 'Tenant A', legalName: 'Tenant A AB', snapshotSha256: 'c'.repeat(64), supportEmail: 'support@example.invalid' })) }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -26,7 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({
       let patch: Record<string, unknown> | null = null
       let upsert: Record<string, unknown> | null = null
       let ignoreDuplicates = false
-      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : null
+      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'customer_contract_documents' ? h.documents : null
       if (!store) throw new Error(`Unexpected table: ${table}`)
       const matches = (row: Record<string, unknown>) =>
         Object.entries(eq).every(([k, v]) => row[k] === v) && (!lte || String(row[lte[0]] ?? '') <= lte[1])
@@ -50,6 +55,9 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => q, order: () => q, limit: () => q,
         eq: (k: string, v: unknown) => { eq[k] = v; return q },
         is: (k: string, v: unknown) => { eq[k] = v; return q },
+        // The archived-document reads also require archived_at/verified_at; the
+        // synthetic archive rows below always carry both, so .not() is a no-op.
+        not: () => q,
         lte: (k: string, v: string) => { lte = [k, v]; return q },
         update: (row: Record<string, unknown>) => { patch = row; return q },
         upsert: (row: Record<string, unknown>, options?: { ignoreDuplicates?: boolean }) => { upsert = row; ignoreDuplicates = Boolean(options?.ignoreDuplicates); return q },
@@ -92,7 +100,7 @@ function advancePort(args:Record<string,unknown>){
 
 beforeEach(() => {
   vi.clearAllMocks()
-  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.signCount = 0
+  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.documents.clear(); h.signCount = 0
   h.contracts.set('contract-1', {
     id: 'contract-1', company_id: 'tenant-a', document_sha256: null,
     withdrawal_deadline_at: null, tenant_communication_snapshot_sha256: 'c'.repeat(64),
@@ -109,6 +117,7 @@ beforeEach(() => {
     return { data: receipt, error: null }
   })
   h.archive.mockResolvedValue(undefined)
+  h.download.mockResolvedValue(Buffer.from('synthetic-pdf'))
   h.send.mockResolvedValue({ ok: true })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -262,6 +271,86 @@ describe('V2: confirmation and withdrawal information without a known start date
     expect(h.deliveries.get('request-1')).toMatchObject({
       state: 'pending',
       last_error: 'signed_contract_confirmation_and_cooling_off_queue_failed',
+    })
+  })
+})
+
+// Plan 2026-12 (01-samlad-atgardsplan.md, L8): a confirmation call that throws
+// instead of returning ok:false must not hold back the withdrawal information.
+describe('L8: withdrawal information when the confirmation call throws', () => {
+  const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
+
+  // Idempotent queue port, like sendCompanyEmail: a known key is a duplicate,
+  // never a second mail. Returns the keys that were actually queued.
+  function idempotentQueue(throwsFor: Set<string>) {
+    const queued = new Map<string, Record<string, any>>()
+    h.send.mockImplementation(async (input: Record<string, any>) => {
+      if (throwsFor.has(input.eventKey)) throw new Error('synthetic_mail_queue_unavailable')
+      if (queued.has(input.idempotencyKey)) return { ok: true, duplicate: true }
+      queued.set(input.idempotencyKey, input)
+      return { ok: true }
+    })
+    return queued
+  }
+
+  it('queues the withdrawal information once, names the failure and a retry repeats neither mail', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    const throwsFor = new Set(['contract.confirmation_sent'])
+    const queued = idempotentQueue(throwsFor)
+
+    const first = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(first.confirmationState).toBe('pending')
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:cooling_off'])
+    expect(h.deliveries.get('request-1')).toMatchObject({
+      state: 'pending', attempts: 1, last_error: 'signed_contract_confirmation_queue_failed',
+    })
+
+    // The retry worker reuses the PDF archived and bound by the first attempt.
+    throwsFor.clear()
+    const bound = h.contracts.get('contract-1')!.document_sha256
+    expect(bound).toMatch(/^[0-9a-f]{64}$/)
+    h.documents.set(String(bound), {
+      company_id: 'tenant-a', customer_contract_id: 'contract-1', document_type: 'signed_contract_pdf',
+      document_sha256: bound, storage_bucket: 'customer-contract-documents', mime_type: 'application/pdf',
+      archived_at: '2026-10-07T09:00:01Z', verified_at: '2026-10-07T09:00:01Z',
+    })
+    h.deliveries.get('request-1')!.next_attempt_at = '1970-01-01T00:00:00.000Z'
+
+    const run = await processPendingContractConfirmations(10)
+
+    expect(run.results).toEqual([{ signatureRequestId: 'request-1', state: 'queued', error: null }])
+    expect(h.signCount).toBe(1)
+    expect([...queued.keys()].sort()).toEqual(['online_signature:request-1:confirmation', 'online_signature:request-1:cooling_off'])
+    expect(new Set(sentFor('contract.cooling_off_sent').map((input) => input.idempotencyKey)))
+      .toEqual(new Set(['online_signature:request-1:cooling_off']))
+    expect(h.deliveries.get('request-1')).toMatchObject({ state: 'queued', last_error: null })
+  })
+
+  it('names both failures when the confirmation and the withdrawal information calls both throw', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    const queued = idempotentQueue(new Set(['contract.confirmation_sent', 'contract.cooling_off_sent']))
+
+    const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(result.confirmationState).toBe('pending')
+    expect(sentFor('contract.cooling_off_sent')).toHaveLength(1)
+    expect(queued.size).toBe(0)
+    expect(h.deliveries.get('request-1')).toMatchObject({
+      state: 'pending', last_error: 'signed_contract_confirmation_and_cooling_off_queue_failed',
+    })
+  })
+
+  it('names the withdrawal information alone when only its call throws', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    const queued = idempotentQueue(new Set(['contract.cooling_off_sent']))
+
+    const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(result.confirmationState).toBe('pending')
+    expect([...queued.keys()]).toEqual(['online_signature:request-1:confirmation'])
+    expect(h.deliveries.get('request-1')).toMatchObject({
+      state: 'pending', last_error: 'signed_contract_cooling_off_queue_failed',
     })
   })
 })
