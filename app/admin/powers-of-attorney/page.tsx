@@ -7,7 +7,7 @@ import { hasLegalPoaAcceptance } from '@/lib/customers/poaReadiness'
 import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
 import { companiesWithStalePoaConfirmationTemplate, POA_CONFIRMATION_TEMPLATE_KEY, POA_CONFIRMATION_TEMPLATE_WARNING } from '@/lib/customers/poaConfirmationTemplate'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
-import { resolvePoaReplyAction } from './actions'
+import { resolvePoaReplyAction, revokePowerOfAttorneyAction } from './actions'
 import PoaArchiveActions from './PoaArchiveActions'
 
 export const dynamic = 'force-dynamic'
@@ -87,7 +87,15 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
                   })}
                 </td>
                 <td className="px-5 py-4"><div className="font-semibold">{validity.label}</div><div className="mt-1 text-slate-600">Giltig {validity.periodLabel}</div><div className="mt-1 text-slate-600">{date(poa.accepted_at || poa.signed_at)}</div>{hasLegalPoaAcceptance(poa) ? <div className="mt-1 text-slate-600">{proof.bankidVerified ? 'BankID verifierat' : 'Registrerat godkännande'}</div> : null}</td>
-                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}{canArchive && status !== 'awaiting_signature' ? <PoaArchiveActions documentUrl={documentUrl} /> : null}</td>
+                <td className="space-y-2 px-5 py-4">{status !== 'awaiting_signature' || text(poa.document_path) ? <><a href={documentUrl} target="_blank" rel="noreferrer" className="block font-semibold underline">Öppna PDF</a><a href={`${documentUrl}?download=1`} className="block underline">Ladda ner</a><span className="block text-xs text-slate-600">{text(poa.document_path) ? 'PDF sparad' : 'Godkännandet sparat; PDF skapas från originalunderlaget'}</span></> : <span className="text-slate-600">Inväntar komplett underlag</span>}{canArchive && status !== 'awaiting_signature' ? <PoaArchiveActions documentUrl={documentUrl} /> : null}{canReview && ['valid', 'upcoming', 'not_yet_valid', 'awaiting_signature'].includes(validity.state) ? <details className="rounded-lg border border-slate-200 p-2 text-sm">
+                  <summary className="cursor-pointer font-semibold">Återkalla fullmakten</summary>
+                  <form action={revokePowerOfAttorneyAction} className="mt-2 space-y-2">
+                    <input type="hidden" name="poa_id" value={id} />
+                    <label className="block">Skäl (sparas i loggen)<textarea name="revocation_reason" required minLength={10} maxLength={1000} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
+                    <p className="text-xs text-slate-600">Återkallelsen gäller direkt och kan inte ångras. Behörigheter som bygger på fullmakten återkallas också.</p>
+                    <button type="submit" className="rounded-lg bg-red-700 px-3 py-2 font-semibold text-white">Återkalla</button>
+                  </form>
+                </details> : null}</td>
               </tr>
             })}
           </tbody>
