@@ -9,6 +9,7 @@ import { canonicalIdempotencyKey, onboardCustomerGraph } from "@/lib/customers/c
 import { createTenantContext } from "@/lib/tenant/context";
 import { publicReference } from "@/lib/integrations/publicReferences";
 import { createHash } from 'node:crypto';
+import { stockholmDateForInstant } from '@/lib/time/stockholm';
 import { ensureWebsitePoaPdfArchive } from './customerApplicationLegal';
 import { type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { selectBaseComponentsForPriceArea } from "@/lib/pricing/fixedAreaPricing";
@@ -500,7 +501,8 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           status: poaVerification.status,
           signed_at: null,
           accepted_at: input.structuredPoa.acceptedAt ?? now,
-          valid_from: input.structuredPoa.validity?.validFrom ?? (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
+          // The Stockholm day of the acceptance, not the UTC date of accepted_at.
+          valid_from: input.structuredPoa.validity?.validFrom ?? stockholmDateForInstant(input.structuredPoa.acceptedAt ?? now),
           // A chosen validity is stored resolved; the database verifies it (20261219420000). Without one the default rule applies.
           ...(input.structuredPoa.validity ? { valid_to: input.structuredPoa.validity.validTo, valid_until: input.structuredPoa.validity.validTo } : {}),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,

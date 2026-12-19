@@ -21,7 +21,8 @@ import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttor
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
-import { powerOfAttorneyHasEnded } from '@/lib/customers/poaReadiness'
+import { defaultPowerOfAttorneyLastValidDay, powerOfAttorneyHasEnded } from '@/lib/customers/poaReadiness'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import type { PoaApiValidity } from '@/lib/customers/poaApiValidity'
 import { resolveSyncPoaValidity } from '@/lib/customer-portal/syncPoaValidity'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
@@ -1035,10 +1036,15 @@ async function writePowerOfAttorney(input: {
   const now = new Date().toISOString()
   const status = externallySendable ? 'signed' : 'draft'
   // A validity choice gives the period resolved from the Stockholm acceptance
-  // day (it agrees with any valid_from/valid_to sent); otherwise the sent dates.
+  // day (it agrees with any valid_from/valid_to sent); otherwise the sent dates,
+  // and without them the Stockholm acceptance day (not the UTC date of
+  // accepted_at). A fullmakt row without a last day gets it from the database
+  // default rule (gridex_power_of_attorney_default_validity_v1, which records
+  // its marker); the authorization scope gets the same day from the same rule.
   const validity = input.validity
-  const validFrom = validity?.validFrom ?? clean(input.poa.valid_from) ?? acceptedAt.slice(0, 10)
+  const validFrom = validity?.validFrom ?? clean(input.poa.valid_from) ?? stockholmDateForInstant(acceptedAt)
   const validTo = validity?.validTo ?? clean(input.poa.valid_to)
+  const scopeValidTo = validTo ?? defaultPowerOfAttorneyLastValidDay(acceptedAt)
   const validityColumns = validity ? { valid_until: validity.validTo } : {}
   const captureType = externallySendable
     ? 'structured_complete'
@@ -1299,7 +1305,7 @@ async function writePowerOfAttorney(input: {
       reference,
       source: 'customer_portal_api',
       validFrom,
-      validTo,
+      validTo: scopeValidTo,
       coverage: powerOfAttorneyCoverageFromScopes(scopes),
       signedScopes: scopes,
       metadata: {
