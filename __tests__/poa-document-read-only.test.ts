@@ -196,6 +196,21 @@ describe('creating or restoring the archive is an explicit audited action', () =
     expect(io.db.storageUploads).toHaveLength(1)
   })
 
+  it('does not report success when the approval record changed after archiving and the original stays unbound', async () => {
+    await restore()
+    const poa = io.db.tables.powers_of_attorney[0]
+    // Not printed on the PDF, so a re-render gives the same bytes as the original.
+    poa.legal_bundle_version_document_id = 'synthetic-other-document'
+    const archive = structuredClone((poa.metadata as Row).document_archive)
+    const response = await restore()
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'poa_evidence_changed_since_archive' })
+    expect((poa.metadata as Row).document_archive).toEqual(archive)
+    expect(io.db.storageUploads).toHaveLength(1)
+    expect(io.db.tables.audit_logs.at(-1)).toMatchObject({ action: 'power_of_attorney_archive_restore_refused',
+      new_values: { outcome: 'evidence_changed_since_archive' } })
+  })
+
   it('never replaces a tampered original', async () => {
     await restore()
     const key = `customer-documents/${io.db.tables.powers_of_attorney[0].document_path}`

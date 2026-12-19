@@ -434,6 +434,16 @@ export async function readPoaOriginal(scope: PoaDocumentScope): Promise<PoaOrigi
   return { status: 'original_upload', archived: false, path, sha256: createHash('sha256').update(pdf).digest('hex'), pdf }
 }
 
+/** The archived original renders the same bytes, but the approval record bound
+ * to it changed afterwards. The original is kept and must be investigated. */
+export class PoaEvidenceChangedSinceArchiveError extends Error {
+  readonly code = 'poa_evidence_changed_since_archive'
+  constructor() {
+    super('Fullmaktens godkännandeunderlag har ändrats efter arkiveringen. Originalet behålls och måste utredas innan det används.')
+    this.name = 'PoaEvidenceChangedSinceArchiveError'
+  }
+}
+
 /** Create or restore the archive as an explicit, audited staff action. The
  * caller authorizes the role; the reason and before/after state are recorded
  * before and after the write. An existing original is never replaced. */
@@ -449,6 +459,16 @@ export async function restorePoaPdfArchive(scope: PoaDocumentScope, input: { act
     oldValues: previous, metadata: { reason } })
   const archived = await ensurePoaPdfArchive(scope)
   const sha256 = createHash('sha256').update(archived.pdf).digest('hex')
+  // Identical bytes keep the existing original, but its record may still bind an
+  // approval that has since changed. That is reported, never declared restored.
+  const after = await readPoa(scope)
+  const afterArchive = record(record(after.metadata).document_archive)
+  if (afterArchive.original_upload !== true
+    && !poaEvidenceFingerprintMatches(after, { sha256: afterArchive.evidence_sha256, version: afterArchive.evidence_fingerprint_version })) {
+    await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_restore_refused', label: 'Fullmaktsarkiv ej återställt',
+      oldValues: previous, newValues: { document_path: archived.path, archive_sha256: sha256, outcome: 'evidence_changed_since_archive' }, metadata: { reason } })
+    throw new PoaEvidenceChangedSinceArchiveError()
+  }
   const outcome = previous.document_path === archived.path && previous.archive_sha256 === sha256 ? 'already_archived' as const : 'archived' as const
   await logAdminActionAndUsage({ ...audit, action: 'power_of_attorney_archive_restored', label: 'Fullmaktsarkiv skapat eller återställt',
     oldValues: previous, newValues: { document_path: archived.path, archive_sha256: sha256, outcome }, metadata: { reason } })

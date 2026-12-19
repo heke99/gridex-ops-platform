@@ -4,8 +4,8 @@ import type { GuardResult } from '@/lib/admin/guards'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { supabaseService } from '@/lib/supabase/service'
-import { PoaAcceptanceIdentityUncertainError, PoaArchiveChecksumMismatchError, readPoaOriginal, restorePoaPdfArchive,
-  type PoaDocumentScope } from '@/lib/customers/poaDocuments'
+import { PoaAcceptanceIdentityUncertainError, PoaArchiveChecksumMismatchError, PoaEvidenceChangedSinceArchiveError, readPoaOriginal,
+  restorePoaPdfArchive, type PoaDocumentScope } from '@/lib/customers/poaDocuments'
 import { FullmaktPdfUnsupportedCharactersError } from '@/lib/email/fullmaktPdf'
 import { internalApiError } from '@/lib/http/apiError'
 
@@ -70,6 +70,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ po
     return NextResponse.json({ data: result }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     const known = error instanceof PoaAcceptanceIdentityUncertainError || error instanceof FullmaktPdfUnsupportedCharactersError
+      || error instanceof PoaEvidenceChangedSinceArchiveError
       ? { code: error.code, status: 409 } : error instanceof PoaArchiveChecksumMismatchError ? { code: 'poa_archive_integrity_failed', status: 409 } : null
     if (known) return NextResponse.json({ error: (error as Error).message, code: known.code }, { status: known.status })
     return internalApiError({ context: 'poa-document-archive', error, code: 'poa_document_unavailable', message: 'Fullmaktens originalunderlag behöver kompletteras eller PDF-lagringen kontrolleras.', status: 422 })
