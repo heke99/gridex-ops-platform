@@ -261,6 +261,28 @@ export function stockholmToday(now: Date = new Date()): string {
   return STOCKHOLM_DATE.format(now)
 }
 
+/** Months a fullmakt accepted without an end date stays valid (owner decision D5). */
+export const POA_DEFAULT_VALIDITY_MONTHS = 12
+
+/**
+ * Last valid day (inclusive, YYYY-MM-DD) of a fullmakt accepted without an end
+ * date: the Europe/Stockholm calendar date of the acceptance plus 12 months, or
+ * the last day of that month when it is shorter. The same rule as the database
+ * trigger gridex_power_of_attorney_default_validity_v1 (20261219180000).
+ */
+export function defaultPowerOfAttorneyLastValidDay(acceptedAt: unknown): string | null {
+  const accepted = toDateOrNull(acceptedAt)
+  if (!accepted) return null
+  const parts = DATE_ONLY.exec(stockholmToday(accepted))
+  if (!parts) return null
+  const year = Number(parts[1]) + Math.floor(POA_DEFAULT_VALIDITY_MONTHS / 12)
+  const month = Number(parts[2]) + (POA_DEFAULT_VALIDITY_MONTHS % 12)
+  const targetYear = year + Math.floor((month - 1) / 12), targetMonth = ((month - 1) % 12) + 1
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate()
+  const day = Math.min(Number(parts[3]), lastDay)
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 /** Exclusive end of an inclusive date-only day, or an exact timestamp. */
 export function inclusiveValidityEnd(value: unknown): Date | null {
   const cleaned = clean(value)

@@ -70,7 +70,7 @@ describe('fullmakt archive access after canonical customer merge', () => {
 
   it('retains the uploaded original and its provenance when its archived copy follows the merge', async () => {
     const uploadPath = `companies/${company}/customers/customer-a/uploaded-original.pdf`
-    const uploaded = renderFullmaktPdf({ legalText: 'The original uploaded and signed document.' })
+    const uploaded = await renderFullmaktPdf({ legalText: 'The original uploaded and signed document.' })
     io.db.storageFiles.set(`customer-documents/${uploadPath}`, uploaded)
     io.db.tables.powers_of_attorney[0].document_path = uploadPath
     const original = await ensurePoaPdfArchive(oldScope)
@@ -98,7 +98,7 @@ describe('fullmakt archive access after canonical customer merge', () => {
     const original = await ensurePoaPdfArchive(oldScope)
     canonicalMerge('customer-a', 'customer-b')
     const destination = original.path.replace('/customers/customer-a/', '/customers/customer-b/')
-    const different = renderFullmaktPdf({ legalText: 'A different existing destination document.' })
+    const different = await renderFullmaktPdf({ legalText: 'A different existing destination document.' })
     io.db.storageFiles.set(`customer-documents/${destination}`, different)
     await expect(ensurePoaPdfArchive(newScope)).rejects.toThrow()
     expect(io.db.tables.powers_of_attorney[0].document_path).toBe(original.path)
@@ -139,7 +139,7 @@ describe('fullmakt archive access after canonical customer merge', () => {
   it('requires the retained manifest hash to match the old original before copying', async () => {
     const original = await ensurePoaPdfArchive(oldScope)
     canonicalMerge('customer-a', 'customer-b')
-    io.db.storageFiles.set(`customer-documents/${original.path}`, renderFullmaktPdf({ legalText: 'Different but structurally valid PDF.' }))
+    io.db.storageFiles.set(`customer-documents/${original.path}`, await renderFullmaktPdf({ legalText: 'Different but structurally valid PDF.' }))
     await expect(ensurePoaPdfArchive(newScope)).rejects.toThrow()
     expect(io.db.storageUploads).toHaveLength(1)
   })

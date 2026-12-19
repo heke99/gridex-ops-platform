@@ -133,7 +133,7 @@ test.skipIf(!ENABLED)('archives at most five recorded signed website API consent
       const frozen = object(object(row.fullmakt_snapshot).customer)
       // Pure renderer only; it catches unsupported legal text/fonts/page count
       // before any reference or archive is added to any row.
-      const preview = renderFullmaktPdf({ powerOfAttorneyId: row.id, reference: proof.reference,
+      const preview = await renderFullmaktPdf({ powerOfAttorneyId: row.id, reference: proof.reference,
         customerName: text(frozen.name) ?? text(customer.company_name) ?? text(customer.full_name),
         customerIdentity: text(frozen.identity) ?? text(customer.org_number) ?? text(customer.personal_number),
         siteAddress: text(site.street), sitePostalCode: text(site.postal_code), siteCity: text(site.city),

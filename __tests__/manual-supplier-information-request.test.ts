@@ -261,7 +261,7 @@ describe('supplier inquiry queue', () => {
 
   it('rejects changed PDF bytes even when the POA fingerprint and storage path stayed the same', async () => {
     const archive = await ensurePoaPdfArchive({ companyId: CO, customerId: 'customer-1', powerOfAttorneyId: 'poa-1' })
-    db.storageFiles.set(`customer-documents/${archive.path}`, renderFullmaktPdf({ legalText: 'Different valid synthetic PDF, not the archived original.' }))
+    db.storageFiles.set(`customer-documents/${archive.path}`, await renderFullmaktPdf({ legalText: 'Different valid synthetic PDF, not the archived original.' }))
     const result = await queueManualSupplierInformationRequest(input)
     expect(result.status).toBe('needs_review')
     expect(result.blockerCode).toBe('poa_document_evidence_changed')
