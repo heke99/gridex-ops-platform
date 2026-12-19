@@ -1,3 +1,4 @@
+import { requireUuid } from '@/lib/validation/uuid'
 import type {Z01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
 import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import {requireZ01LegalSender,requireZ01LegalReceiver} from '@/lib/ediel/prodat/z01LegalParties'
@@ -41,19 +42,34 @@ function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-// Check both site columns. The site query matches either one, which can
-// otherwise admit a case whose second link points to a different facility.
-async function unambiguousSwitch(site: Awaited<ReturnType<typeof resolveCustomerSiteProcessContext>>) {
-  if ('selectionReady' in site && site.selectionReady !== true) return false
+async function openSwitches(site: {companyId: string; customerId: string; siteId: string}) {
+  const siteId = requireUuid(site.siteId, 'customer_site_id')
   const { supabaseService } = await import('@/lib/supabase/service')
   const { data, error } = await supabaseService.from('supplier_switch_requests')
-    .select('id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,requested_start_date')
+    .select('id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,requested_start_date,request_type,status,metadata')
     .eq('company_id', site.companyId)
     .eq('customer_id', site.customerId)
-    .or(`site_id.eq.${site.siteId},customer_site_id.eq.${site.siteId}`)
+    .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
     .limit(2)
-  if (error || !data || data.length > 1) return false
+  if (error || !data) throw new Error('Z01 kunde inte kontrollera öppna bytesärenden.')
+  return data.map(({ metadata, ...row }) => {
+    const source = metadata as JsonRecord | null
+    const process = source?.process_type ?? source?.processType ?? source?.customer_process_type ?? source?.customerProcessType
+    return { ...row, process: clean(process) }
+  })
+}
+
+// Check both site columns. The site query matches either one, which can
+// otherwise admit a case whose second link points to a different facility.
+async function unambiguousSwitch(site: Awaited<ReturnType<typeof resolveCustomerSiteProcessContext>>, before: Awaited<ReturnType<typeof openSwitches>>) {
+  if ('selectionReady' in site && site.selectionReady !== true) return false
+  const data = await openSwitches(site)
+  if (data.length > 1 || data.length !== before.length) return false
+  if (data.length) {
+    const keys = Object.keys(before[0]) as Array<keyof typeof before[number]>
+    if (keys.some(key => before[0][key] !== data[0][key])) return false
+  }
   const sources = site.evidence?.field_sources as JsonRecord | undefined
   if (sources && sources.switch_request !== (data.length ? `supplier_switch_requests:${data[0].id}` : null)) return false
   if (!data.length) return true
@@ -119,6 +135,9 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     throw new Error('z01_customer_masterdata_tenant_mismatch')
   }
 
+  // The legacy resolver does not expose the selected request ID. Compare
+  // both reads to catch removal or a cleared date during resolution.
+  const before = await openSwitches({companyId, customerId: input.dataRequest.customer_id, siteId: input.dataRequest.site_id})
   const siteProcess = await resolveCustomerSiteProcessContext({
     companyId,
     customerId: input.dataRequest.customer_id,
@@ -145,7 +164,7 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     throw new Error('PRODAT Z01 kan inte byggas utan anläggnings-id/mätpunkt.')
   }
 
-  if (!(await unambiguousSwitch(siteProcess))) {
+  if (!(await unambiguousSwitch(siteProcess, before))) {
     throw new Error('Z01 kräver ett entydigt val av anläggning, mätpunkt och ärende.')
   }
   if (input.dataRequest.authorization_document_id != null) {

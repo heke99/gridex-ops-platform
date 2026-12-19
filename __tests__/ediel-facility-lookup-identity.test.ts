@@ -6,7 +6,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc, fro
   return {eq(){return this}, select(){return this}, or(){return this}, in(){return this}, limit(){return {data:[],error:null}}}
 }}}))
 vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:state.siteCountry,move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
-vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'SITE',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
+vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',companyId:'COMPANY',customerId:'CUSTOMER',siteId:'00000000-0000-4000-8000-000000000123',selectionReady:true,contractId:'CONTRACT',contractReady:true,gridOwnerId:'DSO',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
 vi.mock('@/lib/ediel/core/versionRegistry',()=>({resolveCanonicalOutboundVersion:vi.fn(async()=> 'E2SE6A')}))
 vi.mock('@/lib/ediel/messages',async(importActual)=>{const actual=await importActual<typeof import('@/lib/ediel/messages')>();return {buildEdifactEnvelope:vi.fn((input)=>{state.envelope=input;return state.realEnvelope?actual.buildEdifactEnvelope(input):{raw:'WIRE',interchangeReference:'I',payloadPreflight:{}}})}})
 vi.mock('@/lib/ediel/references',async(importActual)=>({...await importActual<typeof import('@/lib/ediel/references')>(),computeOutboundAckDueAt:()=>null,deriveEdielAckDefaults:()=>({requiresContrl:true,requiresAperak:true,contrlStatus:'pending',aperakStatus:'pending',utiltsErrStatus:'not_required'})}))
@@ -23,7 +23,7 @@ async function qualifiedMasterdata(data:Record<string,unknown>){
  return prepareCustomerMasterdataSource({companyId:'COMPANY',customerId:'CUSTOMER',actorUserId:'ACTOR',environment:'test',asOf:projection.asOf})
 }
 const masterdataInput={wireReferences:input.wireReferences,actorUserId:'ACTOR',routeContext:input.routeContext,
-  dataRequest:{id:'REQUEST',company_id:'COMPANY',customer_id:'CUSTOMER',site_id:'SITE',metering_point_id:null,grid_owner_id:'DSO'},
+  dataRequest:{id:'REQUEST',company_id:'COMPANY',customer_id:'CUSTOMER',site_id:'00000000-0000-4000-8000-000000000123',metering_point_id:null,grid_owner_id:'DSO'},
   gridOwner:{owner_code:'NET'},externalReference:'DOC',transactionReference:'LI',messageVersion:'E2SE6A'}
 beforeEach(()=>{vi.clearAllMocks();state.siteCountry='SE';state.customer={};state.envelope=null;state.customerMasterdata=null;state.realEnvelope=false;state.receiverSource.mockImplementation(async scope=>({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:scope.applicationReference,market:'EL',legalEdielId:'54321',countryCode:'SE',wire:{interchangePartyId:'54321',subaddress:null,family:'PRODAT',environment:'test'}}));state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{street:['Street'],postCode:'12345',city:'City',country:'FI'}}})
 describe('facility lookup uses the shared source-owned customer identity',()=>{
@@ -46,7 +46,7 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
     const evidence=engine.registerEvidence as {facts:{endUserAddressObjects:unknown[]}}
     expect(evidence.facts.endUserAddressObjects).toContainEqual(expect.objectContaining({meteringPointId:'735123456789012345',
       identityAgency:'9',endUser:{id:'198112189876',qualifier:'SE2',agency:'260'},addressLines:['Street'],
-      source:{kind:'caller_selection',companyId:'COMPANY',reference:'customer-export-context:CUSTOMER/SITE'}}))
+      source:{kind:'caller_selection',companyId:'COMPANY',reference:'customer-export-context:CUSTOMER/00000000-0000-4000-8000-000000000123'}}))
   })
 
   it.each(['facility','masterdata'] as const)('preserves both own 35-character name components and all own address positions through %s Z01',async kind=>{

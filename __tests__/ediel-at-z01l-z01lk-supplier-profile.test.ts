@@ -68,6 +68,7 @@ class FiniteBoundary {
   rows: Record<string, Row[]> = {}
   trace: Trace[] = []
   unexpectedPorts: string[] = []
+  concurrentSwitchChange: 'removed' | 'cleared' | 'reclassified' | null = null
   beforeBusiness: Record<string, Row[]> = {}
   beforeSibling: Record<string, Row[]> = {}
   customerHeld = false
@@ -292,6 +293,10 @@ class FiniteQuery {
     if (this.operation === 'select' && !readTables.has(this.table)) b.deny(`read:${this.table}`)
     if (this.operation !== 'select' && !writeOperations[this.table]?.includes(this.operation)) b.deny(`${this.operation}:${this.table}`)
     let selected = b.rows[this.table].filter(row => this.matches(row))
+    if (this.table === 'supplier_switch_requests' && b.concurrentSwitchChange &&
+        b.trace.some(call => call.table === this.table && call.limit !== 2)) {
+      selected = b.concurrentSwitchChange === 'removed' ? [] : selected.map(row => b.concurrentSwitchChange === 'reclassified' ? { ...row, metadata: { process_type: 'move_out' } } : { ...row, requested_start_date: null })
+    }
     if (this.operation === 'update') {
       // An exact existing own identity is required; no implicit success rows.
       if (!this.filters.some(filter => filter.kind === 'eq' && filter.column === 'id') || selected.length !== 1) b.deny(`update_scope:${this.table}`)
@@ -378,7 +383,7 @@ function assertProcessReads() {
   const n = boundary.own
   const ownSite = boundary.trace.find(call => call.table === 'customer_sites' && call.filters.some(filter => filter.column === 'customer_id'))
   expect(ownSite?.filters).toEqual([{ kind: 'eq', column: 'id', value: n.site }, { kind: 'eq', column: 'company_id', value: n.company }, { kind: 'eq', column: 'customer_id', value: n.customer }])
-  const selectedSwitch = boundary.trace.find(call => call.table === 'supplier_switch_requests')
+  const selectedSwitch = boundary.trace.find(call => call.table === 'supplier_switch_requests' && call.limit !== 2)
   const contractBound = selectedSwitch?.columns.split(',').includes('customer_contract_id')
   const tieBreak = contractBound ? [{ column: 'id', ascending: false, nullsFirst: true }] : []
   expect(selectedSwitch).toMatchObject({ orders: [{ column: 'created_at', ascending: false, nullsFirst: true }, ...tieBreak], limit: contractBound ? 1001 : 1, rows: [{ id: n.switch, requested_start_date: '2027-07-15' }] })
@@ -473,6 +478,13 @@ describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer',
     const row = boundary.rows.supplier_switch_requests.find(row => row.id === boundary.own.switch)!
     row[column] = column === 'metering_point_id' ? boundary.sibling.point : boundary.sibling.site
     boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['removed', 'cleared', 'reclassified'] as const)('does not use a stale date after the switch was %s', async change => {
+    setup(profile)
+    boundary.concurrentSwitchChange = change
     expect((await run()).prepared).toBe(false)
     assertNoPhysicalEffects()
   })
