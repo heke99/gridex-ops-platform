@@ -9,13 +9,17 @@ import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 
 export const PORTAL_WITHDRAWAL_MIGRATION = path.join(process.cwd(), 'supabase', 'migrations', '20261219100000_portal_withdrawal_case.sql')
+/** The forward migrations after it that production applies on top (dynamic-price evidence, 14 days and early start). */
+export const PORTAL_WITHDRAWAL_FOLLOW_UPS = ['20261219160000_dynamic_price_consent_evidence_binding.sql', '20261219170000_withdrawal_fourteen_days_early_start.sql']
+  .map(file => path.join(process.cwd(), 'supabase', 'migrations', file))
 
 const HELPERS = ['gridex_new_external_tenant_reference', 'gridex_new_public_resource_reference', 'gridex_normalize_org_number',
   'gridex_normalize_personal_number', 'gridex_normalize_email', 'gridex_normalize_phone', 'gridex_normalize_facility_id',
   'gridex_normalize_audit_context_v1', 'gridex_customer_legal_allowed_keys_v1', 'gridex_record_customer_legal_event_v1',
-  'gridex_audit_customer_legal_record_v1', 'gridex_close_customer_legal_record_v1']
+  'gridex_audit_customer_legal_record_v1', 'gridex_close_customer_legal_record_v1', 'gridex_normalize_swedish_identity']
 const TABLES = ['companies', 'customers', 'customer_sites', 'customer_contracts', 'customer_cases', 'customer_case_events',
-  'customer_operation_tasks', 'supplier_switch_requests', 'audit_logs', 'customer_legal_records', 'communication_logs', 'tenant_email_outbox']
+  'customer_operation_tasks', 'supplier_switch_requests', 'audit_logs', 'customer_legal_records', 'communication_logs', 'tenant_email_outbox',
+  'customer_contract_evidence', 'customer_contract_signature_requests', 'company_email_templates']
 const STATEMENTS = [
   /CREATE UNIQUE INDEX customer_legal_records_identity_uidx .*?;/,
   /CREATE INDEX customer_legal_records_company_open_idx .*?;/,
@@ -50,13 +54,24 @@ CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service
 
 let cachedFixture: string | null = null
 
-/** A database with the current production shape; `migrate` applies the new migration. */
-export async function createPortalWithdrawalDb(options: { migrate?: boolean } = {}): Promise<PGlite> {
+/**
+ * A database with the current production shape; `migrate` applies the portal
+ * withdrawal migration and, unless `followUps` is false, the later forward
+ * migrations production runs on top of it.
+ */
+export async function createPortalWithdrawalDb(options: { migrate?: boolean; followUps?: boolean } = {}): Promise<PGlite> {
   cachedFixture ??= fixtureSql()
   const db = new PGlite()
   await db.exec(cachedFixture)
-  if (options.migrate !== false) await applyPortalWithdrawalMigration(db)
+  if (options.migrate !== false) {
+    await applyPortalWithdrawalMigration(db)
+    if (options.followUps !== false) await applyPortalWithdrawalFollowUps(db)
+  }
   return db
+}
+
+export async function applyPortalWithdrawalFollowUps(db: PGlite) {
+  for (const file of PORTAL_WITHDRAWAL_FOLLOW_UPS) await db.exec(fs.readFileSync(file, 'utf8'))
 }
 
 export async function applyPortalWithdrawalMigration(db: PGlite) {
@@ -69,9 +84,9 @@ export async function seedCompany(db: PGlite, id: string, name = 'Elbolaget') {
   await db.query(`INSERT INTO companies (id, name) VALUES ($1, $2)`, [id, name])
 }
 
-export async function seedCustomer(db: PGlite, input: { id: string; companyId: string; type?: 'private' | 'business'; email?: string | null; name?: string }) {
-  await db.query(`INSERT INTO customers (id, company_id, customer_type, full_name, email, status) VALUES ($1, $2, $3, $4, $5, 'active')`,
-    [input.id, input.companyId, input.type ?? 'private', input.name ?? 'Anna Andersson', input.email === undefined ? 'anna@example.test' : input.email])
+export async function seedCustomer(db: PGlite, input: { id: string; companyId: string; type?: 'private' | 'business' | 'association'; email?: string | null; name?: string; orgNumber?: string | null }) {
+  await db.query(`INSERT INTO customers (id, company_id, customer_type, full_name, email, status, org_number) VALUES ($1, $2, $3, $4, $5, 'active', $6)`,
+    [input.id, input.companyId, input.type ?? 'private', input.name ?? 'Anna Andersson', input.email === undefined ? 'anna@example.test' : input.email, input.orgNumber ?? null])
 }
 
 export async function seedSite(db: PGlite, input: { id: string; companyId: string; customerId: string }) {
@@ -91,13 +106,16 @@ export type SeedContract = {
   channel?: string | null
   distance?: boolean | null
   name?: string
+  status?: string
+  metadata?: Record<string, unknown>
 }
 
 export async function seedContract(db: PGlite, input: SeedContract) {
   await db.query(`INSERT INTO customer_contracts (id, company_id, customer_id, status, contract_name, contract_type, signed_at, withdrawal_deadline_at,
-      site_id, customer_site_id, metering_point_id, actual_start_at, agreement_channel, is_distance_agreement)
-    VALUES ($1, $2, $3, 'signed', $4, 'variable_monthly', $5, $6, $7, $7, $8, $9, $10, $11)`, [
+      site_id, customer_site_id, metering_point_id, actual_start_at, agreement_channel, is_distance_agreement, metadata)
+    VALUES ($1, $2, $3, $12, $4, 'variable_monthly', $5, $6, $7, $7, $8, $9, $10, $11, $13)`, [
     input.id, input.companyId, input.customerId, input.name ?? 'Rörligt elpris', input.signedAt ?? null, input.deadlineAt ?? null,
     input.siteId ?? null, input.meteringPointId ?? null, input.actualStartAt ?? null, input.channel ?? 'web', input.distance ?? true,
+    input.status ?? 'signed', JSON.stringify(input.metadata ?? {}),
   ])
 }

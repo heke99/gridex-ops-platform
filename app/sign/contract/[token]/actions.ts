@@ -28,6 +28,8 @@ export async function signContractAction(formData: FormData) {
       powerOfAttorneyTermsVersion: String(formData.get('power_of_attorney_terms_version') ?? ''),
       dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
       dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
+      earlyStartRequested: formData.get('early_start_requested') === 'yes',
+      earlyStartTextVersion: typeof formData.get('early_start_text_version') === 'string' ? String(formData.get('early_start_text_version')) : null,
     })
   } catch (error) {
     unstable_rethrow(error)

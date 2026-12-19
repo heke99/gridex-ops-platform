@@ -15,6 +15,7 @@ const io = vi.hoisted(() => ({
   read: vi.fn(),
   submit: vi.fn(),
   resend: vi.fn(),
+  windows: vi.fn(),
   user: { id: '00000000-0000-4000-8000-0000000000a1' } as { id: string } | null,
 }))
 
@@ -37,9 +38,11 @@ vi.mock('@/lib/customer-legal/portalWithdrawal', async (original) => ({
   readPortalWithdrawalReceipt: io.read,
   submitPortalWithdrawal: io.submit,
   resendPortalWithdrawalReceipt: io.resend,
+  listPortalWithdrawalWindows: io.windows,
 }))
 
 import PortalContractsPage from '@/app/portal/avtal/page'
+import { portalWithdrawalWindow, type PortalWithdrawalWindow } from '@/lib/customer-legal/portalWithdrawal'
 import { resendPortalWithdrawalReceiptAction, submitPortalWithdrawalAction } from '@/app/portal/avtal/actions'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -57,8 +60,8 @@ function contractRow(input: Partial<CustomerPortalContractRow>): CustomerPortalC
   }
 }
 
-const customer = (customerId: string, name: string, email: string | null, type = 'private') => ({
-  id: customerId, customer_number: null, customer_type: type, status: 'active', first_name: null, last_name: null, full_name: name, company_name: null, email, phone: null,
+const customer = (customerId: string, name: string, email: string | null, type = 'private', orgNumber: string | null = null) => ({
+  id: customerId, org_number: orgNumber, customer_number: null, customer_type: type, status: 'active', first_name: null, last_name: null, full_name: name, company_name: null, email, phone: null,
 })
 
 async function render(params: { anger?: string; kvitto?: string } = {}) {
@@ -76,14 +79,41 @@ beforeEach(() => {
   io.read.mockReset().mockResolvedValue(null)
   io.submit.mockReset()
   io.resend.mockReset()
+  // The real window rule on the portal's own customers, on a fixed day inside the period.
+  io.windows.mockReset().mockImplementation(async (input: { customerIds: string[]; knownCustomers: Array<{ id: string; customer_type: string; org_number?: string | null }>; contracts: CustomerPortalContractRow[] }) => {
+    // The page passes the portal context's customers; the org number stands in for the company read.
+    const customers = input.knownCustomers.map(c => ({ ...c, org_number: c.org_number ?? null }))
+    const windows = new Map<string, PortalWithdrawalWindow>()
+    for (const contract of input.contracts) {
+      const holder = input.customerIds.includes(contract.customer_id) ? customers.find(c => c.id === contract.customer_id) ?? null : null
+      const window = portalWithdrawalWindow(contract, holder, '2026-12-10')
+      if (window) windows.set(contract.id, window)
+    }
+    return windows
+  })
   io.user = { id: '00000000-0000-4000-8000-0000000000a1' }
 })
 
 describe('AVT-031: the page shows the shifted last day', () => {
   it('a contract signed on 5 December shows 21 December, as the receipt does', async () => {
     const page = await render()
-    expect(page).toContain('Ångerrätt till och med 2026-12-21.')
+    expect(page).toContain('Du kan ångra avtalet inom 14 dagar från att du tecknade det, till och med 2026-12-21.')
     expect(page).not.toContain('2026-12-19')
+    expect(page).not.toContain('ett år')
+  })
+
+  it('a company customer (aktiebolag) gets no withdrawal form; a sole trader does', async () => {
+    io.context = { ...(io.context as object), customers: [customer(owner, 'Anna AB', 'anna@example.test', 'business', '556677-8899')] } as unknown as CustomerPortalContext
+    expect(await render()).not.toContain('Bekräfta ånger')
+    io.context = { ...(io.context as object), customers: [customer(owner, 'Anna Firma', 'anna@example.test', 'business', '19800101-1234')] } as unknown as CustomerPortalContext
+    expect(await render()).toContain('Bekräfta ånger')
+  })
+
+  it('when the withdrawal right cannot be read the page says so instead of hiding it silently', async () => {
+    io.windows.mockRejectedValue(new Error('down'))
+    const page = await render()
+    expect(page).toContain('Uppgifterna om ångerrätt kunde inte hämtas. Försök igen.')
+    expect(page).not.toContain('Bekräfta ånger')
   })
 })
 
@@ -111,7 +141,7 @@ describe('AVT-046: the withdrawal form', () => {
   it('a consumer contract without a stored deadline still offers the withdrawal', async () => {
     io.contracts = [contractRow({ withdrawal_deadline_at: null, signed_at: new Date(Date.now() - 3 * 86_400_000).toISOString() })]
     const page = await render()
-    expect(page).toContain('Du kan ha rätt att ångra avtalet.')
+    expect(page).toContain('Du kan ångra avtalet inom 14 dagar från att du tecknade det, till och med')
     expect(page).toContain('Bekräfta ånger')
   })
 

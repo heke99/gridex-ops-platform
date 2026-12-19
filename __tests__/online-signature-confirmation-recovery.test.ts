@@ -49,6 +49,8 @@ beforeEach(() => {
   io.mail = []; io.writes = []; io.downloads = []; io.blob = originalPdf; io.bindRace = false
   io.rows = {
     customer_contracts: [{ id: CONTRACT, company_id: COMPANY, withdrawal_deadline_at: null, document_sha256: HASH, tenant_communication_snapshot_sha256: 'a'.repeat(64), signature_snapshot: { recipient_email: 'original-signer@example.invalid', customer_identity_snapshot: { full_name: 'Original signer name' } } }],
+    // No early-start evidence: the confirmation states that none was requested.
+    customer_contract_evidence: [],
     customer_contract_documents: [{ id: 'synthetic-document', company_id: COMPANY, customer_contract_id: CONTRACT, document_type: 'signed_contract_pdf', document_sha256: HASH, storage_bucket: 'customer-contract-documents', storage_path: `${COMPANY}/${CONTRACT}/signed-contract-${HASH}.pdf`, mime_type: 'application/pdf', archived_at: '2026-10-12T12:00:00Z', verified_at: '2026-10-12T12:00:00Z' }],
   }
 })

@@ -80,8 +80,9 @@ export function eventVariables(input: {
     offer_reference: input.offerReference ?? "",
     price_summary: input.priceSummary ?? "",
     legal_versions_summary: input.legalVersionsSummary ?? "",
-    agreement_pdf_note:
-      "En PDF med den frysta avtals- och bevisinformationen bifogas detta mejl.",
+    // Names exactly the attached file: the agreement confirmation PDF, which
+    // holds no evidence data (the same wording as the online signing).
+    agreement_pdf_note: "Din avtalsbekräftelse bifogas som PDF.",
     start_date: input.startDate ?? "",
     facility_id: input.facilityId ?? "",
     metering_point_id: input.meteringPointId ?? "",

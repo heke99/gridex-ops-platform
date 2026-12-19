@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({
       let patch: Record<string, unknown> | null = null
       let upsert: Record<string, unknown> | null = null
       let ignoreDuplicates = false
-      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'customer_contract_documents' ? h.documents : null
+      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'customer_contract_documents' ? h.documents : table === 'customer_contract_evidence' ? new Map<string, Record<string, unknown>>() : null
       if (!store) throw new Error(`Unexpected table: ${table}`)
       const matches = (row: Record<string, unknown>) =>
         Object.entries(eq).every(([k, v]) => row[k] === v) && (!lte || String(row[lte[0]] ?? '') <= lte[1])

@@ -2,7 +2,10 @@
 // Avtalsgranskning 2026-12-17, AVT-031, AVT-045, AVT-046, AVT-047 and AVT-051:
 // submitPortalWithdrawal is called end to end. The Supabase transport is
 // replaced by a small PostgREST stand-in over PGlite with the real current DDL
-// and the forward migration 20261219100000_portal_withdrawal_case.sql.
+// and the forward migrations 20261219100000_portal_withdrawal_case.sql,
+// 20261219160000 and 20261219170000. Owner decision 2026-12-19: always 14 days
+// from signing for consumers and sole traders; early start only on an explicit
+// request stored at signing.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -142,13 +145,15 @@ vi.mock('@/lib/tenant/emailBranding', async (original) => ({
 
 import { findActiveSwitchLifecycleBlock } from '@/lib/operations/switchLifecycleBlocks'
 import {
-  PORTAL_WITHDRAWAL_RECEIPT_EMAIL_TYPE, listPortalOpenWithdrawals, portalWithdrawalInTime, portalWithdrawalWindow, readPortalWithdrawalReceipt,
-  resendPortalWithdrawalReceipt, submitPortalWithdrawal,
+  EARLY_START_TEXT_VERSION, PORTAL_WITHDRAWAL_RECEIPT_EMAIL_TYPE, customerWithdrawalRight, earliestSupplyStartDay, listPortalOpenWithdrawals,
+  listPortalWithdrawalWindows, portalWithdrawalInTime, portalWithdrawalWindow, readEarlyStartChoice, readPortalWithdrawalReceipt,
+  recordSigningEarlyStartChoice, resendPortalWithdrawalReceipt, submitPortalWithdrawal,
 } from '@/lib/customer-legal/portalWithdrawal'
 import { createPortalWithdrawalDb, fixtureId as id, seedCompany, seedContract, seedCustomer, seedSite, type SeedContract } from './portal-withdrawal-fixture'
 
 const db = () => port.db as PGlite
 const A = id(1), B = id(2), consumer = id(10), business = id(11), foreign = id(12), noMail = id(13), actor = id(40), site = id(20), point = id(21)
+const soleTrader = id(14), association = id(15), businessWithoutNumber = id(16), otherConsumer = id(17), signer = id(18)
 let contractNumber = 500
 
 async function contract(input: Partial<SeedContract> = {}) {
@@ -173,7 +178,12 @@ beforeAll(async () => {
   await seedCompany(db(), A)
   await seedCompany(db(), B, 'Annat elbolag')
   await seedCustomer(db(), { id: consumer, companyId: A })
-  await seedCustomer(db(), { id: business, companyId: A, type: 'business', name: 'Företaget AB' })
+  await seedCustomer(db(), { id: business, companyId: A, type: 'business', name: 'Företaget AB', orgNumber: '556677-8899' })
+  await seedCustomer(db(), { id: soleTrader, companyId: A, type: 'business', name: 'Annas Firma', orgNumber: '19800101-1234' })
+  await seedCustomer(db(), { id: association, companyId: A, type: 'association', name: 'Föreningen', orgNumber: '802400-1234' })
+  await seedCustomer(db(), { id: businessWithoutNumber, companyId: A, type: 'business', name: 'Okänt bolag' })
+  await seedCustomer(db(), { id: otherConsumer, companyId: A, name: 'Bertil Berg' })
+  await seedCustomer(db(), { id: signer, companyId: A, name: 'Cecilia Signerare' })
   await seedCustomer(db(), { id: noMail, companyId: A, email: null, name: 'Utan E-post' })
   await seedCustomer(db(), { id: foreign, companyId: B, name: 'Annan kund' })
   await seedSite(db(), { id: site, companyId: A, customerId: consumer })
@@ -186,7 +196,7 @@ describe('AVT-031: one withdrawal deadline, the shifted last day', () => {
     const signed = await contract({ signedAt: '2026-12-05T10:00:00Z', deadlineAt: storedDeadline('2026-12-19', 1) })
     const receipt = await submit(signed, '2026-12-21T08:30:00Z')
     expect(receipt).toMatchObject({ receivedOn: '2026-12-21', lastWithdrawalDay: '2026-12-21', withinDeadline: true, receivedAt: '2026-12-21T08:30:00.000Z' })
-    expect((await recordFor(signed))[0].details).toMatchObject({ withinDeadline: true, lastWithdrawalDay: '2026-12-21', deadlineBasis: 'stored_deadline' })
+    expect((await recordFor(signed))[0].details).toMatchObject({ withinDeadline: true, lastWithdrawalDay: '2026-12-21', deadlineBasis: 'signing_time' })
   })
 
   it.each([
@@ -196,12 +206,14 @@ describe('AVT-031: one withdrawal deadline, the shifted last day', () => {
     { signedAt: '2026-12-17T09:00:00Z', dayFourteen: '2026-12-31', offset: 1 as const, lastDay: '2027-01-04', inTime: '2027-01-04T22:59:59.999Z', late: '2027-01-04T23:00:00.000Z' },
     // Signed in winter time, the period ends in summer time (28 March 2027).
     { signedAt: '2027-03-20T09:00:00Z', dayFourteen: '2027-04-03', offset: 2 as const, lastDay: '2027-04-05', inTime: '2027-04-05T21:59:59.999Z', late: '2027-04-05T22:00:00.000Z' },
-  ])('day 14 on $dayFourteen: the last second of $lastDay is in time, the next is late', async ({ signedAt, dayFourteen, offset, lastDay, inTime, late }) => {
+  ])('day 14 on $dayFourteen: the last second of $lastDay is in time, the next is refused', async ({ signedAt, dayFourteen, offset, lastDay, inTime, late }) => {
     const deadlineAt = storedDeadline(dayFourteen, offset)
     const first = await contract({ signedAt, deadlineAt })
     expect(await submit(first, inTime)).toMatchObject({ lastWithdrawalDay: lastDay, withinDeadline: true })
+    // Owner decision 2026-12-19: always 14 days, no extension.
     const second = await contract({ signedAt, deadlineAt })
-    expect(await submit(second, late)).toMatchObject({ lastWithdrawalDay: lastDay, withinDeadline: false })
+    await expect(submit(second, late)).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+    expect(await recordFor(second)).toEqual([])
   })
 
   it('an older stored deadline without the end-of-day time gives the same last day', async () => {
@@ -209,43 +221,146 @@ describe('AVT-031: one withdrawal deadline, the shifted last day', () => {
     expect(await submit(legacy, '2026-12-21T22:59:59.999Z')).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: true })
   })
 
-  it('a consumer contract without a stored deadline keeps the right and staff assess what is not clearly in time', async () => {
-    const distance = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'web', distance: true })
-    expect(await submit(distance, '2026-12-21T08:30:00Z')).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: true })
-    expect((await recordFor(distance))[0].details).toMatchObject({ deadlineBasis: 'signing_time' })
-    // Missing withdrawal information can extend the period: never "late", staff decide.
-    const after = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'web', distance: true })
-    expect(await submit(after, '2027-02-01T08:30:00Z')).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: null })
-    const unknownChannel = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'in_person', distance: false })
-    expect(await submit(unknownChannel, '2026-12-08T08:30:00Z')).toMatchObject({ withinDeadline: null })
+  it('always 14 days from signing: without a stored deadline there is no one-year extension and no staff assessment', async () => {
+    const inPerson = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'in_person', distance: false })
+    expect(await submit(inPerson, '2026-12-21T08:30:00Z')).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: true })
+    expect((await recordFor(inPerson))[0].details).toMatchObject({ deadlineBasis: 'signing_time', withinDeadline: true })
+    const after = await contract({ signedAt: '2026-12-05T10:00:00Z', channel: 'in_person', distance: false })
+    await expect(submit(after, '2026-12-22T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+    await expect(submit(after, '2027-02-01T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+    expect(await recordFor(after)).toEqual([])
   })
 
-  it('without a stored deadline a business customer, an unsigned contract or one past the longest extension has no portal withdrawal', async () => {
-    const forBusiness = await contract({ customerId: business, signedAt: '2026-12-05T10:00:00Z', siteId: null, meteringPointId: null })
-    await expect(submit(forBusiness, '2026-12-08T08:30:00Z', [business])).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+  it('a sole trader has the same right as a consumer; an AB, a förening and a company without organisation number have none', async () => {
+    const forSoleTrader = await contract({ customerId: soleTrader, signedAt: '2026-12-05T10:00:00Z', siteId: null, meteringPointId: null })
+    expect(await submit(forSoleTrader, '2026-12-21T08:30:00Z', [soleTrader])).toMatchObject({ lastWithdrawalDay: '2026-12-21', withinDeadline: true })
+    for (const customerId of [business, association, businessWithoutNumber]) {
+      const denied = await contract({ customerId, signedAt: '2026-12-05T10:00:00Z', deadlineAt: storedDeadline('2026-12-19', 1), siteId: null, meteringPointId: null })
+      await expect(submit(denied, '2026-12-08T08:30:00Z', [customerId])).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
+      expect(await recordFor(denied)).toEqual([])
+    }
     const unsigned = await contract({ signedAt: null })
     await expect(submit(unsigned, '2026-12-08T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
-    const old = await contract({ signedAt: '2025-11-01T10:00:00Z' })
-    await expect(submit(old, '2026-12-08T08:30:00Z')).rejects.toThrow('portal_withdrawal_no_withdrawal_right')
-    expect(await recordFor(forBusiness)).toEqual([])
   })
 
-  it('the window helpers match the receipt', () => {
-    const window = portalWithdrawalWindow({ withdrawal_deadline_at: storedDeadline('2026-12-19', 1) }, { customer_type: 'business' }, '2026-12-21')
-    expect(window).toEqual({ basis: 'stored_deadline', lastDay: '2026-12-21' })
+  it('the window helpers match the receipt and know who holds the right', () => {
+    const signed = { signed_at: '2026-12-05T10:00:00Z', withdrawal_deadline_at: storedDeadline('2026-12-19', 1) }
+    const window = portalWithdrawalWindow(signed, { customer_type: 'private' }, '2026-12-21')
+    expect(window).toEqual({ basis: 'signing_time', lastDay: '2026-12-21', holder: 'consumer' })
     expect(portalWithdrawalInTime(window!, '2026-12-21')).toBe(true)
     expect(portalWithdrawalInTime(window!, '2026-12-22')).toBe(false)
+    expect(portalWithdrawalWindow(signed, { customer_type: 'private' }, '2026-12-22')).toBeNull()
+    expect(portalWithdrawalWindow({ withdrawal_deadline_at: storedDeadline('2026-12-19', 1) }, { customer_type: 'private' }, '2026-12-21'))
+      .toEqual({ basis: 'stored_deadline', lastDay: '2026-12-21', holder: 'consumer' })
+    expect(portalWithdrawalWindow(signed, { customer_type: 'business', org_number: '198001011234' }, '2026-12-21')).toMatchObject({ holder: 'sole_trader' })
+    expect(portalWithdrawalWindow(signed, { customer_type: 'business', org_number: '556677-8899' }, '2026-12-21')).toBeNull()
+    expect(customerWithdrawalRight({ customer_type: 'business', org_number: '800101-1234' })).toBe('sole_trader')
+    expect(customerWithdrawalRight({ customer_type: 'business', org_number: '16556677-8899' })).toBeNull()
+    expect(customerWithdrawalRight({ customer_type: 'business', org_number: null })).toBeNull()
+    expect(customerWithdrawalRight({ customer_type: 'association', org_number: '802400-1234' })).toBeNull()
+  })
+
+  it('the portal page lists windows only for the signed-in customer, in its own company', async () => {
+    const own = await contract({ signedAt: '2026-12-05T10:00:00Z' })
+    const ab = await contract({ customerId: business, signedAt: '2026-12-05T10:00:00Z', siteId: null, meteringPointId: null })
+    const firm = await contract({ customerId: soleTrader, signedAt: '2026-12-05T10:00:00Z', siteId: null, meteringPointId: id(97) })
+    const rows = (await db().query<Row>(`SELECT id, customer_id, signed_at::text, withdrawal_deadline_at::text FROM customer_contracts WHERE id = ANY($1)`, [[own, ab, firm]])).rows
+      .map(row => ({ id: String(row.id), customer_id: String(row.customer_id), signed_at: new Date(String(row.signed_at)).toISOString(), withdrawal_deadline_at: null }))
+    const known = [{ id: consumer, customer_type: 'private' }, { id: business, customer_type: 'business' }, { id: soleTrader, customer_type: 'business' }]
+    const windows = await listPortalWithdrawalWindows({ companyId: A, customerIds: [consumer, business, soleTrader], knownCustomers: known, contracts: rows, today: '2026-12-10' })
+    expect(new Set(windows.keys())).toEqual(new Set([own, firm]))
+    // The organisation number is read in the given company only: company B sees no sole trader of company A.
+    expect((await listPortalWithdrawalWindows({ companyId: B, customerIds: [soleTrader], knownCustomers: known, contracts: rows, today: '2026-12-10' })).size).toBe(0)
+    // A customer the portal context does not know gets no window.
+    expect((await listPortalWithdrawalWindows({ companyId: A, customerIds: [consumer], knownCustomers: [], contracts: rows, today: '2026-12-10' })).size).toBe(0)
+    expect((await listPortalWithdrawalWindows({ companyId: A, customerIds: [otherConsumer], knownCustomers: known, contracts: rows, today: '2026-12-10' })).size).toBe(0)
   })
 })
 
-describe('AVT-045: early start is only an explicit request', () => {
+describe('AVT-045: early start is only an explicit request at signing', () => {
+  let requestNumber = 900
+  const token = (n: number) => n.toString(16).padStart(64, '0')
+  /** A pending contract with a signature request, as the signing page sees it. */
+  // Its own customer: a contract without site or metering point holds the whole customer.
+  async function pending(customerId = signer) {
+    const contractId = await contract({ customerId, status: 'pending_signature', signedAt: null, siteId: null, meteringPointId: null })
+    const requestId = id(requestNumber), tokenHash = token(requestNumber++)
+    await db().query(`INSERT INTO customer_contract_signature_requests (id, company_id, customer_id, customer_contract_id, token_hash, recipient_email, expires_at)
+      VALUES ($1, $2, $3, $4, $5, 'anna@example.test', now() + interval '1 day')`, [requestId, A, customerId, contractId, tokenHash])
+    return { contractId, requestId, tokenHash }
+  }
+  const choose = (tokenHash: string, requested: boolean, textVersion: string | null = EARLY_START_TEXT_VERSION) =>
+    recordSigningEarlyStartChoice({ tokenHash, requested, textVersion })
+  /** Signs the attempt the way the signing function does and returns the signing time. */
+  async function sign(contractId: string, requestId: string) {
+    const signedAt = (await db().query<{ at: string }>(`UPDATE customer_contracts SET status = 'signed', signed_at = clock_timestamp(),
+      metadata = metadata || jsonb_build_object('signature_request_id', $2::text) WHERE id = $1 RETURNING signed_at::text at`, [contractId, requestId])).rows[0].at
+    await db().query(`UPDATE customer_contract_signature_requests SET used_at = $2 WHERE id = $1`, [requestId, signedAt])
+    return new Date(signedAt)
+  }
+  const dayAfter = (at: Date) => new Date(at.getTime() + 86_400_000).toISOString()
+
+  it('a ticked box for the signed attempt is stored with time, text version and attempt, and the withdrawal records it', async () => {
+    const { contractId, requestId, tokenHash } = await pending()
+    await choose(tokenHash, true)
+    const signedAt = await sign(contractId, requestId)
+    const choice = await readEarlyStartChoice({ companyId: A, contractId, signatureRequestId: requestId, signedAt: signedAt.toISOString() })
+    expect(choice).toMatchObject({ requested: true, textVersion: EARLY_START_TEXT_VERSION, signatureRequestId: requestId })
+    expect(Date.parse(choice!.capturedAt)).toBeLessThanOrEqual(signedAt.getTime())
+    await submit(contractId, dayAfter(signedAt), [signer])
+    expect((await recordFor(contractId))[0].details).toMatchObject({ earlyStartRequested: true })
+    // The evidence is not visible to another company.
+    expect(await readEarlyStartChoice({ companyId: B, contractId, signatureRequestId: requestId, signedAt: signedAt.toISOString() })).toBeNull()
+  })
+
+  it('no request, an unticked box, a choice for another attempt or a later untick give no early start', async () => {
+    const none = await pending()
+    const noneAt = await sign(none.contractId, none.requestId)
+    await submit(none.contractId, dayAfter(noneAt), [signer])
+    expect((await recordFor(none.contractId))[0].details).toMatchObject({ earlyStartRequested: false })
+
+    // The customer ticked in a failed submit, then signed with the box unticked.
+    const changed = await pending()
+    await choose(changed.tokenHash, true)
+    await choose(changed.tokenHash, false)
+    const changedAt = await sign(changed.contractId, changed.requestId)
+    expect(await readEarlyStartChoice({ companyId: A, contractId: changed.contractId, signatureRequestId: changed.requestId, signedAt: changedAt.toISOString() }))
+      .toMatchObject({ requested: false })
+
+    // A request from another (abandoned) attempt never counts for the signed one.
+    const other = await pending()
+    await choose(other.tokenHash, true)
+    const secondRequest = id(requestNumber), secondToken = token(requestNumber++)
+    await db().query(`INSERT INTO customer_contract_signature_requests (id, company_id, customer_id, customer_contract_id, token_hash, recipient_email, expires_at)
+      VALUES ($1, $2, $3, $4, $5, 'anna@example.test', now() + interval '1 day')`, [secondRequest, A, signer, other.contractId, secondToken])
+    const otherAt = await sign(other.contractId, secondRequest)
+    await submit(other.contractId, dayAfter(otherAt), [signer])
+    expect((await recordFor(other.contractId))[0].details).toMatchObject({ earlyStartRequested: false })
+  })
+
+  it('a choice cannot be stored after signing, with another text version, or for an unknown link', async () => {
+    const { contractId, requestId, tokenHash } = await pending()
+    await expect(choose(tokenHash, true, 'tidig-start-2026-12+sha256:' + 'f'.repeat(64))).rejects.toThrow('early_start_text_version_invalid')
+    await expect(choose(tokenHash, true, null)).rejects.toThrow('early_start_text_version_invalid')
+    // Without the checkbox on the page nothing is stored.
+    expect(await choose(tokenHash, false, null)).toBeNull()
+    await sign(contractId, requestId)
+    await expect(choose(tokenHash, true)).rejects.toThrow('signature_link_already_used')
+    await expect(choose(token(1), true)).rejects.toThrow('signature_link_not_found')
+    expect((await db().query(`SELECT 1 FROM customer_contract_evidence WHERE customer_contract_id = $1`, [contractId])).rows).toEqual([])
+  })
+
   it('actual supply start is recorded on its own and is not a request for early start', async () => {
     const started = await contract({ signedAt: '2026-12-05T10:00:00Z', deadlineAt: storedDeadline('2026-12-19', 1), actualStartAt: '2026-12-15T23:00:00Z' })
     await submit(started, '2026-12-16T08:30:00Z')
     expect((await recordFor(started))[0].details).toMatchObject({ earlyStartRequested: false, actualSupplyStarted: true })
-    const notStarted = await contract({ signedAt: '2026-12-05T10:00:00Z', deadlineAt: storedDeadline('2026-12-19', 1) })
-    await submit(notStarted, '2026-12-16T08:30:00Z')
-    expect((await recordFor(notStarted))[0].details).toMatchObject({ earlyStartRequested: false, actualSupplyStarted: false })
+  })
+
+  it('without a request supply starts at the earliest the day after the last withdrawal day', () => {
+    expect(earliestSupplyStartDay({ lastWithdrawalDay: '2026-12-21', earlyStartRequested: false })).toBe('2026-12-22')
+    expect(earliestSupplyStartDay({ lastWithdrawalDay: '2026-12-31', earlyStartRequested: false })).toBe('2027-01-01')
+    expect(earliestSupplyStartDay({ lastWithdrawalDay: '2026-12-21', earlyStartRequested: true })).toBeNull()
+    expect(earliestSupplyStartDay({ lastWithdrawalDay: null, earlyStartRequested: false })).toBeNull()
   })
 })
 
@@ -355,9 +470,9 @@ describe('AVT-047: the request holds switches and starts until staff decide', ()
 // no case tables (F005, huvudplan H32).
 describe('F005: the owner who withdrew is the actor, first press wins', () => {
   it('stores who withdrew, and a new press gives the same receipt instead of a new withdrawal', async () => {
-    const signed = await contract({ customerId: business, siteId: null, signedAt: '2027-03-31T10:00:00Z', deadlineAt: '2027-04-14T21:59:59Z' })
-    const first = await submit(signed, '2027-04-10T10:00:00Z', [business])
-    const again = await submit(signed, '2027-04-11T10:00:00Z', [business])
+    const signed = await contract({ customerId: soleTrader, siteId: null, signedAt: '2027-03-31T10:00:00Z', deadlineAt: '2027-04-14T21:59:59Z' })
+    const first = await submit(signed, '2027-04-10T10:00:00Z', [soleTrader])
+    const again = await submit(signed, '2027-04-11T10:00:00Z', [soleTrader])
     expect(again).toMatchObject({ reference: first.reference, withinDeadline: true })
     expect((await db().query(`SELECT created_by FROM customer_legal_records WHERE kind = 'withdrawal_request' AND contract_id = $1`, [signed])).rows)
       .toEqual([{ created_by: actor }])
