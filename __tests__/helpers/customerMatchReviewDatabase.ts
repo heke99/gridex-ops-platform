@@ -26,6 +26,8 @@ const HELPER_FUNCTIONS = [
   'gridex_new_external_tenant_reference', 'gridex_new_public_resource_reference', 'gridex_normalize_org_number',
   'gridex_normalize_personal_number', 'gridex_normalize_email', 'gridex_normalize_phone', 'gridex_normalize_facility_id',
   'gridex_normalize_metering_point_id', 'gridex_update_jsonb_row', 'gridex_insert_jsonb_row', 'gridex_normalize_audit_context_v1',
+  // customers.legal_identity_key (20261211000200) and its normalisation.
+  'gridex_normalize_swedish_identity', 'gridex_swedish_legal_identity_v1', 'gridex_customer_legal_identity_key_v1',
 ]
 
 // Flow functions declare %ROWTYPE variables: created after the tables.
@@ -42,6 +44,7 @@ const TABLES = [
 
 const INDEXES = [
   'event_outbox_unique_named_destination_idx', 'ux_customers_company_personal_number', 'ux_customers_company_org_number',
+  'customers_company_legal_identity_uidx',
   'customer_onboarding_applications_operation_uidx', 'customer_info_requests_company_automation_key_uidx',
   'ux_customer_sites_company_facility', 'ux_metering_points_company_meter_id', 'external_contract_intakes_company_idempotency_uidx',
 ]
@@ -66,6 +69,7 @@ CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS
   for (const name of INDEXES) statements.push(capture(schema, new RegExp(String.raw`CREATE UNIQUE INDEX ${name} .*?;`), `index ${name}`))
   statements.push(capture(schema, /CREATE TRIGGER audit_logs_normalize_context_v1 .*?;/, 'audit trigger'))
   statements.push(capture(schema, /CREATE TRIGGER customer_match_review_cases_validate_tg .*?;/, 'review case trigger'))
+  statements.push(capture(schema, /CREATE TRIGGER customers_legal_identity_key_tg .*?;/, 'legal identity key trigger'))
   statements.push('ALTER TABLE public.customer_match_review_cases ADD UNIQUE (onboarding_operation_id);')
   return statements.join('\n\n')
 }
@@ -94,7 +98,7 @@ function qualifiedLegacyCoreDefinition(schema: string): string {
   return captured.replace(capturedBody, () => legacy).replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')
 }
 
-export async function createMatchReviewDatabase(options: { withDecisionMigration?: boolean } = {}): Promise<PGlite> {
+export async function createMatchReviewDatabase(options: { withDecisionMigration?: boolean; laterMigrations?: string[] } = {}): Promise<PGlite> {
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
   const db = new PGlite()
   await db.exec('CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;')
@@ -112,6 +116,9 @@ END $$;
 CREATE TRIGGER test_customers_assign_customer_number BEFORE INSERT ON public.customers FOR EACH ROW EXECUTE FUNCTION test_assign_customer_number();`)
   if (options.withDecisionMigration !== false) {
     await db.exec(fs.readFileSync(path.join(migrationDirectory, DECISION_MIGRATION), 'utf8'))
+  }
+  for (const file of options.laterMigrations ?? []) {
+    await db.exec(fs.readFileSync(path.join(migrationDirectory, file), 'utf8'))
   }
   // Every call below runs as PostgREST would for the service client.
   await db.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false)`)
