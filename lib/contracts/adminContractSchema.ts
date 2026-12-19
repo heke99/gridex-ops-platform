@@ -4,6 +4,7 @@ import { slugifyContract } from "@/lib/contracts/slug";
 import { standardConsumptionVatPercent } from "@/lib/pricing/vat";
 import {
   commercialComponentSchema,
+  periodizationRuleSaveProblem,
   commercialModelSchema,
   isReservedStandardComponentCode,
   priceOptionSchema,
@@ -478,6 +479,13 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
         "Faktureringssätt",
       ),
     );
+  for (const component of commercialComponents) {
+    const periodizationProblem = periodizationRuleSaveProblem(
+      component.periodization_rule,
+    );
+    if (periodizationProblem)
+      throw new Error(`${component.customer_name}: ${periodizationProblem}`);
+  }
   commercialModelSchema.parse({
     schema_version: "gridex_contract_pricing_v6_selection",
     price_options: priceOptions,
