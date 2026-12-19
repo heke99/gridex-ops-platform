@@ -236,6 +236,21 @@ describe('verifying a website fullmakt on the customer card', () => {
     expect(callsTo('customer_authorization_documents', 'update')).toEqual([])
   })
 
+  // The same ended rule as saving and the customer sync (powerOfAttorneyEndedState):
+  // a rejected fullmakt has ended, so "Verifiera" says so instead of asking the
+  // handler to verify it, and nothing is signed, saved or activated.
+  it.each([
+    ['a rejected website claim', { status: 'rejected' }],
+    ['a rejected fullmakt without a website claim', { status: 'rejected', metadata: {} }],
+  ])('refuses %s as ended before the RPC, the save or the document', async (_label, extra) => {
+    db.getPowerOfAttorneyById.mockReset()
+    db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), ...extra })
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/avslutad \(rejected\).*ny fullmakt krävs/i)
+    expect(state.rpcCalls).toEqual([])
+    expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
+    expect(callsTo('customer_authorization_documents', 'update')).toEqual([])
+  })
+
   it('still activates the document for a stored signed fullmakt in force', async () => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa([]), status: 'signed', signed_at: '2026-12-01T10:00:00Z', valid_to: '2099-12-31' })
