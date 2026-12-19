@@ -25,7 +25,7 @@ const SAVE_ERRORS: Record<BillingSettingsSaveErrorCode, string> = {
   billing_settings_revision_conflict: 'Inställningarna har ändrats av någon annan sedan sidan visades. Ladda om sidan och gör ändringen igen.',
   billing_settings_invalid: 'Inställningarna kunde inte valideras. Kontrollera fälten och försök igen.',
   billing_settings_company_not_operational: 'Bolaget är inte i drift. Inställningarna kan inte ändras just nu.',
-  billing_settings_save_failed: 'Faktureringsinställningarna kunde inte sparas. Försök igen.',
+  billing_settings_save_failed: 'Fakturainställningarna kunde inte sparas. Försök igen.',
 }
 
 /**
@@ -71,7 +71,7 @@ export async function saveBillingSettingsAction(
     return {
       status: 'saved',
       revision: receipt.revision,
-      message: `Faktureringsinställningarna sparades (version ${receipt.revision}). De gäller fakturor som bereds från och med nu; redan beredda fakturor behåller sina värden.`,
+      message: `Fakturainställningarna sparades (version ${receipt.revision}). De gäller fakturor som bereds från och med nu; redan beredda fakturor behåller sina värden.`,
     }
   } catch (error) {
     const code = error instanceof BillingSettingsSaveError ? error.code : 'billing_settings_save_failed'

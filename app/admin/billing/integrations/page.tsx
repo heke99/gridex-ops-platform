@@ -123,7 +123,7 @@ export default async function BillingIntegrationsPage({
   return (
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
-        title="Fakturaintegrationer"
+        title="Fakturapartner"
         subtitle="Styr fakturaexport, Capway/Aptic, fakturaköp och providerstatus per elhandelsbolag."
         userEmail={admin.email}
         workspaceName={companyName}

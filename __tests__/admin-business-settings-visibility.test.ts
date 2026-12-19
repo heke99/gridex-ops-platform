@@ -98,6 +98,9 @@ it('retains technical billing diagnostics for superadmin', async () => {
   io.platform = true
   const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({}) }))
   expect(html).toContain('CAPWAY_APTIC_TEST_CLIENT_SECRET')
+  // H63: the platform view carries the menu's name, as the company view does.
+  expect(html).toContain('<h1>Fakturapartner</h1>')
+  expect(html).not.toContain('Fakturaintegrationer')
 })
 it('shows metering customer names, energy, period, corrections and business links', async () => {
   io.permissions = ['metering.read', 'customers.read']
