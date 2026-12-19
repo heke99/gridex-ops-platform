@@ -10,6 +10,7 @@
     "/admin/customer-info-requests",
     "/admin/customers/[id]",
     "/admin/customers/[id]/contracts/[contractId]/signature",
+    "/admin/customers/[id]/fullmaktslank",
     "/admin/customers/imports",
     "/admin/customers/intake",
     "/admin/ediel/agt",
@@ -91,6 +92,7 @@
     "/api/admin/ediel/production-contracts",
     "/api/admin/ediel/recovery",
     "/api/cron/billing/monthly",
+    "/api/cron/customers/poa-signing-link-follow-up",
     "/api/cron/ediel/drift-alarms",
     "/api/ediel/ai-purpose-sources",
     "/api/ediel/ai-purpose-sources/[artifactId]",
@@ -165,6 +167,7 @@
     "/api/v1/staff/cases/[reference]/status",
     "/api/v1/website/customer-applications",
     "/api/v1/website/customer-events",
-    "/api/webhooks/manual-inbound"
+    "/api/webhooks/manual-inbound",
+    "/sign/fullmakt/[token]"
   ]
 }

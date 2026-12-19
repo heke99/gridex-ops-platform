@@ -117,7 +117,8 @@ BEGIN
     RETURN NEW;
   END IF;
   -- The end of Swedish day 14, as the signing functions store it for consumers.
-  NEW.withdrawal_deadline_at := ((v_day + 15)::timestamp AT TIME ZONE 'Europe/Stockholm') - interval '1 microsecond';
+  NEW.withdrawal_deadline_at := ((v_day + 15)::timestamp AT TIME ZONE 'Europe/Stockholm')
+    - interval '1 microsecond';
   RETURN NEW;
 END
 $body$;
