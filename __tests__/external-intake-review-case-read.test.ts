@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   intakeUpdates: [] as Array<Record<string, unknown>>,
   caseReads: [] as Array<Record<string, unknown>>,
   caseReadError: null as null | { code: string; message: string },
+  caseMissing: false,
   events: [] as Array<Record<string, unknown>>,
 }))
 
@@ -29,7 +30,8 @@ function table(name: string) {
     if (name === 'external_contract_intakes' && op === 'insert') return { data: { id: 'intake-1' }, error: null }
     if (name === 'customer_match_review_cases') {
       state.caseReads.push({ ...filters })
-      return state.caseReadError ? { data: null, error: state.caseReadError } : { data: { id: 'case-1' }, error: null }
+      if (state.caseReadError) return { data: null, error: state.caseReadError }
+      return { data: state.caseMissing ? null : { id: 'case-1' }, error: null }
     }
     return { data: null, error: null }
   }
@@ -70,6 +72,7 @@ beforeEach(() => {
   state.intakeUpdates = []
   state.caseReads = []
   state.caseReadError = null
+  state.caseMissing = false
   state.events = []
 })
 
@@ -83,6 +86,14 @@ describe('review case read after an ambiguous public intake', () => {
   it('fails the intake instead of dropping the case link when the read fails', async () => {
     state.caseReadError = { code: '57014', message: 'synthetic timeout' }
     await expect(createExternalContractIntake(input)).rejects.toMatchObject({ message: 'synthetic timeout' })
+    expect(state.intakeUpdates.some((update) => update.status === 'needs_review')).toBe(false)
+    expect(state.intakeUpdates.at(-1)).toMatchObject({ status: 'failed' })
+    expect(state.events).toHaveLength(0)
+  })
+
+  it('fails the intake when the ambiguous onboarding left no case to link', async () => {
+    state.caseMissing = true
+    await expect(createExternalContractIntake(input)).rejects.toThrow(/customer_match_review_case_missing/)
     expect(state.intakeUpdates.some((update) => update.status === 'needs_review')).toBe(false)
     expect(state.intakeUpdates.at(-1)).toMatchObject({ status: 'failed' })
     expect(state.events).toHaveLength(0)
