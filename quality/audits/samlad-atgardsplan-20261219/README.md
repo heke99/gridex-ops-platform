@@ -320,7 +320,7 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | Fullmakt för flera anläggningar | En fullmakt inom samma bolag och kund gäller alla kundens anläggningar; varje utskick binds till sin anläggning och mätpunkt. Ingen granskning bara för flera anläggningar |
 | Testdata i ops-dev | Radera allt. Raderat: 228 prisförfrågningar med 429 tillhörande energiflödeshändelser, 6 manuella utgående mejl, 3 manuellt inkomna mejl (med 3 händelser). Kvar: 2 supportbilagor i lagringen (kräver lagrings-API eller panelen) och 43 inkommande Ediel-mejl (rörs inte utan nytt besked, påverkar Codex Ediel-data) |
 | Gammal textkolumn för ändamål | Godtas (redan så: ett uttryckligt ändamål när signerad lista saknas; aldrig `all` eller standardvärdet) |
-| Öppna | Köpknappens text: ägaren vill ha "Teckna elavtal" med liten text; samordnaren föreslår raden "med betalningsskyldighet" inuti knappen (2 kap. 9 § distansavtalslagen, direktiv 2011/83 art. 8.2) |
+| Köpknappens text | Ägarens beslut: "Teckna elavtal" med liten text direkt under om betalningsskyldigheten. Samordnaren har påpekat att EU-praxis (art. 8.2, C-249/21) ser till knappens egna ord; ägaren valde ändå liten text under. Läggs in av spåret för ånger och tidig start |
 
 ---
 
