@@ -335,6 +335,9 @@ export function publicPortalPowerOfAttorney(
     accepted_at: text(row.accepted_at),
     valid_from: text(row.valid_from),
     valid_to: text(row.valid_to) ?? text(row.valid_until),
+    // AVT-099: each actual date with its own meaning; a missing date stays null (unknown).
+    expires_at: text(row.expires_at),
+    revoked_at: text(row.revoked_at),
     created_at: text(row.created_at),
   }
 }

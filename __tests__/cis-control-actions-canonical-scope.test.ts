@@ -152,7 +152,7 @@ it('keeps regular lifecycle validation for the actual platform target company', 
 
 it('requires the saved switch target to belong to the canonical tenant before preparing a message', async () => {
   io.switchById.mockResolvedValue({ id: 'switch-A', company_id: 'another-membership', customer_id: 'customer-A' })
-  await expect(queueSupplierSwitchOutboundAction(staffSwitchForm())).rejects.toThrow('Switch request hittades inte')
+  await expect(queueSupplierSwitchOutboundAction(staffSwitchForm())).rejects.toThrow('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
   expect(io.membership).not.toHaveBeenCalled()
   expect(io.prepareSwitch).not.toHaveBeenCalled()
   expect(io.audit).not.toHaveBeenCalled()

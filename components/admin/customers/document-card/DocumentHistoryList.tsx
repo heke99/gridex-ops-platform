@@ -13,10 +13,9 @@ import type {
  PowerOfAttorneyRow,
 } from '@/lib/operations/types'
 import SubmitButton from './SubmitButton'
+import DocumentHandoutForm from './DocumentHandoutForm'
 import { POA_VERIFICATION_OVERRIDE_MIN_LENGTH, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import {
- DOCUMENT_HANDOUT_CHANNEL_LABELS,
- DOCUMENT_HANDOUT_PURPOSE_LABELS,
  buildContractEvidenceSummary,
  buildDocumentFlowSteps,
  buildDocumentTimelineItems,
@@ -446,27 +445,7 @@ export default function DocumentHistoryList({
  Verifierad nedladdning
  </a>
 
- <form method="get" action={`/api/admin/customer-documents/${documentRow.id}`} className="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 p-2 text-xs">
- <input type="hidden" name="mode" value="handout" />
- <label className="grid gap-1">
- <span>Syfte</span>
- <select name="purpose" required defaultValue="" className="rounded border border-slate-300 p-1">
- <option value="" disabled>Välj syfte</option>
- {Object.entries(DOCUMENT_HANDOUT_PURPOSE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
- </select>
- </label>
- <label className="grid gap-1">
- <span>Kanal</span>
- <select name="channel" required defaultValue="" className="rounded border border-slate-300 p-1">
- <option value="" disabled>Välj kanal</option>
- {Object.entries(DOCUMENT_HANDOUT_CHANNEL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
- </select>
- </label>
- <button type="submit" className="inline-flex items-center rounded-2xl bg-slate-800 px-3 py-2 font-medium text-white hover:bg-slate-700">
- Lämna ut kopia
- </button>
- <p className="w-full text-slate-600">Till nätägare, elhandlare, myndighet eller i en tvist lämnas kopian bara ut medan dokumentets fullmakt är giltig.</p>
- </form>
+ <DocumentHandoutForm documentId={documentRow.id} />
 
  {documentRow.status !== 'active' ? (
  <form action={setCustomerAuthorizationDocumentActiveAction}>

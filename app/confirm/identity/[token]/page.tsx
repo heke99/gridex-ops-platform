@@ -19,6 +19,7 @@ const RESULT_MESSAGES: Record<string, { title: string; body: string }> = {
   identity_change_stale: { title: 'Ändringen kan inte genomföras', body: 'Uppgiften har ändrats sedan mejlet skickades. Ingenting har ändrats. Kontakta din elhandlare.' },
   identity_change_link_invalid: { title: 'Länken kan inte användas', body: 'Länken är ogiltig. Kontakta din elhandlare.' },
   identity_change_takeover_acceptance_required: { title: 'Godkännandet är inte klart', body: 'Alla tre punkterna måste bekräftas för att ta över avtalen. Öppna länken i mejlet igen och bekräfta alla punkter. Ingenting har ändrats.' },
+  evidence_unavailable: { title: 'Vi kan inte ta emot svaret just nu', body: 'Ingenting har ändrats. Försök igen senare via länken i mejlet, eller kontakta din elhandlare.' },
   identity_change_takeover_changed: { title: 'Avtalsunderlaget har ändrats', body: 'Ingenting har ändrats. Kontakta din elhandlare för en ny länk.' },
 }
 

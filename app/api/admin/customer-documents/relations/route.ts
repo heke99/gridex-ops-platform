@@ -107,7 +107,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'customerId saknas' }, { status: 400 })
   }
 
-  const access = await requireAdminApiAccess(['customers.read', 'poa.read'])
+  // F012: outbound, switch and grid owner requests and the audit log are customer data.
+  // poa.read alone does not open them.
+  const access = await requireAdminApiAccess({ allOf: ['customers.read'] })
   if (access.response) return access.response
 
   let companyId: string
