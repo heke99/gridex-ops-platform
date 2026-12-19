@@ -1,7 +1,6 @@
 // finding: QB8-2, owner decision 2026-12-19
 // The customer card shows staff the credit that will be deducted from the customer's next invoice, read
 // with one company- and customer-scoped call; nothing is read or shown without billing read permission.
-import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
