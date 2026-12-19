@@ -2,7 +2,8 @@
 // Kör migreringen 20261211000100 i PGlite mot ett minimalt underlag: fullmaktens
 // bolag härleds ur kunden utan gissning, rader som inte kan härledas listas i
 // avvikelserapporten, mätpunkten får FK inom bolaget och återkallelse sätter
-// revoked_at och återkallar omfattningarna. Syntetiska id, inga personuppgifter.
+// revoked_at och återkallar omfattningarna. Återställning prövas med spärren för
+// slutlägen (20261219110000) ovanpå. Syntetiska id, inga personuppgifter.
 import fs from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '..')
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261211000100_data_attribution_poa_company_point.sql'), 'utf8')
+const endedStateGuard = fs.readFileSync(path.join(root, 'supabase/migrations/20261219110000_poa_ended_state_and_signed_evidence_guard.sql'), 'utf8')
 
 const id = (n: number) => `9a000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const A = id(1), B = id(2)
@@ -174,11 +176,25 @@ describe('steg 9: återkallelse av fullmakt', () => {
     ])
   })
 
-  it('en återställning nollställer revoked_at men aktiverar inte omfattningen', async () => {
+  // Samlad åtgärdsplan 2026-12-19, rad 3: återställningen i 20261211000100 är
+  // ersatt. Sedan 20261219110000 (gridex_power_of_attorney_terminal_guard_v1)
+  // stannar en återkallad fullmakt återkallad: statusen kan inte lämnas,
+  // revoked_at nollställs eller flyttas aldrig och omfattningen förblir återkallad.
+  it('en återkallad fullmakt kan inte återställas: revoked_at och omfattningen står kvar', async () => {
+    await db.exec(`ALTER TABLE public.powers_of_attorney ADD COLUMN signer_name text, ADD COLUMN signer_identity_number text,
+      ADD COLUMN method text, ADD COLUMN signed_at timestamptz, ADD COLUMN accepted_at timestamptz, ADD COLUMN legal_text_version_id uuid,
+      ADD COLUMN legal_bundle_version_document_id uuid, ADD COLUMN signed_scope_snapshot jsonb, ADD COLUMN evidence_payload jsonb,
+      ADD COLUMN fullmakt_snapshot jsonb`)
+    await db.exec(endedStateGuard)
     await db.exec(`UPDATE public.powers_of_attorney SET status = 'revoked' WHERE id = '${id(501)}'`)
-    await db.exec(`UPDATE public.powers_of_attorney SET status = 'signed' WHERE id = '${id(501)}'`)
-    const poa = (await db.query<{ revoked_at: string | null }>(`SELECT revoked_at FROM public.powers_of_attorney WHERE id = '${id(501)}'`)).rows[0]
-    expect(poa.revoked_at).toBeNull()
+    const revoked = (await db.query<{ revoked_at: string | null }>(`SELECT revoked_at::text FROM public.powers_of_attorney WHERE id = '${id(501)}'`)).rows[0]
+    expect(revoked.revoked_at).not.toBeNull()
+
+    await expect(db.exec(`UPDATE public.powers_of_attorney SET status = 'signed' WHERE id = '${id(501)}'`)).rejects.toThrow('power_of_attorney_ended')
+    await expect(db.exec(`UPDATE public.powers_of_attorney SET revoked_at = NULL WHERE id = '${id(501)}'`)).rejects.toThrow('power_of_attorney_revocation_immutable')
+
+    const poa = (await db.query<{ status: string; revoked_at: string | null }>(`SELECT status, revoked_at::text FROM public.powers_of_attorney WHERE id = '${id(501)}'`)).rows[0]
+    expect(poa).toEqual({ status: 'revoked', revoked_at: revoked.revoked_at })
     const scope = (await db.query<{ status: string }>(`SELECT status FROM public.authorization_scopes WHERE id = '${id(511)}'`)).rows[0]
     expect(scope.status).toBe('revoked')
   })
