@@ -148,7 +148,7 @@ describe('PRODAT renderer legal sender', () => {
     const input = (legalSenderId?: string) => ({ companyId: 'company', role: 'supplier', businessCode: 'Z03', sender: { edielId: OMBUD }, receiver: { edielId: GRID_OWNER },
       ...(legalSenderId === undefined ? {} : { legalSenderId }),
       meteringPoint: { id: 'OBJECT' }, customer: { id: 'CUSTOMER', idAgency: '89' as const, name: 'Customer' }, dates: { createdAt: '2026-09-17T12:00:00Z', startDate: '2026-10-01' },
-      codedAttributes: { Z13: 'Z22' }, references: { documentReference: 'DOC1', LI: 'CASE' }, environment: 'test' as const,
+      codedAttributes: { Z13: 'Z22' }, references: { documentReference: 'DOC1', LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, environment: 'test' as const,
       dependentConditionFacts: { market: 'electricity' as const, endUserAddressObjects: [selectedAddressFact('OBJECT', 'company', '9', 'CUSTOMER')],
         invoiceeObjects: [selectedInvoiceeFact('OBJECT', 'company', '9', 'CUSTOMER')] } }) as Parameters<typeof buildProdatMessage>[0]
     const built = buildProdatMessage(input(SUPPLIER))

@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -42,6 +43,7 @@ import {
   compactProdatReference,
   prodatCustomerNadSegment,
   prodatInvoiceeNadSegment,
+  outboundBirthDate,
   prodatInstallationNadSegment,
   prodatPartySegment,
   prodatBalanceResponsibleSegment,
@@ -109,6 +111,7 @@ function portalPartyText(portalData: ProdatEnginePortalSnapshot, key: string): s
   if (value == null) return null
   if (typeof value !== 'string') throw new Error('prodat_party_snapshot_invalid')
   assertEdifactUnocText(value)
+  if (key === 'customerId') return value // F227 validates the original date before normalization.
   return value.trim() // An explicitly empty party field must not borrow a fallback.
 }
 
@@ -163,7 +166,7 @@ function rendererPolicy(input: {
     messageCode: input.context.code,
     subtypeOrReasonCode: input.variant ?? input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: (input.generatedAt ?? new Date()).toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {
@@ -203,6 +206,7 @@ export function buildProfiledProdatSegments(input: {
   const context = input.context
   const policy = rendererPolicy(input)
   const dateInputs = resolveProdatDateInputs(policy.code, policy.subtype, context, portalData)
+  dateInputs.birthDate = outboundBirthDate(input.mode, policy.code, policy.subtype, dateInputs.birthDate)
   const issues = validateProdatContext({ ...context, ...dateInputs })
 
   const bgmReference = context.bgmReference.trim()

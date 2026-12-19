@@ -247,7 +247,7 @@ function selections(id, company, user, lines = [], postalCode = '', city = '') {
 for (const requestAck of [undefined,false,true]) test(`generic PRODAT alternate serializer ignores BGM requestAck=${requestAck} for technical ACK`, async () => {
   const a = await api, input = {companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},
     meteringPoint:{id:'OBJECT'},customer:{id:'CUSTOMER',idAgency:'89',name:'Customer'},
-    dates:{createdAt:NOW,startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE'},
+    dates:{createdAt:NOW,startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE',Z05:'TES',ANJ:'AUTH'},
     requestAck,environment:'test',dependentConditionFacts:selections('OBJECT','test','CUSTOMER')}
   const built = a.buildProdatMessage(input), wire = finalWire(built.rawEdifact)
   assert.equal(wire.unb[9], '1'); assert.equal(wire.rows.find(row=>row[0]==='BGM')[4], requestAck===false?'NA':'AB')

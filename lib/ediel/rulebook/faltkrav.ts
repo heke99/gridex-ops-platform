@@ -1,5 +1,5 @@
-// Fältkrav (R/D/O/X) ur regelregistret: den enda datakällan för fältkraven i PRODAT och UTILTS
-// efter att de gamla fältkatalogerna togs bort (rättningsplanen steg 6).
+// Fältkrav från regelregistret med kompletterande närvaro per variant i R44.3 P27.
+// P26 behåller katalogens övergångsregler nedan.
 //
 // Ägarbeslut 2026-12-10: matrisen vinner, katalogen fyller luckor.
 // - Matrisens fältregler (params.falt och params.rdo) för meddelandet gäller. Är
@@ -14,6 +14,7 @@
 //
 // Reglerna läses i stegen validering (mottagning) och sandning.
 
+import { prodat27Presence } from './prodat27Presence'
 import { rulesForStage } from '@/lib/ediel/rules/registry'
 import { KATALOG_PREFIX } from '@/lib/ediel/rules/generatedFormat'
 import type { Familj } from '@/lib/ediel/rules/defineRule'
@@ -70,9 +71,13 @@ function radernaFor(familj: FaltkravFamilj, meddelande: string, falt: string, at
 }
 
 /** Fältkravet för (familj, meddelande, fält) enligt registret. `semantik` skiljer katalogens grenar av ett fält. */
-export function faltkrav(familj: FaltkravFamilj, meddelande: string, falt: string, options: { semantik?: string; at?: string } = {}): Faltkrav {
+export function faltkrav(familj: FaltkravFamilj, meddelande: string, falt: string, options: { semantik?: string; at?: string; variant?: string } = {}): Faltkrav {
   const at = options.at ?? FALTKRAV_REFERENSDATUM[familj]
-  const rader = radernaFor(familj, meddelande, falt, at)
+  const p27 = familj === 'PRODAT' && at >= '2027-04-01'
+  if (options.variant !== undefined && !p27) throw new Error('Variantuppslag kräver PRODAT 27.A.')
+  const presence = p27 ? prodat27Presence(meddelande, falt, options.variant) : undefined
+  const rader = radernaFor(familj, meddelande, presence?.name ?? falt, at)
+  if (presence?.usage) return presence.usage
   const iLogg = loggRad(rader, options.semantik)
   if (iLogg) return iLogg.rdo as Faltkrav
   const matris = rader.filter((r) => !r.katalog)
