@@ -11,7 +11,7 @@ const port = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: port }))
 
 const id = (n: number) => '10000000-0000-4000-8000-' + String(n).padStart(12, '0')
-const [company, other, actor, message, box, first, second, parseA, parseB] = Array.from({length: 9}, (_, i) => id(i + 1))
+const [company, other, actor, message, box, parseA, parseB] = Array.from({length: 7}, (_, i) => id(i + 1))
 const raw = "UNB+UNOC:3+91100+21660+261219:1430+A09++23-DDQ-E66-S'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC+9'UNT+3+1'UNZ+1+A09'"
 
 // The two retained source envelopes are synthetic. Classification, replays,
@@ -37,13 +37,28 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
       create table public.ediel_messages(id uuid,company_id uuid,direction text,message_standard text,environment text,
         raw_payload text,sender_ediel_id text,receiver_ediel_id text,application_reference text,interchange_reference text,message_family text,message_code text,mailbox_message_id text);
       create table public.ediel_mailboxes(id uuid,company_id uuid,environment text,is_shared_platform_mailbox boolean,email_address text);
-      create table public.inbound_email_messages(id uuid,company_id uuid,environment text,sender_ediel_id text,interchange_reference text,mailbox_id uuid,received_at timestamptz,
-        raw_edifact_payload text,body_text text,raw_email text,internet_message_id text,raw_message_sha256 text,
-        processing_status text, match_status text,error_message text,match_payload jsonb,updated_at timestamptz);
-      create table public.inbound_email_attachments(id uuid,inbound_email_message_id uuid,company_id uuid,raw_text text);
       create table public.inbound_ediel_parse_results(id uuid,inbound_email_message_id uuid,company_id uuid,raw_payload text,
         sender_ediel_id text,receiver_ediel_id text,application_reference text,interchange_reference text,message_family text,message_code text);
     `)
+    // Exercise the real transport uniqueness rules. Legacy recovery, foreign
+    // keys, RLS, triggers and authorization are outside this finite fixture.
+    for (const table of ['inbound_email_messages', 'inbound_email_attachments', 'inbound_processing_jobs']) {
+      await db.exec(ddl('CREATE TABLE public.' + table + ' (', '\n);'))
+    }
+    for (const index of ['company_sender_interchange','company_sender_tx_external','imap_transport','mailbox_message']) {
+      await db.exec(ddl('CREATE UNIQUE INDEX ux_inbound_email_messages_' + index + ' ', ';'))
+    }
+    await db.exec(`
+      create role service_role;
+      create schema gridex_ediel_transport;
+      create function gridex_ediel_transport.recover_legacy_imap_job_v1(public.inbound_email_messages,jsonb)
+        returns uuid language sql as $$select null::uuid$$;
+      grant usage on schema gridex_ediel_transport to service_role;
+      grant select,update on public.ediel_mailboxes to service_role;
+      grant select,insert on public.inbound_email_messages,public.inbound_email_attachments,
+        public.inbound_processing_jobs to service_role;
+    `)
+    await db.exec(ddl('CREATE FUNCTION public.gridex_store_verified_imap_intake_v1(', 'END\n$$;'))
     for (const table of ['receptions', 'response_requests']) {
       await db.exec(ddl('CREATE TABLE gridex_ediel_inbound_receptions.' + table + ' (', '\n);'))
     }
@@ -52,6 +67,26 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
     await db.exec(ddl('CREATE FUNCTION public.ediel_record_inbound_reception_v1(', 'END $_$;'))
     await db.exec(ddl('CREATE FUNCTION public.ediel_inbound_reception_request_v1(', 'END $$;'))
     await db.query("insert into public.ediel_mailboxes values ($1,$2,'test',false,'test@example.invalid')", [box, company])
+    async function intake(uid: number, time: string, patch: Record<string,unknown> = {}) {
+      const row = {
+        mailbox_id: box, company_id: company, observed_mailbox_company_id: company, environment: 'test',
+        sender_ediel_id: '91100', receiver_ediel_id: '21660', interchange_reference: 'A09',
+        message_family: 'UTILTS', message_code: 'E66', internet_message_id: '<a09@example.invalid>',
+        received_at: '2026-12-19T' + time + ':00Z', received_at_source: 'imap_internal_date',
+        raw_edifact_payload: raw, raw_mailbox_bytes_sha256: createHash('sha256').update(raw).digest('hex'),
+        imap_account_scope: 'a'.repeat(64), imap_folder: 'INBOX', imap_uid_validity: 17, imap_uid: uid, ...patch,
+      }
+      await db.exec('set role service_role')
+      try {
+        return (await db.query<{r:{id:string;deduped:boolean}}>(
+          "select public.gridex_store_verified_imap_intake_v1($1::jsonb,'[]'::jsonb) r", [JSON.stringify(row)]
+        )).rows[0].r
+      } finally { await db.exec('reset role') }
+    }
+    const first = (await intake(51, '14:30')).id
+    expect(await intake(51, '14:30')).toEqual({id:first, deduped:true})
+    await expect(intake(51, '14:30', {raw_mailbox_bytes_sha256:'b'.repeat(64)})).rejects.toThrow('imap_transport_identity_bytes_conflict')
+    await expect(intake(52, '14:35', {observed_mailbox_company_id:other})).rejects.toThrow('verified_imap_mailbox_scope_changed')
     await db.query("insert into public.ediel_messages values ($1,$2,'inbound','edifact','test',$3,'91100','21660','23-DDQ-E66-S','A09','UTILTS','E66',$4)", [message, company, raw, first])
     port.from.mockImplementation((table: string) => {
       expect(table).toBe('inbound_email_messages')
@@ -66,8 +101,7 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
         },
       }
     })
-    for (const [mail, parse, time] of [[first,parseA,'14:30'],[second,parseB,'14:35']]) {
-      await db.query("insert into public.inbound_email_messages(id,company_id,environment,sender_ediel_id,interchange_reference,mailbox_id,received_at,raw_edifact_payload) values ($1,$2,'test','91100','A09',$3,$4,$5)", [mail,company,box,'2026-12-19T'+time+':00Z',raw])
+    async function checkEnvelope(mail:string, parse:string) {
       await db.query("insert into public.inbound_ediel_parse_results values ($1,$2,$3,$4,'91100','21660','23-DDQ-E66-S','A09','UTILTS','E66')", [parse,mail,company,raw])
       const reuse = await findInterchangeReferenceReuse({
         inboundEmailMessageId: mail, environment:'test', senderEdielId:'91100', interchangeReference:'A09', requireOwnReception:true,
@@ -81,6 +115,17 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
       expect(plan.rawPayload.split("'").filter(segment => segment.startsWith('UCI+')))
         .toEqual(['UCI+A09+91100+21660+' + (mail === first ? '1' : '4')])
     }
+    await checkEnvelope(first,parseA)
+    const secondReceipt = await intake(52, '14:35')
+    expect(secondReceipt.deduped).toBe(false)
+    const second = secondReceipt.id
+    expect(second).not.toBe(first)
+    await checkEnvelope(second,parseB)
+    expect(await intake(52, '14:35')).toEqual({id:second,deduped:true})
+    const jobs = await db.query<{mail:string}>(
+      "select inbound_email_message_id as mail from public.inbound_processing_jobs where company_id=$1 and mailbox_id=$2 and status='queued'",
+      [company,box])
+    expect(jobs.rows.map(row => row.mail).sort()).toEqual([first,second].sort())
     port.rpc.mockImplementation(async (name: string, args: Record<string,string>) => {
       const values = [args.p_company_id, args.p_message_id, args.p_actor_user_id, args.p_inbound_email_message_id]
       if (name === 'ediel_record_inbound_reception_v1') values.push(args.p_parse_result_id)
