@@ -12,11 +12,13 @@ import { param } from '@/lib/ediel/rules/registry'
 
 export type InboundServiceDefectId =
   | 'A-UNB-ELEMENT' | 'V2-UNOC' | 'A-NUM-NOLLOR' | 'A-BLANK-CRLF' | 'G2-UNA-SAKNAS' | 'A-UNB-DUBBLETT' | 'A-CONTRL-UNH'
-  | 'F-SG5-999'
+  | 'F-SG5-999' | 'FK-ENV-UNB-S002-0007' | 'FK-ENV-UNB-S003-0007'
 export type InboundServiceCheckMode = 'logg' | 'aktiv'
 
 export const INBOUND_SERVICE_CHECK_MODES: Readonly<Record<InboundServiceDefectId, InboundServiceCheckMode>> = Object.freeze({
   'A-UNB-ELEMENT': 'logg',
+  'FK-ENV-UNB-S002-0007': 'logg',
+  'FK-ENV-UNB-S003-0007': 'logg',
   'V2-UNOC': 'logg',
   'A-NUM-NOLLOR': 'logg',
   'A-BLANK-CRLF': 'logg',
@@ -42,7 +44,7 @@ export type InboundServiceFinding = Readonly<{
   code: string
   message: string
   /** UCS/0085 syntax error code for the negative CONTRL. */
-  syntaxErrorCode: string
+  syntaxErrorCode?: string
 }>
 
 export type InboundServiceCheckResult = Readonly<{
@@ -82,6 +84,7 @@ export function checkInboundInterchangeService(rawPayload: string | null | undef
   try { parsed = parseInterchange(raw) } catch { return findings }
   const { una, unb, unz } = parsed
   if (unb) {
+    const checkQualifier = parsed.messages.some(m => m.family && ACK_FAMILIES_WITH_UNOC3.has(m.family))
     const syntax = segmentComposite(unb, 1, una)
     const identifier = syntax.join(':')
     // A-UNB-ELEMENT: S001 is UNOC:3 or UNOB:2 only; party ids an..35, qualifiers an..4, 0020/0026 an..14.
@@ -89,6 +92,19 @@ export function checkInboundInterchangeService(rawPayload: string | null | undef
       'UNB/S001 ska vara UNOC:3 eller UNOB:2.', '2'))
     for (const [index, name] of [[2, '0004'], [3, '0010']] as const) {
       const party = segmentComposite(unb, index, una)
+      // R44.3 T 24.A r7, rows 6609 and 6612. Shape only, never party authorization.
+      if (checkQualifier) {
+        const id = party[0] ?? ''
+        const expected = /^\d{5}$/.test(id) ? 'ZZ' : /^\d{13}$/.test(id) ? '14' :
+          /^[A-Z0-9-]{16}$/.test(id) ? 'ZZZ' : null
+        if (!party[1] || !['ZZ', '14', 'ZZZ'].includes(party[1]) || (expected && party[1] !== expected)) {
+          findings.push(Object.freeze({
+            defectId: index === 2 ? 'FK-ENV-UNB-S002-0007' : 'FK-ENV-UNB-S003-0007',
+            code: 'unb_party_qualifier_mismatch',
+            message: 'UNB/' + (index === 2 ? 'S002' : 'S003') + '/0007 saknas eller avviker från identifierartypen.',
+          }))
+        }
+      }
       if (!party[0] || Array.from(party[0]).length > 35) findings.push(finding('A-UNB-ELEMENT', 'unb_party_identifier_length',
         `UNB/${name} ska vara an..35.`, '40'))
       if (party.length > 1 && Array.from(party[1] ?? '').length > 4) findings.push(finding('A-UNB-ELEMENT', 'unb_party_qualifier_length',
