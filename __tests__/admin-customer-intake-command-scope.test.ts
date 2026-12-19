@@ -48,6 +48,8 @@ vi.mock('@/app/admin/customers/actions.part-2', () => ({
 }))
 
 import { commitCustomerImportAction, createCustomerAction, previewCustomerImportAction } from '@/app/admin/customers/actions'
+import * as manual from '@/app/admin/customers/actions.part-3'
+import * as bulk from '@/app/admin/customers/actions.part-4'
 import { initialCustomerImportActionState, initialIntakeActionState } from '@/app/admin/customers/actionState'
 
 const companyContext = (companyId: string | null, isPlatformAdmin: boolean, permissions = ['customers.write']) => ({
@@ -81,6 +83,12 @@ beforeEach(() => {
   fixture.matching.mockResolvedValue({ candidates: [] })
 })
 
+function renderedForm(companyId = 'company-a') {
+  const data = new FormData()
+  data.set('intake_rendered_company_id', companyId)
+  return data
+}
+
 const runActions = (data: FormData) => Promise.all([
   createCustomerAction(initialIntakeActionState, data),
   previewCustomerImportAction(initialCustomerImportActionState, data),
@@ -91,7 +99,7 @@ it.each([
   ['company-a', false], ['company-b', false], ['company-a', true],
 ] as const)('keeps all three customer intake commands on the selected %s with platform=%s', async (companyId, platform) => {
   setContext(companyContext(companyId, platform, platform ? [] : ['customers.write']))
-  const [manual, preview, commit] = await runActions(new FormData())
+  const [manual, preview, commit] = await runActions(renderedForm(companyId))
   expect(manual.message).toBe('Synthetic intake boundary')
   expect(preview.status, preview.message ?? undefined).toBe('success')
   expect(commit.message).toBe('Synthetic import batch boundary')
@@ -111,7 +119,19 @@ it.each([
 ] as const)('blocks parsing and every writer for %s', async (_, context, reason) => {
   setContext(context)
   if (reason === 'Pausat bolag') fixture.lifecycle.mockRejectedValue(new Error(reason))
-  const results = await runActions(new FormData())
+  const data = renderedForm()
+  if (reason !== 'Pausat bolag') {
+    const rejection = reason === 'Forbidden' ? 'Forbidden' : 'NEXT_REDIRECT'
+    await expect(createCustomerAction(initialIntakeActionState, data)).rejects.toThrow(rejection)
+    await expect(previewCustomerImportAction(initialCustomerImportActionState, data)).rejects.toThrow(rejection)
+    await expect(commitCustomerImportAction(initialCustomerImportActionState, data)).rejects.toThrow(rejection)
+  }
+  // Also exercise the underlying commands even when the facade stopped the request.
+  const results = reason === 'Pausat bolag' ? await runActions(data) : await Promise.all([
+    manual.createCustomerAction(initialIntakeActionState, data),
+    bulk.previewCustomerImportAction(initialCustomerImportActionState, data),
+    bulk.commitCustomerImportAction(initialCustomerImportActionState, data),
+  ])
   for (const result of results) {
     expect(result.status).toBe('error')
     expect(result.message).toContain(reason)
@@ -129,7 +149,7 @@ it.each([
   [[], true, true],
 ] as const)('checks the direct request choice before recording an intake (%j, platform=%s)', async (rights, platform, allowed) => {
   setContext(companyContext('company-a', platform, [...rights]))
-  const form = new FormData()
+  const form = renderedForm()
   form.set('postCreateActionOverride', 'request_data')
   fixture.build.mockImplementation((value: FormData, actorUserId: string, companyId: string) => ({
     companyId, actorUserId, customerType: 'private', optionalFeeLines: [],
@@ -168,7 +188,7 @@ it.each([true, false])('restores the recorded post-intake continuation only with
     },
   })
 
-  const result = await createCustomerAction(initialIntakeActionState, new FormData())
+  const result = await createCustomerAction(initialIntakeActionState, renderedForm())
 
   expect(result).toMatchObject({
     status: 'success',
