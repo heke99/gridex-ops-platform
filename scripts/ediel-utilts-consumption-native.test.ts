@@ -1798,3 +1798,65 @@ it('native prospective persistence and immutable replay require a current own op
   expect(state()).toEqual(committed)
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.ack).not.toHaveBeenCalled()
 })
+
+it.each([true, false])('R04 AV10 persists separate peak and energy without a partial underlay, peak first=%s', async (peakFirst) => {
+  const f = await seed({ matchSentRequest: true, withImapReceipt: true })
+  const lines = f.original.raw_payload!.split('\n')
+  const start = lines.findIndex(line => line.startsWith('IDE+24+'))
+  const close = lines.findIndex(line => line.startsWith('UNT+'))
+  expect(start).toBeGreaterThan(0)
+  expect(close).toBeGreaterThan(start)
+  // The seed already owns E66001. Use two new transaction references.
+  const energy = lines.slice(start, close).join('\n')
+    .replace('GRIDEX2607E66001', 'GRIDEX2607E66002').replace('QTY+136:500', 'QTY+136:7')
+  const peak = energy.replace('GRIDEX2607E66002', 'GRIDEX2607E66003')
+    .replace('8716867000030', '8716867000016').replace('++KWH', '++KWT')
+    .replace("QTY+136:7'\nDTM+597:202607010000:203'\nSTS+7++21::260'", "QTY+42:7.5'\nCCI+++E07::260'\nCAV+E12::260'")
+  expect(peak).toContain("QTY+42:7.5'")
+  lines.splice(start, close - start, ...(peakFirst ? [peak, energy] : [energy, peak]))
+  const source = await f.insertSource(utiltsRecountUnt(lines.join('\n')))
+  await realSinks()
+  await observeE66CompletionAndStoreStatus()
+  const run = () => processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })
+  const first = await run()
+  expect(first).toMatchObject({ internalReviewRequired: true, billingUnderlayId: null })
+  expect(first.ingestedMeterValueIds).toHaveLength(1)
+  expect(effects.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual([
+    ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+  ])
+  const drafts = () => sql<Array<{ id: string; ref: string }>>(`SELECT jsonb_agg(
+      jsonb_build_object('id', id, 'ref', parsed_payload->>'relatedTransactionReference')
+      ORDER BY parsed_payload->>'relatedTransactionReference')
+    FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)}
+      AND related_message_id=${lit(source.id)} AND direction='outbound'
+      AND message_family='APERAK' AND ack_outcome='positive' AND parsed_payload->>'ackScope'='transaction'`)
+  const expectedDrafts = drafts()
+  expect(expectedDrafts.map(row => row.ref)).toEqual(['GRIDEX2607E66002', 'GRIDEX2607E66003'])
+  const expectReceipt = () => {
+    expect(requestState(f.ids.request)).toMatchObject({
+      status: 'received',
+      response_payload: {
+        edielMessageId: source.id, ingestedMeterValueIds: first.ingestedMeterValueIds, billingUnderlayId: null,
+        billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
+        e66CoverageState: 'complete', completedBySourceId: source.id,
+        verifiedCoverage: { remainingSeconds: 0, remainingGapCount: 0 },
+      },
+    })
+    expect(sql(`SELECT to_jsonb(validation_report#>>'{utiltsRuntime,manualReviewReason}')
+      FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND id=${lit(source.id)}`)).toBe('AV10')
+  }
+  expectReceipt()
+  expect((await run()).ingestedMeterValueIds).toEqual(first.ingestedMeterValueIds)
+  expectReceipt()
+  expect(drafts()).toEqual(expectedDrafts)
+  expect(consumedCount(f.ids.company)).toEqual({ meter: 1, billing: 0 })
+  expect(effects.bill).not.toHaveBeenCalled()
+  expect(sql(`SELECT jsonb_agg(transaction_id ORDER BY transaction_id)
+    FROM gridex_utilts_binding.contracts
+    WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(source.id)}`))
+    .toEqual(['GRIDEX2607E66002', 'GRIDEX2607E66003'])
+  expect(sql(`SELECT jsonb_agg(transaction_id)
+    FROM gridex_utilts_binding.metering_application_receipts
+    WHERE company_id=${lit(f.ids.company)} AND source_message_id=${lit(source.id)}`))
+    .toEqual(['GRIDEX2607E66002'])
+})
