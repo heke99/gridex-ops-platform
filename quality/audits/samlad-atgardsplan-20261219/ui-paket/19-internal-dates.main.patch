@@ -1,0 +1,248 @@
+diff --git a/__tests__/qb20-internal-dates-locked.test.ts b/__tests__/qb20-internal-dates-locked.test.ts
+new file mode 100644
+index 0000000000..85b4d2fb3a
+--- /dev/null
++++ b/__tests__/qb20-internal-dates-locked.test.ts
+@@ -0,0 +1,70 @@
++// Plan 13 row 19v, ui-paket 19: the staff dashboard's "today" (contracts
++// ending within 30 days), the customer card's analytics day and the
++// actor-testing evidence file names used the UTC date. Between Stockholm
++// midnight and 01:00/02:00 that was yesterday. They now use the Stockholm day.
++// Applied together with quality/audits/samlad-atgardsplan-20261219/ui-paket/19-internal-dates.main.patch.
++import fs from 'node:fs'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { stockholmLocalToUtc } from '@/lib/time/stockholm'
++
++const io = vi.hoisted(() => ({ built: [] as string[] }))
++
++vi.mock('server-only', () => ({}))
++vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: vi.fn(async () => ({ userId: 'platform-admin' })) }))
++vi.mock('@/lib/ediel/actorTestingEngine', () => ({
++  buildActorTestingEvidencePackage: vi.fn(async (companyId: string) => {
++    io.built.push(companyId)
++    return { company: { id: companyId, name: companyId === 'company-a' ? 'Synthetic Company A' : 'Synthetic Company B' } }
++  }),
++  renderActorTestingEvidenceCsv: () => 'synthetic,csv\n',
++  renderActorTestingEvidencePdf: () => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
++}))
++
++import { GET as rawEvidence } from '@/app/admin/platform/actor-testing/[companyId]/evidence/raw/route'
++import { GET as csvEvidence } from '@/app/admin/platform/actor-testing/[companyId]/evidence/csv/route'
++import { GET as pdfEvidence } from '@/app/admin/platform/actor-testing/[companyId]/evidence/pdf/route'
++
++const midnight = (day: string) => {
++  const [year, month, dayOfMonth] = day.split('-').map(Number)
++  return stockholmLocalToUtc({ year, month, day: dayOfMonth })
++}
++const shift = (instant: Date, seconds: number) => new Date(instant.getTime() + seconds * 1000)
++const days: Array<[string, string, string]> = [
++  ['a winter day', '2026-12-18', '2026-12-17'],
++  ['the day summer time starts', '2026-03-29', '2026-03-28'],
++  ['the day after summer time starts', '2026-03-30', '2026-03-29'],
++  ['the day summer time ends', '2026-10-25', '2026-10-24'],
++  ['the day after summer time ends', '2026-10-26', '2026-10-25'],
++]
++
++describe('actor-testing evidence downloads', () => {
++  afterEach(() => { vi.useRealTimers(); io.built = [] })
++
++  it.each(days)('%s: are named with the Stockholm day, per company', async (_label, day, before) => {
++    for (const [company, slug] of [['company-a', 'synthetic-company-a'], ['company-b', 'synthetic-company-b']]) {
++      for (const [instant, expected] of [[midnight(day), day], [shift(midnight(day), 30 * 60), day], [shift(midnight(day), -1), before]] as const) {
++        vi.useFakeTimers({ now: instant, toFake: ['Date'] })
++        for (const [route, extension] of [[rawEvidence, 'json'], [csvEvidence, 'csv'], [pdfEvidence, 'pdf']] as const) {
++          const response = await route(new Request('https://ops.example.test'), { params: Promise.resolve({ companyId: company }) })
++          expect(response.headers.get('content-disposition')).toBe(`attachment; filename="actor-testing-evidence-${slug}-${expected}.${extension}"`)
++        }
++        vi.useRealTimers()
++      }
++    }
++    expect(new Set(io.built)).toEqual(new Set(['company-a', 'company-b']))
++  })
++})
++
++describe('locked staff pages and the white-label evidence routes', () => {
++  it.each([
++    'app/admin/page.tsx',
++    'app/admin/customers/[id]/page.part-4.tsx',
++    'app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts',
++    'app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts',
++    'app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts',
++  ])('%s takes the calendar day from lib/time/stockholm', (file) => {
++    const source = fs.readFileSync(file, 'utf8')
++    expect(source).not.toMatch(/toISOString\(\)\.slice\(0, 10\)/)
++    expect(source).toMatch(/currentStockholmCalendarDate\(/)
++  })
++})
+diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
+index f54f2ce37e..ee98716864 100644
+--- a/app/admin/customers/[id]/page.part-4.tsx
++++ b/app/admin/customers/[id]/page.part-4.tsx
+@@ -75,6 +75,7 @@ import type { CustomerPageProps, CustomerWorkspaceTab, PowerOfAttorneyScopeRow }
+ import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowCustomerWorkspaceTab, customerTabHref, customerTypeLabel, formatCustomerName, getBestContactEmail, getBestContactPhone, getCustomer, identityPrimaryLabel, identityPrimaryValue, identitySecondaryLabel, identitySecondaryValue, normalizeCustomerType, normalizeWorkspaceTab, statusTone } from './page.part-1'
+ import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
+ import { CustomerCommunicationSection } from './page.part-3'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export async function CustomerAdminDetailPage({
+   params,
+@@ -386,7 +387,7 @@ export async function CustomerAdminDetailPage({
+       ? await getCustomerAnalytics(
+           customerCompanyId,
+           id,
+-          new Date().toISOString().slice(0, 10),
++          currentStockholmCalendarDate(),
+         )
+       : null;
+ 
+diff --git a/app/admin/page.tsx b/app/admin/page.tsx
+index 0aa77d9d2b..e8d489a495 100644
+--- a/app/admin/page.tsx
++++ b/app/admin/page.tsx
+@@ -12,6 +12,7 @@ import { getEdielSummary, type EdielSummary } from '@/lib/ediel/summary'
+ import { getActiveEdielActorSettings } from '@/lib/ediel/config'
+ import { getCompanyDashboardSummary } from '@/lib/performance/companySummaries'
+ import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
++import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -243,12 +244,11 @@ export default async function AdminDashboardPage() {
+  // Keep companyId for actor/tenant-profile display; metrics use summaryCompanyId.
+  const summaryCompanyId = isPlatformAdmin ? null : companyId
+  const todayDate = new Date()
+- const inThirtyDaysDate = new Date(todayDate)
+- inThirtyDaysDate.setUTCDate(inThirtyDaysDate.getUTCDate() + 30)
+  const latestMeteringSinceDate = new Date(todayDate)
+  latestMeteringSinceDate.setUTCDate(latestMeteringSinceDate.getUTCDate() - 7)
+- const today = todayDate.toISOString().slice(0, 10)
+- const inThirtyDays = inThirtyDaysDate.toISOString().slice(0, 10)
++ // Contract last days (ends_at) are Stockholm calendar days (plan 13 row 19v).
++ const today = currentStockholmCalendarDate(todayDate)
++ const inThirtyDays = addCalendarDays(today, 30)
+  const latestMeteringSince = latestMeteringSinceDate.toISOString()
+  const dashboardSummary = await getCompanyDashboardSummary(supabase, summaryCompanyId)
+ 
+diff --git a/app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts b/app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts
+index fff2eb4d7e..e0402abda4 100644
+--- a/app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts
++++ b/app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts
+@@ -1,5 +1,6 @@
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+ import { buildActorTestingEvidencePackage, renderActorTestingEvidenceCsv } from '@/lib/ediel/actorTestingEngine'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -12,7 +13,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+   const { companyId } = await context.params
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+   const csv = renderActorTestingEvidenceCsv(pkg)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.csv`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.csv`
+   return new Response(csv, {
+     headers: {
+       'content-type': 'text/csv; charset=utf-8',
+diff --git a/app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts b/app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts
+index 5efceabf23..3cb9ab4b7f 100644
+--- a/app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts
++++ b/app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts
+@@ -1,5 +1,6 @@
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+ import { buildActorTestingEvidencePackage, renderActorTestingEvidencePdf } from '@/lib/ediel/actorTestingEngine'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -18,7 +19,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+   const { companyId } = await context.params
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+   const pdf = renderActorTestingEvidencePdf(pkg)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.pdf`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.pdf`
+   return new Response(toResponseBody(pdf), {
+     headers: {
+       'content-type': 'application/pdf',
+diff --git a/app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts b/app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts
+index e641a04b5c..cbaa93ca65 100644
+--- a/app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts
++++ b/app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts
+@@ -1,5 +1,6 @@
+ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+ import { buildActorTestingEvidencePackage } from '@/lib/ediel/actorTestingEngine'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -11,7 +12,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+   await requirePlatformAdminAccess()
+   const { companyId } = await context.params
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.json`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.json`
+   return Response.json(pkg, {
+     headers: {
+       'content-disposition': `attachment; filename="${filename}"`,
+diff --git a/app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts b/app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts
+index 4c2a01fe7b..859ce22da9 100644
+--- a/app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts
++++ b/app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts
+@@ -1,6 +1,7 @@
+ import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
+ import { buildActorTestingEvidencePackage, renderActorTestingEvidenceCsv } from '@/lib/ediel/actorTestingEngine'
+ import { userCanManageActorTestingForCompany } from '@/lib/ediel/actorTesting'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -16,7 +17,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+ 
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+   const csv = renderActorTestingEvidenceCsv(pkg)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.csv`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.csv`
+   return new Response(csv, {
+     headers: {
+       'content-type': 'text/csv; charset=utf-8',
+diff --git a/app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts b/app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts
+index 9dedf27088..984350eed8 100644
+--- a/app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts
++++ b/app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts
+@@ -1,6 +1,7 @@
+ import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
+ import { userCanManageActorTestingForCompany } from '@/lib/ediel/actorTesting'
+ import { buildActorTestingEvidencePackage, renderActorTestingEvidencePdf } from '@/lib/ediel/actorTestingEngine'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -22,7 +23,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+ 
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+   const pdf = renderActorTestingEvidencePdf(pkg)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.pdf`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.pdf`
+   return new Response(toResponseBody(pdf), {
+     headers: {
+       'content-type': 'application/pdf',
+diff --git a/app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts b/app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts
+index 762190a752..d4c5f090bf 100644
+--- a/app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts
++++ b/app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts
+@@ -1,6 +1,7 @@
+ import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
+ import { buildActorTestingEvidencePackage } from '@/lib/ediel/actorTestingEngine'
+ import { userCanManageActorTestingForCompany } from '@/lib/ediel/actorTesting'
++import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+ 
+ export const dynamic = 'force-dynamic'
+ 
+@@ -15,7 +16,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
+   if (!allowed) return new Response('Forbidden', { status: 403 })
+ 
+   const pkg = await buildActorTestingEvidencePackage(companyId)
+-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.json`
++  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.json`
+   return Response.json(pkg, {
+     headers: {
+       'content-disposition': `attachment; filename="${filename}"`,
