@@ -268,6 +268,103 @@ describe('steg 2: en avslutad fullmakt kan inte sparas tillbaka i kraft', () => 
   })
 })
 
+function concurrentSave(change: Row) {
+  const base = client()
+  let reads = 0
+  const racing = {
+    ...base,
+    from: (table: string) => {
+      const q = base.from(table) as unknown as Record<string, unknown>
+      if (table !== 'powers_of_attorney') return q
+      const maybeSingle = q.maybeSingle as () => Promise<{ data: Row | null }>
+      q.maybeSingle = async () => {
+        // A real read returns a copy of the row as it was at that moment.
+        const result = { ...(await maybeSingle()) }
+        result.data = result.data ? structuredClone(result.data) : null
+        // The first read is the pre-read; another writer commits right after it.
+        if (++reads === 1) Object.assign(poaRow()!, change)
+        return result
+      }
+      return q
+    },
+  } as unknown as SupabaseClient
+  return racing
+}
+
+describe('slutgranskning: samtidiga ändringar mellan läsning och sparande', () => {
+  it.each([
+    ['återkallelse', {}, { status: 'revoked', revoked_at: '2026-12-18T12:00:00Z' }],
+    ['senare startdatum', {}, { valid_from: '2026-11-01' }],
+    ['tidigare slutdatum', {}, { valid_to: '2098-12-31' }],
+    ['nytt startdatum', { valid_from: null }, { valid_from: '2026-11-01' }],
+    ['nytt slutdatum', { valid_to: null }, { valid_to: '2098-12-31' }],
+    ['ändrad kund i samma bolag', {}, { customer_id: 'customer-b' }],
+  ] as const)('sparandet stoppas efter %s och bevarar ändringen', async (_label, initial, change) => {
+    seed({ ...SIGNED, revoked_at: null, ...initial })
+    const racing = concurrentSave(change)
+    await expect(savePowerOfAttorney(racing, formSave({ notes: 'Uppdaterad anteckning' }))).rejects.toThrow(/ändrades samtidigt/)
+
+    expect(writes).toEqual([])
+    expect(poaRow()).toMatchObject(change)
+  })
+})
+
+describe('samtidig komplettering av signeringsbevis', () => {
+  const values = {
+    signed_at: '2026-10-10T10:00:00Z', accepted_at: '2026-10-10T10:00:00Z',
+    document_path: 'customer-a/verified.pdf', reference: 'verified', method: 'website_acceptance',
+    signer_name: 'Verifierad', signer_identity_number: 'test-id', accepted_source: 'website',
+    scope: 'billing_handoff', site_id: 'site-b',
+  }
+  const supplied = formSave({ ...SIGNED, status: 'signed', scope: 'supplier_switch' })
+
+  it.each(Object.entries(values))('en ny uppgift i %s vinner över ett äldre formulär', async (field, value) => {
+    seed({ ...SIGNED, [field]: null })
+    await expect(savePowerOfAttorney(concurrentSave({ [field]: value }), supplied)).rejects.toThrow(/ändrades samtidigt/)
+    expect(writes).toEqual([])
+    expect(poaRow()?.[field]).toBe(value)
+  })
+
+  it.each(['document_path', 'reference'])('en tom sträng i %s får bara fyllas i en gång', async field => {
+    seed({ ...SIGNED, [field]: '' })
+    await expect(savePowerOfAttorney(concurrentSave({ [field]: 'other' }), supplied)).rejects.toThrow(/ändrades samtidigt/)
+    expect(writes).toEqual([])
+    expect(poaRow()?.[field]).toBe('other')
+  })
+
+  it('tomma bevis kan kompletteras när ingen annan hann före', async () => {
+    seed({ ...SIGNED, document_path: '', reference: '', accepted_at: null, method: null })
+    const saved = await savePowerOfAttorney(client(), supplied)
+    expect(saved).toMatchObject(SIGNED)
+  })
+
+  it('en anteckning skriver inte över signerad omfattning eller anläggning', async () => {
+    const scope = { scopes: ['supplier_switch'] }
+    seed({ ...SIGNED, scope_summary: scope, signed_scope_snapshot: scope.scopes })
+    const saved = await savePowerOfAttorney(client(), formSave({
+      site_id: null, scopeSummary: { scopes: ['billing_handoff'] }, signedScopes: ['billing_handoff'],
+    }))
+    expect(saved).toMatchObject({ site_id: SIGNED.site_id, scope_summary: scope, signed_scope_snapshot: scope.scopes })
+  })
+
+  it('lagrade bevis läggs inte tillbaka från ett äldre formulär', async () => {
+    const summary = { scopes: ['meter_data'] }
+    const change = { ...values, scope_summary: summary, signed_scope_snapshot: summary.scopes }
+    seed({ ...SIGNED, scope_summary: { scopes: ['supplier_switch'] }, signed_scope_snapshot: ['supplier_switch'] })
+    const saved = await savePowerOfAttorney(concurrentSave(change), {
+      ...supplied, scopeSummary: { scopes: ['supplier_switch'] }, signedScopes: ['supplier_switch'],
+    })
+    expect(saved).toMatchObject(change)
+    for (const field of Object.keys(change)) expect(poaWrites()[0].payload).not.toHaveProperty(field)
+  })
+
+  it('signering utan byte av status skyddar även uppgifter som redan finns på en skickad fullmakt', async () => {
+    seed({ ...SIGNED, status: 'sent', signed_at: null, accepted_at: null })
+    await expect(savePowerOfAttorney(concurrentSave({ accepted_at: values.accepted_at }), formSave())).rejects.toThrow(/ändrades samtidigt/)
+    expect(writes).toEqual([])
+  })
+})
+
 describe('steg 2: signeringsbevisen i en signerad fullmakt skrivs inte över', () => {
   it('formuläret behåller signeringstid, dokument, omfattning, referens och undertecknare', async () => {
     seed(SIGNED)
@@ -282,7 +379,7 @@ describe('steg 2: signeringsbevisen i en signerad fullmakt skrivs inte över', (
     })
     const payload = poaWrites()[0]?.payload ?? {}
     for (const field of ['signed_at', 'document_path', 'scope', 'reference']) {
-      expect(payload[field]).toBe((SIGNED as Row)[field])
+      expect(payload).not.toHaveProperty(field)
     }
   })
 
@@ -399,4 +496,59 @@ describe('steg 2: granskningens tillägg', () => {
     expect(reads.filter((t) => t === 'powers_of_attorney')).toHaveLength(1)
     expect(writes.some((w) => w.op === 'insert' && w.table === 'powers_of_attorney')).toBe(true)
   })
+})
+
+it.each([null,'site-a'])('respekterar ny kundanläggning när den tidigare var %s och site_id saknas', async customer_site_id => {
+  seed({...SIGNED,customer_site_id,site_id:null})
+  await expect(savePowerOfAttorney(concurrentSave({customer_site_id:'site-b'}),formSave())).rejects.toThrow(/ändrades samtidigt/)
+  expect(poaWrites()).toEqual([])
+  expect(poaRow()).toMatchObject({site_id:null,customer_site_id:'site-b'})
+})
+
+it('bevarar tom signerad omfattning vid redigering utan att härleda nya rättigheter',async()=>{
+  seed({...SIGNED,scope_summary:{},signed_scope_snapshot:[]})
+  const saved = await savePowerOfAttorney(client(),formSave({scopeSummary:{scopes:['supplier_switch']},signedScopes:['supplier_switch']}))
+  expect(saved).toMatchObject({scope_summary:{},signed_scope_snapshot:[]})
+})
+
+it.each([
+  { current: 'site-b', requested: null },
+  { current: null, requested: 'site-a' },
+])('skyddar osignerad fullmakt när site_id ändras till $current trots oförändrat customer_site_id', async ({ current, requested }) => {
+  seed({ status: 'sent', signed_at: null, accepted_at: null, site_id: 'site-a', customer_site_id: 'site-a', scope: 'supplier_switch' })
+  const input = formSave({ status: 'sent', signed_at: null, accepted_at: null, site_id: requested })
+  await expect(savePowerOfAttorney(concurrentSave({ site_id: current }), input)).rejects.toThrow(/ändrades samtidigt/)
+  expect(poaWrites()).toEqual([])
+  expect(poaRow()).toMatchObject({ site_id: current, customer_site_id: 'site-a' })
+})
+
+describe('Z03 efter redigering av en signerad fullmakt', () => {
+  it.each([
+    { siteId: null, customerSiteId: null, requested: 'site-a', ready: false },
+    { siteId: null, customerSiteId: 'site-a', requested: 'site-b', ready: true },
+    { siteId: 'site-a', customerSiteId: null, requested: null, ready: true },
+  ])('bevarar site_id=$siteId och customer_site_id=$customerSiteId när formuläret anger $requested',
+    async ({ siteId, customerSiteId, requested, ready }) => {
+      const { evaluateSiteSwitchReadiness } = await import('@/lib/operations/readiness')
+      type Check = Parameters<typeof evaluateSiteSwitchReadiness>[0]
+      const common = { company_id: 'company-a', customer_id: 'customer-a', status: 'active',
+        grid_owner_id: 'owner-a', grid_area_code: 'ABC', price_area_code: 'SE3' }
+      const site = { ...common, id: 'site-a', site_name: 'A', move_in_date: '2026-12-01',
+        current_supplier_name: 'Leverantör' } as Check['site']
+      const point = { ...common, id: 'point-a', site_id: site.id,
+        meter_point_id: '735999000000000001' } as Check['meteringPoints'][number]
+      seed({ ...SIGNED, site_id: siteId, customer_site_id: customerSiteId, metering_point_id: null,
+        signed_scope_snapshot: ['supplier_switch'], contract_id: 'contract-a', created_at: SIGNED.signed_at })
+      const check = () => evaluateSiteSwitchReadiness({
+        site, meteringPoints: [point], contractId: 'contract-a', meteringPointId: point.id,
+        powersOfAttorney: [poaRow() as unknown as Check['powersOfAttorney'][number]],
+        now: new Date('2026-12-19T10:00:00Z'),
+      })
+      const expected = { isReady: ready, latestPowerOfAttorneyId: ready ? POA : null }
+      expect(check()).toMatchObject(expected)
+      await savePowerOfAttorney(client(), formSave({ site_id: requested, notes: 'Oförändrat mandat' }))
+      expect(check()).toMatchObject(expected)
+      if (!ready) expect(check().issues.map(issue => issue.code)).toContain('power_of_attorney_missing')
+      expect(poaRow()).toMatchObject({ site_id: siteId, customer_site_id: customerSiteId, notes: 'Oförändrat mandat' })
+    })
 })

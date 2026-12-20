@@ -1,3 +1,4 @@
+import { settlementRecipientReview } from './settlementRecipientReview'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
 import { resolveUtiltsFieldConditions } from './fieldMatrixConditions'
@@ -20,6 +21,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 
 export type ReceivedStructureQualification={
   runtime:UtiltsRuntimeResult;hasInternalReview:boolean;hasNationalMismatch:boolean
+  manualReviewReason?: 'E16' | 'E33'
   evidence:{version:1;owner:'received-structure-comparison-v1'|'regulating-object-ownership-v1';status:'not_applicable'|'evaluated';
     cutoffAt:string|null;snapshotId:string|null;readsetHash:string|null;comparisons:StructuralComparison[]}
 }
@@ -108,6 +110,29 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
     evidence:{version:1,owner:'received-structure-comparison-v1',status:'not_applicable',cutoffAt:null,snapshotId:null,readsetHash:null,comparisons:[]}}
   if(canonicalPolicy.family!=='UTILTS'||canonicalPolicy.direction!=='inbound'||canonicalPolicy.code!==message.message_code
     ||message.direction!=='inbound')return result
+  // S01 L359 test-centre exercises do not authorize a live BRP series.
+  const code = canonicalPolicy.code
+  const recipientReview = (code === 'E31' || (code === 'S01' && message.environment === 'production')) &&
+    runtime.validation.syntaxOk &&
+    runtime.transactionDispositions.some(item => item.disposition === 'accepted')
+    ? settlementRecipientReview(message.raw_payload ?? '', code) : undefined
+  if (recipientReview) {
+    const reason = recipientReview === 'E33'
+      ? 'Egen mottagning som balansansvarig är spärrad. Kontrollera mottagarrollen och bevaka kvittensfristen.'
+      : 'E31-T kräver manuell kontroll av mottagarrollen innan affärsbehandling. Bevaka kvittensfristen.'
+    const dispositions = runtime.transactionDispositions.map(item => item.disposition === 'accepted'
+      ? { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
+          issueCodes: [...item.issueCodes, recipientReview === 'E33' ? 'E33' : 'UTILTS_E31_TIM_RECIPIENT_REVIEW'] }
+      : item)
+    // Keep CONTRL and any genuine guide or functional rejection for its own IDE.
+    return { ...result, hasInternalReview: true, manualReviewReason: recipientReview, runtime: {
+      ...runtime, transactionDispositions: dispositions,
+      validation: { ...runtime.validation, ok: false,
+        classification: runtime.validation.classification === 'accepted' ? 'internal_review' : runtime.validation.classification },
+      ackPlan: { ...runtime.ackPlan, reason,
+        ...(runtime.ackPlan.aperakOutcome === 'positive' ? { shouldSendAperak: false, aperakOutcome: null } : {}) },
+    } }
+  }
   // U 25-A-4 requires LOC+172 for E72 (UF-request-209-63) and
   // S02 (UF-planning-209-51), including empty nonbilling observations. Other
   // profiles below permit LOC+175, but a valid field

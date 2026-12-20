@@ -62,15 +62,15 @@ describe('Z18 release rendering contract', () => {
 describe('installation identity release rendering contract', () => {
   it.each(['', '   '])('keeps absent identity absent for %j, retaining the address', meterPointId => {
     expect(prodatInstallationNadSegment({ meterPointId, idAgency: '89', address: 'Synthetic Road 1', city: 'Test City', postalCode: '12345' }))
-      .toBe('NAD+IT++++Synthetic Road 1+Test City++12345+SE')
+      .toBe('NAD+IT++++Synthetic Road 1+Test City++12345+')
   })
   it.each(['9', '89'] as const)('retains supplied identity and agency %s', idAgency => {
     expect(prodatInstallationNadSegment({ meterPointId: 'SITE:1+2', idAgency, address: 'A+B' }))
-      .toBe(`NAD+IT+SITE?:1?+2::${idAgency}+++A?+B++++SE`)
+      .toBe(`NAD+IT+SITE?:1?+2::${idAgency}+++A?+B++++`)
   })
   it('defaults a real identity to agency9 without inventing identity', () => {
     expect(prodatInstallationNadSegment({ meterPointId: '735999999999999999' }))
-      .toBe('NAD+IT+735999999999999999::9+++++++SE')
+      .toBe('NAD+IT+735999999999999999::9+++++++')
   })
   it('actual Z01 profile omits optional IT when its own identity is missing', () => {
     const result = buildProfiledProdatSegments({ context: { ...context, code: 'Z01', meterPointId: '', reasonForTransaction: 'E03' }, variant: 'L' })

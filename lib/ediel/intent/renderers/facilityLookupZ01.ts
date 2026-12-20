@@ -34,6 +34,9 @@ export const FACILITY_LOOKUP_APPLICATION_REFERENCE =
 export const Z01_FACILITY_LOOKUP_ALLOWS_MISSING_IDENTIFIER = false
 
 export type FacilityLookupZ01RenderRequest = {
+  customer_contract_id?: string | null
+  requires_poa?: boolean
+  poa_id?: string | null
   id: string
   customer_id: string | null
   customer_site_id: string | null
@@ -92,6 +95,26 @@ export async function buildFacilityLookupZ01Draft(input: {
   const endUser = resolveSwedishProdatEndUserExport({customer, customerLifeEvent: context.customerLifeEvent, customerMasterdata: context.customerMasterdata})
   const identity = endUser.identity
   if (!identity.id || !identity.qualifier || !identity.name) throw new Error('facility_lookup_verified_customer_identity_required')
+  const {resolveAuthorizationForOperation, isContractOperationallyReadyForSite} =
+    await import('@/lib/customer-operations/customerSiteProcessContext')
+  const scope = { companyId, customerId: input.request.customer_id, siteId: input.request.customer_site_id, contractId: input.request.customer_contract_id ?? null }
+  const grant = await resolveAuthorizationForOperation({...scope, requiredScope:'facility_information'})
+  let contractId: string | null = null
+  let documentId: string | null = null
+  let poaId: string | null = null
+  if (typeof input.request.requires_poa !== 'boolean') throw new Error('Anläggningsfrågan saknar fullmaktskrav.')
+  if (grant.allowed && grant.authorizationId && grant.powerOfAttorneyId) {
+    const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+    await assertGridScope(scope, null, grant.authorizationId)
+    documentId = grant.authorizationId
+    poaId = grant.powerOfAttorneyId
+    if (input.request.poa_id != null && poaId !== input.request.poa_id) throw new Error('Anläggningsfrågan avser en annan fullmakt.')
+  } else {
+    if (input.request.requires_poa || input.request.poa_id != null) throw new Error('Anläggningsfrågan saknar giltig fullmakt.')
+    const agreement = await isContractOperationallyReadyForSite(scope)
+    if (!agreement.ready || !agreement.contractId || (scope.contractId && scope.contractId !== agreement.contractId)) throw new Error('Anläggningsfrågan saknar verifierat avtal.')
+    contractId = agreement.contractId
+  }
   const externalReference = input.wireReferences.documentReference
   const transactionReference = input.wireReferences.transactionReference
   const canonicalProfile = canonicalProdatProfileForMessage('Z01')
@@ -138,7 +161,7 @@ export async function buildFacilityLookupZ01Draft(input: {
       siteAddress: clean(site?.street),
       sitePostalCode: clean(site?.postal_code),
       siteCity: clean(site?.city),
-      siteCountry: clean(site?.country) ?? 'SE',
+      siteCountry: clean(site?.country) ?? null,
       reasonForTransaction: 'Z22',
       powerOfAttorneyReference: externalReference,
       dependentConditionFacts:{endUserAddressAvailable:addressObjects[0].availability==='available',endUserAddressObjects:addressObjects,byCell:{'Z01:233':true,'Z01:234':Boolean(clean(site?.street))}},
@@ -205,6 +228,12 @@ export async function buildFacilityLookupZ01Draft(input: {
       draftType: 'facility_lookup_prodat_z01_outbound',
       processLabel: 'facility_lookup_request',
       grid_owner_information_request_id: input.request.id,
+      requested_contract_id: scope.contractId,
+      requested_poa_id: input.request.poa_id ?? null,
+      requires_poa: input.request.requires_poa,
+      power_of_attorney_id: poaId,
+      authorization_document_id: documentId,
+      customer_contract_id: contractId,
       intent_id: input.intentId,
       operation_id: input.operationId,
       lookupMode: 'customer_site_with_facility_identifier',

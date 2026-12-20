@@ -24,6 +24,7 @@ export type InventoryRow = {
 }
 
 export type OwnCertificateRow = {
+  usage: string | null
   id: string; label: string | null; environment: string; purpose: string | null; status: string | null
   issuer: string | null; subject: string | null; fingerprint: string | null; validFrom: string | null; validTo: string | null
   /** True when no public certificate is stored; P12/key vault is never opened. */
@@ -119,7 +120,7 @@ export async function readCertificateInventory(input: { scope: InventoryScope; d
     const parsed = pem ? inspect(pem, now).parsed : null
     return {
       id: String(r.id), label: str(r.display_name) ?? str(r.owner_ediel_id), environment: str(r.environment) ?? 'unknown',
-      purpose: str(r.purpose) ?? str(r.usage), status: str(r.status), issuer: parsed?.issuer ?? str(r.issuer), subject: parsed?.subject ?? str(r.subject),
+      usage: str(r.usage), purpose: str(r.purpose) ?? str(r.usage), status: str(r.status), issuer: parsed?.issuer ?? str(r.issuer), subject: parsed?.subject ?? str(r.subject),
       fingerprint: normalizeFingerprint(str(r.fingerprint_sha256) ?? str(r.thumbprint_sha256) ?? str(r.certificate_fingerprint)) || null,
       validFrom: str(r.valid_from), validTo: str(r.valid_to), publicPartMissing: !parsed, parsed,
     }

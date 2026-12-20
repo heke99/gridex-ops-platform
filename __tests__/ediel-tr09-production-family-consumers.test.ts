@@ -67,9 +67,9 @@ const snapshot = { profileKey: 'unit-declared-source-profile', profileVersionId:
 function original(family: Family, environment: 'production' | 'test' = 'production'): EdielMessageRow {
   const specs = {
     PRODAT: { code: 'Z03', token: 'PRODAT:D:97A:UN:E2SE6A', application: '23-DDQ-PRODAT',
-      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1'] },
-    UTILTS: { code: 'E73', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
-      body: ['BGM+E73::260+DOC+9', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
+      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1', 'DTM+92:202701150000:203', 'CCI++Z13', 'CAV+Z22'] },
+    UTILTS: { code: 'E66', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
+      body: ['BGM+E66::260+DOC+9+AB', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
     APERAK: { code: 'APERAK', token: 'APERAK:D:96A:UN:E2SE6A', application: '23-DDQ-PRODAT',
       body: ['BGM+++27', 'DTM+137:202609301200:203', 'RFF+ACW:SOURCE', 'NAD+FR+11111:160:SVK', 'NAD+DO+22222:160:SVK', 'ERC+42::260'] },
     CONTRL: { code: 'CONTRL', token: 'CONTRL:2:2:UN:EDIEL2', application: '23-DDQ-PRODAT',
@@ -83,7 +83,8 @@ function original(family: Family, environment: 'production' | 'test' = 'producti
     interchangeReference: `TR09${family}`, applicationReference: spec.application, environment,
     acknowledgementRequest: family !== 'CONTRL', createdAt: new Date('2026-09-30T12:00:00Z'),
     messages: [{ messageReference: 'M1', messageTypeToken: spec.token, businessSegments: spec.body }] })
-  const message = { id: uid(1), company_id: uid(2), direction: 'outbound', environment, status: 'queued',
+  const message = { id: uid(1), company_id: uid(2), direction: 'outbound',
+    ...(family === 'PRODAT' ? {customer_id:uid(41),site_id:uid(42),metering_point_id:uid(43),grid_owner_id:uid(46),switch_request_id:uid(45),source_operation_id:uid(45)} : {}), environment, status: 'queued',
     communication_route_id: uid(4), message_standard: 'edifact', message_family: family, message_code: spec.code,
     message_version: family === 'UTILTS' || family === 'UTILTS_ERR' ? 'E5SE5A' : family === 'CONTRL' ? 'EDIEL2' : 'E2SE6A',
     raw_payload: raw, parsed_payload: {}, receiver_email: 'recipient@example.invalid', sender_email: 'sender@example.invalid',
@@ -153,6 +154,14 @@ beforeEach(() => {
   io.from.mockImplementation((table: string) => {
     const filters: Array<[string, unknown]> = []
     const rows = () => {
+      if (table === 'ediel_messages') return io.message ? [io.message] : []
+      if (['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)) {
+        expect(filters).toContainEqual(['company_id', uid(2)])
+      }
+      const scope = {company_id:uid(2), customer_id:uid(41), site_id:uid(42), metering_point_id:uid(43), requested_start_date:'2027-01-15'}
+      if (table === 'customers') return [{company_id:uid(2),id:uid(41),customer_type:'private'}]
+      if (table === 'customer_contracts') return [{...scope,id:uid(44),signed_at:'2026-09-01T00:00:00Z',status:'signed',requested_start_mode:'specific_date'}]
+      if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route] : []
       if (['ediel_test_run_messages', 'ediel_counterparties'].includes(table)) return []
       throw Error(`UNDECLARED_TABLE:${table}`)
@@ -311,6 +320,16 @@ describe('production family policy through real public consumers', () => {
     await expect(sendEdielMessageViaSmtp(message, { actorUserId: uid(3) })).rejects.toThrow(refusal)
     expect(io.effects).toEqual([])
     expect(message).toEqual(before)
+  })
+
+  it('blocks an E73 request without agreement evidence before mail or provider effects', async () => {
+    const message = configure('UTILTS', 'none')
+    message.message_code = 'E73'
+    message.raw_payload = message.raw_payload!.replace('BGM+E66::260+DOC+9+AB', 'BGM+E73::260+DOC+9')
+    expect(message.raw_payload).toContain('BGM+E73::260')
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: uid(3) })).rejects.toThrow('utilts_e73_agreement_required')
+    expect(io.effects).toEqual([])
+    expect(io.provider).not.toHaveBeenCalled()
   })
 
   it.each(receipts)('the actual production %s sender passes every encryption hold over TLS and reaches the mail boundary', async family => {

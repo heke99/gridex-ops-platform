@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { resolveProdatRegisterConditionFacts } from '@/lib/ediel/prodat/prodatRegisterEvidence'
 // lib/ediel/prodat/engine.ts
 
@@ -71,7 +72,7 @@ const BUILDERS = {
 } satisfies Record<ProdatEngineInput['code'], typeof buildZ09Segments>
 
 function policyReferenceDate(input: ProdatEngineInput): string {
-  return (input.generatedAt ?? new Date()).toISOString().slice(0, 10)
+  return currentStockholmCalendarDate(input.generatedAt)
 }
 
 function resolveRenderPolicy(input: ProdatEngineInput): CanonicalEdielPolicy {
@@ -211,7 +212,7 @@ export function renderProdat26A(input: {
     messageCode: context.code,
     subtypeOrReasonCode: context.reasonForTransaction ?? context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: generatedAt.toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(generatedAt),
     businessContext: context.businessContext ?? null,
     bilateralCapabilityVerified: context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {

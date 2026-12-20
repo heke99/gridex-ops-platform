@@ -1,13 +1,18 @@
+import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
+import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
 
 
 
+import { outgoingE66Messages } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
-import { createEdielMessageEvent, linkEdielMessage, listEdielTestRuns } from '@/lib/ediel/db'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { createEdielMessageEvent, linkEdielMessage } from '@/lib/ediel/db'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
 import { formatErrorMessage } from '@/lib/errors'
@@ -19,7 +24,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 
 
 import { findE66GridOwnerDataRequest, findMatchingGridOwnerDataRequest, matchMeteringPointForEdielMessage, matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint, type E66RequestReferenceIssue } from '@/lib/ediel/matching'
-import { getUtiltsAckTransactionTargets, shouldUseTransactionScopedPositiveAperak, type EdielAckScope, type EdielAperakApplicationError } from '@/lib/ediel/ack'
+import { utiltsTgtSelections, utiltsTgtReplyCase, getUtiltsAckTransactionTargets, shouldUseTransactionScopedPositiveAperak, type EdielAckScope, type EdielAperakApplicationError } from '@/lib/ediel/ack'
 import { ingestBoundUtiltsMetering, createBoundUtiltsBilling } from '@/lib/ediel/utilts/consumptionSinks'
 import { finalizeUtiltsTransactionAck, resolveUtiltsTransactionId, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 import type { UtiltsTransactionDisposition } from '@/lib/ediel/utiltsEngine'
@@ -165,12 +170,60 @@ export function readSeriesTimestamp(item: Record<string, unknown>, fallback: Rec
   )
 }
 
+// AV09 / AV11. A projected code or scalar fallback cannot turn a
+// bilateral series or forecast into a metering reading.
+type PrecisionScope = { allowed?: Set<string> }
+function physicalMessageCode(message: EdielMessageRow, precision?: PrecisionScope) {
+  if (message.raw_payload == null) return undefined
+  try {
+    const { segments, una } = tokenizeEdifact(message.raw_payload)
+    const headers = segments.filter(segment => segment.tag === 'BGM')
+    const code = headers.length === 1 ? segmentComposite(headers[0], 1, una)[0]?.trim().toUpperCase() || null : null
+    if (code === 'E66' && precision) {
+      for (const { transactions } of outgoingE66Messages(segments, una)) {
+        const ids = new Set<string>()
+        const excluded = new Set<string>()
+        let held = false
+        for (const tx of transactions) {
+          const invalid = e66PrecisionHolds(tx, una).size > 0
+          if (invalid) held = true
+          if (!tx.transactionId) continue
+          if (invalid || ids.has(tx.transactionId)) excluded.add(tx.transactionId)
+          ids.add(tx.transactionId)
+        }
+        // Once any original is held, only uniquely identified siblings may
+        // contribute. Scalar values have no independently proven owner.
+        if (held) precision.allowed = new Set([...ids].filter(id => !excluded.has(id)))
+      }
+    }
+    return code
+  } catch { return null }
+}
+
+function canProjectReadings(message: EdielMessageRow, projectedCode: unknown, precision: PrecisionScope) {
+  if (!shouldIngestMeteringValue(message)) return false
+  const code = message.message_code?.toUpperCase()
+  if (projectedCode != null && stringOrNull(projectedCode)?.toUpperCase() !== code) return false
+  const physical = physicalMessageCode(message, precision)
+  return physical === undefined || physical === code
+}
+
+function manualS07(message: EdielMessageRow, projectedCode?: unknown) {
+  return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'S07')
+    || physicalMessageCode(message) === 'S07'
+}
+
 export function itemToUtiltsSeriesItem(params: {
   item: unknown
   index: number
   fallback: Record<string, unknown>
   message: EdielMessageRow
 }): UtiltsMeteringSeriesItem | null {
+  const precision: PrecisionScope = {}
+  return canProjectReadings(params.message, params.fallback.messageCode, precision) && !precision.allowed ? projectSeriesItem(params) : null
+}
+
+function projectSeriesItem(params: Parameters<typeof itemToUtiltsSeriesItem>[0]): UtiltsMeteringSeriesItem | null {
   if (!params.item || typeof params.item !== 'object' || Array.isArray(params.item)) return null
   const rawItem = params.item as Record<string, unknown>
   const quantity = readSeriesQuantity(rawItem)
@@ -314,13 +367,16 @@ function eligibleUtiltsTransactionIds(payload: Record<string, unknown>): Set<str
  * extractUtiltsMeteringSeries entry point below.
  */
 export function flattenUtiltsTransactionSeries(payload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
-  return flattenTransactionSeries(payload, message, null)
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, payload.messageCode, precision)) return []
+  return flattenTransactionSeries(payload, message, null, precision.allowed)
 }
 
 function flattenTransactionSeries(
   payload: Record<string, unknown>,
   message: EdielMessageRow,
   eligibleIds: ReadonlySet<string> | null,
+  allowed?: ReadonlySet<string>,
 ): UtiltsMeteringSeriesItem[] {
   const transactions = arrayFromCandidate(payload.transactions)
   if (transactions.length === 0) return []
@@ -329,6 +385,12 @@ function flattenTransactionSeries(
   for (const [transactionIndex, transaction] of transactions.entries()) {
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) continue
     const rawTransaction = transaction as Record<string, unknown>
+    if (allowed) {
+      const id = transactionReferenceFromObject(rawTransaction)
+      const aliases = [rawTransaction.transactionReference, rawTransaction.transaction_reference,
+        rawTransaction.transactionId, rawTransaction.transaction_id]
+      if (!id || !allowed.has(id) || aliases.some(value => value != null && value !== id)) continue
+    }
     const quantities = arrayFromCandidate(rawTransaction.quantities)
     const transactionReference = eligibleIds
       ? resolveUtiltsTransactionId(transactionReferenceFromObject(rawTransaction), transactionIndex)
@@ -377,18 +439,25 @@ export function extractUtiltsMeteringSeries(
   normalizedPayload: Record<string, unknown>,
   message: EdielMessageRow
 ): UtiltsMeteringSeriesItem[] {
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, normalizedPayload.messageCode, precision)) return []
+  return projectMeteringSeries(normalizedPayload, message, precision.allowed)
+}
+
+function projectMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow, allowed?: ReadonlySet<string>): UtiltsMeteringSeriesItem[] {
   const transactionSeries = flattenTransactionSeries(
     normalizedPayload,
     message,
     hasUtiltsTransactionDecisionContract(normalizedPayload) ? eligibleUtiltsTransactionIds(normalizedPayload) : null,
+    allowed,
   )
   // Never recover excluded runtime quantities from message-level totals/series:
   // these do not prove which persisted physical transaction owns each value.
-  if (hasUtiltsTransactionDecisionContract(normalizedPayload) || transactionSeries.length > 0) return transactionSeries
+  if (allowed || hasUtiltsTransactionDecisionContract(normalizedPayload) || transactionSeries.length > 0) return transactionSeries
 
   const candidates = extractSeriesCandidates(normalizedPayload)
   const series = candidates
-    .map((item, index) => itemToUtiltsSeriesItem({ item, index, fallback: normalizedPayload, message }))
+    .map((item, index) => projectSeriesItem({ item, index, fallback: normalizedPayload, message }))
     .filter((item): item is UtiltsMeteringSeriesItem => Boolean(item))
     .sort((a, b) => a.sourceOrder - b.sourceOrder)
 
@@ -416,8 +485,10 @@ export function extractUtiltsMeteringSeries(
 }
 
 export function totalQuantityFromMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): number | null {
-  const series = extractUtiltsMeteringSeries(normalizedPayload, message)
-  if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload)
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, normalizedPayload.messageCode, precision)) return null
+  const series = projectMeteringSeries(normalizedPayload, message, precision.allowed)
+  if (series.length === 0) return precision.allowed || hasUtiltsTransactionDecisionContract(normalizedPayload)
     ? null
     : numberOrNull(normalizedPayload.quantity)
   return series.reduce((sum, item) => sum + item.quantity, 0)
@@ -540,6 +611,15 @@ export async function createAckIfMissing(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
 }) {
+  // A prior draft can enter the outbox before the database finalizer is called.
+  const source = params.sourceMessage
+  const code = source.message_code
+  if (params.ackFamily === 'APERAK' && params.outcome === 'positive'
+    && source.direction === 'inbound' && source.message_family === 'UTILTS'
+    && (code === 'E31' || (code === 'S01' && source.environment === 'production'))
+    && settlementRecipientReview(source.raw_payload ?? '', code)) {
+    throw new Error('utilts_settlement_recipient_review')
+  }
   const prepared=await prepareSourceAckDraft(params)
   // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
   // branch; every other existing original is returned untouched.
@@ -623,69 +703,53 @@ export function normalizeTgtCaseCode(value: unknown): string | null {
 }
 
 export function readTgtCaseCodeFromObject(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as Record<string, unknown>
-  return (
-    normalizeTgtCaseCode(record.testCaseCode) ??
-    normalizeTgtCaseCode(record.test_case_code) ??
-    normalizeTgtCaseCode(record.requestedTestCaseCode) ??
-    normalizeTgtCaseCode(record.requested_test_case_code) ??
-    normalizeTgtCaseCode(record.selectedTgtCaseCode) ??
-    normalizeTgtCaseCode(record.selected_tgt_case_code) ??
-    normalizeTgtCaseCode(record.tgtTestCaseCode) ??
-    normalizeTgtCaseCode(record.tgt_test_case_code) ??
-    normalizeTgtCaseCode(record.activeTgtCaseCode) ??
-    normalizeTgtCaseCode(record.active_tgt_case_code)
-  )
+  const cases = utiltsTgtSelections(value)
+  return cases.size === 1 ? [...cases][0] : null
 }
 
 export function readTgtCaseCodeFromMessageContext(message: EdielMessageRow): string | null {
-  return (
-    readTgtCaseCodeFromObject(message.parsed_payload) ??
-    readTgtCaseCodeFromObject(message.validation_report) ??
-    normalizeTgtCaseCode(message.failure_reason)
-  )
+  const cases = utiltsTgtSelections(message.parsed_payload, message.validation_report)
+  return cases.size === 1 ? [...cases][0] : null
 }
 
-export async function resolveActiveUtiltsTgtCaseCodeFromRuns(companyId: string): Promise<string | null> {
-  const runs = await listEdielTestRuns({ scope: 'tenant', companyId })
-  const active = runs.find((run) => {
-    const suite = String(run.test_suite ?? '').toUpperCase()
+export async function resolveActiveUtiltsTgtCaseCodeFromRuns(companyId: string, requested?: string): Promise<string | null> {
+  type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+  const query = tenantDb(companyId).from('ediel_test_runs')
+    .select('company_id,environment,test_suite,status,test_case_code,is_stale,completed_at', { count: 'exact' }) as ScopedSelect
+  const { data: runs, count, error } = await query.eq('environment', 'test')
+    .eq('test_suite', 'UTILTS').in('status', ['draft', 'running'])
+  if (error) throw error
+  if (!runs || runs.length !== count) return null
+  // Same active states as verifyUtiltsTestRunForAckOverride. A second possible
+  // run is not evidence that the first (most recently created) run applies.
+  const active: (string | null)[] = []
+  for (const run of runs) {
+    if (!run || typeof run !== 'object' || !('company_id' in run) || !('environment' in run) ||
+      !('test_suite' in run) || !('status' in run) || !('test_case_code' in run)) return null
+    if (!('is_stale' in run) || !('completed_at' in run)) return null
+    if (run.is_stale !== false || run.completed_at !== null) continue
+    if (run.company_id !== companyId || run.environment !== 'test' || run.test_suite !== 'UTILTS' ||
+      (run.status !== 'running' && run.status !== 'draft')) continue
     const code = normalizeTgtCaseCode(run.test_case_code)
-    const status = String(run.status ?? '').toLowerCase()
-    return (
-      suite === 'UTILTS' &&
-      Boolean(code) &&
-      !['completed', 'approved', 'cancelled', 'failed', 'archived'].includes(status)
-    )
-  })
-
-  return normalizeTgtCaseCode(active?.test_case_code ?? null)
+    if (!requested || code === requested) active.push(code)
+  }
+  return active.length === 1 ? active[0] : null
 }
 
 export async function resolveUtiltsRuntimeTestCaseCode(params: {
   sourceMessage: EdielMessageRow
   explicitTestCaseCode?: string | null
 }): Promise<string | null> {
-  const explicit = normalizeTgtCaseCode(params.explicitTestCaseCode)
-  if (explicit) return explicit
-
-  const stored = readTgtCaseCodeFromMessageContext(params.sourceMessage)
-  if (stored) return stored
-
-  if (String(params.sourceMessage.environment ?? '').toLowerCase() !== 'test') return null
-  if (String(params.sourceMessage.message_family ?? '').toUpperCase() !== 'UTILTS') return null
-
-  // In TGT the portal does not put "U2.1.8b" in the EDIFACT payload itself.
-  // Therefore the production-safe resolver can only infer b-test behavior from
-  // the currently active UTILTS test run stored in our own TGT runner context.
-  const companyId = params.sourceMessage.company_id
-  if (!companyId) throw new Error('UTILTS testmeddelande saknar tenantkoppling')
-  return resolveActiveUtiltsTgtCaseCodeFromRuns(companyId)
+  const source = params.sourceMessage
+  if (source.environment !== 'test' || source.message_family !== 'UTILTS') return null
+  if (!source.company_id?.trim()) throw new Error('UTILTS testmeddelande saknar tenantkoppling')
+  const cases = utiltsTgtSelections(source.parsed_payload, source.validation_report, { testCaseCode: params.explicitTestCaseCode })
+  if (cases.size > 1) return null
+  return resolveActiveUtiltsTgtCaseCodeFromRuns(source.company_id, [...cases][0])
 }
 
-export function isUtiltsBTestCaseMessage(message: EdielMessageRow): boolean {
-  return shouldUseTransactionScopedPositiveAperak({ sourceMessage: message })
+export function isUtiltsBTestCaseMessage(message: EdielMessageRow, testCaseCode?: string | null): boolean {
+  return !!utiltsTgtReplyCase(message, 'utilts_err', testCaseCode)
 }
 
 export function shouldCreatePositiveAperakPerTransaction(params: {
@@ -847,51 +911,59 @@ export async function createUtiltsRuntimeAcks(params: {
     return createdIds
   }
 
+  // Legacy path without per-IDE dispositions. Check the tenant's active
+  // run before creating a single draft. Never split by the number or order
+  // of error codes, which need not correspond to the physical IDE groups.
+  const targetsFor = async (reply: 'positive_aperak' | 'negative_aperak' | 'utilts_err') => {
+    const source = params.sourceMessage
+    if (hasSyntaxRejection || !source.company_id || !normalizeTgtCaseCode(params.testCaseCode)) return []
+    const selected = utiltsTgtReplyCase(source, reply, params.testCaseCode)
+    if (!selected || !await resolveActiveUtiltsTgtCaseCodeFromRuns(source.company_id, selected)) return []
+    return getUtiltsAckTransactionTargets(source)
+  }
+  const splitIssues = <T extends { referenceNumber?: string | null; lineItemReference?: string | null }>(
+    targets: ReturnType<typeof getUtiltsAckTransactionTargets>, issues: readonly T[],
+  ) => {
+    const ref = (issue: T) => physicalUtiltsReference(issue.referenceNumber) ?? physicalUtiltsReference(issue.lineItemReference)
+    if (issues.some(issue => physicalUtiltsReference(issue.referenceNumber) !== null &&
+      physicalUtiltsReference(issue.lineItemReference) !== null && issue.referenceNumber !== issue.lineItemReference)) return []
+    if (issues.some(issue => ref(issue) !== null && !targets.some(target => target.reference === ref(issue)))) return []
+    const groups = targets.map(({ reference }) => ({
+      reference, own: issues.filter(issue => ref(issue) === null || ref(issue) === reference),
+    }))
+    return groups.every(group => group.own.length > 0) ? groups : []
+  }
+
   if (params.ackPlan.shouldSendUtiltsErr) {
     const codes = params.ackPlan.utiltsErrCodes.length > 0 ? params.ackPlan.utiltsErrCodes : ['E14']
-    const utiltsErrMessages = isUtiltsBTestCaseMessage(params.sourceMessage) ? codes : [codes.join('|')]
-
-    for (const messageText of utiltsErrMessages) {
+    const groups = splitIssues(await targetsFor('utilts_err'), params.ackPlan.utiltsErrDetails ?? [])
+    const complete = groups.length && groups.every(group => group.own.every(detail => codes.includes(detail.code))) &&
+      codes.every(code => groups.some(group => group.own.some(detail => detail.code === code)))
+    const replies = complete ? groups.map(({ reference, own }) => ({
+      ackScope: 'transaction' as const, relatedTransactionReference: reference, messageText: own.map(detail => detail.code).join('|'),
+    })) : [{ messageText: codes.join('|') }]
+    for (const reply of replies) {
       const utiltsErr = await createAckIfMissing({
-        actorUserId: params.actorUserId,
-        sourceMessage: params.sourceMessage,
-        ackFamily: 'UTILTS_ERR',
-        outcome: 'negative',
-        messageText,
+        actorUserId: params.actorUserId, sourceMessage: params.sourceMessage,
+        ackFamily: 'UTILTS_ERR', outcome: 'negative', ...reply,
       })
       createdIds.push(utiltsErr.id)
     }
   }
 
   if (params.ackPlan.shouldSendAperak && params.ackPlan.aperakOutcome) {
-    const transactionScoped = shouldCreatePositiveAperakPerTransaction({
-      sourceMessage: params.sourceMessage,
-      outcome: params.ackPlan.aperakOutcome,
-      testCaseCode: params.testCaseCode ?? null,
-    })
-
-    if (transactionScoped) {
-      for (const target of getUtiltsAckTransactionTargets(params.sourceMessage)) {
-        const aperak = await createAckIfMissing({
-          actorUserId: params.actorUserId,
-          sourceMessage: params.sourceMessage,
-          ackFamily: 'APERAK',
-          outcome: params.ackPlan.aperakOutcome,
-          messageText: params.ackPlan.reason,
-          applicationErrors: params.ackPlan.aperakApplicationErrors,
-          ackScope: 'transaction',
-          relatedTransactionReference: target.reference,
-        })
-        createdIds.push(aperak.id)
-      }
-    } else {
+    const outcome = params.ackPlan.aperakOutcome
+    const errors = params.ackPlan.aperakApplicationErrors
+    const targets = await targetsFor(outcome === 'positive' ? 'positive_aperak' : 'negative_aperak')
+    const groups = outcome === 'positive' ? targets.map(({ reference }) => ({ reference, own: errors }))
+      : splitIssues(targets, errors ?? [])
+    const replies = groups.length ? groups.map(({ reference, own }) => ({
+      ackScope: 'transaction' as const, relatedTransactionReference: reference, applicationErrors: own,
+    })) : [{ applicationErrors: errors }]
+    for (const reply of replies) {
       const aperak = await createAckIfMissing({
-        actorUserId: params.actorUserId,
-        sourceMessage: params.sourceMessage,
-        ackFamily: 'APERAK',
-        outcome: params.ackPlan.aperakOutcome,
-        messageText: params.ackPlan.reason,
-        applicationErrors: params.ackPlan.aperakApplicationErrors,
+        actorUserId: params.actorUserId, sourceMessage: params.sourceMessage,
+        ackFamily: 'APERAK', outcome, messageText: params.ackPlan.reason, ...reply,
       })
       createdIds.push(aperak.id)
     }
@@ -1000,6 +1072,9 @@ async function readE66RequestPeriodMatch(
       const start = typeof data.requestedFrom === 'string' ? Date.parse(data.requestedFrom) : NaN
       const end = typeof data.requestedUntil === 'string' ? Date.parse(data.requestedUntil) : NaN
       if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new Error('ediel_sent_e73_period_invalid')
+      // Never use a period from another role or party. Older RPC results
+      // without a binding must follow the existing request-review path.
+      if (!matchesSentE73Reply(message, request.id, data.replyBinding)) return unresolved
       return {
         sentPeriod: {from: new Date(start).toISOString(), until: new Date(end).toISOString()},
         disjoint: periods.every(period => Date.parse(period.end) <= start || Date.parse(period.start) >= end),
@@ -1065,6 +1140,9 @@ export async function readInboundUtiltsCanonicalLinks(params: {
 }): Promise<InboundUtiltsCanonicalLinks> {
   const {message} = params
   const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
+  if (manualS07(message, provisionalRuntime?.facts.messageCode)) {
+    return { meteringPointId: null, siteAndCustomer: null, matchedDataRequest: null, requestReview: null, sentRequestPeriod: null }
+  }
   const isE66 = provisionalRuntime?.facts.messageCode==='E66' && Boolean(message.company_id)
   const physicalMatches = params.transactionMatches?.filter(match => match.externalMeteringPointId) ?? []
   const physicalPoints = new Set(physicalMatches.map(match => match.meteringPointId))
@@ -1114,6 +1192,7 @@ export async function persistUtiltsSourceLink(params: {
   message: EdielMessageRow
   links: InboundUtiltsCanonicalLinks
 }) {
+  if (manualS07(params.message)) return
   const {siteAndCustomer, matchedDataRequest, meteringPointId} = params.links
   await linkEdielMessage({
     actorUserId: params.actorUserId,
@@ -1138,6 +1217,6 @@ export async function linkInboundUtiltsMessageCanonically(params: {
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
     projection: params.projection,
   })
-  if (params.persistSourceLink !== false) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
+  if (params.persistSourceLink !== false && !manualS07(params.message, params.projection?.facts.messageCode)) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
   return links
 }

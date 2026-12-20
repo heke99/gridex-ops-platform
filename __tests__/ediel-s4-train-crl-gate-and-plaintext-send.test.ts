@@ -4,6 +4,7 @@
 // sendEdielMessageViaSmtp. Verklig sändväg med verklig routepolicy; register,
 // källkvalificering, journal och leverantör är deklarerade enhetsgränser.
 // Syntetiskt material, inga nätverksanrop. SQL-spärren i stage_v1 provas inte här.
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,22 +23,39 @@ const io = vi.hoisted(() => ({
   events: [] as Record<string, unknown>[],
   dispatches: [] as Array<{ input: Record<string, unknown>; mimeMode: string; transportException: unknown }>,
   order: [] as string[],
+  recipients: [] as Array<ReturnType<typeof leaf>>,
+  enter: null as ((input: Record<string, unknown>) => void) | null,
+  onAgreementRead: null as (() => void) | null,
+  onTrustRead: null as (() => void) | null,
   realRouteSecurity: false,
   rpcError: null as string | null,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
+    const filters: Array<[string, unknown]> = []
     const rows = (): Record<string, unknown>[] => {
+      if (['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)) {
+        expect(filters).toContainEqual(['company_id', uid(2)])
+      }
+      const scope = {company_id:uid(2), customer_id:uid(41), site_id:uid(42), metering_point_id:uid(43), requested_start_date:'2027-01-15'}
+      if (table === 'customers') return [{company_id:uid(2),id:uid(41),customer_type:'private'}]
+      if (table === 'customer_contracts') return [{...scope,id:uid(44),signed_at:'2026-09-01T00:00:00Z',status:'signed',requested_start_mode:'specific_date'}]
+      if (table === 'supplier_switch_requests') return [{...scope,id:uid(45),grid_owner_id:uid(46),customer_contract_id:uid(44),status:'queued',lifecycle_blocked:false,outbound_z03_message_id:uid(1),request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}]
       if (table === 'ediel_route_profiles') return io.route ? [io.route as unknown as Record<string, unknown>] : []
       if (table === 'ediel_certificates') return io.certificates
       if (['ediel_test_run_messages', 'ediel_counterparties', 'ediel_mailboxes'].includes(table)) return []
       if (table === 'ediel_messages') return []
       throw Error(`UNDECLARED_TABLE:${table}`)
     }
-    const result = () => ({ data: rows(), error: null })
+    const result = () => {
+      const scoped = ['customers', 'customer_contracts', 'supplier_switch_requests'].includes(table)
+      const data = rows().filter(row => !scoped || filters.every(([key, value]) => row[key] === value))
+      return { data, error: null }
+    }
     const q: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+    for (const method of ['select', 'or', 'in', 'not', 'is', 'order', 'limit']) q[method] = () => q
+    q.eq = (key: string, value: unknown) => { filters.push([key, value]); return q }
     q.update = () => { if (table !== 'ediel_messages') throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`); io.order.push('update:ediel_messages'); return q }
     q.insert = () => { throw Error(`UNEXPECTED_DATABASE_WRITE:${table}`) }
     q.maybeSingle = async () => ({ data: result().data[0] ?? null, error: null })
@@ -85,18 +103,47 @@ vi.mock('@/lib/ediel/transport/index.part-1', async importOriginal => {
     // The route certificate checks are real for the plaintext cases and a declared
     // boundary for the CRL cases, whose subject is the gate after them.
     assertRouteTransportSecurity: async (params: Parameters<typeof actual.assertRouteTransportSecurity>[0]) => io.realRouteSecurity ? actual.assertRouteTransportSecurity(params) : undefined,
+    encryptSmimeEnvelopedData: async () => Buffer.from('synthetic'),
+    inspectCmsRecipientInfo: async () => ({ expectedReceiverPresent: true, serialNumbers: ['01'] }),
     storeTransportPayloadSnapshot: async () => undefined }
 })
 vi.mock('@/lib/ediel/security/certificateTrust', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/security/certificateTrust')>(),
-  resolveEdielCertificateTrustAuthority: async (scope: unknown) => { io.authorityReads.push(scope); return io.authority },
+  resolveEdielCertificateTrustAuthority: async (scope: unknown) => { io.authorityReads.push(scope); io.onTrustRead?.(); return io.authority },
+}))
+// Supply matching synthetic AV07 evidence so the CRL scenarios reach their own gate.
+vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', () => ({
+  assertSealedE73Agreement: async () => {
+    io.onAgreementRead?.()
+    return {
+      profileId: io.route?.id, certificateId: io.route?.receiver_certificate_id ?? null,
+      authority: { test: 'AV07' },
+      fingerprints: io.recipients.map(leaf => leaf.id + ':' + leaf.fingerprintSha256).sort(),
+    }
+  },
 }))
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
-  resolveOutboundRecipientCertificate: async () => { io.order.push('recipient-resolution'); throw Error('UNIT_RECIPIENT_RESOLUTION_REACHED') },
+  resolveOutboundRecipientCertificate: async () => {
+    io.order.push('recipient-resolution')
+    if (!io.recipients.length) throw Error('UNIT_RECIPIENT_RESOLUTION_REACHED')
+    const recipientCertificates = io.recipients.map(item => ({
+      ...item, trustEvidence: { verified: true, leafFingerprint: item.fingerprintSha256,
+        registrationId: uid(30), registerVersion: 'first', crlSha256: [createHash('sha256').update(crlPem).digest('hex')] },
+    }))
+    return { ...recipientCertificates.find(item => item.id.endsWith('020')), raw: {}, recipientCertificates }
+  },
 }))
+vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({ inspectCmsRecipientCertificateSet: () => ({ expectedReceiverPresent: true }) }))
 vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({
   sendCorrectionFencedEmail: async (input: Record<string, unknown>, context: { mimeMode: string; transportException: unknown }) => {
+    if (context.mimeMode === 'ediel-smime-enveloped') {
+      io.order.push('journal-entry')
+      io.enter?.(input)
+      if (typeof input.finalProviderGate === 'function') await input.finalProviderGate({
+        mode: 'raw', from: input.envelopeFrom, to: input.to, rawBase64: (input.raw as Buffer).toString('base64'),
+      })
+    }
     io.dispatches.push({ input, mimeMode: context.mimeMode, transportException: context.transportException }); io.order.push('dispatch')
     return { accepted: [input.to], rejected: [], messageId: '<unit@example.invalid>', response: '250 ok', dispatchObservedAt: new Date().toISOString() }
   },
@@ -117,9 +164,12 @@ import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const leaf = (n: number, hex: string) => ({
+  id: uid(n), serialNumber: '01', publicCertificatePem: 'synthetic', fingerprintSha256: hex.repeat(64),
+})
 const actor = uid(3)
 type Family = 'PRODAT' | 'UTILTS' | 'CONTRL'
-let dir: string, crlPem: string, thisUpdate: Date, nextUpdate: Date
+let dir: string, crlPem: string, laterPem: string, disjointPem: string, thisUpdate: Date, nextUpdate: Date
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'ediel-s4-train-crl-'))
@@ -132,13 +182,21 @@ beforeAll(() => {
   crlPem = readFileSync(p('crl.pem'), 'utf8')
   const parsed = parseCrl(Buffer.from(crlPem))
   thisUpdate = parsed.thisUpdate; nextUpdate = parsed.nextUpdate!
+  const stamp = (at: number) => new Date(at).toISOString().replace(/\D/g, '').slice(0, 14) + 'Z'
+  const additional = (start: number) => {
+    openssl(['ca', '-config', p('ca.cnf'), '-gencrl', '-crl_lastupdate', stamp(start),
+      '-crl_nextupdate', stamp(nextUpdate.getTime() + 60_000), '-out', p('additional.pem')])
+    return readFileSync(p('additional.pem'), 'utf8')
+  }
+  laterPem = additional(thisUpdate.getTime() + 60_000)
+  disjointPem = additional(nextUpdate.getTime())
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 function original(family: Family): EdielMessageRow {
   const specs = {
     PRODAT: { code: 'Z03', token: 'PRODAT:D:97A:UN:E2SE6A', application: '23-DDQ-PRODAT',
-      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1'] },
+      body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1', 'DTM+92:202701150000:203', 'CCI++Z13', 'CAV+Z22'] },
     UTILTS: { code: 'E73', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
       body: ['BGM+E73::260+DOC+9', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
     CONTRL: { code: 'CONTRL', token: 'CONTRL:2:2:UN:EDIEL2', application: '23-DDQ-PRODAT', body: ['UCI+SOURCE+22222:14+11111:14+7'] },
@@ -148,7 +206,8 @@ function original(family: Family): EdielMessageRow {
     interchangeReference: `S4${family}`, applicationReference: spec.application, environment: 'production',
     acknowledgementRequest: family !== 'CONTRL', createdAt: new Date('2026-09-30T12:00:00Z'),
     messages: [{ messageReference: 'M1', messageTypeToken: spec.token, businessSegments: spec.body }] })
-  return { id: uid(1), company_id: uid(2), direction: 'outbound', environment: 'production', status: 'queued',
+  return { id: uid(1), company_id: uid(2), direction: 'outbound',
+    ...(family === 'PRODAT' ? {customer_id:uid(41),site_id:uid(42),metering_point_id:uid(43),grid_owner_id:uid(46),switch_request_id:uid(45),source_operation_id:uid(45)} : {}), environment: 'production', status: 'queued',
     communication_route_id: uid(4), message_standard: 'edifact', message_family: family, message_code: spec.code,
     message_version: family === 'UTILTS' ? 'E5SE5A' : family === 'CONTRL' ? 'EDIEL2' : 'E2SE6A',
     raw_payload: raw, parsed_payload: {}, receiver_email: 'recipient@example.invalid', sender_email: 'sender@example.invalid',
@@ -165,13 +224,19 @@ function configure(family: Family, mode: 'none' | 'smime', routeCertificateId: s
     allow_unencrypted_production: false, metadata: {} } as unknown as EdielRouteProfileRow
   return io.message
 }
-const authority = (crls: unknown[]) => ({ registrationId: uid(30), companyId: uid(2), environment: 'production', receiverEdielId: '22222', crls })
+const authority = (crls: unknown[]) => ({
+  registrationId: uid(30), registerVersion: 'first', companyId: uid(2), environment: 'production', receiverEdielId: '22222', crls,
+  validFrom: thisUpdate.toISOString(), validTo: nextUpdate.toISOString(),
+  recipientFingerprints: io.recipients.map(item => item.fingerprintSha256),
+})
 const rpc = (name: string) => io.rpcCalls.filter(call => call.name === name)
 const crlAlarms = () => rpc('gridex_raise_ediel_drift_alarm_v1').filter(call => call.args.p_alarm_kind === 'crl_send_stopped')
 const atTime = (value: Date) => vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(value)
 const afterLimit = () => new Date(nextUpdate.getTime() + 1000), beforeLimit = () => new Date(thisUpdate.getTime() + 3_600_000)
 
 beforeEach(() => {
+  io.onAgreementRead = null
+  io.recipients = []; io.enter = null; io.onTrustRead = null
   io.message = null; io.route = null; io.certificates = []; io.authority = null; io.authorityReads = []
   io.rpcCalls = []; io.events = []; io.dispatches = []; io.order = []; io.realRouteSecurity = false; io.rpcError = null
 })
@@ -199,8 +264,8 @@ describe('en kvittensdefinition för beredskap, strypning och CRL', () => {
 
 describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
   it('tidsgränsen är tidigaste nextUpdate; tomt, oläsbart eller blandat underlag ger ingen tidsgräns', () => {
-    expect(effectiveCrlTimeLimit([crlPem])).toEqual({ nextUpdate })
-    expect(effectiveCrlTimeLimit([crlPem, crlPem])).toEqual({ nextUpdate })
+    expect(effectiveCrlTimeLimit([crlPem])).toEqual({ thisUpdate, nextUpdate })
+    expect(effectiveCrlTimeLimit([crlPem, crlPem])).toEqual({ thisUpdate, nextUpdate })
     for (const bad of [[], null, undefined, 'crl', [crlPem, 'not a crl'], [42]]) expect(effectiveCrlTimeLimit(bad)).toBeNull()
   })
 
@@ -219,6 +284,213 @@ describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
     expect(io.dispatches).toEqual([]); expect(io.order).not.toContain('recipient-resolution')
     expect(rpc('gridex_ediel_plaintext_alarm_record_v1')).toEqual([])
     expect(message).toEqual(before)
+  })
+
+  it('C05 kräver en gemensam giltig tid för samtliga listor oberoende av ordning', () => {
+    const expected = { thisUpdate: new Date(thisUpdate.getTime() + 60_000), nextUpdate }
+    expect(effectiveCrlTimeLimit([crlPem, laterPem])).toEqual(expected)
+    expect(effectiveCrlTimeLimit([laterPem, crlPem])).toEqual(expected)
+    expect(effectiveCrlTimeLimit([crlPem, disjointPem])).toBeNull()
+  })
+
+  it('C06 skiljer larmets tid från en okänd kontrolltid och håller fortfarande affären', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    await expect(assertCrlAllowsEncryptedSend({
+      message, receiverEdielId: '22222', actorUserId: actor, now: new Date(NaN),
+    })).rejects.toThrow('crl_missing_encrypted_send_stopped')
+    expect(crlAlarms()).toHaveLength(1)
+    expect(crlAlarms()[0].args).toMatchObject({
+      p_raised_at: beforeLimit().toISOString(), p_details: { checkedAt: null },
+    })
+    expect(io.events).toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ checkedAt: null }) }))
+    expect(io.dispatches).toEqual([])
+  })
+
+  it('C05 håller affären före thisUpdate och går vidare exakt vid start', async () => {
+    configure('UTILTS', 'smime', uid(20))
+    io.authority = authority([crlPem])
+    atTime(new Date(thisUpdate.getTime() - 1))
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toThrow('crl_missing_encrypted_send_stopped')
+    expect(crlAlarms()).toHaveLength(1)
+    expect(io.dispatches).toEqual([])
+    expect(io.order).not.toContain('recipient-resolution')
+    atTime(thisUpdate)
+    await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toThrow('UNIT_RECIPIENT_RESOLUTION_REACHED')
+  })
+
+  it.each(['PRODAT', 'UTILTS'] as const)('R26 håller %s när listan går ut under journalföringen', async family => {
+    const message = configure(family, 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(new Date(nextUpdate.getTime() - 1000))
+    io.enter = () => { vi.setSystemTime(nextUpdate) }
+    const failure = await sendEdielMessageViaSmtp(message, { actorUserId: actor }).catch(error => error)
+    expect(failure).toMatchObject({ disposition: { code: EDIEL_CRL_ENCRYPTED_SEND_STOPPED } })
+    expect(io.order).toContain('journal-entry')
+    expect(io.dispatches).toHaveLength(0)
+    expect(crlAlarms().map(alarm => alarm.args)).toEqual([expect.objectContaining({
+      p_company_id: message.company_id, p_alarm_key: 'receiver:22222', p_raised_at: nextUpdate.toISOString(),
+    })])
+    expect(io.events).toContainEqual(expect.objectContaining({
+      edielMessageId: message.id, eventType: 'manual_note',
+      payload: expect.objectContaining({ block_reason: 'crl_stale_encrypted_send_stopped' }),
+    }))
+  })
+
+  it('R26 läser kontrolltiden efter avslutad hämtning av spärrlistan', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.authority = authority([crlPem])
+    atTime(new Date(nextUpdate.getTime() - 1000))
+    io.onTrustRead = () => { vi.setSystemTime(nextUpdate) }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toThrow('crl_stale_encrypted_send_stopped')
+    expect(crlAlarms()).toHaveLength(1)
+    expect(io.order).not.toContain('recipient-resolution')
+  })
+
+  it('R28 håller endast berört bolag när förtroendeutgåvan försvinner före leverantörsanropet', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = () => { io.authority = null }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toThrow('crl_missing_encrypted_send_stopped')
+    expect(io.dispatches).toHaveLength(0)
+    const other = configure('UTILTS', 'smime', uid(20))
+    other.company_id = uid(12)
+    io.route!.company_id = other.company_id
+    io.authority = { ...authority([crlPem]), companyId: other.company_id }
+    io.enter = null
+    await expect(sendEdielMessageViaSmtp(other, { actorUserId: actor })).resolves.toMatchObject({ delivery: 'new_acceptance' })
+    expect(io.dispatches).toHaveLength(1)
+    expect(crlAlarms().map(alarm => alarm.args.p_company_id)).toEqual([message.company_id])
+    expect(io.authorityReads).toContainEqual({ companyId: other.company_id, receiverEdielId: '22222', environment: 'production' })
+  })
+
+  it.each(['omvalt', 'borttaget', 'nytt', 'rutt'] as const)('C01 håller krypterad affär vid ändrat mottagarset (%s)', async change => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a'), leaf(21, 'b')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = () => {
+      if (change === 'rutt') io.route = { ...io.route!, receiver_certificate_id: uid(99) }
+      if (change === 'omvalt') io.recipients = [leaf(20, 'a'), leaf(21, 'c')]
+      if (change === 'borttaget') io.recipients.pop()
+      if (change === 'nytt') io.recipients.push(leaf(22, 'c'))
+    }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toMatchObject({
+      disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
+    })
+    expect(io.dispatches).toHaveLength(0)
+    expect(crlAlarms()).toHaveLength(0)
+  })
+
+  it.each(['to', 'envelopeFrom', 'raw'])('C01 stoppar ändrad %s vid överlämning av krypterad affär', async key => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = input => { input[key] = key === 'raw' ? Buffer.from('changed') : 'other@example.invalid' }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toMatchObject({
+      disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
+    })
+    expect(io.dispatches).toHaveLength(0)
+  })
+
+  it.each(['id', 'receiver', 'family'] as const)('R28 håller ändrad meddelandeidentitet under journalföringen (%s)', async change => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = () => {
+      if (change === 'id') message.id = uid(99)
+      if (change === 'receiver') message.receiver_ediel_id = '33333'
+      if (change === 'family') message.message_family = 'CONTRL'
+    }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toMatchObject({
+      disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
+    })
+    expect(io.dispatches).toHaveLength(0)
+  })
+
+  it.each(['crl', 'version', 'registration', 'recipient', 'company', 'expired'] as const)(
+    'C05 håller affären om den sista källan avviker från certifikatverifieringen (%s)', async change => {
+      const message = configure('UTILTS', 'smime', uid(20))
+      io.recipients = [leaf(20, 'a')]
+      io.authority = authority([crlPem])
+      atTime(beforeLimit())
+      io.enter = () => {
+        io.onTrustRead = () => {
+          if (change === 'crl') io.authority!.crls = [laterPem]
+          if (change === 'version') io.authority!.registerVersion = 'revised'
+          if (change === 'registration') io.authority!.registrationId = uid(99)
+          if (change === 'recipient') io.authority!.recipientFingerprints = ['c'.repeat(64)]
+          if (change === 'company') io.authority!.companyId = uid(99)
+          if (change === 'expired') io.authority!.validTo = beforeLimit().toISOString()
+        }
+      }
+      await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toMatchObject({
+        disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' },
+      })
+      expect(io.dispatches).toHaveLength(0)
+    },
+  )
+
+  it('stoppar krypterad E73 när spärrlistan löper ut under sista AV07-kontrollen', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(new Date(nextUpdate.getTime() - 1000))
+    const expire = vi.fn(() => { vi.setSystemTime(nextUpdate) })
+    io.enter = () => { io.onAgreementRead = expire }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor }))
+      .rejects.toThrow('crl_stale_encrypted_send_stopped')
+    expect(expire).toHaveBeenCalledOnce()
+    expect(io.dispatches).toHaveLength(0)
+    expect(crlAlarms()).toHaveLength(1)
+  })
+
+  it('R26 prövar tidsgränsen igen efter sista asynkrona kontrollen utan en ny källäsning', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(new Date(nextUpdate.getTime() - 1))
+    const result = await assertCrlAllowsEncryptedSend({
+      message, actorUserId: actor, receiverEdielId: '22222',
+      verifiedRecipients: [{
+        verified: true, registrationId: uid(30), registerVersion: 'first', leafFingerprint: 'a'.repeat(64),
+        crlSha256: [createHash('sha256').update(crlPem).digest('hex')], chainFingerprints: [], verifiedAt: new Date().toISOString(),
+      }],
+    })
+    expect(result?.assertStillCurrent).toBeTypeOf('function')
+    vi.setSystemTime(nextUpdate)
+    await expect(result!.assertStillCurrent!()).rejects.toThrow('crl_stale_encrypted_send_stopped')
+    expect(io.authorityReads).toHaveLength(1)
+    expect(crlAlarms()).toHaveLength(1)
+  })
+
+  it('bevarar certifikatkontrollens stopporsak när spärrlistan fortfarande är aktuell', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = () => { io.recipients = [] }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).rejects.toThrow('UNIT_RECIPIENT_RESOLUTION_REACHED')
+    expect(crlAlarms()).toHaveLength(0)
+    expect(io.dispatches).toHaveLength(0)
+  })
+
+  it('C01 tillåter oförändrat mottagarset i annan ordning och en enda sändning', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a'), leaf(21, 'b')]
+    io.authority = authority([crlPem])
+    atTime(beforeLimit())
+    io.enter = () => { io.recipients.reverse() }
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).resolves.toMatchObject({ delivery: 'new_acceptance' })
+    expect(io.order.filter(x => x === 'recipient-resolution')).toHaveLength(2)
+    expect(io.dispatches).toHaveLength(1)
+    expect(crlAlarms()).toHaveLength(0)
   })
 
   it('exakt på tidsgränsen stoppas sändningen; en sekund före går den vidare', async () => {

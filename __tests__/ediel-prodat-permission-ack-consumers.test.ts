@@ -118,3 +118,31 @@ it('cached code cannot suppress own wire322/324 or manufacture their applicabili
  const d=await resolveAndStoreProdatAperakErrors({message:{...message('Z13'),message_code:'Z15'},testData:scenario()})
  expect(d.errors.filter(e=>['322','324'].includes(e.fieldCode??''))).toEqual([])
 })
+
+it.each(['Z14', 'Z15'])('manual APERAK holds P27 %s sharing before prior lookup or writes', async code => {
+  for (const reasons of [['S19'], ['S17','S19'], ['S19','S17']]) {
+    const lines = reasons.flatMap((reason, i) =>
+      object(code, reason, 'A74', code === 'Z15' ? 'B79' : null, String(i + 1), 'CASE' + i))
+    const m = message(code, reasons[0], null, null, alphabets[0], lines)
+    m.raw_payload = m.raw_payload!.replace('E2SE6A', 'E2SE7A')
+      .replaceAll('20260917', '20270415').replaceAll('20261001', '20270501').replace('260917', '270415')
+    await expect(run(m)).rejects.toMatchObject({ message: 'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED' })
+  }
+  expect(state.contextCalls).toBe(0)
+  expect(state.writes).toEqual([])
+  expect(state.events).toEqual([])
+})
+
+it('manual APERAK honours explicit P26 sharing while preserving field evidence and ordinary S17', async () => {
+  const ordinary = message('Z14', 'S17', 'A74', null)
+  const sharing = { ...message('Z14', 'S17', 'X99', null), message_intent: 'energy_sharing' }
+  // The earlier family-neutral check also serves CONTRL and must stay available.
+  expect(validateProdatPermissionMessage({ message: sharing }).handled).toBe(true)
+  await expect(run(sharing)).rejects.toMatchObject({
+    message: 'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED',
+    permissionFieldAssessment: { applicationErrors: [{ fieldCode: '322', ercCode: '42' }] },
+  })
+  expect(state.contextCalls).toBe(0)
+  expect(state.events).toEqual([])
+  await expect(run(ordinary)).resolves.toMatchObject({ outcome: 'positive' })
+})

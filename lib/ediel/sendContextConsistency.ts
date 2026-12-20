@@ -1,3 +1,5 @@
+import { recordScopedEdielManualNote } from '@/lib/ediel/scopedManualNote'
+import { isBoundEdielAck, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow, EdielRouteProfileRow, EdielTestRunMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import {
@@ -70,6 +72,10 @@ async function listLinkedTestRuns(messageId: string): Promise<EdielTestRunRow[]>
 }
 
 async function getRouteProfileForMessage(message: EdielMessageRow, run: EdielTestRunRow | null): Promise<EdielRouteProfileRow | null> {
+  // The manual dispatcher forwards this profile's MIME decision to SMTP.
+  // Never substitute a different process or a linked run for a bound reply.
+  if (isBoundEdielAck(message)) return (await resolveQueuedEdielAckRoute(message)).profile
+
   if (message.communication_route_id) {
     let query = supabaseService
       .from('ediel_route_profiles')
@@ -291,28 +297,21 @@ export async function assertEdielSendContextConsistency(params: {
     smtpMimeModeOverride: params.smtpMimeModeOverride,
   })
   if (!result.ok) {
-    try {
-      await supabaseService.from('ediel_message_events').insert({
-        ediel_message_id: params.message.id,
-        message_id: params.message.id,
-        event_type: 'manual_note',
-        event_status: 'error',
-        message: `Sending blocked by Ediel send consistency: ${result.blockingIssues.map((issue) => issue.message).join(' ')}`,
-        payload: {
-          phase: 'send_context_consistency',
-          selectedEncryptionMode: result.selectedEncryptionMode,
-          resolvedEncryptionMode: result.resolvedEncryptionMode,
-          resolvedSmtpMimeMode: result.resolvedSmtpMimeMode,
-          linkedTestRunIds: result.linkedTestRunIds,
-          routeProfileId: result.routeProfileId,
-          communicationRouteId: result.communicationRouteId,
-          issues: result.blockingIssues,
-        },
-        created_by: params.actorUserId ?? null,
-      })
-    } catch {
-      // Send blocking is authoritative; audit persistence is best effort.
-    }
+    await recordScopedEdielManualNote(params.message, {
+      event_status: 'error',
+      message: `Sending blocked by Ediel send consistency: ${result.blockingIssues.map((issue) => issue.message).join(' ')}`,
+      payload: {
+        phase: 'send_context_consistency',
+        selectedEncryptionMode: result.selectedEncryptionMode,
+        resolvedEncryptionMode: result.resolvedEncryptionMode,
+        resolvedSmtpMimeMode: result.resolvedSmtpMimeMode,
+        linkedTestRunIds: result.linkedTestRunIds,
+        routeProfileId: result.routeProfileId,
+        communicationRouteId: result.communicationRouteId,
+        issues: result.blockingIssues,
+      },
+      created_by: params.actorUserId ?? null,
+    })
     throw new Error(result.blockingIssues.map((issue) => issue.message).join(' '))
   }
   return result

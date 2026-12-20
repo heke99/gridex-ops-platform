@@ -1,4 +1,5 @@
 // masterplan: SC-021
+import { instantMicros } from '@/lib/time/instantMicros'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,6 +39,16 @@ vi.mock('@/lib/supabase/service', () => {
     contains(key: string, value: Row) { this.filters.push(row => Object.entries(value).every(([k, v]) => (row[key] as Row | undefined)?.[k] === v)); return this }
     or(expression: string) {
       const alternatives = expression.split(',').map(part => {
+        const time = /^(valid_from\.lte|valid_to\.gt)\.(.+)$/.exec(part)
+        if (time) {
+          const start = time[1] === 'valid_from.lte'
+          const at = instantMicros(time[2])
+          if (at === null) throw Error('Invalid validity filter')
+          return (row: Row) => {
+            const stamp = instantMicros(String(row[start ? 'valid_from' : 'valid_to']))
+            return stamp !== null && (start ? stamp <= at : stamp > at)
+          }
+        }
         const match = /^([^.]+)\.(eq|is|lt)\.(.*)$/.exec(part)
         if (!match) throw Error(`Undeclared OR ${expression}`)
         const [, key, op, value] = match
@@ -223,7 +234,7 @@ beforeEach(() => {
   // External configuration is prospective and scoped to the original APP.
   // A generic NULL/NULL profile is eligible, but every competitor must count.
   port.tables.ediel_route_profiles = [{ id: ownerId(702), communication_route_id: ownerId(701), company_id: company,
-    environment: 'test', is_enabled: true, is_active: true, application_reference: '23-DGI-PRODAT', message_family: null, business_code: null }]
+    environment: 'test', direction: null, valid_from: null, valid_to: null, is_enabled: true, is_active: true, application_reference: '23-DGI-PRODAT', message_family: null, business_code: null }]
   port.tables.ediel_route_runtime_v = [{ route_profile_id: ownerId(702), communication_route_id: ownerId(701), company_id: company, environment: 'test', is_enabled: true, transport_type: 'smtp', message_standard: 'edifact', payload_format: 'edifact', receiver_ediel_id: '12345', application_reference: '23-DGI-PRODAT', message_family: null, business_code: null, ack_mode: 'default' }]
   port.tables.grid_owners[0].company_id = company
   port.tables.ediel_messages = []; port.tables.ediel_message_events = []; port.tables.ediel_outbox = []

@@ -6,6 +6,7 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
+import { belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -188,6 +189,20 @@ function buildMockBody(
     ];
   }
 
+  if (step.family === "PRODAT" && step.code === "Z14") {
+    const variant = step.z14Variants?.[0];
+    if (!variant) throw new Error("Z14-provet saknar variant.");
+    const reason = { Z14V: "S17", Z14VH: "S18", Z14N: "Z96" }[variant];
+    return [
+      `BGM+Z14+TGT-PORTAL-Z14-${refs.transactionRef}+9`,
+      `DTM+137:${refs.longDate}:102`,
+      "LIN+1",
+      "CCI++Z13", `CAV+${reason}`,
+      "CCI++Z23", variant === "Z14N" ? "CAV+A76" : "CAV+A74",
+      `RFF+LI:${refs.transactionRef}`,
+    ];
+  }
+
   if (step.family === "PRODAT") {
     return [
       `BGM+${step.code}+TGT-PORTAL-${step.code}-${refs.transactionRef}+9`,
@@ -354,7 +369,7 @@ async function getRunEvaluation(
     listEdielTestRunMessages({ companyId, testRunId }),
   ]);
   const run = runs.find((candidate) => candidate.id === testRunId);
-  if (!run || run.company_id!==companyId) throw new Error("TGT-run saknas eller är arkiverad.");
+  if (!run || !eligibleTgtRun(run, companyId)) throw new Error("TGT-run saknas eller är arkiverad.");
 
   const linkedRows = await listEdielMessagesByIds(
     links.map((link) => link.ediel_message_id),
@@ -599,6 +614,27 @@ export async function createMockPortalMessageForNextStep(params: {
     };
   }
 
+  // Resolve the synthetic variant from the registered run, never a title
+  // or an arbitrary message. This is still mock-only test data.
+  let mockStep = step;
+  if (step.family === "PRODAT" && step.code === "Z14") {
+    const run = evaluation.testRun;
+    const registered = getEdielTgtTestCaseByCode(run.test_suite, run.role_code, run.test_case_code);
+    const variants = registered?.expectedSteps.find(candidate =>
+      candidate.family === "PRODAT" && candidate.code === "Z14" && candidate.actor === "portal"
+    )?.z14Variants;
+    if (!variants?.length || registered?.testCaseCode !== evaluation.definition.testCaseCode) {
+      return {
+        testRunId: params.testRunId,
+        action: "blocked",
+        messageId: null,
+        stepNo: step.stepNo,
+        description: "Z14-varianten kan inte bestämmas för provet.",
+      };
+    }
+    mockStep = { ...step, z14Variants: variants };
+  }
+
   const runtimeSuite = runtimeSuiteForRun(evaluation.testRun);
   const systemTestContext = await requireEdielSystemTestRuntimeContext({
     companyId: evaluation.testRun.company_id,
@@ -611,7 +647,7 @@ export async function createMockPortalMessageForNextStep(params: {
       actorUserId: params.actorUserId,
       testRun: evaluation.testRun,
       evaluation,
-      step,
+      step: mockStep,
       systemTestContext,
     }),
   );
@@ -658,6 +694,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
   if (params.edielMessage.environment !== "test" || params.edielMessage.test_flag !== 1) {
     throw new Error("production_message_cannot_be_tgt_evidence");
   }
+  if (!eligibleTgtMessage(params.edielMessage, params.companyId)) return null;
   const [runs, messages] = await Promise.all([
     listEdielTestRuns({ scope: "tenant", companyId: params.companyId }),
     listEdielMessages({ companyId: params.companyId, limit: 300 }),
@@ -666,22 +703,13 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
     .trim()
     .toUpperCase();
   const activeRuns = runs.filter(
-    (run) => run.status === "running" || run.status === "draft",
+    (run) => eligibleTgtRun(run, params.companyId) && (run.status === "running" || run.status === "draft"),
   );
-  const prioritizedRuns = explicitCode
-    ? [
-        ...activeRuns.filter(
-          (run) =>
-            String(run.test_case_code ?? "").toUpperCase() === explicitCode,
-        ),
-        ...activeRuns.filter(
-          (run) =>
-            String(run.test_case_code ?? "").toUpperCase() !== explicitCode,
-        ),
-      ]
-    : activeRuns;
-
-  for (const run of prioritizedRuns) {
+  const isZ14 = params.edielMessage.message_family === "PRODAT" &&
+    params.edielMessage.message_code === "Z14";
+  let selected: { run: EdielTestRunRow; matchingStep: EdielTgtExpectedStep } | undefined;
+  for (const run of activeRuns) {
+    if (explicitCode && String(run.test_case_code ?? "").toUpperCase() !== explicitCode) continue;
     const evaluation = evaluateEdielTgtRun(run, messages);
     if (!evaluation.definition) continue;
 
@@ -700,34 +728,33 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
         step.outcome !== params.edielMessage.ack_outcome
       )
         return false;
-      return true;
+      return belongsToTgtStep(params.edielMessage, run, step) && matchesTgtVariant(params.edielMessage, step);
     });
 
     if (!matchingStep) continue;
-    if (
-      explicitCode &&
-      String(run.test_case_code ?? "").toUpperCase() !== explicitCode
-    )
-      continue;
-
-    await attachEdielMessageToTestRun({
-      companyId: params.companyId,
-      testRunId: run.id,
-      edielMessageId: params.edielMessage.id,
-      stepNo: matchingStep.stepNo,
-      expectedDirection: matchingStep.direction,
-      expectedFamily: matchingStep.family,
-      expectedCode: matchingStep.code,
-    });
-
-    return {
-      testRunId: run.id,
-      action: "linked_imported_message",
-      messageId: params.edielMessage.id,
-      stepNo: matchingStep.stepNo,
-      description: `Importerad fil kopplades automatiskt till ${run.test_suite}/${run.test_case_code} steg ${matchingStep.stepNo}.`,
-    };
+    // E6 and 8.1.2 both take Z14N. Run order cannot decide which ACK is due.
+    if (selected) return null;
+    selected = { run, matchingStep };
+    if (!isZ14) break;
   }
 
-  return null;
+  if (!selected) return null;
+  const { run, matchingStep } = selected;
+  await attachEdielMessageToTestRun({
+    companyId: params.companyId,
+    testRunId: run.id,
+    edielMessageId: params.edielMessage.id,
+    stepNo: matchingStep.stepNo,
+    expectedDirection: matchingStep.direction,
+    expectedFamily: matchingStep.family,
+    expectedCode: matchingStep.code,
+  });
+
+  return {
+    testRunId: run.id,
+    action: "linked_imported_message",
+    messageId: params.edielMessage.id,
+    stepNo: matchingStep.stepNo,
+    description: `Importerad fil kopplades automatiskt till ${run.test_suite}/${run.test_case_code} steg ${matchingStep.stepNo}.`,
+  };
 }

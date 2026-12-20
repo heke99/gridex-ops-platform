@@ -1,4 +1,5 @@
 // masterplan: U-13, AT-U-13, SC-045, SC-047, SC-048
+import { instantMicros } from '@/lib/time/instantMicros'
 import { createHash, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { utiltsErrGatewayFixture } from './helpers/utiltsErrGatewayFixture'
@@ -44,6 +45,16 @@ vi.mock('@/lib/supabase/service', () => {
     }
     or(expression: string) {
       const options = expression.split(',').map(part => {
+        const time = /^(valid_from\.lte|valid_to\.gt)\.(.+)$/.exec(part)
+        if (time) {
+          const start = time[1] === 'valid_from.lte'
+          const at = instantMicros(time[2])
+          if (at === null) throw Error('Invalid validity filter')
+          return (row: Row) => {
+            const stamp = instantMicros(String(row[start ? 'valid_from' : 'valid_to']))
+            return stamp !== null && (start ? stamp <= at : stamp > at)
+          }
+        }
         const match = /^([^.]+)\.(eq|is)\.(.*)$/.exec(part)
         if (!match || match[2] === 'is' && match[3] !== 'null') throw Error(`unexpected_or:${expression}`)
         const [, key, operation, expected] = match
@@ -65,6 +76,7 @@ vi.mock('@/lib/supabase/service', () => {
         const rows = database.tables.get(this.table)
         if (!rows) throw Error(`unexpected_table:${this.table}`)
         let data: Row[]
+        let exactCount: number | undefined
         if (this.mode === 'insert') {
           const payloads = Array.isArray(this.payload) ? this.payload : [this.payload]
           if (this.table === 'ediel_messages' && payloads.some(row =>
@@ -84,13 +96,16 @@ vi.mock('@/lib/supabase/service', () => {
           rows.push(...data)
           if(this.table==='ediel_messages')for(const row of data)database.bornOriginals.set(String(row.id),structuredClone(row))
         } else {
-          data = rows.filter(row => this.filters.every(filter => filter(row))).slice(0, this.cap)
+          const matches = rows.filter(row => this.filters.every(filter => filter(row)))
+          // PostgREST reports the exact filtered total before pagination.
+          if (this.mode === 'read') exactCount = matches.length
+          data = matches.slice(0, this.cap)
           if (this.mode === 'update') data.forEach(row => Object.assign(row, this.payload))
         }
         if (this.one && this.mode === 'read' && data.length > 1) {
-          return { data: null, error: { code: 'PGRST116', message: 'Multiple rows cannot be returned as one JSON object' }, count: data.length }
+          return { data: null, error: { code: 'PGRST116', message: 'Multiple rows cannot be returned as one JSON object' }, count: exactCount ?? data.length }
         }
-        return { data: this.one ? data[0] ?? null : data, error: null, count: data.length }
+        return { data: this.one ? data[0] ?? null : data, error: null, count: exactCount ?? data.length }
       }).then(resolve, reject)
     }
   }
@@ -265,16 +280,16 @@ function seed(transactions: Parameters<typeof utiltsErrGatewayFixture>[0]['trans
     ediel_outbox: [],
     company_memberships:[{company_id:company,user_id:actor,status:'active',is_active:true,accepted_at:`${date}T00:00:00Z`}],
     user_profiles:[{id:actor,user_status:'active'}],
-    ediel_actor_settings: [{ id: actor, company_id: company, environment: 'test', is_active: true, ediel_id: '21660', sender_subaddress: 'DDQ' }],
+    ediel_actor_settings: [{ id: actor, company_id: company, environment: 'test', is_active: true, ediel_id: '21660', actor_role: 'supplier', sender_subaddress: 'DDQ' }],
     tenant_ediel_profiles: [{ id: randomUUID(), company_id: company, environment: 'test', market: 'electricity', is_enabled: true }],
     tenant_actor_identifiers: [{ id: randomUUID(), company_id: company, environment: 'test', actor_id: actor, identifier_type: 'EdielId', identifier_value: '21660' }],
-    tenant_actor_roles: [{ id: randomUUID(), company_id: company, environment: 'test', actor_id: actor, role_code: 'DDQ' }],
+    tenant_actor_roles: [{ id: randomUUID(), company_id: company, environment: 'test', actor_id: actor, role_code: 'electricity_supplier' }],
     tenant_counterparty_relations: [],
     communication_routes: [{ id: route, company_id: company, route_name: 'Synthetic local route', is_active: true, route_scope: 'ediel_ack', environment_type: 'bilateral_test', grid_owner_id: null, target_system: 'synthetic-local-only' }],
     // Prospective external configuration, not source/ACK authority. One
     // explicitly generic profile can carry all reply families for this APP.
     ediel_route_profiles: [{ id: profile, communication_route_id: route, company_id: company, environment: 'test',
-      is_enabled: true, is_active: true, application_reference: source.application_reference, message_family: null, business_code: null }],
+      direction: null, valid_from: null, valid_to: null, is_enabled: true, is_active: true, application_reference: source.application_reference, message_family: null, business_code: null }],
     ediel_route_runtime_v: [{ communication_route_id: route, company_id: company, route_profile_id: profile, environment: 'test',
       is_enabled: true, application_reference: source.application_reference, message_family: null, business_code: null }],
   })) database.tables.set(table, rows as Row[])
@@ -283,6 +298,35 @@ function seed(transactions: Parameters<typeof utiltsErrGatewayFixture>[0]['trans
   const acks = () => database.tables.get('ediel_messages')!.filter(row => row.direction === 'outbound')
   return { source, runtime, actor, finalize, acks, reservations }
 }
+
+it.each([
+  ['missing actor role', 'ediel_actor_settings', { actor_role: null }, 'Ingen aktiv ediel_actor_settings'],
+  ['wire subaddress as role', 'tenant_actor_roles', { role_code: 'DDQ' }, 'canonical_actor_market_role_missing:supplier'],
+] as const)('actual ERR gateway refuses %s before ACK effects', async (_label, table, delta, reason) => {
+  const f = seed([{ reference: 'ROLE-REFUSAL', outcome: 'processability_rejected' }])
+  Object.assign(database.tables.get(table)![0], delta)
+  const before = structuredClone([...database.tables]), originals = structuredClone([...database.bornOriginals])
+  const draft = buildUtiltsErrDraft({ actorUserId: f.actor, sourceMessage: f.source, messageText: 'E87', relatedTransactionReference: 'ROLE-REFUSAL' })
+  await expect(createCanonicalAckMessage({ actorUserId: f.actor, sourceMessage: f.source, ackFamily: 'UTILTS_ERR', outcome: 'negative', draft }))
+    .rejects.toThrow(reason)
+  expect([...database.tables]).toEqual(before)
+  expect([...database.bornOriginals]).toEqual(originals)
+  expect(f.acks()).toEqual([])
+})
+
+it('actual ERR gateway refuses two active supplier profiles before ACK effects', async () => {
+  const f = seed([{ reference: 'PROFILE-PAGE', outcome: 'processability_rejected' }])
+  const profiles = database.tables.get('ediel_actor_settings')!
+  profiles.push({ ...profiles[0], id: randomUUID() })
+  const before = structuredClone([...database.tables]), originals = structuredClone([...database.bornOriginals])
+  const draft = buildUtiltsErrDraft({ actorUserId: f.actor, sourceMessage: f.source, messageText: 'E87', relatedTransactionReference: 'PROFILE-PAGE' })
+  await expect(createCanonicalAckMessage({ actorUserId: f.actor, sourceMessage: f.source, ackFamily: 'UTILTS_ERR', outcome: 'negative', draft }))
+    .rejects.toThrow('ambiguous_active_tenant_ediel_actor_setting')
+  expect([...database.tables]).toEqual(before)
+  expect([...database.bornOriginals]).toEqual(originals)
+  expect(f.acks()).toEqual([])
+})
+
 
 it.each([
   ['tenant', { company_id: 'foreign' }],

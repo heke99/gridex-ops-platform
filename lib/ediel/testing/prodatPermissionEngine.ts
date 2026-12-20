@@ -1,3 +1,4 @@
+import { selectRuleProfile } from '@/lib/ediel/rulebook/ruleProfileSelector'
 import {selectedProdatAckFromPayload,assertSelectedProdatAckReady} from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
 import {permissionAckFieldsFromPayload,assertPermissionAckFieldsReady} from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import { readProdatParty } from '@/lib/ediel/prodat/prodatPartyFields'
@@ -394,6 +395,7 @@ function buildPermissionValidationResult(params: {
 }
 
 export function validateProdatPermissionMessage(params: {
+  ackFamily?: 'APERAK'
   message: EdielMessageRow
   testData?: EdielTgtCaseTestData | null
 }): ProdatPermissionValidationResult {
@@ -408,6 +410,13 @@ export function validateProdatPermissionMessage(params: {
   }
   try { assertSelectedProdatAckReady(selected) } catch(error) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), {permissionFieldAssessment:assessment})
+  }
+  // Only the APERAK decision is held here. The earlier, family-neutral
+  // assessment also serves technical CONTRL and must retain field evidence.
+  if (params.ackFamily === 'APERAK' && selectRuleProfile({ message: params.message }).requiresSharingReview) {
+    throw Object.assign(new Error('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED'), {
+      permissionFieldAssessment: assessment, selectedFieldAssessment: selected,
+    })
   }
   const code=assessment.code
   const issues:ProdatPermissionDecisionIssue[]=[...assessment.applicationErrors,...selected.applicationErrors].map(error=>({

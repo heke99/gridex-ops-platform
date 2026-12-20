@@ -1,3 +1,8 @@
+import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
+import { randomInt } from 'node:crypto'
+import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
+import { bilateralSwitchMatches, switchPointIdentifier } from '../prodat/bilateralSwitchScope'
+import { readContractRequestedMethodSource } from '../production/contractRequestedMethodSource'
 import {qualifyBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 // lib/ediel/flows/prodatSwitch.ts
 //
@@ -72,7 +77,7 @@ function defaultExternalReference(switchRequestId: string): string {
 
 function makeTgtRetryReference(switchRequestId: string): string {
   const compact = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
-  const random = Math.random().toString(36).slice(2, 7).toUpperCase()
+  const random = randomInt(36 ** 5).toString(36).padStart(5, '0').toUpperCase()
   return `TGT-Z03-${switchRequestId.slice(0, 8).toUpperCase()}-${compact}-${random}`
 }
 
@@ -123,6 +128,20 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     return withdrawal.message
   }
 
+  // Keep the intent bound to the same point as the signed Z03 declaration.
+  // Neither the site nor the grid owner identifies a unique point area.
+  if (switchRequest.company_id !== companyId || site.company_id !== companyId || meteringPoint.company_id !== companyId ||
+      ('customer_site_id' in switchRequest && switchRequest.customer_site_id != null && switchRequest.customer_site_id !== site.id) ||
+      meteringPoint.id !== switchRequest.metering_point_id || site.id !== switchRequest.site_id ||
+      (meteringPoint.customer_site_id ?? meteringPoint.site_id) !== site.id ||
+      (meteringPoint.site_id != null && meteringPoint.site_id !== site.id) ||
+      site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
+    throw new Error('prodat_selected_customer_site_point_scope_mismatch')
+  }
+  assertSwitchRouteOwner({
+    companyId, environment: params.environment ?? 'test', owner: gridOwner,
+    switchOwner: switchRequest.grid_owner_id, siteOwner: site.grid_owner_id, pointOwner: meteringPoint.grid_owner_id,
+  })
   const contractId =
     switchRequest.customer_contract_id
     ?? switchRequest.contract_id
@@ -134,6 +153,16 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   })
   if (switchGate.error) {
     throw new Error(`PRODAT Z03 stoppades av canonical switch-gate: ${switchGate.error.message}`)
+  }
+
+  if (subtype === 'L' || subtype === 'LK') {
+    if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
+      throw new Error('Z03 har motstridiga avtalsreferenser.')
+    }
+    await assertZ03ContractStart({
+      companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
+      pointId: meteringPoint.id, requestedStart: switchRequest.requested_start_date,
+    })
   }
 
   const reasonForTransaction = reasonForSubtype(subtype)
@@ -173,9 +202,23 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     },
   })
 
-  if(subtype==='H'){
-    const qualified=await qualifyBilateralProdatSwitchPreparation({companyId,switchId:switchRequest.id,actorUserId,environment:routeContext.environment})
-    if(qualified.rulePackId!==canonicalRule.rulePackId||qualified.messageProfileId!==canonicalRule.messageProfileId||qualified.senderEdielId!==routeContext.senderEdielId||qualified.receiverEdielId!==routeContext.receiverEdielId||qualified.contractId!==contractId||qualified.pointId!==meteringPoint.id||qualified.customerId!==switchRequest.customer_id||qualified.siteId!==site.id||qualified.requestedStartDate!==switchRequest.requested_start_date)throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
+  const meteringPointIdentifier = switchPointIdentifier(meteringPoint, subtype === 'H') || null
+  if (subtype === 'H') {
+    const scope = { companyId, switchId: switchRequest.id, actorUserId, environment: routeContext.environment }
+    const qualified = await qualifyBilateralProdatSwitchPreparation(scope)
+    if (qualified.rulePackId !== canonicalRule.rulePackId || qualified.messageProfileId !== canonicalRule.messageProfileId
+      || qualified.sourceVersion !== canonicalRule.originalVersion || qualified.objectId !== meteringPointIdentifier
+      || qualified.gridAreaCode !== meteringPoint.grid_area_code?.trim()) {
+      throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
+    }
+    const basis = await readContractRequestedMethodSource({ companyId, contractId, actorUserId, environment: scope.environment })
+    if (basis.status !== 'authorized' || !bilateralSwitchMatches(qualified, {
+      ...scope, contractId, pointId: meteringPoint.id, customerId: switchRequest.customer_id,
+      siteId: site.id, requestedStartDate: switchRequest.requested_start_date ?? '',
+    }, basis, canonicalRule.unhAssociationCode)) throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
+    // R44.3 Q2. An older, matching bilateral receipt is evidence for review
+    // only. AV05 is inactive, so do not allocate a new outbound or intent.
+    throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
   }
 
   const forceCreateNewAttempt = Boolean(params.forceRegenerate) && isEdielPortalParty(routeContext.receiverEdielId)
@@ -221,7 +264,6 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   })
 
   const wireReferences=allocateProdatSwitchWireReferences('Z03',switchRequest.id,routeContext.senderEdielId,routeContext.receiverEdielId)
-  const meteringPointIdentifier = String(meteringPoint.ediel_reference || meteringPoint.meter_point_id || '').trim() || null
   const siteRecord = site as unknown as Record<string, unknown>
   const facilityIdentifier = String(siteRecord.normalized_facility_id ?? siteRecord.facility_id ?? '').trim() || null
 
@@ -248,7 +290,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     supplierSwitchRequestId: switchRequest.id,
     facilityId: facilityIdentifier,
     meteringPointId: meteringPointIdentifier,
-    gridAreaCode: String(site.grid_area_code ?? gridOwner?.owner_code ?? '').trim() || null,
+    gridAreaCode: meteringPoint.grid_area_code?.trim() || null,
     requestedEffectiveDate: switchRequest.requested_start_date ?? null,
     interchangeReference: wireReferences.interchangeReference,
     messageReference: wireReferences.messageReference,

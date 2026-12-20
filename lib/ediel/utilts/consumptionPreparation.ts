@@ -1,3 +1,5 @@
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { e66PrecisionHolds } from './quantityPrecision'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality } from './canonicalObservationScope'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
@@ -10,7 +12,7 @@ import { edifactInstantInDeclaredOffset, localEdifactDateTimeToUtc, parseEdifact
 import { addNormalizedResolution, normalizeEdifactResolution } from './resolution'
 import { resolveUtiltsTransactionId } from './transactionIdentity'
 import {physicalUtiltsReference,isValidUtiltsTransactionReference} from './physicalReference'
-import { utiltsSeriesKind } from './transactionPersistence'
+import { e66MessageIdentity, bindPreparedE66Guide, timezoneFromPhysicalHeader, utiltsSeriesKind } from './transactionPersistence'
 import { E66_INVALID_DELIVERY_PERIOD_ISSUE, E66_INVALID_REGISTRATION_DATE_ISSUE, UTILTS_MISSING_DELIVERY_PERIOD_ISSUE } from './profiles'
 import { canonicalAbsoluteInstant, consumptionConflict, validateUtiltsConsumptionContract, type UtiltsConsumptionAttribution, type UtiltsConsumptionContract, type UtiltsBillingContext } from './consumptionContract'
 import {utiltsRuntimeSegments,type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
@@ -31,9 +33,14 @@ export async function prepareUtiltsConsumptionContracts(input: {
   const { message, runtime, policy } = input
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
-  const wire = tokenizeEdifact(message.raw_payload ?? '')
+  // Only a correlated E73 supplies a sent period. Period-only projections
+  // can be examined without one, but must never become RPC write authority.
+  const canBindE66 = !input.dataRequest || !!input.sentRequestPeriod
+  const original = message.raw_payload ?? ''
+  const { id: sourceId, environment } = message
+  const wire = tokenizeEdifact(original)
   const sourceTransactionsPhysical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')),wire.una,0)
-  const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
+  const timezone = policy.code === 'E66' ? timezoneFromPhysicalHeader(wire, true) : parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
   const absolute = (value: unknown) => canonicalAbsoluteInstant(localEdifactDateTimeToUtc(stringOrNull(value), timezone))
   const noAttribution = (reason: string): UtiltsConsumptionAttribution => ({ capability: 'skip', reason, customerId: null, siteId: null, customerSiteId: null, meteringPointId: null, gridOwnerId: null, sourceRequestId: null })
   // Resolve local instants before the pure legacy extractor performs interval
@@ -73,7 +80,14 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const quantities = Array.isArray(tx.quantities) ? tx.quantities.filter(quantity => (quantity as Record<string,unknown>).qualifier === '136') : []
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
+      if (policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+          e66PrecisionHolds(physical, wire.una).size) consumptionConflict('physical_quantity_precision')
       const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+      // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
+      // declared interval, even for a shortened month or an irregular year.
+      const calendar = policy.code === 'E66' && (resolution === 'P1M' || resolution === 'P1Y')
+      if (calendar && quantities.length && physicalQuantities.filter(q => q.qualifier === '136').length !== 1)
+        consumptionConflict('observation_interval_unresolved')
       const seriesOrdinals = new Map<string | null, number>()
       return quantities.map(quantity => {
         const source = quantity as Record<string, unknown>, cursor = physicalCursors.get(physical) ?? 0
@@ -88,7 +102,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
         // day 23:00Z for a local midnight), where calendar months drift.
         const localPeriodStart = edifactInstantInDeclaredOffset(stringOrNull(tx.deliveryPeriodStart), timezone)
         const start = resolution ? addNormalizedResolution(localPeriodStart, resolution, ordinal) : stringOrNull(tx.deliveryPeriodStart)
-        const end = resolution ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
+        const end = resolution && !calendar ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
         if ((!resolution && quantities.length > 1) || !start || !end || absolute(end) > absolute(tx.deliveryPeriodEnd)) consumptionConflict('observation_interval_unresolved')
         return { ...tx, deliveryPeriodStart: absolute(start), deliveryPeriodEnd: absolute(end), resolution, quantities: [quantity] }
       })
@@ -106,22 +120,52 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const items = consume ? series.filter(item => (item.rawItem.quantity as Record<string,unknown>).qualifier === '136' && (item.transactionReference ?? (runtime.facts.transactions.length === 1 ? transactionId : null)) === transactionId) : []
     let metering = noAttribution(consume ? 'no_eligible_observations' : 'no_consumption')
     if (items.length) {
-      const identity = supportedUtiltsConsumptionIdentity(message.raw_payload ?? '', index)
+      const identity = supportedUtiltsConsumptionIdentity(original, index)
       if (!identity || identity.transactionId !== transactionId || items.some(item => item.externalMeteringPointId !== identity.point)) consumptionConflict('identity_unsupported')
+      const e66 = policy.code === 'E66'
       const match = matchForSeriesItem(items[0], input.matches)
-      let point = match?.meteringPointId ?? input.fallback.meteringPointId
-      if (items[0].externalMeteringPointId && !match?.meteringPointId) point = await matchMeteringPointIdByIdentifier({ companyId, identifiers: [items[0].externalMeteringPointId] })
-      const owner = point ? match?.customerId ? match : await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
-      const customer = owner?.customerId ?? input.fallback.customerId
+      if (e66 && match && (match.transactionReference !== transactionId ||
+          match.externalMeteringPointId !== identity.point ||
+          (match.meteringPointId && match.matchStatus !== 'matched'))) consumptionConflict('identity_unsupported')
+      // The first pass requires one tenant-local point. A second lookup must
+      // never resolve an ambiguous identifier by selecting the first row.
+      const point = match?.meteringPointId ?? await matchMeteringPointIdByIdentifier({
+        companyId, identifiers: [identity.point], requireUnique: e66,
+      })
+      const owner = point ? match?.customerId && (!e66 || match.meteringPointId) ? match :
+        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
+      // Message-wide defaults can describe a different IDE.
+      const fallback = e66 ? null : input.fallback
+      const customer = owner?.customerId ?? fallback?.customerId ?? null
+      const site = owner?.siteId ?? fallback?.siteId ?? null
+      const gridOwner = owner?.gridOwnerId ?? fallback?.gridOwnerId ?? null
+      const request = input.dataRequest
+      if (e66 && request && request.grid_owner_id != null && request.grid_owner_id !== gridOwner)
+        throw new Error('utilts_partial_request_scope_conflict')
+      if (e66 && request && canBindE66 && (!point || !customer || request.metering_point_id !== point ||
+          request.customer_id !== customer || (request.company_id != null && request.company_id !== companyId) ||
+          (request.site_id != null && request.site_id !== site) ||
+          input.fallback.customerId !== customer || input.fallback.meteringPointId !== point ||
+          (input.fallback.siteId != null && input.fallback.siteId !== site) ||
+          (input.fallback.gridOwnerId != null && input.fallback.gridOwnerId !== gridOwner))) {
+        consumptionConflict('identity_unsupported')
+      }
       metering = {
         capability: point && customer ? 'write' : 'skip', reason: !point ? 'metering_point_not_matched_within_tenant' : !customer ? 'customer_not_matched_for_metering_point' : null,
-        customerId: customer, siteId: owner?.siteId ?? input.fallback.siteId, customerSiteId: owner?.siteId ?? input.fallback.siteId,
-        meteringPointId: point, gridOwnerId: owner?.gridOwnerId ?? input.fallback.gridOwnerId, sourceRequestId: input.dataRequest?.id ?? null,
+        customerId: customer, siteId: site, customerSiteId: site,
+        meteringPointId: point, gridOwnerId: gridOwner, sourceRequestId: input.dataRequest?.id ?? null,
       }
     }
     const physical = sourceTransactionsPhysical[index]
     if (!physical || physical.transactionId !== transactionId) consumptionConflict('physical_quantity_membership')
     const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+    const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
+    const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
+    // E66 sibling filtering can remove ambiguous products before items.map.
+    // Keep an eligible sibling, but never silently accept an entirely ambiguous delivery.
+    const filteredEnergy = consume && policy.code === 'E66' && !series.length && physicalQuantities.some(q => q.qualifier === '136')
+    if (product.length > 1 && (items.length || filteredEnergy)) consumptionConflict('physical_product_ambiguous')
+    const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
     let sourceCursor = 0
     const observations = items.map((item, ordinal) => {
       const tx = item.rawItem.transaction as Record<string, unknown>
@@ -134,10 +178,6 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const observation = physical.observations.find(observation=>observation.quantities.includes(original)) ?? null
       const quality = utiltsPhysicalQuantityQuality(observation, original, wire.una)
       if (quality === '56') readingType = 'estimated'
-      const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
-      const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
-      if (product.length > 1) consumptionConflict('physical_product_ambiguous')
-      const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
       const unit = policy.code==='E30' ? utiltsE30StandardEnergyUnit(physical,original,wire.una) : utiltsPhysicalQuantityUnit(physical,observation,original,wire.una)
       if (!unit) consumptionConflict('physical_quantity_unit')
       const quantity = utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(original.value!,wire.una.decimalMark),unit)
@@ -165,7 +205,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
     }
     const rejectedDiagnostic=disposition.disposition==='guide_rejected' && disposition.responseType==='negative_aperak' && disposition.issueCodes.includes('UTILTS_TRANSACTION_ID_INVALID') && !isValidUtiltsTransactionReference(transactionId)
     result.push(validateUtiltsConsumptionContract({
-      version: rejectedDiagnostic ? 3 : 2, projectionVersion: rejectedDiagnostic ? 'utilts-rejected-diagnostic-v3' : 'utilts-consumption-v2', attributionVersion: 'tenant-match-v1', companyId, environment: message.environment,
+      version: rejectedDiagnostic ? 3 : 2, projectionVersion: rejectedDiagnostic ? 'utilts-rejected-diagnostic-v3' : 'utilts-consumption-v2', attributionVersion: 'tenant-match-v1', companyId, environment,
       messageCode: policy.code, transactionId, seriesKind: utiltsSeriesKind(policy.code), profileKey: policy.profileKey,
       profileVersion: message.rule_profile_version ?? null, rulePackHash: message.rule_pack_checksum ?? null, guideRevision: policy.guide.guideRevision,
       interpretation: { localPeriodStart: transaction.deliveryPeriodStart, localPeriodEnd: transaction.deliveryPeriodEnd, localRegistration: transaction.registrationTime,
@@ -173,6 +213,12 @@ export async function prepareUtiltsConsumptionContracts(input: {
         timezoneFormat: timezone?.format ?? null, offsetMinutes: timezone?.offsetMinutes ?? null, timestampPolicy: consume ? 'explicit-offset-v1' : 'no-consumption-v1' },
       observations, metering, billing, billingContributionOrdinals: billingAllowed ? observations.map(o => o.ordinal) : [], sourceType: 'ediel_utilts',
     }))
+  }
+  if (policy.code === 'E66' && canBindE66) {
+    const identity = e66MessageIdentity(wire)
+    for (const contract of result) {
+      if (contract.version === 2 && contract.observations.length) bindPreparedE66Guide(contract, sourceId, identity, policy, original)
+    }
   }
   return result
 }

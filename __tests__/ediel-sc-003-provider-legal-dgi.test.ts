@@ -142,3 +142,40 @@ describe('SC003 provider command through actual source gateway and DGI renderer'
     noWire()
   })
 })
+
+// The review and the command are independent safety boundaries. The RPC and
+// route fixtures do not establish native authority or a persisted case watch.
+describe('R09 B.Q20 producer mandate without a DGI role', () => {
+  it.each(['Z13', 'Z18'] as const)('keeps %s under review and rejects the same legal actor without DGI before intent', async code => {
+    const { reviewApplication } = await import('@/lib/ediel/rulebook/applicationReview')
+    const { prepareAndQueueServicePermissionZ18 } = await import('@/lib/ediel/flows/prodatServicePermission')
+    const operation = code === 'Z13' ? 'start' : 'end'
+    const scope = { tenant: ids.provider, principal: ids.legal, counterpart: ids.dso,
+      point: '735999999999999991', reference: ids.assignment, environment: 'test' as const }
+    const mandate = { scope, source: ids.evidence, basis: 'producer_mandate', verified: true }
+    expect(reviewApplication(scope, { kind: 'producer', operation, mandate })).toMatchObject({
+      rule: 'B.Q20', status: 'investigate', watch: operation, route: null, externalCode: null,
+      standaloneChecks: ['legal_person', 'mandate', 'injection_point', 'direction', 'recipient', 'format'],
+    })
+
+    // Even an affirmative source response and a DGI application reference
+    // must not substitute for the canonical actor's missing market role.
+    const source = basis()
+    origin = { ...source, code, objects: source.objects.map(object => ({ ...object, point: scope.point })) }
+    const candidate = route()
+    ports.route.mockResolvedValue({ ...candidate, actor: { ...candidate.actor, marketRoles: [] } })
+    const attempt = code === 'Z13'
+      ? prepareAndQueueServicePermissionZ13(command)
+      : prepareAndQueueServicePermissionZ18({ ...command, permissionId: ids.permission })
+    await expect(attempt).rejects.toThrow('ediel_permission_canonical_legal_esco_required')
+    expect(ports.rpc).toHaveBeenCalledWith('ediel_service_permission_origin_v1', {
+      p_company_id: scope.tenant, p_assignment_id: scope.reference, p_actor_user_id: ids.actor,
+      p_expected_version: command.expectedVersion, p_permission_id: ids.permission, p_code: code,
+    })
+    expect(ports.route).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      companyId: scope.tenant, environment: scope.environment, receiverEdielId: source.legalReceiverId,
+    }))
+    expect(ports.rpc.mock.calls.map(([name]) => name)).not.toContain('ediel_reserve_service_permission_origin_v1')
+    noWire()
+  })
+})

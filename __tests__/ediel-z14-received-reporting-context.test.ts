@@ -181,6 +181,34 @@ describe('received Z14 known reporting requirements before own APP projection',(
   expect(d.issues).toContainEqual(expect.objectContaining({layer:'application',severity:'error',
    prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'321',errorKind:'invalid'})}))
  })
+ it.each(['classification','purpose','agency','status','held','conflict'] as const)(
+  'holds malformed or contradictory protected source locally: %s',async fault=>{
+   const m=wire(),b=basis(m),o=b.objects[0]
+   const malformed={
+    classification:{objects:[{...o,classification:[o.classification]}]},
+    purpose:{objects:[{...o,purpose:{kind:'present',code:[o.purpose.code]}}]},
+    agency:{objects:[{...o,scope:{...o.scope,identityAgency:[o.scope.identityAgency]}}]},
+    status:{status:[b.status]},
+    held:{status:'held'},
+    conflict:{heldObjects:[{scope:o.scope,missing:['historical_classification_unknown']}]},
+   }
+   io.basis={...b,...malformed[fault]}
+   localHold(await canonical(m))
+  })
+ it.each(['absent purpose with a code','indefinite term with an end'] as const)(
+  'holds conflicting protected facts locally: %s',async fault=>{
+   const m=wire(omitPurpose(permissionAckObject('Z14','S17','A74',null))),b=basis(m,'nonprivate')
+   const conflict=fault==='absent purpose with a code'
+    ? {purpose:{kind:'absent',code:'B71'}}
+    : {purpose:{kind:'absent'},term:{kind:'indefinite',endMinute:'202611010000'}}
+   io.basis={...b,objects:b.objects.map(o=>({...o,...conflict}))}
+   localHold(await canonical(m))
+  })
+ it('does not convert a wrapped private classification to a legitimate F323 omission',async()=>{
+  const m=wire(omitPurpose(permissionAckObject('Z14','S17','A74',null))),b=basis(m)
+  io.basis={...b,objects:b.objects.map(o=>({...o,classification:['private'],purpose:{kind:'absent'}}))}
+  localHold(await canonical(m))
+ })
  it('admits genuine nonprivate purpose absence only when actual original purpose is also absent',async()=>{
   const m=wire(omitPurpose(permissionAckObject('Z14','S17','A74',null))),b=basis(m,'nonprivate')
   io.basis={...b,objects:b.objects.map(o=>({...o,purpose:{kind:'absent'}}))}
@@ -274,6 +302,19 @@ describe('received Z14 known reporting requirements before own APP projection',(
  it('another PRODAT message cannot inherit received Z14 reporting context',async()=>{
   const m={...permissionAckMessage('Z15','Z24','A74','E37'),company_id:company,status:'received'} as EdielMessageRow
   expect((await canonical(m)).applicationDecision).toBe('accepted');expect(io.reads).toEqual([])
+ })
+ it('preserves the independently known F323 obligation when a sibling is held',async()=>{
+  const first=omitPurpose(permissionAckObject('Z14','S17','A74',null))
+  const second=permissionAckObject('Z14','S17','A74',null,'2','SECOND')
+  const m=wire([...first,...second]),b=basis(m)
+  const scope={...b.objects[0].scope,lineIndex:1,objectId:'735123456789012352',lineItemReference:'SECOND'}
+  io.basis={...b,heldObjects:[{scope,missing:['historical_classification_unknown']}]}
+  const d=await canonical(m)
+  noPositive(d)
+  expect(d.issues).toContainEqual(expect.objectContaining({code:'PRODAT_RECEIVED_REPORTING_SOURCE_UNQUALIFIED'}))
+  expect(d.issues).toContainEqual(expect.objectContaining({prodatDiagnostic:expect.objectContaining({
+   kind:'field',fieldNumber:'323',errorKind:'missing',occurrence:expect.objectContaining({lineIndex:0}),
+  })}))
  })
  it('a known sibling cannot satisfy another private own missing323',async()=>{
   const first=permissionAckObject('Z14','S17','A74',null)
