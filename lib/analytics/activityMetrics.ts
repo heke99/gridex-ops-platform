@@ -162,6 +162,8 @@ export async function readActivityMetrics(
           .eq('source.environment', 'production')
           .eq('source.test_flag', 0)
           .eq('source.direction', 'inbound')
+          .eq('source.message_family', 'UTILTS')
+          .eq('source.message_code', 'E66')
           .or('resolved_company_id.is.null,resolved_company_id.eq.' + companyId, { referencedTable: 'source' })
       },
       'id,source:ediel_messages!meter_reading_series_source_ediel_message_id_fkey!inner(id)',

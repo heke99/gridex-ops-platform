@@ -245,12 +245,14 @@ it('NK09 counts requests separately from current production E66 series and exclu
   const series = {
     company_id: 'A', is_current: true, message_code: 'E66', series_kind: 'actual', period_start: period.start,
     'source.company_id': 'A', 'source.environment': 'production', 'source.test_flag': 0, 'source.direction': 'inbound',
+    'source.message_family': 'UTILTS', 'source.message_code': 'E66',
   }
   tables.meter_reading_series = [
     series, { ...series, 'source.resolved_company_id': 'A' }, { ...series, company_id: 'B' },
     { ...series, 'source.company_id': 'B' }, { ...series, 'source.resolved_company_id': 'B' },
     { ...series, 'source.test_flag': 1 }, { ...series, 'source.environment': 'test' },
     { ...series, 'source.direction': 'outbound' }, { ...series, message_code: 'S02' },
+    { ...series, 'source.message_family': 'PRODAT' }, { ...series, 'source.message_code': 'S02' },
     { ...series, is_current: false }, { ...series, series_kind: 'forecast' }, { ...series, period_start: period.end },
   ]
   expect(await readActivityMetrics('A', period)).toMatchObject({
