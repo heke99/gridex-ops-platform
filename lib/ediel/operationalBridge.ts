@@ -129,6 +129,8 @@ export async function processEdielOperationalMessage(params: {
 
   const settlement = message.message_family === 'UTILTS' &&
     (message.message_code === 'E31' || (message.message_code === 'S01' && message.environment === 'production'))
+  // Wait for the dated S02 review before a point match can mark the request ready.
+  const forecast = message.message_family === 'UTILTS' && message.message_code === 'S02'
   // An aggregate receipt held for review cannot be marked ready to answer
   // merely because an external reference resembles an individual point.
   const recordDecision = async () => {
@@ -144,7 +146,7 @@ export async function processEdielOperationalMessage(params: {
     })
   }
 
-  if (message.direction === 'inbound' && !settlement) await recordDecision()
+  if (message.direction === 'inbound' && !settlement && !forecast) await recordDecision()
 
   if (message.direction !== 'inbound') {
     await createEdielMessageEvent({
@@ -190,6 +192,14 @@ export async function processEdielOperationalMessage(params: {
       edielMessageId: message.id,
       testCaseCode: params.testCaseCode ?? null,
     })
+    if (forecast && utilts.internalReviewRequired) {
+      return passUtiltsFinalDecision(utilts, {
+        messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
+        summary: utilts.manualReviewReason === 'S02_SWITCH_DATE'
+          ? 'Mätvärdesansvarig behöver granska bytesdatum omgående. Ursprunglig tidsfrist gäller.'
+          : 'S02 väntar på manuell granskning av strukturunderlaget.',
+      })
+    }
     if (settlement && utilts.internalReviewRequired) {
       return passUtiltsFinalDecision(utilts, {
         messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
@@ -199,7 +209,7 @@ export async function processEdielOperationalMessage(params: {
           : `${message.message_code} väntar på manuell granskning.`,
       })
     }
-    if (settlement) await recordDecision()
+    if (settlement || forecast) await recordDecision()
     // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
     return passUtiltsFinalDecision(utilts, {
       messageId: message.id,
