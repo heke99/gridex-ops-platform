@@ -1,0 +1,182 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { getEdielAgtSupplier2026ACase } from "@/lib/ediel/testing/agtRegistry";
+
+const io = vi.hoisted(() => ({
+  load: vi.fn(), register: vi.fn(), attach: vi.fn(), responses: vi.fn(), sync: vi.fn(),
+  runs: vi.fn(), create: vi.fn(), cancel: vi.fn(), poll: vi.fn(), outbound: vi.fn(),
+  links: vi.fn(), messages: vi.fn(), update: vi.fn(), event: vi.fn(), otherLinks: vi.fn(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Error(url); } }));
+vi.mock("@/lib/admin/guards", () => ({ isPlatformAdminContext: () => false }));
+vi.mock("@/lib/ediel/actionAccess", () => ({
+  requireEdielSendActionAccess: async () => ({ userId: "operator" }),
+  requireEdielWriteActionAccess: async () => ({ userId: "operator" }),
+}));
+vi.mock("@/lib/tenant/scope", () => ({ getOperationalCompanyScope: async () => ({ companyId: "A" }) }));
+vi.mock("@/lib/ediel/db", () => ({
+  getEdielMessageById: io.load, attachEdielMessageToTestRun: io.attach,
+  listEdielTestRuns: io.runs, createEdielTestRun: io.create, updateEdielTestRunStatus: io.cancel,
+  listEdielTestRunMessages: io.links, listEdielMessagesByIds: io.messages,
+  updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event,
+}));
+vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: async () => ({ prodat: {}, utilts: {} }) }));
+vi.mock("@/lib/ediel/testing/agtEngine", () => ({
+  createEdielSupplierAgtOutboundCommand: io.outbound, createEdielSupplierAgtResponsesForInbound: io.responses,
+}));
+vi.mock("@/lib/ediel/orchestrator", () => ({ pollAndIngestEdielMailbox: io.poll }));
+vi.mock("@/lib/supabase/tenantDb", () => ({ tenantDb: (company: string) => ({
+  from: (table: string) => ({
+    select: () => ({ eq: (field: string, id: string) => ({
+      neq: (exclude: string, run: string) => ({ limit: () => io.otherLinks(company, table, field, id, exclude, run) }),
+    }) }),
+  }),
+}) }));
+vi.mock("@/lib/supabase/server", () => ({}));
+vi.mock("@/lib/supabase/service", () => ({}));
+vi.mock("@/lib/ediel/fileEngine", () => ({ registerEdielFile: io.register }));
+vi.mock("@/lib/ediel/systemTestSettings", () => ({}));
+vi.mock("@/lib/ediel/actorTestingEngine", () => ({ syncActorTestingForMessage: io.sync }));
+import {
+  importAgtRawInboundForCaseAction as importRaw, attachAgtInboundAndCreateResponsesAction as attachExisting,
+  createAgtSupplierTestRunAction as start, cleanupAgtCaseUnsentMessagesAction as cleanup,
+  pollAgtMailboxForCaseAction as poll, createAgtSupplierOutboundCommandAction as send,
+} from "@/app/admin/ediel/agt/actions";
+
+const definition = getEdielAgtSupplier2026ACase("L1")!;
+const active = {
+  id: "current", company_id: "A", status: "running", approval_version: definition.approvalVersion,
+  rulebook_version: "rulebook-2026A", environment: "test", environment_type: "agt_test",
+  test_suite: definition.suite, role_code: "supplier", actor_role: "supplier", test_case_code: "L1",
+  message_family: "PRODAT", business_code: "Z03", message_variant: null, is_stale: false,
+  configuration_snapshot_id: "snapshot", configuration_hash: "hash", created_at: "2026-12-20T09:00:00Z",
+};
+const older = { ...active, id: "older", created_at: "2026-12-20T08:00:00Z" };
+function form(id = "current") {
+  const values = new FormData();
+  values.set("company_id", "B");
+  values.set("test_case_code", "L1");
+  if (id) values.set("test_run_id", id);
+  return values;
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  io.runs.mockResolvedValue([active, older]);
+  io.poll.mockResolvedValue([]);
+  io.otherLinks.mockResolvedValue({ data: [], error: null });
+});
+
+it.each([
+  { company_id: "B" }, { approval_version: "2025A" }, { approval_version: "AGT 2026A · foreign" },
+  { rulebook_version: "2026A" }, { rulebook_version: null }, { environment: "production" },
+  { environment_type: "tgt_test" }, { environment_type: null }, { actor_role: "esco" },
+  { role_code: "esco" }, { test_suite: "UTILTS" }, { test_case_code: "L7" },
+  { message_family: "UTILTS" }, { business_code: "Z09" }, { message_variant: "SCH" },
+  { configuration_snapshot_id: null }, { configuration_hash: "" }, { is_stale: true }, { status: "passed" },
+])("preserves unrelated or historical runs %j", async mismatch => {
+  io.runs.mockResolvedValue([active, { ...older, ...mismatch }]);
+  await expect(poll(form("older"))).rejects.toThrow("AGT-körningen");
+  await expect(send(form("older"))).rejects.toThrow("AGT-körningen");
+  await expect(cleanup(form("current"))).rejects.toThrow("/admin/ediel/agt/L1");
+  expect(io.links).not.toHaveBeenCalled();
+  expect(io.create).not.toHaveBeenCalled();
+  expect(io.poll).not.toHaveBeenCalled();
+  expect(io.outbound).not.toHaveBeenCalled();
+  await start(form());
+  expect(io.create).toHaveBeenCalledTimes(1);
+  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["current"]);
+});
+it.each(["", "missing", "older"])("rejects stale or missing cleanup selection %s before mutations", async id => {
+  await expect(cleanup(form(id))).rejects.toThrow("AGT-körningen");
+  expect(io.links).not.toHaveBeenCalled();
+  expect(io.cancel).not.toHaveBeenCalled();
+});
+it("never falls back to an older active run after completion", async () => {
+  io.runs.mockResolvedValue([{ ...active, status: "passed" }, older]);
+  await expect(poll(form("older"))).rejects.toThrow("AGT-körningen");
+  expect(io.poll).not.toHaveBeenCalled();
+});
+it("selects only the latest qualifying run for automatic import", async () => {
+  io.runs.mockResolvedValue([{ ...active, id: "legacy", rulebook_version: "2026A" }, active]);
+  await expect(poll(form(""))).rejects.toThrow("/admin/ediel/agt/L1");
+  expect(io.poll).toHaveBeenCalledWith(expect.objectContaining({
+    companyId: "A", unreadProgressScope: JSON.stringify(["agt", "A", "current", null]),
+  }));
+});
+it("does not choose between indistinguishable generations", async () => {
+  io.runs.mockResolvedValue([active, { ...older, created_at: active.created_at }]);
+  await expect(poll(form(""))).rejects.toThrow("AGT-körningen");
+  expect(io.poll).not.toHaveBeenCalled();
+});
+it("only cancels exclusive outbound test drafts of older eligible runs", async () => {
+  const draft = { id: "ok", company_id: "A", environment: "test", test_flag: 1, direction: "outbound", status: "draft" };
+  const rows = [draft, { ...draft, id: "prod", environment: "production" }, { ...draft, id: "shared" },
+    { ...draft, id: "off", test_flag: 0 }, { ...draft, id: "wrong", company_id: "B" },
+    { ...draft, id: "sent", status: "sent" }, { ...draft, id: "in", direction: "inbound" }];
+  io.links.mockResolvedValue(rows.map(row => ({ company_id: "A", test_run_id: "older", ediel_message_id: row.id })));
+  io.messages.mockResolvedValue(rows);
+  io.otherLinks.mockImplementation((company, table, field, id, exclude, run) => {
+    expect([company, table, field, exclude, run]).toEqual(["A", "ediel_test_run_messages", "ediel_message_id", "test_run_id", "older"]);
+    return { data: id === "shared" ? [{ test_run_id: "current" }] : [], error: null };
+  });
+  await expect(cleanup(form())).rejects.toThrow("/admin/ediel/agt/L1");
+  expect(io.links.mock.calls).toEqual([[{ companyId: "A", testRunId: "older" }]]);
+  expect(io.update.mock.calls.map(([arg]) => arg.edielMessageId)).toEqual(["ok"]);
+  expect(io.update.mock.calls[0][0].agtCancellation).toEqual({ companyId: "A", expectedStatus: "draft" });
+  expect(io.cancel.mock.calls[0][0].agtCancellation).toEqual({ snapshotId: "snapshot", expectedStatus: "running" });
+  expect(io.event).toHaveBeenCalledTimes(1);
+  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["older"]);
+});
+
+it("distinguishes starts one PostgreSQL microsecond apart when keeping the newest run", async () => {
+  io.runs.mockResolvedValue([
+    { ...active, created_at: "2026-12-20T09:00:00.123457+00:00" },
+    { ...older, created_at: "2026-12-20T10:00:00.123456+01:00" },
+  ]);
+  io.links.mockResolvedValue([]);
+  io.messages.mockResolvedValue([]);
+  await expect(cleanup(form("older"))).rejects.toThrow("AGT-körningen");
+  expect(io.cancel).not.toHaveBeenCalled();
+  await expect(cleanup(form("current"))).rejects.toThrow("/admin/ediel/agt/L1");
+  expect(io.links.mock.calls).toEqual([[{ companyId: "A", testRunId: "older" }]]);
+  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["older"]);
+});
+
+it.each(["manual import", "existing inbound"])(
+  "pins actor sync to the same validated L2 run on %s",
+  async mode => {
+    const current = { ...active, id: "admin-L2", test_case_code: "L2", business_code: "Z04" };
+    const other = { ...current, id: "actor-L2", approval_version: "AGT 2026A · L2",
+      created_at: "2026-12-20T09:01:00Z" };
+    io.runs.mockResolvedValue([other, current]);
+    const source = {
+      id: "source", company_id: "A", direction: "inbound", status: "received", environment: "test",
+      test_flag: 1, message_family: "PRODAT", message_code: "Z04", created_at: "2026-12-20T09:02:00Z",
+    };
+    io.load.mockResolvedValue(source);
+    io.register.mockResolvedValue({ id: source.id });
+    io.responses.mockResolvedValue([]);
+    io.attach.mockResolvedValue({
+      company_id: "A", test_run_id: current.id, ediel_message_id: source.id, step_no: 1,
+      expected_direction: "inbound", expected_family: "PRODAT", expected_code: "Z04",
+    });
+    const data = form(current.id);
+    data.set("test_case_code", "L2");
+    const manual = mode === "manual import";
+    if (manual) data.set("raw_payload", "synthetic L2");
+    else data.set("source_message_id", source.id);
+    await expect(manual ? importRaw(data) : attachExisting(data)).rejects.toThrow("/admin/ediel/agt/L2?companyId=A");
+    expect(io.register).toHaveBeenCalledTimes(manual ? 1 : 0);
+    expect(io.create).not.toHaveBeenCalled();
+    expect(io.load).toHaveBeenCalledWith(source.id, { companyId: "A" });
+    expect(io.attach).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      companyId: "A", testRunId: current.id, edielMessageId: source.id,
+    }));
+    expect(io.responses).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      companyId: "A", testRunId: current.id, sourceMessageId: source.id,
+    }));
+    expect(io.sync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      explicitTestCaseCode: "L2", explicitTestRunId: current.id, edielMessage: source, autoSend: false,
+    }));
+  },
+);

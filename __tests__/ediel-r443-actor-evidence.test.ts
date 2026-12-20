@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { syncActorTestResultFromExistingMessages } from '@/lib/ediel/actorTestingEngine'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+import { syncActorTestingForMessage, syncActorTestResultFromExistingMessages } from '@/lib/ediel/actorTestingEngine'
 const port = vi.hoisted(() => ({
+  create: vi.fn(),
+  respond: vi.fn(),
   rpc: vi.fn(),
   from: vi.fn(),
   messages: vi.fn(),
@@ -10,8 +13,9 @@ const port = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/tenant/scope', () => ({ isMissingRelationError: () => false }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc, from: port.from } }))
-vi.mock('@/lib/ediel/testing/agtEngine', () => ({}))
+vi.mock('@/lib/ediel/testing/agtEngine', () => ({ createEdielSupplierAgtResponsesForInbound: port.respond }))
 vi.mock('@/lib/ediel/db', () => ({
+  createEdielTestRun: port.create,
   attachEdielMessageToTestRun: port.attach,
   createEdielMessageEvent: port.event,
   listEdielTestRunMessages: port.links,
@@ -53,42 +57,53 @@ function given(messages: unknown[]) {
   )
 }
 let caseCode = 'L2'
+function currentRun() {
+  const family = caseCode === 'UL1' ? 'UTILTS' : 'PRODAT'
+  return {
+    id: 'run', company_id: 'A', test_case_code: caseCode, test_suite: family,
+    role_code: 'supplier', actor_role: 'supplier', status: 'running', is_stale: false,
+    approval_version: '2026A', rulebook_version: 'rulebook-2026A',
+    message_family: family, business_code: caseCode === 'L1' ? 'Z03' : caseCode === 'UL1' ? 'S03' : 'Z04',
+    message_variant: null, environment: 'test', environment_type: 'agt_test',
+    configuration_snapshot_id: 'snapshot', configuration_hash: 'hash',
+    started_at: '2026-12-19T12:00:00Z', created_at: '2026-12-19T12:00:00Z',
+  }
+}
+let candidates: Record<string, unknown>[] | undefined
+let results: Record<string, unknown>[]
 beforeEach(() => {
   caseCode = 'L2'
+  candidates = undefined
+  results = []
   vi.resetAllMocks()
   port.rpc.mockResolvedValue({ data: {}, error: null })
   port.from.mockImplementation((table) => {
-    const data =
-      table === 'ediel_test_runs'
-        ? {
-            id: 'run',
-            company_id: 'A',
-            test_case_code: caseCode,
-            environment: 'test',
-            started_at: '2026-12-19T12:00:00Z',
-          }
-        : null
+    let rows: Record<string, unknown>[] = table === 'ediel_test_runs'
+      ? candidates ?? [currentRun()] : table === 'companies' ? [{ id: 'A' }] : table === 'actor_test_results' ? results : []
     return {
       select() {
         return this
       },
-      eq() {
+      eq(key: string, value: unknown) {
+        rows = rows.filter(row => row[key] === value)
         return this
       },
-      gte() {
+      in(key: string, values: unknown[]) {
+        rows = rows.filter(row => values.includes(row[key]))
         return this
       },
-      in() {
-        return this
-      },
-      limit() {
+      limit(size: number) {
+        rows = rows.slice(0, size)
         return this
       },
       order() {
         return this
       },
+      then(resolve: (result: unknown) => void) {
+        resolve({ data: rows, error: null })
+      },
       maybeSingle() {
-        return { data, error: null }
+        return { data: rows[0] ?? null, error: null }
       },
     }
   })
@@ -109,6 +124,10 @@ it.each([
   ['missing APERAK', [original, c]],
   ['wrong direction', [original, c, { ...a, direction: 'inbound' }]],
   ['production', [original, c, { ...a, environment: 'production', test_flag: 0 }]],
+  ['contradictory CONTRL', [original, c, { ...c, id: 'contra', ack_outcome: 'negative' }, a]],
+  ['unknown additional CONTRL', [original, c, { ...c, id: 'contra', ack_outcome: null }, a]],
+  ['wrong sender on additional CONTRL', [original, c, { ...c, id: 'contra', sender_ediel_id: 'other' }, a]],
+  ['contradictory APERAK', [original, c, a, { ...a, id: 'a2', ack_outcome: 'positive' }]],
   ['negative CONTRL', [original, { ...c, ack_outcome: 'negative' }, a]],
   ['positive APERAK', [original, c, { ...a, ack_outcome: 'positive' }]],
   [
@@ -195,4 +214,122 @@ it.each([
   expect((await syncActorTestResultFromExistingMessages({ ...input, testKey: caseCode })).status).toBe(
     expected,
   )
+})
+
+it.each([
+  { rulebook_version: 'rulebook-2025B' }, { rulebook_version: null }, { is_stale: true },
+  { environment_type: 'tgt_test' }, { environment: 'production' }, { actor_role: 'energy_service_company' },
+  { message_family: 'UTILTS' }, { business_code: 'Z09' },
+])('skips an incompatible newer run before limiting %j', async patch => {
+  candidates = [{ ...currentRun(), id: 'old', ...patch }, { ...currentRun(), approval_version: 'AGT 2026A · L2' }]
+  given([original, c, a])
+  expect((await syncActorTestResultFromExistingMessages(input)).status).toBe('passed')
+  expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run', edielMessageId: 'source' }))
+  expect(port.create).not.toHaveBeenCalled()
+})
+
+it.each([
+  { approval_version: '2025B' }, { configuration_snapshot_id: null }, { configuration_hash: '' },
+  { message_variant: 'SCH' },
+])('refuses an incompatible selected run before automatic attachment %j', async patch => {
+  caseCode = 'UL1'
+  candidates = [{ ...currentRun(), ...patch }]
+  await expect(syncActorTestingForMessage({
+    actorUserId: 'operator', edielMessage: { ...original, message_family: 'UTILTS', message_code: 'S03' } as unknown as EdielMessageRow,
+  })).rejects.toThrow('agt_run_scope_mismatch')
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.respond).not.toHaveBeenCalled()
+  expect(port.create).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it('does not reattach an earlier original to a newly selected run', async () => {
+  const message = { ...original, created_at: '2026-12-19T11:59:59.999999Z' } as unknown as EdielMessageRow
+  await expect(syncActorTestingForMessage({ actorUserId: 'operator', edielMessage: message })).resolves.toBeNull()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.respond).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it('starts clean when only an obsolete machine edition exists', async () => {
+  candidates = [{ ...currentRun(), id: 'old', rulebook_version: null }]
+  results = [{ company_id: 'A', test_key: 'L2', ediel_test_run_id: 'old', raw_payload: 'prior original' }]
+  port.create.mockResolvedValue(currentRun())
+  given([])
+  const outcome = await syncActorTestResultFromExistingMessages(input)
+  expect(outcome.status).toBe('running')
+  expect(port.create).toHaveBeenCalledOnce()
+  expect(port.links).toHaveBeenCalledWith({ companyId: 'A', testRunId: 'run' })
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.rpc).toHaveBeenCalledWith('canonical_project_actor_test_result_state', {
+    p_command: expect.objectContaining({ raw_payload: null }),
+  })
+})
+
+it.each(['absent', 'obsolete', 'stale'])('does not start a run from an inbound original when the run is %s', async mode => {
+  candidates = mode === 'absent' ? [] : [{
+    ...currentRun(), id: 'old', rulebook_version: mode === 'obsolete' ? null : 'rulebook-2026A', is_stale: mode === 'stale',
+  }]
+  port.create.mockResolvedValue({ ...currentRun(), started_at: '2026-12-19T13:00:00.000001Z' })
+  const incoming = { actorUserId: 'operator', edielMessage: original as unknown as EdielMessageRow }
+  await expect(syncActorTestingForMessage(incoming)).resolves.toBeNull()
+  expect(port.create).not.toHaveBeenCalled()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.respond).not.toHaveBeenCalled()
+  expect(port.event).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it('attaches an incoming original at the exact start of an active run', async () => {
+  candidates = [{ ...currentRun(), started_at: original.created_at }]
+  given([original])
+  const result = await syncActorTestingForMessage({
+    actorUserId: 'operator', edielMessage: original as unknown as EdielMessageRow,
+    autoRespond: false, autoSend: false,
+  })
+  expect(result).toMatchObject({ companyId: 'A', testKey: 'L2', status: 'running' })
+  expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run', edielMessageId: 'source' }))
+  expect(port.create).not.toHaveBeenCalled()
+})
+
+const arrival = { actorUserId: 'operator', edielMessage: original as unknown as EdielMessageRow, autoRespond: false, autoSend: false }
+
+it('uses the selected active admin run even with a later actor module run', async () => {
+  candidates = [
+    { ...currentRun(), id: 'other', approval_version: 'AGT 2026A · L2', created_at: '2026-12-19T12:01:00Z' },
+    currentRun(),
+  ]
+  given([original])
+  await syncActorTestingForMessage({ ...arrival, explicitTestRunId: 'run' })
+  expect(port.attach).toHaveBeenCalledOnce()
+  expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run' }))
+})
+
+it.each(['cancelled', 'failed', 'passed', 'running'])('never falls back to the predecessor of a %s successor', async status => {
+  candidates = [
+    { ...currentRun(), id: 'newer', status, created_at: '2026-12-19T12:01:00Z' },
+    currentRun(),
+  ]
+  given([original])
+  expect(await syncActorTestingForMessage({ ...arrival, explicitTestRunId: 'run' })).toBeNull()
+  if (status !== 'running') expect(await syncActorTestingForMessage(arrival)).toBeNull()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.create).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it('holds ambiguous simultaneous runs without selecting by storage order', async () => {
+  candidates = [currentRun(), { ...currentRun(), id: 'other' }]
+  given([original])
+  expect(await syncActorTestingForMessage(arrival)).toBeNull()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('never returns another run’s projected result after a write, complete=%s', async complete => {
+  given(complete ? [original, c, a] : [original])
+  results = [{ company_id: 'A', test_key: 'L2', ediel_test_run_id: 'other', raw_payload: 'other run' }]
+  expect((await syncActorTestResultFromExistingMessages(input)).result).toBeNull()
+  results = [{ company_id: 'A', test_key: 'L2', ediel_test_run_id: 'run' }]
+  expect((await syncActorTestResultFromExistingMessages(input)).result?.ediel_test_run_id).toBe('run')
 })

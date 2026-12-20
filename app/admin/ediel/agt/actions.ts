@@ -1,15 +1,14 @@
 "use server";
 
+import { instantMicros } from "@/lib/time/instantMicros";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   isPlatformAdminContext,
-  requireAdminActionAccess,
 } from "@/lib/admin/guards";
 import { requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseService } from "@/lib/supabase/service";
 import { getOperationalCompanyScope } from "@/lib/tenant/scope";
 import {
@@ -38,7 +37,6 @@ import {
   EDIEL_AGT_TGT_SYSTEM_SUPPLIER_ID,
   getEdielAgtRouteName,
   getEdielAgtSupplier2026ACase,
-  isEdielAgtRunApprovalVersion,
   type EdielAgtExpectedStep,
   type EdielAgtTestCaseDefinition,
 } from "@/lib/ediel/testing/agtRegistry";
@@ -162,6 +160,50 @@ function messageTime(message: EdielMessageRow): number {
   return Number.isFinite(time) ? time : 0;
 }
 
+// Match the exact machine identity written by createEdielTestRun. The
+// approval label alone is shared with historical and non-AGT test runs.
+function adminCaseRuns(
+  runs: EdielTestRunRow[],
+  companyId: string,
+  testCase: EdielAgtTestCaseDefinition,
+) {
+  return runs.filter((run) =>
+    run.company_id === companyId &&
+    run.approval_version === testCase.approvalVersion &&
+    run.rulebook_version === `rulebook-${testCase.approvalVersion}` &&
+    run.environment === "test" &&
+    "environment_type" in run && run.environment_type === "agt_test" &&
+    run.role_code === testCase.roleCode && run.actor_role === testCase.roleCode &&
+    run.test_suite === testCase.suite && run.test_case_code === testCase.testCaseCode &&
+    run.message_family === testCase.messageFamily && run.business_code === testCase.messageCode &&
+    run.message_variant === testCase.messageVariant &&
+    run.configuration_snapshot_id?.trim() && run.configuration_hash?.trim()
+  );
+}
+
+function activeAdminRun(run: EdielTestRunRow): run is EdielTestRunRow & {
+  status: "running" | "draft"; configuration_snapshot_id: string
+} {
+  return !!run.configuration_snapshot_id?.trim() && run.is_stale === false && !run.completed_at &&
+    (run.status === "running" || run.status === "draft");
+}
+
+function currentAdminRun(runs: EdielTestRunRow[], requestedId?: string | null) {
+  // listEdielTestRuns is newest first. A completed successor must not
+  // silently reactivate its predecessor, even when a stale form posts its id.
+  const newest = runs[0];
+  const time = newest ? instantMicros(newest.created_at) : null;
+  if (newest && (time === null || runs.slice(1).some(run => {
+    const earlier = instantMicros(run.created_at);
+    return earlier === null || earlier >= time;
+  }))) throw new Error("AGT-körningen kan inte tidsbestämmas entydigt.");
+  const current = newest && activeAdminRun(newest) ? newest : null;
+  if (requestedId && current?.id !== requestedId) {
+    throw new Error("AGT-körningen är inte aktiv för valt bolag och testfall.");
+  }
+  return current;
+}
+
 async function ensureAgtRunForCase(params: {
   actorUserId: string;
   testCase: EdielAgtTestCaseDefinition;
@@ -169,22 +211,7 @@ async function ensureAgtRunForCase(params: {
   testRunId?: string | null;
 }): Promise<EdielTestRunRow> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId: params.companyId });
-  const compatible = (run: EdielTestRunRow) =>
-    run.company_id === params.companyId &&
-    isEdielAgtRunApprovalVersion(run.approval_version) &&
-    (run.status === "draft" || run.status === "running") &&
-    run.role_code === params.testCase.roleCode &&
-    run.test_suite === params.testCase.suite &&
-    run.test_case_code === params.testCase.testCaseCode;
-
-  if (params.testRunId) {
-    const explicit = runs.find(run => run.id === params.testRunId);
-    if (!explicit || !compatible(explicit)) {
-      throw new Error("AGT-körningen är inte aktiv för valt bolag och testfall.");
-    }
-    return explicit;
-  }
-  const activeRun = runs.find(compatible);
+  const activeRun = currentAdminRun(adminCaseRuns(runs, params.companyId, params.testCase), params.testRunId);
   if (activeRun) return activeRun;
 
   return createEdielTestRun({
@@ -285,16 +312,6 @@ function revalidateAgt() {
   revalidatePath("/admin/ediel/agt");
   revalidatePath("/admin/ediel/routes");
   revalidatePath("/admin/ediel/settings");
-}
-
-async function getCurrentUserId(): Promise<string> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("Unauthorized");
-  return user.id;
 }
 
 async function resolveAgtCompanyIdForAction(
@@ -694,18 +711,13 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
   }
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  for (const run of runs) {
-    if (
-      run.role_code === testCase.roleCode &&
-      run.test_suite === testCase.suite &&
-      run.test_case_code === testCase.testCaseCode &&
-      run.approval_version === testCase.approvalVersion &&
-      (run.status === "draft" || run.status === "running")
-    ) {
+  for (const run of adminCaseRuns(runs, companyId, testCase)) {
+    if (activeAdminRun(run)) {
       await updateEdielTestRunStatus({
         actorUserId,
         companyId,
         testRunId: run.id,
+        agtCancellation: { expectedStatus: run.status, snapshotId: run.configuration_snapshot_id },
         status: "cancelled",
         failureReason:
           "Ny AGT-körning startades för samma testfall. En aktiv körning åt gången hålls i GridCore för att inte blanda portalens testlogg med gamla payloads.",
@@ -750,10 +762,15 @@ export async function createAgtSupplierOutboundCommandAction(
 
   if (!testCaseCode) throw new Error("test_case_code saknas");
 
+  const testCase = await getAgtCaseOrThrow(testCaseCode);
+  const runs = await listEdielTestRuns({ scope: "tenant", companyId });
+  const current = currentAdminRun(adminCaseRuns(runs, companyId, testCase), testRunId);
+  if (!current) throw new Error("AGT-körningen måste startas innan ett utkast kan skapas.");
+
   const message = await createEdielSupplierAgtOutboundCommand({
     actorUserId,
     companyId,
-    testRunId,
+    testRunId: current.id,
     testCaseCode,
   });
 
@@ -962,6 +979,7 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
   await syncActorTestingForMessage({
     actorUserId,
     edielMessage: message,
+    explicitTestRunId: testRun.id,
     explicitTestCaseCode: testCase.testCaseCode,
     autoRespond: true,
     autoSend: false,
@@ -1016,6 +1034,7 @@ export async function attachAgtInboundAndCreateResponsesAction(
   await syncActorTestingForMessage({
     actorUserId,
     edielMessage: message,
+    explicitTestRunId: testRun.id,
     explicitTestCaseCode: testCase.testCaseCode,
     autoRespond: true,
     autoSend: false,
@@ -1033,34 +1052,44 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
   const keepRunId = value(formData, "test_run_id");
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  const sameCaseRuns = runs.filter(
-    (run) =>
-      run.role_code === testCase.roleCode &&
-      run.test_suite === testCase.suite &&
-      run.test_case_code === testCase.testCaseCode &&
-      run.approval_version === testCase.approvalVersion &&
-      run.status !== "cancelled",
-  );
+  const sameCaseRuns = adminCaseRuns(runs, companyId, testCase);
+  if (!keepRunId || !currentAdminRun(sameCaseRuns, keepRunId)) {
+    throw new Error("AGT-körningen som ska behållas måste vara aktiv.");
+  }
 
   for (const run of sameCaseRuns) {
+    if (run.id === keepRunId || !activeAdminRun(run)) continue;
     const links = await listEdielTestRunMessages({ companyId, testRunId: run.id });
-    const messages = await listEdielMessagesByIds(
-      links.map((link) => link.ediel_message_id),
-      { companyId },
-    );
+    const linkedIds = new Set(links
+      .filter(link => link.company_id === companyId && link.test_run_id === run.id)
+      .map(link => link.ediel_message_id));
+    const messages = await listEdielMessagesByIds([...linkedIds], { companyId });
 
     for (const message of messages) {
+      const expectedStatus = message.status;
       const canCancel =
+        linkedIds.has(message.id) && message.company_id === companyId &&
+        message.environment === "test" && message.test_flag === 1 &&
         message.direction === "outbound" &&
-        (message.status === "draft" ||
-          message.status === "prepared" ||
-          message.status === "queued");
+        (expectedStatus === "draft" ||
+          expectedStatus === "prepared" ||
+          expectedStatus === "queued");
 
       if (!canCancel) continue;
+
+      // A message may also be evidence for the current or a historical run.
+      const table = tenantDb(companyId).from("ediel_test_run_messages") as ReturnType<typeof supabaseService.from>;
+      const { data: otherLinks, error } = await table.select("test_run_id")
+        .eq("ediel_message_id", message.id)
+        .neq("test_run_id", run.id)
+        .limit(1);
+      if (error) throw error;
+      if (!otherLinks || otherLinks.length > 0) continue;
 
       await updateEdielMessageStatus({
         actorUserId,
         edielMessageId: message.id,
+        agtCancellation: { companyId, expectedStatus },
         status: "cancelled",
         failureReason: `Rensad från AGT ${testCase.testCaseCode}. Historik behålls men meddelandet ska inte skickas.`,
       });
@@ -1068,6 +1097,7 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
       await createEdielMessageEvent({
         actorUserId,
         edielMessageId: message.id,
+        eventCompanyId: companyId,
         eventType: "manual_note",
         eventStatus: "warning",
         message: `AGT ${testCase.testCaseCode}: gammalt oskickat AGT-meddelande makulerades från testfönstret.`,
@@ -1080,20 +1110,15 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
       });
     }
 
-    if (
-      keepRunId &&
-      run.id !== keepRunId &&
-      (run.status === "draft" || run.status === "running")
-    ) {
-      await updateEdielTestRunStatus({
-        actorUserId,
-        companyId,
-        testRunId: run.id,
-        status: "cancelled",
-        failureReason: `Rensad från AGT ${testCase.testCaseCode}; aktuell run behölls: ${keepRunId}.`,
-        completedAt: new Date().toISOString(),
-      });
-    }
+    await updateEdielTestRunStatus({
+      actorUserId,
+      companyId,
+      testRunId: run.id,
+      agtCancellation: { expectedStatus: run.status, snapshotId: run.configuration_snapshot_id },
+      status: "cancelled",
+      failureReason: `Rensad från AGT ${testCase.testCaseCode}; aktuell run behölls: ${keepRunId}.`,
+      completedAt: new Date().toISOString(),
+    });
   }
 
   revalidateAgt();

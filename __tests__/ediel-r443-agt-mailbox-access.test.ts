@@ -20,6 +20,10 @@ import { pollAgtMailboxForCaseAction } from "@/app/admin/ediel/agt/actions";
 
 const testCase = getEdielAgtSupplier2026ACase("L1")!;
 const matching = { id: "run", company_id: "A", approval_version: testCase.approvalVersion, status: "running",
+  environment: "test", environment_type: "agt_test", is_stale: false, actor_role: testCase.roleCode,
+  rulebook_version: "rulebook-2026A", configuration_snapshot_id: "snapshot", configuration_hash: "hash",
+  message_family: testCase.messageFamily, business_code: testCase.messageCode, message_variant: testCase.messageVariant,
+  created_at: "2026-12-20T09:00:00Z",
   test_suite: testCase.suite, role_code: testCase.roleCode, test_case_code: testCase.testCaseCode };
 function run() {
   const form = new FormData();
@@ -52,7 +56,7 @@ it("passes only a fixed pending signal and pins the run to the active company", 
 });
 it("recovers a partial L2 draft sequence without recreating CONTRL", async () => {
   const fixture = getEdielAgtSupplier2026ACase("L2")!;
-  io.runs.mockResolvedValue([{ ...matching, test_case_code: fixture.testCaseCode }]);
+  io.runs.mockResolvedValue([{ ...matching, business_code: fixture.messageCode, test_case_code: fixture.testCaseCode }]);
   const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
     message_family: fixture.messageFamily, message_code: fixture.messageCode };
   io.source.mockResolvedValue(source);
@@ -72,7 +76,7 @@ it("recovers a partial L2 draft sequence without recreating CONTRL", async () =>
     payload: expect.objectContaining({ agt: true, testRunId: "run", createdMessageIds: ["ack1", "ack2"] }) }));
 });
 it("restores a missing outbound link before acknowledging a completed AGT draft plan", async () => {
-  io.runs.mockResolvedValue([{ ...matching, test_case_code: "L2" }]);
+  io.runs.mockResolvedValue([{ ...matching, business_code: "Z04", test_case_code: "L2" }]);
   const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
     message_family: "PRODAT", message_code: "Z04" };
   io.source.mockResolvedValue(source);
