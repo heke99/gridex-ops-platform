@@ -1,3 +1,5 @@
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { readProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence'
 // masterplan: P-06, AT-P-06
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -82,18 +84,22 @@ describe('saved switch compatibility respects operational direction',()=>{
  })
  it('does not request unrelated customer address authority for a source-forbidden Z09F end-user group',async()=>{
   const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),reasonForTransaction:'E64',registers:[]}}
-  const context=await io.getCustomerExportContext();io.getCustomerExportContext.mockResolvedValue({...context,customer:{id:'customer',company_id:'company'},customerLifeEvent:null})
-  // The actual legacy path may still hold missing independent structural/event
-  // authority; it must not turn a forbidden UD group into a new legal-ID need.
-  const outcome=await buildProdatZ09FromSwitch(p).then(()=>null,(error:Error)=>error)
-  if(outcome)expect(outcome.message).toContain('PRODAT_REGISTER_EVIDENCE_INVALID')
-  io.getCustomerExportContext.mockResolvedValue({...context,customer:{...context.customer,protected_identity:{grid_owner_customer_id:'PRIVATE-A'}},customerLifeEvent:null})
-  const protectedOutcome=await buildProdatZ09FromSwitch(p).then(draft=>{
-   expect(draft.rawPayload).not.toContain('NAD+UD+')
-   expect(draft.rawPayload).not.toContain('PRIVATE-A')
-   return null
-  },(error:Error)=>error)
-  expect(protectedOutcome?.message).toBe(outcome?.message)
+  const context=await io.getCustomerExportContext()
+  for(const protection of [undefined,{grid_owner_customer_id:'PRIVATE-A'}]){
+   const customer={id:'customer',company_id:'company',protected_identity:protection}
+   io.getCustomerExportContext.mockResolvedValue({...context,customer,customerLifeEvent:null})
+   const draft=await buildProdatZ09FromSwitch(p)
+   const raw=draft.rawPayload!
+   expect(raw).not.toContain('NAD+UD+')
+   expect(raw).not.toContain('PRIVATE-A')
+   expect(raw).toContain("CCI++Z04'CAV+Z04'")
+   const verify=(body:string)=>{
+    const wire=tokenizeEdifact(body)
+    return readProdatRegisterEvidence({code:'Z09',companyId:'company',rawSegments:wire.segments.map(s=>s.raw),una:wire.una,parsedPayload:draft.parsedPayload})
+   }
+   expect(verify(raw)).toBeDefined()
+   expect(()=>verify(raw.replace("CCI++Z04'CAV+Z04'","CCI++Z04'CAV+Z03'"))).toThrow('prodat_register_evidence_invalid')
+  }
   expect(io.getCustomerExportContext).toHaveBeenLastCalledWith(expect.objectContaining({requireCustomerMasterdata:false}))
  })
  it.each(['54321','54322'])('uses ordinary Z03L masterdata only until protection is activated for the customer (network %s)',async receiver=>{
