@@ -1,3 +1,4 @@
+import { matchesZ08Scope } from './z08Scope'
 import {renderProdat} from '@/lib/ediel/prodat/engine'
 import {prodatMessageTypeToken} from '@/lib/ediel/prodat/registry'
 import {resolveCanonicalOutboundVersion} from '@/lib/ediel/core/versionRegistry'
@@ -14,7 +15,7 @@ import type {CreateEdielMessageInput} from '@/lib/ediel/types'
 
 export async function buildSupplyRescissionDraft(input:{actorUserId:string;basis:SupplyRescissionBasis;intent:EdielMessageIntent;routeContext:Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>;outboundRequestId:string}){
  const{basis:b,intent:i,routeContext:route}=input;assertSupplyRescissionRoute(b,route)
- if(i.operationId!==b.mandateId||i.companyId!==b.companyId||i.environment!==b.environment||i.transactionReference!==b.lineItemReference||i.messageCode!=='Z08')throw Error('supply_rescission_render_intent_mismatch')
+ if(!matchesZ08Scope(input))throw Error('supply_rescission_render_intent_mismatch')
  const version=await resolveCanonicalOutboundVersion({family:'PRODAT',code:'Z08',standard:'edifact',environment:b.environment,routeDefaultMessageVersion:route.defaultMessageVersion});if(!version)throw Error('supply_rescission_canonical_version_required')
  const customer=await prepareCustomerMasterdataSource({companyId:b.companyId,customerId:b.customerId,actorUserId:input.actorUserId,environment:b.environment})
  if(JSON.stringify(customer.customerIdentity)!==JSON.stringify(b.customerIdentity))throw Error('supply_rescission_actual_customer_changed')

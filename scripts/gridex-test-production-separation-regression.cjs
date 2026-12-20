@@ -28,7 +28,7 @@ const prodatFlow = read('lib/ediel/flows/prodatCustomerMasterdata.ts')
 
 // ---- 1. Actor settings filtered by environment ----
 assert(
-  /lower\(row\.environment\) === environment/.test(senderResolver),
+  /const envRows = rows\.filter\(\(row\) => row\.environment === environment\)/.test(senderResolver),
   'senderSettingsResolver.ts: filters actor settings by exact environment',
 )
 assert(

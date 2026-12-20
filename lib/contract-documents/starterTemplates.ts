@@ -1,7 +1,7 @@
 /**
  * Starter templates (step E of avtalsmallar-plan.md): the company's eight
- * contract documents converted to the template markup, and the four fastpris
- * and timpris templates written for the owner to review. Step B seeds a
+ * contract documents converted to the template markup, and the six fastpris,
+ * timpris and portfoljpris templates written for the owner to review. Step B seeds a
  * company's first drafts from these; nothing is published automatically.
  *
  * The files live in starter-templates/<product_key>.<customer_kind>.md and are
@@ -24,7 +24,7 @@ import { contractDocumentTitle } from './render'
 export const STARTER_CONTRACT_TEMPLATE_DIRECTORY = join(process.cwd(), 'lib', 'contract-documents', 'starter-templates')
 
 /** Products whose starter templates are new text, not converted company documents (owner review pending). */
-export const NEWLY_WRITTEN_STARTER_PRODUCTS: readonly ContractDocumentProductKey[] = Object.freeze(['fastpris', 'timpris'])
+export const NEWLY_WRITTEN_STARTER_PRODUCTS: readonly ContractDocumentProductKey[] = Object.freeze(['fastpris', 'timpris', 'portfoljpris'])
 
 export type StarterContractTemplate = {
   productKey: ContractDocumentProductKey
@@ -32,7 +32,7 @@ export type StarterContractTemplate = {
   /** Suggested template title, the same as the rendered document title. */
   title: string
   sourceText: string
-  /** True for fastpris and timpris: new text that the owner must review before publishing. */
+  /** True for fastpris, timpris and portfoljpris: new text that the owner must review before publishing. */
   newlyWritten: boolean
 }
 

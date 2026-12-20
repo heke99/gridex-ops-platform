@@ -1,8 +1,11 @@
+import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import {permissionAckFieldsFromPayload} from '@/lib/ediel/prodat/prodatPermissionAckFields'
+import { getRule } from '@/lib/ediel/rules/registry'
+import { requestedEdielCapability, wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import {
-  canonicalMessageFacts,
+  canonicalMessageFacts, canonicalComposite, parseCanonicalEdifactAst,
   hasCanonicalScalarToken,
 } from '@/lib/ediel/core/canonicalEdifactAst'
 
@@ -80,6 +83,8 @@ export type EdielClassifiedMessage = {
   forbiddenFields: string[]
   expectedResponses: Array<'CONTRL' | 'APERAK' | 'UTILTS_ERR'>
   errorMapping: string[]
+  /** A legacy ACK decision has no evidence to activate energy sharing. */
+  requiresSharingReview?: true
   matchedSignals: string[]
 }
 
@@ -157,12 +162,30 @@ function utiltsProfileForCode(code: string | null, variant: EdielMessageVariant)
   return 'manual_review_unknown'
 }
 
-function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fields: ReturnType<typeof permissionAckFieldsFromPayload>): {
+// Bind the legacy decision to the UNH edition, even in a transition window.
+// A P26 S19 must still pass through ordinary field 223 error handling.
+function sharingReviewRequired(input: ClassifyEdielMessageInput, facts: CanonicalFacts): boolean {
+  if (input.message && requestedEdielCapability(input.message) === 'energy_sharing') return true
+  if (!facts.cciCavCodes.Z13?.includes('S19')) return false
+  const ast = parseCanonicalEdifactAst(input.rawPayload ?? input.message?.raw_payload)
+  const header = ast.messages[0]?.segments.find(segment => segment.tag === 'UNH')
+  const association = canonicalComposite(header, 2, ast.una)[4]
+  const edition = getRule('PRODAT-VERSION-SAND').perioder.find(period =>
+    (period.params.versioner as readonly string[]).includes(association))
+  return Boolean(edition?.giltigFran && wireEdielCapability({
+    messageCode: facts.messageCode,
+    subtypeOrReasonCode: 'S19',
+    referenceDate: edition.giltigFran,
+  }) === 'energy_sharing')
+}
+
+function prodatPermissionVariant(input: ClassifyEdielMessageInput, code: string | null, facts: CanonicalFacts, fields: ReturnType<typeof permissionAckFieldsFromPayload>): {
   variant: EdielMessageVariant
   businessResult: EdielBusinessResult
   validity: EdielApplicationValidity
   signals: string[]
   manualReviewReason: string | null
+  requiresSharingReview?: true
 } {
   const statuses = facts.cciCavCodes.Z23 ?? []
   const purposes = facts.cciCavCodes.Z24 ?? []
@@ -172,21 +195,34 @@ function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fie
   if (purposes.length > 0) signals.push(`Z24=${purposes.join(',')}`)
   if (endReasons.length > 0) signals.push(`Z25=${endReasons.join(',')}`)
 
-  if (code === 'Z13') {
-    const historical = hasCanonicalScalarToken(facts, 'Z13VH') || hasCanonicalScalarToken(facts, 'S18')
+  // P 27.A field 223. A single S19 object precludes a message-wide V/VH
+  // decision. The dated capability gate owns admission and DGI evidence.
+  if (['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '') && sharingReviewRequired(input, facts)) {
     return {
-      variant: historical ? 'Z13VH' : 'Z13V',
-      businessResult: 'permission_requested',
-      validity: 'valid',
-      signals,
-      manualReviewReason: null,
+      variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
+      requiresSharingReview: true,
+      manualReviewReason: facts.cciCavCodes.Z13?.includes('S19')
+        ? 'S19 kräver separat prövning av energidelning och DGI-behörighet.'
+        : 'Energidelning kräver separat prövning av DGI-behörighet.',
     }
   }
 
-  if (code === 'Z18') {
+  if (code === 'Z13' || code === 'Z18') {
+    const ast = parseCanonicalEdifactAst(input.rawPayload ?? input.message?.raw_payload)
+    const transaction = evaluateProdatTransactionReason({
+      rawSegments: ast.segments.map(segment => segment.raw), una: ast.una, code,
+    })
+    const reasons = new Set(facts.cciCavCodes.Z13 ?? [])
+    if (transaction.code !== code || transaction.issues.length || reasons.size !== 1
+      || !(reasons.has('S17') || (code === 'Z13' && reasons.has('S18')))) {
+      return {
+        variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
+        manualReviewReason: 'Fält 223 måste ange en entydig transaktionstyp för samtliga objekt.',
+      }
+    }
     return {
-      variant: 'Z18V',
-      businessResult: 'permission_termination_requested',
+      variant: code === 'Z18' ? 'Z18V' : reasons.has('S18') ? 'Z13VH' : 'Z13V',
+      businessResult: code === 'Z18' ? 'permission_termination_requested' : 'permission_requested',
       validity: 'valid',
       signals,
       manualReviewReason: null,
@@ -242,7 +278,7 @@ export function classifyProdatPermissionMessage(input: ClassifyEdielMessageInput
   const facts = factsFor(rawPayload)
   const fields=permissionAckFieldsFromPayload(rawPayload)
   const code = ['Z13','Z14','Z15','Z18'].includes(fields.code) ? fields.code : inferMessageCode(input, facts)
-  const permission = prodatPermissionVariant(code, facts, fields)
+  const permission = prodatPermissionVariant(input, code, facts, fields)
   const profile = prodatProfileForCode(code)
   const isPermissionCode = ['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '')
 
@@ -262,6 +298,7 @@ export function classifyProdatPermissionMessage(input: ClassifyEdielMessageInput
     forbiddenFields: [],
     expectedResponses: ['CONTRL', 'APERAK'],
     errorMapping: isPermissionCode ? ['facility_not_identified', 'permission_flow_not_found', 'permission_status_invalid', 'permission_end_reason_invalid'] : ['field_matrix_by_profile'],
+    ...(permission.requiresSharingReview ? { requiresSharingReview: true as const } : {}),
     matchedSignals: permission.signals,
   }
 }
@@ -423,6 +460,7 @@ export function summarizeRuleProfile(classification: EdielClassifiedMessage): Re
     optionalFields: classification.optionalFields,
     expectedResponses: classification.expectedResponses,
     errorMapping: classification.errorMapping,
+    ...(classification.requiresSharingReview ? { requiresSharingReview: true } : {}),
     matchedSignals: classification.matchedSignals,
   }
 }

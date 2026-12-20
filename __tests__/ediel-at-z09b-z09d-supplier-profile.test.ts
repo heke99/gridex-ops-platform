@@ -253,3 +253,59 @@ for (const profile of profiles) describe(`actual ${profile.label} preparer → g
     assertNoFinalProgress()
   })
 })
+
+// R11 B.INM: independent notice review and production-contract queue gateway.
+// The notice is NOT authority to initiate a Z09. A separate synthetic contract
+// source lets the real preparer reach the gateway with a substituted intent.
+// No native outbox, notification delivery or automatic linkage is asserted.
+describe('R11 B.INM injection notice cannot become a Z04 queue command', () => {
+  for (const section of [26, 27] as const) {
+    it.each([['A', 'Z26'], ['D', 'Z70']] as const)(
+      'section ' + section + ' preserves producer information and rejects Z04%s/%s',
+      async (subtype, reason) => {
+        const { reviewLastResort } = await import('@/lib/ediel/rulebook/lastResort')
+        const profile = profiles.find(row => row.label === 'D signed')!
+        const source = { ...profile.initial(), boundaryAt: '2027-07-02T00:00:00+01:00' }
+        const scope = {
+          tenant: companyId, environment: 'test' as const, area: 'TEST-AREA', operator: source.legalReceiverId,
+          from: '2027-07-01', untilExclusive: '2028-01-01', reviewed: true,
+        }
+        const notice = reviewLastResort({
+          tenant: companyId, environment: 'test', eventId: uuid(70), party: source.customerId,
+          direction: 'injection', day: '2027-07-02', reviewedOn: '2027-07-02', proof: 'notice-70',
+          grid: source.gridArea, point: source.pointId, forecastKwh: null,
+          event: { kind: 'takeover', section, notifyingOperator: scope.operator },
+          links: [{ ...scope, point: source.pointId, grid: source.gridArea, reference: 'map-70' }],
+          publications: [{ ...scope, reference: 'publication-70', organisation: 'Synthetic supplier',
+            ediel: source.legalSenderId, publishedOn: '2027-06-30', retrievedOn: '2027-07-01',
+            source: 'https://grid.example.invalid/publication' }],
+        })
+        expect(notice).toMatchObject({
+          status: 'takeover_review', section, rule: 'J06', eventId: uuid(70), party: source.customerId,
+          supplier: { ediel: source.legalSenderId, operator: scope.operator }, balanceFrom: '2027-07-02',
+          point: source.pointId, proof: 'notice-70', inform: 'producer', urgency: 'as_soon_as_possible',
+          route: 'manual', marketMessage: null, choiceQuantityMet: null,
+        })
+        rpcScript(profile, [{ name: profile.read, data: source }])
+        io.getIntent.mockImplementationOnce(async () => {
+          if (!savedIntent) throw Error('missing preliminary production intent')
+          const substituted = { ...savedIntent, messageCode: 'Z04', payload: {
+            ...savedIntent.payload, transactionSubtype: subtype, reasonForTransaction: reason,
+            notificationReference: 'eventId' in notice ? notice.eventId : null,
+          } }
+          expect(evaluateIntentValidation(substituted).blockingReasons).toContainEqual(
+            expect.objectContaining({ code: 'prodat_direction_not_allowed', severity: 'block' }),
+          )
+          return substituted
+        })
+        await expect(prepareAndQueueProductionContractZ09(selector)).rejects.toThrow('production_contract_intent_scope_mismatch')
+        assertOwnPreliminaryScope(profile)
+        expect(io.rpc).toHaveBeenCalledExactlyOnceWith(profile.read, sourceArgs)
+        expect(io.version).not.toHaveBeenCalled()
+        expect(io.finalize).not.toHaveBeenCalled()
+        expect(tables.ediel_messages).toEqual([])
+        assertNoFinalProgress()
+      },
+    )
+  }
+})

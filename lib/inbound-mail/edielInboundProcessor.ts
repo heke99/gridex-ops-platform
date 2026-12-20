@@ -1,3 +1,5 @@
+import { holdUnattributedPackaging } from './unattributedPackagingHold'
+import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import { createHash } from 'node:crypto'
 import { prepareDuplicate103Response } from '@/lib/ediel/inbound/duplicateResponses'
 import { InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
@@ -117,7 +119,10 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
   // and the read must see another tenant's ownership to refuse it.
   const db = tenantDb(input.companyId).unscoped()
   const { error } = await db.from('inbound_email_messages')
-    .update({ company_id: input.companyId, updated_at: new Date().toISOString() })
+    // Clear prior review data in the same write as the first attribution.
+    // Processing can stop before the final status update on a retry.
+    .update({ company_id: input.companyId, match_payload: {}, match_status: 'not_checked',
+      error_message: null, updated_at: new Date().toISOString() })
     .eq('id', input.inboundEmailMessageId)
     .is('company_id', null)
   if (error) throw error
@@ -190,17 +195,28 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
 }
 
 async function observeInterchangeService(input: {
+  packagingPlanAt?: Date
+  packagingMailboxId?: string | null
+  verifiedImap: { id: unknown; sender: unknown; reference: unknown } | null
   inboundEmailMessageId: string
   environment: EdielEnvironment
   parsed: ParsedEdifactEnvelope
 }): Promise<Record<string, unknown>> {
-  const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId,
+  const stored = input.verifiedImap
+  const mismatched = stored && (stored.id !== input.inboundEmailMessageId ||
+    stored.sender !== input.parsed.senderEdielId || stored.reference !== input.parsed.interchangeReference)
+  const reuse = mismatched ? null : await findInterchangeReferenceReuse({
+    requireSuccessfulRead: true, requireStoredMatch: Boolean(stored), inboundEmailMessageId: input.inboundEmailMessageId,
     environment: input.environment, senderEdielId: input.parsed.senderEdielId,
-    interchangeReference: input.parsed.interchangeReference }).catch(() => [])
+    interchangeReference: input.parsed.interchangeReference }).catch(() => null)
+  if (reuse === null) return {
+    version: 1, findings: [], reuseUnavailable: true,
+    ombudContrl: { status: 'held', sent: false, reason: 'interchange_reception_unproven' },
+  }
   const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
   const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
   const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
-    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1' })
+    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1', createdAt: input.packagingPlanAt })
   return {
     version: 1,
     findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
@@ -211,7 +227,13 @@ async function observeInterchangeService(input: {
         // bytes and hash. It is sent through the technical endpoint's CONTRL in S2,
         // whose outcome follows the same active service checks.
         rawPayload: plan.rawPayload, rawPayloadSha256: createHash('sha256').update(plan.rawPayload, 'utf8').digest('hex'),
-        dispatch: 'technical_endpoint_contrl' }
+        dispatch: 'technical_endpoint_contrl',
+        ...(input.packagingPlanAt ? {
+          plannedAt: input.packagingPlanAt.toISOString(),
+          mailboxId: input.packagingMailboxId ?? null,
+          sourceSha256: createHash('sha256').update(input.parsed.rawPayload).digest('hex'),
+          environment: input.environment,
+        } : {}) }
       : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
   }
 }
@@ -280,6 +302,8 @@ export async function processInboundEmailMessage(input: {
   const row = data as Record<string, unknown> | null
   if (!row) throw new Error('Inbound email hittades inte.')
 
+  if (row.imap_uid != null && row.id !== input.inboundEmailMessageId) throw new Error('inbound_reuse_source_changed')
+
   const mailbox = row.ediel_mailboxes as {
     id?: string | null
     company_id?: string | null
@@ -299,6 +323,16 @@ export async function processInboundEmailMessage(input: {
     environment: text(row.environment),
     binding: input.testCenterTenantBinding,
   })
+
+  // An existing packaging plan belongs to the original. Even an early MIME,
+  // DSN or environment hold would replace match_payload and erase that plan.
+  // Never rebuild, dispatch or authorize a retained reply during reprocessing.
+  const priorService = objectValue(objectValue(row.match_payload).interchangeService)
+  const priorPlan = objectValue(priorService.ombudContrl)
+  if (priorPlan.status === 'planned' || priorPlan.sent === true || priorPlan.rawPayload !== undefined) {
+    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
 
   // A born technical-only original never acquires business authority when a
   // later registry lookup would resolve its legal party. Read before matchers.
@@ -530,9 +564,40 @@ export async function processInboundEmailMessage(input: {
   // V2-BLANDADE: a company-bound child of a split interchange has no interchange
   // of its own; the ombud checks and the CONTRL plan stay with the parent row.
   const splitParentId = text(row.split_parent_id)
+  const packagingReview = requiresUtiltsPackagingReview(parsed.rawPayload)
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
-    : await observeInterchangeService({ inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+    : await observeInterchangeService({
+      packagingPlanAt: packagingReview ? new Date() : undefined,
+      packagingMailboxId: text(row.mailbox_id),
+      // Recovery verifies the protected ACK separately. Its encrypted IMAP original
+      // has no clear UNB keys. Still require a successful duplicate lookup.
+      verifiedImap: retainedImapMime.kind === 'verified' && !recovery
+        ? { id: row.id, sender: row.sender_ediel_id, reference: row.interchange_reference }
+        : null,
+      inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed,
+    })
+
+  // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
+  // A packaging conflict cannot authorize a child, a tenant or a business effect.
+  const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
+  if (reuseUnavailable || packagingReview) {
+    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
+    // An attributed original stays under its existing custody. For an
+    // unassigned original compare the version read before planning the ACK.
+    if (row.company_id === null) {
+      const version = text(row.updated_at)
+      if (!version) throw new Error(reuseUnavailable ? 'inbound_reuse_source_changed' : 'inbound_packaging_source_changed')
+      await holdUnattributedPackaging({
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        version,
+        reuseUnavailable,
+        matchPayload: objectValue(row.match_payload),
+        interchangeService,
+      })
+    }
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
 
   // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
   // plan above belong to the whole interchange; everything below is per UNH.
@@ -565,7 +630,13 @@ export async function processInboundEmailMessage(input: {
 
   // Steg 8: bolaget väljs en gång per UNH. A split interchange passes the
   // tenant it already resolved for this UNH's own bytes.
-  const tenant = resolvedTenant ?? await resolvePostTenant(parsed)
+  const resolution = resolvedTenant ?? await resolvePostTenant(parsed)
+  // Incident, parse and mail projections must not retain other companies'
+  // directory candidates when this message has no verified recipient.
+  const tenant = resolution.status === 'resolved' && resolution.companyId ? resolution : {
+    ...resolution, companyId: null, candidates: [], evidence: [],
+    shared: resolution.shared && { ...resolution.shared, companyId: null, candidateCompanyIds: [], evidence: [] },
+  }
 
   if (trustedExistingCompanyId && (tenant.status !== 'resolved' || tenant.companyId !== trustedExistingCompanyId)) {
     throw new Error('Test Center tenantbindning kunde inte verifieras efter parsning.')
@@ -594,10 +665,7 @@ export async function processInboundEmailMessage(input: {
     return { status: 'manual_review', companyId: null, parseResultId: null }
   }
 
-  // E-FEL-MOTTAGARE-208: a UNH whose legal receiver no company behind the ombud
-  // has gets an ombud-level APERAK 42/208 with reversed UNB. It is stored with the
-  // technical parse row; the rule's mode (logg) decides that nothing is sent, and
-  // the original stays unattributed without business effect.
+  // Never route an unassigned original to an alternative company.
   const felMottagare = tenant.status !== 'resolved' && tenant.shared?.legalReceiverUnknown === true
     ? planFelMottagareAperak({ rawPayload: parsed.rawPayload, tenantStatus: tenant.status, legalReceiverUnknown: true,
       receivedAt: text(row.received_at) ?? text(row.created_at), interchangeReference: buildEdielInterchangeReference() })
@@ -613,29 +681,38 @@ export async function processInboundEmailMessage(input: {
 
   if (tenant.status !== 'resolved' || !tenant.companyId) {
     const unresolvedTenantStatus = tenant.status === 'ambiguous' ? 'ambiguous' : 'unassigned'
-    await createUnresolvedInboundEdielMessage({
+    // Customer tasks are skipped without a tenant. Keep the escalation on
+    // both the technical incident and the inbound mail's own review record.
+    const reviewReason = felMottagare?.status === 'held' && felMottagare.reason === 'prodat_recipient_code_review'
+      ? 'B.Q22 – Eskalera kodval för negativ APERAK omedelbart till Edieljouren. Fel juridisk mottagare i PRODAT. Vidarebefordra inte. Pröva A26 §4.3 omedelbart för underrättelse och radering med loggundantag.'
+      : null
+    const technicalSource = await createUnresolvedInboundEdielMessage({
       companyId: tenant.companyId,
       actorUserId: input.actorUserId ?? null,
       inboundEmailMessageId: input.inboundEmailMessageId,
       parseResultId,
       parsed,
       tenantStatus: unresolvedTenantStatus,
-      reasons: tenant.reasons,
+      reasons: reviewReason ? [reviewReason, ...tenant.reasons] : tenant.reasons,
       candidates: tenant.candidates,
       environment,
       tenantResolution: tenant.shared,
     })
+    const reviewMessage = technicalSource === null && ['PRODAT', 'UTILTS'].includes(parsed.messageFamily)
+      ? [reviewReason, 'Teknisk incidentregistrering kunde inte bekräftas. Kontrollera original och händelselogg före omtag.'].filter(Boolean).join(' ')
+      : reviewReason
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,
       companyId: tenant.companyId,
       status: 'manual_review',
       matchStatus: tenant.status,
+      ...(reviewMessage ? { errorMessage: reviewMessage } : {}),
       matchPayload: { tenant, parsed },
     })
     await createInboundMailTask({
       companyId: tenant.companyId,
       title: 'Inkommande Ediel-mail saknar säker tenant-match',
-      description: tenant.reasons.join('\n') || 'Systemet kunde inte matcha company_id säkert.',
+      description: reviewReason ?? (tenant.reasons.join('\n') || 'Systemet kunde inte matcha company_id säkert.'),
       metadata: { inboundEmailMessageId: input.inboundEmailMessageId, parseResultId, tenant, parsed },
       actorUserId: input.actorUserId ?? null,
     })

@@ -184,13 +184,13 @@ describe('optional installation builders', () => {
     sender: { edielId: '12345' }, legalSenderId: '12345', receiver: { edielId: '54321' },
     meteringPoint: { id: 'OBJECT-A', identityAgency: '89' }, environment: 'test',
     customer: { identity: 'USER', idAgency: '89', name: 'Synthetic User', country: 'SE' },
-    dates: { startDate: '2026-10-01' }, references: { LI: 'CASE' }, codedAttributes: { Z13: 'Z22' },
+    dates: { startDate: '2026-10-01' }, references: { LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, codedAttributes: { Z13: 'Z22' },
   }
 
   it('generic installation input is the explicit parent choice', () => {
     expect(buildProdatMessage(genericBase).rawEdifact).not.toContain('NAD+IT')
     const built = buildProdatMessage({ ...genericBase, installation: { address: 'Site A', idAgency: '89' } })
-    expect(built.rawEdifact).toContain('NAD+IT+OBJECT-A::89+++Site A++++SE')
+    expect(built.rawEdifact).toContain('NAD+IT+OBJECT-A::89+++Site A++++\'')
     expect(() => buildProdatMessage({ ...genericBase, installation: { idAgency: '89' } })).toThrow(/234|installation/i)
   })
 })

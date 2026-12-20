@@ -14,7 +14,7 @@ import {PRODAT_APERAK_APPLICATION_TEXTS} from '@/lib/ediel/prodat/prodatAperakTe
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal} from './helpers/ediel-normal-switch-native-fixture'
 import {configureEdielSmtpEnv} from './helpers/natMailSendChain'
-import {SMTPS, deliverRaw, edifactMail, imapClient, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
+import {SMTPS, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>>
@@ -46,13 +46,15 @@ const state = (f: Fixture) => sql<State>(`SELECT jsonb_build_object(
   'inbound',(SELECT coalesce(jsonb_agg(jsonb_build_object('fam',message_family,'o',ack_outcome,'st',status) ORDER BY created_at),'[]') FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='inbound'))`)
 
 async function sentChain() {
-  await purgeMailbox(); await purgeMailbox('recipient@example.invalid', 'recipient@example.invalid').catch(() => undefined)
+  await purgeMailbox('recipient@example.invalid', 'recipient@example.invalid').catch(() => undefined)
   configureEdielSmtpEnv(SMTPS, (k, v) => vi.stubEnv(k, v)); vi.stubEnv('EMAIL_PROVIDER', 'resend')
   const f = await seedNormalSwitchNativeFixture({requestedStartDate: futureNativeSupplyDate()})
   const run = await processEdielOutbox({actorUserId: f.actorUserId, companyId: f.companyId, environment: 'test', limit: 1})
   expect(run.results).toMatchObject([{status: 'sent', delivery: 'new_acceptance'}])
   expect(state(f).orig).toMatchObject({status: 'sent', contrl: 'pending', aperak: 'pending', ack: null})
-  const {mailboxId} = seedPollMailbox(f.companyId)
+  const inbox = seedPollMailbox(f.companyId)
+  const {mailboxId, deliverRaw, edifactMail, imapClient} = inbox
+  await inbox.purgeMailbox()
   // `at` places the receipt in the polled mailbox with that exact IMAP INTERNALDATE (whole seconds, RFC 3501) instead of SMTP arrival.
   // `strict` requires the engine to have processed every stored message without an auto-process error.
   // A receipt delivered after an explicitly dated one must carry a strictly later INTERNALDATE second, as on a real mailbox:

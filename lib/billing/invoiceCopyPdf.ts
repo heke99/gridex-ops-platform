@@ -299,7 +299,9 @@ async function renderUnicodeLines(lines: PdfLine[]): Promise<Buffer> {
   // No creation date or producer: the same frozen invoice gives the same bytes.
   const document = await PDFDocument.create({ updateMetadata: false })
   document.registerFontkit(fontkit)
-  const font = await document.embedFont(fontBytes, { subset: true })
+  // The whole font: @pdf-lib/fontkit 1.1.1 subsetting writes Noto Sans glyphs
+  // such as Ł, ó and Ž that no viewer can draw (QB23). Still deterministic.
+  const font = await document.embedFont(fontBytes, { subset: false })
   const size = (style: PdfLine['style']) => style === 'title' ? 18 : style === 'heading' ? 12 : style === 'small' ? 9 : 10
   let page = document.addPage([595, 842])
   let y = 800

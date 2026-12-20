@@ -1,5 +1,6 @@
 import { singleMessage, legalParty } from './receivedStructuralSources'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
+import { isValidUtiltsTransactionReference } from './physicalReference'
 
 /** Namespace authority is independent of meter/register comparison policy.
  * Until an agency89 owner exists, a plain-text alias cannot authorize its data. */
@@ -10,7 +11,7 @@ export function supportedUtiltsConsumptionIdentity(raw: string, index: number): 
       || !legalParty(ast, 'MS', 'IDE', ['SVK', '260']) || !legalParty(ast, 'MR', 'IDE', ['SVK', '260'])) return null
     const transactions = ast.messages[0].utiltsTransactions ?? [], transaction = transactions[index]
     if (!transaction || transaction.identityQualifier !== '24' || transaction.identityComponents.length !== 1
-      || !transaction.transactionId || transactions.filter(t => t.transactionId === transaction.transactionId).length !== 1) return null
+      || !isValidUtiltsTransactionReference(transaction.transactionId) || transactions.filter(t => t.transactionId === transaction.transactionId).length !== 1) return null
     const stop = transaction.segments.findIndex(segment => segment.tag === 'SEQ')
     const header = stop < 0 ? transaction.segments : transaction.segments.slice(0, stop)
     const locations = header.filter(segment => segment.tag === 'LOC' && segmentComposite(segment, 1, ast.una)[0] === '172')

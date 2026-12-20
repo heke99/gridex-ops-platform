@@ -4,7 +4,7 @@ const io = vi.hoisted(() => ({ rows: {} as Record<string, Record<string, unknown
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   io.calls.push(table)
   if (io.advanceClock) vi.setSystemTime(new Date('2026-09-23T00:00:00Z'))
-  const query = { select: () => query, eq: () => query, then: (resolve: (value: unknown) => unknown) => Promise.resolve({data: io.rows[table] ?? [], error: null}).then(resolve) }
+  const query = { limit: () => query, abortSignal: () => query, select: () => query, eq: () => query, then: (resolve: (value: unknown) => unknown) => Promise.resolve({data: io.rows[table] ?? [], count: io.rows[table]?.length ?? 0, error: null}).then(resolve) }
   return query
 } } }))
 import { resolveCanonicalTenantEdielIdentity, resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
@@ -96,11 +96,16 @@ describe('actual tenant identity temporal evidence', () => {
     expect(result.legalEdielId).toBe('12345')
     expect(result).not.toHaveProperty('evidence')
   })
-  it('preserves plain return shape and legacy platform identifier behavior', async () => {
+  it('rejects expired transport identifiers in plain resolution and preserves return shape', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(input.asOf))
     for (const rows of Object.values(io.rows)) for (const row of rows) row.valid_from = '2020-01-01T00:00:00Z'
     io.rows.tenant_counterparty_relations = [{...scope, valid_from:'2020-01-01T00:00:00Z',id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02'}]
     io.rows.platform_actor_identifiers = [{identifier_value:'99999',valid_to:'2020-01-01'}]
-    const identity = await resolveCanonicalTenantEdielIdentity({companyId: input.companyId,environment:input.environment})
+    const plain = {companyId: input.companyId,environment:input.environment}
+    await expect(resolveCanonicalTenantEdielIdentity(plain)).rejects.toThrow('identity_not_unique')
+    io.rows.platform_actor_identifiers[0].valid_to = '2026-09-23'
+    const identity = await resolveCanonicalTenantEdielIdentity(plain)
     expect(identity.transportEdielId).toBe('99999')
     expect(identity).not.toHaveProperty('evidence')
   })
@@ -111,4 +116,37 @@ it.each([false, true])('rejects every contradictory profile independent of row o
   if (reverse) io.rows.tenant_ediel_profiles.reverse()
   await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('tenant_ediel_evidence_validity_invalid')
   await expect(resolveCanonicalTenantEdielIdentity(input)).rejects.toThrow('tenant_ediel_evidence_validity_invalid')
+})
+
+it.each(['svk_approved_on', 'edi_agreement_signed_on'])('requires %s by the Stockholm evaluation day', async field => {
+  const agent = { ...scope, id: 'relation', counterparty_actor_id: 'agent', relation_type: 'ediel_transport_agent',
+    is_enabled: true, edi_agreement_reference: 'EDI', mandate_roles: ['electricity_supplier'],
+    edi_agreement_signed_on: '2026-01-02', svk_approved_on: '2026-01-01' }
+  io.rows.platform_actor_identifiers = [{ id: 'transport', actor_id: 'agent', identifier_type: 'EdielId',
+    identifier_value: '99999', is_verified: true, valid_from: null, valid_to: null }]
+  for (const invalid of ['2026-09-23', '2026-02-30']) {
+    io.rows.tenant_counterparty_relations = [{ ...agent, [field]: invalid }]
+    await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('agreement_incomplete')
+  }
+  io.rows.tenant_counterparty_relations = [{ ...agent, [field]: '2026-09-23' }]
+  expect((await resolveCanonicalTenantEdielIdentityWithEvidence({ ...input, asOf: '2026-09-22T22:00:00Z' })).identity.transportEdielId).toBe('99999')
+})
+
+it('requires a single active verified transport identifier for E73', async () => {
+  io.rows.tenant_counterparty_relations = [{ ...scope, id: 'relation', counterparty_actor_id: 'agent',
+    relation_type: 'ediel_transport_agent', is_enabled: true, edi_agreement_reference: 'EDI',
+    mandate_roles: ['electricity_supplier'], edi_agreement_signed_on: '2026-01-02', svk_approved_on: '2026-01-01' }]
+  const current = { id: 'transport', actor_id: 'agent', identifier_type: 'EdielId', identifier_value: '99999',
+    is_verified: false, valid_from: '2026-09-22', valid_to: null }
+  const expired = { ...current, id: 'old', identifier_value: '99998', is_verified: true, valid_from: null, valid_to: '2026-09-22' }
+  const request = { ...input, requireVerifiedTransport: true }
+  io.rows.platform_actor_identifiers = [expired, current]
+  await expect(resolveCanonicalTenantEdielIdentity(request)).rejects.toThrow('transport_actor_ediel_identity')
+  current.is_verified = true
+  expect((await resolveCanonicalTenantEdielIdentity(request)).transportEdielId).toBe('99999')
+  io.rows.platform_actor_identifiers = [{ ...current, valid_to: '2026-09-23' }]
+  await expect(resolveCanonicalTenantEdielIdentity({ ...request, asOf: '2026-09-22T22:00:00Z' })).rejects.toThrow('transport_actor_ediel_identity')
+  io.rows.platform_actor_identifiers = [current]
+  io.rows.platform_actor_identifiers.push({ ...current, id: 'duplicate' })
+  await expect(resolveCanonicalTenantEdielIdentity(request)).rejects.toThrow('transport_actor_ediel_identity')
 })

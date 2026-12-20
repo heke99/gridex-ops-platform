@@ -177,3 +177,24 @@ it('structural product content keeps faulty CCI and extra CAV data rather than a
   for(const e of p.applicationErrors)expect(e.text).toContain('BAD')
  }
 })
+
+for(const a of alphabets)it(`Z13 F227 checks a later UD in the same LIN and quotes only the qualifier ${a.join('')}`,()=>{
+ const parts=permissionObject('Z13','S17','8716867000030')
+ parts.push(['NAD','UD',['197001010000','1','260'],'','Synthetic','Street','City','','12345','SE'])
+ const wire=permissionWire('Z13','S17','8716867000030',a,parts)
+ const p=projectProdatDiagnostics(validateFieldMatrixPayload(input(wire,'Z13'),[rule('227','Z13')]))
+ expect(p.applicationErrors.map(error=>error.text)).toEqual(['Felaktigt kund-id 1'])
+})
+
+for(const a of alphabets)it(`Z13 F227 preserves the first UD fault separately from later qualifier evidence ${a.join('')}`,()=>{
+ const parts=permissionObject('Z13','S17','8716867000030')
+ const first=parts.findIndex(row=>row[0]==='NAD' && row[1]==='UD')
+ expect(first).toBeGreaterThanOrEqual(0)
+ parts[first]=['NAD','UD',['001','BAD','260'],'','Synthetic','','','','','SE']
+ parts.push(['NAD','UD',['197001010000','1','260'],'','Synthetic','Street','City','','12345','SE'])
+ const wire=permissionWire('Z13','S17','8716867000030',a,parts)
+ const issues=validateFieldMatrixPayload(input(wire,'Z13'),[rule('227','Z13')])
+ expect(issues.map(issue=>issue.prodatDiagnostic)).toMatchObject([
+  {failureEvidence:[{content:'BAD'}]}, {failureEvidence:[{content:'1'}]},
+ ])
+})

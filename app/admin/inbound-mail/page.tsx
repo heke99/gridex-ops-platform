@@ -26,6 +26,7 @@ type MailboxRow = {
   email_address: string | null;
   environment: string | null;
   is_active: boolean | null;
+  is_shared_platform_mailbox: boolean;
   imap_host?: string | null;
   imap_port?: number | null;
   smtp_host?: string | null;
@@ -89,6 +90,37 @@ type ParseRow = {
 function partialMailboxCount(metadata: unknown): number {
   if (!metadata || typeof metadata !== "object" || !("results" in metadata) || !Array.isArray(metadata.results)) return 0;
   return metadata.results.filter(result => result && typeof result === "object" && result.outcome === "partial").length;
+}
+
+const qualificationReviewLabels = {
+  request_review: "Kontrollera kopplingen till E73-begäran",
+  sg11_format_review: "DTM+597 är inte tillåten för mängdtypen i SG11",
+  mixed_prelinked_review: "Blandat meddelande med tidigare koppling",
+  missing_peak_review: "Maxeffekt saknas",
+  peak_energy_review: "Maxeffekt och energi i samma transaktion",
+  separate_peak_review: "Separat energi kvarhållen",
+  separate_energy_review: "Separat energi sparad",
+} satisfies Record<keyof import("@/lib/inbound-mail/runDurableE66").QualificationReviewCounts, string>;
+
+function qualificationReviewSummary(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object") return null;
+  const counts = "e66QualificationReviews" in metadata ? metadata.e66QualificationReviews
+    : "e66PeakReviews" in metadata ? metadata.e66PeakReviews : null;
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null;
+  // The scheduler processes at most four scopes, with one qualification per scope.
+  let total = 0;
+  const lines = Object.entries(qualificationReviewLabels).flatMap(([key, label]) => {
+    const count = (counts as Record<string, unknown>)[key];
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 0) return [];
+    total += count;
+    return [label + ": " + count];
+  });
+  return lines.length && total <= 4 ? (
+    <div className="mt-1 font-medium text-amber-700">
+      E66 – kräver granskning
+      {lines.map(line => <div key={line}>{line}</div>)}
+    </div>
+  ) : null;
 }
 
 const inboundCron = vercelConfig.crons.find(cron =>
@@ -193,7 +225,7 @@ export default async function InboundMailPage(props: {
   ] = await Promise.all([
     supabaseService
       .from("ediel_mailboxes")
-      .select("id, mailbox_name, company_id, email_address, environment, is_active, imap_host, imap_port, smtp_host, smtp_port, smtp_from, smtp_to, username, secret_reference, poll_interval_minutes, last_polled_at, last_successful_poll_at, locked_at, metadata, last_error, updated_at")
+      .select("id, mailbox_name, company_id, email_address, environment, is_active, is_shared_platform_mailbox, imap_host, imap_port, smtp_host, smtp_port, smtp_from, smtp_to, username, secret_reference, poll_interval_minutes, last_polled_at, last_successful_poll_at, locked_at, metadata, last_error, updated_at")
       .order("updated_at", { ascending: false })
       .limit(50),
     supabaseService
@@ -225,18 +257,23 @@ export default async function InboundMailPage(props: {
   if (parseResult.error) throw parseResult.error;
 
   const mailboxes = (mailboxesResult.data ?? []) as MailboxRow[];
-  const sharedTestMailbox = mailboxes.find(
-    (mailbox) =>
-      mailbox.company_id === null &&
-      mailbox.environment === "test" &&
-      mailbox.metadata?.scope === "platform_shared",
-  );
-  const sharedProductionMailbox = mailboxes.find(
-    (mailbox) =>
-      mailbox.company_id === null &&
-      mailbox.environment === "production" &&
-      mailbox.metadata?.scope === "platform_shared",
-  );
+  const sharedMailboxStatus = (environment: "test" | "production") => {
+    const rows = mailboxes.filter((row) =>
+      row.company_id === null && row.environment === environment &&
+      (row.is_shared_platform_mailbox || row.metadata?.scope === "platform_shared"),
+    );
+    const mailbox = rows.find((row) => row.is_active && row.is_shared_platform_mailbox)
+      ?? rows.find((row) => row.is_active) ?? rows[0];
+    return {
+      activeShared: Boolean(mailbox?.is_active && mailbox.is_shared_platform_mailbox),
+      label: mailbox
+        ? `${mailbox.is_active ? "Aktiv" : "Inaktiv"} · ${mailbox.is_shared_platform_mailbox ? "delning godkänd" : "delning ej godkänd"}`
+        : "Ingen registrerad brevlåda i listan",
+      address: mailbox?.email_address,
+    };
+  };
+  const sharedTestMailbox = sharedMailboxStatus("test");
+  const sharedProductionMailbox = sharedMailboxStatus("production");
   const pollRunsUnavailable = Boolean(pollRunsResult.error);
   const pollRuns = pollRunsUnavailable
     ? []
@@ -347,26 +384,26 @@ export default async function InboundMailPage(props: {
 
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <div
-              className={`rounded-2xl border p-4 text-sm ${sharedTestMailbox ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
+              className={`rounded-2xl border p-4 text-sm ${sharedTestMailbox.activeShared ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
             >
               <p className="font-semibold">
-                Test mailbox: {sharedTestMailbox ? "konfigurerad" : "saknas"}
+                Testbrevlåda · {sharedTestMailbox.label}
               </p>
               <p className="mt-1">
-                {sharedTestMailbox?.email_address ??
-                  "Skapa en shared mailbox för environment=test."}
+                {sharedTestMailbox.address ??
+                  "Ingen testadress visas."}
               </p>
             </div>
             <div
-              className={`rounded-2xl border p-4 text-sm ${sharedProductionMailbox ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`}
+              className={`rounded-2xl border p-4 text-sm ${sharedProductionMailbox.activeShared ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`}
             >
               <p className="font-semibold">
-                Production mailbox:{" "}
-                {sharedProductionMailbox ? "konfigurerad" : "saknas"}
+                Produktionsbrevlåda ·{" "}
+                {sharedProductionMailbox.label}
               </p>
               <p className="mt-1">
-                {sharedProductionMailbox?.email_address ??
-                  "Krävs innan produktionscron kan pollas säkert."}
+                {sharedProductionMailbox.address ??
+                  "Ingen produktionsadress visas."}
               </p>
             </div>
           </div>
@@ -719,6 +756,7 @@ export default async function InboundMailPage(props: {
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
                         ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} mailbox-resultat`
                         : "—"}
+                      {qualificationReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (
                         <div className="mt-1 font-medium text-amber-700">
                           {partialMailboxCount(run.metadata)} med delvis lyckad mottagning

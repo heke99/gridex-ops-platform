@@ -83,15 +83,6 @@ function issue(
   return { code, message, severity: "blocking", source, metadata };
 }
 
-function warning(
-  code: string,
-  message: string,
-  source: string,
-  metadata?: Record<string, unknown>,
-): RouteDecisionIssue {
-  return { code, message, severity: "warning", source, metadata };
-}
-
 function trace(
   step: string,
   status: RouteDecisionTraceEntry["status"],
@@ -490,17 +481,38 @@ async function resolveGridOwnerIdFromContext(input: ResolverInput): Promise<{
   };
 }
 
-export async function getGridOwner(gridOwnerId: string, signal?: AbortSignal): Promise<GridOwnerRow | null> {
+type OwnerScope = Pick<ResolverInput, "companyId" | "environment">;
+
+function validId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
+function validScope(scope: OwnerScope) {
+  return validId(scope.companyId) &&
+    (scope.environment === "test" || scope.environment === "production");
+}
+
+export async function getGridOwner(
+  gridOwnerId: string,
+  scope: OwnerScope,
+  signal?: AbortSignal,
+): Promise<GridOwnerRow | null> {
+  if (!validScope(scope) || !validId(gridOwnerId)) return null;
   let query = supabaseService
     .from("grid_owners")
     .select(
-      "id,name,ediel_id,is_active,lifecycle_status,default_prodat_subaddress,default_utilts_subaddress,communication_email,email,environment",
+      "id,company_id,name,ediel_id,is_active,lifecycle_status,default_prodat_subaddress,default_utilts_subaddress,communication_email,email,environment",
     )
-    .eq("id", gridOwnerId);
+    .eq("id", gridOwnerId)
+    .eq("environment", scope.environment)
+    .or(`company_id.is.null,company_id.eq.${scope.companyId}`);
   if (signal) query = query.abortSignal(signal);
   const {data, error} = await query.maybeSingle();
   if (error) throw error;
-  return (data as GridOwnerRow | null) ?? null;
+  if (!data || data.id !== gridOwnerId || data.environment !== scope.environment) return null;
+  // Only an explicit SQL NULL denotes a shared owner. Keep the existing evidence projection.
+  const {company_id, ...owner} = data;
+  return company_id === null || company_id === scope.companyId ? owner : null;
 }
 
 export async function resolveDynamicReceiver(
@@ -531,6 +543,18 @@ export async function resolveDynamicReceiver(
           "Processen kräver inte vald nätägare som dynamisk mottagare.",
         ),
       ],
+    };
+  }
+
+  if (!validScope(input)) {
+    return {
+      ...base,
+      status: "blocked",
+      issues: [issue(
+        validId(input.companyId) ? "selected_grid_owner_environment_mismatch" : "missing_company_id",
+        "Val av nätägare kräver giltigt bolag och miljö.",
+        "dynamic_receiver_resolver",
+      )],
     };
   }
 
@@ -584,7 +608,7 @@ export async function resolveDynamicReceiver(
     };
   }
 
-  const owner = await getGridOwner(context.gridOwnerId);
+  const owner = await getGridOwner(context.gridOwnerId, input);
   if (!owner) {
     return {
       ...base,
@@ -595,7 +619,7 @@ export async function resolveDynamicReceiver(
       issues: [
         issue(
           "selected_grid_owner_not_found",
-          "Vald nätägare finns inte längre i masterdata.",
+          "Vald nätägare är inte tillgänglig för bolaget i denna miljö.",
           "dynamic_receiver_resolver",
           { gridOwnerId: context.gridOwnerId },
         ),
@@ -609,7 +633,6 @@ export async function resolveDynamicReceiver(
       (owner.is_active === false ? "blocked" : "active"),
   ).toLowerCase();
   const issues: RouteDecisionIssue[] = [];
-  const warnings: RouteDecisionIssue[] = [];
 
   if (
     owner.is_active === false ||
@@ -651,22 +674,6 @@ export async function resolveDynamicReceiver(
     );
   }
 
-  const ownerEnvironment = clean(owner.environment)?.toLowerCase() ?? null;
-  if (
-    isProduction(input.environment) &&
-    ownerEnvironment &&
-    ownerEnvironment !== "production"
-  ) {
-    warnings.push(
-      warning(
-        "selected_grid_owner_environment_mismatch",
-        "Vald nätägare är inte markerad som production i masterdata.",
-        "dynamic_receiver_resolver",
-        { gridOwnerId: owner.id, ownerEnvironment },
-      ),
-    );
-  }
-
   return {
     ...base,
     status: issues.length > 0 ? "blocked" : "resolved",
@@ -678,7 +685,6 @@ export async function resolveDynamicReceiver(
     receiverEmail: clean(owner.communication_email) ?? clean(owner.email),
     gridOwnerId: owner.id,
     issues,
-    warnings,
     trace: [
       ...context.trace,
       trace(

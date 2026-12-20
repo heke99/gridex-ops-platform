@@ -2,8 +2,8 @@
 
 Startmallarna i den här mappen är bolagets utgångspunkt när ägaren skapar sina
 avtalsmallar (steg E i `quality/audits/samlad-atgardsplan-20261219/avtalsmallar-plan.md`).
-Åtta mallar är konverterade från bolagets åtta avtalsdokument. Fyra mallar är
-nyskrivna (Fastpris och Timpris, privat och företag).
+Åtta mallar är konverterade från bolagets åtta avtalsdokument. Sex mallar är
+nyskrivna (Fastpris, Timpris och Portföljpris, privat och företag).
 
 | Mall | Källa |
 |---|---|
@@ -19,6 +19,8 @@ nyskrivna (Fastpris och Timpris, privat och företag).
 | `fastpris.business.md` | **Nyskriven text – granskas av ägaren** |
 | `timpris.private.md` | **Nyskriven text – granskas av ägaren** (bygger på Kvartspris, privat) |
 | `timpris.business.md` | **Nyskriven text – granskas av ägaren** (bygger på Kvartspris, företag) |
+| `portfoljpris.private.md` | **Nyskriven text – granskas av ägaren** (bygger på Mixpris Förvaltat, privat) |
+| `portfoljpris.business.md` | **Nyskriven text – granskas av ägaren** (bygger på Mixpris Förvaltat, företag) |
 
 Ägarbeslut som nämns nedan är från 2026-12-20:
 
@@ -228,3 +230,66 @@ Kvartspris privat med timpris i stället för kvartspris:
 Kvartspris företag med samma ändringar som privatmallen (timpris per leveranstimme,
 medelvärde av kvartspriser, timmätning, samtycke `samtycke.timpris`), plus fullmakt
 (ägarbeslut 2) och ångerrätt för enskild firma (ägarbeslut 3).
+
+### `portfoljpris.private.md` – nyskriven text – granskas av ägaren
+
+Ägarens uppdrag 2026-12-20: en mall för avtal där hela förbrukningen prissätts genom den
+förvaltade inköpsportföljen (100 % förvaltat, ingen rörlig och ingen fast andel). Produktnyckeln
+är `portfoljpris` och namnet är "Portföljpris", samma namn som erbjudandekatalogen, kundportalen
+och signeringssidan använder för en portföljprisprodukt. Ett avtal av typen `portfolio`, eller ett
+mixavtal, som enligt prissnapshoten är 100 % förvaltat får mallen
+(`lib/customer-contracts/documentProduct.ts`).
+
+Mallen bygger på Mixpris Förvaltat privat: samma avsnittsnumrering, fullmakt (1), kryssrutor,
+underskriftsblock, ångerrätt (8), reklamation (9) och övriga bestämmelser (10). Skillnaden är att
+hela förbrukningen prissätts genom inköpsportföljen. Raderna och texterna om förvaltad andel,
+rörlig andel och sammanvägt pris är borttagna, och fälten `pris.forvaltad_andel` och
+`pris.rorlig_andel` gäller inte produkten (valideringen nekar dem). Alla priser, avgifter, portföljnamn,
+tider och datum är fält: `pris.inkopsportfolj`, `pris.paslag`, `pris.manadsavgift`,
+`avtal.leveransstart`, `avtal.bindning_manader`, `avtal.slutdatum`, `avtal.uppsagningstid`,
+`avtal.betalningsvillkor`, `pris.kampanj` och `pris.kampanjperiod`. Mallen kan användas både
+tills vidare och tidsbestämt (Mixpris Förvaltat privat har bara tills vidare).
+
+Juridiska hänvisningar avser elmarknadslagen (2026:1281, i kraft 2027-01-01) om inget annat anges.
+
+| Avsnitt | Innehåll | Juridisk punkt |
+|---|---|---|
+| 1. Avtalsparter och fullmakt | Som Mixpris Förvaltat privat. | 12 kap. 14 § 1: elleverantörens namn, adress, telefonnummer och webbplats. Telefonraden visas bara när bolaget har ett nummer (ägarbeslut 6.4); se anmärkningen nedan. |
+| 2. Beställning och pris | Produkten, avtalstid (`tillsvidare` eller `tidsbestamt` med månader och slutdatum), leveransstart, inköpsportfölj, "Hela elförbrukningen genom inköpsportföljen", påslag, månadsavgift, kampanjrader och 2.1 Kampanjvillkor (`kampanj`), "Brytavgift: Ingen", betalningsvillkor och uppsägningstid. Priser inklusive moms. | 12 kap. 14 § 2–4, 6 och 8: när avtalet ingås, leveransstart, avtalstid, tjänsten, betalning och uppsägning. Moms: konsumentpriser anges inklusive mervärdesskatt (prisinformationslagen 2004:347); motorn räknar på moms för privatmallar. |
+| 3.1–3.3 Förvaltat elpris, förvaltning och beräkning | Spotpriset i Kundens elområde justerat för utfallet av prissäkringar inom den namngivna portföljen. Bolaget beslutar självständigt om prissäkringar inom portföljen (prissäkringsgrad 0–100 %). Utfallet (betalda minus mottagna avräkningsbelopp) fördelas på portföljens förbrukning per elområde och leveransperiod och räknas om till öre/kWh; samma pris för all förbrukning i portföljen inom samma elområde och period. Kunden får ingen äganderätt till prissäkringsinstrumenten och kan inte styra enskilda prissäkringar. | 12 kap. 14 § 4–5: tjänsten och elleverantörens åtagande. Avtalsvillkorslagen (1994:1512) 10 §: villkoren ska vara klara och begripliga; ramen för bolagets beslut (portfölj, 0–100 %, elområde och period) står i avtalet. |
+| 3.4 Rörliga inköpskostnader | Som Mixpris Förvaltat privat, men tillkommer på det förvaltade elpriset. Ingen dubbeldebitering. | 12 kap. 14 § 4. |
+| 3.5 Elhandelspris per leveransmånad | Förvaltat elpris + rörliga inköpskostnader + påslag, på faktisk förbrukning; fastställs i efterhand; det slutliga priset per period framgår av fakturan. | 12 kap. 26 §: fakturering på uppmätt förbrukning. |
+| 3.6 Månadsavgift | Som Mixpris Förvaltat privat. | |
+| 3.7 Möjligheter, kostnader och risker | Möjligheter (prissäkring vid olika tidpunkter kan jämna ut prisvariationer), kostnader (allt som ingår), risker: inte ett fast pris, kan bli högre eller lägre än spotpriset, **inget pristak**, ingen garanti för besparingar. | 12 kap. 23 § krävs bara för avtal med dynamiskt elpris eller fast löptid och pris. Portföljpriset är inget av dem, men informationen tas med som god sed eftersom den gör avtalet tydligare. Inget särskilt samtycke enligt 12 kap. 24 §: ett förvaltat månadspris är inte ett dynamiskt elpris. |
+| 3.8 Redovisning av utfallet | Fakturan per leveransmånad visar förvaltat elpris, rörliga inköpskostnader, påslag, månadsavgift, rabatter och moms; frågor om beräkningen till kundservice. | Motsvarar Mixpris Förvaltat ("Det slutliga elhandelspriset framgår av Kundens faktura" och fakturans priskomponenter). Mixpris-texten har ingen annan redovisning (till exempel publicerade portföljpriser); ägaren kan lägga till en sådan. |
+| 4. Pris- och villkorsändringar | Tills vidare: påslag och månadsavgift får justeras vid dokumenterade kostnadsförändringar, åt båda hållen. Tidsbestämt: påslag och månadsavgift ligger fast under avtalstiden. Spotpris, rörliga kostnader och förvaltningens utfall är inte villkorsändringar. Ändring av påslag, månadsavgift eller villkor meddelas särskilt senast två månader i förväg med ändringen, skälen, villkoren och rätten att säga upp avtalet avgiftsfritt. | 12 kap. 17 §: särskilt meddelande med uppsägningsrätt, skälen vid prisändring, två månader för konsument. Samma två månader som bolagets övriga privatmallar. Avtalsvillkorslagen 11 § med 36 § avtalslagen (oskäliga villkor): mallen ändrar inte påslag eller månadsavgift ensidigt under en avtalad avtalstid. |
+| 5.1–5.2 Leveransstart och avtalstid | Tills vidare utan bindningstid, eller tidsbestämt: meddelande tidigast 90 och senast 60 dagar före avtalstidens utgång, övergång till Rörligt Månadspris tills vidare med samma påslag och månadsavgift, ingen ny bindningstid. | 12 kap. 11 §: information 60–90 dagar före avtalstidens slut om tidpunkten och konsekvenserna. 12 kap. 14 § 7: vad som gäller vid förlängning. Övergången följer Mixpris Förvaltat företag och Fastpris; ägaren kan i stället välja fortsatt Portföljpris tills vidare. |
+| 5.3 Uppsägning | Uppsägningstid som fält, även under avtalstiden. | 12 kap. 14 § 8. |
+| 5.4 Avslut utan brytavgift | "Ingen särskild brytavgift utgår enligt denna produkt" (samma mening som Mixpris Förvaltat), även vid uppsägning före avtalstidens slut; bolaget bär kvarvarande prissäkringar; byte av elleverantör är kostnadsfritt. | 12 kap. 7 § andra stycket: byte kostnadsfritt för konsumenter och små företag. 12 kap. 8 §: avgift för förtida uppsägning får bara tas ut för el till **fast pris**; ett förvaltat portföljpris är inte ett fast pris för kunden. 12 kap. 14 § 9. |
+| 6. Mätning, fakturering och betalning | Som Mixpris Förvaltat privat, med det förvaltade elpriset bland fakturans priskomponenter. Slutfaktura inom sex veckor (6.1). | 12 kap. 9 §, 26 §, 28 § (fakturan utan avgift) och 30 § (flera betalningssätt). |
+| 7. Överlåtelse av avtal och ansvar | Som Mixpris Förvaltat privat. | 12 kap. 14 § 10. |
+| 8. Ångerrätt | Som Mixpris Förvaltat privat (14 dagar, tidig start med proportionell betalning, återbetalning inom 14 dagar, ingen brytavgift eller kostnad för prissäkringar). | Lagen (2005:59) om distansavtal och avtal utanför affärslokaler, 2 kap. 10–15 §§. |
+| 9–10. Reklamation, tvist och övrigt | Som Mixpris Förvaltat privat (Energimarknadsbyrån, ARN, www.ei.se). | 12 kap. 14 § 11–12, 12 kap. 18 §. |
+| 11. Avtalets ingående och underskrift | `villkor.accept` (med avtalssammanfattningen), `bekraftelse.forvaltning` (obligatorisk, nu även för `portfoljpris`: förvaltning, prissäkring, möjligheter, kostnader och risker, hela förbrukningen genom portföljen, inte fast pris och inget pristak) och `anger.tidig_start` inom `{{#om angerratt}}`. | 12 kap. 15 §: sammanfattningen. Avtalsvillkorslagen 10 §: kunden bekräftar uttryckligen produktens risker. |
+
+### `portfoljpris.business.md` – nyskriven text – granskas av ägaren
+
+Bygger på Mixpris Förvaltat företag på samma sätt som privatmallen: avsnitt 1 med fullmakt
+(ägarbeslut 2), 6–9 och "Ångerrätt för enskild firma" inom `{{#om angerratt}}` (ägarbeslut 3) är
+oförändrade utom att "portföljens faktiska utfall" blev "inköpsportföljens faktiska utfall" (6.3).
+Avsnitt 2–5 motsvarar privatmallen med företagens formuleringar. Priserna anges exklusive moms.
+
+| Avsnitt | Ändring mot Mixpris Förvaltat företag | Juridisk punkt |
+|---|---|---|
+| 2. Beställning och pris | Inköpsportfölj och "Hela elförbrukningen genom inköpsportföljen" i stället för förvaltad och rörlig andel; raden "Brytavgift: Ingen"; kampanjrader och 2.1 Kampanjvillkor inom `{{#om kampanj}}` (Mixpris Förvaltat företag saknar kampanj). | 12 kap. 14 § 2–4, 6 och 8. |
+| 3. Prisberäkning | Som privatmallen 3.1–3.8 (förvaltat elpris, bolaget beslutar om prissäkringar inom portföljen, ingen äganderätt till prissäkringsinstrumenten, fördelning per elområde och period, rörliga inköpskostnader, pris per leveransmånad på fakturan, möjligheter, kostnader och risker med inget pristak, redovisning). | 12 kap. 23 § som god sed (inte krav för produkten). Avtalslagen 36 §. |
+| 4. Pris- och villkorsändringar | Tidsbestämt avtal: påslag och månadsavgift ligger fast. Ändringar meddelas särskilt senast **två månader** i förväg med skäl och rätt att säga upp avgiftsfritt. | 12 kap. 17 § kräver två veckor för andra än konsumenter. Mallen ger två månader som privatmallarna; ägaren kan korta tiden till två veckor. |
+| 5.2 Avtalstid | Meddelande tidigast 90 och senast 60 dagar före avtalstidens utgång (Mixpris Förvaltat företag: "inom lagstadgad tidsfrist"), övergång till Rörligt Månadspris tills vidare med samma påslag och månadsavgift, ingen ny bindningstid. | 12 kap. 11 §, 12 kap. 14 § 7. |
+| 5.3–5.4 Uppsägning och avslut | Uppsägning även under avtalstiden; "Ingen särskild brytavgift utgår enligt denna produkt", även före avtalstidens slut. | 12 kap. 7–8 §§: kostnadsfritt byte och ingen brytavgift utan fast pris för små företag. Mallen tar inte ut någon avgift av något företag. |
+| UNDERSKRIFTER | `villkor.accept` (avsnitt 1–9), `bekraftelse.forvaltning` (obligatorisk; finns inte i Mixpris Förvaltat företag) och `anger.tidig_start` inom `{{#om angerratt}}`. | Ångerrätten för enskild firma är ett ägarbeslut (3); distansavtalslagen gäller bara konsumenter. |
+
+**Anmärkning om telefonnummer (gäller alla mallar).** 12 kap. 14 § 1 elmarknadslagen kräver att
+avtalet innehåller elleverantörens telefonnummer. Enligt ägarbeslut 6.4 är bolagets telefon
+frivillig tills vidare, och utan nummer visar mallarna ingen telefonrad. Ett avtal som skickas
+utan telefonnummer saknar då en uppgift som lagen kräver. Portföljprismallarna följer ägarbeslutet
+som de övriga mallarna; frågan lämnas till ägaren.

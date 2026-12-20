@@ -1,3 +1,5 @@
+import { activeProductionProfile, selectProductionMailboxes, productionTransportMode } from "./productionMailboxScope";
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
 import { evaluateCustomerApplicationAutomationReadiness } from "@/lib/website/customerApplicationAutomationReadiness";
 import {
@@ -251,6 +253,7 @@ function buildLegalMap(
 }
 
 function buildRouteSimulation(input: {
+  companyId: string;
   company: DbRow;
   actor: DbRow | null;
   brp: DbRow | null;
@@ -279,14 +282,7 @@ function buildRouteSimulation(input: {
   );
   const applicationReference =
     normalizeUpper(str(prodatRoute, "application_reference")) ?? "PRODAT";
-  const sharedMailbox =
-    input.mailboxes.find((mailbox) => !str(mailbox, "company_id")) ??
-    first(input.mailboxes);
-  const transportMode = sharedMailbox
-    ? !str(sharedMailbox, "company_id")
-      ? "shared_platform_mailbox"
-      : "company_specific_mailbox"
-    : "missing";
+  const transportMode = productionTransportMode(input.companyId, input.mailboxes);
   const blockers: string[] = [];
   const warnings: string[] = [];
 
@@ -297,7 +293,8 @@ function buildRouteSimulation(input: {
     warnings.push(
       "BRP/balansansvarig saknas eller är inte vald för production.",
     );
-  if (!sharedMailbox) blockers.push("Gridex shared production mailbox saknas.");
+  if (transportMode === "missing")
+    blockers.push("Aktiv delad eller bolagsspecifik produktionsbrevlåda saknas.");
   if (receiverSource === "fixed_counterparty" && !receiverEdielId)
     blockers.push("Fast motpart saknar receiver Ediel-ID.");
   if (receiverSource !== "fixed_counterparty" && receiverEdielId)
@@ -322,9 +319,11 @@ function buildRouteSimulation(input: {
   };
 }
 
-function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
+function summaryFromReadinessViewRow(row: DbRow, mailboxes: DbRow[], errors: GoLiveReadErrorSink): GoLiveSetupSummary {
+  const transportMode = productionTransportMode(str(row, "company_id") ?? "", mailboxes);
   const decision = jsonObj(row.prodat_route_decision);
   const blockers = unique([
+    ...unique(errors).map(goLiveReadErrorBlocker),
     ...jsonStringArray(decision.blockers),
     !boolish(row.has_actor_setting)
       ? "Bolaget saknar production Ediel-ID i aktiv actor setting."
@@ -332,7 +331,7 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
     !boolish(row.has_prodat_route)
       ? "PRODAT är inte aktiverat för produktion ännu."
       : null,
-    !boolish(row.has_shared_mailbox)
+    transportMode === "missing"
       ? "Gridex shared production mailbox saknas eller är inte aktiv."
       : null,
 
@@ -373,9 +372,6 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
       : warnings.length > 0
         ? "manual_review_required"
         : "ready";
-  const transportMode = String(
-    decision.transportMode ?? "missing",
-  ) as GoLiveRouteSimulation["transportMode"];
   return {
     companyId: String(row.company_id),
     companyName: str(row, "company_name"),
@@ -390,13 +386,7 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
     receiverSubAddressPolicy: decision.receiverSubaddress
       ? "route_specific"
       : "not_required_by_default",
-    sharedMailboxMode: [
-      "shared_platform_mailbox",
-      "company_specific_mailbox",
-      "missing",
-    ].includes(transportMode)
-      ? transportMode
-      : "missing",
+    sharedMailboxMode: transportMode,
     routeResolutionMode:
       decision.manualReceiverAllowed === true && !decision.receiverEdielId
         ? "manual_review_required"
@@ -405,7 +395,8 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
     hasBrp: boolish(row.has_brp),
     hasProdatRoute: boolish(row.has_prodat_route),
     hasUtiltsRoute: boolish(row.has_utilts_route),
-    hasSharedMailbox: boolish(row.has_shared_mailbox),
+    hasSharedMailbox: transportMode !== "missing",
+    readErrors: unique(errors),
     hasSenderIdentity: boolish(row.has_sender_identity),
     hasPublishedContracts: boolish(row.has_published_contracts),
     legal: {
@@ -449,13 +440,7 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
         String(decision.applicationReference ?? "").trim() || null,
       ),
       encryptionRequired: decision.encryptionRequired === true,
-      transportMode: [
-        "shared_platform_mailbox",
-        "company_specific_mailbox",
-        "missing",
-      ].includes(transportMode)
-        ? transportMode
-        : "missing",
+      transportMode,
       blockers: jsonStringArray(decision.blockers),
       warnings: jsonStringArray(decision.warnings),
     },
@@ -484,47 +469,27 @@ export async function getCompanyGoLiveSetupSummary(
     customerApplicationAutomation,
   ] = await Promise.all([
     safeRows<DbRow>("ediel_actor_settings", async () =>
-      supabaseService
-        .from("ediel_actor_settings")
-        .select(
-          "id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_actor_settings", "id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_brp_settings", async () =>
-      supabaseService
-        .from("ediel_brp_settings")
-        .select(
-          "id,company_id,environment,brp_ediel_id,brp_name,is_default,valid_from,valid_to",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_brp_settings", "id,company_id,environment,brp_ediel_id,brp_name,is_default,valid_from,valid_to")
         .eq("environment", "production")
         .order("is_default", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_route_profiles", async () =>
-      supabaseService
-        .from("ediel_route_profiles")
-        .select(
-          "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(50),
     readErrors),
     safeRows<DbRow>("ediel_mailboxes", async () =>
-      supabaseService
-        .from("ediel_mailboxes")
-        .select(
-          "id,company_id,environment,mailbox_name,email_address,is_active,secret_reference,poll_interval_minutes,last_polled_at,locked_at,metadata",
-        )
-        .eq("environment", "production")
-        .eq("is_active", true)
+      selectProductionMailboxes(companyId, "company_id,environment,is_active,is_shared_platform_mailbox")
+        .order("company_id", { ascending: true, nullsFirst: true })
         .limit(20),
     readErrors),
     safeRows<DbRow>("legal_text_versions", async () =>
@@ -564,9 +529,7 @@ export async function getCompanyGoLiveSetupSummary(
   );
   const actor = first(activeActors) ?? first(actors);
   const brp = brps.find((row) => boolish(row.is_default)) ?? first(brps);
-  const activeRoutes = routes.filter(
-    (row) => row.is_enabled !== false && row.is_active !== false,
-  );
+  const activeRoutes = routes.filter((row) => activeProductionProfile(companyId, row));
   const hasProdatRoute = activeRoutes.some((route) =>
     routeMatchesFamily(route, "PRODAT"),
   );
@@ -575,6 +538,7 @@ export async function getCompanyGoLiveSetupSummary(
   );
   const legal = buildLegalMap(legalRows, websiteReadiness);
   const routeSimulation = buildRouteSimulation({
+    companyId,
     company,
     actor,
     brp,
@@ -692,7 +656,30 @@ export async function listPlatformGoLiveSetupSummaries(): Promise<
         .limit(300),
     viewErrors,
   );
-  if (viewRows.length > 0) return viewRows.map(summaryFromReadinessViewRow);
+  if (viewRows.length > 0) {
+    // Older views have no explicit sharing check. Recheck availability in
+    // batches and keep all independent blockers from the SQL decision.
+    const summaries: GoLiveSetupSummary[] = [];
+    for (let start = 0; start < viewRows.length; start += 40) {
+      const batch = viewRows.slice(start, start + 40);
+      const ids = batch.map((row) => str(row, "company_id")).filter((id): id is string => Boolean(id));
+      const errors: GoLiveReadErrorSink = [];
+      const [owned, shared] = await Promise.all([
+        safeRows<DbRow>("ediel_mailboxes", async () =>
+          supabaseService.from("ediel_mailboxes")
+            .select("company_id,environment,is_active,is_shared_platform_mailbox")
+            .eq("environment", "production").eq("is_active", true).in("company_id", ids), errors),
+        safeRows<DbRow>("ediel_mailboxes", async () =>
+          supabaseService.from("ediel_mailboxes")
+            .select("company_id,environment,is_active,is_shared_platform_mailbox")
+            .eq("environment", "production").eq("is_active", true)
+            .is("company_id", null).eq("is_shared_platform_mailbox", true).limit(1), errors),
+      ]);
+      const registrations = errors.length ? [] : [...owned, ...shared];
+      for (const row of batch) summaries.push(summaryFromReadinessViewRow(row, registrations, errors));
+    }
+    return summaries;
+  }
 
   const companies = await listCompanies(null, viewErrors);
   // An unreadable list is an error, not "no companies".

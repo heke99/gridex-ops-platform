@@ -1,9 +1,20 @@
+import { registeredAssociation } from '@/lib/ediel/rulebook/registeredAssociation'
 import sourceManifest from '@/docs/ediel/masterplan-v2/registers/source_manifest.json'
 
 function source(id: string, pages: readonly number[]) {
   const entry = sourceManifest.find(entry => entry.id === id)
   if (!entry) throw new Error('edifact_reference_source_unavailable')
   return Object.freeze({ id, filename: entry.filename, sha256: entry.sha256, pages: Object.freeze(pages) })
+}
+
+// R44.3 bas/kallfiler.jsonl, Kallor/01.pdf. P27 is separate from the P26 manifest entry.
+function p27Source(pages: readonly number[]) {
+  return Object.freeze({
+    id: 'P27',
+    filename: 'Version_27-A_261104_Ediel_PRODAT_APERAK_Anvisning_version_27-A_16-B (1).pdf',
+    sha256: 'ef2e066f307bce0ece2190cade990ea19bacb2f58b56f0cf8071edceebd4376e',
+    pages: Object.freeze(pages),
+  })
 }
 
 /** Source-owned UNH/UNT 0062 bounds, not full UNSM grammar or guide selection.
@@ -22,6 +33,8 @@ export const EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS = Object.freeze({
     Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '96A', 'UN', 'E2SE6B']), source: source('P', [97, 105]) }),
     Object.freeze({ technicalProfile: Object.freeze(['UTILTS', 'D', '02B', 'UN', 'E5SE5A']), source: source('U', [71, 100]) }),
     Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '04A', 'UN', 'E5SE5A']), source: source('U', [112, 120]) }),
+    Object.freeze({ technicalProfile: Object.freeze(['PRODAT', 'D', '97A', 'UN', registeredAssociation('PRODAT', '27-A')]), source: p27Source([42, 86]) }),
+    Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '96A', 'UN', registeredAssociation('APERAK', '27-A')]), source: p27Source([99, 107]) }),
   ]),
 })
 

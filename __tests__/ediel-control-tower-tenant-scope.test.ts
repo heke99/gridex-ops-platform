@@ -69,3 +69,38 @@ describe('control tower tenant scope for ediel_message_events', () => {
     expect(transportCount(summary)).toBe('2')
   })
 })
+
+it('keeps event and audit keys stable across reordering, even for repeated undated rows', async () => {
+  const priorEvents = tables.ediel_message_events
+  const priorAudit = tables.audit_logs
+  const event = { company_id: A, ediel_message_id: 'm-a', event_type: 'parse', event_status: 'warning' }
+  const audit = { company_id: A, entity_type: 'ediel', action: 'parse' }
+  try {
+    tables.ediel_message_events = [
+      { ...event, message: 'detail one' }, { ...event, message: 'detail one' }, { ...event, message: 'detail two' },
+      { ...event, created_at: recent }, { ...event, id: 'existing-event' },
+    ]
+    tables.audit_logs = [
+      { ...audit, metadata: { message: 'detail one' } }, { ...audit, metadata: { message: 'detail one' } },
+      { ...audit, metadata: { message: 'detail two' } }, { ...audit, created_at: recent }, { ...audit, id: 'existing-audit' },
+    ]
+    const build = () => buildEdielControlTowerOperationsSummary({ companyId: A, scope: 'tenant' })
+    const before = await build()
+    tables.ediel_message_events.reverse()
+    tables.audit_logs.reverse()
+    const after = await build()
+    for (const list of ['incidents', 'auditTimeline'] as const) {
+      const keys = (rows: typeof before.incidents) => rows.map(({ description, id }) => JSON.stringify([description, id])).sort()
+      expect(new Set(before[list].map(row => row.id)).size).toBe(5)
+      expect(keys(after[list])).toEqual(keys(before[list]))
+      expect(before[list].every(row => !row.id.includes('detail'))).toBe(true)
+    }
+    expect(before.incidents.every(row => row.href === '/admin/ediel/messages/m-a')).toBe(true)
+    expect(before.incidents.slice(3)).toMatchObject([{ id: `m-a-${recent}`, createdAt: recent }, { id: 'existing-event', createdAt: null }])
+    expect(before.auditTimeline.slice(3)).toMatchObject([{ id: `ediel-parse-${recent}`, createdAt: recent }, { id: 'existing-audit', createdAt: null }])
+  } finally {
+    tables.ediel_message_events = priorEvents
+    if (priorAudit) tables.audit_logs = priorAudit
+    else delete tables.audit_logs
+  }
+})

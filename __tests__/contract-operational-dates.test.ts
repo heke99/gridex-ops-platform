@@ -13,6 +13,8 @@ import { addCustomerContractEvent } from '@/lib/customer-contracts/db'
 const pricingFixture = vi.hoisted(() => ({
   underlay: {} as Record<string, unknown>, contract: {} as Record<string, unknown>,
   filters: [] as Array<{ table: string; key: string; value: unknown }>,
+  registeredAt: '2027-02-05T05:00:00Z',
+  tasks: [] as Array<Record<string, unknown>>,
   noticeCommands: [] as Array<Record<string, unknown>>,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -36,10 +38,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
   rpc: async (name: string, params: Record<string, unknown>) => {
     // G2-UPPSAGNING-2027: en uppsägning från 2027 skapar anmälningsuppgiften (egen svit).
-    if (name === 'gridex_record_termination_grid_notice_task_v1') return { data: 'created', error: null }
+    if (name === 'gridex_record_termination_grid_notice_task_v1') {
+      pricingFixture.tasks.push({ ...params })
+      return { data: 'created', error: null }
+    }
     if (name !== 'gridex_record_customer_contract_event_v1') throw new Error('Unexpected unit command')
     pricingFixture.noticeCommands.push({ ...params })
-    return { data: { event: { id: 'unit-event' } }, error: null }
+    const happened_at = new Date(String(params.p_happened_at)).toISOString()
+    return { data: { event: { id: 'unit-event', happened_at, created_at: pricingFixture.registeredAt } }, error: null }
   },
 } }))
 vi.mock('@/lib/pricing/priceSourceResolver', () => ({
@@ -217,6 +223,8 @@ describe('actual notice application port with a scoped query and mocked RPC boun
       starts_at: null, ends_at: null, actual_start_date: '2026-10-28', binding_months: 12,
       notice_months: 1, status: 'active', auto_renew_enabled: false }
     pricingFixture.filters = []; pricingFixture.noticeCommands = []
+    pricingFixture.tasks = []
+    pricingFixture.registeredAt = '2027-02-05T05:00:00Z'
   })
 
   const notice = (companyId = 'unit-company', happenedAt = '2026-11-01T00:00:00Z') => addCustomerContractEvent({ companyId,
@@ -263,6 +271,27 @@ describe('actual notice application port with a scoped query and mocked RPC boun
     expect(getLifecycleSummary({
       ...pricingFixture.contract, termination_notice_date: happenedAt,
     } as CustomerContractRow)).toMatchObject({ noticeEffectiveEndDate: expectedEnd, effectiveEndDate: expectedEnd })
+  })
+
+  it.each([
+    ['2026-12-31T22:59:59Z', '2026-12-31T23:00:01Z', '2027-01-01T22:59:59.999Z'],
+    ['2027-01-03T08:00:00Z', '2027-01-31T22:59:59Z', '2027-01-31T22:59:59.999Z'],
+    ['2027-02-28T08:00:00Z', '2027-01-31T23:00:01Z', '2027-02-01T22:59:59.999Z'],
+  ])('keeps the OPS registration deadline for notice %s registered at %s', async (value, registered, due) => {
+    pricingFixture.registeredAt = registered
+    await notice('unit-company', value)
+    expect(pricingFixture.tasks).toEqual([expect.objectContaining({
+      p_company_id: 'unit-company', p_customer_contract_id: 'unit-contract',
+      p_source_event: 'termination_notice_received', p_registered_at: registered, p_due_at: due,
+    })])
+  })
+
+  it.each(['2027-01-02', '2027-02-28'])('keeps termination registration independent of end date %s', async happenedAt => {
+    await addCustomerContractEvent({ companyId: 'unit-company', customerContractId: 'unit-contract',
+      customerId: 'unit-customer', eventType: 'terminated', happenedAt, actorUserId: 'unit-actor' })
+    expect(pricingFixture.tasks).toEqual([expect.objectContaining({
+      p_registered_at: '2027-02-05T05:00:00Z', p_due_at: '2027-02-05T22:59:59.999Z',
+    })])
   })
 
   it('keeps the explicit stored end while deriving the notice date independently', async () => {

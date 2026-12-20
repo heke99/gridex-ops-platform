@@ -26,7 +26,7 @@ function page(version = 2): EdielProjectionPage {
     next: { readingAt: '2026-09-15T00:00:00Z', valueId: uuid(8) }, consumerReceiptId: uuid(5),
     provenance: {
       version: 1, sourceMessageId: uuid(6), sourceRawHash: 'a'.repeat(64), sourceFamily: 'UTILTS', sourceCode: 'E66',
-      sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '30-DGI-UTILTS', sourceSenderEdielId: '54321',
+      sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '23-DGI-E66-T', sourceSenderEdielId: '54321',
       receiverActorId: uuid(7), receiverRole: 'energy_service_company', contractVersion: 2, contractHash: 'b'.repeat(64),
       purpose: 'billing', fields: ['quantity'], qualityOrigin: null,
     },

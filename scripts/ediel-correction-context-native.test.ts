@@ -653,7 +653,14 @@ async function nativeTechnicalAck(){
   .replace(/\+I(\+\+23-DDQ-PRODAT)/,`+X${sourceId.replaceAll('-','').slice(0,12)}$1`).replace(/UNZ\+1\+I'/,`UNZ+1+X${sourceId.replaceAll('-','').slice(0,12)}'`)
  const wire=utiltsNativeSourceFixture(incoming,sourceId).raw
  const {assertEdielSmtpReadiness}=await import('@/lib/ediel/mailReadiness'),smtp=assertEdielSmtpReadiness()
- const mail=await seedOriginalMailboxNative(sql,literal,{companyId:f.companyId,environment:'test',raw:wire,smtpFrom:smtp.from})
+ const eligibleMailboxes=()=>sql<string[]>(`SELECT coalesce(jsonb_agg(id),'[]'::jsonb) FROM public.ediel_mailboxes
+  WHERE environment='test' AND is_active AND lower(email_address)=lower(${literal(smtp.from)})
+  AND (company_id=${literal(f.companyId)} OR (company_id IS NULL AND is_shared_platform_mailbox))`)
+ const existing=eligibleMailboxes()
+ expect(existing).toHaveLength(1)
+ const mail=await seedOriginalMailboxNative(sql,literal,{companyId:f.companyId,environment:'test',raw:wire,smtpFrom:smtp.from,reuseCompanyMailbox:true})
+ expect(existing).toEqual([mail.mailboxId])
+ expect(eligibleMailboxes()).toEqual(existing)
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
   SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key IN('communication.write','communication.read') ON CONFLICT DO NOTHING;
  -- Pin the enabled C registry profile like seed(): code/date inference sees

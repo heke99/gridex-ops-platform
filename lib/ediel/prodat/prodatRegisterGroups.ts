@@ -20,6 +20,17 @@ export type ProdatRegisterGroup = {
   effectiveSegments: EdifactTokenizedSegment[]
 }
 
+// Keep physical provenance outside the public group shape. A cloned or
+// caller-constructed group cannot grant an exception through a boolean flag.
+const isolatedSequenceSources = new WeakMap<ProdatRegisterGroup, {
+  una: ReturnType<typeof parseUna>
+  tokens: readonly EdifactTokenizedSegment[]
+}>()
+
+export function isolatedSequenceSource(group: ProdatRegisterGroup) {
+  return isolatedSequenceSources.get(group)
+}
+
 /** Sole register grouping path. Input may be a whole interchange or one LIN.
  * Grouping is message-bound and tuple-keyed by exact decoded identity + agency.
  * Multiple physical meters must have distinct object IDs (P annex2 p114).
@@ -61,15 +72,22 @@ export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], u
   for (const siblings of objects.values()) {
     const first = siblings[0]
     const multi = siblings.length > 1
-    const supported = ['Z04','Z06','Z10'].includes(codes.get(first.messageIndex) ?? fallbackCode ?? '')
+    const messageCode = codes.get(first.messageIndex) ?? fallbackCode ?? ''
+    const supported = ['Z04','Z06','Z10'].includes(messageCode)
     for (const [index, current] of siblings.entries()) {
       current.registerCount = siblings.length
       current.registerPosition = index + 1
       const state = prodatRegisterFieldState('258',current.segments,una)!
-      if ((state.present && (!multi || !supported)) || (multi && (!supported || !state.present || Number(state.value) !== index + 1))) {
+      const identity = prodatRegisterFieldState('209',current.segments,una)!
+      // P26.A r4 / P27.A r1 pp.17,121: single Z05 C829 is an unused field,
+      // not a register chain or an invoicee scope error. Preserve wire evidence
+      // for fieldMatrix to log on receipt and block on send.
+      const unusedZ05 = messageCode === 'Z05' && !state.malformed && identity.present && !identity.malformed
+      const invalidSequence = multi ? !supported || !state.present || Number(state.value) !== index + 1
+        : state.present && !unusedZ05
+      if (invalidSequence) {
         problems.push({fieldNumber:'258',lineIndex:current.lineIndex,segmentIndex:current.segments[0].index,reason:multi ? 'per_object_register_sequence_invalid' : 'single_register_must_omit_C829'})
       }
-      const identity = prodatRegisterFieldState('209',current.segments,una)!
       // Identity may legitimately be absent in Z13/Z14N; only register chains
       // need it here. Its ordinary usage matrix enforces other object contexts.
       if ((multi || state.present) && (!identity.present || identity.malformed)) {
@@ -88,6 +106,24 @@ export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], u
         // in their original relative order, including line RFF before NAD.
         current.effectiveSegments = [...current.segments.filter(token => own.has(token)),...firstNonLocal]
       } else current.effectiveSegments = current.segments.slice()
+    }
+  }
+  // Unkeyed singleton per LIN. Keep register inheritance invalid. An ACK
+  // consumer can inspect only lines with the exact two derivative findings.
+  if (problems.some(problem => problem.reason === 'single_register_must_omit_C829')) {
+    const byLine = new Map<number, string[]>()
+    for (const problem of problems) {
+      const reasons = byLine.get(problem.lineIndex) ?? []
+      reasons.push(problem.reason)
+      byLine.set(problem.lineIndex, reasons)
+    }
+    for (const [index, reasons] of byLine) {
+      const row = groups[index]
+      if (row.registerCount === 1 && row.itemId === null && row.identityAgency === null &&
+          reasons.length === 2 && reasons[0] === 'single_register_must_omit_C829' &&
+          reasons[1] === 'register_requires_explicit_object_identity') {
+        isolatedSequenceSources.set(row, { una, tokens })
+      }
     }
   }
   return { groups, problems, tokens }

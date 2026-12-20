@@ -107,7 +107,7 @@ const raw = {
   canonical_dedupe_key: [company, point, observation.periodStart, observation.periodEnd, 'default-register', 'default-product', 'consumption', 'kWh'].join('|'),
   period_start: observation.periodStart, period_end: observation.periodEnd, revision_number: 1,
 }
-const message = { id: 'original', company_id: company, environment: 'test', message_code: 'E66' } as EdielMessageRow
+const message = { direction: 'inbound', message_family: 'UTILTS', raw_payload: "synthetic-original", id: 'original', company_id: company, environment: 'test', message_code: 'E66' } as EdielMessageRow
 
 function replace() {
   Object.assign(io.normalized, { revision_status: 'replaced', status: 'replaced', replaced_by_value_id: 'meter-correction' })

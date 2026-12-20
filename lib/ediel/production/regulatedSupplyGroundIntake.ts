@@ -1,3 +1,4 @@
+import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {createHash} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 
@@ -18,13 +19,37 @@ function result(value:unknown,statuses:string[],input:Scope,artifactId?:string){
   ||!Array.isArray(r.missing)||r.missing.some(item=>typeof item!=='string'))throw Error('regulated_supply_intake_result_unqualified')
  return r
 }
+function sameId(actual:unknown, expected:unknown) {
+ return uuid(actual) && uuid(expected) && actual.toLowerCase() === expected.toLowerCase()
+}
+
+// PostgreSQL returns microseconds. Only discard redundant fractional zeros.
+function scopeInstant(value:unknown) {
+ if (typeof value !== 'string') return null
+ return parseSourceReceiptInstant(value.replace(/(\.\d{6})0+(?=Z$|[+-]\d{2}:\d{2}$)/, '$1'))
+}
+
 /** A selector is never legal ground. This native read derives the exact current
  * tenant/contract/customer/point/DSO/registry tuple that an actual issuer signs. */
 export async function readRegulatedSupplyGroundScope(input:Scope&RegulatedSupplySelector):Promise<Record<string,unknown>>{
  const {companyId,actorUserId,...selector}=input
  const {data,error}=await rpc()('ediel_regulated_supply_ground_scope_v1',{p_company_id:companyId,p_actor_user_id:actorUserId,p_selector:selector});if(error)throw error
  const r=result(data,['scoped','held'],input)
- if(r.status==='scoped'&&(!hash(r.scopeHash)||!object(r.scope)||object(r.scope)!.companyId!==input.companyId||object(r.scope)!.meteringPointId!==input.meteringPointId||object(r.scope)!.contractId!==input.contractId||object(r.scope)!.environment!==input.environment||object(r.scope)!.kind!==input.kind))throw Error('regulated_supply_scope_result_unqualified')
+ if (r.status === 'scoped') {
+  const scope = object(r.scope)
+  const start = scopeInstant(input.startAt)
+  const periodMatches = input.kind === 'production_receipt_obligation'
+   ? sameId(scope?.consumptionSupplyPeriodId, input.consumptionSupplyPeriodId)
+   : input.kind === 'assigned_supply' && scope?.consumptionSupplyPeriodId == null && input.consumptionSupplyPeriodId == null
+  if (!hash(r.scopeHash) || !scope || scope.companyId !== companyId ||
+      !sameId(scope.meteringPointId, input.meteringPointId) || !sameId(scope.contractId, input.contractId) ||
+      scope.environment !== input.environment || scope.kind !== input.kind ||
+      !sameId(scope.bilateralAgreementId, input.bilateralAgreementId) || scope.identityAgency !== input.identityAgency ||
+      !periodMatches ||
+      start === null || scopeInstant(scope.startAt) !== start) {
+   throw Error('regulated_supply_scope_result_unqualified')
+  }
+ }
  return r
 }
 /** Original bytes are archived independently of separate review and signature

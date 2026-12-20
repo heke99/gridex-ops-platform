@@ -26,7 +26,7 @@ const page = (mission: typeof missions[number]): EdielProjectionPage => ({
   rows: [{ reading_at: '2026-09-15T00:00:00Z', quantity: '0.1234567890123456789' }], next: null,
   consumerReceiptId: mission.receipt,
   provenance: { version: 1, sourceMessageId: source, sourceRawHash: sourceHash, sourceFamily: 'UTILTS', sourceCode: 'E66',
-    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '30-DGI-UTILTS', sourceSenderEdielId: '54321',
+    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '23-DGI-E66-T', sourceSenderEdielId: '54321',
     receiverActorId: legalProvider, receiverRole: 'energy_service_company', contractVersion: mission.version,
     contractHash: mission.contract, purpose: 'analysis', fields: ['reading_at', 'quantity'], qualityOrigin: null },
 })

@@ -28,6 +28,7 @@ async function loadRuntime() {
   const effects = []
   const deny = name => () => { effects.push(name); throw new Error(`Unexpected external operation: ${name}`) }
   const context = createContext({ Date: FixedDate, console, Buffer, URL, TextEncoder, TextDecoder, structuredClone,
+    crypto: Object.freeze({ randomUUID: require('node:crypto').randomUUID }),
     // The rule register reads its generated data files lazily (lib/ediel/rules/generatedFs.ts):
     // read-only file access to the working directory, nothing else of the host process.
     process: { env: { NODE_ENV: 'test' }, cwd: () => process.cwd(),
@@ -68,10 +69,13 @@ async function loadRuntime() {
     if (sourceData) return sourceData
     if (boundaries.has(name)) return boundaries.get(name)
     if (name === 'crypto' || name === 'node:crypto') return crypto
-    assert(name.startsWith('@/lib/ediel/') || name === headerNegativeIntake || name.startsWith('.') || name === pureStockholmTime, `Unexpected dependency: ${name}`)
+    // Only route configuration may load this pure microsecond comparator.
+    const profileClock = name === '@/lib/time/instantMicros' && parent.identifier === path.join(root, 'lib/ediel/config.ts')
+    assert(name.startsWith('@/lib/ediel/') || name === headerNegativeIntake || name.startsWith('.') || name === pureStockholmTime || profileClock, `Unexpected dependency: ${name}`)
     const base = name.startsWith('@/') ? path.join(root, name.slice(2)) : path.resolve(path.dirname(parent.identifier), name)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile || file === headerNegativeIntakeFile), `Not a real Ediel source: ${name}`)
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile ||
+      (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) || file === headerNegativeIntakeFile), `Not a real Ediel source: ${name}`)
     if (!modules.has(file)) modules.set(file, new SourceTextModule(
       stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }),
       { context, identifier: file }))

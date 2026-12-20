@@ -1,3 +1,4 @@
+import { ReviewGuide } from './ReviewGuide'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -162,6 +163,7 @@ export default async function EdielOperationalCasesPage({ searchParams }: { sear
         <nav aria-label="Ärendesidor" className="mt-5 flex gap-4 text-sm font-semibold">{page > 1 ? <Link href={pageHref(page - 1)} className="underline focus-visible:outline">Föregående sida</Link> : null}{cases.length > 200 ? <Link href={pageHref(page + 1)} className="underline focus-visible:outline">Nästa sida</Link> : null}</nav>
       </section>
       <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm" aria-label="Ärendedetaljer">
+        <ReviewGuide />
         {!selectedCase || !selectedReview ? <p className="text-sm text-slate-600">Välj ett ärende för att se granskningsorsak och nästa åtgärd.</p> : <article className="space-y-5">
           <div><h2 className="text-xl font-semibold text-slate-950">{scope.isPlatformAdmin ? selectedCase.title : selectedReview.reason}</h2><p className="mt-1 text-sm text-slate-600">{formatStatusLabel(selectedCase.status, 'Okänd status', 'Okänd status')} · {formatStatusLabel(selectedCase.priority, 'Okänd prioritet', 'Okänd prioritet')} · Skapat {formatAdminDateTime(selectedCase.created_at)} · Uppdaterat {formatAdminDateTime(selectedCase.updated_at)}</p>{scope.isPlatformAdmin ? <p className="text-sm text-slate-600">Bolag: {selectedCase.company_id}</p> : null}</div>
           {supplyEndReview ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-slate-900">

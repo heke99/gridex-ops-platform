@@ -1,3 +1,4 @@
+import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from '../helpers/originalMailboxNative'
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {expect,vi} from 'vitest'
@@ -72,7 +73,12 @@ export async function seedNativeEscoFixture(mode:'V'|'VH'='V'){
   registerUtiltsIssuer(nativeEscoSql,nativeEscoLiteral,receiver,ids.actor)
   const physical=utiltsErrGatewayFixture({company:ids.company,receiver:sender,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('91100',receiver).replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replace("NAD+DDQ'","NAD+DGI'").replace("STS+7++E88::260'","STS+7++E23::260'")
    // Field 203 is unique per issuer over time: each source has its own document number.
-   .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID()),source=await insert(fresh.raw,'UTILTS','E66')
+   .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID())
+  const mail=await seedOriginalMailboxNative(nativeEscoSql,nativeEscoLiteral,{companyId:ids.company,environment:'test',
+   raw:fresh.raw,parsed:fresh.parsed,smtpFrom:'esco-native@example.invalid',senderEmail:'dso-native@example.invalid',reuseCompanyMailbox:true})
+  const source=await insert(fresh.raw,'UTILTS','E66',undefined,mail)
+  expect(source).toMatchObject({company_id:ids.company,inbound_email_message_id:mail.inboundEmailMessageId,mailbox_message_id:mail.inboundEmailMessageId})
+  await recordOriginalMailboxNativeReception({...mail,companyId:ids.company,sourceMessageId:source.id,actorUserId:ids.actor})
   seedUtiltsIssuerHistoryGround(nativeEscoSql,nativeEscoLiteral,source.id,ids.actor)
   const initial=await initialCanonicalUtiltsDecision(source),issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initial,message:source})??undefined,periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:initial,message:source})??undefined,qualified=await qualifyReceivedUtiltsStructure({message:source,canonicalPolicy:initial.policy,issuerIdentityAuthority,periodicReasonAuthority,runtime:runUtiltsRuntimeForMessage(source,{canonicalPolicy:initial.policy,issuerIdentityAuthority,periodicReasonAuthority})})
   expect(qualified.runtime.transactionDispositions.map(x=>x.disposition)).toEqual([outcome])

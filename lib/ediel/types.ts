@@ -388,7 +388,7 @@ export type EdielTestRunMessageRow = {
 };
 
 export type EdielActorRole =
-  | "supplier"
+  | import("./core/marketRole").EdielActorRole
   | "grid_owner"
   | "balance_responsible"
   | "service_provider";

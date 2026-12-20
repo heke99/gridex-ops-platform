@@ -86,6 +86,12 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'contract_name', 'contract_number', 'agreement_pdf_note', 'legal_versions_summary', 'support_email'],
     ['first_name', 'last_name', 'customer_number', 'signed_at', 'start_date', 'price_summary', 'offer_reference', 'portal_url'],
   ),
+  // QB23: a copy of the archived signed contract, the PDF attached.
+  'contract.copy_sent': contract(
+    'contract.copy_sent',
+    ['customer_name', 'company_name', 'contract_name', 'contract_number', 'agreement_pdf_note', 'support_email'],
+    ['first_name', 'last_name', 'customer_number', 'signed_at', 'portal_url'],
+  ),
   'contract.cooling_off_sent': contract(
     'contract.cooling_off_sent',
     ['customer_name', 'company_name', 'cancellation_deadline', 'support_email'],

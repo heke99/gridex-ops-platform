@@ -76,3 +76,25 @@ it('denies ESCO identity for supplier-only UTILTS S02', async () => {
   io.identity.mockResolvedValue({ identity: { ...identity('tenant-b'), roleCodes: ['energy_service_company'] }, evidence: { completeness: 'exact_count' } })
   expect(await resolveInboundTenantFromIdentifiers({ ...input, messageFamily: 'UTILTS', messageCode: 'S02' })).toMatchObject({ status: 'unresolved', companyId: null })
 })
+
+it.each(['tenant-a', 'tenant-b'])('holds the complete delivery if the identity of %s is unreadable', async unavailable => {
+  io.rows.tenant_actor_identifiers.push({ ...io.rows.tenant_actor_identifiers[0], company_id: 'tenant-a' })
+  const readable = unavailable === 'tenant-a' ? 'tenant-b' : 'tenant-a'
+  io.identity.mockImplementation(async ({ companyId }) => {
+    if (companyId === unavailable) throw new Error('tenant_ediel_evidence_incomplete')
+    return { identity: identity(companyId), evidence: { completeness: 'exact_count' } }
+  })
+  const result = await resolveInboundTenantFromIdentifiers({ ...input, existingCompanyId: readable, mailboxCompanyId: readable })
+  expect(result).toMatchObject({ status: 'unresolved', companyId: null, source: null, confidence: 0 })
+  expect(result.candidateCompanyIds.sort()).toEqual(['tenant-a', 'tenant-b'])
+  expect(result.legalReceiverUnknown).not.toBe(true)
+})
+
+it('allows a verified receiver when the other complete identity has a different transport', async () => {
+  io.rows.tenant_actor_identifiers.push({ ...io.rows.tenant_actor_identifiers[0], company_id: 'tenant-a' })
+  io.identity.mockImplementation(async ({ companyId }) => ({
+    identity: { ...identity(companyId), transportEdielId: companyId === 'tenant-a' ? '99999' : '54321' },
+    evidence: { completeness: 'exact_count' },
+  }))
+  expect(await resolveInboundTenantFromIdentifiers(input)).toMatchObject({ status: 'resolved', companyId: 'tenant-b' })
+})

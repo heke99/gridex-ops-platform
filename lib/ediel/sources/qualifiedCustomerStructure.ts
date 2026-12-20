@@ -37,7 +37,9 @@ function marketInstant(value:string):{utc:string;epochMicros:bigint}|null {
 /** Current scalar rows select the internal request scope only. The exact dated
  * meter/register/field values come from witnessed own-source versions, their
  * same-canonical P119 facets and the sole native current supply owner. */
-export async function readQualifiedCustomerStructure(input:DatedCustomerStructureRequest):Promise<QualifiedCustomerStructure>{
+export async function readQualifiedCustomerStructure(request:DatedCustomerStructureRequest):Promise<QualifiedCustomerStructure>{
+ // Keep the original scalar scope across authorization and all asynchronous source reads.
+ const input = { companyId: request.companyId, customerId: request.customerId, siteId: request.siteId, meteringPointId: request.meteringPointId, actorUserId: request.actorUserId, environment: request.environment, periodStart: request.periodStart, periodEnd: request.periodEnd }
  if(![input.companyId,input.customerId,input.siteId,input.meteringPointId,input.actorUserId].every(isEvidenceUuid))return {status:'unavailable',reason:'dated_structure_request_scope_invalid'}
  const start=marketInstant(input.periodStart),end=marketInstant(input.periodEnd),cutoffAt=new Date().toISOString()
  if(!start||!end||start.epochMicros>end.epochMicros)return {status:'unavailable',reason:'dated_structure_request_period_invalid'}
