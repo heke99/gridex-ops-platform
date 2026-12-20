@@ -43,6 +43,8 @@
 | 19 | `19-internal-dates` | Svensk dag i adminöversiktens avtalsslut, kundkortets analysdag och filnamn för aktörstestbevis | #1489, #1522 (`app/admin/page.tsx`, `app/admin/customers/[id]/page.part-4.tsx`) | `__tests__/qb20-internal-dates-locked.test.ts` (ingår) | `git apply --check` |
 | 20 | `20-api-ops-parts` | Valfria fält `dynamic_price_consent` och `grid_agreement_holder` i webbens ansökningsschema | Ingen (tillämpad direkt 2026-12-20) | `__tests__/avt-087-091-094-website-application-route.test.ts` | — |
 | 22 | `22-grid-owner-full-poa` | Hela arkiverade fullmakten, byte-identisk och hashkontrollerad, plus signeringsbevis med rå IP i mejlet till nätägaren; utlämningen loggas. Fullständig ändring för överföring till main (filerna är olåsta och redan tillämpade i grenen) | Ingen (tillämpad direkt 2026-12-20) | `__tests__/poa-grid-owner-full-fullmakt-{queue,send}.test.ts` | — |
+| 23 | `23-binding-portal-select` | Portalens avtalsfråga läser faktisk/bekräftad leveransstart och `binding_start_basis`, så att bindningsslutet följer leveransstarten (`lib/customer-portal/db.ts`, `types.ts`) | #1489, #1522 | `__tests__/contract-binding-supply-start-*.test.ts` | — |
+| 25 | `25-remainders` | Scopekontroll i `document-actions.part-2.ts`; `move_out` i portal-API:ts scopes-enum (källa och release 2026-12-19.1). Variant `.pr1567.patch` för #1567:s huvud | #1567 (OpenAPI-delen: olåst men utanför agentens filer) | `__tests__/admin-poa-upload-posted-scopes.test.ts`, `portal-poa-move-out-scopes.test.ts` | — |
 
 `lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
 (07) är inte låsta men ligger i patcharna eftersom ändringen inte fungerar eller
