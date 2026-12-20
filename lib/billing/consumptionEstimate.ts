@@ -259,6 +259,7 @@ type EstimateHistoryRow = {
   period_start: string;
   period_end: string;
   quantity_kwh: number | string;
+  status: string;
   source_type: string | null;
   quality_status: string | null;
   direction: "consumption" | "net_consumption";
@@ -282,7 +283,7 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
   while (rows.length <= ESTIMATE_HISTORY_MAX_ROWS) {
     const query = supabaseService
       .from("normalized_metering_values")
-      .select("id,period_start,period_end,quantity_kwh,source_type,quality_status,direction")
+      .select("id,period_start,period_end,quantity_kwh,status,source_type,quality_status,direction")
       .eq("company_id", companyId)
       .eq("metering_point_id", pointId)
       .eq("revision_status", "current")
@@ -342,7 +343,7 @@ export async function estimateMissingConsumption(input: {
   const historyById = new Map([...lastYearHistory, ...recentHistory].map(row => [row.id, row]));
   // Only final values form a reference; earlier estimates must not feed new ones.
   const history = [...historyById.values()].filter(
-    (row) => normalizedEstimateKind(row) === null,
+    (row) => row.status !== "quarantined" && normalizedEstimateKind(row) === null,
   );
 
   const point = (pointResult.data ?? null) as {

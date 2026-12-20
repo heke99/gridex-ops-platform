@@ -337,3 +337,33 @@ describe('UTILTS F520 in monthly completeness', () => {
     expect(result.issues).toEqual([])
   })
 })
+
+
+it('keeps UTILTS quality counts on the priced supply and customer across adjacent periods', async () => {
+  const edge = '2026-05-14T22:00:00.000Z'
+  const start = '2026-05-14T21:45:00.000Z'
+  const end = '2026-05-14T22:15:00.000Z'
+  const row = (customer: string, from: string, to: string, quality: string) => value({
+    customer_id: customer, supply_period_id: 'period-' + customer, source_type: 'ediel_utilts',
+    status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
+    period_start: from, period_end: to, quality_status: quality, quantity_kwh: '0',
+  })
+  state.tables.normalized_metering_values = [
+    row('a', start, edge, '21'), row('b', edge, end, '56'),
+    row('b', start, edge, '56'), row('a', edge, end, '21'),
+    { ...row('a', start, edge, '56'), supply_period_id: 'different' },
+  ]
+  const result = await evaluateMeteringCompletenessForMonth({
+    companyId: 'company-1', billingMonth: MONTH,
+    meteringPoints: ['a','b'].map(customer => ({
+      meteringPointId: 'mp-1', billingScope: { customerId: customer, supplyPeriodId: 'period-' + customer,
+        direction: 'consumption', underlayId: 'underlay-' + customer },
+      expectedPeriod: customer === 'a' ? { start, end: edge } : { start: edge, end },
+    })),
+  })
+  expect(result.estimatedValueCount).toBe(2)
+  expect(result.issues).toMatchObject([
+    { underlayId: 'underlay-a', severity: 'blocked', code: 'metering_estimated', details: { temporary_count: 1, calculated_count: 0 } },
+    { underlayId: 'underlay-b', severity: 'blocked', code: 'metering_estimated', details: { temporary_count: 0, calculated_count: 1 } },
+  ])
+})

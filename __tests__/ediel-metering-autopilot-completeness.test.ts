@@ -4,11 +4,14 @@ import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 type Interval = {
   id: string
   company_id: string
+  customer_id: string | null
   metering_point_id: string
   period_start: string
   period_end: string
   quantity_kwh: string
-  quality_status: null
+  quality_status: '21' | '56' | null
+  source_type?: string
+  status?: string
   revision_status: 'current' | 'replaced' | 'superseded' | 'void'
 }
 
@@ -22,6 +25,7 @@ const io = vi.hoisted(() => ({
   createRequest: vi.fn(),
   prepareRequest: vi.fn(),
   createTask: vi.fn(),
+  taskApi: vi.fn(),
 }))
 
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.createRequest }))
@@ -61,6 +65,7 @@ function interval(index: number, quantity = '1'): Interval {
   return {
     id: fixtureId(2 * (index + 1)),
     company_id: company,
+    customer_id: customer,
     metering_point_id: point,
     period_start: isoAt(index),
     period_end: isoAt(index + 1),
@@ -78,9 +83,12 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
 }
 
-async function serveLocalQuery(input: RequestInfo | URL): Promise<Response> {
+async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input.toString())
   expect(url.origin).toBe('https://metering-fixture.invalid')
+  if (url.pathname === '/rest/v1/customer_data_tasks' || url.pathname === '/rest/v1/customer_operation_tasks') {
+    return io.taskApi(url, init)
+  }
   const query = url.searchParams
   expect(query.get('company_id')).toBe(`eq.${company}`)
   if (url.pathname === '/rest/v1/metering_points') {
@@ -91,6 +99,7 @@ async function serveLocalQuery(input: RequestInfo | URL): Promise<Response> {
   expect(query.get('period_start')).toBe(`lt.${end}`)
   expect(query.get('period_end')).toBe(`gt.${start}`)
 
+  expect(query.get('select')?.split(',')).toContain('customer_id')
   const revision = query.get('revision_status')
   const order = query.get('order')
   const startAfter = query.get('id')?.slice('gt.'.length) ?? null
@@ -107,6 +116,7 @@ async function serveLocalQuery(input: RequestInfo | URL): Promise<Response> {
 }
 
 beforeEach(() => {
+  io.taskApi.mockReset()
   io.rows = []
   io.pages = []
   io.serverCap = 1000
@@ -130,6 +140,16 @@ function expectWholeMonthRequest() {
 }
 
 describe('ordinary metering autopilot completeness through the PostgREST client', () => {
+  it.each([fixtureId(50_000), null])('stops before approval or E73 when a later page has a different or unknown customer (%s)', async customerId => {
+    io.rows = completeMonth()
+    io.rows[1000].customer_id = customerId
+    const result = await decide()
+    expect(result.stopped).toBe(1)
+    expect(result.decisions).toMatchObject([{ meteringPointId: point, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] }])
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(io.prepareRequest).not.toHaveBeenCalled()
+  })
+
   it.each([['1', 1000], ['0', 1000], ['1', 73]] as const)('accepts a complete month with quantity %s and a server cap of %s', async (quantity, cap) => {
     const current = completeMonth(quantity)
     io.serverCap = cap
@@ -205,4 +225,66 @@ describe('ordinary metering autopilot completeness through the PostgREST client'
     expect(io.createRequest).not.toHaveBeenCalled()
     expect(io.createTask).not.toHaveBeenCalled()
   })
+})
+
+
+describe('UTILTS observation review by billing month', () => {
+  beforeEach(async () => {
+    const tasks = await vi.importActual<typeof import('@/lib/customers/dataTasks')>('@/lib/customers/dataTasks')
+    io.createTask.mockImplementation(tasks.createCustomerDataTask)
+    io.rows = completeMonth()
+    Object.assign(io.rows[1000], { source_type: 'ediel_utilts', quality_status: '21' })
+  })
+
+  it.each(['21', '56'] as const)('retains the current review for %s despite another open month and skips a replaced reading', async quality => {
+    io.rows[1000].quality_status = quality
+    const saved: Record<string, string>[] = []
+    io.taskApi.mockImplementation((url: URL, init: RequestInit) => {
+      if (init.method === 'POST') {
+        expect(url.pathname).toBe('/rest/v1/customer_data_tasks')
+        saved.push(JSON.parse(String(init.body)))
+        return new Response(null, { status: 201 })
+      }
+      const q = url.searchParams
+      expect(q.get('company_id')).toBe('eq.' + company)
+      expect(q.get('customer_id')).toBe('eq.' + customer)
+      expect(q.get('metering_point_id')).toBe('eq.' + point)
+      expect(q.get('task_type')).toBe('eq.invoice_review_required')
+      if (url.pathname.endsWith('/customer_operation_tasks')) return json([])
+      const existing = [{ description: 'Mätvärden för 2028-01 kräver granskning innan fakturering: metering_estimated.' }, ...saved]
+      return json(existing.filter(row => !q.has('description') || q.get('description') === 'eq.' + row.description))
+    })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await decide()).decisions).toMatchObject([{ decision: 'REVIEW', issueCodes: ['metering_estimated'] }])
+    }
+    expect(saved).toMatchObject([{
+      company_id: company, customer_id: customer, customer_site_id: site, metering_point_id: point, priority: 'high',
+      task_type: 'invoice_review_required', description: expect.stringContaining(month),
+    }])
+    io.rows[1000].revision_status = 'replaced'
+    io.rows.push({ ...interval(1000), id: fixtureId(2003) })
+    expect((await decide()).decisions).toMatchObject([{ decision: 'AUTO', issueCodes: [] }])
+    expect(io.createTask).toHaveBeenCalledTimes(2)
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(io.prepareRequest).not.toHaveBeenCalled()
+  })
+
+  it('fails the run if neither task store accepted the review', async () => {
+    io.taskApi.mockImplementation((_url: URL, init: RequestInit) =>
+      init.method === 'POST' ? json({ code: '42P01', message: 'synthetic storage outage' }, 400) : json([]))
+    await expect(decide()).rejects.toThrow('Handläggningsuppgiften kunde inte sparas.')
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(io.prepareRequest).not.toHaveBeenCalled()
+  })
+})
+
+it('stops automation before approval or an E73 request when a later page has a quarantined quarter', async () => {
+  io.rows = completeMonth()
+  io.rows[1000].status = 'quarantined'
+  expect((await decide()).decisions).toMatchObject([{ decision: 'STOP', issueCodes: ['unsafe_metering_scope'] }])
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expect(io.prepareRequest).not.toHaveBeenCalled()
+  io.rows[1000].revision_status = 'replaced'
+  io.rows.push({ ...interval(1000), id: fixtureId(2003), status: 'stored' })
+  expect((await decide()).decisions).toMatchObject([{ decision: 'AUTO', issueCodes: [] }])
 })

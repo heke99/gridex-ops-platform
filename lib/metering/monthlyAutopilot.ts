@@ -103,12 +103,17 @@ export async function runMeteringMarketDataAutopilot(input: {
       billingMonth: input.billingMonth,
       meteringPoints: [{
         meteringPointId: point.id,
+        expectedCustomerId: customerId,
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
       }],
       allowEstimatedValues: false,
     })
     const issueCodes = [...new Set(completeness.issues.map((issue) => issue.code))]
+    if (issueCodes.includes('unsafe_metering_scope')) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes })
+      continue
+    }
     // Values too coarse for the contract are requested again at the contract's resolution.
     const missing = issueCodes.some((code) =>
       code === 'metering_values_missing' || code === 'metering_gap' || code === 'metering_resolution_insufficient')
@@ -194,6 +199,9 @@ export async function runMeteringMarketDataAutopilot(input: {
       customerSiteId: siteId,
       meteringPointId: point.id,
       taskType: 'invoice_review_required',
+      // An open review of a different month must not hide this period.
+      matchDescription: true,
+      requirePersisted: true,
       priority: 'high',
       description: `Mätvärden för ${input.billingMonth} kräver granskning innan fakturering: ${issueCodes.join(', ')}.`,
       actorUserId: input.actorUserId,
