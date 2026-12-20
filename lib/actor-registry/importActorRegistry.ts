@@ -54,7 +54,7 @@ export function carryForwardTxtRegistryFacts(actors: ParsedActorRegistryActor[],
     const known = matches.find(row => row.market === actor.market) ?? matches[0]
     if (!known) return actor
     const roles = actor.roles.length ? actor.roles : known.roles as ParsedActorRegistryActor['roles']
-    const orgNumber = actor.orgNumber ?? normalizeOrgNumber(known.orgNumber)
+    const orgNumber = actor.orgNumber ?? known.orgNumber ?? null
     const carriedRoutes: string[] = []
     const routes = actor.routes.map(route => {
       const existing = (known.routes ?? []).find(row => sameWire(row, route as unknown as Record<string, unknown>))
@@ -137,7 +137,7 @@ export function xmlRegistryOrgNumber(
 async function xmlOrgSnapshot(input: RegistryApplyInput): Promise<RegistrySnapshot['actors']> {
   if (input.sourceKind !== 'companies_xml') return []
   const ids = input.actors.flatMap(actor =>
-    actor.countryCode && actor.market && actor.edielId && actor.orgNumber ? [actor.edielId] : [])
+    actor.countryCode && actor.market && actor.edielId && (actor.orgNumber || actor.raw.declaredOrgNumber) ? [actor.edielId] : [])
   if (!ids.length) return []
   return (input.xmlSnapshot ?? await readRegistryPreviewSnapshot(input.actorUserId, ids)).actors
 }
@@ -148,8 +148,9 @@ async function applyNewActorRegistryRecords(input: RegistryApplyInput): Promise<
   const current = await xmlOrgSnapshot(input)
   const records = holdAmbiguousSecondaryIdentifiers(input.actors).map(actor => {
     const edielId = normalizeEdielId(actor.edielId)
-    let orgNumber = normalizeOrgNumber(actor.orgNumber)
-    if (input.sourceKind === 'companies_xml' && actor.countryCode && actor.market && edielId && orgNumber) {
+    // TXT carries the snapshot value verbatim. SQL compares it literally under lock.
+    let orgNumber = input.sourceKind === 'companies_txt' ? actor.orgNumber ?? null : normalizeOrgNumber(actor.orgNumber)
+    if (input.sourceKind === 'companies_xml' && actor.countryCode && actor.market && edielId && (orgNumber || actor.raw.declaredOrgNumber)) {
       const matches = current.filter(row => row.edielId === edielId)
       if (new Set(matches.map(row => row.actorId)).size > 1) throw new Error('ediel_registry_legal_identity_ambiguous')
       const resolved = xmlRegistryOrgNumber(orgNumber, actor.raw.declaredOrgNumber, matches[0]?.orgNumber)

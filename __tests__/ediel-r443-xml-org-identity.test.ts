@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { importActorRegistryXml } from '@/lib/actor-registry/importActorRegistry'
+import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+import { planGridOwnerReconciliation, type GridOwnerRow } from '@/lib/actor-registry/gridOwnerReconciliation'
+import { applyActorRegistryRecords, carryForwardTxtRegistryFacts, importActorRegistryXml } from '@/lib/actor-registry/importActorRegistry'
 
 const { rpc, insert } = vi.hoisted(() => ({ rpc: vi.fn(), insert: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc, from: () => ({ insert }) } }))
@@ -101,4 +103,49 @@ it('retains a new foreign prefix on the first import and on later snapshots', as
   registry([])
   await run('AB123456-7890')
   expect(rpc.mock.calls.at(-1)?.[1].p_records[0].orgNumber).toBe('AB123456-7890')
+})
+
+it.each(['AB123456-7890', '123456-7890'])('keeps the existing legal spelling %s through TXT apply', async org => {
+  registry([])
+  const [record] = parseActorRegistryXml(source(''))
+  const actors = carryForwardTxtRegistryFacts([{ ...record, orgNumber: null, raw: {} }], [current(org)])
+  await applyActorRegistryRecords({ actors, sourceKind: 'companies_txt', sourceBytes: 'txt', actorUserId: actor })
+  expect(rpc.mock.calls.at(-1)?.[1].p_records[0].orgNumber).toBe(org)
+})
+
+it('rejects a conflicting literal XML identifier without digits before writing', async () => {
+  registry([current('223456-7890')])
+  await expect(run('ABC')).rejects.toThrow('ediel_registry_legal_org_conflict')
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain('ediel_apply_actor_registry_v1')
+})
+
+const owner: GridOwnerRow = {
+  id: 'existing', name: 'Example', ediel_id: null, org_number: '123456-7890',
+  communication_email: 'previous@example.invalid', default_prodat_subaddress: null, default_utilts_subaddress: null,
+}
+function reconcile(org: string, gridOwners: GridOwnerRow[], country = 'SE') {
+  const actors = parseActorRegistryXml(source(org).replace('Country="SE"', 'Country="' + country + '"')
+    .replace('<Identifiers>', '<Roles><Role>Netowner</Role></Roles><Identifiers>'))
+  return planGridOwnerReconciliation({ actors, gridOwners, sourceKind: 'companies_xml' })
+}
+it.each([
+  ['AB1234567890', owner],
+  ['1234567890', { ...owner, org_number: 'AB1234567890' }],
+  ['2234567890', { ...owner, ediel_id: '11111' }],
+  ['2234567890', owner],
+  ['ABC', owner],
+] as const)('holds conflicting identity %s without linking, creating or changing contact details', (org, held) => {
+  const plan = reconcile(org, [held])
+  expect(plan.updates).toEqual([])
+  expect(plan.creates).toEqual([])
+  expect(plan.flags).toContainEqual(expect.objectContaining({ code: 'org_number_conflict' }))
+})
+it.each([['AB1234567890', 'SE'], ['1234567890', 'DK']])('never creates a Swedish owner from %s in %s', (org, country) => {
+  const plan = reconcile(org, [], country)
+  expect(plan.creates).toEqual([])
+  expect(plan.flags.length).toBeGreaterThan(0)
+})
+it('accepts equivalent numeric spelling and preserves the contact update', () => {
+  const plan = reconcile('1-234567890', [owner])
+  expect(plan.updates).toMatchObject([{ matchedBy: 'org_number', patch: { communication_email: 'test@example.invalid' } }])
 })

@@ -63,6 +63,7 @@ export type GridOwnerFlagCode =
   | 'duplicate_grid_owner_ediel_id'
   | 'role_unconfirmed_txt_source'
   | 'org_number_conflict'
+  | 'grid_owner_country_unconfirmed'
   | 'name_match_ambiguous'
   | 'name_matches_non_grid_owner'
   | 'name_match_ediel_id_taken'
@@ -159,7 +160,29 @@ export function planGridOwnerReconciliation(input: {
   const linkedIds = new Set<string>()
   const flag = (code: GridOwnerFlagCode, g: GridOwnerRow | null, name: string, edielId: string | null, detail?: Record<string, unknown>) => flags.push({ code, gridOwnerId: g?.id ?? null, name, edielId, ...(detail ? { detail } : {}) })
 
+  // A Swedish number may be formatted with spaces or hyphens. Other
+  // characters can carry legal identity and must not disappear during matching.
+  function holdIdentity(c: Candidate, g: GridOwnerRow | null): boolean {
+    if (txt) return false
+    const source = cleanString(c.actor.raw.declaredOrgNumber) ?? cleanString(c.actor.orgNumber)
+    const existing = cleanString(g?.org_number)
+    if (c.actor.countryCode !== 'SE') {
+      flag('grid_owner_country_unconfirmed', g, c.name, c.edielId)
+      return true
+    }
+    if ([source, existing].some(value => value && /[^0-9 -]/.test(value))
+      || (source && existing && normalizeOrgNumber(source) !== normalizeOrgNumber(existing))) {
+      flag('org_number_conflict', g, c.name, c.edielId, { gridOwnerOrg: existing, registryOrg: source })
+      return true
+    }
+    return false
+  }
+
   function diff(g: GridOwnerRow, c: Candidate, matchedBy: GridOwnerUpdate['matchedBy']) {
+    if (holdIdentity(c, g)) {
+      linkedIds.add(c.edielId)
+      return
+    }
     const patch: GridOwnerPatch = {}, before: GridOwnerPatch = {}
     const set = <K extends keyof GridOwnerPatch>(key: K, next: GridOwnerPatch[K]) => { patch[key] = next; before[key] = g[key] as GridOwnerPatch[K] }
     if (matchedBy !== 'ediel_id') set('ediel_id', c.edielId)
@@ -171,7 +194,6 @@ export function planGridOwnerReconciliation(input: {
     if (!txt && org) {
       const current = normalizeOrgNumber(g.org_number)
       if (!current) set('org_number', org)
-      else if (current !== normalizeOrgNumber(org)) flag('org_number_conflict', g, c.name, c.edielId, { gridOwnerOrg: g.org_number, registryOrg: org })
     }
     const prodat = elRoute(c.actor, 'PRODAT'), utilts = elRoute(c.actor, 'UTILTS')
     if (prodat.ambiguous) flag('registry_prodat_route_ambiguous', g, c.name, c.edielId)
@@ -227,7 +249,7 @@ export function planGridOwnerReconciliation(input: {
   }
 
   if (!txt) for (const c of netowners) {
-    if (linkedIds.has(c.edielId) || heldIds.has(c.edielId)) continue
+    if (linkedIds.has(c.edielId) || heldIds.has(c.edielId) || holdIdentity(c, null)) continue
     const org = normalizeOrgNumber(c.actor.orgNumber)
     const collides = (org && heldOrgs.has(org)) || heldNames.has(nameKey(c.name) ?? '')
     if (collides) { flag('new_netowner_collides_with_existing', null, c.name, c.edielId, { orgNumber: org }); continue }
