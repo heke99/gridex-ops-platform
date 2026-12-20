@@ -6,7 +6,8 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
-import { contractSendFacilityStaffNotice, SIGNATURE_INVITATION_HELD_WARNING } from '@/lib/customer-contracts/contractTemplateStaff'
+import { SIGNATURE_INVITATION_HELD_WARNING } from '@/lib/customer-contracts/contractTemplateStaff'
+import { contractFacilityWriteBackNotice, registerContractSendFacility, type ContractFacilityWriteBack } from '@/lib/customer-contracts/contractFacilityWriteBack'
 import { parseContractSendFacilityForm, type ContractSendFacility } from '@/lib/customer-contracts/contractSendFacility'
 import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
@@ -160,6 +161,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   let deliveryStatus = 'queued'
   let held = false
   let sentFacility: ContractSendFacility | null = null
+  let sentCompanyId: string | null = null
+  let sentActorUserId: string | null = null
 
   if (!customerId || !contractId) {
     throw new Error('customer_id och contract_id krävs')
@@ -223,10 +226,11 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     })
     deliveryStatus = result.deliveryStatus
     held = result.held === true
-    // Plan §11 seam: the facility values the frozen document prints (`values`) and what differs
-    // from the site (`changes`, with `siteId`). The write-back to customer, site and metering
-    // point, built separately, hooks in here; until then nothing is stored and staff are told.
+    // Plan §11: the facility values the frozen document prints (`values`) and what differs from
+    // the site (`changes`, with `siteId`); written back below, once the link is sent.
     sentFacility = result.facility
+    sentCompanyId = companyId
+    sentActorUserId = guard.userId
 
     revalidatePath(`/admin/customers/${customerId}`)
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
@@ -238,7 +242,25 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     )
   }
 
-  const facilityNotice = contractSendFacilityStaffNotice(sentFacility)
+  // Plan §11 phase 2: the values are written back to the contract's own site and metering point
+  // (company-bound). The link is already sent, so a failure only becomes a notice; a stored value
+  // that differs goes to the confirm page instead of being overwritten.
+  let writeBack: ContractFacilityWriteBack = { status: 'skipped', reason: 'no_facility' }
+  if (sentFacility && sentCompanyId && sentActorUserId) {
+    writeBack = await registerContractSendFacility({
+      companyId: sentCompanyId,
+      customerId,
+      contractId,
+      actorUserId: sentActorUserId,
+      facility: sentFacility,
+    })
+  }
+  const facilityNotice = contractFacilityWriteBackNotice(writeBack)
+  if (writeBack.status === 'done' && writeBack.conflicts.length && writeBack.issueId) {
+    const params = new URLSearchParams({ issue: writeBack.issueId, delivery: held ? 'held' : deliveryStatus })
+    if (facilityNotice) params.set('notice', facilityNotice)
+    redirect(`/admin/customers/${customerId}/contracts/${contractId}/facility-values?${params.toString()}`)
+  }
   // Customer mail only from the company's verified domain: a held invitation is not reported as sent.
   if (held) {
     const warning = [SIGNATURE_INVITATION_HELD_WARNING, facilityNotice].filter(Boolean).join(' ')

@@ -26,8 +26,13 @@ import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
+import { resolveCustomerSiteGridOwner } from './automation.part-1'
 import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
+
+function hasCompleteSiteAddress(site: { street?: string | null; postal_code?: string | null; city?: string | null }): boolean {
+  return Boolean(clean(site.street) && /^\d{5}$/.test((clean(site.postal_code) ?? '').replace(/\D/g, '')) && clean(site.city))
+}
 
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const siteId = job.customer_site_id
@@ -43,7 +48,15 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),
   ])
-  const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  // Plan §11 phase 2: the contract's own metering point (set on the job from the signed
+  // contract) is the switch's point when it belongs to this site; the Z03 start authority
+  // requires that same point. Without one the site's candidate rule applies as before.
+  const contractPoint = clean(job.metering_point_id)
+    ? meteringPoints.find((point) => point.id === job.metering_point_id) ?? null
+    : null
+  const readiness = evaluateSiteSwitchReadiness(contractPoint
+    ? { site, meteringPoints: [contractPoint], poaMeteringPoints: meteringPoints, powersOfAttorney: powers }
+    : { site, meteringPoints, powersOfAttorney: powers })
   await syncOperationTasksFromReadiness(supabaseService, readiness)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
@@ -53,6 +66,26 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   // it verifies the contract, archived POA and recipient before queuing mail.
   // The job's contract is read by the same rule as the customer data worker.
   if (!site.facility_id || !meteringIdentity) {
+    // Plan §11 phase 2: a manually registered customer with a signed contract and a complete
+    // site address but no grid owner gets the grid-owner lookup first, so the intake below
+    // can continue to the fullmakt-based facility request. Best effort; the intake reads
+    // the site again and reports what is still missing.
+    if (payloadContractId(job.payload) && !clean(site.grid_owner_id) && hasCompleteSiteAddress(site)) {
+      try {
+        await resolveCustomerSiteGridOwner({
+          companyId: job.company_id,
+          customerId: job.customer_id,
+          siteId,
+          actorUserId,
+          operationId,
+          customerOperationJobId: job.id,
+        })
+      } catch (error) {
+        console.error('[customer-operations] grid owner lookup before intake failed', {
+          companyId: job.company_id, siteId, error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
     const intakeDecision = await resumeCustomerIntake({
       companyId: job.company_id,
       customerId: job.customer_id,
