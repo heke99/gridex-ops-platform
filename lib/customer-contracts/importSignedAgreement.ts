@@ -18,6 +18,13 @@ import { supabaseService } from "@/lib/supabase/service";
  * with signed_at = the staff-declared signing date (metadata.declaredSignedDate;
  * import time when absent). uploaded_at is the real upload time. Same bucket,
  * table and metadata contract as the admin customer intake upload.
+ *
+ * Plan §11 (phase 1): the same import also serves an existing unsigned
+ * contract of a manually registered customer, uploaded from the customer card
+ * (channel customer_card_signed_upload). That channel stores the PDF under the
+ * company-bound key companies/<company>/customers/<customer>/<scope>/
+ * complete_agreement/<file>, the layout gridex_private.customer_document_path_allows
+ * checks; the contract-create channel keeps its earlier key.
  */
 
 const BUCKET = "customer-documents";
@@ -32,7 +39,50 @@ function sanitizeFileName(value: string): string {
   );
 }
 
-type SignedAgreementImportInput = {
+export type SignedAgreementImportChannel = "admin_contract_create" | "customer_card_signed_upload";
+
+const CHANNEL_TEXT: Record<SignedAgreementImportChannel, { title: string; notes: string }> = {
+  admin_contract_create: {
+    title: "Signerat avtal uppladdat på kundkortet",
+    notes: "Signerat avtal uppladdat när avtalet skapades.",
+  },
+  customer_card_signed_upload: {
+    title: "Signerat avtal uppladdat på kundkortet",
+    notes: "Signerat avtal uppladdat på kundkortet för ett befintligt osignerat avtal.",
+  },
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_OBJECT_FILE_NAME = 200;
+
+/**
+ * Object key of the uploaded original. The customer-card channel uses the
+ * company-bound layout (seven segments, file name starting with a letter or
+ * digit, at most 255 characters); ids that are not UUIDs are refused rather
+ * than written to another prefix.
+ */
+export function signedAgreementObjectPath(input: {
+  channel: SignedAgreementImportChannel;
+  companyId: string;
+  customerId: string;
+  siteId: string | null;
+  fileName: string;
+  stamp: string;
+}): string {
+  const scope = input.siteId ? `site-${input.siteId}` : "customer";
+  const name = sanitizeFileName(input.fileName || "avtal.pdf");
+  if (input.channel === "admin_contract_create") {
+    return `${input.customerId}/${scope}/complete_agreement/${input.stamp}_${name}`;
+  }
+  // The tail keeps the extension; the stamp keeps the leading digit.
+  const file = `${input.stamp}_${name.length > MAX_OBJECT_FILE_NAME ? name.slice(-MAX_OBJECT_FILE_NAME) : name}`;
+  for (const id of [input.companyId, input.customerId, ...(input.siteId ? [input.siteId] : [])]) {
+    if (!UUID_PATTERN.test(id)) throw new Error("signed_agreement_object_scope_invalid");
+  }
+  return `companies/${input.companyId.toLowerCase()}/customers/${input.customerId.toLowerCase()}/${scope.toLowerCase()}/complete_agreement/${file}`;
+}
+
+export type SignedAgreementImportInput = {
   companyId: string;
   customerId: string;
   contractId: string;
@@ -44,7 +94,21 @@ type SignedAgreementImportInput = {
   /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
   dynamicPriceConsentConfirmed: boolean;
   actorUserId: string;
+  /** Where the upload was made; default admin_contract_create (earlier behaviour). */
+  channel?: SignedAgreementImportChannel;
 };
+
+export type SignedAgreementImportReceipt = {
+  documentId: string;
+  /** sha256 of the uploaded bytes, the hash the import trigger records. */
+  documentSha256: string;
+  storagePath: string;
+};
+
+export type SignedAgreementCopyOutcome =
+  | { status: "queued" | "duplicate"; recipient: string }
+  | { status: "held" | "not_sent"; code: string; message: string }
+  | { status: "failed" };
 
 /**
  * QB23 (avtalsmallar-plan avsnitt 7): once the import is confirmed, the
@@ -54,24 +118,44 @@ type SignedAgreementImportInput = {
  * the confirmed import: a refusal or error is logged for staff to resend.
  */
 export async function importSignedAgreementForContract(input: SignedAgreementImportInput): Promise<{ documentId: string }> {
-  const result = await importAndConfirmSignedAgreement(input);
+  const result = await importSignedAgreementForContractWithCopy(input);
+  return { documentId: result.documentId };
+}
+
+/** The same import and copy, with the receipt and copy outcome for the caller to show. */
+export async function importSignedAgreementForContractWithCopy(
+  input: SignedAgreementImportInput,
+): Promise<SignedAgreementImportReceipt & { copy: SignedAgreementCopyOutcome }> {
+  const receipt = await importAndConfirmSignedAgreement(input);
+  let copy: SignedAgreementCopyOutcome;
   try {
-    const copy = await sendSignedContractCopy({
+    const sent = await sendSignedContractCopy({
       companyId: input.companyId, contractId: input.contractId, customerId: input.customerId,
       source: "signed_upload", actorUserId: input.actorUserId,
     });
-    if (!copy.ok) {
-      console.error("[contracts] signed agreement copy to customer not sent", { companyId: input.companyId, contractId: input.contractId, code: copy.code });
+    if (sent.ok) {
+      copy = { status: sent.status, recipient: sent.recipient };
+    } else {
+      console.error("[contracts] signed agreement copy to customer not sent", { companyId: input.companyId, contractId: input.contractId, code: sent.code });
+      copy = { status: sent.code === "sender_unverified" ? "held" : "not_sent", code: sent.code, message: sent.message };
     }
   } catch (error) {
     console.error("[contracts] signed agreement copy to customer failed", {
       companyId: input.companyId, contractId: input.contractId, error: error instanceof Error ? error.message : String(error),
     });
+    copy = { status: "failed" };
   }
-  return result;
+  return { ...receipt, copy };
 }
 
-async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput): Promise<{ documentId: string }> {
+async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput): Promise<SignedAgreementImportReceipt> {
+  const channel = input.channel ?? "admin_contract_create";
+  // The object key is settled (and its scope checked) before anything is recorded.
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const filePath = signedAgreementObjectPath({
+    channel, companyId: input.companyId, customerId: input.customerId, siteId: input.siteId,
+    fileName: input.file.name || "avtal.pdf", stamp,
+  });
   // G2-DYNPRIS-SAMTYCKE: recorded with the staff actor before the import insert
   // fires the signing trigger; unconfirmed hourly/quarter contracts are refused.
   await confirmStaffDynamicPriceConsentForImport({
@@ -81,9 +165,6 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
   });
   const buffer = Buffer.from(await input.file.arrayBuffer());
   const checksum = createHash("sha256").update(buffer).digest("hex");
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const scope = input.siteId ? `site-${input.siteId}` : "customer";
-  const filePath = `${input.customerId}/${scope}/complete_agreement/${stamp}_${sanitizeFileName(input.file.name || "avtal.pdf")}`;
 
   const upload = await supabaseService.storage.from(BUCKET).upload(filePath, buffer, {
     contentType: "application/pdf",
@@ -103,7 +184,7 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
       customer_contract_id: input.contractId,
       document_type: "complete_agreement",
       status: "active",
-      title: "Signerat avtal uppladdat på kundkortet",
+      title: CHANNEL_TEXT[channel].title,
       file_name: input.file.name || null,
       mime_type: "application/pdf",
       file_size_bytes: input.file.size || null,
@@ -111,17 +192,17 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
       file_path: filePath,
       file_checksum: checksum,
       reference: `CONTRACT-${input.contractId.slice(0, 8)}`,
-      notes: "Signerat avtal uppladdat när avtalet skapades.",
+      notes: CHANNEL_TEXT[channel].notes,
       uploaded_at: timing.uploaded_at,
       metadata: {
         // Required by the canonical import trigger.
         source: "customer_intake",
         documentRole: "signed_agreement",
-        channel: "admin_contract_create",
+        channel,
         ...timing.metadata,
       },
     });
-    return { documentId: document.id };
+    return { documentId: document.id, documentSha256: checksum, storagePath: filePath };
   } catch (error) {
     // A lost response does not establish rollback. Never delete a potentially
     // authoritative original or replay the write. Read back on the real staff
@@ -178,7 +259,7 @@ async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput
         if (original.error || !pdf || pdf.id !== signature.signed_contract_document_id || pdf.company_id !== input.companyId
           || pdf.customer_contract_id !== input.contractId || pdf.document_type !== "signed_contract_pdf"
           || pdf.storage_bucket !== BUCKET || pdf.storage_path !== filePath || pdf.document_sha256 !== checksum || !pdf.verified_at) throw error;
-        return { documentId: d.id };
+        return { documentId: d.id, documentSha256: checksum, storagePath: filePath };
       } catch {
         // Preserve the original failure and uploaded private PDF for review.
       }
