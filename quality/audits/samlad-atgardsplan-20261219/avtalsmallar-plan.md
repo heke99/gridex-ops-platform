@@ -209,3 +209,24 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
   - Utskicket stoppas inte av att de saknas: `documentFacts` och signeringsflödet i steg C.
   - Anläggningsadress, postnummer och ort är kvar som obligatoriska.
 - **Flöde efter signering:** adressen ger nätägaren, via den befintliga adressmatchningen (`lib/energy/pendingExactAddressResolution.ts`, `gridOwnerRequests.ts`). Därefter begärs saknade anläggningsuppgifter med fullmakten (`lib/customer-operations/facilityLookupAutomation.ts`). Svaret registreras på kunden och används i leverantörsbytet. Det kontrolleras att kedjan går hela vägen automatiskt, och luckor byggs.
+
+### 11.2 Ägarbeslut 2026-12-20 (efter §11)
+
+1. **Överskrivning:** personalen får skriva över anläggningsuppgifter efter signering och värden som nätägaren har verifierat, men bara efter uttrycklig bekräftelse och med auditrad.
+2. **Mätpunkts-ID:** anläggnings-ID sparas även som mätpunkts-ID när det saknas.
+3. **Fullmakt startar byte:**
+   - En fullmakt som laddas upp på kundkortet startar byten som väntar på fullmakt.
+   - Finns all information startar bytet.
+   - Saknas uppgifter begärs de från nätägaren med fullmakten, och nästa steg börjar när svaret är godkänt.
+4. **Uppladdning av fullmakter:** bolagets egen personal ska kunna ladda upp fullmakter från kundkortet, inte bara plattformens administratörer.
+5. **Fastpris efter bindningstiden:**
+   - Ett utgånget fast pris får inte fortsätta.
+   - Bolaget får en notis innan bindningstiden går ut och väljer något av följande:
+     - nya priser som avtalet automatiskt övergår till;
+     - att avtalet automatiskt går vidare som ett fastprisavtal för områdets fastprisprodukt och priser.
+   - Kundens förlängningsnotis ska ange det faktiska priset.
+6. **Inloggningsmejl** (inbjudningar, lösenordsåterställning) går fortsatt från plattformens adress.
+7. **Grenskydd för main:**
+   - Kräv pr-certificate, clean-migration-replay, upgrade-migration-replay, verify och en godkännande granskning.
+   - Sessionen får inte ändra GitHubs inställningar, så ägaren slår på det själv.
+
