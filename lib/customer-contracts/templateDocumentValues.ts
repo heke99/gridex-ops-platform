@@ -20,6 +20,9 @@
  *
  * Nothing here names a product: which fields a product needs comes from the field
  * registry (requiredIn/appliesTo), so a new product key in the registry works unchanged.
+ * The facility id, area id and price area are optional (owner decision 2026-12-20, plan
+ * §11.1): the template prints the registry's fallback text without them. The facility
+ * address must have street, postnummer and ort (contractFacilityAddressReason).
  * Optional fields (a phone number, an invoice address, a campaign, mix shares, a portfolio)
  * are left empty when the facts have none; the renderer reports a field the template
  * needs but has no value for (see contractDocumentRenderMissing).
@@ -37,7 +40,7 @@ import { addVat, formatKronorSwedish, formatFixedSwedish, formatTrimmedSwedish, 
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { ContractDocumentRenderError } from '@/lib/contract-documents/render'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
-import type { ContractDocumentAddress, ContractDocumentFacts } from './documentFacts'
+import type { ContractDocumentAddress, ContractDocumentAddressParts, ContractDocumentFacts } from './documentFacts'
 
 /** A value the document needs but the contract does not have, in Swedish for staff. */
 export type ContractDocumentMissingValue = {
@@ -87,6 +90,7 @@ const FACT_SOURCES: Readonly<Record<string, readonly string[]>> = Object.freeze(
   'kund.fakturaadress': ['customer.invoiceAddress'],
   'kund.foretradare': ['representative.name'],
   'kund.foretradare_personnummer': ['representative.personalNumber'],
+  'anlaggning.adress': ['site'],
   'anlaggning.id': ['site.facilityId'],
   'anlaggning.omrades_id': ['site.gridAreaId'],
   'anlaggning.elomrade': ['site.priceArea'],
@@ -124,6 +128,26 @@ function postalLine(address: ContractDocumentAddress | null): string | null {
 export function contractDocumentAddressLine(address: ContractDocumentAddress | null): string | null {
   if (!address) return null
   return clean([clean(address.street), postalLine(address)].filter(Boolean).join(', '))
+}
+
+const FACILITY_ADDRESS_PARTS: readonly (readonly [keyof ContractDocumentAddressParts, string])[] = [
+  ['street', 'gatuadress'], ['postalCode', 'postnummer'], ['city', 'ort'],
+]
+
+function swedishList(items: readonly string[]): string {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} och ${items[items.length - 1]}`
+}
+
+/**
+ * Owner decision 2026-12-20 (plan §11.1): the facility address, postnummer and ort are
+ * required, because they find the grid owner; the facility id, area id and price area are
+ * then requested from the grid owner with the fullmakt.
+ */
+export function contractFacilityAddressReason(parts: ContractDocumentAddressParts | null | undefined): string {
+  const missing = FACILITY_ADDRESS_PARTS.filter(([part]) => !clean(parts?.[part])).map(([, label]) => label)
+  const lacking = missing.length ? swedishList(missing) : 'gatuadress, postnummer och ort'
+  return `Anläggningens adress saknar ${lacking}. Gatuadress, postnummer och ort behövs för att hitta rätt nätägare; `
+    + 'anläggnings-ID, områdes-ID och elområde hämtas sedan från nätägaren med stöd av fullmakten.'
 }
 
 function fieldLabel(key: string): string {
@@ -268,7 +292,9 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       if (definition.derived || definition.signing || definition.condition) continue
       if (!contractFieldAppliesTo(definition, productKey, kind) || !contractFieldRequiredIn(definition, productKey, kind)) continue
       if (hasContractFieldValue(values, definition.key)) continue
-      const reason = definition.key === 'avtal.uppsagningstid' ? notice.reason : null
+      const reason = definition.key === 'avtal.uppsagningstid' ? notice.reason
+        : definition.key === 'anlaggning.adress' && !facts.missing.site ? contractFacilityAddressReason(site.addressParts)
+          : null
       add(definition.key, reason ?? firstFactReason(facts, definition.key) ?? `${definition.label} saknas.`)
     }
     if (timeLimited && (values.avtal.bindning_manader == null || !values.avtal.slutdatum)) {

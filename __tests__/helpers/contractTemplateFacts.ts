@@ -71,6 +71,7 @@ export function syntheticFacts(
     site: {
       siteId: '00000000-0000-4000-8000-0000000000e1',
       address: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby', country: 'SE' },
+      addressParts: { street: 'Kundvägen 2', postalCode: '234 56', city: 'Provby' },
       facilityId: '735999000000000017',
       gridAreaId: 'TST',
       priceArea: 'SE3',

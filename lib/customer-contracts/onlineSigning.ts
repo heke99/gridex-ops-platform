@@ -31,6 +31,7 @@ import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityC
 import { renderContractDocumentPdf } from '@/lib/contract-documents/pdf';
 import type { RenderedContractDocument } from '@/lib/contract-documents/render';
 import { ContractTemplateSendBlockedError, loadOnlineSignatureContractDocument, loadSignatureRequestContractDocument, prepareContractTemplateDocument } from './contractTemplateSigning';
+import type { ContractSendFacility, ContractSendFacilityValues } from './contractSendFacility';
 import { signedTemplateCheckboxStates, templateContractPdfNote, templateSigningChoices, TemplateSigningChoiceError } from './templateSigningChoices';
 
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
@@ -411,6 +412,11 @@ export async function sendOnlineContractSignatureRequest(input: {
   command?: { id: string; expectedRequestId: string | null };
   /** Staff choice of fullmakt validity; none = signing day and 12 months. Frozen on the request. */
   poaValidity?: PoaValidityInput | null;
+  /**
+   * Facility values staff entered or confirmed when sending (plan §11 seam). They are printed in
+   * the frozen contract document; the result's `facility` lists what differs from the site.
+   */
+  facility?: ContractSendFacilityValues | null;
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
@@ -451,14 +457,18 @@ export async function sendOnlineContractSignatureRequest(input: {
 
   let data = await command(null);
   let frozen: FrozenContractDocument | null = null;
+  let facility: ContractSendFacility | null = null;
   if (data === null) {
     // A published template for the contract's product and customer kind is filled and frozen on
     // the new request; without one the existing flow is unchanged. Missing values block the send.
-    const prepared = await prepareContractTemplateDocument({ companyId: input.companyId, contractId: input.contractId, poaValidity });
+    const prepared = await prepareContractTemplateDocument({
+      companyId: input.companyId, contractId: input.contractId, poaValidity, facility: input.facility ?? null,
+    });
     if (prepared.status === 'missing_values') throw new ContractTemplateSendBlockedError(prepared.missing);
     frozen = prepared.status === 'ready'
       ? { document: prepared.document, expectedContractUpdatedAt: prepared.expectedContractUpdatedAt }
       : null;
+    facility = prepared.status === 'ready' ? prepared.facility : null;
     const url = signingUrl(randomBytes(32).toString('hex'));
     const [company, customerResult, contractResult, sender] = await Promise.all([
       companyEmailContext(input.companyId, input.contractId),
@@ -553,6 +563,12 @@ export async function sendOnlineContractSignatureRequest(input: {
     contractDocument: documentSha256
       ? { documentSha256, templateVersionId: requiredString(receipt.contract_template_version_id, 'signature_command_receipt_invalid') }
       : null,
+    /**
+     * Plan §11 seam: the facility values the newly frozen document prints and what differs from
+     * the site (`changes`), for the write-back to customer, site and metering point. Null for the
+     * existing flow and for a replayed command (its document was frozen earlier).
+     */
+    facility: frozen && !receipt.replayed ? facility : null,
     emailResult: { ok: true, log: { id: communicationLogId }, senderMode: optionalString(receipt.sender_mode) ?? 'unknown' },
   };
 }

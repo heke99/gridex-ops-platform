@@ -129,6 +129,10 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 | **Fast påslag på rörlig andel** | {{pris.paslag}} öre/kWh |
 | **Fast månadsavgift** | {{pris.manadsavgift}} kr/månad |
 | **Rörliga inköpskostnader** | Enligt avsnitt 3 |
+{{#om kampanj}}
+| **Kampanj och rabatt** | {{pris.kampanj}} |
+| **Kampanjperiod** | {{pris.kampanjperiod}} |
+{{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
 | **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
@@ -137,6 +141,18 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
 
 Den fasta och den rörliga andelen ska tillsammans uppgå till 100 procent.
+
+{{#om kampanj}}
+### 2.1 Kampanjvillkor
+
+Rabatten gäller under angiven kampanjperiod och förutsätter ett aktivt avtal.
+
+Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+
+Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
+
+Kampanjen påverkar inte den avtalstid som uttryckligen valts i avsnitt 2.
+{{/om}}
 
 ## 3. Prisberäkning och inköpskostnader
 

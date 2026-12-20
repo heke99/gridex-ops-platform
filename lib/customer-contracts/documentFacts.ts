@@ -42,6 +42,7 @@ import { companyEmailContext } from '@/lib/website/customerApplicationCommunicat
 export type { ContractDocumentCustomerKind }
 export type ContractDocumentBusinessKind = 'enskild_firma' | 'juridisk_person'
 export type ContractDocumentAddress = { street: string; postalCode: string; city: string; country: string }
+export type ContractDocumentAddressParts = { street: string | null; postalCode: string | null; city: string | null }
 export type ContractDocumentPriceSource = 'contract_price_snapshot' | 'contract_snapshot' | 'contract' | 'offer'
 export type ContractDocumentDiscountUnit = 'sek_month' | 'ore_per_kwh' | 'percent'
 
@@ -101,7 +102,10 @@ export type ContractDocumentFacts = {
   }
   site: {
     siteId: string | null
+    /** Complete facility address, or null when the street, postnummer or ort is missing. */
     address: ContractDocumentAddress | null
+    /** The facility address parts as stored, so staff can see and complete the one that is missing (plan §11.1). */
+    addressParts: ContractDocumentAddressParts
     facilityId: string | null
     gridAreaId: string | null
     priceArea: string | null
@@ -655,6 +659,7 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
     site: {
       siteId: siteAmbiguous ? null : text(site?.id),
       address: siteAddress,
+      addressParts: { street: text(site?.street), postalCode: text(site?.postal_code), city: text(site?.city) },
       facilityId,
       gridAreaId,
       priceArea,

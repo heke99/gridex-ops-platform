@@ -107,6 +107,30 @@ describe('buildContractDocumentValues', () => {
     expect(percent.values.pris.kampanjperiod).toBe('1 månad från leveransstart')
   })
 
+  it('a business contract with a campaign renders in every business starter template that has a private campaign section', () => {
+    // Offers carry a discount independent of the customer type, so a business contract can have a campaign.
+    const campaign = { name: 'Vår', value: 10, unit: 'sek_month' as const, months: 3, periodStartOn: '2027-03-01', periodEndOn: '2027-05-31' }
+    for (const productKey of CONTRACT_DOCUMENT_PRODUCT_KEYS) {
+      if (!starterSource(productKey, 'private').includes('{{#om kampanj}}')) continue
+      const source = starterSource(productKey, 'business')
+      expect(source, productKey).toContain('{{#om kampanj}}')
+      const built = buildContractDocumentValues(syntheticFacts(productKey, 'business', { campaign }), { issuedAt: ISSUED_AT })
+      expect(built.missing, productKey).toEqual([])
+      const doc = renderContractDocument({ template: templateInput(source, productKey, 'business'), values: built.values, issuedAt: ISSUED_AT })
+      const text = documentText(doc.blocks)
+      expect(doc.conditions.kampanj).toBe(true)
+      expect(text, productKey).toContain('Kampanj och rabatt | 10 kr/månad')
+      expect(text, productKey).toContain('Kampanjperiod | 1 mars 2027 – 31 maj 2027')
+      expect(text, productKey).toContain('2.1 Kampanjvillkor')
+      const without = renderContractDocument({
+        template: templateInput(source, productKey, 'business'),
+        values: buildContractDocumentValues(syntheticFacts(productKey, 'business'), { issuedAt: ISSUED_AT }).values,
+        issuedAt: ISSUED_AT,
+      })
+      expect(documentText(without.blocks), productKey).not.toContain('Kampanj')
+    }
+  })
+
   it('gives a time-limited term in months with its end date, and nothing for tills vidare', () => {
     const limited = buildContractDocumentValues(syntheticFacts('kvartspris', 'private', { timeLimited: true }), { issuedAt: ISSUED_AT })
     expect(limited.values.avtal.bindning_manader).toBe(24)
@@ -120,15 +144,19 @@ describe('buildContractDocumentValues', () => {
     const facts = syntheticFacts('kvartspris', 'business')
     facts.representative.name = null
     facts.missing['representative.name'] = 'Företrädarens namn krävs för ett företagsavtal.'
+    // Owner decision 2026-12-20 (plan §11.1): a missing facility id no longer blocks; a missing ort does.
     facts.site.facilityId = null
     facts.missing['site.facilityId'] = 'Anläggnings-ID saknas.'
+    facts.site.address = null
+    facts.site.addressParts = { ...facts.site.addressParts, city: null }
     facts.contract.notice = { unit: 'months', months: 1 }
     const built = buildContractDocumentValues(facts, { issuedAt: ISSUED_AT })
     expect(built.missing).toEqual(expect.arrayContaining([
       { key: 'kund.foretradare', label: 'Kundens företrädare', reason: 'Företrädarens namn krävs för ett företagsavtal.' },
-      { key: 'anlaggning.id', label: 'Anläggnings-ID', reason: 'Anläggnings-ID saknas.' },
+      expect.objectContaining({ key: 'anlaggning.adress', label: 'Anläggningsadress', reason: expect.stringContaining('saknar ort') }),
       expect.objectContaining({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid (kalenderdagar)' }),
     ]))
+    expect(built.missing.map((item) => item.key)).not.toContain('anlaggning.id')
     expect(built.missing.find((item) => item.key === 'avtal.uppsagningstid')?.reason).toContain('kalenderdagar')
   })
 

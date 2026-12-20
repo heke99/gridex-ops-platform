@@ -15,6 +15,7 @@ import 'server-only'
 
 import { renderContractDocumentHtml } from '@/lib/contract-documents/html'
 import type { ContractDocumentMissingValue } from './templateDocumentValues'
+import { CONTRACT_SEND_FACILITY_LABELS, type ContractSendFacility, type ContractSendFacilityValues } from './contractSendFacility'
 import { prepareContractTemplateDocument } from './contractTemplateSigning'
 import { storedContractMixShares } from './documentFields'
 import { usesAtomicUnsignedEdit } from './revision'
@@ -25,6 +26,17 @@ import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 export const SIGNATURE_INVITATION_HELD_WARNING = 'Signeringslänken är skapad men mejlet till kunden har inte skickats. '
   + 'Kunders mejl skickas bara från bolagets verifierade avsändardomän och den är inte verifierad ännu. '
   + 'Verifiera domänen i bolagets e-postinställningar och skicka sedan en ny signeringslänk.'
+
+/**
+ * Staff message after a send with facility values that differ from the site (plan §11 seam).
+ * Until the write-back is built they are printed in the contract only; null when nothing differs.
+ */
+export function contractSendFacilityStaffNotice(facility: ContractSendFacility | null): string | null {
+  if (!facility || facility.changes.length === 0) return null
+  const fields = facility.changes.map((change) => CONTRACT_SEND_FACILITY_LABELS[change.field].toLocaleLowerCase('sv-SE'))
+  return `Avtalet skickades med de anläggningsuppgifter du angav (${fields.join(', ')}). `
+    + 'De sparas inte automatiskt på anläggningen ännu. Uppdatera anläggningen på kundkortet så att leverantörsbytet använder samma uppgifter.'
+}
 
 export type ContractTemplateEditKind = 'decimal' | 'integer' | 'date' | 'discount_unit' | 'portfolio'
 
@@ -83,6 +95,13 @@ export type ContractTemplateStaffView =
     representative: { name: string; personalNumber: string } | null
     /** An offer- or catalogue-bound contract needs a reason for a price change. */
     reasonRequired: boolean
+    /** The stored facility values, to prefill the send form's facility fields (plan §11 seam). */
+    facility: ContractSendFacilityValues
+    /**
+     * True when the only missing value is the facility address, which staff can complete in the
+     * send form (ContractSendFacilityFields): the send form stays available.
+     */
+    facilityCompletableAtSend: boolean
   }
 
 const SEALED = new Set(['signed', 'active', 'terminated', 'cancelled', 'expired'])
@@ -151,6 +170,9 @@ export async function loadContractTemplateStaffView(input: {
       ? { name: contract.business_representative_name ?? '', personalNumber: contract.business_representative_personal_number ?? '' }
       : null,
     reasonRequired: Boolean(contract.contract_offer_id || contract.public_contract_offer_id || contract.contract_publication_version_id || bound),
+    facility: prepared.facility.values,
+    facilityCompletableAtSend: prepared.status === 'missing_values'
+      && prepared.missing.length > 0 && prepared.missing.every((item) => item.key === 'anlaggning.adress'),
   }
 }
 

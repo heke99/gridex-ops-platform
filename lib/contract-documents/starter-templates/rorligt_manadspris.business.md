@@ -120,6 +120,10 @@ Priset fastställs månadsvis i efterhand och varierar mellan leveransperioderna
 | **Fast påslag** | {{pris.paslag}} öre/kWh |
 | **Fast månadsavgift** | {{pris.manadsavgift}} kr/månad |
 | **Rörliga inköpskostnader** | Enligt avsnitt 3 |
+{{#om kampanj}}
+| **Kampanj och rabatt** | {{pris.kampanj}} |
+| **Kampanjperiod** | {{pris.kampanjperiod}} |
+{{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
 | **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
@@ -130,6 +134,20 @@ Samtliga priser och avgifter anges exklusive mervärdesskatt.
 Månadsavgiften debiteras per anläggning och påbörjad kalendermånad oavsett antalet leveransdagar.
 
 Leverans påbörjas snarast möjligt efter genomfört leverantörsbyte och erforderlig registrering hos berört nätföretag. {{bolag.kortnamn}} bekräftar planerat leveransdatum till Kunden.
+
+{{#om kampanj}}
+### 2.1 Kampanjvillkor
+
+Eventuella rabatter gäller under den angivna kampanjperioden och förutsätter ett aktivt elhandelsavtal för den aktuella uttagspunkten.
+
+När kampanjperioden upphör tillämpas avtalade ordinarie priser och avgifter utan att ett nytt avtal behöver ingås.
+
+Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte på grund av uppsägningen.
+
+Rabatter kan inte kombineras med andra erbjudanden om inte annat uttryckligen avtalats.
+
+Kampanjperioden medför ingen separat bindningstid.
+{{/om}}
 
 ## 3. Prisberäkning och inköpskostnader
 

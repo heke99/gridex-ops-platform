@@ -36,7 +36,11 @@ export function ContractTemplateSendPanel({
 
       {blocked ? (
         <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          <p className="font-semibold">Signeringslänken kan inte skickas förrän uppgifterna nedan är kompletta.</p>
+          <p className="font-semibold">
+            {view.facilityCompletableAtSend
+              ? 'Komplettera anläggningens adress i utskicksformuläret innan signeringslänken skickas.'
+              : 'Signeringslänken kan inte skickas förrän uppgifterna nedan är kompletta.'}
+          </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {view.missing.map((item) => (
               <li key={`${item.key}:${item.reason}`}><span className="font-medium">{item.label}:</span> {item.reason}</li>
@@ -44,6 +48,11 @@ export function ContractTemplateSendPanel({
           </ul>
         </div>
       ) : null}
+
+      <p className="text-xs text-slate-600">
+        Anläggnings-ID, områdes-ID och elområde behövs inte för att skicka avtalet. Saknas de står det i avtalet att
+        uppgiften hämtas från nätägaren med stöd av fullmakten. Anläggningens gatuadress, postnummer och ort krävs.
+      </p>
 
       {view.html ? (
         <details open className="rounded-2xl border border-slate-200 p-4">

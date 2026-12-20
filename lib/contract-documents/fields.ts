@@ -5,7 +5,10 @@
  * belongs to, the products and customer kinds it applies to, and the products
  * and kinds whose templates must contain it. An optional field names the
  * condition that holds exactly when it has a value; a template may use it only
- * inside that condition (owner decision 2026-12-20, point 3).
+ * inside that condition (owner decision 2026-12-20, point 3). A field with a
+ * `fallback` text instead prints that text when it has no value, so it needs no
+ * condition: anläggnings-ID, områdes-ID and elområde print "Uppgiften hämtas från
+ * nätägaren med stöd av fullmakten." (owner decision 2026-12-20, plan §11.1).
  *
  * VAT: price fields are given excluding VAT. A private template shows them
  * including VAT at the contract's rate, a business template excluding VAT.
@@ -59,6 +62,8 @@ export type ContractFieldDefinition = {
   identityKind?: 'person' | 'organization'
   /** Optional field: only allowed inside this condition, which holds when it has a value. */
   condition?: ContractDocumentConditionKey
+  /** Optional field printed anywhere: this text is printed when it has no value. Never combined with a condition. */
+  fallback?: string
   /** Applies only to these products / kinds; absent means all. */
   products?: readonly ContractDocumentProductKey[]
   kinds?: readonly ContractDocumentCustomerKind[]
@@ -71,12 +76,21 @@ export type ContractFieldDefinition = {
 }
 
 const ALL: { products?: undefined; kinds?: undefined } = {}
+/**
+ * Owner decision 2026-12-20 (plan §11.1): a contract may be sent and signed without the
+ * facility id, area id and price area. After signing they are requested from the grid
+ * owner with the fullmakt; the facility address (with postnummer and ort) finds the grid owner.
+ */
+export const CONTRACT_FACILITY_FROM_GRID_OWNER_TEXT = 'Uppgiften hämtas från nätägaren med stöd av fullmakten.'
 const MIX = ['mixpris_fast', 'mixpris_forvaltat'] as const
 const WITH_MARKUP = ['kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat', 'timpris', 'portfoljpris'] as const
 /** Products priced through a managed purchase portfolio. Portföljpris has no variable or managed share. */
 const WITH_PORTFOLIO = ['mixpris_forvaltat', 'portfoljpris'] as const
 
 function field(definition: Omit<ContractFieldDefinition, 'group' | 'name'>): ContractFieldDefinition {
+  if (definition.fallback !== undefined && (definition.condition || definition.requiredIn || definition.derived || definition.signing)) {
+    throw new Error(`${definition.key}: a fallback field is optional and is printed outside conditions.`)
+  }
   const [group, name] = definition.key.split('.') as [ContractFieldGroup, string]
   return Object.freeze({ ...definition, group, name })
 }
@@ -109,9 +123,9 @@ const DEFINITIONS: ContractFieldDefinition[] = [
     kinds: ['business'], condition: 'foretradare_personnummer' }),
   // Anläggningen
   field({ key: 'anlaggning.adress', label: 'Anläggningsadress', type: 'text', requiredIn: ALL }),
-  field({ key: 'anlaggning.id', label: 'Anläggnings-ID', type: 'text', requiredIn: ALL }),
-  field({ key: 'anlaggning.omrades_id', label: 'Områdes-ID', type: 'text', requiredIn: ALL }),
-  field({ key: 'anlaggning.elomrade', label: 'Elområde', type: 'text', requiredIn: ALL }),
+  field({ key: 'anlaggning.id', label: 'Anläggnings-ID', type: 'text', fallback: CONTRACT_FACILITY_FROM_GRID_OWNER_TEXT }),
+  field({ key: 'anlaggning.omrades_id', label: 'Områdes-ID', type: 'text', fallback: CONTRACT_FACILITY_FROM_GRID_OWNER_TEXT }),
+  field({ key: 'anlaggning.elomrade', label: 'Elområde', type: 'text', fallback: CONTRACT_FACILITY_FROM_GRID_OWNER_TEXT }),
   field({ key: 'anlaggning.arsforbrukning', label: 'Beräknad årsförbrukning (kWh)', type: 'kwh', condition: 'arsforbrukning' }),
   // Avtalet
   field({ key: 'avtal.nummer', label: 'Avtalsnummer', type: 'text' }),
@@ -373,7 +387,8 @@ export function deriveVariableShare(values: ContractDocumentValues, productKey: 
 
 /**
  * Resolves the given field keys to display strings. Every key must have a
- * value; all missing or invalid values are reported together, in Swedish.
+ * value, except a field with a fallback text, which prints that text instead;
+ * all missing or invalid values are reported together, in Swedish.
  */
 export function resolveContractFields(
   keys: readonly string[],
@@ -395,6 +410,10 @@ export function resolveContractFields(
         continue
       }
       if (!hasContractFieldValue(values, key)) {
+        if (definition.fallback !== undefined) {
+          resolved.set(key, { key, text: definition.fallback })
+          continue
+        }
         issues.push({ code: 'falt_saknar_varde', key, message: `Fältet ${definition.label} ({{${key}}}) saknar värde.` })
         continue
       }

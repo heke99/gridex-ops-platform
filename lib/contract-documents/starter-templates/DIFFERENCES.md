@@ -84,8 +84,11 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
    strida mot den valda giltigheten.
 7. **Kampanj är villkorad.** Raderna "Kampanj och rabatt" och "Kampanjperiod" och avsnittet
    om kampanjvillkor (2.1) står i `{{#om kampanj}}`. Utan kampanj visas inga tomma rader.
-   Företagskällorna saknar kampanjrader; där finns ingen kampanj, och renderingen nekar ett
-   avtal med kampanj om mallen saknar `{{#om kampanj}}`.
+   Företagskällorna saknade kampanjrader. Ett erbjudande kan ha rabatt oavsett kundtyp, så
+   ett företagsavtal kan ha kampanj, och renderingen nekar ett avtal med kampanj om mallen
+   saknar `{{#om kampanj}}`. Därför har alla företagsmallar samma kampanjrader och samma
+   2.1 Kampanjvillkor som privatmallen för produkten (samordnarens tillägg 2026-12-20;
+   **ny text i de konverterade företagsmallarna – granskas av ägaren**).
 8. **Avtalstid är villkorad.** Där källan hade "Avtalstid XXX" visar mallen "Tills vidare"
    (`{{#om tillsvidare}}`) eller "{{avtal.bindning_manader}} månader" och avtalets slutdatum
    (`{{#om tidsbestamt}}`). Raden "Avtalets slutdatum" visas bara för tidsbestämda avtal.
@@ -104,6 +107,12 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
     luckor. Luckor som syntes i textutdraget (till exempel 3.2 i Mixpris Fast privat och 6.2
     i Kvartspris företag) fanns i originalen och berodde på sidbrytningar; inga nummer ändrades
     i de konverterade mallarna utöver nya underavsnitt som anges nedan.
+15. **Anläggnings-ID, områdes-ID och elområde är frivilliga** (ägarbeslut 2026-12-20, plan
+    §11.1). Raderna står kvar i alla mallar. Saknas värdet skrivs "Uppgiften hämtas från
+    nätägaren med stöd av fullmakten." Texten kommer från fältregistret (`fallback` i
+    `fields.ts`), så raderna behöver inget `{{#om}}`-villkor och redan publicerade mallar
+    fungerar oförändrade. Anläggningsadress med postnummer och ort är kvar som obligatoriska;
+    de behövs för att hitta rätt nätägare.
 
 ## 3. Ändringar i företagsmallarna
 
@@ -158,7 +167,8 @@ Källan (`Gridex_Ma_nad_b2b`) var ett ifyllt avtal, inte en mall. Rättat:
 5. **Leveransstart** "Snarast möjligt" blev `{{avtal.leveransstart}}`.
 6. **Kundtabellen** hade bara rubriker. Den fick fält, och raderna "Postnummer och ort",
    "Anläggningsadress", "Områdes-ID" och "Elområde" lades till (de behövs för
-   leverantörsbytet och finns i de andra mallarna).
+   leverantörsbytet och finns i de andra mallarna; ID och elområde är frivilliga, se
+   avsnitt 2 punkt 15).
 7. **Namngivna företrädare** för kunden och för bolaget (med namnförtydligande) togs bort.
    Kundens företrädare är `{{kund.foretradare}}`; bolaget har inget namn (ägarbeslut 4).
 8. **Telefon** saknades i källan. Bolagsblocket i början och i 9.4 har nu telefonraden inom
@@ -281,7 +291,7 @@ Avsnitt 2–5 motsvarar privatmallen med företagens formuleringar. Priserna ang
 
 | Avsnitt | Ändring mot Mixpris Förvaltat företag | Juridisk punkt |
 |---|---|---|
-| 2. Beställning och pris | Inköpsportfölj och "Hela elförbrukningen genom inköpsportföljen" i stället för förvaltad och rörlig andel; raden "Brytavgift: Ingen"; kampanjrader och 2.1 Kampanjvillkor inom `{{#om kampanj}}` (Mixpris Förvaltat företag saknar kampanj). | 12 kap. 14 § 2–4, 6 och 8. |
+| 2. Beställning och pris | Inköpsportfölj och "Hela elförbrukningen genom inköpsportföljen" i stället för förvaltad och rörlig andel; raden "Brytavgift: Ingen"; kampanjrader och 2.1 Kampanjvillkor inom `{{#om kampanj}}`, som i Mixpris Förvaltat företag (se avsnitt 2 punkt 7). | 12 kap. 14 § 2–4, 6 och 8. |
 | 3. Prisberäkning | Som privatmallen 3.1–3.8 (förvaltat elpris, bolaget beslutar om prissäkringar inom portföljen, ingen äganderätt till prissäkringsinstrumenten, fördelning per elområde och period, rörliga inköpskostnader, pris per leveransmånad på fakturan, möjligheter, kostnader och risker med inget pristak, redovisning). | 12 kap. 23 § som god sed (inte krav för produkten). Avtalslagen 36 §. |
 | 4. Pris- och villkorsändringar | Tidsbestämt avtal: påslag och månadsavgift ligger fast. Ändringar meddelas särskilt senast **två månader** i förväg med skäl och rätt att säga upp avgiftsfritt. | 12 kap. 17 § kräver två veckor för andra än konsumenter. Mallen ger två månader som privatmallarna; ägaren kan korta tiden till två veckor. |
 | 5.2 Avtalstid | Meddelande tidigast 90 och senast 60 dagar före avtalstidens utgång (Mixpris Förvaltat företag: "inom lagstadgad tidsfrist"), övergång till Rörligt Månadspris tills vidare med samma påslag och månadsavgift, ingen ny bindningstid. | 12 kap. 11 §, 12 kap. 14 § 7. |

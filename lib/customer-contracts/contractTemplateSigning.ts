@@ -4,10 +4,14 @@
  *
  * API (shared by the staff signing link and, later, website applications and the partner API):
  *
- *   prepareContractTemplateDocument({ companyId, contractId, issuedAt?, poaValidity? })
+ *   prepareContractTemplateDocument({ companyId, contractId, issuedAt?, poaValidity?, facility? })
  *     → { status: 'no_template' }                      no published template: today's flow
- *     → { status: 'missing_values', template, missing } send is blocked; Swedish labels/reasons
- *     → { status: 'ready', template, document, expectedContractUpdatedAt }
+ *     → { status: 'missing_values', template, missing, facility } send is blocked; Swedish labels/reasons
+ *     → { status: 'ready', template, document, expectedContractUpdatedAt, facility }
+ *   `facility` (contractSendFacility.ts) is the facility values staff entered or confirmed at
+ *   send time; the result's `facility` holds the values the document prints and the changes
+ *   against the site, for the plan §11 write-back. Facility id, area id and price area may be
+ *   missing (owner decision 2026-12-20, plan §11.1); the facility address may not.
  *   The ready document is what gridex_queue_customer_contract_signature_command_v3 freezes on
  *   the signing request (p_contract_document, p_expected_contract_updated_at). The template is
  *   always the contract's own company's (getPublishedContractDocumentTemplate checks it, and the
@@ -27,26 +31,35 @@ import { RENDERED_CONTRACT_DOCUMENT_SCHEMA, renderContractDocument, verifyRender
 import { poaValidityCustomerText, type PoaValidityChoice } from '@/lib/customers/poaValidity'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { applyContractSendFacility, type ContractSendFacility, type ContractSendFacilityValues } from './contractSendFacility'
 import { loadContractDocumentFacts } from './documentFacts'
 import { buildContractDocumentValues, contractDocumentRenderMissing, type ContractDocumentMissingValue } from './templateDocumentValues'
 import { documentCheckboxesWith } from './templateSigningChoices'
 
 export type ContractTemplateDocumentPreparation =
   | { status: 'no_template'; reason: string }
-  | { status: 'missing_values'; template: PublishedContractDocumentTemplate; missing: ContractDocumentMissingValue[] }
+  | {
+    status: 'missing_values'
+    template: PublishedContractDocumentTemplate
+    missing: ContractDocumentMissingValue[]
+    facility: ContractSendFacility
+  }
   | {
     status: 'ready'
     template: PublishedContractDocumentTemplate
     document: RenderedContractDocument
     /** The contract row the document was rendered from; the send refuses a later change. */
     expectedContractUpdatedAt: string
+    /** The facility values the document prints, and what differs from the site (plan §11 seam). */
+    facility: ContractSendFacility
   }
 
 /** Sending is refused while the template document misses values. The message lists them in Swedish. */
 export class ContractTemplateSendBlockedError extends Error {
   readonly code = 'contract_template_values_missing'
   constructor(readonly missing: readonly ContractDocumentMissingValue[]) {
-    super(`Signeringslänken kan inte skickas förrän avtalsmallen kan fyllas i. Komplettera: ${missing.map((item) => item.label).join(', ')}.`)
+    super(`Signeringslänken kan inte skickas förrän avtalsmallen kan fyllas i. Komplettera: ${missing.map((item) => item.label).join(', ')}.`
+      + (missing.length ? ` ${[...new Set(missing.map((item) => item.reason))].join(' ')}` : ''))
     this.name = 'ContractTemplateSendBlockedError'
   }
 }
@@ -89,6 +102,8 @@ export async function prepareContractTemplateDocument(input: {
   issuedAt?: string
   /** The fullmakt validity frozen on the same request; null or absent: signing day and 12 months. */
   poaValidity?: PoaValidityChoice | null
+  /** Facility values staff entered or confirmed when sending (plan §11 seam); a blank value keeps the stored one. */
+  facility?: ContractSendFacilityValues | null
 }): Promise<ContractTemplateDocumentPreparation> {
   const { companyId, contractId } = input
   // Read before the facts: a change after this instant makes the send refuse (contract_document_stale).
@@ -99,10 +114,11 @@ export async function prepareContractTemplateDocument(input: {
   if (!contractRow?.updated_at) throw new Error('contract_template_contract_not_found')
   const loaded = await loadContractDocumentFacts({ companyId, contractId })
   if (!loaded) throw new Error('contract_template_contract_not_found')
-  const facts = input.poaValidity === undefined ? loaded : {
+  const withValidity = input.poaValidity === undefined ? loaded : {
     ...loaded,
     powerOfAttorney: { ...loaded.powerOfAttorney, validityChoice: input.poaValidity, validityText: poaValidityCustomerText(input.poaValidity) },
   }
+  const { facts, facility } = applyContractSendFacility(withValidity, input.facility ?? null)
   const issuedAt = input.issuedAt ?? new Date().toISOString()
   const built = buildContractDocumentValues(facts, { issuedAt })
   if (!built.productKey || !built.customerKind) {
@@ -111,13 +127,13 @@ export async function prepareContractTemplateDocument(input: {
   const template = await getPublishedContractDocumentTemplate(companyId, built.productKey, built.customerKind)
   if (!template) return { status: 'no_template', reason: 'Bolaget har ingen publicerad avtalsmall för produkten och kundtypen.' }
   if (template.companyId !== companyId) throw new Error('contract_template_company_mismatch')
-  if (built.missing.length > 0) return { status: 'missing_values', template, missing: built.missing }
+  if (built.missing.length > 0) return { status: 'missing_values', template, missing: built.missing, facility }
   let document: RenderedContractDocument
   try {
     document = renderContractDocument({ template, values: built.values, issuedAt })
   } catch (renderError) {
     const missing = contractDocumentRenderMissing(renderError)
-    if (missing) return { status: 'missing_values', template, missing }
+    if (missing) return { status: 'missing_values', template, missing, facility }
     throw renderError
   }
   const capability = signingCapabilityMissing(document, {
@@ -125,8 +141,8 @@ export async function prepareContractTemplateDocument(input: {
     // The signing function treats an unknown requirement as required.
     poaRequired: facts.powerOfAttorney.required !== false,
   })
-  if (capability.length > 0) return { status: 'missing_values', template, missing: capability }
-  return { status: 'ready', template, document, expectedContractUpdatedAt: contractRow.updated_at }
+  if (capability.length > 0) return { status: 'missing_values', template, missing: capability, facility }
+  return { status: 'ready', template, document, expectedContractUpdatedAt: contractRow.updated_at, facility }
 }
 
 type Row = Record<string, unknown>
