@@ -20,8 +20,7 @@ const outgoing = { 207: scope.principal, 208: scope.counterpart }
 const base = { 223: 'S19', 226: 'ref' }
 const request = { ...base, 222: 'W', 506: '8716867000030', ...outgoing, 513: 'E17', 217: 'Z04', 261: 'agreement', 302: start, 323: 'B71' }
 const relation = { ...base, 209: 'point', 260: 'AAA', 325: 'right' }
-const previousResponse = { ...relation, ...incoming, 513: 'E17', 217: 'Z04', 302: start, 322: 'A74', 323: 'B71', 326: start, 508: '15:806' }
-const response = { ...previousResponse, 222: 'W', 506: '8716867000030' }
+const response = { ...relation, ...incoming, 222: 'W', 506: '8716867000030', 513: 'E17', 217: 'Z04', 302: start, 322: 'A74', 323: 'B71', 326: start, 508: '15:806' }
 const closing = { ...relation, ...outgoing, 324: 'B77', 327: end }
 function check(profile: SharingTransaction['profile'], fields: SharingTransaction['fields'], change: Partial<SharingProof> = {}, time = at) {
   const result = reviewSharingProfile(scope, { at: time, profile, fields }, { ...proof, profile, at: time, ...change })
@@ -137,7 +136,7 @@ describe('D43 DGI component review', () => {
     expect(check('Z14S', { ...response, [key]: 'bad' }).status).toBe('investigate')
   })
   it('D43.2 previous version requires dated exception and correlation', () => {
-    const old = { ...previousResponse, 223: 'S17' }
+    const old = { ...response, 223: 'S17' }
     const p = { edition: 'P26', original: 'Z13V', previousAllowed: true } as const
     expect(check('Z14V', old, p, '2027-04-14T21:59:59Z').status).toBe('continue_checks')
     expect(check('Z14V', old, p, '2027-04-14T22:00:00Z').status).toBe('investigate')
@@ -170,7 +169,7 @@ describe('D43 DGI component review', () => {
     expect(check('Z13VH', history, p).status).toBe('continue_checks')
     expect(check('Z13VH', history, { ...p, fixedEnd: null }).status).toBe('investigate')
     expect(check('Z13S', history, p).status).toBe('investigate')
-    expect(check('Z14VH', { ...previousResponse, 223: 'S18', 302: history[302], 321: start }, p).status).toBe('continue_checks')
+    expect(check('Z14VH', { ...response, 223: 'S18', 302: history[302], 321: start }, p).status).toBe('continue_checks')
   })
 })
 
@@ -233,7 +232,7 @@ it.for(['222', '506'])('D43.2 schedule FK-P27-PF-Z14S-%s', (field, { task }) => 
   Object.assign(task.meta, { field, segment, full, absent })
 })
 
-describe('DGI F323 across V and VH editions', () => {
+describe('DGI F222/F506 and F323 across V and VH editions', () => {
   const march = '2027-03-31T21:59:59Z'
   it.each([
     ['Z13V', 'P26', march], ['Z14V', 'P26', march],
@@ -248,7 +247,7 @@ describe('DGI F323 across V and VH editions', () => {
       ...(historical ? { purpose: 'history', history: { method: 'Z04', period: '15:806' }, fixedEnd: start } : {}),
     }
     const fields: SharingTransaction['fields'] = {
-      ...(incoming ? previousResponse : request), 223: historical ? 'S18' : 'S17',
+      ...(incoming ? response : request), 223: historical ? 'S18' : 'S17',
       302: requested, ...(historical ? { 321: start } : {}),
     }
     delete fields[323]
@@ -257,6 +256,19 @@ describe('DGI F323 across V and VH editions', () => {
     }
     const legal = { ...context, customerKind: 'legal_entity', customerPurpose: null } as const
     expect(check(profile, fields, legal, time).status).toBe('continue_checks')
+    const held = { status: 'investigate', reason: 'request', grantAccess: false, canSend: false, externalCode: null }
+    for (const key of [222, 506] as const) {
+      const absent = { ...fields }
+      delete absent[key]
+      expect(check(profile, absent, legal, time)).toMatchObject(held)
+    }
+    expect(check(profile, fields, { ...legal, schedule: undefined }, time)).toMatchObject(held)
+    expect(check(profile, { ...fields, 222: 'D' }, legal, time)).toMatchObject(held)
+    expect(check(profile, { ...fields, 506: '8716867000031' }, legal, time)).toMatchObject(held)
+    for (const schedule of [{ frequency: 'X', product: '8716867000030' }, { frequency: 'W', product: '8716867000031' }]) {
+      expect(check(profile, { ...fields, 222: schedule.frequency, 506: schedule.product },
+        { ...legal, schedule }, time)).toMatchObject(held)
+    }
     expect(check(profile, { ...fields, 323: 'B71' }, legal, time).status).toBe('investigate')
     expect(check(profile, { ...fields, 323: 'B71' }, context, time).status).toBe('continue_checks')
     expect(check(profile, { ...fields, 323: 'B72' }, context, time).status).toBe('investigate')
