@@ -112,14 +112,25 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
   const localWorker = message.environment === 'test' && message.message_family === 'CONTRL' && context.owner?.kind === 'worker'
     ? context.owner : null
   let capturedSmtpEndpoint: unknown = null
+  let requireReleaseReceipt = false
   let prepared = false, entered = false, observed = false, callbackUsed = false
   const call = async (action: string, extra: Record<string, unknown> = {}): Promise<Receipt> => {
     const localBinding = localWorker && capturedSmtpEndpoint && (action === 'prepare' || action === 'enter')
       ? { serverBuildSha256: await localBuildHash(), serverSmtpEndpoint: capturedSmtpEndpoint } : {}
-    const { data, error } = await supabaseService.rpc('gridex_ediel_transport_attempt_v1', {
+    const { data, error, status } = await supabaseService.rpc('gridex_ediel_transport_attempt_v1', {
       p_input: { ...identity, action, ...extra, ...localBinding },
     })
-    if (error) throw error
+    if (error) {
+      // Only a definitive database rollback on this entry permits releasing the prepared attempt.
+      if (action === 'enter' && data === null && message.message_family === 'UTILTS' && message.message_code === 'E73'
+        && ['23-DDQ-E66-T', '23-DDQ-E66-S', '23-DDQ-S02-S'].includes(message.application_reference ?? '')
+        && ((status === 500 && error.code === '55P03')
+          || (status === 403 && error.code === '42501' && error.message === 'utilts_e73_agreement_required'))) {
+        requireReleaseReceipt = true
+        entered = false
+      }
+      throw error
+    }
     if (!data || typeof data !== 'object') throw new Error('ediel_transport_receipt_invalid')
     return data as Receipt
   }
@@ -240,7 +251,13 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
       }
       throw error instanceof SmtpDeliveryUncertainError ? error : new SmtpDeliveryUncertainError(error)
     }
-    if (prepared) { try { await call('release') } catch { /* response loss cannot authorize reset */ } }
+    if (prepared) {
+      let receipt: Receipt | undefined
+      try { receipt = await call('release') } catch { /* response loss cannot authorize reset */ }
+      if (requireReleaseReceipt && (receipt?.proceed !== true || receipt.state !== 'released')) {
+        throw new SmtpDeliveryUncertainError(new Error('ediel_transport_release_unconfirmed'))
+      }
+    }
     throw error
   }
   return { entry, capture, fail }

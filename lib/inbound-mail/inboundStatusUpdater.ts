@@ -350,6 +350,17 @@ export async function createParseResult(input: {
   return (data as { id: string }).id
 }
 
+// SQL compares the original and the physical receipt at PostgreSQL precision.
+// Preserve the established millisecond format when no finer precision exists.
+function physicalReceiptUtc(value: string): string {
+  const micros = parseSourceReceiptInstant(value)
+  if (micros === null) throw new Error('ediel_actual_inbound_receipt_clock_required')
+  const instant = new Date(value)
+  const remainder = micros - BigInt(instant.getTime()) * BigInt(1000)
+  const utc = instant.toISOString()
+  return remainder === BigInt(0) ? utc : utc.slice(0, -1) + String(remainder).padStart(3, '0') + 'Z'
+}
+
 export async function createInboundEdielMessage(input: {
   companyId: string
   actorUserId?: string | null
@@ -499,8 +510,8 @@ export async function createInboundEdielMessage(input: {
   }
   const {data:mailSource,error:mailSourceError}=await supabaseService.from('inbound_email_messages').select('id,company_id,environment,received_at').eq('id',inboundEmailMessageId).maybeSingle()
   if(mailSourceError)throw mailSourceError
-  if(!mailSource||mailSource.id!==inboundEmailMessageId||(mailSource.company_id!==null&&mailSource.company_id!==companyId)||(mailSource.environment!==null&&mailSource.environment!==normalizedEnvironment)||typeof mailSource.received_at!=='string'||!Number.isFinite(Date.parse(mailSource.received_at)))throw new Error('ediel_actual_inbound_receipt_clock_required')
-  insertPayload.message_received_at=new Date(mailSource.received_at).toISOString()
+  if(!mailSource||mailSource.id!==inboundEmailMessageId||(mailSource.company_id!==null&&mailSource.company_id!==companyId)||(mailSource.environment!==null&&mailSource.environment!==normalizedEnvironment)||typeof mailSource.received_at!=='string')throw new Error('ediel_actual_inbound_receipt_clock_required')
+  insertPayload.message_received_at=physicalReceiptUtc(mailSource.received_at)
   if (input.parsed.messageFamily === 'PRODAT' && insertPayload.message_code === 'Z02') {
     const birthProfile = await resolveSupplierDataBirthProfile({ rawPayload: insertPayload.raw_payload, receivedAt: mailSource.received_at })
     if (birthProfile) Object.assign(insertPayload, birthProfile)
