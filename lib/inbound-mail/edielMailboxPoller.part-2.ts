@@ -407,10 +407,18 @@ export async function pollEdielMailbox(input: {
   includeSeenRecent?: boolean;
   trackUids?: boolean;
   resumeUid?: { scope: string; uid: number };
+  manualCompanyPickup?: boolean;
+  resolveManualUids?: (batch: {
+    accountScope: string; folder: string; validity: number; uids: number[];
+  }) => Promise<number[]>;
   continueUnreadRun?: boolean;
   unreadProgressScope?: string;
   recentDays?: number;
 }): Promise<PollMailboxResult> {
+  if (input.manualCompanyPickup && (input.markSeen !== false || input.forceLock || input.trackUids ||
+      input.resumeUid || (input.continueUnreadRun && (!input.unreadProgressScope || !input.resolveManualUids)))) {
+    throw new Error("Ogiltig manuell brevlådesynk.");
+  }
   const workerId = input.workerId ?? "inbound-mail-engine";
   const result: PollMailboxResult = {
     outcome: "failed",
@@ -435,7 +443,7 @@ export async function pollEdielMailbox(input: {
     input.mailbox.id,
     workerId,
     input.resumeUid ? false : input.forceLock ?? false,
-    Boolean(input.resumeUid),
+    Boolean(input.resumeUid || input.manualCompanyPickup),
     input.mailbox,
   );
   if (!locked) {
@@ -838,7 +846,18 @@ export async function pollEdielMailbox(input: {
         }
         if (completed===candidates.length) nextUid=scan.upperUid;
         requireSelectedEpoch();
-        if (nextUid!==boundary) await scan.advance(nextUid);
+        if (input.manualCompanyPickup && input.resolveManualUids) {
+          const uids = [...scan.manualPending, ...candidates.slice(0, completed).filter(uid => seenUids.has(uid))];
+          // Save before classifying. A lost read/lease cannot consume a stored
+          // source, even if the worker has already archived its IMAP message.
+          if (nextUid !== boundary) await scan.advance(nextUid, scan.retries, uids);
+          if (uids.length && !transportHold) {
+            const remaining = await input.resolveManualUids({ ...transport, validity, uids });
+            if (remaining.some(uid => !uids.includes(uid))) throw new Error("imap_scan_checkpoint_invalid");
+            requireSelectedEpoch();
+            if (remaining.length !== uids.length) await scan.advance(nextUid, scan.retries, remaining);
+          }
+        } else if (nextUid!==boundary) await scan.advance(nextUid);
       } else {
         await pollUids({ seen: false }, "unseen");
       }
@@ -865,8 +884,8 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: complete,
       errorMessage: partial ? retryHold ?? MAILBOX_POLL_PARTIAL : transportHold ?? retryHold,
-      ...(input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
-      ...(complete && (input.continueUnreadRun || input.includeSeenRecent) ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
+      ...(input.manualCompanyPickup || (complete && (input.continueUnreadRun || input.includeSeenRecent)) ? { preserveLastError: true } : {}),
     });
     if (committed) result.outcome = complete ? "complete" : partial ? "partial" : "failed";
     else result.errors.push("mailbox_poll_claim_lost");
@@ -880,7 +899,7 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: false,
       errorMessage: message,
-      ...(input.resumeUid ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid ? { preserveLastError: true } : {}),
     });
     return result;
   }
