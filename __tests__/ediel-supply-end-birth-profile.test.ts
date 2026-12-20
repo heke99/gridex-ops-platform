@@ -69,6 +69,23 @@ describe('physical Z05 supply-end catalog selection', () => {
     const rawPayload = wire(object('1', name === 'escaped identity' ? '73599?+000' : undefined), { una })
     expect(await resolveSupplyEndBirthProfile({ rawPayload, receivedAt })).not.toBeNull()
   })
+  // P26/P27 F258: an unused C829 does not grant a register or change a
+  // received object's own profile. Catalog selection cannot authorize Z25.
+  it.each([['Z25', 'H'], ['Z22', 'L'], ['Z23', 'LK']])('ignores extra C829 per distinct Z05 object for %s', async (reason, subtype) => {
+    catalog.mockResolvedValue(witness(subtype))
+    const first = object('1', undefined, reason)
+    const second = object('2', '735999000000000002', reason)
+    for (const body of [first, [...first, ...second]]) {
+      const expected = await resolveSupplyEndBirthProfile({ rawPayload: wire(body), receivedAt })
+      expect(expected).not.toBeNull()
+      const rawPayload = wire(body.map(s => s.startsWith('LIN') ? s + '+1:1' : s))
+      expect(await resolveSupplyEndBirthProfile({ rawPayload, receivedAt })).toEqual(expected)
+      expect(catalog).toHaveBeenLastCalledWith(expect.objectContaining({
+        transactionSubtype: reason, direction: 'inbound', businessDate: '2026-10-08',
+      }))
+    }
+    expect(catalog).toHaveBeenCalledTimes(4)
+  })
   const refusals: [string, () => string][] = [
     ['no object', () => wire([])],
     ['missing own reason', () => wire(object().filter(s => s !== 'CCI++Z13' && s !== 'CAV+Z25'))],
@@ -91,7 +108,9 @@ describe('physical Z05 supply-end catalog selection', () => {
     ['trailing identity component', () => wire(object().map(s => s.startsWith('LIN') ? 'LIN+1++735999000000000001:::9:EXTRA' : s))],
     ['missing own sequence', () => wire(object().map(s => s.startsWith('LIN') ? 'LIN+++735999000000000001:::9' : s))],
     ['wrong global sequence', () => wire(object('2'))],
-    ['unsupported Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:1' : s))],
+    ['repeated Z05 object with C829', () => wire([...object(), ...object('2')].map(s => s.startsWith('LIN') ? s + '+1:1' : s))],
+    ['extra C829 component on second object', () => wire([...object(), ...object('2', '735999000000000002').map(s => s.startsWith('LIN') ? s + '+1:1:EXTRA' : s)])],
+    ['malformed Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:X' : s))],
     ['duplicate BGM', () => wire(['BGM+Z05+SECOND-DOC+9+AB', ...object()])],
     ['BGM moved after its object', () => {
       const raw = wire(); return raw.replace("BGM+Z05+END-DOC+9+AB'", '').replace("UNZ+1+ENDTEST1'", "BGM+Z05+END-DOC+9+AB'UNZ+1+ENDTEST1'")

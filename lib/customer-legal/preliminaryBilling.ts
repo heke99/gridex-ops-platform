@@ -1,15 +1,13 @@
-// G2-PRELFAKT-8M i faktureringsflödet (steg 13). När underlaget bygger på en
-// uppskattning (preliminär förbrukning) öppnas bevakningen
-// preliminary_billing_watch för mätpunkten första gången, och efter 8 månader i
-// följd får underlaget en varning om att den preliminära förbrukningen ska
-// sänkas med 15 % (Elhandel 2025 K, H 26B s. 185). Bevakningen stängs när
-// kvalificerade mätvärden finns (closePreliminaryBillingWatch).
+// G2-PRELFAKT-8M. Bevakningen från första uppskattade perioden ger en
+// kontrollsignal. Den styrker inte tidpunkten för senaste faktura på mätvärden.
+import { instant } from '@/lib/ediel/rules/tid'
+import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import { scopedSelect, scopedUpdate } from '@/lib/customer-legal/db'
 import { preliminaryBillingAdjustment } from '@/lib/customer-legal/obligations'
 
 export const PRELIMINARY_BILLING_LIMIT_WARNING =
-  'preliminary_billing_limit_exceeded: Preliminär förbrukning har använts i mer än 8 månader i följd; sänk den preliminära förbrukningen med 15 % (Elhandel 2025 K).'
+  'preliminary_billing_limit_exceeded: Kontrollera kundavtalet och senaste fakturan med uppmätta värden. Om mer än åtta månader gått och Elhandel 2025 K punkt 3.5 gäller, pröva delperiodspriserna, 15 % av faktureringsskillnaden samt kostnads- och räntefri avbetalning. Ändra inte förbrukningen.'
 
 type Watch = { id: string; occurred_on: string }
 
@@ -21,21 +19,23 @@ async function openWatch(companyId: string, customerId: string, meteringPointId:
   return (data as Watch | null) ?? null
 }
 
-/** Öppnar bevakningen vid första uppskattningen och returnerar justeringen för perioden. */
+/** Öppnar bevakningen vid första uppskattningen och returnerar en möjlig procentsats för avtalsprövning. */
 export async function trackPreliminaryBilling(input: {
   companyId: string
   customerId: string
   meteringPointId: string
   periodStart: string
 }): Promise<{ reductionPercent: 0 | 15; consecutiveMonths: number; warning: string | null }> {
-  const periodDay = input.periodStart.slice(0, 10)
+  const periodDay = input.periodStart.includes('T')
+    ? stockholmDateForInstant(instant(input.periodStart).iso)
+    : strictIsoDate(input.periodStart, 'periodStart')
   let watch = await openWatch(input.companyId, input.customerId, input.meteringPointId)
   if (!watch) {
     const { error } = await (supabaseService.rpc as unknown as (n: string, a: Record<string, unknown>) => PromiseLike<{ error: { message?: string } | null }>)(
       'gridex_record_customer_legal_event_v1', {
         p_company_id: input.companyId, p_kind: 'preliminary_billing_watch',
         p_record: { customerId: input.customerId, meteringPointId: input.meteringPointId, occurredOn: periodDay,
-          details: { firstPreliminaryPeriodStart: periodDay }, legalBasis: 'Elhandel 2025 K (H 26B s. 185)' },
+          details: { firstPreliminaryPeriodStart: periodDay }, legalBasis: 'Prövning av Elhandel 2025 K punkt 3.5 när villkoret gäller' },
         p_actor_user_id: null,
       })
     if (error) throw new Error(error.message ?? 'preliminary_billing_watch_failed')

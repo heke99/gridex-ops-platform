@@ -1,5 +1,5 @@
 // masterplan: OPS-04, AT-OPS-04
-// Declared finite UNIT session/SDK/email-I/O ports only; no real backend or mail.
+// Declared finite UNIT session/SDK/email-I/O and AV07 decision ports; no real backend or mail.
 // Real controller, readiness, lexical sender, registry/route and journal guards.
 // MIME archive identifiers below are synthetic UNIT data, not genuine archive proof.
 // Ported from donor 2314f603d (codex/final-C-ops04-controlled-send-main6ce-20261015)
@@ -11,6 +11,13 @@ import {createHash,randomUUID} from 'node:crypto'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type {ControlledLiveSendRequest} from '@/lib/ediel/orchestrator'
 const io=vi.hoisted(()=>({from:null as unknown,rpc:null as unknown,provider:null as unknown,session:null as unknown,cookie:null as unknown,sessionReadHook:null as null|(()=>Promise<void>)}))
+// This historical OPS-04 original predates the request binding. Exercise
+// its real rejection separately, then isolate the independent OPS-04 controls.
+const av07 = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', async original => ({
+ ...await original<typeof import('@/lib/ediel/flows/utiltsSupplierRequest')>(),
+ assertSealedE73Agreement:av07,
+}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(...a:unknown[])=>(io.from as (...args:unknown[])=>unknown)(...a),rpc:(...a:unknown[])=>(io.rpc as (...args:unknown[])=>unknown)(...a)}}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>({auth:{getUser:async()=>{await io.sessionReadHook?.();return {data:{user:io.session},error:null}}},rpc:(...a:unknown[])=>(io.rpc as (...args:unknown[])=>unknown)(...a)})}))
 vi.mock('next/headers',()=>({cookies:async()=>({get:(name:string)=>{if(name!=='gridex_admin_selected_company_id')throw Error('UNDECLARED_COOKIE:'+name);return {value:io.cookie}}})}))
@@ -252,6 +259,10 @@ function fixture(){
 }
 
 beforeEach(()=>{
+ av07.mockReset().mockImplementation(async (row:Row,actor:string)=>{
+  if(row.company_id!==COMPANY||row.id!==MESSAGE||actor!==ACTOR)throw Error('AV07_UNIT_SCOPE')
+  return {authority:{agreementId:'agreement',sourceReference:'AV07-source',actorId:'legal-sender',actorUserId:ACTOR,networkActorId:'network',mandateId:'mandate',role:'DDQ',documentId:'document',dgiSource:null},profileId:PROFILE,certificateId:CERT,fingerprints:[CERT+':'+FP.toLowerCase()]}
+ })
  priorEnv=new Map(Object.keys(ENV).map(key=>[key,process.env[key]]));Object.assign(process.env,ENV)
  f=fixture();io.from=f.from;io.rpc=f.rpc;io.provider=f.provider;io.session={id:ACTOR,email:'actor@example.invalid'};io.cookie=COMPANY;io.sessionReadHook=null
 })
@@ -259,8 +270,17 @@ afterEach(()=>{for(const [key,value] of priorEnv){if(value===undefined)delete pr
 const send=()=>sendControlledLiveEdielMessage(f.request)
 const agreement=()=>f.evidence.counterpartyAgreement as Row
 
+it('holds the historical unbound request with the real AV07 decision before any provider entry',async()=>{
+ const real=await vi.importActual<typeof import('@/lib/ediel/flows/utiltsSupplierRequest')>('@/lib/ediel/flows/utiltsSupplierRequest')
+ av07.mockImplementationOnce(real.assertSealedE73Agreement)
+ await expect(send()).rejects.toThrow('utilts_e73_agreement_required')
+ expect(f.providerCalls).toHaveLength(0)
+ expect(f.consumptions).toHaveLength(0)
+})
+
 it('one actual guarded send consumes the server evidence once and reads the same accepted observation; protected siblings survive',async()=>{
  const result=await send()
+ expect(av07).toHaveBeenCalledTimes(3)
  expect(result).toMatchObject({status:'transport_observed',messageId:MESSAGE,productionApproved:false,reasons:[]})
  expect(f.providerCalls).toHaveLength(1);expect(result.observedAt).toBe(f.projection()!.observedAt)
  expect(f.attempts.get(MESSAGE)?.accepted).toBe(true)
@@ -562,5 +582,20 @@ for(const changed of ['agreement','relay'] as const)it('a different healthy '+ch
  expect(replaced).toBe(true);expect(error).toBeInstanceOf(SmtpDeliveryUncertainError)
  expect((error as Error).message).toContain('controlled_binding_evidence_changed')
  expect(f.providerCalls).toHaveLength(0);expect(f.consumptions).toHaveLength(0);expect(f.attempts.get(MESSAGE)?.entered).toBe(true)
+ f.protectedUnchanged()
+})
+
+it.each([2,3])('stops before transport if the AV07 decision is withdrawn at read %i',async at=>{
+ const accept=av07.getMockImplementation()!
+ let reads=0
+ av07.mockImplementation(async (...args:unknown[])=>{
+   reads++
+   if(reads>=at)throw Error('AV07_UNIT_REVOKED')
+   return accept(...args)
+ })
+ const outcome=await send().catch((e:unknown)=>String(e))
+ expect(reads).toBeGreaterThanOrEqual(at)
+ expect(f.providerCalls).toHaveLength(0)
+ expect(JSON.stringify(outcome)).toContain('AV07_UNIT_REVOKED')
  f.protectedUnchanged()
 })

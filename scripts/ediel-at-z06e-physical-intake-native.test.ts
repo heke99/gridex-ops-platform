@@ -98,7 +98,13 @@ it('prospectively expired supplier role permits only correlated technical CONTRL
  const transport=()=>sql(`SELECT jsonb_build_object('acks',(SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.id),'[]') FROM public.ediel_messages m WHERE related_message_id=${literal(id)} AND direction='outbound'),'outboxes',(SELECT coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.id),'[]') FROM public.ediel_outbox o WHERE o.company_id=${literal(f.companyId)} AND o.ediel_message_id IN(SELECT id FROM public.ediel_messages WHERE related_message_id=${literal(id)} AND direction='outbound')))`)
  let stableTransport:ReturnType<typeof transport>|undefined
  for(let attempt=0;attempt<2;attempt++){
-  expect(await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:id})).toMatchObject({tenant_resolution_status:'tenant_ambiguous',business_match_status:'business_blocked',processing_status:'routing_unresolved'})
+  // An expired role leaves no verified receiver. Preserve the sealed
+  // source company without assigning that company to a business operation.
+  expect(await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:id})).toMatchObject({
+   company_id:f.companyId,tenant_resolution_status:'tenant_not_found',
+   business_match_status:'business_blocked',processing_status:'routing_unresolved',
+   validation_report:{tenantResolution:{status:'unresolved',companyId:null,candidateCompanyIds:expect.arrayContaining([f.companyId])}},
+  })
   expect(none()).toEqual({assessments:0,ruleBasis:0,tasks:0,facets:0,availability:0})
   const committed=durable(source)
   expect(committed).toMatchObject({versions:0,primary:0,transitions:0,outboxes:1,acks:[{id:expect.any(String),raw:expect.any(String),family:'CONTRL',outcome:'positive'}]})

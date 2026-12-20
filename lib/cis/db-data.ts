@@ -1,4 +1,5 @@
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import type { UtiltsConsumptionContract } from '@/lib/ediel/utilts/consumptionContract'
 import type {
@@ -255,11 +256,16 @@ export async function createGridOwnerDataRequest(input: {
   // needs (month / hour / quarter-hour), capped by what the meter delivers.
   let resolutionPayload: Record<string, unknown> = {}
   if (input.requestScope === 'meter_values' && input.meteringPointId && !input.requestPayload?.requested_resolution) {
+    // Resolve the contract on the Swedish delivery day without changing the UTC period key.
+    const start = input.requestedPeriodStart
     const requirement = (
       await loadMeteringResolutionRequirements({
         companyId,
         meteringPointIds: [input.meteringPointId],
-        onDate: input.requestedPeriodStart?.slice(0, 10) ?? null,
+        customerByPoint: new Map([[input.meteringPointId, input.customerId]]),
+        onDate: start && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(start)
+          ? stockholmDateForInstant(start)
+          : start?.slice(0, 10) ?? null,
       })
     ).get(input.meteringPointId)
     if (requirement) {
@@ -314,6 +320,13 @@ export async function createGridOwnerDataRequest(input: {
   if (error) throw error
   const request = (data as { request?: GridOwnerDataRequestRow } | null)?.request
   if (!request) throw new Error('grid_owner_data_request_not_created')
+  // Automation keys can outlive a change of customer at the same point.
+  if (request.company_id !== companyId || request.customer_id !== insertPayload.customer_id
+    || request.request_scope !== insertPayload.request_scope || request.site_id !== insertPayload.site_id
+    || request.metering_point_id !== insertPayload.metering_point_id || request.grid_owner_id !== insertPayload.grid_owner_id
+    || request.authorization_document_id !== insertPayload.authorization_document_id) {
+    throw new Error('grid_owner_data_request_scope_mismatch')
+  }
   return request
 }
 

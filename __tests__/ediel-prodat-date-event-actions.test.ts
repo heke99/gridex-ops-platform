@@ -44,9 +44,34 @@ for(const stepNo of [2,3])it(`manual UTILTS ACK step${stepNo} uses source case p
  await expect(createEdielTgtDraftAction(f)).rejects.toBe(stop)
  expect(io.runtime).toHaveBeenCalledWith(expect.objectContaining({companyId,messageFamily:'UTILTS'}));expect(created).toEqual([])
 })
-it('autopilot UTILTS ACK inherits source profile after actual inbound step match',async()=>{
- utiltsForm();io.messages.mockResolvedValue([{id:'INBOUND',company_id:'tenant',direction:'inbound',environment:'test',message_family:'UTILTS',message_code:'E66',status:'received',created_at:'2026-09-19T00:01:00Z'}]);const stop=new Error('EXPECTED_RUNTIME_BOUNDARY');io.runtime.mockRejectedValue(stop)
- await expect(runTgtAutopilotForRun({actorUserId,companyId,testRunId:'RUN'})).rejects.toBe(stop)
- expect(io.runtime).toHaveBeenCalledWith(expect.objectContaining({companyId,messageFamily:'UTILTS'}));expect(created).toEqual([])
+const inboundE66 = {
+  id: 'INBOUND', company_id: companyId, direction: 'inbound', environment: 'test', test_flag: 1,
+  message_family: 'UTILTS', message_code: 'E66', status: 'received', created_at: '2026-09-19T00:01:00Z',
+}
+
+it('autopilot UTILTS ACK inherits source profile after actual inbound step match', async () => {
+  utiltsForm()
+  io.messages.mockResolvedValue([inboundE66])
+  const stop = new Error('EXPECTED_RUNTIME_BOUNDARY')
+  io.runtime.mockRejectedValue(stop)
+  await expect(runTgtAutopilotForRun({ actorUserId, companyId, testRunId: 'RUN' })).rejects.toBe(stop)
+  expect(io.runtime).toHaveBeenCalledWith(expect.objectContaining({ companyId, messageFamily: 'UTILTS' }))
+  expect(created).toEqual([])
+})
+
+it.each([
+  { company_id: '00000000-0000-4000-8000-000000000003' },
+  { test_flag: undefined },
+  { test_flag: 0 },
+  { environment: 'production' },
+])('autopilot waits for eligible E66 before preparing a UTILTS ACK %j', async patch => {
+  utiltsForm()
+  io.messages.mockResolvedValue([{ ...inboundE66, ...patch }])
+  await expect(runTgtAutopilotForRun({ actorUserId, companyId, testRunId: 'RUN' }))
+    .resolves.toMatchObject({ action: 'waiting_for_portal_file', stepNo: 1, messageId: null })
+  expect(io.runtime).not.toHaveBeenCalled()
+  expect(io.attach).not.toHaveBeenCalled()
+  expect(io.create).not.toHaveBeenCalled()
+  expect(created).toEqual([])
 })
 it('invalid requested step is rejected before runtime profile lookup',async()=>{const f=form();f.set('stepNo','999');await expect(createEdielTgtDraftAction(f)).rejects.toThrow('TGT_STEP_CONTEXT_INVALID');expect(io.runtime).not.toHaveBeenCalled()})

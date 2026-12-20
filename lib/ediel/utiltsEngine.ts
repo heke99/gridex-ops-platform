@@ -1,3 +1,4 @@
+import { expectedUtiltsIntervals } from '@/lib/ediel/utilts/profiles'
 import {
   diagnoseE66ObservationTimestamp,
   E66_SG11_TIMESTAMP_REVIEW,
@@ -9,28 +10,28 @@ import {utiltsIssuerIdentityFacts,type UtiltsIssuerIdentityAuthority,type Utilts
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { segmentComposite,segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
-import { utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
-import {utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
+import { utiltsMissingQuantityHasOwnQuality, utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
+import {MISSING_PEAK_REVIEW,missingPeakReviews,utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
 import {takeQualifiedUtiltsRuntimeOwner} from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
-import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { s05MissingPriceUnits, utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { utiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtalCache'
 import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOriginal'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { hasQualifiedUtiltsOctoberIdentityRules, UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import { evaluateUtiltsFieldMatrix } from '@/lib/ediel/utilts/fieldMatrixProjection'
+import { isUtiltsE5SE5A } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { evaluateUtiltsFieldMatrix, selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
 import { resolveUtiltsFieldConditions, type UtiltsConditionResult } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import type { UtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveUtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
 import {
   addNormalizedResolution,
-  expectedObservationCountForResolution,
   normalizeEdifactResolution,
   resolutionFormatNeedsLegacyCountCorrection,
 } from '@/lib/ediel/utilts/resolution'
@@ -151,6 +152,39 @@ function rebuildValidation(issues: UtiltsValidationIssue[]): UtiltsRuntimeValida
   }
 }
 
+const E66_QUALITY_REVIEW = 'UTILTS_E66_MISSING_STATUS_WITH_VALUE'
+const quantityReview = {
+  [MISSING_PEAK_REVIEW]: { title:'Saknad maxeffekt', description:'Kvaliteten för saknad maxeffekt måste granskas.' },
+  [E66_QUALITY_REVIEW]: { title:'Motstridig mätvärdeskvalitet', description:'Status 46 motsäger mätvärdet i samma SG11. Granska värdet.' },
+}
+
+function holdQuantityReviews(result: UtiltsRuntimeResult, reviews: ReadonlyMap<number,string>, code:keyof typeof quantityReview): UtiltsRuntimeResult {
+  if (!reviews.size || !result.validation.syntaxOk) return result
+  const issues = [...result.validation.issues]
+  let changed = false
+  const transactionDispositions = result.transactionDispositions.map((item, index) => {
+    const anotherQuantityHold = item.disposition === 'internal_review' &&
+      item.issueCodes.some(existing => existing === MISSING_PEAK_REVIEW || existing === E66_QUALITY_REVIEW)
+    if ((item.disposition !== 'accepted' && !anotherQuantityHold) || reviews.get(index) !== item.transactionId ||
+        item.issueCodes.includes(code)) return item
+    changed = true
+    if (!issues.some(issue => issue.code === code && issue.referenceNumber === item.transactionId)) {
+      issues.push({ severity: 'warning', kind: 'application', code, ...quantityReview[code],
+        referenceNumber: item.transactionId, lineItemReference: item.transactionId })
+    }
+    return { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
+      issueCodes: [...item.issueCodes, code] }
+  })
+  if (!changed) return result
+  const noPositive = !transactionDispositions.some(item => item.responseType === 'positive_aperak')
+  return { ...result, transactionDispositions,
+    validation: { ...result.validation, ok: false, issues,
+      classification: result.validation.classification === 'accepted' ? 'internal_review' : result.validation.classification },
+    ackPlan: noPositive && result.ackPlan.aperakOutcome === 'positive'
+      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: quantityReview[code].description }
+      : result.ackPlan }
+}
+
 export function rebuildUtiltsRuntimeResult(input: {
   message: EdielMessageRow
   result: UtiltsRuntimeResult
@@ -174,7 +208,18 @@ export function rebuildUtiltsRuntimeResult(input: {
   if (validation.syntaxOk && input.result.ackPlan.utiltsHeaderRejection) {
     ackPlan.utiltsHeaderRejection = input.result.ackPlan.utiltsHeaderRejection
   }
-  return { ...input.result, validation, transactionDispositions, ackPlan }
+  // A sibling E61/E62 rebuild derives dispositions from errors alone.
+  let rebuilt: UtiltsRuntimeResult = { ...input.result, validation, transactionDispositions, ackPlan }
+  for (const code of [E66_QUALITY_REVIEW, MISSING_PEAK_REVIEW] as const) {
+    const held = new Map<number,string>()
+    input.result.transactionDispositions.forEach((item, index) => {
+      if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(code)) {
+        held.set(index, item.transactionId)
+      }
+    })
+    rebuilt = holdQuantityReviews(rebuilt, held, code)
+  }
+  return rebuilt
 }
 
 function qualifier(value: string | null | undefined): string {
@@ -363,7 +408,7 @@ export function applyCanonicalE66QuantityPolicyToRuntimeResult(input: {
       }
     }
 
-    const expected = expectedObservationCountForResolution({
+    const expected = expectedUtiltsIntervals('E66', {
       start: transaction.deliveryPeriodStart,
       end: transaction.deliveryPeriodEnd,
       value: transaction.resolution,
@@ -720,6 +765,29 @@ function applyUtiltsSuppliedMeteringPointGuide(message: EdielMessageRow, result:
 
 /** Execute the same source-selected physical field projection as the public
  * rulebook port, before guideOnly returns and before runtime ownership seals. */
+// U 25.A-5 pp. 91, 121, 127. An unknown direct SG8 reference cannot
+// identify F527 or F224. Report the supplied qualifier on its own IDE.
+function e66ReferenceIssues(message: EdielMessageRow, result: UtiltsRuntimeResult): UtiltsValidationIssue[] {
+  const wire = tokenizeEdifact(message.raw_payload)
+  const headers = wire.segments.filter(segment => segment.tag === 'UNH')
+  if (headers.length !== 1 || !isUtiltsE5SE5A(headers[0], wire.una)) return []
+  const issues: UtiltsValidationIssue[] = []
+  for (const transaction of result.facts.utiltsObservedTransactions ?? []) {
+    if (!transaction.transactionId) continue
+    const invalid = transaction.observations.flatMap(obs => obs.references).find(ref =>
+      ref.directReferenceSlot && ref.qualifier?.trim() && !['AES', 'MG', 'SE'].includes(ref.qualifier))
+    if (!invalid) continue
+    issues.push({
+      severity: 'error', kind: 'application', code: 'UTILTS_E66_OBSERVATION_REFERENCE_QUALIFIER_INVALID',
+      title: 'Felaktig referenskvalificerare', description: 'Kvalificeraren i SG8/RFF ska vara AES, MG eller SE.',
+      aperakErcCode: '42', aperakFieldCode: 'RFF/1153', aperakText: 'INCORRECT DATA',
+      aperakInvalidOccurrence: { segmentIndex: invalid.segmentIndex, elementIndex: 1, componentIndex: 0 },
+      referenceQualifier: 'ACW', referenceNumber: transaction.transactionId, lineItemReference: transaction.transactionId,
+    })
+  }
+  return issues
+}
+
 function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: UtiltsRuntimeResult, policy?: CanonicalEdielPolicy, conditions?: UtiltsConditionResult): UtiltsRuntimeResult {
   if (policy?.family !== 'UTILTS' || policy.code !== result.facts.messageCode) return result
   const matrix = evaluateUtiltsFieldMatrix({ policy, rawPayload: message.raw_payload ?? '' })
@@ -734,7 +802,9 @@ function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: Utilts
     .filter((finding, index, all) => all.findIndex(other => other.code === finding.code && other.messageIndex === finding.messageIndex
       && other.transactionIndex === finding.transactionIndex && other.observationIndex === finding.observationIndex
       && other.occurrence?.segmentIndex === finding.occurrence?.segmentIndex) === index)
-  if (!findings.length) return result
+  const references = policy.code === 'E66' && policy.direction === 'inbound'
+    ? e66ReferenceIssues(message, result) : []
+  if (!findings.length && !references.length) return result
   const issues: UtiltsValidationIssue[] = findings.map(finding => {
     const reference = resolveUtiltsTransactionId(finding.referenceNumber, finding.transactionIndex ?? 0)
     return { severity: 'error', kind: 'application', code: finding.code,
@@ -746,7 +816,7 @@ function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: Utilts
       referenceQualifier: 'ACW', referenceNumber: reference, lineItemReference: reference,
     }
   })
-  return rebuildUtiltsRuntimeResult({ message, result, issues: [...result.validation.issues, ...issues] })
+  return rebuildUtiltsRuntimeResult({ message, result, issues: [...result.validation.issues, ...issues, ...references] })
 }
 
 /** Catalogue absence is local uncertainty, not a national field-code error.
@@ -962,7 +1032,8 @@ function canonicalE66PersistenceTransactions(facts: UtiltsRuntimeFacts): Array<R
       const localStart = resolution && transaction.deliveryPeriodStart
         ? addNormalizedResolution(transaction.deliveryPeriodStart, resolution, quantityIndex)
         : transaction.deliveryPeriodStart
-      const localEnd = localStart && resolution
+      const singleCalendarVolume = energyQuantities.length === 1 && (resolution === 'P1M' || resolution === 'P1Y')
+      const localEnd = localStart && resolution && !singleCalendarVolume
         ? addNormalizedResolution(localStart, resolution)
         : transaction.deliveryPeriodEnd
       const declaredEnd = transaction.deliveryPeriodEnd ? Date.parse(transaction.deliveryPeriodEnd) : Number.NaN
@@ -1173,6 +1244,19 @@ function runUtiltsRuntimeForMessageCore(
     message, result: guideCorrected, referenceDate, processabilityPolicy: canonicalPolicy?.utiltsProcessability,
   })
   const packagingWire = tokenizeEdifact(message.raw_payload)
+  const priceUnitIssues: UtiltsValidationIssue[] = canonicalPolicy?.code === 'S05'
+    && canonicalPolicy.direction === 'inbound' && guideEffective.facts.messageCode === 'S05'
+    && selectUtiltsFieldRules(canonicalPolicy).some(row => row.fieldNo === '264' && row.requirement === 'D')
+    ? s05MissingPriceUnits(packagingWire, {
+        at: utiltsRegelTidpunkt(message), selectedGuideRevision: canonicalPolicy.guide.guideRevision,
+        applicationReference: canonicalPolicy.applicationReference,
+      }).map(reference => ({
+        severity: 'error', kind: 'application', code: 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING',
+        title: 'Enhet saknas', description: 'Pris för produkt 5031 kräver enhet i egen SG5/MEA före SEQ.',
+        aperakErcCode: '41', aperakFieldCode: '264', aperakText: 'MANDATORY FIELD MISSING',
+        referenceQualifier: 'ACW', referenceNumber: reference, lineItemReference: reference,
+      }))
+    : []
   const packagingIssues: UtiltsValidationIssue[] = utiltsPackagingGuideViolations(message.raw_payload ?? '').flatMap(violation => guideEffective.facts.transactions.map((transaction,index) => {
     const observed = guideEffective.facts.utiltsObservedTransactions?.[index]
     const ownHeader = observed?.segments.filter(segment => segment.index < (observed.observations[0]?.segmentIndex ?? Infinity)) ?? []
@@ -1194,14 +1278,40 @@ function runUtiltsRuntimeForMessageCore(
   }))
   // Regelregistrets transaktionsregler i läge aktiv (huvudreglerna ligger i headerGuide).
   const registerTransaktion = utiltsRegisterKontrollFor(message, guideEffective.facts.messageCode).aktivaTransaktion
-  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
+  // The profile and physical reader can both find the same absent MEA.
+  // Keep the profile issue once, retaining distinct invalid occurrences.
+  const profileMissing = new Set(guideEffective.validation.issues
+    .filter(issue => issue.code === 'UTILTS_PROFILE_UNIT_MISSING' && issue.aperakErcCode === '41'
+      && issue.aperakFieldCode === '264' && issue.referenceNumber)
+    .map(issue => issue.referenceNumber))
+  const unitIssues = utiltsQuantityUnitGuideIssues(message.raw_payload ?? '').filter(issue =>
+    issue.code !== 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING' || issue.aperakInvalidOccurrence
+    || !profileMissing.has(issue.referenceNumber))
+  const ordered = rebuildUtiltsRuntimeResult({ message, result: guideEffective, issues: [
+    ...guideEffective.validation.issues, ...registerTransaktion, ...packagingIssues, ...priceUnitIssues, ...unitIssues,
+    ...utiltsDecimalGuideIssues(message.raw_payload ?? '', canonicalPolicy),
+    ...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps),
+  ] })
   let guided = applyUtiltsS02PlanningGuide(message, applyUtiltsSuppliedMeteringPointGuide(message, applyUtiltsSuppliedRegulatingObjectGuide(message, applyUtiltsGridAreaGuide(message, applyUtiltsIdeGuide(message, applyUtiltsHeaderGuide(message, ordered, sourceGuideIssues))), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy)
   // Only S01's current catalogue/technical slice is activated here. Request503
   // and other message conditions retain their existing qualified owners.
   const productConditions = canonicalPolicy?.family === 'UTILTS' && canonicalPolicy.code === 'S01'
     ? resolveUtiltsFieldConditions({ policy: canonicalPolicy, rawPayload: message.raw_payload ?? '' }) : undefined
   guided = applyUtiltsCanonicalFieldGuide(message, guided, canonicalPolicy, productConditions)
-  if (options?.guideOnly) return applyUtiltsProductConditionHolds(guided, productConditions)
+  const peakReviews = missingPeakReviews(packagingWire.segments, packagingWire.una, canonicalPolicy)
+  const conflicts = new Map<number, string>()
+  if (guided.facts.messageCode === 'E66' && message.direction === 'inbound') {
+    for (const transaction of guided.facts.utiltsObservedTransactions ?? []) {
+      if (transaction.transactionId && transaction.observations.some(obs => obs.quantities.some(q =>
+        (q.qualifier === '136' || q.qualifier === '42' || q.qualifier === '220') && q.value && q.value !== 'NULL'
+        && utiltsMissingQuantityHasOwnQuality(obs, q, packagingWire.una)))) {
+        conflicts.set(transaction.transactionIndex, transaction.transactionId)
+      }
+    }
+  }
+  const holdQuantities = (result: UtiltsRuntimeResult) =>
+    holdQuantityReviews(holdQuantityReviews(result, conflicts, E66_QUALITY_REVIEW), peakReviews, MISSING_PEAK_REVIEW)
+  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdQuantities(guided), productConditions)
   guided = applyE66RegistrationReceiptGuide(message, guided, canonicalPolicy, Boolean(options?.canonicalPolicy?.timeAnchors))
   if (guided.validation.issues.some(issue => issue.code === E66_REGISTRATION_RECEIPT_UNAVAILABLE)) return guided
   if(canonicalPolicy)guided=applyPeriodicReasonGuide({message,policy:canonicalPolicy,result:guided,authority:options?.periodicReasonAuthority,rebuild:rebuildUtiltsRuntimeResult})
@@ -1230,7 +1340,8 @@ function runUtiltsRuntimeForMessageCore(
     message, result: functionalCorrected, referenceDate, processabilityPolicy: canonicalPolicy?.utiltsProcessability,
   })
   const issues = [...guided.validation.issues, ...functionalEffective.validation.issues.filter(issue => issue.kind === 'functional'),...utiltsPrecisionFunctionalIssues(message.raw_payload ?? '',eligible),...e66PeriodRegistrationIssues(message, guided, canonicalPolicy, eligible)]
-  return applyCanonicalE66PersistencePayload(applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions))
+  const checked = applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions)
+  return applyCanonicalE66PersistencePayload(holdQuantities(checked))
 }
 
 function e66Sg11FormatReviewDiagnostics(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy) {

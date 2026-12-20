@@ -1,5 +1,6 @@
-import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {resolve,sep} from 'node:path'
 import {defineConfig} from 'vitest/config'
 
 // A separate, mandatory native suite. It cannot fall back to unit placeholders
@@ -13,11 +14,78 @@ if (status.API_URL !== 'http://127.0.0.1:54321' || !status.SERVICE_ROLE_KEY || !
 process.env.NEXT_PUBLIC_SUPABASE_URL = status.API_URL
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = status.ANON_KEY
 process.env.SUPABASE_SERVICE_ROLE_KEY = status.SERVICE_ROLE_KEY
+// Immutable pre-AV05 producer. Same lib, docs and packages as the 100-case
+// historical run 50040610886. Only test originals and synthetic acceptance
+// use this source. Receipt parsing and all later effects use today's checkout.
+const revision = '91471dc7f615675a3e89399c29db5e2f5bb86830'
+const root = resolve(__dirname,'..')
+const git = (...args:string[]) => execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
+
+const hJobs=['z03h-z04h-supplier-native','z05-supplier-native','z08lk-native','clean-migration-replay']
+// Native proofs distributes this suite dynamically. Only the exact loopback
+// shard invocation may load the pinned source through the fixture helper.
+const nativeShard = process.env.GITHUB_JOB==='shard' &&
+  process.env.GITHUB_REPOSITORY==='heke99/gridex-ops-platform' &&
+  /^[1-8]$/.test(process.env.SHARD??'') &&
+  process.argv.includes('scripts/native-proofs.config.ts') &&
+  process.argv.includes('--shard='+process.env.SHARD+'/8')
+if (nativeShard) hJobs.push('shard')
+function loadHistoricalH() {
+  if(process.env.GITHUB_ACTIONS==='true' && !hJobs.includes(process.env.GITHUB_JOB??'')) {
+    throw Error('historical_h_job_not_authorized')
+  }
+  try {
+    git('cat-file','-e',revision+'^{commit}')
+  } catch {
+    // Only the dedicated shallow CI checkout may retrieve the pinned source.
+    if (process.env.GITHUB_ACTIONS!=='true' || process.env.GITHUB_REPOSITORY!=='heke99/gridex-ops-platform' ||
+        !hJobs.includes(process.env.GITHUB_JOB??'')) throw Error('historical_h_source_unavailable')
+    git('fetch','--no-tags','--no-write-fetch-head','--depth=1','origin',revision)
+  }
+  if (git('rev-parse',revision+'^{tree}')!=='6810352d6f7c27247bbc07ccde9276657c5d303b') throw Error('historical_h_source_mismatch')
+  // generatedFs reads from cwd, and both module graphs use the locked install.
+  git('diff','--exit-code','--quiet',revision,'--','package.json','package-lock.json','lib/ediel/rules/generated')
+  const prior = mkdtempSync(resolve(root,'.historical-h-'))
+  process.once('exit',()=>rmSync(prior,{recursive:true,force:true}))
+  git('archive','--format=tar','--output='+resolve(prior,'source.tar'),revision,'lib','docs/ediel','types')
+  execFileSync('tar',['-xf','source.tar'],{cwd:prior})
+  console.info('Historical H fixture source',revision,'synthetic test transport only')
+  return prior
+}
+let archive:string|undefined
+
+// Retain the standard alias for unrelated suites. Only an explicit historical
+// import in an H suite may materialize the pinned test source.
+const hSuite=process.env.GITHUB_ACTIONS==='true'
+  ? hJobs.includes(process.env.GITHUB_JOB??'')
+  : process.argv.some(arg=>/ediel-(at-z03h-z04h-supplier|z05-supplier|z08lk|source-owner)-native\.config/.test(arg))
+const historical=defineConfig({
+  resolve:{alias:[
+    {find:/^server-only$/,replacement:resolve(root,'node_modules/next/dist/compiled/server-only/empty.js')},
+  ]},
+  plugins:[{
+    name:'ediel-h-versioned-test-imports',
+    enforce:'pre',
+    async resolveId(source,importer,options) {
+      const historical=source.startsWith('@historical-h/')
+      if(!historical && !source.startsWith('@/')) return null
+      if(historical && nativeShard && importer!==resolve(root,'scripts/helpers/nationalRescissionNative.ts')) {
+        throw Error('historical_h_unexpected_importer')
+      }
+      if(historical) archive??=loadHistoricalH()
+      const base=archive && (historical || importer?.startsWith(archive+sep)) ? archive : root
+      const id=resolve(base,source.slice(historical ? '@historical-h/'.length : 2))
+      if(!id.startsWith(base+sep)) throw Error('historical_h_invalid_import')
+      const found=await this.resolve(id,importer,{...options,skipSelf:true})
+      if(!found || !found.id.startsWith(base+sep)) throw Error('historical_h_unresolved_import:'+source)
+      return found
+    },
+  }],
+})
 export default defineConfig({
-  // Native owners run server code. Resolve 'server-only' exactly as Next's
-  // server build does (its compiled empty marker); client misuse stays guarded
-  // by the Next build itself.
-  resolve:{alias:[{find:'@',replacement:resolve(__dirname,'..')},{find:/^server-only$/,replacement:resolve(__dirname,'../node_modules/next/dist/compiled/server-only/empty.js')}]},
+  ...(hSuite ? historical : {
+    resolve:{alias:[{find:'@',replacement:resolve(__dirname,'..')},{find:/^server-only$/,replacement:resolve(__dirname,'../node_modules/next/dist/compiled/server-only/empty.js')}]},
+  }),
   test:{environment:'node',include:[
     'scripts/staff-case-write-native.test.ts',
     'scripts/staff-case-create-native.test.ts',

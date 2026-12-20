@@ -1,3 +1,5 @@
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {validateEdifactSyntax} from '@/lib/ediel/core/syntaxValidator'
 import {wireFormatIdentityIssue} from '@/lib/ediel/core/messageWireFormat'
@@ -29,5 +31,18 @@ export async function readFreshEdielSendValidationSources(message:EdielMessageRo
  }
  const ackSourceQualification=['APERAK','UTILTS_ERR'].includes(message.message_family)
   ? await readPersistedOutboundAckRulePackEvidence(message) : undefined
+ // Older queued receipts can predate the enqueue guard. Use the original
+ // bound by the protected read and the actual APERAK, never caller hints.
+ const source = ackSourceQualification?.sourceMessage
+ if (message.message_family === 'APERAK' && source?.message_family === 'UTILTS') {
+   const code = source.message_code
+   if (code === 'E31' || (code === 'S01' && source.environment === 'production')) {
+     const { segments, una } = tokenizeEdifact(message.raw_payload)
+     const positive = segments.some(s => s.tag === 'BGM' && segmentComposite(s, 1, una)[0] === '312')
+     if (positive && settlementRecipientReview(source.raw_payload ?? '', code)) {
+       throw new Error('utilts_settlement_recipient_review')
+     }
+   }
+ }
  return {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:undefined}
 }

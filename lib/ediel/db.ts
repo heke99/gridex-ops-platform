@@ -747,11 +747,35 @@ export async function listRuleAmbiguities(): Promise<RuleAmbiguityRow[]> {
   return (data ?? []) as RuleAmbiguityRow[]
 }
 
+// Use the event primary key to serialize concurrent expiry and recovery writes.
+// The deadline and timer type are checked on conflict, never silently replaced.
+async function expiryEventId(companyId: string, messageId: string, timerId: string) {
+  const key = JSON.stringify(['gridex.ediel.sla.expired.v1', companyId, messageId, timerId])
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))
+  bytes[6] = (bytes[6] & 0x0f) | 0x80
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes.slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
 export async function createEdielMessageEvent(
-  input: CreateEdielMessageEventInput
+  input: CreateEdielMessageEventInput & { expiryCompanyId?: string }
 ): Promise<EdielMessageEventRow> {
-  const parent = await getEdielMessageById(input.edielMessageId)
+  const companyId = input.expiryCompanyId
+  const parent = await getEdielMessageById(input.edielMessageId, { companyId })
+  const details = input.payload
+  let id: string | undefined
+  if (companyId !== undefined) {
+    if (!companyId || parent?.company_id !== companyId || parent.id !== input.edielMessageId ||
+      input.eventType !== 'manual_note' || input.eventStatus !== 'error' || details?.status !== 'expired' ||
+      typeof details.timerId !== 'string' || !details.timerId ||
+      typeof details.timerType !== 'string' || typeof details.dueAt !== 'string') {
+      throw new Error('Invalid Ediel expiry event scope')
+    }
+    id = await expiryEventId(companyId, input.edielMessageId, details.timerId)
+  }
   const payload = cleanObject({
+    id,
     company_id: parent?.company_id ?? null,
     ediel_message_id: input.edielMessageId,
     message_id: input.edielMessageId,
@@ -769,6 +793,16 @@ export async function createEdielMessageEvent(
     .select('*')
     .single()
 
+  if (error?.code === '23505' && id && companyId && details) {
+    const existing = await supabaseService.from('ediel_message_events').select('*')
+      .eq('id', id).eq('company_id', companyId).eq('ediel_message_id', input.edielMessageId)
+      .eq('event_type', 'manual_note').eq('event_status', 'error')
+      .eq('event_payload->>timerId', String(details.timerId)).eq('event_payload->>status', 'expired')
+      .eq('event_payload->>timerType', String(details.timerType)).eq('event_payload->>dueAt', String(details.dueAt))
+      .maybeSingle()
+    if (existing.error) throw existing.error
+    if (existing.data) return existing.data as EdielMessageEventRow
+  }
   if (error) throw error
   return data as EdielMessageEventRow
 }
@@ -896,21 +930,25 @@ export async function listRecentInvalidCodeUsageMessages(params?: {
 
 export async function listEdielMessageEvents(
   edielMessageId: string,
-  companyId?: string | null
+  companyId: string | null
 ): Promise<EdielMessageEventRow[]> {
-  if (companyId) {
-    const parent = await getEdielMessageById(edielMessageId, { companyId })
-    if (!parent) return []
-  }
+  // A platform reader can select any parent. Its events must still belong to that parent and tenant.
+  const requestedCompanyId = companyId === null ? null : requireCompanyId(companyId, 'ediel_message_events')
+  const parent = await getEdielMessageById(edielMessageId, { companyId: requestedCompanyId })
+  if (!parent || parent.id !== edielMessageId || !parent.company_id?.trim()) return []
+  if (requestedCompanyId !== null && parent.company_id !== requestedCompanyId) return []
 
   const { data, error } = await supabaseService
     .from('ediel_message_events')
     .select('*')
     .eq('ediel_message_id', edielMessageId)
+    .eq('company_id', parent.company_id)
     .order('created_at', { ascending: false })
 
   if (error) throw error
-  return (data ?? []) as EdielMessageEventRow[]
+  return ((data ?? []) as EdielMessageEventRow[]).filter(
+    event => event.ediel_message_id === edielMessageId && event.company_id === parent.company_id,
+  )
 }
 
 export async function updateEdielMessageStatus(

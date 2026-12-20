@@ -1,3 +1,4 @@
+import { requireUuid } from '@/lib/validation/uuid'
 import type {Z01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
 import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import {requireZ01LegalSender,requireZ01LegalReceiver} from '@/lib/ediel/prodat/z01LegalParties'
@@ -14,6 +15,7 @@ import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/references'
 import type { CreateEdielMessageInput } from '@/lib/ediel/types'
 import {
+  resolveAuthorizationForOperation,
   resolveCustomerSiteProcessContext,
   resolveProdatCustomerProcessVariant,
 } from '@/lib/customer-operations/customerSiteProcessContext'
@@ -38,6 +40,45 @@ export type CustomerMasterdataZ01RenderRequest = {
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+async function openSwitches(site: {companyId: string; customerId: string; siteId: string}) {
+  const siteId = requireUuid(site.siteId, 'customer_site_id')
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const { data, error } = await supabaseService.from('supplier_switch_requests')
+    .select('id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,requested_start_date,request_type,status,metadata')
+    .eq('company_id', site.companyId)
+    .eq('customer_id', site.customerId)
+    .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
+    .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
+    .limit(2)
+  if (error || !data) throw new Error('Z01 kunde inte kontrollera öppna bytesärenden.')
+  return data.map(({ metadata, ...row }) => {
+    const source = metadata as JsonRecord | null
+    const process = source?.process_type ?? source?.processType ?? source?.customer_process_type ?? source?.customerProcessType
+    return { ...row, process: clean(process) }
+  })
+}
+
+// Check both site columns. The site query matches either one, which can
+// otherwise admit a case whose second link points to a different facility.
+async function unambiguousSwitch(site: Awaited<ReturnType<typeof resolveCustomerSiteProcessContext>>, before: Awaited<ReturnType<typeof openSwitches>>) {
+  if ('selectionReady' in site && site.selectionReady !== true) return false
+  const data = await openSwitches(site)
+  if (data.length > 1 || data.length !== before.length) return false
+  if (data.length) {
+    const keys = Object.keys(before[0]) as Array<keyof typeof before[number]>
+    if (keys.some(key => before[0][key] !== data[0][key])) return false
+  }
+  const sources = site.evidence?.field_sources as JsonRecord | undefined
+  if (sources && sources.switch_request !== (data.length ? `supplier_switch_requests:${data[0].id}` : null)) return false
+  if (!data.length) return true
+  const row = data[0]
+  if ([row.site_id, row.customer_site_id].some(id => id && id !== site.siteId)) return false
+  if (row.metering_point_id && row.metering_point_id !== site.meteringPointId) return false
+  if (row.requested_start_date && row.requested_start_date !== site.requestedStartDate) return false
+  const links = [clean(row.contract_id), clean(row.customer_contract_id)].filter(Boolean)
+  return links.length ? links.every(id => id === site.contractId) : !site.contractId
 }
 
 function date102(value?: string | null): string | null {
@@ -94,6 +135,9 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     throw new Error('z01_customer_masterdata_tenant_mismatch')
   }
 
+  // The legacy resolver does not expose the selected request ID. Compare
+  // both reads to catch removal or a cleared date during resolution.
+  const before = await openSwitches({companyId, customerId: input.dataRequest.customer_id, siteId: input.dataRequest.site_id})
   const siteProcess = await resolveCustomerSiteProcessContext({
     companyId,
     customerId: input.dataRequest.customer_id,
@@ -118,6 +162,51 @@ export async function buildCustomerMasterdataZ01Draft(input: {
   const meterPointId = meterPointIdentifier(context)
   if (!meterPointId || !/^\d{18}$/.test(meterPointId)) {
     throw new Error('PRODAT Z01 kan inte byggas utan anläggnings-id/mätpunkt.')
+  }
+
+  if (!(await unambiguousSwitch(siteProcess, before))) {
+    throw new Error('Z01 kräver ett entydigt val av anläggning, mätpunkt och ärende.')
+  }
+  let agreementContract: string | null = null
+  const requestedPoa = input.dataRequest.request_payload?.power_of_attorney_id
+  if (requestedPoa != null && (!clean(requestedPoa) || !input.dataRequest.authorization_document_id)) {
+    throw new Error('Z01 kräver en fullmaktsreferens med ett verifierbart dokument.')
+  }
+  let verifiedPoa: string | null = null
+  if (input.dataRequest.authorization_document_id != null) {
+    // A grid-owner request needs access to facility information. A grant
+    // covering only the current supplier contract is insufficient.
+    const grant = await resolveAuthorizationForOperation({
+      companyId,
+      customerId: input.dataRequest.customer_id,
+      siteId: input.dataRequest.site_id,
+      contractId: siteProcess.contractId,
+      requiredScope: 'facility_information',
+    })
+    if (grant.allowed && grant.authorizationId === input.dataRequest.authorization_document_id && grant.powerOfAttorneyId) {
+      const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+      await assertGridScope({companyId,customerId:input.dataRequest.customer_id,siteId:input.dataRequest.site_id},
+        input.dataRequest.metering_point_id, input.dataRequest.authorization_document_id)
+      verifiedPoa = grant.powerOfAttorneyId
+      if (requestedPoa && requestedPoa !== verifiedPoa) throw new Error('Z01 har motstridiga fullmakter.')
+    } else {
+      const { currentGridAgreement } = await import('@/lib/ediel/production/z01SendAuthority')
+      const agreement = await currentGridAgreement({
+        companyId, customerId:input.dataRequest.customer_id, siteId:input.dataRequest.site_id,
+        contractId:siteProcess.contractId, pointId:input.dataRequest.metering_point_id,
+        documentId:input.dataRequest.authorization_document_id,
+      })
+      if (requestedPoa || !agreement) throw new Error('Z01 saknar giltig behörighet för nätägaruppgifter på angivet dokument.')
+      agreementContract = agreement.contractId
+    }
+  } else if (!siteProcess.contractReady || !siteProcess.contractId) {
+    throw new Error('Z01 saknar verifierat avtal eller fullmakt.')
+  }
+  const requestedPoint = clean(input.dataRequest.metering_point_id)
+  const requestedOwner = clean(input.dataRequest.grid_owner_id)
+  if ((requestedPoint && requestedPoint !== clean(siteProcess.meteringPointId))
+    || (requestedOwner && requestedOwner !== clean(siteProcess.gridOwnerId))) {
+    throw new Error('Mätpunkten eller nätägaren i Z01-begäran stämmer inte med anläggningen.')
   }
 
   const addressObjects=context.customerMasterdata?createCustomerMasterdataAddressFacts({projection:context.customerMasterdata,meteringPointId:meterPointId,identityAgency:'9'}):prodatAddressFactsFromExportContext({companyId,reference:`customer-export-context:${input.dataRequest.customer_id}/${input.dataRequest.site_id}`,
@@ -182,7 +271,7 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       siteAddress: context.site?.street ?? null,
       sitePostalCode: context.site?.postal_code ?? null,
       siteCity: context.site?.city ?? null,
-      siteCountry: context.site?.country ?? 'SE',
+      siteCountry: context.site?.country ?? null,
       reasonForTransaction: variant.z01Reason,
       powerOfAttorneyReference: input.dataRequest.external_reference ?? input.externalReference,
       // PRODAT 26-A marks fields 229/233/234 as dependent (D). These facts are
@@ -275,7 +364,9 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       gridOwnerEdielId: clean(input.gridOwner?.ediel_id),
       gridOwnerOwnerCode: clean(input.gridOwner?.owner_code),
       authorization_document_id: input.dataRequest.authorization_document_id ?? null,
-      power_of_attorney_id: clean(input.dataRequest.request_payload?.power_of_attorney_id),
+      agreement_contract_id: agreementContract,
+      power_of_attorney_id: verifiedPoa,
+      customer_contract_id: siteProcess.contractId,
       operation_id: input.operationId ?? null,
       prodatEngine: rendered.diagnostics,
       prodatAckExpectation: rendered.ackExpectation ?? null,

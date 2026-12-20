@@ -68,6 +68,7 @@ class FiniteBoundary {
   rows: Record<string, Row[]> = {}
   trace: Trace[] = []
   unexpectedPorts: string[] = []
+  concurrentSwitchChange: 'removed' | 'cleared' | 'reclassified' | null = null
   beforeBusiness: Record<string, Row[]> = {}
   beforeSibling: Record<string, Row[]> = {}
   customerHeld = false
@@ -131,7 +132,7 @@ class FiniteBoundary {
       senderEdielId: '12345', receiverEdielId: '54321', senderSubAddress: null, receiverSubAddress: null,
       senderName: 'Synthetic transport', receiverName: 'Synthetic DSO', receiverEmail: 'network@example.invalid', mailbox: 'synthetic',
       applicationReference: '23-DDQ-PRODAT', defaultMessageVersion: 'E2SE6A', routeDecisionReason: 'finite current routing IO',
-      actor: { senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1, tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
+      actor: { actorRole: 'supplier', senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1, tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
     this.snapshot()
   }
 
@@ -143,10 +144,10 @@ class FiniteBoundary {
     this.rows.metering_points.push({ ...scope, id: ns.point, site_id: ns.site, customer_site_id: ns.site, ediel_reference: external, meter_point_id: external, grid_area_code: ns.gridArea, grid_owner_id: n.grid, status: 'active', annual_consumption_kwh: annual + 1, created_at: created })
     this.rows.customer_contracts.push({ ...scope, id: ns.contract, customer_site_id: ns.site, site_id: ns.site, status: 'signed', signed_at: created, created_at: created, metadata, requested_start_date: '2027-07-16', starts_at: '2027-07-16T00:00:00Z' })
     this.rows.customer_contract_lifecycle_readiness_v.push({ ...scope, customer_site_id: ns.site, customer_contract_id: ns.contract, agreement_ready: true, agreement_signed: true, active: false, lifecycle_stage: 'signed', blockers: [] })
-    this.rows.powers_of_attorney.push({ ...scope, id: ns.poa, site_id: ns.site, customer_site_id: ns.site, customer_contract_id: ns.contract, scope: 'supplier_switch', status: 'signed', signed_at: created, valid_from: '2026-01-01', valid_to: null, valid_until: null, revoked_at: null, document_id: ns.authorization, signed_scope_snapshot: { supplier_switch: true }, created_at: created })
-    this.rows.customer_authorization_documents.push({ ...scope, id: ns.authorization, site_id: ns.site, power_of_attorney_id: ns.poa, customer_contract_id: ns.contract, status: 'active' })
+    this.rows.powers_of_attorney.push({ ...scope, id: ns.poa, site_id: ns.site, customer_site_id: ns.site, customer_contract_id: ns.contract, scope: 'supplier_switch', status: 'signed', signed_at: created, valid_from: '2026-01-01', valid_to: null, valid_until: null, revoked_at: null, document_id: ns.authorization, signed_scope_snapshot: ['supplier_switch'], created_at: created })
+    this.rows.customer_authorization_documents.push({ ...scope, id: ns.authorization, document_type:'power_of_attorney', site_id: ns.site, power_of_attorney_id: ns.poa, customer_contract_id: ns.contract, status: 'active' })
     this.rows.authorization_scopes.push({ ...scope, id: ns.scope, authorization_document_id: ns.authorization, status: 'active', revoked_at: null, valid_from: '2026-01-01', valid_to: null, covers_grid_owner_data: true, covers_current_supplier_contract: true, covers_metering_data: false })
-    this.rows.supplier_switch_requests.push({ ...scope, id: ns.switch, site_id: ns.site, customer_site_id: ns.site, metering_point_id: ns.point, request_type: process === 'move_in' ? 'move_in' : 'switch', metadata, requested_start_date: requested, status: 'draft', confirmed_start_date: null, created_at: created })
+    this.rows.supplier_switch_requests.push({ ...scope, id: ns.switch, customer_contract_id: ns.contract, site_id: ns.site, customer_site_id: ns.site, metering_point_id: ns.point, request_type: process === 'move_in' ? 'move_in' : 'switch', metadata, requested_start_date: requested, status: 'draft', confirmed_start_date: null, created_at: created })
     this.rows.customer_supply_periods.push({ ...scope, id: ns.supply, customer_contract_id: ns.contract, metering_point_id: ns.point, status: 'draft', start_date: '2031-01-01', actual_start_date: null, market_start_at: null, market_state_version: 0, source_message_id: null })
   }
 
@@ -261,7 +262,8 @@ class FiniteQuery {
     this.filters.push({ kind: 'notNull', column, value }); return this
   }
   or(expression: string) {
-    if (!/^(customer_site_id|site_id)\.eq\.[a-f0-9-]+,(customer_site_id|site_id)\.eq\.[a-f0-9-]+$/i.test(expression)) this.boundary.deny(`or:${expression}`)
+    const customerWide = this.table === 'powers_of_attorney' && /^site_id\.eq\.([a-f0-9-]+),customer_site_id\.eq\.\1,and\(site_id\.is\.null,customer_site_id\.is\.null\)$/i.test(expression)
+    if (!customerWide && !/^(customer_site_id|site_id)\.eq\.[a-f0-9-]+,(customer_site_id|site_id)\.eq\.[a-f0-9-]+$/i.test(expression)) this.boundary.deny(`or:${expression}`)
     this.filters.push({ kind: 'or', column: '', value: expression }); return this
   }
   order(column: string, options: Row = {}) {
@@ -278,7 +280,11 @@ class FiniteQuery {
       if (filter.kind === 'is') return (row[filter.column] ?? null) === filter.value
       if (filter.kind === 'notNull') return row[filter.column] != null
       if (filter.kind === 'in') return (filter.value as unknown[]).includes(row[filter.column])
-      if (filter.kind === 'or') return String(filter.value).split(',').some(part => { const [column, , value] = part.split('.'); return row[column] === value })
+      if (filter.kind === 'or') {
+        const [sites, bothNull] = String(filter.value).split(',and(')
+        if (bothNull && row.site_id == null && row.customer_site_id == null) return true
+        return sites.split(',').some(part => { const [column, , value] = part.split('.'); return row[column] === value })
+      }
       return this.boundary.deny(`filter:${filter.kind}`)
     })
   }
@@ -287,6 +293,10 @@ class FiniteQuery {
     if (this.operation === 'select' && !readTables.has(this.table)) b.deny(`read:${this.table}`)
     if (this.operation !== 'select' && !writeOperations[this.table]?.includes(this.operation)) b.deny(`${this.operation}:${this.table}`)
     let selected = b.rows[this.table].filter(row => this.matches(row))
+    if (this.table === 'supplier_switch_requests' && b.concurrentSwitchChange &&
+        b.trace.some(call => call.table === this.table && call.limit !== 2)) {
+      selected = b.concurrentSwitchChange === 'removed' ? [] : selected.map(row => b.concurrentSwitchChange === 'reclassified' ? { ...row, metadata: { process_type: 'move_out' } } : { ...row, requested_start_date: null })
+    }
     if (this.operation === 'update') {
       // An exact existing own identity is required; no implicit success rows.
       if (!this.filters.some(filter => filter.kind === 'eq' && filter.column === 'id') || selected.length !== 1) b.deny(`update_scope:${this.table}`)
@@ -348,11 +358,11 @@ function setup(profile: Profile) {
   ports.from.mockImplementation(table => boundary.from(table))
   ports.rpc.mockImplementation((name, args) => boundary.rpc(name, args))
   ports.context.mockImplementation(async input => {
-    expect(input).toMatchObject({ companyId: n.company, environment: 'test', preferredRouteId: n.route, requestType: 'customer_masterdata', messageStandard: 'edifact' })
+    expect(input).toMatchObject({ companyId: n.company, environment: 'test', preferredRouteId: n.route, applicationReference: '23-DDQ-PRODAT', requestType: 'customer_masterdata', messageStandard: 'edifact' })
     return copy(boundary.routeContext)
   })
   ports.route.mockImplementation(async input => {
-    expect(input).toMatchObject({ companyId: n.company, actorUserId: n.actor, environment: 'test', messageFamily: 'PRODAT', messageCode: 'Z01' })
+    expect(input).toMatchObject({ companyId: n.company, actorUserId: n.actor, environment: 'test', messageFamily: 'PRODAT', messageCode: 'Z01', payload: { actorRole: 'supplier' } })
     expect(input.dataRequestId).toBe(n.request)
     return { decisionStatus: 'ready', communicationRouteId: n.route, edielRouteProfileId: n.profile, senderEdielId: '12345', receiverEdielId: '54321', senderSubAddress: null, receiverSubAddress: null, applicationReference: '23-DDQ-PRODAT', messageVersion: 'OBSOLETE-ROUTE-VERSION', blockingReasons: [], requiredAdminActions: [], receiverSource: 'finite immutable registry', payload: {} }
   })
@@ -373,23 +383,200 @@ function assertProcessReads() {
   const n = boundary.own
   const ownSite = boundary.trace.find(call => call.table === 'customer_sites' && call.filters.some(filter => filter.column === 'customer_id'))
   expect(ownSite?.filters).toEqual([{ kind: 'eq', column: 'id', value: n.site }, { kind: 'eq', column: 'company_id', value: n.company }, { kind: 'eq', column: 'customer_id', value: n.customer }])
-  const selectedSwitch = boundary.trace.find(call => call.table === 'supplier_switch_requests')
-  expect(selectedSwitch).toMatchObject({ orders: [{ column: 'created_at', ascending: false, nullsFirst: true }], limit: 1, rows: [{ id: n.switch, requested_start_date: '2027-07-15' }] })
+  const selectedSwitch = boundary.trace.find(call => call.table === 'supplier_switch_requests' && call.limit !== 2)
+  const contractBound = selectedSwitch?.columns.split(',').includes('customer_contract_id')
+  const tieBreak = contractBound ? [{ column: 'id', ascending: false, nullsFirst: true }] : []
+  expect(selectedSwitch).toMatchObject({ orders: [{ column: 'created_at', ascending: false, nullsFirst: true }, ...tieBreak], limit: contractBound ? 1001 : 1, rows: [{ id: n.switch, requested_start_date: '2027-07-15' }] })
   expect(selectedSwitch?.filters).toEqual([
     { kind: 'eq', column: 'company_id', value: n.company }, { kind: 'eq', column: 'customer_id', value: n.customer },
     { kind: 'or', column: '', value: `site_id.eq.${n.site},customer_site_id.eq.${n.site}` },
     { kind: 'in', column: 'status', value: ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'] },
   ])
-  const pointRead = boundary.trace.find(call => call.table === 'metering_points' && call.limit === 20 && call.filters.some(filter => filter.kind === 'or'))
+  const pointRead = boundary.trace.find(call => call.table === 'metering_points' && call.limit === (contractBound ? 1001 : 20) && call.filters.some(filter => filter.kind === 'or'))
   expect(pointRead?.rows.map(row => row.id)).toEqual([n.point])
   const contractRead = boundary.trace.find(call => call.table === 'customer_contracts' && call.filters.some(filter => filter.kind === 'in'))
-  expect(contractRead).toMatchObject({ limit: 1, orders: [{ column: 'signed_at', ascending: false, nullsFirst: false }], rows: [{ id: n.contract }] })
+  expect(contractRead).toMatchObject({ limit: contractBound ? 2 : 1, orders: [{ column: 'signed_at', ascending: false, nullsFirst: false }, ...tieBreak], rows: [{ id: n.contract }] })
 }
 
 beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(new Date(asOf)) })
 afterEach(() => { vi.useRealTimers() })
 
 describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer', profile => {
+  it('does not queue a request when the point belongs to another site', async () => {
+    setup(profile)
+    const request = boundary.rows.grid_owner_data_requests.find(row => row.id === boundary.own.request)!
+    request.metering_point_id = boundary.sibling.point
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it('does not queue a request with conflicting grid owners', async () => {
+    setup(profile)
+    const point = boundary.rows.metering_points.find(row => row.id === boundary.own.point)!
+    point.grid_owner_id = boundary.sibling.grid
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['same', 'different'])('holds ambiguity from a newer open case on %s contract', async kind => {
+    setup(profile)
+    const n = boundary.own
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === n.switch)!
+    boundary.rows.supplier_switch_requests.push({ ...row, id: id(99001), created_at: '2026-10-02T00:00:00Z',
+      customer_contract_id: kind === 'same' ? n.contract : id(99002) })
+    boundary.snapshot()
+    const result = await run()
+    expect(result.prepared).toBe(false)
+    expect(result.blockerReason).toContain('Z01 kräver ett entydigt val')
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['missing', 'different', 'conflicting'])('blocks a single open case with %s agreement linkage', async kind => {
+    setup(profile)
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === boundary.own.switch)!
+    if (kind === 'conflicting') row.contract_id = id(99002)
+    else row.customer_contract_id = kind === 'missing' ? null : id(99002)
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['different', 'revoked', 'no grid access'])('rejects a %s authorization document before drafting', async kind => {
+    setup(profile)
+    const n = boundary.own
+    if (kind === 'different') {
+      boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = boundary.sibling.authorization
+    } else {
+      if (kind === 'no grid access') boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.covers_grid_owner_data = false
+      else boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.revoked_at = '2026-10-01T10:00:00Z'
+    }
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each([true, false])('requires a ready contract without a document, readiness %s', async ready => {
+    setup(profile)
+    const n = boundary.own
+    boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = null
+    boundary.rows.customer_contract_lifecycle_readiness_v.find(row => row.customer_contract_id === n.contract)!.agreement_ready = ready
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(ready)
+    if (!ready) assertNoPhysicalEffects()
+  })
+
+  it('does not require access to supplier contract data for grid-owner information', async () => {
+    setup(profile)
+    boundary.rows.authorization_scopes.find(row => row.id === boundary.own.scope)!.covers_current_supplier_contract = false
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(true)
+  })
+
+  it.each(['site_id', 'customer_site_id', 'metering_point_id'])('holds conflicting switch %s', async column => {
+    setup(profile)
+    const row = boundary.rows.supplier_switch_requests.find(row => row.id === boundary.own.switch)!
+    row[column] = column === 'metering_point_id' ? boundary.sibling.point : boundary.sibling.site
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['removed', 'cleared', 'reclassified'] as const)('does not use a stale date after the switch was %s', async change => {
+    setup(profile)
+    boundary.concurrentSwitchChange = change
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['grant', 'contract'])('rechecks the actual persisted %s before transport', async kind => {
+    setup(profile)
+    const n = boundary.own
+    if (kind === 'contract') boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!.authorization_document_id = null
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    expect(check).toBeTypeOf('function')
+    await check!()
+    if (kind === 'grant') boundary.rows.authorization_scopes.find(row => row.id === n.scope)!.revoked_at = asOf
+    else boundary.rows.customer_contract_lifecycle_readiness_v.find(row => row.customer_contract_id === n.contract)!.agreement_ready = false
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+  })
+
+  it('keeps a complete agreement bound to its approved grid data scope without a POA', async () => {
+    setup(profile)
+    const n = boundary.own
+    const doc = boundary.rows.customer_authorization_documents.find(row => row.id === n.authorization)!
+    Object.assign(doc, {document_type: 'complete_agreement', power_of_attorney_id: null})
+    boundary.rows.powers_of_attorney = boundary.rows.powers_of_attorney.filter(row => row.id !== n.poa)
+    boundary.snapshot()
+    const result = await run()
+    expect(result.prepared, result.blockerReason ?? '').toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    await check!()
+    doc.customer_contract_id = null
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+    doc.customer_contract_id = n.contract
+    doc.status = 'archived'
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+  })
+
+  it('does not replace a POA lacking a document with a contract', async () => {
+    setup(profile)
+    const n = boundary.own
+    const request = boundary.rows.grid_owner_data_requests.find(row => row.id === n.request)!
+    request.authorization_document_id = null
+    object(request.request_payload).power_of_attorney_id = n.poa
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it.each(['site', 'contract', 'point', 'scope', 'document'])('rejects a contradictory POA %s before queue and before dispatch', async kind => {
+    setup(profile)
+    const n = boundary.own
+    const corrupt = () => {
+      const row = boundary.rows.powers_of_attorney.find(row => row.id === n.poa)!
+      if (kind === 'site') row.site_id = boundary.sibling.site
+      if (kind === 'contract') row.contract_id = boundary.sibling.contract
+      if (kind === 'point') row.metering_point_id = boundary.sibling.point
+      if (kind === 'scope') {
+        row.scope_summary = { scopes: ['supplier_switch'] }
+        row.signed_scope_snapshot = ['metering_data']
+      }
+      if (kind === 'document') row.document_id = boundary.sibling.authorization
+    }
+    expect((await run()).prepared).toBe(true)
+    const stored = boundary.rows.ediel_messages.find(row => row.id === n.message)!
+    const { z01SendAuthority } = await import('@/lib/ediel/production/z01SendAuthority')
+    const check = z01SendAuthority(stored as Parameters<typeof z01SendAuthority>[0])
+    await check!()
+    corrupt()
+    await expect(check!()).rejects.toThrow('Z01 stoppades')
+    ports.rpc.mockClear()
+    setup(profile)
+    corrupt()
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it('requires a verified point for a point-bound grant, including facility lookup', async () => {
+    setup(profile)
+    const n = boundary.own
+    const scope = { companyId:n.company, customerId:n.customer, siteId:n.site }
+    const { assertGridScope } = await import('@/lib/ediel/production/z01SendAuthority')
+    await assertGridScope(scope, null, n.authorization)
+    boundary.rows.powers_of_attorney.find(row => row.id === n.poa)!.metering_point_id = n.point
+    await expect(assertGridScope(scope, null, n.authorization)).rejects.toThrow('Z01 stoppades')
+    await expect(assertGridScope(scope, boundary.sibling.point, n.authorization)).rejects.toThrow('Z01 stoppades')
+    await assertGridScope(scope, n.point, n.authorization)
+  })
+
   it('stores its own physical tuple and queues the same source-bound message without business effects', async () => {
     setup(profile)
     const result = await run()

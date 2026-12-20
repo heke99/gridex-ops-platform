@@ -45,20 +45,21 @@ function qualifiedObject(v:unknown,received:bigint):Known|null{
   ||!isEvidenceRecord(v.original)||!isEvidenceRecord(v.term)||!isEvidenceRecord(v.purpose))return null
  const s=v.scope,c=s.customer as Record<string,unknown>,o=v.original,t=v.term,p=v.purpose
  if(!Number.isSafeInteger(s.lineIndex)||Number(s.lineIndex)<0||!text(s.objectId)
-  ||!['9','89'].includes(String(s.identityAgency))||!text(s.lineItemReference)
-  ||!text(c.id)||!text(c.qualifier,true)||!text(c.agency)||!['S17','S18'].includes(String(s.reason))
-  ||!['private','nonprivate'].includes(String(v.classification)))return null
+  ||(s.identityAgency!=='9'&&s.identityAgency!=='89')||!text(s.lineItemReference)
+  ||!text(c.id)||!text(c.qualifier,true)||!text(c.agency)||(s.reason!=='S17'&&s.reason!=='S18')
+  ||(v.classification!=='private'&&v.classification!=='nonprivate'))return null
  if(!['messageId','originIntentId','assignmentId','permissionId','acceptedAttemptId','evidenceId'].every(k=>isEvidenceUuid(o[k]))
   ||!hash(o.payloadHash)||!hash(o.evidenceSha256)||!Number.isSafeInteger(o.scopeBasisVersion)||Number(o.scopeBasisVersion)<1
   ||!text(o.evidenceVersion))return null
  const clocks=['originCreatedAt','sealedAt','acceptedObservedAt','evidenceReviewedAt','evidenceArchivedAt'].map(k=>parseSourceReceiptInstant(o[k]))
  if(clocks.some(clock=>clock===null||clock>received)||clocks[0]!>clocks[1]!||clocks[1]!>clocks[2]!
   ||clocks[4]!>clocks[3]!||clocks[3]!>clocks[0]!)return null
+ if((t.kind==='indefinite'&&Object.hasOwn(t,'endMinute'))||(p.kind==='absent'&&Object.hasOwn(p,'code')))return null
  if(t.kind!=='indefinite'&&(t.kind!=='bounded'||typeof t.endMinute!=='string'||!isProdatCalendarMinute(t.endMinute)))return null
- if(p.kind!=='absent'&&(p.kind!=='present'||!['B71','B72','B73','B74','B75','B76'].includes(String(p.code))))return null
- return {scope:{lineIndex:Number(s.lineIndex),objectId:s.objectId,identityAgency:String(s.identityAgency),
-  lineItemReference:s.lineItemReference,customer:{id:c.id,qualifier:c.qualifier,agency:c.agency},reason:s.reason as Scope['reason']},
-  classification:v.classification as Known['classification'],term:t.kind==='indefinite'?{kind:'indefinite'}:{kind:'bounded',endMinute:String(t.endMinute)},
+ if(p.kind!=='absent'&&(p.kind!=='present'||!text(p.code)||!['B71','B72','B73','B74','B75','B76'].includes(p.code)))return null
+ return {scope:{lineIndex:Number(s.lineIndex),objectId:s.objectId,identityAgency:s.identityAgency,
+  lineItemReference:s.lineItemReference,customer:{id:c.id,qualifier:c.qualifier,agency:c.agency},reason:s.reason},
+  classification:v.classification,term:t.kind==='indefinite'?{kind:'indefinite'}:{kind:'bounded',endMinute:String(t.endMinute)},
   purpose:p.kind==='absent'?{kind:'absent'}:{kind:'present',code:String(p.code)}}
 }
 export async function loadReceivedZ14ReportingContext(message:EdielMessageRow,actorUserId:string):Promise<ReceivedZ14ReportingContext|undefined>{
@@ -86,13 +87,22 @@ export async function loadReceivedZ14ReportingContext(message:EdielMessageRow,ac
    ||parseSourceReceiptInstant(born.sourceReceivedAt)!==received||parseSourceReceiptInstant(born.capturedAt)===null
    ||parseSourceReceiptInstant(born.capturedAt)!<received||parseSourceReceiptInstant(born.capturedAt)!>=(BigInt(Date.now())+BigInt(1))*BigInt(1000)
    ||!Number.isSafeInteger(b.evaluationUtcMs)||(BigInt(Number(b.evaluationUtcMs))+BigInt(1))*BigInt(1000)<=received
-   ||Number(b.evaluationUtcMs)>Date.now()||!['qualified','held'].includes(String(b.status))
-   ||!Array.isArray(b.objects)||b.objects.length>1000||!Array.isArray(b.heldObjects)||b.heldObjects.length>1000)return context
+   ||Number(b.evaluationUtcMs)>Date.now()||b.status!=='qualified'
+   ||!Array.isArray(b.objects)||!b.objects.length||b.objects.length>1000||!Array.isArray(b.heldObjects)||b.heldObjects.length>1000)return context
   const objects=b.objects.map((o:unknown)=>qualifiedObject(o,received))
   if(objects.some((o:Known|null)=>!o))return context
-  const qualified=objects as Known[],keys=qualified.map(o=>JSON.stringify(o.scope))
+  // The producer emits exactly one outcome per LIN. Never let contradictory
+  // evidence for a held line qualify it through a second object.
+  const qualified=objects as Known[],keys=qualified.map(o=>o.scope.lineIndex)
   if(new Set(keys).size!==keys.length)return context
-  data.objects=qualified;data.held=false
+  const heldLines=new Set<number>()
+  for(const entry of b.heldObjects){
+   if(!isEvidenceRecord(entry)||!isEvidenceRecord(entry.scope))return context
+   const index=entry.scope.lineIndex
+   if(typeof index!=='number'||!Number.isSafeInteger(index)||index<0)return context
+   heldLines.add(index)
+  }
+  data.objects=qualified.filter(o=>!heldLines.has(o.scope.lineIndex));data.held=false
   // Explicit held/missing own scopes remain unmatched below. They cannot clear
   // independently qualified siblings or be promoted from supplied sender data.
   return context

@@ -127,7 +127,11 @@ export async function processEdielOperationalMessage(params: {
   const message = await getEdielMessageById(params.edielMessageId)
   if (!message) throw new Error('Ediel-meddelandet hittades inte')
 
-  if (message.direction === 'inbound') {
+  const settlement = message.message_family === 'UTILTS' &&
+    (message.message_code === 'E31' || (message.message_code === 'S01' && message.environment === 'production'))
+  // An aggregate receipt held for review cannot be marked ready to answer
+  // merely because an external reference resembles an individual point.
+  const recordDecision = async () => {
     await recordInboundBusinessDecision(message).catch(async (error) => {
       await createEdielMessageEvent({
         actorUserId: params.actorUserId,
@@ -139,6 +143,8 @@ export async function processEdielOperationalMessage(params: {
       }).catch(() => null)
     })
   }
+
+  if (message.direction === 'inbound' && !settlement) await recordDecision()
 
   if (message.direction !== 'inbound') {
     await createEdielMessageEvent({
@@ -184,6 +190,16 @@ export async function processEdielOperationalMessage(params: {
       edielMessageId: message.id,
       testCaseCode: params.testCaseCode ?? null,
     })
+    if (settlement && utilts.internalReviewRequired) {
+      return passUtiltsFinalDecision(utilts, {
+        messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
+        summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'
+          : utilts.manualReviewReason === 'E16' ? 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.'
+          : utilts.manualReviewReason === 'E33' ? 'Egen mottagning som balansansvarig är spärrad. Bevaka kvittensfristen.'
+          : `${message.message_code} väntar på manuell granskning.`,
+      })
+    }
+    if (settlement) await recordDecision()
     // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
     return passUtiltsFinalDecision(utilts, {
       messageId: message.id,

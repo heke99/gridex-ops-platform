@@ -1040,7 +1040,7 @@ function confirmation(f: Fixture, change: (body:string[])=>string[]=body=>body, 
   return encode(f,change(body),true,ownReverseOriginalEnvelope)
 }
 async function receive(f: Fixture, raw: string) {
-  const mail=await seedOriginalMailboxNative(sql,literal,{ companyId:f.companyId,environment:'test',raw,smtpFrom:'synthetic@example.invalid' })
+  const mail=await seedOriginalMailboxNative(sql,literal,{ companyId:f.companyId,environment:'test',raw,reuseCompanyMailbox:true,smtpFrom:'synthetic@example.invalid' })
   const id=await createInboundEdielMessage({ companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',
     inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,parsed:mail.parsed })
   expect(id).toBeTruthy(); return (await getEdielMessageById(id!))!

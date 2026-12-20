@@ -30,11 +30,11 @@ beforeEach(()=>{
  io.rpc.mockImplementation(async(name:string)=>({data:name==='ediel_registry_dispatch_source_v1'?{...source(),companyId:company,communicationRouteId:routeId,routeProfileId:profileId,canonicalFamily:'AI',selectedApplicationReference:null}:source(),error:null}))
  io.from.mockImplementation((table:string)=>{
   let writing=false
-  const query:Record<string,unknown>={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),not:vi.fn().mockReturnThis(),limit:vi.fn().mockResolvedValue({data:table==='grid_owners'?[{id:gridId,company_id:company,name:'Local route label',platform_market_actor_id:actorId}]:[],error:null}),
-   maybeSingle:vi.fn().mockResolvedValue({data:table==='platform_actor_routes'?platform():table==='grid_owners'?{id:gridId,company_id:company,name:'Local route label',platform_market_actor_id:actorId}:route(),error:null}),
+  const query:Record<string,unknown>={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),not:vi.fn().mockReturnThis(),limit:vi.fn().mockResolvedValue({data:table==='grid_owners'?[{id:gridId,company_id:company,environment:'production',is_active:true,name:'Local route label',platform_market_actor_id:actorId}]:[],error:null}),
+   maybeSingle:vi.fn().mockResolvedValue({data:table==='platform_actor_routes'?platform():table==='grid_owners'?{id:gridId,company_id:company,environment:'production',is_active:true,name:'Local route label',platform_market_actor_id:actorId}:route(),error:null}),
    insert:vi.fn().mockImplementation(payload=>{writing=true;io.writes.push({table,payload});return query}),update:vi.fn().mockImplementation(payload=>{writing=true;io.writes.push({table,payload});return query}),
    single:vi.fn().mockImplementation(async()=>({data:{id:table==='communication_routes'?routeId:table==='ediel_route_profiles'?profileId:id(8)},error:null})),
-   then:(resolve:(result:unknown)=>unknown)=>Promise.resolve({data:writing?[]:table==='grid_owners'?[{id:gridId,company_id:company,name:'Local route label',platform_market_actor_id:actorId}]:[],error:null}).then(resolve)}
+   then:(resolve:(result:unknown)=>unknown)=>Promise.resolve({data:writing?[]:table==='grid_owners'?[{id:gridId,company_id:company,environment:'production',is_active:true,name:'Local route label',platform_market_actor_id:actorId}]:[],error:null}).then(resolve)}
   return query
  })
 })

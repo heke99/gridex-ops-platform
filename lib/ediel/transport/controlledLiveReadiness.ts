@@ -114,9 +114,10 @@ export function evaluateControlledLiveReadiness(input: ControlledLiveInput): Con
     if (certificate.tenantId !== t) reasons.push('certificate_tenant_mismatch')
     if (certificate.environment !== env) reasons.push('certificate_environment_mismatch')
     if (certificate.revoked) reasons.push('certificate_revoked')
+    // Match the S/MIME send gate. Agreement endpoints remain inclusive.
     const w = within(now, certificate.notBefore, certificate.notAfter)
     if (w === 'invalid') reasons.push('certificate_validity_invalid')
-    else if (w === 'outside') reasons.push('certificate_not_valid_now')
+    else if (w === 'outside' || now === certificate.notAfter.getTime()) reasons.push('certificate_not_valid_now')
     if (route && !(route.permittedCertificateFingerprints ?? []).includes(certificate.fingerprint))
       reasons.push('certificate_not_permitted_for_route')
   }

@@ -54,10 +54,13 @@ async function runtime(){
   if(name==='@/lib/supabase/service') return service
   if(blocked.has(name))return blocked.get(name)
   if(name==='crypto'||name==='node:crypto')return crypto
-  assert(name.startsWith('@/lib/ediel/')||name.startsWith('.')||name===headerNegativeIntake||name===pureStockholmTime,`Unexpected dependency:${name}`)
+  // Only route configuration may load this pure microsecond comparator.
+  const profileClock = name === '@/lib/time/instantMicros' && parent.identifier === path.join(root, 'lib/ediel/config.ts')
+  assert(name.startsWith('@/lib/ediel/')||name.startsWith('.')||name===headerNegativeIntake||name===pureStockholmTime || profileClock,`Unexpected dependency:${name}`)
   const base=name.startsWith('@/')?path.join(root,name.slice(2)):path.resolve(path.dirname(parent.identifier),name)
   const file=['.ts','/index.ts'].map(ext=>base+ext).find(fs.existsSync)
-  assert(file&&(file.startsWith(path.join(root,'lib/ediel/'))||file===pureStockholmTimeFile||file===headerNegativeIntakeFile),'Only actual Ediel source is loaded')
+  assert(file&&(file.startsWith(path.join(root,'lib/ediel/'))||file===pureStockholmTimeFile||
+    (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) ||file===headerNegativeIntakeFile),'Only actual Ediel source is loaded')
   if(!modules.has(file))modules.set(file,new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{identifier:file}))
   return modules.get(file)
  })
@@ -177,7 +180,7 @@ const invoiceeFacts=[{meteringPointId:'OBJECT',identityAgency:'9',endUser:{ident
 for(const requestAck of [undefined,false,true])test(`compatibility builder emits source-valid BGM and explicit requested ACK (${String(requestAck)})`,async()=>{
  // Fixed synthetic source: this CUSTOMER has no selected address. This fact is
  // independent of the BGM/ACK output exercised below.
- const a=await api,result=a.buildProdatMessage({dependentConditionFacts:{invoiceeObjects:invoiceeFacts,endUserAddressObjects:[{meteringPointId:'OBJECT',identityAgency:'9',endUser:{id:'CUSTOMER',qualifier:'',agency:'89'},availability:'unavailable',addressLines:[],source:{kind:'caller_selection',companyId:'test',reference:'synthetic-document-ack-fixture'}}]},companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'OBJECT'},customer:{id:'CUSTOMER',idAgency:'89',name:'Customer'},dates:{createdAt:'2026-09-17T12:00:00Z',startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE'},requestAck,environment:'test'})
+ const a=await api,result=a.buildProdatMessage({dependentConditionFacts:{invoiceeObjects:invoiceeFacts,endUserAddressObjects:[{meteringPointId:'OBJECT',identityAgency:'9',endUser:{id:'CUSTOMER',qualifier:'',agency:'89'},availability:'unavailable',addressLines:[],source:{kind:'caller_selection',companyId:'test',reference:'synthetic-document-ack-fixture'}}]},companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'OBJECT'},customer:{id:'CUSTOMER',idAgency:'89',name:'Customer'},dates:{createdAt:'2026-09-17T12:00:00Z',startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE',Z05:'TES',ANJ:'AUTH'},requestAck,environment:'test'})
  const bgm=a.tokenizeEdifact(result.rawEdifact).segments.find(s=>s.tag==='BGM')
  assert.equal(bgm.raw,`BGM+Z03+DOC?+1+9+${requestAck===false?'NA':'AB'}`)
 })

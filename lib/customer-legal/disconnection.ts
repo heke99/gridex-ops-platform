@@ -1,0 +1,84 @@
+import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
+import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
+import { socialServicesNoticeGaps, type SocialServicesNotice } from './obligations'
+
+type Scope = {
+  company: string, customer: string, contract: string, point: string, matter: string, municipality: string
+}
+type Payment = {
+  demand: string, noticeFor: string, servedDemand: string, notice: SocialServicesNotice,
+  simultaneousDispatchVerified: boolean, servedOn: string, alternativesInTime: boolean,
+  warning: boolean, unpaid: boolean, disputed: boolean,
+  lastDayRule: 'shift' | 'unchanged' | 'unknown',
+  municipalResponse: 'no_undertaking' | 'written_undertaking' | 'unknown'
+}
+
+// Authenticated, scoped evidence for one assessment, including any decision on
+// applicability across LJAN. Never infer these facts from a customer match.
+export type ConsumerReview = {
+  scope: Scope, source: string, assessedOn: string, applicableLawReviewed: boolean,
+  complaint: 'none' | 'answered' | 'unanswered', resolution: 'none' | 'closed' | 'pending',
+  complaintAbuseEstablished?: boolean, resolutionAbuseEstablished?: boolean,
+  material: boolean, requestedOn: string, remedyBy: string, individualPeriodVerified: boolean,
+  remedied: boolean, seriousHarmRisk: boolean, harmExceptionEstablished?: boolean,
+  firstWarning: boolean, cause: 'payment' | 'other', payment: Payment | null
+}
+
+const keys = ['company', 'customer', 'contract', 'point', 'matter', 'municipality'] as const
+const present = (value: unknown) => typeof value === 'string' && value.trim().length > 0
+function validDay(value: string) {
+  try { return strictIsoDate(value) === value && value >= '2026-01-01' } catch { return false }
+}
+
+// C01–08. Internal triage only. An expired period never authorizes an action.
+export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerReview | null) {
+  const change = '2027-01-01'
+  const actionRule = !validDay(on) ? null : on < change ? 'C01' : 'C05'
+  const result = (reason: string, status: 'held' | 'manual_review' = 'held') =>
+    ({ status, actionRule, reason, canDisconnect: false, canSend: false })
+  if (!actionRule || !facts || !present(facts.source) || facts.assessedOn !== on || facts.applicableLawReviewed !== true
+    || !keys.every(key => present(scope[key]) && scope[key] === facts.scope?.[key])
+    || !/^\d{4}$/.test(scope.municipality)) return result('basis')
+
+  const complaintClear = facts.complaint === 'none' || facts.complaint === 'answered'
+    || (facts.complaint === 'unanswered' && facts.complaintAbuseEstablished === true)
+  const resolutionClear = facts.resolution === 'none' || facts.resolution === 'closed'
+    || (facts.resolution === 'pending' && facts.resolutionAbuseEstablished === true)
+  if (!complaintClear || !resolutionClear) return result(actionRule)
+
+  const remedyRule = facts.requestedOn < change ? 'C02' : 'C06'
+  if (facts.material !== true || facts.individualPeriodVerified !== true || facts.remedied !== false
+    || !validDay(facts.requestedOn) || !validDay(facts.remedyBy)
+    || facts.requestedOn > facts.remedyBy || facts.remedyBy >= on
+    || !(facts.seriousHarmRisk === false || (facts.seriousHarmRisk === true && facts.harmExceptionEstablished === true))) {
+    return result(remedyRule)
+  }
+  if (facts.cause === 'other') {
+    return result(remedyRule, facts.firstWarning === true && facts.payment === null ? 'manual_review' : 'held')
+  }
+  const p = facts.payment
+  if (facts.cause !== 'payment' || !p?.notice || !present(p.demand) || p.servedDemand !== p.demand
+    || !validDay(p.servedOn) || p.servedOn <= facts.remedyBy || p.servedOn > on
+    || p.alternativesInTime !== true || p.warning !== true) return result('service')
+  const servedRule = p.servedOn < change ? 'C03' : 'C07'
+  const nominal = addCalendarDays(p.servedOn, 21)
+  // K08 is a separate determination. Only shift on explicit evidence.
+  let deadline: string
+  try {
+    if (p.lastDayRule === 'shift') deadline = shiftToBusinessDay(nominal)
+    else if (p.lastDayRule === 'unchanged' && validDay(nominal)) deadline = nominal
+    else return { ...result('K08'), servedRule, nominal }
+  } catch { return { ...result('K08'), servedRule, nominal } }
+
+  const notice = p.notice
+  const sent = notice.paymentDemandSentOn
+  const noticeRule = sent < change ? 'C04' : 'C08'
+  const evidence = { servedRule, noticeRule, nominal, deadline }
+  if (p.noticeFor !== p.demand || notice.municipalityCode !== scope.municipality
+    || !validDay(sent) || sent <= facts.remedyBy || sent > p.servedOn
+    || p.simultaneousDispatchVerified !== true || notice.protectedCustomer !== false
+    || notice.chosenMeasure !== 'avbrott' || socialServicesNoticeGaps({ consumer: true, notice }).length > 0
+    || p.municipalResponse !== 'no_undertaking') return { ...result(noticeRule), ...evidence }
+  if (on <= deadline || p.unpaid !== true || p.disputed !== false) return { ...result(servedRule), ...evidence }
+  return { ...result(servedRule, 'manual_review'), ...evidence }
+}

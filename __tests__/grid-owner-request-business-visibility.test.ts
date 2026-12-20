@@ -6,9 +6,9 @@ const ids = vi.hoisted(() => ({
   actor: '66000000-0000-4000-8000-000000000001', company: '66000000-0000-4000-8000-000000000002',
   anotherCompany: '66000000-0000-4000-8000-000000000003', request: '66000000-0000-4000-8000-000000000004',
 }))
-const io = vi.hoisted(() => ({ platform: false, companyId: ids.company, permissions: ['metering.write'], failed: false }))
+const io = vi.hoisted(() => ({ forecast: false, state: "pending", origin: "staff_bulk_metering_v1", cancelled: false, monthly: false, platform: false, companyId: ids.company, permissions: ['metering.write'], failed: false }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: () => { throw new Error('An ordinary non-metering request must not read E66 history') } } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string) => { if ((io.monthly || io.forecast) && name === 'gridex_read_e66_request_correlation_reviews_v1') return {data: [], error: null}; throw new Error('An ordinary non-metering request must not read E66 history') } } }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ permissions: io.permissions, userId: ids.actor }) }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ isPlatformAdmin: io.platform, companyId: io.companyId }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('header', null, title) }))
@@ -22,13 +22,21 @@ vi.mock('@/lib/cis/db', () => ({ listOutboundDispatchEventsByRequestIds: async (
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: ids.actor, email: 'operator@example.test' } } }) },
   from: (table: string) => {
-    const data = table === 'grid_owner_data_requests' ? { id: ids.request, customer_id: 'synthetic-customer', company_id: ids.company, status: io.failed ? 'failed' : 'pending', failure_reason: io.failed ? 'STORED-NETOWNER-TRANSPORT-DIAGNOSTIC' : null, authorization_document_id: 'synthetic-document', request_scope: 'RAW-REQUEST-SCOPE', notes: 'Kunden behöver komplettera fullmakten.', created_at: '2026-11-15T08:00:00Z', request_payload: { marker: 'RAW-REQUEST-MARKER' }, response_payload: { marker: 'RAW-RESPONSE-MARKER' } } : table === 'customer_authorization_documents' ? { id: 'synthetic-document', title: 'Signerad fullmakt', file_name: 'fullmakt.pdf' } : []
+    const data = table === 'grid_owner_data_requests' ? { id: ids.request, customer_id: 'synthetic-customer', company_id: ids.company, status: io.cancelled ? 'cancelled' : io.failed ? 'failed' : io.state, failure_reason: io.failed ? 'STORED-NETOWNER-TRANSPORT-DIAGNOSTIC' : null, authorization_document_id: 'synthetic-document', request_scope: io.monthly || io.forecast ? 'meter_values' : 'RAW-REQUEST-SCOPE', notes: 'Kunden behöver komplettera fullmakten.', created_at: '2026-11-15T08:00:00Z', request_payload: io.monthly ? {
+      billing_month: '2026-07', time_zone: 'Europe/Stockholm',
+      requested_period_start: '2026-06-30T22:00:00.000Z', requested_period_end: '2026-07-31T22:00:00.000Z',
+    } : io.forecast ? { requestedMessageCode: 'S02' } : { marker: 'RAW-REQUEST-MARKER' },
+    ...(io.monthly ? {
+      metering_point_id: 'point', automation_origin: io.origin,
+      automation_key: `meter-values:${ids.company}:point:2026-07`,
+      requested_period_start:'2026-06-30', requested_period_end:'2026-07-31',
+    } : {}), response_payload: { marker: 'RAW-RESPONSE-MARKER' } } : table === 'customer_authorization_documents' ? { id: 'synthetic-document', title: 'Signerad fullmakt', file_name: 'fullmakt.pdf' } : []
     const q = { select: () => q, eq: () => q, order: () => q, maybeSingle: async () => ({ data, error: null }), then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve) }
     return q
   },
 }) }))
 import Page from '@/app/admin/operations/grid-owner-requests/[id]/page'
-beforeEach(() => { io.platform = false; io.companyId = ids.company; io.permissions = ['metering.write']; io.failed = false; vi.stubGlobal('React', React) })
+beforeEach(() => { io.state = 'pending'; io.forecast = false; io.origin = 'staff_bulk_metering_v1'; io.cancelled = false; io.monthly = false; io.platform = false; io.companyId = ids.company; io.permissions = ['metering.write']; io.failed = false; vi.stubGlobal('React', React) })
 it('omits payloads and technical controls from server HTML for an ordinary company', async () => {
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: ids.request }) }))
   if (process.env.GRIDEX_UI_FIXTURE_DIR) fs.writeFileSync(`${process.env.GRIDEX_UI_FIXTURE_DIR}/grid-owner-company.html`, html)
@@ -43,7 +51,8 @@ it('retains raw diagnostics in a collapsed superadmin disclosure', async () => {
   if (process.env.GRIDEX_UI_FIXTURE_DIR) fs.writeFileSync(`${process.env.GRIDEX_UI_FIXTURE_DIR}/grid-owner-platform.html`, html)
   expect(html).toContain('RAW-REQUEST-MARKER')
   expect(html).toContain('RAW-RESPONSE-MARKER')
-  expect(html).toContain('Förbered E73')
+  // The diagnostic fixture uses RAW-REQUEST-SCOPE, rejected by the supplier queue.
+  expect(html).not.toContain('Förbered E73')
   expect(html).toMatch(/<details[^>]*><summary[^>]*>Tekniska uppgifter/)
 })
 it('denies a direct link to a request from another company', async () => {
@@ -72,4 +81,65 @@ it('keeps the saved transport diagnostic in platform HTML and the safe failed-re
   io.platform = true
   const platform = renderToStaticMarkup(await Page({ params }))
   expect(platform).toContain('STORED-NETOWNER-TRANSPORT-DIAGNOSTIC')
+})
+
+it.each([false,true])('shows the Swedish request month for platform=%s', async platform => {
+  io.platform = platform
+  io.monthly = true
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: ids.request }) }))
+  expect(html).toContain(platform
+    ? '2026-07-01 → 2026-07-31'
+    : 'Period: 2026-07-01 – 2026-07-31')
+  if (io.cancelled) expect(html).not.toContain('Förbered E73')
+  expect(html).toContain('2026-07-01')
+  expect(html).toContain('2026-07-31')
+  if (!platform) expect(html).not.toContain('2026-06-30')
+})
+
+it('offers the supplier request without a prohibited outgoing E66 action', async () => {
+  io.origin = 'metering_market_data_autopilot_v1'
+  io.platform = true
+  io.monthly = true
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: ids.request }) }))
+  expect(html).toContain('Förbered E73')
+  expect(html).not.toContain('Förbered E66')
+  expect(html).not.toContain('name="quantity"')
+})
+
+it.each([false,true])('preserves Stockholm history after cancellation for platform=%s', async platform => {
+  io.platform = platform
+  io.monthly = true
+  io.origin = 'metering_market_data_autopilot_v1'
+  io.cancelled = true
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: ids.request }) }))
+  expect(html).toContain(platform
+    ? '2026-07-01 → 2026-07-31'
+    : 'Period: 2026-07-01 – 2026-07-31')
+  if (io.cancelled) expect(html).not.toContain('Förbered E73')
+  expect(html).toContain('2026-07-01')
+  expect(html).toContain('2026-07-31')
+  if (!platform) expect(html).not.toContain('2026-06-30')
+})
+
+it.each(['staff_bulk_metering_v1','customer_document_e73_calendar_v1'])('keeps %s in the dispatch flow that has the required token or environment',async origin=>{
+  io.platform=true
+  io.monthly=true
+  io.origin=origin
+  const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:ids.request})}))
+  expect(html).not.toContain('Förbered E73')
+})
+
+it.each(['sent','failed','received','rejected','cancelled'])('offers no new E73 for %s requests',async state=>{
+  io.platform = true
+  io.forecast = true
+  io.state = state
+  const html = renderToStaticMarkup(await Page({params: Promise.resolve({id:ids.request})}))
+  expect(html).not.toContain('Förbered E73')
+})
+it('keeps S02 forecast requests free from E66 promises',async()=>{
+  io.platform = true
+  io.forecast = true
+  const html = renderToStaticMarkup(await Page({params:Promise.resolve({id:ids.request})}))
+  expect(html).toContain('Förbered E73')
+  expect(html).not.toContain('Nätägaren svarar med mätvärden i E66')
 })

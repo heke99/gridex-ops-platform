@@ -1,4 +1,4 @@
-import { addCalendarDays } from '@/lib/time/stockholm'
+import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 
 /**
  * Owner decision 2026-12-03: the customer's payment period is counted from the day the invoice is actually sent.
@@ -17,6 +17,10 @@ export function isConsumerInvoiceCustomer(customer: { customer_type?: unknown } 
   return customer?.customer_type !== 'business'
 }
 
+function calendarDay(value: unknown): value is string {
+  try { return strictIsoDate(value) === value } catch { return false }
+}
+
 export function requiredInvoiceDueDate(input: {
   sendDate: string
   paymentDays: number
@@ -24,10 +28,11 @@ export function requiredInvoiceDueDate(input: {
   /** An active documented deviation from the 28th main rule applies to this customer on the send date. */
   documentedDeviation?: boolean
 }): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.sendDate) || !Number.isInteger(input.paymentDays) || input.paymentDays < 0) {
+  if (!calendarDay(input.sendDate) || !Number.isSafeInteger(input.paymentDays) || input.paymentDays < 0) {
     throw new Error('Förfallodagen kan inte beräknas utan giltigt utskicksdatum och betalvillkor.')
   }
   const due = addCalendarDays(input.sendDate, Math.max(input.paymentDays, INVOICE_MINIMUM_PAYMENT_DAYS))
+  strictIsoDate(due)
   if (!input.consumer || input.documentedDeviation === true || Number(due.slice(8, 10)) >= CONSUMER_EARLIEST_DUE_DAY_OF_MONTH) return due
   return `${due.slice(0, 8)}${CONSUMER_EARLIEST_DUE_DAY_OF_MONTH}`
 }
@@ -56,6 +61,9 @@ export function verifiedRecordedDueDate(input: {
 
 /** Whole calendar days from send date to due date, for providers that take a payment condition in days. */
 export function paymentPeriodDays(sendDate: string, dueDate: string): number {
+  if (!calendarDay(sendDate) || !calendarDay(dueDate)) {
+    throw new Error('Betalningstiden kräver giltiga kalenderdatum.')
+  }
   return Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${sendDate}T00:00:00Z`)) / 86_400_000)
 }
 
@@ -67,7 +75,7 @@ export function paymentPeriodTooShortMessage(error: { message?: string; details?
   let required: string | null = null
   try {
     const parsed = JSON.parse(error.details ?? '') as { requiredDueDate?: unknown }
-    if (typeof parsed.requiredDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.requiredDueDate)) required = parsed.requiredDueDate
+    if (calendarDay(parsed.requiredDueDate)) required = parsed.requiredDueDate
   } catch { /* the stable message below still blocks the approval */ }
   return required
     ? `Fakturans betalningstid är kortare än den som gäller. Förfallodagen måste vara tidigast ${required} om fakturan skickas i dag. Uppdatera utkastet och attestera igen.`

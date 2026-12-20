@@ -6,7 +6,7 @@ import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactToken
 import forge from 'node-forge'
 import { parseCmsRecipientCertificates } from './cmsRecipientSet'
 import { execFile } from 'child_process'
-import { createHash } from 'crypto'
+import { createHash, randomInt } from 'crypto'
 import { promisify } from 'util'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -289,7 +289,7 @@ export function buildMultipartValidationBase64Mime(params: {
   decodedPayload: string
   encoding: BufferEncoding
 }): Buffer {
-  const boundary = `gridex_ediel_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  const boundary = `gridex_ediel_${Date.now()}_${randomInt(36 ** 8).toString(36).padStart(8, '0')}`
   const payloadBase64 = encodeBase64Mime(encodeMimePayload(params.decodedPayload, params.encoding, isEdifactMimeContent(params.contentType)))
   const headers = [
     `From: ${sanitizeMimeHeader(params.from)}`,
@@ -410,7 +410,7 @@ export function encryptSmimeEnvelopedDataWithForge(params: {
 
 export function buildAsciiMessageId(): string {
   const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
-  const random = Math.random().toString(36).slice(2, 10)
+  const random = randomInt(36 ** 8).toString(36).padStart(8, '0')
   const smtpFromDomain = process.env.EDIEL_SMTP_FROM?.split('@')[1]
   const domain = String(process.env.EDIEL_MESSAGE_ID_DOMAIN ?? process.env.EDIEL_MAIL_DOMAIN ?? smtpFromDomain ?? 'ediel.local').trim().toLowerCase()
   return `<ediel-${stamp}-${random}@${domain || 'ediel.local'}>`

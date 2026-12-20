@@ -64,6 +64,43 @@ it('pages the Z04L candidates with the key (sent_at, id) until a short page', as
   ])
 })
 
+it('keeps scanning Z04L pages when PostgreSQL microseconds advance but UUIDs decrease', async () => {
+  io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
+  const rows = [
+    { ...z03(4), sent_at: '2027-01-01T10:00:00.123001+01:00' },
+    { ...z03(3), sent_at: '2027-01-01T09:00:00.123002Z' },
+    { ...z03(5), company_id: id(9), sent_at: '2027-01-01T09:00:00.123002+00:00' },
+  ]
+  candidates = rows.map(row => [row])
+  const result = await createInboundOverdueTasks({ checkedAt, limit: 1, z04MaxPages: 4 })
+  expect(result).toMatchObject({ z04Overdue: 3, deferred: [], unavailable: [], failedWrites: 0 })
+  const pages = io.rpc.mock.calls.filter(([name]) => name === 'gridex_z04l_watch_candidates_v1')
+  expect(pages.map(([, args]) => [args.p_after_sent_at, args.p_after_id])).toEqual([
+    [null, null], ...rows.map(row => [row.sent_at, row.id]),
+  ])
+  const writes = io.rpc.mock.calls.filter(([name]) => name === 'gridex_record_z04l_overdue_task_v1')
+  expect(writes.map(([, args]) => [args.p_company_id, args.p_request_id]))
+    .toEqual(rows.map(row => [row.company_id, row.id]))
+})
+
+it('rejects a backwards Z04L cursor even when its UUID increases within the millisecond', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
+    candidates = [
+      [{ ...z03(3), sent_at: '2027-01-01T09:00:00.123002Z' }],
+      [{ ...z03(4), sent_at: '2027-01-01T09:00:00.123001Z' }],
+      [z03(5)],
+    ]
+    const result = await createInboundOverdueTasks({ checkedAt, limit: 1 })
+    expect(result).toMatchObject({ unavailable: ['z04_overdue'], deferred: [] })
+    expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_z04l_watch_candidates_v1')).toHaveLength(2)
+    expect(String(error.mock.calls[0]?.[0])).toContain('z04l_cursor_stalled')
+  } finally {
+    error.mockRestore()
+  }
+})
+
 it('reports the rest as deferred when the page limit is reached', async () => {
   io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
   candidates = [[z03(3), z03(4)], [z03(5), z03(6)], [z03(7)]]

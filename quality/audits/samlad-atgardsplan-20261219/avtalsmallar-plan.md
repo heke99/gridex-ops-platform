@@ -183,3 +183,29 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
   - Automatiskt utskick sker nu bara när avtalat sändsätt (e-post), produkt och pris efter slutet samt verifierad avsändare är kända. Annars blir det en uppgift med uppgifterna ifyllda.
   - En bolagsinställning anger vilken produkt som gäller efter ett tidsbestämt avtal.
   - Codex-filen ändras genom en patch.
+
+## 11. Ägarkrav 2026-12-20: uppgifter vid utskick följer med hela vägen (nästa steg)
+
+- **Anläggnings-ID vid utskick:**
+  - När personalen skickar ett avtal och fyller i anläggnings-ID (eller ändrar ett saknat värde i förhandsvisningen) kommer det automatiskt in i avtalet.
+  - Det registreras samtidigt på kunden, på kundens anläggning och mätpunkt hos rätt bolag. Det får aldrig skriva över ett annat värde utan att personalen bekräftar det.
+  - Det följer med in i leverantörsbytet, så bytet använder samma anläggnings-ID som avtalet.
+- **Samma sak för fullmakt, namn och övriga uppgifter:** det som anges vid utskick och signering följer med till nätägaren (fullmakten, kundens namn, personnummer eller org.nr och adress). Ingen uppgift ska behöva skrivas in två gånger.
+- **Manuellt registrerade kunder:** signerade avtal och fullmakter ska kunna laddas upp, både när kunden läggs in och senare från kundkortet. Uppladdningen ska arkiveras med hash, synas under kundkortet och gå att använda för leverantörsbytet och mot nätägaren.
+- **Läget i koden (kontrollerat 2026-12-20):**
+  - Mallarna har redan fälten `anlaggning.id`, `anlaggning.omrades_id`, `anlaggning.elomrade` och `anlaggning.adress`.
+  - Avtalsuppgifterna läser anläggnings-ID från kundens anläggning eller mätpunkt, men ett värde som anges vid utskick skrivs ännu inte tillbaka till kunden.
+  - Kundintaget har fält för anläggnings-ID och uppladdning av signerat avtal och fullmakt.
+  - Att uppladdade avtal mejlas till kunden ligger i patch 30.
+  - Det som ska byggas och kontrolleras: tillbakaskrivningen till kunden vid utskick, kopplingen till leverantörsbytet, att uppgifterna följer med till nätägaren, och uppladdning från kundkortet för befintliga manuella kunder.
+
+### 11.1 Ägarbeslut 2026-12-20: anläggnings-ID, områdes-ID och elområde är inte obligatoriska
+
+- **Inte obligatoriska:** anläggnings-ID, områdes-ID och elområde behöver inte finnas när avtalet skickas eller signeras. Saknas de hämtas uppgifterna från nätägaren med stöd av fullmakten. Systemet gör det automatiskt.
+- **Obligatoriska:** anläggningsadress, postnummer och ort. Systemet behöver dem för att hitta rätt nätägare och sedan sköta resten automatiskt.
+- **Ändringar när arbetet återupptas:**
+  - `anlaggning.id`, `anlaggning.omrades_id` och `anlaggning.elomrade` ändras från obligatoriska (`requiredIn: ALL` i `lib/contract-documents/fields.ts`) till frivilliga.
+  - Mallarna skriver ut värdet när det finns, annars en text om att uppgiften hämtas från nätägaren med stöd av fullmakten.
+  - Utskicket stoppas inte av att de saknas: `documentFacts` och signeringsflödet i steg C.
+  - Anläggningsadress, postnummer och ort är kvar som obligatoriska.
+- **Flöde efter signering:** adressen ger nätägaren, via den befintliga adressmatchningen (`lib/energy/pendingExactAddressResolution.ts`, `gridOwnerRequests.ts`). Därefter begärs saknade anläggningsuppgifter med fullmakten (`lib/customer-operations/facilityLookupAutomation.ts`). Svaret registreras på kunden och används i leverantörsbytet. Det kontrolleras att kedjan går hela vägen automatiskt, och luckor byggs.

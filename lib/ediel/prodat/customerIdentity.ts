@@ -126,6 +126,12 @@ export function resolveSwedishProdatEndUserExport(input: {
   country: string
   sourceContextId: string | null
 } {
+  // An ordinary projection can predate protection. This draft path has no
+  // proof that an alternative identity belongs to the receiving network.
+  const protection = input.customer?.protected_identity
+  if (protection != null && protection !== false) {
+    throw new Error('prodat_protected_identity_source_required')
+  }
   const masterdata = input.customerMasterdata
   if (masterdata) {
     const nameLines = [...masterdata.endUserMasterdata.nameParts]

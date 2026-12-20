@@ -1,0 +1,349 @@
+import { inferEdielFileName } from '@/lib/ediel/classify'
+import { buildInnerEdifactMimeForSmime, buildSinglePartEdielBase64Mime, sanitizeMimeToken } from '@/lib/ediel/transport/index.part-1'
+
+import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('@/lib/supabase/service', () => {
+  const originals = new Map<string, Blob>()
+  return { supabaseService: {
+    rpc: async (name:string) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
+      ? {data:{companyId:'a',environment:'test',messageId:'m',controlled:false},error:null} : {error:null},
+    storage: { from: () => ({
+      upload: async (path: string, data: Buffer) => {
+        if (originals.has(path)) throw new Error('duplicate storage key')
+        originals.set(path, new Blob([new Uint8Array(data)]))
+        return { error: null }
+      },
+      download: async (path: string) => ({ data: originals.get(path) }),
+    }) },
+    from: (table: string) => {
+      if (table === 'customer_protected_identities') {
+        return { select: (column: string) => ({
+          eq: (tenantKey: string, company: string) => {
+            expect(tenantKey).toBe('company_id')
+            return { eq: (key: string, customer: string) => ({
+              is: (state: string, value: null) => ({
+                limit: (cap: number) => protection(company,table,column,key,customer,state,value,cap),
+              }),
+            }) }
+          },
+        }) }
+      }
+      if (table === 'customer_contracts' || table === 'supplier_switch_requests') {
+        const scope = {company_id:'a', customer_id:'customer', site_id:'site', metering_point_id:'point', requested_start_date:'2027-01-15'}
+        const data = table === 'customer_contracts' ? {...scope,id:'contract',status:'signed',requested_start_mode:'specific_date'}
+          : {...scope,id:'switch',grid_owner_id:'owner',customer_contract_id:'contract',status:'queued',lifecycle_blocked:false,outbound_z03_message_id:'m',request_type:'switch',prodat_variant:'L',prodat_reason:'Z22'}
+        const filters: Record<string, string> = {}
+        return {select(){return this},eq(key:string,value:string){filters[key]=value;return this},async maybeSingle(){
+          expect(filters.company_id).toBe(scope.company_id)
+          return {data,error:null}
+        }}
+      }
+      if (table === 'ediel_message_payloads') {
+        return { insert: (row: { company_id: string }) => ({
+          select: () => ({ single: async () => ({ data: { id: row.company_id } }) }),
+        }) }
+      }
+      if (table !== 'ediel_messages') throw new Error(table)
+      const match: Record<string, string> = {}
+      return {
+        select() { return this },
+        eq(key: string, value: string) { match[key] = value; return this },
+        maybeSingle: async () => ({ data: { ...match, direction: 'outbound' } }),
+      }
+    },
+  } }
+})
+
+const attempt = vi.hoisted(() => ({ route: vi.fn(), accepted: vi.fn() }))
+vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: attempt.accepted }))
+vi.mock('@/lib/ediel/production/sendValidationSources', () => ({ readFreshEdielSendValidationSources: attempt.route }))
+
+vi.mock('@/lib/ediel/transport/productionRecipient', () => ({ assertNoConfiguredPortalRecipient: vi.fn() }))
+vi.mock('@/lib/ediel/utilts/positiveAckAuthority', () => ({assertUtiltsPositiveAckAuthorityForSend:async () => {}}))
+// These tests exercise the transport gates only. No real CMS or SMTP I/O.
+const selectRecipient = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
+  resolveOutboundRecipientCertificate:selectRecipient,
+}))
+vi.mock('@/lib/ediel/security/crl/crlSendGate', () => ({assertCrlAllowsEncryptedSend:async () => {}}))
+vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({inspectCmsRecipientCertificateSet:() => ({expectedReceiverPresent:true})}))
+const mailboxGate = vi.hoisted(() => ({active:true,replyTo:'sender@example.invalid'}))
+const ackRoute = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/config', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/config')>(), resolveQueuedEdielAckRoute:ackRoute,
+}))
+const av07 = vi.hoisted(() => ({ check: vi.fn(), profile:vi.fn(), fence: vi.fn(), repair: vi.fn() }))
+vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', () => ({ assertSealedE73Agreement: av07.check }))
+vi.mock('@/lib/ediel/transport/acceptedProjectionRepair', () => ({ repairAcceptedEdielMessageProjection: av07.repair }))
+vi.mock('@/lib/ediel/testing/negativeFixtureAuthority', () => ({ resolveSourceQualifiedNegativeFixtureForMessage: async () => null }))
+vi.mock('@/lib/ediel/rulebook/sendGuards', () => ({ assertRegistryRulebookAllowsSend: async () => null }))
+vi.mock('@/lib/ediel/core/sourceRulePackEvidence', () => ({ captureEdielSourceRulePackEvidence: async () => null }))
+vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({ sendCorrectionFencedEmail: av07.fence }))
+vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => {}, getEdielRouteProfileByCommunicationRouteId:av07.profile }))
+vi.mock('@/lib/ediel/transport/smtpFromMailbox', () => ({
+  resolveBoundAckSmtpFrom: async () => {
+    if (!mailboxGate.active) throw Error('ediel_original_mailbox_smtp_custody_required')
+    return {from:'sender@example.invalid',source:'mailbox'}
+  },
+  resolveEdielSmtpFrom: async () => ({ from: 'sender@example.invalid', source: 'configured_default' }),
+  raiseSmtpFromFallbackAlarm: async () => false,
+}))
+vi.mock('@/lib/ediel/mailReadiness', () => ({
+  assertEdielSmtpReadiness: () => ({ from: 'sender@example.invalid', replyTo: mailboxGate.replyTo, provider: 'test' }),
+}))
+vi.mock('@/lib/ediel/transport/index.part-1', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/transport/index.part-1')>(),
+  assertRouteTransportSecurity: async () => {},
+  storeTransportPayloadSnapshot: async () => {},
+  encryptSmimeEnvelopedData: async () => Buffer.from('synthetic'),
+  inspectCmsRecipientInfo: async () => ({expectedReceiverPresent:true,serialNumbers:['01']}),
+}))
+
+describe('bound APERAK at the final SMTP gate', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    mailboxGate.active = true
+    mailboxGate.replyTo = 'sender@example.invalid'
+  })
+  it.each(['unchanged','expiresDuringCert','validDuringCert','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced','revoked','replyChanged','rawReply','attachmentReply','attachmentOk','attachmentChanged','attachmentMissing'] as const)(
+    'checks the actual envelope and the fresh route after packaging: %s', async fault => {
+      attempt.accepted.mockReset().mockResolvedValue(null)
+      attempt.route.mockReset().mockResolvedValue({})
+      mailboxGate.active = true
+      mailboxGate.replyTo = 'returns@example.invalid'
+      const attachment = fault.startsWith('attachment')
+      const timed = fault==='expiresDuringCert' || fault==='validDuringCert'
+      const expiry = '2026-12-14T12:00:01.000Z'
+      if (timed) vi.useFakeTimers({toFake:['Date'], now: Date.parse(expiry)-2})
+      const encrypted = timed || ['sameSet','rotated','removed','replaced'].includes(fault)
+      const leaf = (id:string,hex:string) => ({id,serialNumber:'01',publicCertificatePem:'synthetic',fingerprintSha256:hex.repeat(64)})
+      const primary = leaf('cert','a')
+      let recipients = [primary,leaf('second','b')]
+      selectRecipient.mockReset().mockImplementation(async () => ({...primary,raw:{},recipientCertificates:recipients}))
+      const profile = {id:'profile',direction:'outbound',valid_from:null,valid_to:timed ? expiry : null,metadata:{bilateralSmimeException:encrypted},transport_security_mode:encrypted ? 'encrypted' : 'unencrypted',tls_required:true,receiver_certificate_id:'cert'}
+      ackRoute.mockReset().mockImplementation(async () => ({profile:{...profile}}))
+      const row = {
+        id:'m',company_id:'a',environment:'test',direction:'outbound',communication_route_id:'route',
+        route_profile_id:'profile',related_message_id:'source',message_standard:'edifact',
+        message_family:'APERAK',message_code:'APERAK',sender_email:'sender@example.invalid',
+        mailbox:'sender@example.invalid',receiver_email:'one@example.invalid',
+        raw_payload:"UNB+UNOC:3+1+2+261214:1200+I'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+M'UNT+3+1'UNZ+1+I'",
+      } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0]
+      const provider = vi.fn()
+      av07.fence.mockReset().mockImplementation(async input => {
+        // Advance only during the last recipient lookup. The route and keys stay identical.
+        if (timed) selectRecipient.mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.parse(expiry) - (fault==='validDuringCert' ? 1 : 0))
+          return {...primary,raw:{},recipientCertificates:recipients}
+        })
+        if (fault==='rotated') recipients = [primary,leaf('second','c')]
+        if (fault==='removed') recipients = [primary]
+        if (fault==='replaced') recipients = [primary,leaf('other','b')]
+        if (fault==='sameSet') recipients = [...recipients].reverse()
+        if (fault==='profile') profile.id='other'
+        if (fault==='certificate') profile.receiver_certificate_id='new'
+        if (fault==='tls') profile.tls_required=false
+        if (fault==='source') row.related_message_id='other'
+        if (fault==='revoked') mailboxGate.active=false
+        if (fault==='replyChanged') mailboxGate.replyTo='changed@example.invalid'
+        if (fault==='rawReply') {
+          const raw = input.raw.toString('latin1')
+          expect(raw).toContain('Reply-To: returns@example.invalid')
+          input.raw = Buffer.from(raw.replace('returns@example.invalid','changed@example.invalid'),'latin1')
+        }
+        await input.finalProviderGate?.({
+          ...(attachment ? {mode:'attachment',attachments:fault==='attachmentMissing' ? [] : input.attachments.map((a:{content:Buffer}) => ({...a, content:undefined,contentBase64:fault==='attachmentChanged' ? 'Yg==' : a.content.toString('base64')})),replyTo:fault==='attachmentReply' ? 'changed@example.invalid' : 'returns@example.invalid'}
+            : {mode:'raw',rawBase64:input.raw.toString('base64')}),
+          to:fault==='to' ? 'other@example.invalid' : input.to,
+          from:fault==='from' ? 'other@example.invalid' : 'sender@example.invalid',
+        })
+        provider()
+        throw Error('synthetic provider boundary')
+      })
+      const allowed = fault==='validDuringCert' || fault==='unchanged' || fault==='sameSet' || fault==='attachmentOk'
+      await expect(sendEdielMessageViaSmtp(row,{actorUserId:'staff',smtpMimeMode:attachment ? 'nodemailer-attachment' : undefined})).rejects.toThrow(
+        fault==='revoked' ? 'ediel_original_mailbox_smtp_custody_required' : allowed ? 'synthetic provider boundary' : 'ediel_ack_transport_binding_changed')
+      expect(av07.fence).toHaveBeenCalledOnce()
+      expect(provider).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(selectRecipient).toHaveBeenCalledTimes(encrypted ? 3 : 0)
+    })
+})
+// R44.3 AV05 and R10. A queued original may have been prepared with an old bilateral receipt.
+it.each([
+  ['Z03', 'Z25', true], ['Z04', 'Z25', true], ['Z05', 'Z25', true],
+  ['Z08', 'Z25', false], ['Z03', 'Z22', false], ['Z03', 'Z23', false], ['Z03', 'Z24', false],
+  ['Z03', 'Z22\'LIN+2\'CCI++Z13\'CAV+Z25', true],
+  ['Z08', "Z25'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z05+N'LIN+1'CCI++Z13'CAV+Z25", true],
+  ['Z03', "Z22'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z08+N'LIN+1'CCI++Z13'CAV+Z25", false],
+  ['Z03', "Z22'CCI++Z25'CAV+B79", false],
+] as const)('checks AV05 per physical message for %s / %s', async (code, reason, blocked) => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+" +
+    code + "+M'LIN+1'CCI++Z13'CAV+" + reason + "'UNT+6+1'UNZ+1+I'"
+  const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email: 'one@example.invalid',
+    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z08', raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow(blocked ? 'AV05' : 'synthetic route boundary')
+  expect(attempt.accepted).toHaveBeenCalledOnce()
+  expect(attempt.route).toHaveBeenCalledTimes(blocked ? 0 : 1)
+})
+
+it.each(['test','production'] as const)('checks queued PRODAT F249 in %s', async environment => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'DTM+329:19990101:102'UNT+4+1'UNZ+1+I'"
+  const message = { id:'m',company_id:'a',environment,receiver_email:'one@example.invalid',
+    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    {actorUserId:'staff'})).rejects.toThrow(environment === 'test' ? 'synthetic route boundary' : 'F249')
+})
+
+vi.mock('@/lib/ediel/transport/sendLock', () => ({assertEdielSendLock:vi.fn()}))
+const protection = vi.hoisted(() => vi.fn())
+const queuedSwitch = {switch_request_id:'switch',source_operation_id:'switch',customer_id:'customer',
+  site_id:'site',metering_point_id:'point',grid_owner_id:'owner'}
+
+it.each(['active','activated','unavailable','clear'])('rechecks ordinary customer export before dispatch: %s', async fault => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'LIN+1'DTM+92:202701150000:203'CCI++Z13'CAV+Z22'UNT+7+1'UNZ+1+I'"
+  const row = { id:'m',company_id:'a',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',...queuedSwitch,raw_payload }
+  attempt.route.mockReset().mockResolvedValue({customerMasterdataContext:{companyId:'a',customerId:'customer',environment:'test',rawPayload:raw_payload}})
+  protection.mockReset().mockResolvedValue({data:[],error:null})
+  if (fault==='active') protection.mockResolvedValueOnce({data:[{}]})
+  if (fault==='unavailable') protection.mockResolvedValueOnce({data:null,error:{}})
+  const provider = vi.fn()
+  av07.fence.mockReset().mockImplementation(async input => {
+    if (fault==='activated') protection.mockResolvedValue({data:[{}]})
+    await input.finalProviderGate?.({})
+    provider()
+    throw Error('synthetic provider boundary')
+  })
+  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
+    .rejects.toThrow(fault==='clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
+  expect(provider).toHaveBeenCalledTimes(fault==='clear'?1:0)
+})
+
+describe('E48 outbound attempt names', () => {
+  afterEach(() => { vi.useRealTimers() })
+  it.each(['edi', 'xml'] as const)('survives MIME sanitisation and retries in the same instant for %s', extension => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    const names = new Set<string>()
+    for (let i = 0; i < 32; i++) {
+      const filename = inferEdielFileName({ family: 'UTILTS', code: 'E66', direction: 'outbound', extension })
+      expect(filename).toMatch(/^[A-Za-z_-][A-Za-z._-]*$/)
+      expect(filename.endsWith('.' + extension)).toBe(true)
+      expect(sanitizeMimeToken(filename)).toBe(filename)
+      names.add(filename)
+    }
+    expect(names.size).toBe(32)
+  })
+
+  it('distinguishes actual S/MIME names even when the clock only changes by a second', () => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    const attachment = () => {
+      const filename = inferEdielFileName({ family: 'UTILTS', code: 'E66', direction: 'outbound', extension: 'edi' })
+      const bytes = buildInnerEdifactMimeForSmime({ filename, decodedPayload: "UNB+SYNTHETIC'", encoding: 'latin1' })
+      return /filename=([^\r\n]+)/.exec(bytes.toString('ascii'))?.[1]
+    }
+    const first = attachment()
+    vi.advanceTimersByTime(1000)
+    expect(first).toBeTruthy()
+    expect(attachment()).not.toBe(first)
+  })
+
+  it('leaves inbound fallback naming unchanged', () => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    expect(inferEdielFileName({ family: 'PRODAT', code: 'Z04', direction: 'inbound', extension: 'edi' }))
+      .toBe('inbound_PRODAT_Z04_20270103T110000.edi')
+  })
+})
+
+it('assigns a fresh name on every retry without modifying the stored draft or AI list name', async () => {
+  const { attachmentNameForAttempt } = await import('@/lib/ediel/transport/index.part-2')
+  const message = { direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', file_name: 'stored.edi' } as const
+  const a = attachmentNameForAttempt(message, 'edi')
+  const b = attachmentNameForAttempt(message, 'edi')
+  expect(a).not.toBe(b)
+  expect(message.file_name).toBe('stored.edi')
+  expect(sanitizeMimeToken(a)).toBe(a)
+})
+
+it.each(['AI_12345_54321_20270101_20270131_202702011230.csv', 'BI_12345_54321_20270101_202702011230.csv'])(
+  'separates the logical list name %s from the actual MIME attempts', async original => {
+    const { attachmentNameForAttempt } = await import('@/lib/ediel/transport/index.part-2')
+    const message = { direction: 'outbound', message_family: 'AI_LIST', message_code: original.slice(0, 2), file_name: original } as const
+    const names = [0, 1].map(() => {
+      const filename = attachmentNameForAttempt(message, 'csv')
+      const mime = buildSinglePartEdielBase64Mime({
+        from: 'sender@example.invalid', to: 'receiver@example.invalid', subject: 'List',
+        filename, contentType: 'text/csv', decodedPayload: 'synthetic', encoding: 'latin1',
+      })
+      const actual = /filename=([^\r\n]+)/.exec(mime.toString('ascii'))?.[1]
+      expect(actual).toBe(filename)
+      expect(actual).toMatch(/^[A-Za-z_-][A-Za-z._-]*\.csv$/)
+      return actual
+    })
+    expect(names[0]).not.toBe(names[1])
+    expect(message.file_name).toBe(original)
+})
+it.each(['bad', 'one@example.invalid,two@example.invalid', 'one@example.invalid;two@example.invalid',
+  'Name <one@example.invalid>', 'one@example.invalid\r\ntwo@example.invalid', 'one@example.invalid '])(
+  'holds an ambiguous fresh recipient %j before validation source lookup', async receiver_email => {
+    attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+    attempt.accepted.mockReset().mockResolvedValue(null)
+    const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email }
+    await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+      { actorUserId: 'staff' })).rejects.toThrow(/^ediel_single_recipient_required$/)
+    expect(attempt.accepted).toHaveBeenCalledOnce()
+    expect(attempt.route).not.toHaveBeenCalled()
+  })
+
+it('passes a single fresh recipient to the next independent source check', async () => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email: 'one+ddq@example.invalid' }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow('synthetic route boundary')
+  expect(attempt.route).toHaveBeenCalledWith(message, 'staff')
+})
+
+it('stops an ordinary attachment if the mailbox changes during route lookup', async () => {
+  const row = { id: 'm', company_id: 'a', environment: 'test', direction: 'outbound',
+    communication_route_id: 'route', receiver_email: 'one@example.invalid',
+    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z03', ...queuedSwitch,
+    raw_payload: "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'LIN+1'DTM+92:202701150000:203'CCI++Z13'CAV+Z22'UNT+7+1'UNZ+1+I'" }
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  av07.profile.mockReset().mockImplementationOnce(async () => {
+    row.receiver_email = 'other@example.invalid'
+    return null
+  })
+  av07.fence.mockReset().mockRejectedValue(new Error('synthetic provider boundary'))
+  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff', smtpMimeMode: 'nodemailer-attachment' })).rejects.toThrow('ediel_single_recipient_required')
+  expect(av07.profile).toHaveBeenCalledOnce()
+  expect(av07.fence).not.toHaveBeenCalled()
+})
+
+it('keeps identical names and original bytes separate across companies', async () => {
+  const { archiveTransportRawMime } = await import('@/lib/ediel/transport/rawMimeArchive')
+  const raw = Buffer.from('Message-ID: <synthetic@example.invalid>\r\nContent-Disposition: attachment; filename=shared.edi\r\n\r\nTEST')
+  const messageId = '00000000-0000-4000-8000-000000000003'
+  const [a, b] = await Promise.all(['1', '2'].map(n =>
+    archiveTransportRawMime(raw, { messageId, companyId: '00000000-0000-4000-8000-00000000000' + n })))
+  expect(a.mimeArchiveRef).not.toBe(b.mimeArchiveRef)
+  expect(a.mimeSha256).toBe(b.mimeSha256)
+  expect(a.mimePayloadSnapshotId).not.toBe(b.mimePayloadSnapshotId)
+  for (const archived of [a, b]) {
+    // The storage mock uses the inserted company_id as the snapshot ID.
+    expect(archived.mimeArchiveRef).toContain(
+      `/transport/${archived.mimePayloadSnapshotId}/${messageId}/${archived.mimeSha256}.eml`,
+    )
+    expect(archived.mimeLength).toBe(raw.length)
+  }
+})

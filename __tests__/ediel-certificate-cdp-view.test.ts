@@ -241,3 +241,50 @@ describe('access control', () => {
     await expect(Page()).rejects.toThrow('forbidden')
   })
 })
+
+it('C07 shows separate Stockholm order dates for own and shared certificates without including recipients', async () => {
+  const pem = (cn: string, expiry: string) => makeCert({
+    cn, cdp: [], notBefore: NOW, notAfter: new Date(expiry),
+  })
+  const first = pem('First', '2027-04-01T12:00:00Z')
+  const second = pem('Second', '2027-04-01T22:00:00Z')
+  const own = { usage: 'inbound_private', status: 'active', company_id: 'c1', public_certificate_pem: first }
+  const { db, writes } = fakeDb({ ediel_certificates: [
+    { ...own, id: 'one', valid_to: '2027-04-03T12:00:00Z' },
+    { ...own, id: 'recipient', purpose: 'encryption', usage: 'outbound_recipient' },
+    { ...own, id: 'unknown', usage: null },
+    { ...own, id: 'archived', status: 'archived' },
+    { ...own, id: 'deleted', status: 'deleted' },
+    { ...own, id: 'shared-recipient', company_id: null, usage: 'outbound_recipient' },
+    { ...own, id: 'two', usage: 'sender_signing', public_certificate_pem: second },
+    { ...own, id: 'other-tenant', company_id: 'c2', public_certificate_pem: second },
+    { ...own, id: 'shared', company_id: null, public_certificate_pem: pem('Shared', '2027-04-09T12:00:00Z') },
+    { ...own, id: 'missing', public_certificate_pem: null, valid_to: '2028-01-01', p12_secret_reference: 'vault://hidden' },
+    { ...own, id: 'conflict', company_id: 'c1', public_certificate_pem: second, fingerprint_sha256: 'AB:CD' },
+  ] })
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { default: Page } = await import('@/app/admin/ediel/certificate-trust/certificates/page')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date('2027-03-18T23:00:00Z'))
+    guardMock.mockResolvedValueOnce({ userId: 'u', companyId: 'c1', isPlatformAdmin: true })
+    tenantDbMock.mockReturnValue(db)
+    const html = renderToStaticMarkup(await Page())
+    expect(html).toContain('Sista beställningsdag <time dateTime="2027-03-18">2027-03-18</time>')
+    expect(html).toContain('Sista beställningsdag <time dateTime="2027-03-19">2027-03-19</time>')
+    const [tenant, shared] = html.split('aria-labelledby="shared-own"')
+    expect(tenant.match(/Sista beställningsdag /g)).toHaveLength(2)
+    expect(shared.match(/Sista beställningsdag /g)).toHaveLength(1)
+    expect(shared).toContain('2027-03-26')
+    expect(tenant).not.toContain('2027-03-26')
+    expect(tenant).toContain('Lagrat slutdatum avviker')
+    expect(tenant).toContain('2027-04-01T12:00:00.000Z')
+    expect(html).toContain('Beställningsdagen har passerat')
+    expect(html).toContain('Sista dagen är i dag')
+    expect(html).not.toMatch(/other-tenant|vault:\/\/hidden|BEGIN CERTIFICATE/)
+    expect(writes).toEqual([])
+  } finally {
+    vi.useRealTimers()
+    tenantDbMock.mockReset()
+  }
+})

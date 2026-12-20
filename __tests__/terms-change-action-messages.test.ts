@@ -1,4 +1,4 @@
-// masterplan: F010 (huvudplan H35)
+// Huvudplan H35 — F010
 // Villkorsändringens felruta visar vanlig svenska, aldrig koder eller databastext.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

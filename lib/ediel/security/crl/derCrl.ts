@@ -28,13 +28,15 @@ function expectTag(node: Node | undefined, tag: number): Node {
   return node
 }
 function time(buffer: Buffer, node: Node): Date {
-  const text = buffer.subarray(node.contentStart, node.end).toString('ascii')
+  const text = buffer.subarray(node.contentStart, node.end).toString('latin1')
   const match = node.tag === 0x17 ? /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/.exec(text) : node.tag === 0x18 ? /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/.exec(text) : null
   if (!match) throw new Error('crl_der_time_invalid')
   let year = Number(match[1])
   if (node.tag === 0x17) year += year >= 50 ? 1900 : 2000
   const value = new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6])))
-  if (!Number.isFinite(value.getTime())) throw new Error('crl_der_time_invalid')
+  // Date.UTC rolls impossible calendar values into the next month/day.
+  const canonical = value.toISOString().slice(0, 19).replace(/[-T:]/g, '') + 'Z'
+  if (canonical !== String(year).padStart(4, '0') + text.slice(match[1].length)) throw new Error('crl_der_time_invalid')
   return value
 }
 

@@ -119,6 +119,8 @@ export async function watchGridTerminationNotices(input: { checkedAt: string; li
     .eq('task_type', GRID_TERMINATION_NOTICE_TASK_TYPE)
     .in('status', ['open', 'in_progress'])
     .lt('due_at', input.checkedAt)
+    // Eskalerade uppgifter är fortfarande öppna och får inte fylla nästa körnings urval.
+    .or('metadata->>overdue.is.null,metadata->>overdue.eq.false')
     .order('due_at', { ascending: true })
     .limit(input.limit ?? 200)
   if (error) throw new Error(`grid_termination_notice_watch_failed:${error.message}`)
