@@ -42,6 +42,7 @@
 | 18 | `18-invoice-wave2` | Knappen "Ladda ner faktura (PDF)" på portalens fakturasida när frysta rader finns; kombineras med 04 (olika delar av sidan) | #1489, #1522 (`app/(portal-detail)/portal/fakturor/[id]/page.tsx`) | `__tests__/portal-invoice-scalar-retired-copy.test.ts` | `git apply --check` |
 | 19 | `19-internal-dates` | Svensk dag i adminöversiktens avtalsslut, kundkortets analysdag och filnamn för aktörstestbevis | #1489, #1522 (`app/admin/page.tsx`, `app/admin/customers/[id]/page.part-4.tsx`) | `__tests__/qb20-internal-dates-locked.test.ts` (ingår) | `git apply --check` |
 | 20 | `20-api-ops-parts` | Valfria fält `dynamic_price_consent` och `grid_agreement_holder` i webbens ansökningsschema | Ingen (tillämpad direkt 2026-12-20) | `__tests__/avt-087-091-094-website-application-route.test.ts` | — |
+| 22 | `22-grid-owner-full-poa` | Hela arkiverade fullmakten, byte-identisk och hashkontrollerad, plus signeringsbevis med rå IP i mejlet till nätägaren; utlämningen loggas. Fullständig ändring för överföring till main (filerna är olåsta och redan tillämpade i grenen) | Ingen (tillämpad direkt 2026-12-20) | `__tests__/poa-grid-owner-full-fullmakt-{queue,send}.test.ts` | — |
 
 `lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
 (07) är inte låsta men ligger i patcharna eftersom ändringen inte fungerar eller
