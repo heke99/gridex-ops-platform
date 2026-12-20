@@ -759,10 +759,14 @@ async function expiryEventId(companyId: string, messageId: string, timerId: stri
 }
 
 export async function createEdielMessageEvent(
-  input: CreateEdielMessageEventInput & { expiryCompanyId?: string }
+  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string }
 ): Promise<EdielMessageEventRow> {
   const companyId = input.expiryCompanyId
-  const parent = await getEdielMessageById(input.edielMessageId, { companyId })
+  const scope = input.eventCompanyId === undefined ? companyId : requireCompanyId(input.eventCompanyId, 'ediel_message_event')
+  const parent = await getEdielMessageById(input.edielMessageId, { companyId: scope })
+  if (input.eventCompanyId !== undefined && (parent?.company_id !== scope || parent?.id !== input.edielMessageId)) {
+    throw new Error('Invalid Ediel message event scope')
+  }
   const details = input.payload
   let id: string | undefined
   if (companyId !== undefined) {
@@ -954,6 +958,7 @@ export async function listEdielMessageEvents(
 export async function updateEdielMessageStatus(
   input: UpdateEdielMessageStatusInput & {
     id?: string
+    agtCancellation?: { companyId: string; expectedStatus: 'draft' | 'prepared' | 'queued' }
     parsedPayload?: Record<string, unknown>
     validationReport?: Record<string, unknown>
   }
@@ -983,12 +988,17 @@ export async function updateEdielMessageStatus(
     updated_at: new Date().toISOString(),
   })
 
-  const { data, error } = await supabaseService
-    .from('ediel_messages')
-    .update(patch)
-    .eq('id', edielMessageId)
-    .select('*')
-    .single()
+  const guard = input.agtCancellation
+  if (guard && (input.status !== 'cancelled' || !['draft', 'prepared', 'queued'].includes(guard.expectedStatus))) {
+    throw new Error('Invalid AGT message cancellation')
+  }
+  const query = supabaseService.from('ediel_messages').update(patch).eq('id', edielMessageId)
+  if (guard) {
+    query.eq('company_id', requireCompanyId(guard.companyId, 'cancel_agt_message'))
+      .eq('environment', 'test').eq('test_flag', 1).eq('direction', 'outbound')
+      .eq('status', guard.expectedStatus)
+  }
+  const { data, error } = await query.select('*').single()
 
   if (error) throw error
 
@@ -999,6 +1009,7 @@ export async function updateEdielMessageStatus(
   await createEdielMessageEvent({
     actorUserId: input.actorUserId ?? null,
     edielMessageId,
+    eventCompanyId: guard?.companyId,
     eventType: mapStatusToEventType(input.status),
     eventStatus: mapStatusToEventStatus(input.status),
     message: `Status uppdaterad till ${input.status}.`,
@@ -1287,7 +1298,9 @@ export async function updateEdielTestRunNotes(input: {
 }
 
 export async function updateEdielTestRunStatus(
-  input: UpdateEdielTestRunStatusInput
+  input: UpdateEdielTestRunStatusInput & {
+    agtCancellation?: { expectedStatus: 'draft' | 'running'; snapshotId: string }
+  }
 ): Promise<EdielTestRunRow> {
   if (input.status === 'passed') {
     throw new Error('manual_pass_forbidden_use_machine_evidence_rpc')
@@ -1301,13 +1314,18 @@ export async function updateEdielTestRunStatus(
     updated_at: new Date().toISOString(),
   })
 
-  const { data, error } = await supabaseService
-    .from('ediel_test_runs')
-    .update(payload)
-    .eq('company_id', companyId)
-    .eq('id', input.testRunId)
-    .select('*')
-    .single()
+  const guard = input.agtCancellation
+  if (guard && (input.status !== 'cancelled' || !['draft', 'running'].includes(guard.expectedStatus) || !guard.snapshotId?.trim())) {
+    throw new Error('Invalid AGT run cancellation')
+  }
+  const query = supabaseService.from('ediel_test_runs').update(payload)
+    .eq('company_id', companyId).eq('id', input.testRunId)
+  if (guard) {
+    query.eq('environment', 'test').eq('environment_type', 'agt_test')
+      .eq('configuration_snapshot_id', guard.snapshotId).eq('status', guard.expectedStatus)
+      .eq('is_stale', false).is('completed_at', null)
+  }
+  const { data, error } = await query.select('*').single()
 
   if (error) throw error
   return data as EdielTestRunRow
