@@ -4,7 +4,8 @@ import type { CompanyEmailDnsRecord } from './dnsRecords'
 /**
  * QB7 (owner decision 2026-12-19): plain-Swedish status for the company sender page. Display only;
  * whether the company's own sender is used is decided server-side by getEffectiveSender and
- * re-checked at dispatch.
+ * re-checked at dispatch. Owner decision 2026-12-20 ("Alla kundmejl"): customer mail goes only
+ * from the company's own verified sender; until the domain is verified it waits.
  */
 export type CompanySenderStatusKey = 'not_started' | 'pending_dns' | 'verified' | 'failed' | 'disabled'
 
@@ -17,11 +18,11 @@ export const COMPANY_SENDER_STATUS_LABEL: Record<CompanySenderStatusKey, string>
 }
 
 const EXPLANATION: Record<CompanySenderStatusKey, string> = {
-  not_started: 'Domänen har inte börjat verifieras. Följ stegen nedan.',
-  pending_dns: 'DNS-posterna är framtagna. När de finns hos er domänleverantör klickar ni på Kontrollera.',
+  not_started: 'Domänen har inte börjat verifieras. Kundmejl väntar tills domänen är verifierad. Följ stegen nedan.',
+  pending_dns: 'DNS-posterna är framtagna. När de finns hos er domänleverantör klickar ni på Kontrollera. Kundmejl väntar tills domänen är verifierad.',
   verified: 'Domänen är verifierad. Kundmejl skickas från bolagets egen avsändare.',
-  failed: 'Verifieringen gick inte igenom. Rätta det som står nedan och klicka på Kontrollera igen.',
-  disabled: 'Bolagets e-postavsändare är avstängd. Kontakta Gridex för att aktivera den.',
+  failed: 'Verifieringen gick inte igenom. Kundmejl väntar tills domänen är verifierad. Rätta det som står nedan och klicka på Kontrollera igen.',
+  disabled: 'Bolagets e-postavsändare är avstängd. Inga kundmejl skickas. Kontakta Gridex för att aktivera den.',
 }
 
 export const DNS_RECORD_STATUS_LABEL: Record<CompanyEmailDnsRecord['status'], string> = {
@@ -48,10 +49,14 @@ export function describeCompanySenderStatus(settings: StatusSettings | null, rec
   return { key, label: COMPANY_SENDER_STATUS_LABEL[key], explanation: EXPLANATION[key], reasons }
 }
 
+/** Text when the company has no verified sender: customer mail is held, never sent from the platform sender. */
+export const NO_CUSTOMER_SENDER_TEXT = 'Ingen avsändare för kundmejl ännu. Kundmejlen väntar och skickas när domänen är verifierad.'
+
 export function describeSenderInUse(sender: Pick<EffectiveSender, 'from' | 'mode' | 'replyTo'>) {
-  return {
-    from: sender.from,
-    kind: sender.mode === 'verified_domain' ? 'Bolagets egen avsändare' : 'Plattformens avsändare',
-    replyTo: sender.replyTo ?? null,
+  if (sender.mode === 'verified_domain') {
+    return { from: sender.from, kind: 'Bolagets egen avsändare', replyTo: sender.replyTo ?? null }
   }
+  // Owner decision 2026-12-20: the platform sender is used only for internal mail (for example the
+  // test mail to staff), never for a customer, so it is not shown as the customer sender.
+  return { from: null, kind: NO_CUSTOMER_SENDER_TEXT, replyTo: sender.replyTo ?? null }
 }

@@ -1,3 +1,16 @@
+diff --git a/__tests__/customer-onboarding-final-audit-regression.test.ts b/__tests__/customer-onboarding-final-audit-regression.test.ts
+index 93f12a04b2..0db2f441d2 100644
+--- a/__tests__/customer-onboarding-final-audit-regression.test.ts
++++ b/__tests__/customer-onboarding-final-audit-regression.test.ts
+@@ -79,6 +79,8 @@ function load(file: string) {
+     if (name === './CustomerActionsMenu') return { default: ({ children }: { children: React.ReactNode }) => children }
+     if (name === '@/components/admin/customers/CustomerIntakeEnhancer') return { default: () => null }
+     if (name === '@/components/admin/customers/DynamicPriceConsentField') return { DynamicPriceConsentField: () => null }
++    // Patch 24: the intake page marks offers that need the quarter-hour price consent.
++    if (name === '@/lib/pricing/quarterHourPriceConsent') return { requiresQuarterHourPriceConsent: () => false }
+     if (name === '@/app/admin/customers/actions') return { createCustomerAction: inertAction }
+     if (name === '@/app/admin/customers/[id]/actions') return { createCustomerDataRequestPackageAction: inertAction }
+     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
 diff --git a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.part-2.ts
 index d50c879a21..911ccf6098 100644
 --- a/app/admin/customers/actions.part-2.ts

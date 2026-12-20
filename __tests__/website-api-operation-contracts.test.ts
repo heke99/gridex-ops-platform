@@ -1041,46 +1041,49 @@ describe('website checkout readiness and the sender actually used to queue requi
     })
   })
 
-  it('keeps the verified tenant sender and the allowed configured fallback queueable', async () => {
+  it('keeps the verified tenant sender queueable; without a complete verified sender the platform sender is never used for customer mail', async () => {
     const { readiness, dispatchSender } = await freshSenderModules('fallback@example.invalid')
     await expect(dispatchSender()).resolves.toMatchObject({ mode: 'verified_domain', sendReady: true })
     expect(await readiness()).toMatchObject({
       ready: true, checks: { verified_customer_email_sender: true },
     })
 
+    // Owner decision 2026-12-20 ("Alla kundmejl"): an allowed platform sender no longer covers customer mail.
     Object.assign(io.rows.company_email_settings[0], {
       sender_name: null, sender_mode: 'fallback_platform_sender', fallback_allowed: true,
     })
-    await expect(dispatchSender()).resolves.toMatchObject({ mode: 'fallback', sendReady: true })
+    await expect(dispatchSender()).rejects.toMatchObject({ code: 'verified_sender_required' })
     expect(await readiness()).toMatchObject({
-      ready: true, checks: { verified_customer_email_sender: true },
+      ready: false, checks: { verified_customer_email_sender: true, required_email_sender_queueable: false },
     })
   })
 
-  it('owner decision QB7: an unverified domain queues required mail via the platform sender and only warns', async () => {
+  it('owner decision 2026-12-20: an unverified domain blocks required customer mail; the platform sender is never used for it', async () => {
     Object.assign(io.rows.company_email_settings[0], {
       verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender', fallback_allowed: true,
     })
     io.rows.tenant_website_readiness_v[0].has_verified_sender = false
     const { readiness, website, dispatchSender } = await freshSenderModules('fallback@example.invalid')
-    await expect(dispatchSender()).resolves.toMatchObject({ mode: 'fallback', senderEmail: 'fallback@example.invalid', sendReady: true })
+    await expect(dispatchSender()).rejects.toMatchObject({ code: 'verified_sender_required' })
     const result = await readiness()
     expect(result).toMatchObject({
-      ready: true, checks: { verified_customer_email_sender: false, required_email_sender_queueable: true },
+      ready: false, checks: { verified_customer_email_sender: false, required_email_sender_queueable: false },
     })
-    expect(result.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/plattformens avsändare/)]))
-    const site = await website()
-    expect(site.blockers.map((blocker: { code: string }) => blocker.code)).not.toEqual(
-      expect.arrayContaining([expect.stringMatching(/^verified_email_sender_/)]))
+    expect(result.blockers).toEqual(expect.arrayContaining([expect.stringMatching(/^Kundmejl kräver verifierad avsändare/)]))
+    expect(result.warnings.join(' ')).not.toMatch(/skickas från plattformens avsändare/)
+    expect(await website()).toMatchObject({
+      website_checkout_ready: false,
+      blockers: expect.arrayContaining([expect.objectContaining({ code: 'verified_email_sender_missing', message: expect.stringMatching(/^Kundmejl kräver verifierad avsändare/) })]),
+    })
   })
 
-  it('owner decision QB7: an unverified domain without a configured platform sender still blocks', async () => {
+  it('owner decision 2026-12-20: an unverified domain without a configured platform sender blocks the same way', async () => {
     Object.assign(io.rows.company_email_settings[0], {
       verification_status: 'not_started', sender_mode: 'fallback_platform_sender', fallback_allowed: true,
     })
     io.rows.tenant_website_readiness_v[0].has_verified_sender = false
     const { readiness, website, dispatchSender } = await freshSenderModules('')
-    await expect(dispatchSender()).rejects.toThrow(/Fallback-avsändare saknas/)
+    await expect(dispatchSender()).rejects.toMatchObject({ code: 'verified_sender_required' })
     expect(await readiness()).toMatchObject({ ready: false, checks: { required_email_sender_queueable: false } })
     expect(await website()).toMatchObject({
       website_checkout_ready: false,

@@ -8,6 +8,7 @@ import { getCompanyEmailSettings, getEffectiveSender } from '@/lib/email/company
 import { getCompanyDnsRecords } from '@/lib/email/dnsRecords'
 import { DNS_RECORD_STATUS_LABEL, describeCompanySenderStatus, describeSenderInUse } from '@/lib/email/companySenderStatus'
 import { CopyButton, CopyDnsRecordsButton } from '@/components/admin/email/CopyButtons'
+import VerifiedSenderRequiredBanner from '@/components/admin/email/VerifiedSenderRequiredBanner'
 import {
   checkCompanySenderVerificationAction,
   saveCompanyFTaxAction,
@@ -17,7 +18,7 @@ import {
 
 async function currentSender(companyId: string) {
   try {
-    const sender = await getEffectiveSender(companyId)
+    const sender = await getEffectiveSender(companyId, { audience: 'customer' })
     return { ...describeSenderInUse(sender), error: null }
   } catch (error) {
     return { from: null, kind: null, replyTo: null, error: error instanceof Error ? error.message : 'Avsändaren kunde inte läsas.' }
@@ -74,13 +75,18 @@ export default async function CompanySenderAndFTaxPage() {
           <section id="avsandare" aria-labelledby="avsandare-rubrik" className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 id="avsandare-rubrik" className="text-lg font-semibold text-slate-950">Kundtjänstavsändare för e-post</h2>
             <p className="mt-1 text-sm text-slate-700">
-              E-post till kunder skickas från bolagets egen avsändare när bolagets domän är verifierad.
+              E-post till kunder skickas bara från bolagets egen avsändare på bolagets verifierade domän.
             </p>
             <p className="mt-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
-              <strong>Tills domänen är verifierad</strong> skickas all e-post till kunderna – även avtalsbekräftelser, ångermeddelanden och
-              andra juridiska utskick – från plattformens avsändare med bolagets namn och bolagets svarsadress. Kunderna kan alltså svara
-              direkt till er. E-post skickas aldrig från en adress som inte är verifierad.
+              <strong>Tills domänen är verifierad</strong> skickas ingen e-post till kunderna – inte heller avtalsbekräftelser, ångermeddelanden
+              eller andra juridiska utskick. Mejlen väntar och skickas automatiskt, äldst först, när domänen är verifierad. Juridiska och
+              kritiska mejl får dessutom en uppgift om att skicka informationen per post. Plattformens avsändare används bara för interna
+              mejl, till exempel testmejl till personalen; inställningen för plattformens avsändare gäller numera bara sådana mejl.
+              E-post skickas aldrig från en adress som inte är verifierad.
             </p>
+            <div className="mt-3">
+              <VerifiedSenderRequiredBanner companyId={companyId} verificationHref="#avsandare-verifiering" />
+            </div>
             <dl className="mt-3 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 md:grid-cols-3">
               <div>
                 <dt className="font-semibold">Domänstatus</dt>
@@ -95,7 +101,7 @@ export default async function CompanySenderAndFTaxPage() {
               <div>
                 <dt className="font-semibold">Avsändare som används nu</dt>
                 <dd>
-                  {sender?.from ? (<><span className="break-all font-mono text-xs">{sender.from}</span><br /><span className="text-slate-700">{sender.kind}</span></>) : (sender?.error ?? '–')}
+                  {sender?.from ? (<><span className="break-all font-mono text-xs">{sender.from}</span><br /><span className="text-slate-700">{sender.kind}</span></>) : (sender?.error ?? sender?.kind ?? '–')}
                 </dd>
               </div>
               <div>
@@ -112,7 +118,7 @@ export default async function CompanySenderAndFTaxPage() {
               </div>
             ) : null}
 
-            <ol className="mt-4 space-y-4" aria-label="Så verifierar ni domänen">
+            <ol id="avsandare-verifiering" className="mt-4 space-y-4" aria-label="Så verifierar ni domänen">
               <li className="rounded-2xl border border-slate-200 p-3">
                 <h3 className="text-base font-semibold text-slate-950">Steg 1. Ange domän och avsändare</h3>
                 <p className="mt-1 text-sm text-slate-700">

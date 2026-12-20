@@ -86,7 +86,7 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
     revalidatePath(`/admin/companies/${companyId}`)
     revalidatePath(SENDER_SETTINGS_PATH)
     redirectBack(companyId, { success: verificationReset
-      ? 'Avsändaren sparades. Verifiera domänen; tills dess skickas e-post från plattformens avsändare med bolagets svarsadress.'
+      ? 'Avsändaren sparades. Verifiera domänen; tills dess väntar kundmejlen och skickas när domänen är verifierad.'
       : 'Avsändaren sparades. Domänen är fortsatt verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
@@ -139,7 +139,9 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
     if (error) throw error
     if (!company) throw new Error('Bolaget hittades inte.')
 
-    const sender = await getEffectiveSender(companyId, { requireSendReady: true })
+    // Staff test mail to an address the platform admin enters: internal mail (owner decision
+    // 2026-12-20), so it may still go from the platform sender while the domain is unverified.
+    const sender = await getEffectiveSender(companyId, { audience: 'internal', requireSendReady: true })
     const subject = `Testmail från ${String(company.name ?? 'bolaget')}`
     const html = '<p>Detta är ett testutskick för bolagets e-postkonfiguration. Om du har fått detta fungerar avsändaren för icke-kritiska testutskick.</p>'
     const log = await createCommunicationLog({
@@ -173,6 +175,7 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
           sender_email: sender.senderEmail,
           from_name: sender.fromName ?? null,
         },
+        audience: 'internal',
       })
       const result = await sendTenantEmailNow(outbox.id)
       if (!result.ok) throw new Error(result.error ?? 'Utskicket kunde inte skickas.')
@@ -184,7 +187,7 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
     }
 
     revalidatePath(`/admin/companies/${companyId}`)
-    redirectBack(companyId, { success: sender.mode === 'verified_domain' ? 'Testmail skickades från bolagets verifierade avsändare.' : 'Testmail skickades via plattformens fallback-avsändare.' })
+    redirectBack(companyId, { success: sender.mode === 'verified_domain' ? 'Testmail skickades från bolagets verifierade avsändare.' : 'Testmail skickades via plattformens fallback-avsändare. Kundmejl väntar tills domänen är verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
     redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.' })

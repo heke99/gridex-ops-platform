@@ -7,6 +7,7 @@ import {
 } from './companyEmailSettings'
 import { replaceCompanyDnsRecords, updateDnsRecordStatuses } from './dnsRecords'
 import { getEmailProvider } from './providers'
+import { releaseHeldCustomerEmails } from './verifiedSenderHold'
 import type { CreateDomainResult, EmailProviderDomainRecord, VerifyDomainResult } from './providers/types'
 
 function normalizeDomain(value: string | null | undefined) {
@@ -98,6 +99,21 @@ async function getOrCreateProviderDomain(domain: string) {
   return provider.createDomain(domain)
 }
 
+/**
+ * Owner decision 2026-12-20: once the company's domain is verified, its held customer mail is
+ * released (oldest first, one bounded batch, each mail once); the outbox worker continues with the
+ * rest. A failure here never fails the verification itself.
+ */
+async function releaseHeldMailAfterVerification(companyId: string, status: string) {
+  if (status !== 'verified') return null
+  try {
+    return await releaseHeldCustomerEmails(companyId)
+  } catch (error) {
+    console.warn('[email] held customer mail release after verification failed', error instanceof Error ? error.message : String(error))
+    return null
+  }
+}
+
 export async function startDomainVerification(companyId: string) {
   const settings = await getCompanyEmailSettings(companyId)
   if (!settings) throw new Error('E-postinställningar saknas. Spara avsändare först.')
@@ -114,7 +130,8 @@ export async function startDomainVerification(companyId: string) {
 
   const providerRecords = withGridexRequiredDnsRecords(domain, result.records)
   const records = await replaceCompanyDnsRecords(companyId, updated.id, providerRecords)
-  return { status: result.status, records, sendReady: result.sendReady, readinessNotes: result.readinessNotes }
+  const heldMailRelease = await releaseHeldMailAfterVerification(companyId, result.status)
+  return { status: result.status, records, sendReady: result.sendReady, readinessNotes: result.readinessNotes, heldMailRelease }
 }
 
 export async function checkDomainVerification(companyId: string) {
@@ -155,5 +172,6 @@ export async function checkDomainVerification(companyId: string) {
     .eq('company_id', companyId)
     .then(() => null)
 
-  return { status: result.status, records, sendReady: result.sendReady, readinessNotes: result.readinessNotes }
+  const heldMailRelease = await releaseHeldMailAfterVerification(companyId, result.status)
+  return { status: result.status, records, sendReady: result.sendReady, readinessNotes: result.readinessNotes, heldMailRelease }
 }

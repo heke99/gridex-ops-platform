@@ -17,7 +17,10 @@ export type CommunicationLog = {
   from_name?: string | null
   domain_verified_at?: string | null
   template_version?: string | null
-  status: 'queued' | 'sent' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'cancelled'
+  // blocked: a customer mail held until the company's sender domain is verified (owner decision
+  // 2026-12-20, metadata.blocked_reason 'verified_sender_required'). The database allows blocked and
+  // skipped since 20260613090000.
+  status: 'queued' | 'sent' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'cancelled' | 'blocked' | 'skipped'
   provider: string | null
   provider_message_id: string | null
   sent_at: string | null
@@ -34,6 +37,7 @@ export type CommunicationLog = {
   handled_by?: string | null
   handled_note?: string | null
   idempotency_key?: string | null
+  blocked_at?: string | null
   created_at: string
 }
 
@@ -92,6 +96,7 @@ export async function createCommunicationLog(input: CreateCommunicationLogInput)
       metadata: input.metadata ?? {},
       idempotency_key: input.idempotencyKey ?? null,
       failed_at: input.status === 'failed' ? new Date().toISOString() : null,
+      ...(input.status === 'blocked' ? { blocked_at: new Date().toISOString() } : {}),
     })
     .select('*')
     .single()
@@ -132,6 +137,7 @@ export async function replaceCommunicationLog(logId: string, input: CreateCommun
       delivered_at: null,
       bounced_at: null,
       failed_at: status === 'failed' ? new Date().toISOString() : null,
+      ...(status === 'blocked' ? { blocked_at: new Date().toISOString() } : {}),
     })
     .eq('id', logId)
     .select('*')

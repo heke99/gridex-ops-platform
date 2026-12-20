@@ -98,7 +98,7 @@ export async function saveCompanySenderAction(
     return {
       ok: true,
       message: verificationReset
-        ? 'Avsändaren sparades. Verifiera domänen; tills dess skickas e-post från plattformens avsändare.'
+        ? 'Avsändaren sparades. Verifiera domänen; tills dess väntar kundmejlen och skickas när domänen är verifierad.'
         : 'Avsändaren sparades. Domänen är fortsatt verifierad.',
     }
   } catch (error) {
@@ -123,14 +123,19 @@ async function runVerification(formData: FormData, step: 'start' | 'check'): Pro
       source: 'company_settings',
     }).catch(() => undefined)
     revalidatePath(PAGE_PATH)
-    if (result.status === 'verified') return { ok: true, message: 'Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare.' }
+    if (result.status === 'verified') {
+      const released = result.heldMailRelease?.released ?? 0
+      return { ok: true, message: released > 0
+        ? `Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare. ${released} väntande mejl skickas.`
+        : 'Domänen är verifierad. Kundmejl skickas nu från bolagets avsändare.' }
+    }
     if (step === 'start') {
-      return { ok: true, message: 'DNS-posterna visas i steg 2. Lägg in dem hos er domänleverantör och klicka sedan på Kontrollera. Tills dess skickas e-post från plattformens avsändare.' }
+      return { ok: true, message: 'DNS-posterna visas i steg 2. Lägg in dem hos er domänleverantör och klicka sedan på Kontrollera. Tills dess väntar kundmejlen och skickas när domänen är verifierad.' }
     }
     if (result.status === 'failed') {
-      return { ok: false, message: 'Verifieringen misslyckades. Orsaken står under Domänstatus. Rätta DNS-posterna och klicka på Kontrollera igen. Tills dess skickas e-post från plattformens avsändare.' }
+      return { ok: false, message: 'Verifieringen misslyckades. Orsaken står under Domänstatus. Rätta DNS-posterna och klicka på Kontrollera igen. Tills dess väntar kundmejlen och skickas när domänen är verifierad.' }
     }
-    return { ok: true, message: 'DNS-posterna syns inte ännu. Det kan ta upp till ett dygn; klicka på Kontrollera igen senare. Tills dess skickas e-post från plattformens avsändare.' }
+    return { ok: true, message: 'DNS-posterna syns inte ännu. Det kan ta upp till ett dygn; klicka på Kontrollera igen senare. Tills dess väntar kundmejlen och skickas när domänen är verifierad.' }
   } catch (error) {
     if (error instanceof Error && /^(Ange en giltig domän|Avsändarmail måste|E-postinställningar saknas)/.test(error.message)) {
       return { ok: false, message: error.message }

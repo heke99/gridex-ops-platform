@@ -1,6 +1,6 @@
 diff --git a/__tests__/contract-document-fields-form.test.ts b/__tests__/contract-document-fields-form.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..54d5cc8f59ad71bb2360ac42aa9c09f5a5a0da19
+index 0000000000..54d5cc8f59
 --- /dev/null
 +++ b/__tests__/contract-document-fields-form.test.ts
 @@ -0,0 +1,46 @@
@@ -51,10 +51,10 @@ index 0000000000000000000000000000000000000000..54d5cc8f59ad71bb2360ac42aa9c09f5
 +  })
 +})
 diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
-index da7aa1d92e46b75efa3ac9bfcbe01f6703c7c51c..920b499346b0bc0fc7b3e5883f69ac52def3c438 100644
+index 0f2741bbae..d363626c78 100644
 --- a/components/admin/customers/contracts/ContractForms.tsx
 +++ b/components/admin/customers/contracts/ContractForms.tsx
-@@ -810,7 +810,8 @@ function ManualCoreFields({
+@@ -803,7 +803,8 @@ function ManualCoreFields({
            >
              <option value="fixed">Fast</option>
              <option value="variable_monthly">Rörlig månad</option>
@@ -64,7 +64,7 @@ index da7aa1d92e46b75efa3ac9bfcbe01f6703c7c51c..920b499346b0bc0fc7b3e5883f69ac52
              <option value="portfolio">Portfölj</option>
              <option value="mixed">Mix</option>
            </select>
-@@ -1236,14 +1237,72 @@ export function CreateFromOfferForm({
+@@ -1233,14 +1234,72 @@ export function CreateFromOfferForm({
    );
  }
  
@@ -137,7 +137,7 @@ index da7aa1d92e46b75efa3ac9bfcbe01f6703c7c51c..920b499346b0bc0fc7b3e5883f69ac52
  }) {
    return (
      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm ">
-@@ -1260,7 +1319,9 @@ export function CreateManualContractForm({
+@@ -1257,7 +1316,9 @@ export function CreateManualContractForm({
          />
          <CampaignVersionFields />
          <ManualPriceFields />
@@ -148,7 +148,7 @@ index da7aa1d92e46b75efa3ac9bfcbe01f6703c7c51c..920b499346b0bc0fc7b3e5883f69ac52
          <AutoRenewFields />
  
 diff --git a/components/admin/customers/contracts/CustomerContractsCard.tsx b/components/admin/customers/contracts/CustomerContractsCard.tsx
-index 1521f76e0f9740d8a2aabdbd41628fe6c5b6e302..d1e6e86ec1f7ab72df60fc4ac4b0338ed93bdb61 100644
+index 28c061e2d5..bb2f76fff7 100644
 --- a/components/admin/customers/contracts/CustomerContractsCard.tsx
 +++ b/components/admin/customers/contracts/CustomerContractsCard.tsx
 @@ -24,6 +24,7 @@ import {
@@ -176,7 +176,7 @@ index 1521f76e0f9740d8a2aabdbd41628fe6c5b6e302..d1e6e86ec1f7ab72df60fc4ac4b0338e
   ])
   const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
   const documentsByContractId = new Map(
-@@ -572,7 +574,7 @@ export default async function CustomerContractsCard({
+@@ -571,7 +573,7 @@ export default async function CustomerContractsCard({
   name: offer.name,
   form: <CreateFromOfferForm customerId={customerId} offer={offer} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} />,
   }))}

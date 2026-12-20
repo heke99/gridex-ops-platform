@@ -1,4 +1,4 @@
-import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import {
@@ -9,6 +9,16 @@ import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
 import { assertOutboxSenderAllowed } from "./companyEmailSettings";
+import {
+  VERIFIED_SENDER_HELD_MESSAGE,
+  VERIFIED_SENDER_REQUIRED,
+  isVerifiedSenderHoldReason,
+  isVerifiedSenderRequiredError,
+  normalizeEmailAudience,
+  outboxRowAudience,
+  type EmailAudience,
+} from "./verifiedSenderRule";
+import { recordHeldOutboxRow, releaseHeldCustomerEmailsForVerifiedCompanies } from "./verifiedSenderHold";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from "@/lib/gdpr/restriction";
 
@@ -66,7 +76,15 @@ type EnqueueTenantEmailInput = {
   maxAttempts?: number;
   delayMinutes?: number;
   attachments?: EmailAttachment[];
+  /**
+   * Owner decision 2026-12-20: customer unless stated. Stored as branding_snapshot.email_audience;
+   * at send time only an explicit internal row may go from the platform sender.
+   */
+  audience?: EmailAudience;
 };
+
+/** A customer mail held until the company's sender domain is verified: no from address yet. */
+type HoldTenantEmailInput = Omit<EnqueueTenantEmailInput, "from" | "replyTo" | "audience">;
 
 type ProcessTenantEmailOutboxInput = {
   companyId?: string | null;
@@ -256,16 +274,11 @@ function parseLimit(value: number | null | undefined) {
   return Math.min(Math.floor(value), 100);
 }
 
-export async function enqueueTenantEmail(
-  input: EnqueueTenantEmailInput,
-): Promise<TenantEmailOutboxRow> {
-  const now = new Date().toISOString();
-  const from = clean(input.from);
+function outboxInsertBase(input: Omit<EnqueueTenantEmailInput, "from"> & { from?: string | null }, now: string) {
   const to = clean(input.to)?.toLowerCase();
   const subject = clean(input.subject);
   const html = clean(input.html);
 
-  if (!from) throw new Error("Avsändare saknas för e-postutskicket.");
   if (!to) throw new Error("Mottagare saknas för e-postutskicket.");
   if (!subject) throw new Error("Ämnesrad saknas för e-postutskicket.");
   if (!html) throw new Error("Mallinnehåll saknas för e-postutskicket.");
@@ -277,44 +290,117 @@ export async function enqueueTenantEmail(
   const nextAttemptAt = new Date(Date.now() + delayMinutes * 60_000).toISOString();
   const outboxId = randomUUID();
   const providerIdempotencyKey = `tenant-email:${input.companyId}:${outboxId}`;
+  return {
+    id: outboxId,
+    company_id: input.companyId,
+    customer_id: input.customerId ?? null,
+    customer_case_id: input.customerCaseId ?? null,
+    communication_log_id: input.communicationLogId ?? null,
+    email_type: input.emailType,
+    to_email: to,
+    subject,
+    html_body: html,
+    text_body: clean(input.text),
+    attempts: 0,
+    max_attempts: isSensitiveAuthEmailType(input.emailType)
+      ? 1
+      : (input.maxAttempts ?? 5),
+    next_attempt_at: nextAttemptAt,
+    dead_letter_at: null,
+    last_error: null,
+    failure_reason: null,
+    attachments,
+    redirect_url: clean(input.redirectUrl),
+    request_id: input.requestId ?? null,
+    trace_id: input.traceId ?? null,
+    provider_idempotency_key: providerIdempotencyKey,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export async function enqueueTenantEmail(
+  input: EnqueueTenantEmailInput,
+): Promise<TenantEmailOutboxRow> {
+  const now = new Date().toISOString();
+  const from = clean(input.from);
+  if (!from) throw new Error("Avsändare saknas för e-postutskicket.");
+  const base = outboxInsertBase(input, now);
+
   const { data, error } = await supabaseService
     .from("tenant_email_outbox")
     .insert({
-      id: outboxId,
-      company_id: input.companyId,
-      customer_id: input.customerId ?? null,
-      customer_case_id: input.customerCaseId ?? null,
-      communication_log_id: input.communicationLogId ?? null,
-      email_type: input.emailType,
-      to_email: to,
+      ...base,
       from_email: from,
       reply_to_email: clean(input.replyTo),
-      subject,
-      html_body: html,
-      text_body: clean(input.text),
       status: "queued",
-      attempts: 0,
-      max_attempts: isSensitiveAuthEmailType(input.emailType)
-        ? 1
-        : (input.maxAttempts ?? 5),
-      next_attempt_at: nextAttemptAt,
-      dead_letter_at: null,
-      last_error: null,
-      failure_reason: null,
-      branding_snapshot: input.brandingSnapshot ?? {},
-      attachments,
-      redirect_url: clean(input.redirectUrl),
-      request_id: input.requestId ?? null,
-      trace_id: input.traceId ?? null,
-      provider_idempotency_key: providerIdempotencyKey,
-      created_at: now,
-      updated_at: now,
+      branding_snapshot: { ...(input.brandingSnapshot ?? {}), email_audience: normalizeEmailAudience(input.audience) },
     })
     .select("*")
     .single();
 
   if (error) throw error;
   return data as TenantEmailOutboxRow;
+}
+
+/**
+ * Owner decision 2026-12-20: a customer mail of a company without a verified sender is stored
+ * rendered, with its attachments and its own provider idempotency key, but without a from
+ * address and not due: status blocked_tenant_state, blocked_reason verified_sender_required.
+ * lib/email/verifiedSenderHold.ts releases it with the verified sender once the domain is verified.
+ */
+export async function holdTenantEmail(input: HoldTenantEmailInput): Promise<TenantEmailOutboxRow> {
+  const now = new Date().toISOString();
+  const base = outboxInsertBase(input, now);
+  const { data, error } = await (tenantInsert(input.companyId, "tenant_email_outbox", {
+    ...base,
+    from_email: null,
+    reply_to_email: null,
+    status: "blocked_tenant_state",
+    blocked_reason: VERIFIED_SENDER_REQUIRED,
+    blocked_at: now,
+    failure_reason: VERIFIED_SENDER_REQUIRED,
+    last_error: VERIFIED_SENDER_HELD_MESSAGE,
+    branding_snapshot: { ...(input.brandingSnapshot ?? {}), email_audience: "customer", held_for_verified_sender: true },
+  }).select("*").single() as unknown as PromiseLike<{ data: unknown; error: unknown }>);
+  if (error) throw error;
+  return data as TenantEmailOutboxRow;
+}
+
+/**
+ * A customer row whose sender is not the company's verified sender (queued before the rule, or
+ * before the domain lost its verification) is held instead of failed: it is never sent from the
+ * platform sender and is released when the domain is verified. Compare-and-set on this worker's
+ * claim (or, for a row sent without a claim, on its current status); false when it was lost.
+ */
+type OutboxHoldQuery = {
+  eq(column: string, value: unknown): OutboxHoldQuery;
+  select(columns: string): { maybeSingle(): PromiseLike<{ data: unknown; error: unknown }> };
+};
+
+async function holdClaimedRowForVerifiedSender(row: TenantEmailOutboxRow): Promise<boolean> {
+  const claimed = row.status === "processing";
+  if (claimed && !row.lock_token) return false;
+  const now = new Date().toISOString();
+  let query = (tenantUpdate(row.company_id, "tenant_email_outbox", {
+    status: "blocked_tenant_state",
+    blocked_reason: VERIFIED_SENDER_REQUIRED,
+    blocked_at: now,
+    failure_reason: VERIFIED_SENDER_REQUIRED,
+    last_error: VERIFIED_SENDER_HELD_MESSAGE,
+    next_attempt_at: null,
+    locked_at: null,
+    locked_by: null,
+    lock_token: null,
+    updated_at: now,
+  }) as unknown as OutboxHoldQuery)
+    .eq("id", row.id).eq("status", row.status);
+  if (claimed) query = query.eq("lock_token", row.lock_token);
+  const { data, error } = await query.select("id").maybeSingle();
+  if (error) throw error;
+  if (!data) return false;
+  await recordHeldOutboxRow(row);
+  return true;
 }
 
 async function moveStaleProcessingToUncertain(input: ProcessTenantEmailOutboxInput) {
@@ -590,8 +676,10 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     throw new Error("Ämnesrad saknas för e-postutskicket.");
   if (!clean(row.html_body))
     throw new Error("Mallinnehåll saknas för e-postutskicket.");
-  // Owner decision B: only the platform sender or this company's own still verified sender.
-  await assertOutboxSenderAllowed(row.company_id, row.from_email!);
+  // Owner decisions B (2026-12-19) and "Alla kundmejl" (2026-12-20): customer mail only from this
+  // company's own still verified sender; the platform sender only for an explicit internal row.
+  // A customer row without one throws VerifiedSenderRequiredError and is held by the caller.
+  await assertOutboxSenderAllowed(row.company_id, row.from_email!, { audience: outboxRowAudience(row.branding_snapshot) });
 
   if (row.email_type === SIGNATURE_EMAIL_TYPE) await requireCurrentSignatureEmail(row);
   const customerResend = row.branding_snapshot?.customer_card_resend === true;
@@ -649,6 +737,15 @@ export async function processTenantEmailOutbox(
   input: ProcessTenantEmailOutboxInput = {},
 ) {
   await moveStaleProcessingToUncertain(input);
+  // Safety net and bounded continuation of the release on domain verification: held customer
+  // mail of companies that are verified now is queued again before the due rows are read.
+  let releasedHeld = 0;
+  try {
+    const releases = await releaseHeldCustomerEmailsForVerifiedCompanies({ companyId: input.companyId ?? null, limit: parseLimit(input.limit) });
+    releasedHeld = releases.reduce((total, release) => total + release.released, 0);
+  } catch (error) {
+    console.warn("[email-outbox] held customer mail release failed", safeError(error));
+  }
   const rows = await loadDueRows(input);
   const result = {
     scanned: rows.length,
@@ -657,6 +754,8 @@ export async function processTenantEmailOutbox(
     retried: 0,
     failed: 0,
     skipped: 0,
+    held: 0,
+    releasedHeld,
     errors: [] as Array<{ id: string; error: string }>,
   };
 
@@ -700,6 +799,12 @@ export async function processTenantEmailOutbox(
       }
       if (error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped) {
         result.skipped += 1;
+        continue;
+      }
+      if (isVerifiedSenderRequiredError(error)) {
+        // Never sent from the platform sender: held until the domain is verified.
+        if (await holdClaimedRowForVerifiedSender(claimed)) result.held += 1;
+        else result.skipped += 1;
         continue;
       }
       const message = safeError(error);
@@ -754,6 +859,10 @@ export async function sendContractSignatureEmailNow(input: ContractSignatureEmai
   } catch (error) {
     if (error instanceof CancelledSignatureEmail) return { status: 'cancelled' as const };
     if (error instanceof UncertainSignatureEmail) return { status: 'delivery_uncertain' as const };
+    if (isVerifiedSenderRequiredError(error)) {
+      if (await holdClaimedRowForVerifiedSender(claimed)) return { status: 'blocked_tenant_state' as const, held: true as const };
+      return currentStatus();
+    }
     if (safeError(error).startsWith('blocked_tenant_state:')) return currentStatus();
     await markOutboxFailed(claimed, safeError(error));
     return { status: Number(claimed.attempts ?? 0) + 1 >= Number(claimed.max_attempts ?? 5) ? 'failed' as const : 'queued' as const };
@@ -844,6 +953,8 @@ export async function sendTenantEmailNow(outboxId: string) {
     return { ok: false, error: "Utskicket behandlas redan." };
   if (row.status === "delivery_uncertain")
     return { ok: false, error: "Leveransen är osäker efter ett avbrott och får inte skickas om automatiskt. Granska transportlogg och markera omsändning manuellt." };
+  if (row.status === "blocked_tenant_state" && isVerifiedSenderHoldReason(row.blocked_reason))
+    return { ok: false, held: true, error: VERIFIED_SENDER_HELD_MESSAGE };
 
   const needsClaim = row.status === "queued" || row.email_type === WITHDRAWAL_EMAIL_TYPE;
   const claimed = needsClaim ? await claimRow(row, row.status) : row;
@@ -867,6 +978,10 @@ export async function sendTenantEmailNow(outboxId: string) {
     }
     if (error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail) {
       return { ok: false, error: error.message };
+    }
+    if (isVerifiedSenderRequiredError(error)) {
+      await holdClaimedRowForVerifiedSender(claimed);
+      return { ok: false, held: true, error: VERIFIED_SENDER_HELD_MESSAGE };
     }
     const message = safeError(error);
     await markOutboxFailed(claimed, message);
