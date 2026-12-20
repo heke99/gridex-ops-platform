@@ -42,8 +42,9 @@ async function fixture(family: 'CONTRL' | 'APERAK') {
     const inboundEmailMessageId = randomUUID(), parsed = parseEdifactPayload(raw)
     // Only this upstream retained-mail input is written directly. Parse rows,
     // canonical originals and private receipts come from production ports.
+    // Always include nonzero sub-millisecond digits, without dating mail in the future.
     sql(`INSERT INTO public.inbound_email_messages(id,company_id,environment,mailbox_id,internet_message_id,received_at,raw_edifact_payload,body_text,processing_status,match_status)
-      VALUES(${literal(inboundEmailMessageId)},${literal(companyId)},'test',${literal(mailboxId)},${literal(inboundEmailMessageId + '@example.invalid')},clock_timestamp(),${literal(raw)},${literal(raw)},'received','not_checked')`)
+      VALUES(${literal(inboundEmailMessageId)},${literal(companyId)},'test',${literal(mailboxId)},${literal(inboundEmailMessageId + '@example.invalid')},date_trunc('milliseconds',clock_timestamp()) - interval '544 microseconds',${literal(raw)},${literal(raw)},'received','not_checked')`)
     const parseResultId = await createParseResult({companyId, inboundEmailMessageId, parsed})
     return {companyId, actorUserId: actor.id, environment: 'test', inboundEmailMessageId, parseResultId, parsed}
   }
@@ -81,12 +82,13 @@ for (const family of ['CONTRL', 'APERAK'] as const) {
       parseResultId: first.parseResultId, canonicalPayloadHash: hash(f.raw), receivedPayloadHash: hash(f.raw),
       businessEffectAuthorized: false,
     })
-    // The existing adapter stores a JS Date (milliseconds); the immutable
-    // private receipt retains the exact native transport timestamp.
+    // Both the canonical original and the private receipt must agree with
+    // the retained mail down to its last microsecond.
     expect(sql(`SELECT jsonb_build_object(
       'mailLinkMatches',m.inbound_email_message_id=mail.id,
       'originalSelectorMatches',m.mailbox_message_id=mail.id::text,
-      'originalClockMatchesAtAdapterPrecision',m.message_received_at=date_trunc('milliseconds',mail.received_at),
+      'submillisecondFixture',mail.received_at<>date_trunc('milliseconds',mail.received_at),
+      'originalClockMatches',m.message_received_at=mail.received_at,
       'receiptClockMatches',r.received_at=mail.received_at,
       'receiptMailboxMatches',r.transport_source_snapshot->>'mailboxId'=mail.mailbox_id::text,
       'rawMatches',m.raw_payload=mail.raw_edifact_payload,
@@ -94,7 +96,7 @@ for (const family of ['CONTRL', 'APERAK'] as const) {
       'requests',(SELECT count(*) FROM gridex_ediel_inbound_receptions.response_requests WHERE source_message_id=m.id)
       ) FROM public.ediel_messages m JOIN gridex_ediel_inbound_receptions.receptions r ON r.source_message_id=m.id
       JOIN public.inbound_email_messages mail ON mail.id=r.inbound_email_message_id WHERE m.id=${literal(messageId)}`)).toEqual({
-      mailLinkMatches: true, originalSelectorMatches: true, originalClockMatchesAtAdapterPrecision: true, receiptClockMatches: true,
+      mailLinkMatches: true, originalSelectorMatches: true, submillisecondFixture: true, originalClockMatches: true, receiptClockMatches: true,
       receiptMailboxMatches: true, rawMatches: true, receptions: 1, requests: 0,
     })
     const original = snapshot(f.companyId, messageId)

@@ -276,7 +276,7 @@ describe('synthetic customer journey stops immediately before external SMTP', ()
     expect(verifier).toBeGreaterThan(recipientRejection)
     expect(secondLookup).toBeGreaterThan(verifier)
     expect(smtpUse).toBeGreaterThan(secondLookup)
-    expect(smimeBranch.slice(smtpUse)).toContain('}, transportException || isPrescribedEdielResponse(original) ? undefined : verifyEncryptedRecipient)')
+    expect(smimeBranch.slice(smtpUse)).toContain('}, transportException || boundAck ? undefined : verifyEncryptedRecipient)')
 
     const fenceSource = readModuleFamily('lib/ediel/sources/correctionOutboundDispatch.ts')
     expect(fenceSource).toContain("from '@/lib/email/sendEdielEmail'")
