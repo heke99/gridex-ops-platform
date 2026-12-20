@@ -1,5 +1,5 @@
 diff --git a/__tests__/admin-customer-contract-shortcut-access.test.ts b/__tests__/admin-customer-contract-shortcut-access.test.ts
-index c37031d..04a962d 100644
+index c37031dae4..04a962d5fb 100644
 --- a/__tests__/admin-customer-contract-shortcut-access.test.ts
 +++ b/__tests__/admin-customer-contract-shortcut-access.test.ts
 @@ -154,6 +154,9 @@ describe('customer card signing shortcut', () => {
@@ -13,7 +13,7 @@ index c37031d..04a962d 100644
    })
  
 diff --git a/app/admin/customers/[id]/layout.tsx b/app/admin/customers/[id]/layout.tsx
-index 722a5d3..541c7ed 100644
+index 722a5d3b8b..541c7ed113 100644
 --- a/app/admin/customers/[id]/layout.tsx
 +++ b/app/admin/customers/[id]/layout.tsx
 @@ -61,7 +61,7 @@ export default async function CustomerWorkspaceLayout({

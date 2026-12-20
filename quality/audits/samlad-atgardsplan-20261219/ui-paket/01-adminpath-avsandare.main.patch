@@ -1,8 +1,8 @@
 diff --git a/lib/admin/adminPathAccess.ts b/lib/admin/adminPathAccess.ts
-index 8b352b8cfb..d4aec04b40 100644
+index 6c3054c5d6..9b608a5aec 100644
 --- a/lib/admin/adminPathAccess.ts
 +++ b/lib/admin/adminPathAccess.ts
-@@ -67,6 +67,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
+@@ -68,6 +68,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
    // requireAdminPageAccess, then every company role is redirected to /admin.
    '/admin/company-actor-status': platform,
    '/admin/company-settings': key('company.settings'),
