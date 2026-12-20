@@ -12,6 +12,9 @@ const run = { id: 'register-run', company_id: 'company-a', test_suite: 'PRODAT',
 const definition = getEdielTgtTestCaseByCode('PRODAT', 'supplier', '1.2.5')!
 const row = (step: EdielTgtExpectedStep, overrides: Partial<EdielMessageRow> = {}): EdielMessageRow => ({
   id: `message-${step.stepNo}`, company_id: run.company_id, direction: step.direction,
+  sender_ediel_id: step.direction === 'outbound' ? '54321' : '12345',
+  receiver_ediel_id: step.direction === 'outbound' ? '12345' : '54321',
+  related_message_id: step.family === 'PRODAT' ? null : step.stepNo <= 3 ? 'message-1' : 'message-4',
   message_family: step.family, message_code: step.code, ack_outcome: step.outcome ?? null,
   environment: 'test', test_flag: 1, status: step.actor === 'gridex' ? 'sent' : 'received',
   created_at: `2026-09-18T00:00:0${step.stepNo}Z`, ...overrides,

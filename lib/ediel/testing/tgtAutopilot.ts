@@ -6,7 +6,7 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
-import { belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
+import { matchesProdatReceipt, belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -247,10 +247,15 @@ function buildMockPortalInput(params: {
     14,
   );
   const transactionRef = `TGT-${params.testRun.test_case_code}-S${params.step.stepNo}`;
+  const prodatReceipt = params.testRun.test_suite === "PRODAT" &&
+    (params.step.family === "CONTRL" || params.step.family === "APERAK");
   const original = params.evaluation.matches
-    .slice(0, Math.max(0, params.step.stepNo - 1))
+    .filter((match) => match.step.stepNo < params.step.stepNo)
     .reverse()
-    .find((match) => match.message)?.message;
+    .find((match) => prodatReceipt ? match.step.family === "PRODAT" : !!match.message)?.message;
+  if (prodatReceipt && !original?.id && params.evaluation.definition?.expectedSteps.some(
+    (step) => step.family === "PRODAT" && step.stepNo < params.step.stepNo,
+  )) throw new Error("TGT-kvittensen saknar PRODAT-original.");
 
   const body = buildMockBody(
     params.step,
@@ -371,15 +376,19 @@ async function getRunEvaluation(
   const run = runs.find((candidate) => candidate.id === testRunId);
   if (!run || !eligibleTgtRun(run, companyId)) throw new Error("TGT-run saknas eller är arkiverad.");
 
+  return evaluateLinkedRun(run, messages, links.map((link) => link.ediel_message_id));
+}
+
+async function evaluateLinkedRun(run: EdielTestRunRow, messages: EdielMessageRow[], explicitMessageIds: string[]) {
   const linkedRows = await listEdielMessagesByIds(
-    links.map((link) => link.ediel_message_id),
-    { companyId },
+    explicitMessageIds,
+    { companyId: run.company_id },
   );
   const byId = new Map(messages.map((message) => [message.id, message]));
   for (const linkedMessage of linkedRows) byId.set(linkedMessage.id, linkedMessage);
 
   return evaluateEdielTgtRun(run, Array.from(byId.values()), {
-    explicitMessageIds: links.map((link) => link.ediel_message_id),
+    explicitMessageIds,
   });
 }
 
@@ -710,7 +719,19 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
   let selected: { run: EdielTestRunRow; matchingStep: EdielTgtExpectedStep } | undefined;
   for (const run of activeRuns) {
     if (explicitCode && String(run.test_case_code ?? "").toUpperCase() !== explicitCode) continue;
-    const evaluation = evaluateEdielTgtRun(run, messages);
+    const prodatReceipt = run.test_suite === "PRODAT" &&
+      (params.edielMessage.message_family === "CONTRL" || params.edielMessage.message_family === "APERAK");
+    let evaluation: EdielTgtRunEvaluation;
+    if (prodatReceipt) {
+      const originalId = params.edielMessage.related_message_id;
+      if (!originalId) continue;
+      const links = await listEdielTestRunMessages({ companyId: params.companyId, testRunId: run.id });
+      const ids = links.map((link) => link.ediel_message_id);
+      if (!ids.includes(originalId)) continue;
+      evaluation = await evaluateLinkedRun(run, messages, ids);
+    } else {
+      evaluation = evaluateEdielTgtRun(run, messages);
+    }
     if (!evaluation.definition) continue;
 
     const matchingStep = evaluation.definition.expectedSteps.find((step) => {
@@ -728,6 +749,11 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
         step.outcome !== params.edielMessage.ack_outcome
       )
         return false;
+      if (run.test_suite === "PRODAT" && (step.family === "CONTRL" || step.family === "APERAK")) {
+        const original = evaluation.matches.filter((match) => match.step.stepNo < step.stepNo)
+          .reverse().find((match) => match.step.family === "PRODAT");
+        if (original?.status !== "passed" || !matchesProdatReceipt(params.edielMessage, original.message)) return false;
+      }
       return belongsToTgtStep(params.edielMessage, run, step) && matchesTgtVariant(params.edielMessage, step);
     });
 
@@ -735,7 +761,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
     // E6 and 8.1.2 both take Z14N. Run order cannot decide which ACK is due.
     if (selected) return null;
     selected = { run, matchingStep };
-    if (!isZ14) break;
+    if (!isZ14 && matchingStep.family !== "CONTRL" && matchingStep.family !== "APERAK") break;
   }
 
   if (!selected) return null;
