@@ -1,3 +1,11 @@
+import {
+  ACTOR_PROFILE_LIMIT,
+  currentActorProfiles,
+  operationalProfileRole,
+  processActorRole,
+  storedProfileRole,
+} from "@/lib/ediel/core/marketRole";
+import { canonicalProdatProfileForMessage } from "@/lib/ediel/rulebook/canonicalEdielFacade";
 import { supabaseService } from "@/lib/supabase/service";
 
 export type SenderSettingsEnvironment = "test" | "production" | string;
@@ -19,6 +27,8 @@ export type SenderSettingRow = {
   application_reference?: string | null;
   default_application_reference?: string | null;
   is_active?: boolean | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
   production_send_lock_enabled?: boolean | null;
   first_production_send_approved?: boolean | null;
   mailbox_id?: string | null;
@@ -94,24 +104,6 @@ function meta(row: SenderSettingRow): Record<string, unknown> {
     : {};
 }
 
-function roles(row: SenderSettingRow): string[] {
-  const out = new Set<string>();
-  const add = (value: unknown) => {
-    const role = lower(value);
-    if (role) out.add(role);
-  };
-  add(row.role);
-  add(row.actor_role);
-  add(row.market_role);
-  if (Array.isArray(row.market_roles)) row.market_roles.forEach(add);
-  const m = meta(row);
-  add(m.role);
-  add(m.actor_role);
-  add(m.market_role);
-  if (Array.isArray(m.market_roles)) m.market_roles.forEach(add);
-  return [...out];
-}
-
 function senderSubaddressFor(
   row: SenderSettingRow,
   family: string,
@@ -171,27 +163,29 @@ function roleAllowed(
   row: SenderSettingRow,
   input: ResolveSenderSettingsInput,
 ): boolean {
-  const rowRoles = roles(row);
-  const requested = [input.actorRole, input.marketRole]
-    .map(lower)
-    .filter(Boolean);
+  const requested = [input.actorRole, input.marketRole, processActorRole(input.applicationReference)]
+    .filter((role): role is string => role != null);
   const family = upper(input.messageFamily);
-  const defaultSupplierRoles = ["supplier", "electricity_supplier"];
-
-  if (requested.length > 0) {
-    return (
-      rowRoles.length === 0 || requested.some((role) => rowRoles.includes(role))
-    );
-  }
-
   if (family === "PRODAT") {
-    return (
-      rowRoles.length === 0 ||
-      defaultSupplierRoles.some((role) => rowRoles.includes(role))
-    );
+    // Direct callers may supply a message code without process metadata.
+    // The declared role and APP must agree with the canonical message.
+    const code = text(input.messageCode);
+    const expected = canonicalProdatProfileForMessage(code)?.applicationReference;
+    if (code && !expected) return false;
+    if (expected && input.applicationReference != null && text(input.applicationReference) !== expected) return false;
+    const processRole = processActorRole(expected);
+    if (processRole) requested.push(processRole);
+    if (!requested.length) return false;
   }
 
-  return true;
+  const role = operationalProfileRole(row);
+  if (role) return requested.every(value => storedProfileRole(value) === role);
+
+  // Other actor types can participate in their own processes only. They
+  // cannot qualify a DDQ or DGI request through metadata or market_roles.
+  if (family === "PRODAT" || family === "UTILTS" || storedProfileRole(row.actor_role)) return false;
+  return Boolean(row.actor_role) && (row.role == null || row.role === row.actor_role) &&
+    requested.every(value => value === row.actor_role);
 }
 
 function applicationReferenceAllowed(
@@ -254,7 +248,6 @@ function score(
     value += 6;
   if (upper(m.message_family) === upper(input.messageFamily)) value += 5;
   if (upper(m.message_code) === upper(input.messageCode)) value += 5;
-  if (roles(row).length > 0) value += 2;
   return value;
 }
 
@@ -280,16 +273,16 @@ export async function resolveSenderSettings(
     };
   }
 
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from("ediel_actor_settings")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("company_id", input.companyId)
     .eq("is_active", true)
-    .limit(50);
+    .limit(ACTOR_PROFILE_LIMIT);
   if (error) throw error;
 
-  const rows = (data ?? []) as SenderSettingRow[];
-  const envRows = rows.filter((row) => lower(row.environment) === environment);
+  const rows = currentActorProfiles((data ?? []) as SenderSettingRow[], count, input.companyId);
+  const envRows = rows.filter((row) => row.environment === environment);
   if (rows.length > 0 && envRows.length === 0) {
     return {
       status: "environment_mismatch",

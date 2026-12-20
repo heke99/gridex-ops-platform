@@ -1,3 +1,4 @@
+import { supplierReceiverForPersistence } from './registeredReceiverEvidence'
 import {qualifyReceivedProdatApplicationObject} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {supabaseService} from '@/lib/supabase/service'
@@ -178,7 +179,7 @@ export async function reviewReceivedStructuralSource(input:{companyId:string;env
           const party={version:1,owner:'received-source-party-binding-v1',ruleVersion:'1',source:{sourceMessageId:input.sourceMessageId,
             sourcePayloadHash:seed.evidence.sourcePayloadHash,companyId:input.companyId,environment:input.environment,receivedAt:original.message_received_at},
             object,assessedAt,completedAt:new Date().toISOString(),historicalKnowledge:'not_established',authentication:'not_assessed',
-            disposition:'accepted',reasons:[],receiver,facility,parties:{legalSender:wire.legalSender,legalReceiver:wire.legalReceiver,
+            disposition:'accepted',reasons:[],receiver:supplierReceiverForPersistence(receiver),facility,parties:{legalSender:wire.legalSender,legalReceiver:wire.legalReceiver,
               transportSender:wire.transportSender,transportReceiver:wire.transportReceiver}}
           result={object,disposition:'accepted',reasons:[],business,party}
         }catch{/* Every physical object stays represented; no partial promotion. */}

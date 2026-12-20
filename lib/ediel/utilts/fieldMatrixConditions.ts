@@ -25,7 +25,7 @@ export type UtiltsConditionResult = {
   sourceQualified:boolean;complete:false;decisions:UtiltsConditionDecision[];issues:UtiltsConditionIssue[]
   transactions:(ScopeIdentity & {product:UtiltsProductResolution})[]
   holds:(ScopeIdentity & {reason:'product_catalogue_unqualified'|'source_unqualified'})[]
-  unresolved:(Partial<ScopeIdentity> & {fieldNo?:string;ruleKey?:string;reason:string})[]
+  unresolved:(Partial<ScopeIdentity> & {fieldNo?:string;ruleKey?:string;parentSegmentIndex?:number;reason:string})[]
 }
 const categories = ['PC','PT','OT','LOD','BAP'] as const
 /** PIA grammar is independent of catalogue membership. A missing mandatory value
@@ -69,6 +69,11 @@ export function resolveUtiltsFieldConditions(input:{policy:UtiltsFieldMatrixPoli
   result.sourceQualified=true
   const physical=observeUtiltsFieldScopes(input.rawPayload)
   const bySemantic=(key:string)=>rules.find(r=>r.semanticKey===key)
+  // V.D44 / B.U530: U pp.59 and 96 disagree on a reading date for S07.
+  // Keep the conflict local to each physical reading, including NULL.
+  const s07ReadingDate=input.policy.code==='S07'
+    ? rules.find(r=>r.scope==='observation'&&r.fieldNo==='530a'&&r.requirement==='D')
+    : undefined
   function apply(row:SelectedUtiltsFieldRule,scope:UtiltsPhysicalScope,requirement:UtiltsConditionDecision['requirement'],basis:UtiltsConditionDecision['basis'],product?:Extract<UtiltsProductResolution,{kind:'qualified'}>,parentSegmentIndex?:number,expected?:string) {
     // Ett fält som inte används i typen (X) godtas vid mottagning: extra information ger
     // ingen negativ APERAK (T 24.A r7 §7.5 s. 37; fel-ID F-OANVANT-X). Vid sändning gäller X.
@@ -141,6 +146,7 @@ export function resolveUtiltsFieldConditions(input:{policy:UtiltsFieldMatrixPoli
           else result.unresolved.push({...identity(observation),fieldNo:row.fieldNo,reason:'mixed_product_value_mode_unqualified'})
           continue
         }
+        if(row===s07ReadingDate)continue
         if(row.requirement==='D'||row.condition)result.unresolved.push({...identity(observation),fieldNo:row.fieldNo,ruleKey:row.ruleKey,reason:row.fieldNo==='530a'&&['E30','S07'].includes(input.policy.code)?'source_conflict':'existing_semantic_owner'})
       }
       // Each value owns only its following child window. A sibling PRI/MOA/QTY
@@ -156,6 +162,10 @@ export function resolveUtiltsFieldConditions(input:{policy:UtiltsFieldMatrixPoli
         if(parent.tag==='MOA'&&parentValue[0]==='9')required('monetary_currency')
         // U bilaga 1 s.127: CUX med annan 6347 än 2 är fel kod (ERC 42, monetaryCodeGuide), inte saknad valuta.
         if(parent.tag==='PRI'&&!window.segments.some(segment=>segment.tag==='CUX'&&segmentComposite(segment,1,physical.una)[0]!=='2'))required('price_currency')
+        if(s07ReadingDate&&parent.tag==='QTY'&&parentValue[0]==='220') {
+          result.unresolved.push({...identity(observation),parentSegmentIndex:parent.index,
+            fieldNo:s07ReadingDate.fieldNo,ruleKey:s07ReadingDate.ruleKey,reason:'source_conflict'})
+        }
         if(parent.tag==='QTY'&&parentValue[0]==='220'&&input.policy.code==='E66') {
           required('meter_reading_date')
           required('meter_reading_origin',parentValue[1]==='NULL'?'E27':undefined)

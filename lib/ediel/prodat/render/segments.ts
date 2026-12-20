@@ -1,3 +1,14 @@
+import { isProdatCalendarDate } from './dates'
+
+// F249 is optional. Neither a preview nor an arbitrary caller date proves
+// ownership for export. In Z06 only E34 allows this field.
+export function outboundBirthDate(
+  mode: string | undefined, code: string, subtype: string | null | undefined, value: string | null | undefined,
+): string | null {
+  if (mode !== 'test' || (code === 'Z06' && subtype !== 'E')) return null
+  return value ?? null
+}
+
 import {prodatEndUserAddressWireLines} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 // lib/ediel/prodat/render/segments.ts
@@ -69,6 +80,9 @@ function customerParty(role: 'UD' | 'IV', params: CustomerPartyInput): string {
   const qualifier = normalizeProdatEndUserIdQualifier(params.customerIdCodeListQualifier)
   if (params.customerIdCodeListQualifier?.trim() && !qualifier) throw new Error('prodat_party_code_list_invalid')
   if (params.idAgency === '89' && qualifier) throw new Error('prodat_party_code_list_invalid')
+  if (role === 'UD' && qualifier === '1' && (customerId !== params.customerId || !isProdatCalendarDate(customerId))) {
+    throw new Error('prodat_party_field_invalid')
+  }
   // P26.A r3 pp79/82: 1/SE1/SE2 use ebIX 260; distributor-assigned IDs use
   // agency89 with no list qualifier. Never infer a legal-id type from length.
   const id = customerId && qualifier ? `${escapeEdifactValue(customerId)}:${qualifier}:260`
@@ -100,10 +114,12 @@ export function prodatInstallationNadSegment(params: {
   idAgency?: '9' | '89'
 }): string {
   const id = partyText(params.meterPointId, 25)
-  const address = partyLines(params.address, params.addressLines, 3)
+  // P26/P27 appendix 3. Format only the wire copy after validating all source slots.
+  const lines = params.addressLines?.map(line => partyText(line, 35))
+  const address = partyLines(params.address, lines && prodatEndUserAddressWireLines(lines), 3)
   const city = escapeEdifactValue(partyText(params.city, 35))
-  const postalCode = escapeEdifactValue(partyText(params.postalCode, 9))
-  const country = partyText(params.country ?? 'SE', 3)
+  const postalCode = escapeEdifactValue(partyText(params.postalCode?.replace(/\p{Zs}/gu, ''), 9))
+  const country = partyText(params.country, 3)
   if (country && !/^[A-Z]{2,3}$/.test(country)) throw new Error('prodat_party_country_invalid')
   // Missing source identity stays absent; never manufacture an installation.
   const partyId = id ? `${escapeEdifactValue(id)}::${params.idAgency ?? '9'}` : ''

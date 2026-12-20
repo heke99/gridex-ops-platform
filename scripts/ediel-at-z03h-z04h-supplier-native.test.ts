@@ -7,7 +7,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { nationalRescissionNativeChain } from './helpers/nationalRescissionNative'
+import { nationalRescissionNativeChain, historicalHFixture, selectedHProfiles } from './helpers/nationalRescissionNative'
 import { assertInvalid306NativeContract } from './helpers/ediel-h-invalid306-native-assertions'
 import { createHNativeSourceInspection } from './helpers/ediel-h-native-source-inspection'
 import { observeAckTransportRpcErrors } from './helpers/ediel-h-ack-rpc-observation-native'
@@ -23,7 +23,6 @@ import { readCommittedInboundAck } from '@/lib/ediel/ack/committedInboundAck'
 import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { getEdielMessageById } from '@/lib/ediel/db'
-import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -54,8 +53,11 @@ import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/ten
 import { readRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { guideOrderedFixtureBody } from '../__tests__/helpers/prodatGuideOrderedFixture'
 import { characteristic, common, line, qty, type Parts } from '../__tests__/fixtures/prodat-register'
-const smtp = vi.hoisted(() => ({ send: vi.fn() }))
-vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp.send }) } }))
+const smtp = vi.hoisted(() => {
+  const send=vi.fn()
+  return {send,createTransport:()=>({sendMail:send})}
+})
+vi.mock('nodemailer', () => ({ default: { createTransport: smtp.createTransport } }))
 const sourceSession: { client: SupabaseClient | null } = { client: null }
 // Intentionally never call receivedHStart or the national rescission methods:
 // their direct catalog/source insertion is not a public H birth witness.
@@ -71,7 +73,7 @@ const { record, rows, business, sealed, durable, effectFailureDiagnostic } =
 beforeEach(() => {
   for (const [key, value] of Object.entries({ EDIEL_SHARED_MAILBOX_ADDRESS: 'synthetic@example.invalid',
     EDIEL_APP_DKIM_ENABLED: 'false', EMAIL_PROVIDER: 'resend', EDIEL_EMAIL_PROVIDER: 'strato',
-    EDIEL_SMTP_FROM: 'synthetic@example.invalid', EDIEL_SMTP_USER: 'synthetic@example.invalid', EDIEL_SMTP_PASS: 'synthetic-only' })) vi.stubEnv(key, value)
+    EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_FROM: 'synthetic@example.invalid', EDIEL_SMTP_USER: 'synthetic@example.invalid', EDIEL_SMTP_PASS: 'synthetic-only' })) vi.stubEnv(key, value)
   smtp.send.mockReset()
   smtp.send.mockImplementation(async () => ({ accepted: ['recipient@example.invalid'], rejected: [],
     messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 explicitly synthetic SMTP acceptance' }))
@@ -242,46 +244,9 @@ function reply(f: Fixture, original: Original, body = replyBody(f, original), re
     environment, createdAt: refs.createdAt, messages: [{ messageReference: refs.message,
       messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body.map(render) }] })
 }
-async function selectedInvoiceeProfile() {
-  const staged=await prospective()
-  const snapshot=sql<Row>(`SELECT validation_snapshot FROM public.supplier_switch_requests WHERE id=${literal(staged.switchId)}`)
-  const portal=record(snapshot.portalData), facts=record(portal.dependentConditionFacts)
-  const originalSelection=record((facts.invoiceeObjects as unknown[])[0]), invoicee=record(originalSelection.invoicee)
-  const selection={...originalSelection,invoicee:{...invoicee,identity:{id:'5561234567',qualifier:'SE1',agency:'260'},
-    nameLines:['Synthetic Different Invoicee'],address:{...record(invoicee.address),lines:['Invoice Street','',''],postalCode:'54321',city:'Invoice Town',country:'SE'}}}
-  const renderInvoicee={id:'5561234567',idCodeListQualifier:'SE1',idAgency:'260',name:'Synthetic Different Invoicee',
-    nameLines:['Synthetic Different Invoicee'],address:'Invoice Street',addressLines:['Invoice Street','',''],
-    postalCode:'54321',city:'Invoice Town',country:'SE'}
-  const desired={...snapshot,portalData:{...portal,invoicee:renderInvoicee,dependentConditionFacts:{...facts,invoiceeObjects:[selection]}}}
-  const written=await updateSupplierSwitchValidationSnapshot(supabaseService,{requestId:staged.switchId,validationSnapshot:desired})
-  expect(written.validation_snapshot).toEqual(desired)
-  expect(sql<Row>(`SELECT validation_snapshot FROM public.supplier_switch_requests WHERE id=${literal(staged.switchId)}`)).toEqual(desired)
-  // Both caller selection facts and actual render context precede the signed scope.
-  const f=await createBilateralProdatGroundNativeFixture(staged)
-  const artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
-  const review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),
-    sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Separate review; caller invoicee is prospective protocol input, not authority'})
-  expect(review.status).toBe('authorized')
-  return {...f,profileVersionId:String(review.profileVersionId)}
-}
-async function selectedInstallationProfile() {
-  const staged=await prospective(), reference='SYNTHETIC H own-site caller address '+randomUUID()
-  const address=await applyCustomerSiteAddressCandidate({companyId:staged.companyId,customerId:staged.customerId,siteId:staged.siteId,
-    address:{street:'Installation Street 1',postalCode:'12345',city:'Installation Town',country:'SE',
-      source:'manual_intake',sourceReference:reference,actorUserId:staged.actorUserId}})
-  expect(address).toMatchObject({status:'updated',siteId:staged.siteId,addressHash:expect.stringMatching(/^[a-f0-9]{64}$/)})
-  expect(sql<Row>(`SELECT to_jsonb(s) FROM public.customer_sites s WHERE id=${literal(staged.siteId)}
-    AND company_id=${literal(staged.companyId)} AND customer_id=${literal(staged.customerId)}`))
-    .toMatchObject({street:'Installation Street 1',postal_code:'12345',city:'Installation Town',country:'SE',
-      address_hash:address.addressHash,address_source:'manual_intake',address_source_reference:reference})
-  // Stage the public site address before deriving the actual legal/registry scope.
-  const f=await createBilateralProdatGroundNativeFixture(staged)
-  const artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
-  const review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),
-    sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Separate review of prospective own site address'})
-  expect(review.status).toBe('authorized')
-  return {...f,profileVersionId:String(review.profileVersionId)}
-}
+const { selectedInvoiceeProfile, selectedInstallationProfile } = selectedHProfiles({
+  prospective, record, updateSupplierSwitchValidationSnapshot, applyCustomerSiteAddressCandidate,
+})
 function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
   // Public disposable GIVEN configuration, installed before any incoming birth.
   // The genuine outgoing original supplies the replies' direction; no source,
@@ -316,8 +281,10 @@ function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
     message_family: null, business_code: null, mailbox: transport.from, smtp_host: transport.host, smtp_port: transport.port })])
   expect(sealed(original.id)).toEqual(immutable)
 }
+const {historicalOriginal,historicalAcceptance}=historicalHFixture(smtp)
+
 async function sent(selectedInvoicee=false,selectedInstallation=false) {
-  const f = selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await originate(f)
+  const f = selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await historicalOriginal(f)
   expect(original).toMatchObject({ direction: 'outbound', environment: 'test', message_family: 'PRODAT', message_code: 'Z03',
     immutable_payload_hash: digest(original.raw_payload!) })
   expect(EdifactEnvelopeCodec.decode(original.raw_payload!).applicationReference).toBe('23-DDQ-PRODAT')
@@ -326,7 +293,7 @@ async function sent(selectedInvoicee=false,selectedInstallation=false) {
     process: 'normal_start_h', objectId: f.external, customerId: f.customerId, siteId: f.siteId, contractId: f.contractId })])
   configureProspectiveAcknowledgements(f, original)
   expect(business(f).periods).toEqual(before.periods)
-  const immutable = sealed(original.id), result = await sendEdielMessageViaSmtp(original, { actorUserId: f.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
+  const immutable = sealed(original.id), result = await historicalAcceptance(f,original)
   expect(result.accepted).toEqual(['recipient@example.invalid']); expect(result.rejected).toEqual([])
   expect(result.messageId).toMatch(/^<synthetic-/); expect(sealed(original.id)).toEqual(immutable)
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_ediel_transport.attempts WHERE company_id=${literal(f.companyId)}
@@ -1414,6 +1381,25 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:original.id})
     expect(business(f)).toEqual(before); expect(sealed(original.id)).toEqual(immutable)
   })
+  it('AV05 refuses a qualified Z03H and retry before any outbound, intent or delivery', async()=>{
+    const f=await authorized(), sends=smtp.send.mock.calls.length
+    const scope={companyId:f.companyId,switchId:f.switchId,actorUserId:f.actorUserId,environment:'test' as const}
+    const qualified=await qualifyBilateralProdatSwitchPreparation(scope)
+    expect(qualified).toMatchObject({...scope,profileVersionId:f.profileVersionId,sourceHash:f.sourceHash,objectId:f.external})
+    const before=business(f), artifacts=rows('gridex_bilateral_prodat.artifacts',f.companyId)
+    expect(artifacts.length).toBeGreaterThan(0)
+    for(let i=0;i<2;i++){
+      await expect(originate(f)).rejects.toThrow(/^AV05 är inte aktiverad för Z03 med Z25\.$/)
+      expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
+      expect(rows('gridex_bilateral_prodat.artifacts',f.companyId)).toEqual(artifacts)
+      expect(business(f)).toEqual(before)
+      for(const table of ['public.outbound_requests','public.ediel_message_intents','public.ediel_messages',
+        'public.ediel_outbox','gridex_ediel_outbound_owner.witnesses','gridex_ediel_transport.attempts']){
+        expect(rows(table,f.companyId),table).toEqual([])
+      }
+      expect(smtp.send).toHaveBeenCalledTimes(sends)
+    }
+  })
   it('the same archived test profile cannot authorize a production-environment original', async()=>{
     const f=await authorized(), before=business(f), sends=smtp.send.mock.calls.length
     const scope={companyId:f.companyId,switchId:f.switchId,actorUserId:f.actorUserId,environment:'test' as const}
@@ -1422,13 +1408,24 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await expect(qualifyBilateralProdatSwitchPreparation({...scope,environment:'production'}))
       .rejects.toThrow(/^bilateral_prodat_switch_current_profile_required$/)
     expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
+    // A test grid owner must fail before production route selection.
+    await expect(prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,
+      communicationRouteId:f.routeId,environment:'production'})).rejects.toThrow(/^prodat_grid_owner_mismatch$/)
+    // Exercise the downstream route independently, without creating an original.
+    const {getGridOwnerById}=await import('@/lib/masterdata/db')
+    const {resolveDecisionBackedOutboundContext}=await import('@/lib/ediel/flows/routeDecisionContext')
+    const gridOwner=await getGridOwnerById(supabaseService,f.gridId)
+    expect(gridOwner).toMatchObject({id:f.gridId,company_id:f.companyId,environment:'test'})
     let refusal:unknown
-    try {await prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'production'})}
-    catch(error){refusal=error}
+    try {
+      await resolveDecisionBackedOutboundContext({requestType:'supplier_switch',gridOwner,preferredRouteId:f.routeId,
+        companyId:f.companyId,customerId:f.customerId,siteId:f.siteId,meteringPointId:f.pointId,
+        supplierSwitchRequestId:f.switchId,environment:'production',messageFamily:'PRODAT',messageCode:'Z03',
+        messageStandard:'edifact',actorUserId:f.actorUserId,payload:{requestType:'switch',cancellation_requested:false,
+          move_in:false,transactionSubtype:'H',reasonForTransaction:'Z25',actorRole:'supplier'}})
+    } catch(error){refusal=error}
     expect(refusal).toBeDefined()
     const routeError=refusal instanceof Error?refusal.message:String(record(refusal).message??'')
-    // Actual production route refusal precedes the separately proved profile
-    // environment guard. A locked production route remains locked.
     for(const reason of ['production_send_locked','route_profile_missing','missing_receiver_subaddress'])expect(routeError).toContain(reason)
     expect(business(f)).toEqual(before); expect(rows('public.ediel_messages',f.companyId)).toEqual([])
     expect(rows('public.ediel_outbox',f.companyId)).toEqual([]);expect(rows('gridex_ediel_transport.attempts',f.companyId)).toEqual([])
@@ -1753,7 +1750,7 @@ describe('H outgoing current-review authority and explicit controlled agreement 
     const q=await qualifyBilateralProdatSwitchPreparation({companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test'})
     expect(q).toMatchObject({profileVersionId:f.profileVersionId,sourceHash,sourceGrammarHash:record(current.scope).sourceGrammarHash,
       customerId:agreement.ownOperation.customerId,siteId:agreement.ownOperation.siteId,pointId:agreement.ownOperation.pointId,contractId:agreement.ownOperation.contractId,contractHash:agreement.ownOperation.contractHash,objectId:agreement.ownOperation.objectId,requestedStartDate:agreement.ownOperation.requestedStartDate})
-    const original=await originate(f), physical=tokenizeEdifact(original.raw_payload!), dtm=physical.segments.filter(t=>t.tag==='DTM'&&segmentComposite(t,1,physical.una)[0]==='92')
+    const original=await historicalOriginal(f), physical=tokenizeEdifact(original.raw_payload!), dtm=physical.segments.filter(t=>t.tag==='DTM'&&segmentComposite(t,1,physical.una)[0]==='92')
     expect(dtm).toHaveLength(1);expect(segmentComposite(dtm[0],1,physical.una)).toEqual(['92',f.requestedStartDate.replaceAll('-','')+'0000','203'])
     expect(original).toMatchObject({requires_contrl:true,requires_aperak:true})
     expect((await qualifyPersistedBilateralProdatOutboundOriginal(original,f.actorUserId)).qualification?.objects)
@@ -1764,10 +1761,10 @@ describe('H outgoing current-review authority and explicit controlled agreement 
     const immutable=sealed(original.id), before=business(f)
     expect(before.periods).toEqual([]);expect(before.activations).toEqual([])
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='inbound' AND message_family IN('CONTRL','APERAK')`)).toBe(0)
-    expect((await sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})).accepted).toEqual(['recipient@example.invalid'])
+    expect((await historicalAcceptance(f,original)).accepted).toEqual(['recipient@example.invalid'])
     const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,actorUserId:f.actorUserId,messageId:original.id,environment:'test'})
     expect(accepted).toMatchObject({status:'accepted_projection',originalHash:digest(original.raw_payload!),businessExpectationPlan:null,deliveryProven:false,authorizesProviderEntry:false})
-    const sentRow=(await getEdielMessageById(original.id))!
+    const sentRow=(await getEdielMessageById(original.id,{companyId:f.companyId}))!
     expect(Date.parse(sentRow.message_sent_at!)).toBe(Date.parse(accepted!.observedAt))
     for(const deadline of [sentRow.ack_due_at,sentRow.contrl_due_at])expect(Date.parse(deadline!)).toBe(Date.parse(accepted!.observedAt)+agreement.watches.outgoing.minutes*60000)
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_business_expectations WHERE company_id=${literal(f.companyId)} AND environment='test' AND source_message_id=${literal(original.id)}`)).toBe(0)

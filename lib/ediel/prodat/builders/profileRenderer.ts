@@ -1,5 +1,7 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
+import { prodatLegalReceiver, validProdatGridArea } from '../legalReceiver'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {evaluateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus,isDeathStatusField} from '@/lib/ediel/prodat/prodatDeathStatus'
@@ -39,9 +41,9 @@ import type {
   ProdatEngineRenderResult,
 } from '@/lib/ediel/prodat/types'
 import {
-  compactProdatReference,
   prodatCustomerNadSegment,
   prodatInvoiceeNadSegment,
+  outboundBirthDate,
   prodatInstallationNadSegment,
   prodatPartySegment,
   prodatBalanceResponsibleSegment,
@@ -109,6 +111,7 @@ function portalPartyText(portalData: ProdatEnginePortalSnapshot, key: string): s
   if (value == null) return null
   if (typeof value !== 'string') throw new Error('prodat_party_snapshot_invalid')
   assertEdifactUnocText(value)
+  if (key === 'customerId') return value // F227 validates the original date before normalization.
   return value.trim() // An explicitly empty party field must not borrow a fallback.
 }
 
@@ -163,7 +166,7 @@ function rendererPolicy(input: {
     messageCode: input.context.code,
     subtypeOrReasonCode: input.variant ?? input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: (input.generatedAt ?? new Date()).toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {
@@ -203,12 +206,16 @@ export function buildProfiledProdatSegments(input: {
   const context = input.context
   const policy = rendererPolicy(input)
   const dateInputs = resolveProdatDateInputs(policy.code, policy.subtype, context, portalData)
+  dateInputs.birthDate = outboundBirthDate(input.mode, policy.code, policy.subtype, dateInputs.birthDate)
   const issues = validateProdatContext({ ...context, ...dateInputs })
 
   const bgmReference = context.bgmReference.trim()
   const bgmSegment = renderProdatDocumentHeader({ code: policy.code, documentId: bgmReference })
-  const exactLineReference=policy.code==='Z01'||policy.code==='Z10'||policy.code==='Z05'&&policy.subtype==='LK'||['Z06','Z09'].includes(policy.code)&&policy.subtype==='E'
-  const lineItemReference = exactLineReference ? context.transactionReference : compactProdatReference(context.transactionReference || context.bgmReference, 35)
+  // F226 correlates replies to the original case. Never compact or replace it with BGM.
+  const lineItemReference = context.transactionReference
+  if (!lineItemReference?.trim() || Array.from(lineItemReference).length > 35 || /[\u0000-\u001f\u007f-\u009f]/.test(lineItemReference)) {
+    throw new Error('PRODAT RFF+LI kräver en ärendereferens på högst 35 tecken.')
+  }
   const isPermissionMessage = policy.processGroup === 'metering_access'
   const isSupplierZ09 = policy.code === 'Z09'
   const reasonForTransaction = policy.transactionReasonCode
@@ -226,14 +233,18 @@ export function buildProfiledProdatSegments(input: {
   const hasObjectIdentifier = meterPointId.trim().length > 0
   const identityAgency = prodatObjectIdentityAgency(context.meterPointIdAgency)
 
-  const gridAreaId = portalString(portalData, 'gridAreaId') ?? sanitizeProdatText(context.gridAreaId)
+  const previewArea = portalData?.gridAreaId
+  const gridAreaId = policy.code === 'Z03' && input.mode === 'production'
+    ? context.gridAreaId
+    : typeof previewArea === 'string' && previewArea.trim() ? previewArea : context.gridAreaId
+  if (gridAreaId && !validProdatGridArea(gridAreaId)) throw new Error('prodat_grid_area_invalid')
   const dates = buildProdatDateSegments(policy.code, policy.subtype, dateInputs, input.generatedAt)
 
   const segments: string[] = [
     bgmSegment,
     ...dates.header,
     prodatPartySegment('FR', requireProdatLegalSender(context), context.legalSenderCountry ?? 'SE'),
-    prodatPartySegment('DO', context.legalReceiverId ?? context.receiverEdielId, context.legalReceiverCountry ?? 'SE'),
+    prodatPartySegment('DO', prodatLegalReceiver(context.code, context.legalReceiverId, (input.mode === 'test' || input.mode === undefined) ? context.receiverEdielId : undefined), context.legalReceiverCountry ?? 'SE'),
   ]
 
   if (hasObjectIdentifier) {
@@ -315,10 +326,10 @@ export function buildProfiledProdatSegments(input: {
     }
   }
   segments.splice(sg14Start, segments.length - sg14Start, ...orderSg14Pairs(segments.slice(sg14Start)))
-  segments.push(`RFF+LI:${exactLineReference?escapeEdifactValue(lineItemReference):lineItemReference}`)
+  segments.push(`RFF+LI:${escapeEdifactValue(lineItemReference)}`)
 
   if (gridAreaId) {
-    segments.push(`RFF+Z05:${sanitizeProdatText(gridAreaId)}`)
+    segments.push(`RFF+Z05:${escapeEdifactValue(gridAreaId)}`)
   }
 
   const permissionId = portalString(portalData, 'permissionId') ?? context.permissionId ?? null

@@ -53,12 +53,13 @@ async function renderStarter(productKey: (typeof STARTER_CONTRACT_TEMPLATE_KEYS)
 }
 
 describe('starter templates', () => {
-  it('has one template per product and customer kind, including fastpris and timpris', async () => {
+  it('has one template per product and customer kind, including fastpris, timpris and portfoljpris', async () => {
     const templates = await loadStarterContractTemplates()
     expect(templates).toHaveLength(CONTRACT_DOCUMENT_PRODUCT_KEYS.length * 2)
+    expect(templates).toHaveLength(14)
     expect(templates.filter((template) => template.newlyWritten).map((template) => `${template.productKey}.${template.customerKind}`))
-      .toEqual(['fastpris.private', 'fastpris.business', 'timpris.private', 'timpris.business'])
-    expect(NEWLY_WRITTEN_STARTER_PRODUCTS).toEqual(['fastpris', 'timpris'])
+      .toEqual(['fastpris.private', 'fastpris.business', 'timpris.private', 'timpris.business', 'portfoljpris.private', 'portfoljpris.business'])
+    expect(NEWLY_WRITTEN_STARTER_PRODUCTS).toEqual(['fastpris', 'timpris', 'portfoljpris'])
     expect(() => starterContractTemplatePath('../etc/passwd', 'private')).toThrow()
   })
 

@@ -20,12 +20,20 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return analyticsCronFailure('data-quality/scan', error)
   }
-  // Den dagliga mätvärdeskontrollen och dygnsskiftessvepet (steg 9) körs i samma dagliga jobb per bolag. Saknas databasfunktionerna larmar de och bolaget räknas som misslyckat.
-  const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, async (companyId) => ({
-    ...(await scanCompanyDataQuality(companyId, month)),
-    meteringControl: await runDailyMeteringControl({ companyId }),
-    permissionDayBoundary: await runPermissionDayBoundarySweep({ companyId }),
-  }))
+  // Dygnsskiftet för tillstånd är oberoende av analys och mätvärdeskontroll.
+  // Vänta in alla tre för bolaget innan ett fel lämnas till batchens felhantering.
+  const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, async (companyId) => {
+    const now = new Date()
+    const [quality, metering, permissions] = await Promise.allSettled([
+      scanCompanyDataQuality(companyId, month),
+      runDailyMeteringControl({ companyId, now }),
+      runPermissionDayBoundarySweep({ companyId, now }),
+    ])
+    if (quality.status === 'rejected') throw quality.reason
+    if (metering.status === 'rejected') throw metering.reason
+    if (permissions.status === 'rejected') throw permissions.reason
+    return { ...quality.value, meteringControl: metering.value, permissionDayBoundary: permissions.value }
+  })
   return analyticsCronResponse({ month, results, failed })
 }
 

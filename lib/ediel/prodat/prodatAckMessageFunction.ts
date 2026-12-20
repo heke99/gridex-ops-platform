@@ -1,12 +1,13 @@
 import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {qualifiedReceivedProdatHeaderRejectionErrors} from './receivedProdatHeaderRejection'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
-import {prodatRegisterGroups,prodatRegisterMessageSegments,type ProdatRegisterGroup} from './prodatRegisterGroups'
+import {isolatedSequenceSource,prodatRegisterGroups,prodatRegisterMessageSegments,type ProdatRegisterGroup} from './prodatRegisterGroups'
 import {isQualifiedProdatApplicationError} from './prodatDiagnosticProjection'
 import {prodatErrorOccurrence,validProdatWireDiagnostic} from './prodatFieldDiagnostic'
 import {observeReceivedZ04HRegister,receivedZ04HRegisterRejectionAckFirstLine} from './receivedZ04HRegisterRejection'
 import {prodatHeaderFieldRejection} from './prodatHeaderDateRejection'
-import {isProdatIdentityOmissionScope} from './prodatIdentityOmissionScope'
+import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
+import {prodatIdentityOmissionCases,isProdatIdentityOmissionScope} from './prodatIdentityOmissionScope'
 import {hasProdatRejectedIdentityDiagnostic} from './prodatRejectedIdentityScope'
 import type {ProdatAckObjectScope} from '@/lib/ediel/ack/sourceCorrelation'
 import type {AperakEngineApplicationError,AperakEngineOutcome} from '@/lib/ediel/aperakEngine'
@@ -79,14 +80,41 @@ export function resolveProdatAckMessageFunction(params:{
   return sequenceProblems.length || header311 || header202?.qualified || header204?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
 }
 
+// R44.3 Z14N excludes both 209 and 258. A positive object response may
+// reference its unique LI, never a manufactured identity or inherited row.
+function isolatedZ14NReference(group: ProdatRegisterGroup): boolean {
+  const source = isolatedSequenceSource(group)
+  if (!source) return false
+  const {tokens, una} = source
+  const headers = tokens.filter(token => token.tag === 'UNH')
+  const messages = tokens.filter(token => token.tag === 'BGM')
+  const lin = group.segments[0]
+  if (headers.length !== 1 || messages.length !== 1 ||
+      headers[0].index >= messages[0].index || messages[0].index >= lin.index ||
+      segmentComposite(headers[0], 2, una)[0] !== 'PRODAT' ||
+      segmentComposite(messages[0], 1, una)[0] !== 'Z14' ||
+      segmentComposite(lin, 3, una).length !== 1) return false
+  const references = group.segments.filter(token =>
+    token.tag === 'RFF' && segmentComposite(token, 1, una)[0] === 'LI')
+  if (references.length !== 1 || !segmentComposite(references[0], 1, una)[1]?.trim()) return false
+  const li = segmentComposite(references[0], 1, una)[1]
+  if (tokens.filter(token => token.tag === 'RFF' && segmentComposite(token, 1, una)[0] === 'LI' &&
+      segmentComposite(token, 1, una)[1] === li).length !== 1) return false
+  const reason = group.segments.findIndex(token =>
+    token.tag === 'CCI' && segmentComposite(token, 2, una)[0] === 'Z13')
+  return reason >= 0 && segmentComposite(group.segments[reason + 1], 1, una)[0] === 'Z96' &&
+    prodatEndUserWireSubtype('Z14', group.segments, una) === 'N' &&
+    prodatIdentityOmissionCases().some(entry => entry.messageCode === 'Z14' && entry.transactionReason === 'Z96')
+}
+
 /** Selected positive objects are named by their actual first LIN token index,
  * never by parsed cache/array ordinal or a later register's reference. */
-export function selectProdatAckFirstRegisterGroups(groups:readonly ProdatRegisterGroup[],indices?:readonly number[]):ProdatRegisterGroup[]{
+export function selectProdatAckFirstRegisterGroups(groups:readonly ProdatRegisterGroup[],indices?:readonly number[],outcome:AperakEngineOutcome='positive'):ProdatRegisterGroup[]{
  const first=groups.filter(group=>group.registerPosition===1)
  if(indices===undefined)return first
  if(!indices.length||indices.some(index=>!Number.isInteger(index)||index<0)||new Set(indices).size!==indices.length)throw new Error('aperak_prodat_selected_scope_invalid')
  const selected=first.filter(group=>indices.includes(group.segments[0].index))
- if(selected.length!==indices.length||selected.some(group=>!group.validRegisterChain))throw new Error('aperak_prodat_selected_scope_invalid')
+ if(selected.length!==indices.length||selected.some(group=>!group.validRegisterChain && (outcome !== 'positive' || !isolatedZ14NReference(group))))throw new Error('aperak_prodat_selected_scope_invalid')
  return selected
 }
 
@@ -155,7 +183,7 @@ export function prodatAckObjectScopes(params:{
   })
   return references.filter((scope,index)=>references.findIndex(own=>own.firstLineIndex===scope.firstLineIndex)===index)
  }
- const selected=selectProdatAckFirstRegisterGroups(owner.groups,params.prodatAcknowledgementLineIndices)
+ const selected=selectProdatAckFirstRegisterGroups(owner.groups,params.prodatAcknowledgementLineIndices,params.outcome)
  const references=selected.map(group=>all[first.indexOf(group)])
  if(!references.length||references.some(ref=>!uniqueOwn(ref)))throw new Error('aperak_prodat_own_line_reference_required')
  return selected.map(scopeFor)

@@ -129,3 +129,83 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
 - **Skickas:** en kopia mejlas till kunden direkt efter signering, som bilaga i paketmejlet. Mejlet är idempotent, så det går inte iväg två gånger. Misslyckade utskick försöks igen av den befintliga arbetaren.
 - **Skicka igen:** personalen kan skicka en ny kopia från kundkortet. Kopian är exakt samma arkiverade bytes, och utskicket loggas. Knappen ligger i en låst fil och blir en patch; åtgärden läggs i en ny fil.
 - **Portalen:** kunden kan ladda ner avtalet. Sidan är låst och blir en patch; API-routen läggs i en ny fil.
+
+## 8. Ägarkrav 2026-12-20: mall för 100 % portföljavtal
+
+- **Ny produktnyckel `portfoljpris`** för avtal där hela förbrukningen prissätts genom bolagets förvaltade inköpsportfölj, utan rörlig andel. I dag ger ett sådant avtal ingen mall. Efter ändringen mappas det till den nya nyckeln. Treledade blandningar har fortfarande ingen mall.
+- **Mallarna** finns för privat och företag och följer strukturen i Mixpris Förvaltat utan spotdelen.
+  - Alla priser, avgifter, portföljnamn, tider och datum är fält.
+  - Texten förklarar tydligt hur priset beräknas, att kunden inte äger säkringarna och att det inte finns något pristak eller någon garanterad besparing.
+  - Fullmakt ingår i företagsmallen. Ångerrätt gäller privatkunder och enskild firma.
+  - Inget samtycke till dynamiskt pris, eftersom priset inte är dynamiskt.
+- **Lagstöd** (elmarknadslagen 2026:1281, i kraft 2027-01-01):
+  - Ingen brytavgift för konsumenter och småföretag, eftersom ett förvaltat pris inte är ett fast pris och avgift bara får tas för fastprissatt el (12 kap. 7–8 §§).
+  - Meddelande 60–90 dagar före slutdatum vid tidsbestämt avtal (11 §).
+  - Information om möjligheter, kostnader och risker tas med som god sed (23 §).
+  - Ändrade villkor meddelas två månader i förväg med rätt att säga upp avtalet. Distansavtalslagen och avtalsvillkorslagen gäller också.
+- **Texten är nyskriven** och markeras för ägarens granskning i `DIFFERENCES.md`. Läggs till i redigeraren och vid utskick automatiskt när den nya nyckeln är sammanfogad.
+
+## 9. Ägarkrav 2026-12-20: påminnelser och automatisk förlängning
+
+- **Vad som finns:** notisen för tidsbestämda avtal utan förlängning (`contract.end_information`, 12 kap. 11 §) skickas 60–90 dagar före slutdatum av ett befintligt jobb. Jobbet ligger i Codex röda zon och ändras inte här.
+  - Avtal som förlängs automatiskt efter bindningstiden får i dag ingen notis.
+  - Notisen skickar bara kundnamn och datum, inte vad som händer sedan.
+- **Vad som byggs** (backend först; UI för kundkort och portal kommer efter, eftersom de filerna är låsta):
+  - **Notis 60–90 dagar före bindningstidens slut för avtal som förlängs.** Den visar slutdatum, vad som händer sedan och priset eller hänvisning till prislistan. Den visar också hur kunden säger upp eller väljer en annan produkt, att bytet är kostnadsfritt (7 §) och var sammanfattningen av villkoren finns (15 §).
+  - **Påminnelse** ett valbart antal dagar före slutet (standard 30, kan stängas av av ägaren).
+  - **Bekräftelse** när avtalet har förlängts eller övergått till andra villkor.
+  - **Avsändare:** notiserna skickas bara från bolagets verifierade domän och avsändaradress, aldrig från plattformens reservavsändare.
+    - Är domänen inte verifierad hålls notisen och personalen får en uppgift.
+    - Är domänen fortfarande overifierad nära lagens sista dag blir det ett pappersbrev, så att fristen aldrig missas.
+  - **Adminsida** med avtal som löper ut eller förlängs de närmaste 120 dagarna och status per notis. Den har också knappen "Skicka nu", en varning om domänen inte är verifierad och inställningar för påminnelser.
+  - **E-postmallar** som bolaget kan redigera. Standardtexten för den befintliga slutnotisen kompletteras med konsekvenserna.
+- **Kontrolleras:**
+  - att det befintliga jobbet inte registrerar en notis som skickad när den stoppats;
+  - vad som faktiskt händer med priset när en fastprisbindning löper ut. Faktureringskoden ändras inte utan ett verifierat fel.
+
+## 10. Ägarbeslut 2026-12-20: alla kundmejl från bolagets verifierade domän
+
+- **Regeln:** alla mejl till kunder skickas bara från bolagets egen verifierade domän och avsändaradress, aldrig från plattformens reservavsändare. Det gäller bland annat:
+  - avtal, signering, ånger, byte, välkomstmejl, fullmakt, anvisat avtal och notiser;
+  - personalens manuella mejl till kunder;
+  - fakturamejl, om plattformen skickar dem.
+
+  Interna mejl och mejl till nätägare och leverantörer omfattas inte.
+- **Utan verifierad domän:**
+  - Kundmejlet hålls kvar och skickas automatiskt en gång när domänen verifieras. Mejl som väntat för länge listas för personalen i stället.
+  - Bolaget får en uppgift "Verifiera avsändardomänen – kundmejl stoppas".
+  - Mejl som lagen kräver får en uppgift om att skicka informationen per post.
+  - En varning visas i admin.
+- **Inställningen "fallback tillåten"** påverkar inte längre kundmejl.
+- **Läget i ops-dev:** Gridex El AB har verifierad domän och påverkas inte. Testbolaget "gridex el 2" (onboarding) är inte verifierat, så dess kundmejl stoppas tills domänen verifieras.
+- **Inloggnings- och inbjudningsmejl till portalen:** det kontrolleras om de skickas av Supabase Auth. I så fall byggs en "Send Email Hook" som ägaren aktiverar i Supabase.
+- **Ändring i main (Codex #1567):** slutnotisen för tidsbestämda avtal skickas inte längre automatiskt. Varje avtal blir en uppgift för kontroll, eftersom avtalat sändsätt och pris efter avtalets slut inte kan styrkas.
+  - Automatiskt utskick sker nu bara när avtalat sändsätt (e-post), produkt och pris efter slutet samt verifierad avsändare är kända. Annars blir det en uppgift med uppgifterna ifyllda.
+  - En bolagsinställning anger vilken produkt som gäller efter ett tidsbestämt avtal.
+  - Codex-filen ändras genom en patch.
+
+## 11. Ägarkrav 2026-12-20: uppgifter vid utskick följer med hela vägen (nästa steg)
+
+- **Anläggnings-ID vid utskick:**
+  - När personalen skickar ett avtal och fyller i anläggnings-ID (eller ändrar ett saknat värde i förhandsvisningen) kommer det automatiskt in i avtalet.
+  - Det registreras samtidigt på kunden, på kundens anläggning och mätpunkt hos rätt bolag. Det får aldrig skriva över ett annat värde utan att personalen bekräftar det.
+  - Det följer med in i leverantörsbytet, så bytet använder samma anläggnings-ID som avtalet.
+- **Samma sak för fullmakt, namn och övriga uppgifter:** det som anges vid utskick och signering följer med till nätägaren (fullmakten, kundens namn, personnummer eller org.nr och adress). Ingen uppgift ska behöva skrivas in två gånger.
+- **Manuellt registrerade kunder:** signerade avtal och fullmakter ska kunna laddas upp, både när kunden läggs in och senare från kundkortet. Uppladdningen ska arkiveras med hash, synas under kundkortet och gå att använda för leverantörsbytet och mot nätägaren.
+- **Läget i koden (kontrollerat 2026-12-20):**
+  - Mallarna har redan fälten `anlaggning.id`, `anlaggning.omrades_id`, `anlaggning.elomrade` och `anlaggning.adress`.
+  - Avtalsuppgifterna läser anläggnings-ID från kundens anläggning eller mätpunkt, men ett värde som anges vid utskick skrivs ännu inte tillbaka till kunden.
+  - Kundintaget har fält för anläggnings-ID och uppladdning av signerat avtal och fullmakt.
+  - Att uppladdade avtal mejlas till kunden ligger i patch 30.
+  - Det som ska byggas och kontrolleras: tillbakaskrivningen till kunden vid utskick, kopplingen till leverantörsbytet, att uppgifterna följer med till nätägaren, och uppladdning från kundkortet för befintliga manuella kunder.
+
+### 11.1 Ägarbeslut 2026-12-20: anläggnings-ID, områdes-ID och elområde är inte obligatoriska
+
+- **Inte obligatoriska:** anläggnings-ID, områdes-ID och elområde behöver inte finnas när avtalet skickas eller signeras. Saknas de hämtas uppgifterna från nätägaren med stöd av fullmakten. Systemet gör det automatiskt.
+- **Obligatoriska:** anläggningsadress, postnummer och ort. Systemet behöver dem för att hitta rätt nätägare och sedan sköta resten automatiskt.
+- **Ändringar när arbetet återupptas:**
+  - `anlaggning.id`, `anlaggning.omrades_id` och `anlaggning.elomrade` ändras från obligatoriska (`requiredIn: ALL` i `lib/contract-documents/fields.ts`) till frivilliga.
+  - Mallarna skriver ut värdet när det finns, annars en text om att uppgiften hämtas från nätägaren med stöd av fullmakten.
+  - Utskicket stoppas inte av att de saknas: `documentFacts` och signeringsflödet i steg C.
+  - Anläggningsadress, postnummer och ort är kvar som obligatoriska.
+- **Flöde efter signering:** adressen ger nätägaren, via den befintliga adressmatchningen (`lib/energy/pendingExactAddressResolution.ts`, `gridOwnerRequests.ts`). Därefter begärs saknade anläggningsuppgifter med fullmakten (`lib/customer-operations/facilityLookupAutomation.ts`). Svaret registreras på kunden och används i leverantörsbytet. Det kontrolleras att kedjan går hela vägen automatiskt, och luckor byggs.

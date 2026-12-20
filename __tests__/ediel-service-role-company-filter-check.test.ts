@@ -384,7 +384,10 @@ describe('repository', () => {
       const source = readFileSync(entry.file, 'utf8')
       expect(source.split(`// service-role-undantag ${entry.reason}: `).length - 1, `${entry.file} ${entry.table}`).toBeGreaterThanOrEqual(1)
     }
-    // The step 4 platform crons: capability readiness, proactive certificate refresh, drift alarms, mailbox lease heartbeat.
+    // The hold may only update an unassigned original. No general allowance for this pair.
+    const hold = commented.find(entry => entry.file === 'lib/inbound-mail/unattributedPackagingHold.ts')
+    expect(hold?.reason).toBe('COMPANY_ID_NULL_UTTRYCKLIGT')
+    expect(hold?.count).toBeUndefined()
     expect(commented.map((entry) => `${entry.file}|${entry.table}|${entry.kommenterade}`)).toEqual([
       'lib/ediel/capabilityGates.ts|tenant_ediel_profiles|1',
       'lib/ediel/certificates/proactiveRecipientRefresh.ts|ediel_certificates|1',
@@ -393,6 +396,7 @@ describe('repository', () => {
       'lib/ediel/ops/driftAlarms.ts|ediel_messages|3',
       'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
       'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
+      'lib/inbound-mail/unattributedPackagingHold.ts|inbound_email_messages|1',
       'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
       'lib/inbound-mail/interchangeReferenceReuse.ts|inbound_email_messages|1',
       'lib/ediel/testing/testCenterRuntimeChain.ts|companies|1',

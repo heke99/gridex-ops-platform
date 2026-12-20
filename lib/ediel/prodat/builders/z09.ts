@@ -1,3 +1,5 @@
+import { createProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 // lib/ediel/prodat/builders/z09.ts
 
 import type {
@@ -89,7 +91,7 @@ function resolveBuilderPolicy(input: {
     messageCode: input.context.code,
     subtypeOrReasonCode: input.variant ?? input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: (input.generatedAt ?? new Date()).toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {
@@ -149,6 +151,8 @@ export function buildZ09Segments(input: {
     issues: warnings,
     diagnostics: {
       ...result.diagnostics,
+      // Bind the final Z09 body after structural and metering policy changes.
+      registerEvidence: createProdatRegisterEvidence({ code: policy.code, rawSegments: normalized.segments, facts: policy.prodatDependentFacts }),
       renderer: 'prodat.builders.z09.buildZ09Segments.canonicalPolicy',
       reasonForTransaction: normalized.reasonForTransaction ?? result.diagnostics.reasonForTransaction,
       meteringMethod: normalized.meteringMethod ?? result.diagnostics.meteringMethod,

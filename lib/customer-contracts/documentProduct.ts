@@ -8,7 +8,8 @@
  * mix weights in the snapshot (the agreed shares), never on live offer fields:
  *   - spot + fixed            → mixpris_fast
  *   - spot + portfolio        → mixpris_forvaltat
- *   - spot + fixed + portfolio, or any mix without a spot share → no template.
+ *   - 100 % portfolio         → portfoljpris (owner request 2026-12-20)
+ *   - spot + fixed + portfolio, or any other mix without a spot share → no template.
  * A contract without a template returns `key: null` and a Swedish reason that the
  * sending step shows instead of sending.
  *
@@ -120,6 +121,14 @@ function mixProduct(contractType: 'mixed' | 'portfolio', shares: ContractDocumen
     return { key: null, reason: 'Avtalet blandar rörligt, fast och förvaltat pris; blandningen stöds inte av mallarna.' }
   }
   if (!spot) {
+    // The whole consumption is priced through the managed portfolio (Portföljpris).
+    if (portfolio && !fixed) {
+      if (shares.portfolioPercent === 100) return { key: 'portfoljpris', reason: null }
+      return {
+        key: null,
+        reason: `Den förvaltade andelen är ${String(shares.portfolioPercent).replace('.', ',')} %, inte 100 %, och avtalet saknar rörlig och fast andel; andelarna stöds inte av mallarna.`,
+      }
+    }
     return {
       key: null,
       reason: contractType === 'portfolio'

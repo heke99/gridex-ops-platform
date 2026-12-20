@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const { calls, stepFn } = vi.hoisted(() => {
-  const calls = { parentArgs: [] as unknown[], ran: [] as string[], fail: new Set<string>(), undeployed: new Set<string>(), configOk: true }
+  const calls = { ack: {} as Record<string, unknown>, parentArgs: [] as unknown[], ran: [] as string[], fail: new Set<string>(), undeployed: new Set<string>(), configOk: true }
   const stepFn = (name: string, value: unknown = { ok: true }) => async () => {
     calls.ran.push(name)
     if (calls.fail.has(name)) throw new Error(`${name} exploded`)
@@ -28,7 +28,7 @@ vi.mock('@/lib/website/customerApplicationReconciliation', () => ({ reconcileCus
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ processPendingContractConfirmations: stepFn('contractConfirmations') }))
 vi.mock('@/lib/website/legacyFacilityRequestReconciliation', () => ({ reconcileLegacyFacilityRequestLinks: stepFn('legacyFacilityRequestReconciliation') }))
 vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExactAddressResolutions: stepFn('exactAddressResolution') }))
-vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn('inboundAckSla') }))
+vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn('inboundAckSla', calls.ack) }))
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: stepFn('businessExpectations') }))
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
@@ -65,6 +65,18 @@ describe('#9 cron steps are isolated', () => {
     const response = await call()
     expect(response.status).toBe(200)
     expect(calls.ran).toEqual(ALL)
+  })
+
+  it.each(['historyFailures', 'readFailures'])('reports %s without skipping later steps', async field => {
+    calls.ack[field] = [{ timerId: 'timer' }]
+    try {
+      const response = await call()
+      expect(calls.ran).toEqual(ALL)
+      expect(response.status).toBe(503)
+      expect(await response.json()).toMatchObject({ ok: false, degraded_steps: ['inboundAckSla'] })
+    } finally {
+      delete calls.ack[field]
+    }
   })
 
   it('a throwing early step does not skip POA expiry, Z01 SLA or switch activation', async () => {

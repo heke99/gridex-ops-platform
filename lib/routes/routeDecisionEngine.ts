@@ -1,3 +1,4 @@
+import { operationalProfileRole, processActorRole, storedProfileRole } from "@/lib/ediel/core/marketRole";
 import { supabaseService } from "@/lib/supabase/service";
 import { isEdielPortalParty } from "@/lib/ediel/core/productionGuards";
 import { resolveDynamicReceiver } from "@/lib/routes/dynamicReceiverResolver";
@@ -41,6 +42,9 @@ type RouteProfileRow = {
   sender_sub_address: string | null;
   receiver_ediel_id: string | null;
   receiver_sub_address: string | null;
+  receiver_subaddress?: string | null;
+  receiver_message_subaddress?: string | null;
+  subaddress_required?: boolean | null;
   receiver_name: string | null;
   receiver_email?: string | null;
   application_reference: string | null;
@@ -66,24 +70,6 @@ type RouteProfileResolution = {
   // precise blocker instead of a generic "missing route profile".
   profile: RouteProfileRow | null;
   status: "enabled" | "disabled" | "missing";
-};
-
-type ActorSettingRow = {
-  id: string;
-  company_id: string | null;
-  environment: string | null;
-  ediel_id: string | null;
-  actor_ediel_id: string | null;
-  actor_role?: string | null;
-  role?: string | null;
-  market_roles?: unknown;
-  sender_subaddress: string | null;
-  sender_subaddress_prodat?: string | null;
-  sender_subaddress_utilts?: string | null;
-  sender_sub_address: string | null;
-  is_active: boolean | null;
-  production_send_lock_enabled?: boolean | null;
-  first_production_send_approved?: boolean | null;
 };
 
 function text(value: unknown): string | null {
@@ -231,33 +217,6 @@ function lowerText(value: unknown): string {
   return String(value ?? "").trim().toLowerCase();
 }
 
-// Deterministic actor-setting lookup via a route profile's actor_setting_id.
-// Scoped to the same company AND environment so production can never resolve a
-// test actor setting (and vice versa). Returns null on any mismatch.
-async function findActorSettingByIdScoped(params: {
-  actorSettingId: string;
-  companyId?: string | null;
-  environment?: string | null;
-}): Promise<ActorSettingRow | null> {
-  const { data, error } = await supabaseService
-    .from("ediel_actor_settings")
-    .select(
-      "id,company_id,environment,ediel_id,actor_ediel_id,actor_role,role,market_roles,sender_subaddress,sender_subaddress_prodat,sender_subaddress_utilts,sender_sub_address,is_active,production_send_lock_enabled,first_production_send_approved",
-    )
-    .eq("id", params.actorSettingId)
-    .eq("is_active", true)
-    .maybeSingle();
-  if (error) {
-    if (["42703", "PGRST204", "PGRST205"].includes(String((error as { code?: string }).code ?? ""))) return null;
-    throw error;
-  }
-  const row = (data as ActorSettingRow | null) ?? null;
-  if (!row) return null;
-  if (params.companyId && row.company_id && row.company_id !== params.companyId) return null;
-  if (params.environment && lowerText(row.environment) !== lowerText(params.environment)) return null;
-  return row;
-}
-
 function profileMetadata(profile: RouteProfileRow | null): Record<string, unknown> {
   const value = (profile as (RouteProfileRow & { metadata?: unknown }) | null)?.metadata;
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -265,7 +224,7 @@ function profileMetadata(profile: RouteProfileRow | null): Record<string, unknow
 
 function receiverBlankSubaddressAllowed(profile: RouteProfileRow | null): boolean {
   const metadata = profileMetadata(profile);
-  return !text(profile?.receiver_sub_address) && (
+  return (
     lowerText(metadata.receiver_subaddress_status) === "not_required_confirmed" ||
     metadata.blank_subaddress_requires_review === false
   );
@@ -688,35 +647,61 @@ export async function decideCommunicationRoute(
     ? await findRouteProfile(routeResult.route.id, input.companyId ?? null, environment)
     : { profile: null, status: "missing" as const };
   const profile = profileResolution.profile;
+  // The PRODAT profile determines the role, including customer operations
+  // with no payload. An agreement, route or caller may not change that role.
+  const expectedAppRef = expectedApplicationReference(routeScope);
+  const isProdat = messageFamily === "PRODAT";
+  const expectedRole = isProdat ? processActorRole(expectedAppRef) : null;
+  const requestedAppRef = text(input.payload?.applicationReference);
+  const profileAppRef = text(profile?.application_reference);
+  const agreementAppRef = text(agreementDecision.applicationReference);
+  const applicationReference = isProdat
+    ? expectedAppRef
+    : (requestedAppRef === expectedAppRef ? requestedAppRef : null) ?? agreementAppRef ?? profileAppRef ?? expectedAppRef;
+  const conflictingProdat = isProdat && (
+    !expectedRole ||
+    [agreementAppRef, profileAppRef, input.payload?.applicationReference, input.payload?.application_reference]
+      .some(value => value != null && text(value) !== expectedAppRef) ||
+    [input.payload?.actorRole, input.payload?.actor_role, input.payload?.marketRole, input.payload?.market_role]
+      .some(value => value != null && storedProfileRole(value) !== expectedRole)
+  );
+  if (conflictingProdat) {
+    addIssue(blockingReasons, {
+      code: "unexpected_application_reference",
+      message: `För ${messageCode} måste avtal, profil och begärd roll stämma med ${expectedAppRef}.`,
+      source: "application_reference_guard",
+    });
+  }
+
   const actorSettingResult = await resolveCompanySenderSettings({
     companyId: input.companyId ?? null,
     environment,
-    actorRole: typeof input.payload?.actorRole === "string" ? input.payload.actorRole : null,
+    actorRole: expectedRole ?? (typeof input.payload?.actorRole === "string" ? input.payload.actorRole : null),
     marketRole: typeof input.payload?.marketRole === "string" ? input.payload.marketRole : null,
     messageFamily,
     messageCode,
-    applicationReference: typeof input.payload?.applicationReference === "string" ? input.payload.applicationReference : null,
+    applicationReference: requestedAppRef,
   });
   let actorSetting = actorSettingResult.status === "resolved" ? actorSettingResult.setting : null;
   let actorSettingSelectedVia: "resolver" | "route_profile_link" | null = actorSetting
     ? "resolver"
     : null;
 
-  // Preferred actor source order (Phase 8): a route profile's actor_setting_id
-  // deterministically resolves the sender identity and breaks ambiguity. This
-  // is scoped to the same company+environment, so production Z01 selects the
-  // production actor setting and never the test ones.
-  if (!actorSetting && text(profile?.actor_setting_id)) {
-    const linked = await findActorSettingByIdScoped({
-      actorSettingId: profile!.actor_setting_id!,
-      companyId: input.companyId ?? null,
-      environment,
-    });
-    if (linked && linked.company_id) {
-      actorSetting = linked as unknown as typeof actorSetting;
-      actorSettingSelectedVia = "route_profile_link";
+  // A route link may disambiguate eligible profiles only. Never fetch back a
+  // rejected actor by ID or silently replace a bound profile with another.
+  const linkedId = text(profile?.actor_setting_id);
+  if (linkedId) {
+    if (actorSettingResult.status === "ambiguous") {
+      const linked = actorSettingResult.matches.filter(row => row.id === linkedId);
+      actorSetting = linked.length === 1 ? linked[0] : null;
+      actorSettingSelectedVia = actorSetting ? "route_profile_link" : null;
+    } else if (actorSetting?.id !== linkedId) {
+      actorSetting = null;
     }
   }
+  const routeRole = processActorRole(isProdat ? applicationReference : profileAppRef);
+  const roleMismatch = actorSetting && routeRole && operationalProfileRole(actorSetting) !== routeRole;
+  if (roleMismatch || conflictingProdat) actorSetting = null;
 
   // Only block on ambiguity if the route profile link could not pin down a
   // single, environment-correct actor setting.
@@ -757,11 +742,11 @@ export async function decideCommunicationRoute(
     requiredAdminActions.push("Korrigera miljö på actor settings, route profile, certifikat och transport.");
   }
 
-  if (!actorSetting && isProduction(environment) && actorSettingResult.status !== "environment_mismatch") {
+  if (!actorSetting && !conflictingProdat && (isProdat || linkedId || roleMismatch || isProduction(environment)) && actorSettingResult.status !== "environment_mismatch") {
     addIssue(blockingReasons, {
       code: "missing_company_actor_setting",
       message:
-        "Bolaget saknar aktiv production Ediel-aktör i ediel_actor_settings. Lägg in Ediel-ID i onboarding/go-live innan production-send.",
+        "Bolaget saknar en giltig Ediel-profil för vald miljö, roll och kommunikationsväg.",
       source: "actor_setting_resolver",
     });
     requiredAdminActions.push(
@@ -919,35 +904,21 @@ export async function decideCommunicationRoute(
     }
   }
 
-  const expectedAppRef = expectedApplicationReference(routeScope);
-  // A caller may request the policy-expected Application Reference to keep a flow
-  // deterministic (PART 6: facility lookup must always be DDQ even when a route
-  // profile default carries DGI for another process). The request can ONLY pin the
-  // value to the scope's policy expectation; it can never override policy.
-  const requestedAppRef = text(
-    (input.payload as Record<string, unknown> | undefined)?.applicationReference,
-  );
-  const requestedPolicyAppRef =
-    requestedAppRef && expectedAppRef && requestedAppRef === expectedAppRef
-      ? requestedAppRef
-      : null;
-  const applicationReference =
-    requestedPolicyAppRef ??
-    agreementDecision.applicationReference ??
-    text(profile?.application_reference) ??
-    expectedAppRef;
-
   const receiverEdielId =
     dynamicReceiver.receiverEdielId ??
     agreementDecision.receiverEdielId ??
     text(profile?.receiver_ediel_id) ??
     null;
 
-  const receiverSubAddress =
-    dynamicReceiver.receiverSubAddress ??
-    agreementDecision.receiverSubAddress ??
-    text(profile?.receiver_sub_address) ??
-    null;
+  // Use the effective profile address from routeRegistry and the outbox
+  // contract, after the selected grid owner and any agreement.
+  const profileSubaddress =
+    text(profile?.receiver_message_subaddress) ??
+    text(profile?.receiver_subaddress) ??
+    text(profile?.receiver_sub_address);
+  const dynamicSubaddress = text(dynamicReceiver.receiverSubAddress);
+  const agreementSubaddress = text(agreementDecision.receiverSubAddress);
+  const receiverSubAddress = dynamicSubaddress ?? agreementSubaddress ?? profileSubaddress;
 
   const receiverSource =
     dynamicReceiver.receiverSource !== "not_required"
@@ -980,12 +951,13 @@ export async function decideCommunicationRoute(
   const senderFromActorSetting =
     text(actorSetting?.ediel_id) ?? text(actorSetting?.actor_ediel_id);
   const senderFromLegacyProfile = text(profile?.sender_ediel_id);
+  const allowLegacySender = !isProdat && !isProduction(environment);
   const senderEdielIdSource = senderFromActorSetting
     ? "actor_settings"
-    : senderFromLegacyProfile && !isProduction(environment)
+    : senderFromLegacyProfile && allowLegacySender
       ? "route_profile"
       : "unresolved";
-  const senderEdielId = senderFromActorSetting ?? (!isProduction(environment) ? senderFromLegacyProfile : null);
+  const senderEdielId = senderFromActorSetting ?? (allowLegacySender ? senderFromLegacyProfile : null);
 
   if (isProduction(environment) && senderFromLegacyProfile && !senderFromActorSetting) {
     addIssue(blockingReasons, {
@@ -1085,11 +1057,24 @@ export async function decideCommunicationRoute(
       });
     }
 
-    if (isProduction(environment) && ["PRODAT", "UTILTS"].includes(messageFamily) && !receiverSubAddress && !receiverBlankSubaddressAllowed(profile)) {
+    const missingRequiredProfileAddress =
+      messageFamily === "UTILTS" && profile?.subaddress_required === true && !profileSubaddress;
+    if (missingRequiredProfileAddress || (
+      isProduction(environment) && ["PRODAT", "UTILTS"].includes(messageFamily) &&
+      !receiverSubAddress && !receiverBlankSubaddressAllowed(profile)
+    )) {
       addIssue(blockingReasons, {
         code: "missing_receiver_subaddress",
-        message:
-          "receiver subadress saknas för production Ediel-flöde och routen har inte verifierat att blank subadress är tillåten.",
+        message: missingRequiredProfileAddress
+          ? "Obligatorisk mottagarunderadress saknas i UTILTS-profilen."
+          : "receiver subadress saknas för production Ediel-flöde och routen har inte verifierat att blank subadress är tillåten.",
+        source: "route_profile_resolver",
+      });
+    }
+    if (messageFamily === "UTILTS" && profileSubaddress && upper(receiverSubAddress) !== upper(profileSubaddress)) {
+      addIssue(blockingReasons, {
+        code: "route_receiver_subaddress_mismatch",
+        message: "Vald mottagarunderadress stämmer inte med UTILTS-profilen.",
         source: "route_profile_resolver",
       });
     }
@@ -1195,11 +1180,11 @@ export async function decideCommunicationRoute(
             : profile?.receiver_ediel_id
               ? "route_profile"
               : "unresolved",
-        receiver_subaddress_source: dynamicReceiver.receiverSubAddress
+        receiver_subaddress_source: dynamicSubaddress
           ? "dynamic_receiver"
-          : agreementDecision.receiverSubAddress
+          : agreementSubaddress
             ? "grid_owner_agreement"
-            : profile?.receiver_sub_address
+            : profileSubaddress
               ? "route_profile"
               : "unresolved",
         route_profile_scope: profile?.company_id ? "tenant" : profile ? "global" : "none",

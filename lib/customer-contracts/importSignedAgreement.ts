@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
 import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
+import { sendSignedContractCopy } from "@/lib/customer-contracts/signedContractCopy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -31,7 +32,7 @@ function sanitizeFileName(value: string): string {
   );
 }
 
-export async function importSignedAgreementForContract(input: {
+type SignedAgreementImportInput = {
   companyId: string;
   customerId: string;
   contractId: string;
@@ -43,7 +44,34 @@ export async function importSignedAgreementForContract(input: {
   /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
   dynamicPriceConsentConfirmed: boolean;
   actorUserId: string;
-}): Promise<{ documentId: string }> {
+};
+
+/**
+ * QB23 (avtalsmallar-plan avsnitt 7): once the import is confirmed, the
+ * customer gets one copy of the archived signed PDF (contract.copy_sent, keyed
+ * on contract + document hash, so the same signing is never mailed twice; a
+ * failed send is retried by the outbox worker). The copy never undoes or fails
+ * the confirmed import: a refusal or error is logged for staff to resend.
+ */
+export async function importSignedAgreementForContract(input: SignedAgreementImportInput): Promise<{ documentId: string }> {
+  const result = await importAndConfirmSignedAgreement(input);
+  try {
+    const copy = await sendSignedContractCopy({
+      companyId: input.companyId, contractId: input.contractId, customerId: input.customerId,
+      source: "signed_upload", actorUserId: input.actorUserId,
+    });
+    if (!copy.ok) {
+      console.error("[contracts] signed agreement copy to customer not sent", { companyId: input.companyId, contractId: input.contractId, code: copy.code });
+    }
+  } catch (error) {
+    console.error("[contracts] signed agreement copy to customer failed", {
+      companyId: input.companyId, contractId: input.contractId, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return result;
+}
+
+async function importAndConfirmSignedAgreement(input: SignedAgreementImportInput): Promise<{ documentId: string }> {
   // G2-DYNPRIS-SAMTYCKE: recorded with the staff actor before the import insert
   // fires the signing trigger; unconfirmed hourly/quarter contracts are refused.
   await confirmStaffDynamicPriceConsentForImport({

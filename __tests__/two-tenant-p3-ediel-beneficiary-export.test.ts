@@ -53,7 +53,16 @@ const grantA = '1f000000-0000-4000-8000-0000000000a2'
 const seriesA = '1f000000-0000-4000-8000-0000000000a3'
 const secretValueId = '1f000000-0000-4000-8000-0000000000a4'
 const idempotencyKey = '1f000000-0000-4000-8000-0000000000a5'
-const pageA = { rows: [{ valueId: secretValueId, reading_at: '2026-11-01T00:00:00.000Z', quantity: '123.456', unit: 'KWH' }], next: null }
+const fixtureId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+const pageA = {
+  grantId: fixtureId(10), grantVersion: 1, seriesId: fixtureId(11), consumerReceiptId: fixtureId(12),
+  rows: [{ reading_at: '2026-11-01T00:00:00.000Z', quantity: '123.456', unit: 'KWH' }],
+  next: { readingAt: '2026-11-01T00:00:00.000Z', valueId: secretValueId },
+  provenance: { version: 1, sourceMessageId: fixtureId(13), sourceRawHash: 'a'.repeat(64), sourceFamily: 'UTILTS', sourceCode: 'E66',
+    sourceEnvironment: 'test', sourceRole: 'DGI', sourceApplicationReference: '23-DGI-E66-T', sourceSenderEdielId: '54321',
+    receiverActorId: fixtureId(14), receiverRole: 'energy_service_company', contractVersion: 1, contractHash: 'b'.repeat(64),
+    purpose: 'billing', fields: ['reading_at', 'quantity', 'unit'], qualityOrigin: null },
+}
 
 let readExport: typeof import('@/app/api/ediel/beneficiary/exports/[jobId]/route').GET
 let queueExport: typeof import('@/app/api/ediel/beneficiary/series/[seriesId]/exports/route').POST

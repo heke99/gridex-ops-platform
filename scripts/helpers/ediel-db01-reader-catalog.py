@@ -173,6 +173,33 @@ READER_SCOPE_BY_SCHEMA = {
     # Initial invitation capture 49529315474 preserves the reader catalog.
     '7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # DB176 capture 49776992196 retains the exact reader scope.
+    '9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # ACK route validity, OPS upgrade 17236096321. Reader scope unchanged.
+    'de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # K06 metering day. Unchanged reader scope.
+    'b6a953dfa70ccba99c3db68a22d75bfd1e7ea9479aad6385ed0e308ffff33573':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Metering direction coverage. Unchanged reader scope.
+    'df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Metering watch supply recheck. Unchanged reader scope.
+    '65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Estimated Z04L and mixed metering direction. Unchanged reader scope.
+    '7a1ba30e395041b0e3a98c04703f16f1d644897c1eb111f4ba87d21c83c21fd6':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Separate E66 energy and peak reviews. Unchanged reader scope.
+    '23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Approval dates and mandate coverage. Unchanged reader scope.
+    'd29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # AGT freshness after representation changes. Unchanged reader scope.
+    '06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

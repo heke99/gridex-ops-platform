@@ -236,9 +236,11 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   // file creation that need the whole company month are shown only without a customer filter.
   const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
   const rows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
+  // A competing draft or export failure can mask a missing-value status.
+  // The scoped RPC decides whether the underlying E66 source needs review.
   const edielSourceReviews = companyId
     ? await readInvoiceEdielReviewSources(companyId, admin.userId, rows.filter(row =>
-      row.edielSourceNeedsReview || row.status === 'missing_meter_values',
+      row.edielSourceNeedsReview || row.status === 'missing_meter_values' || row.status === 'blocked' || row.status === 'failed',
     ).map(row => row.underlayId))
     : null
   const readyCount = allRows.filter((row) => row.status === 'ready_for_review').length

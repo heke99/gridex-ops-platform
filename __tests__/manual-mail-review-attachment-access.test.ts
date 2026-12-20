@@ -4,17 +4,21 @@ const { access, from, maybeSingle } = vi.hoisted(() => ({ access: vi.fn(), from:
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: access, jsonError: (error: string, status: number) => Response.json({ error }, { status }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from } }))
 import { GET } from '@/app/api/admin/mail-review/[id]/attachments/[part]/route'
+const actor = '22222222-2222-4222-8222-222222222222'
+const insert = vi.fn()
 const id = '11111111-1111-4111-8111-111111111111'
 const bytes = Buffer.from('<script>unsafe()</script>')
 const attachment = () => ({ mimePart: 4, filename: 'a\r\nX-Evil: yes.html', contentType: 'text/html', sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), contentBase64: bytes.toString('base64') })
 const run = () => GET(new Request('https://example.test'), { params: Promise.resolve({ id, part: '4' }) })
 beforeEach(() => {
-  vi.clearAllMocks(); access.mockResolvedValue({ guard: { isPlatformAdmin: true } })
+  vi.clearAllMocks(); access.mockResolvedValue({ guard: { isPlatformAdmin: true, userId: actor, companyId: id } })
   const q = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle }
-  from.mockReturnValue(q); maybeSingle.mockResolvedValue({ data: { id, attachments: [attachment()] }, error: null })
+  insert.mockReset().mockResolvedValue({ error: null })
+  from.mockImplementation(table => table === 'audit_logs' ? { insert } : q)
+  maybeSingle.mockResolvedValue({ data: { id, attachments: [attachment()] }, error: null })
 })
 it('denies tenant admins before querying attachment bytes', async () => {
-  access.mockResolvedValue({ guard: { isPlatformAdmin: false } })
+  access.mockResolvedValue({ guard: { isPlatformAdmin: false, userId: actor } })
   expect((await run()).status).toBe(403); expect(from).not.toHaveBeenCalled()
 })
 it('returns verified original bytes only as a private sandboxed download', async () => {
@@ -33,4 +37,25 @@ it.each(['hash','size','base64','duplicate'])('rejects corrupt original %s', asy
   if (problem === 'base64') a.contentBase64 = '!!!'
   maybeSingle.mockResolvedValue({ data: { id, attachments: problem === 'duplicate' ? [a,a] : [a] }, error: null })
   expect((await run()).status).toBe(422)
+  expect(insert).not.toHaveBeenCalled()
+})
+it('records only the original and selected part under the authenticated platform reviewer', async () => {
+  expect((await run()).status).toBe(200)
+  expect(insert.mock.calls).toEqual([[{
+    actor_user_id: actor, company_id: null, entity_type: 'manual_inbound_message', entity_id: id,
+    action: 'mail_review_attachment_access_authorized', metadata: { mimePart: 4 },
+  }]])
+})
+it('refuses access without a reviewer identity before reading the mail', async () => {
+  access.mockResolvedValue({ guard: { isPlatformAdmin: true } })
+  expect((await run()).status).toBe(403)
+  expect(from).not.toHaveBeenCalled()
+})
+it.each(['error', 'exception'])('never returns bytes or internal details on audit %s', async mode => {
+  const error = new Error('internal audit issue')
+  if (mode === 'error') insert.mockResolvedValueOnce({ error })
+  else insert.mockRejectedValueOnce(error)
+  const response = await run()
+  expect(response.status).toBe(503)
+  expect(await response.text()).not.toContain(error.message)
 })

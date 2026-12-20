@@ -1,3 +1,4 @@
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const REQUIRED_PRODUCTION_EVIDENCE = ['TGT', 'AGT', 'SHADOW_PRODUCTION', 'LIMITED_PILOT', 'LIVE_TENANT_INTEGRITY', 'RESTORE_REPLAY'] as const
@@ -43,13 +44,6 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-function timestamp(value: unknown): number | null {
-  const normalized = text(value)
-  if (!normalized) return null
-  const parsed = new Date(normalized).getTime()
-  return Number.isFinite(parsed) ? parsed : null
-}
-
 async function isLimitedPilotRequired(companyId: string): Promise<boolean> {
   const { count, error } = await supabaseService
     .from('ediel_messages')
@@ -74,17 +68,17 @@ export function isEdielCertificationEvidenceApproved(
 ): boolean {
   if (text(row.status) !== 'passed') return false
   if (!text(row.external_reference) || !text(row.evidence_document_reference)) return false
-  if (!text(row.approved_by) || !timestamp(row.approved_at)) return false
+  if (!text(row.approved_by) || !Number.isSafeInteger(now)) return false
 
-  const testedAt = timestamp(row.tested_at)
-  if (!testedAt || testedAt > now) return false
+  // PostgreSQL preserves microseconds at the approval and expiry boundaries.
+  const checkedAt = BigInt(now) * BigInt(1000)
+  const testedAt = parseSourceReceiptInstant(row.tested_at)
+  const approvedAt = parseSourceReceiptInstant(row.approved_at)
+  if (testedAt === null || approvedAt === null || testedAt > approvedAt || approvedAt > checkedAt) return false
 
-  const validUntil = timestamp(row.valid_until)
-  if (text(row.valid_until) && !validUntil) return false
-  if (validUntil && validUntil <= now) return false
-  if (validUntil && validUntil <= testedAt) return false
-
-  return true
+  if (row.valid_until === null) return true
+  const validUntil = parseSourceReceiptInstant(row.valid_until)
+  return validUntil !== null && validUntil > checkedAt
 }
 
 export async function listEdielCertificationEvidence(companyId: string): Promise<EdielCertificationEvidenceRecord[]> {
@@ -161,18 +155,18 @@ export async function recordEdielCertificationEvidence(input: {
   const approvedBy = text(input.approvedBy)
   const validUntil = text(input.validUntil)
   const nowMs = Date.now()
-  const testedAtMs = timestamp(testedAt)
-  const validUntilMs = timestamp(validUntil)
 
   if (input.status === 'passed') {
     if (!approvedBy) throw new Error('certification_evidence_approver_required')
     if (!externalReference) throw new Error('certification_evidence_external_reference_required')
     if (!evidenceDocumentReference) throw new Error('certification_evidence_document_reference_required')
-    if (!testedAtMs) throw new Error('certification_evidence_tested_at_required')
-    if (testedAtMs > nowMs) throw new Error('certification_evidence_tested_at_future')
-    if (validUntil && !validUntilMs) throw new Error('certification_evidence_valid_until_invalid')
-    if (validUntilMs && validUntilMs <= nowMs) throw new Error('certification_evidence_already_expired')
-    if (validUntilMs && validUntilMs <= testedAtMs) throw new Error('certification_evidence_valid_until_before_test')
+    const approvedInstant = BigInt(nowMs) * BigInt(1000)
+    const testedInstant = parseSourceReceiptInstant(testedAt)
+    const expiry = parseSourceReceiptInstant(validUntil)
+    if (testedInstant === null) throw new Error('certification_evidence_tested_at_required')
+    if (testedInstant > approvedInstant) throw new Error('certification_evidence_tested_at_future')
+    if (input.validUntil != null && expiry === null) throw new Error('certification_evidence_valid_until_invalid')
+    if (expiry !== null && expiry <= approvedInstant) throw new Error('certification_evidence_already_expired')
   }
 
   const now = new Date(nowMs).toISOString()

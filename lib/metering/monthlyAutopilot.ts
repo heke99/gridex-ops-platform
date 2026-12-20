@@ -70,6 +70,7 @@ export async function runMeteringMarketDataAutopilot(input: {
   const requirements = await loadMeteringResolutionRequirements({
     companyId: input.companyId,
     meteringPointIds: points.map((point) => point.id),
+    customerByPoint: new Map(points.map((point) => [point.id, text(point.customer_id)])),
     onDate: `${input.billingMonth}-01`,
   })
   const decisions: MeteringAutopilotResult['decisions'] = []

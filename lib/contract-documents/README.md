@@ -22,7 +22,7 @@ Owner decisions (2026-12-20):
 
 | Module | Pure | What |
 |---|---|---|
-| `registry.ts` | yes | Products (`kvartspris`, `rorligt_manadspris`, `mixpris_fast`, `mixpris_forvaltat`, `fastpris`, `timpris`), customer kinds (`private`, `business`), conditions, checkboxes and their evidence, signature roles. |
+| `registry.ts` | yes | Products (`kvartspris`, `rorligt_manadspris`, `mixpris_fast`, `mixpris_forvaltat`, `fastpris`, `timpris`, `portfoljpris`), customer kinds (`private`, `business`), conditions, checkboxes and their evidence, signature roles. |
 | `format.ts` | yes | Template text format and parser (`parseContractTemplate`, `extractContractTemplateKeys`). Errors carry line numbers ("Rad N: …"). |
 | `fields.ts` | yes | Field registry, Swedish formatting, VAT, derived share, `resolveContractFields`. |
 | `numbers.ts` | yes | Exact decimal arithmetic (one rounding, half away from zero). |
@@ -32,7 +32,7 @@ Owner decisions (2026-12-20):
 | `html.ts` | yes | `renderContractDocumentHtml` (everything escaped). |
 | `pdf.ts` | server | `renderContractDocumentPdf` (pdf-lib, Noto Sans, A4, deterministic bytes, certificate page only when signed). |
 | `db.ts` | server | Reads (company-filtered) and the owner-only write functions. |
-| `starterTemplates.ts` | server | The 12 starter templates in `starter-templates/` (see `starter-templates/DIFFERENCES.md`). |
+| `starterTemplates.ts` | server | The 14 starter templates in `starter-templates/` (see `starter-templates/DIFFERENCES.md`). |
 
 ## Template format
 
@@ -58,6 +58,10 @@ outside `{{#om bolag_telefon}}`). Every template needs `villkor.accept`, a
 and business templates need both fullmakt checkboxes.
 
 ## Data model (migration `supabase/migrations/20261219730000_contract_document_templates.sql`)
+
+`20261219780000_contract_document_templates_portfoljpris.sql` adds `portfoljpris` to the
+`product_key` CHECK constraint and to the product list in `save_draft` (owner request
+2026-12-20: 100 % portfolio contracts).
 
 - `contract_document_templates`: one per company, product and kind.
 - `contract_document_template_versions`: `draft` / `published` / `superseded`,
@@ -128,8 +132,8 @@ From `db.ts` (`server-only`):
 - Errors are `ContractDocumentTemplateError` with a stable `code` and a Swedish
   `message`. Raw database text is never shown.
 - Starter texts: `loadStarterContractTemplate(productKey, customerKind)` and
-  `loadStarterContractTemplates()` from `starterTemplates.ts`. Fastpris and timpris
-  have `newlyWritten: true` and must be marked "granskas av ägaren".
+  `loadStarterContractTemplates()` from `starterTemplates.ts`. Fastpris, timpris and
+  portfoljpris have `newlyWritten: true` and must be marked "granskas av ägaren".
 - Preview: `renderContractDocument` with sample values, then `renderContractDocumentHtml`.
 - Field and checkbox help: `CONTRACT_DOCUMENT_FIELDS`, `CONTRACT_DOCUMENT_CHECKBOXES`,
   `CONTRACT_DOCUMENT_CONDITIONS`.
@@ -201,5 +205,5 @@ company. Notes:
   `lib/customer-contracts/agreementPdf.ts`, `lib/billing/invoiceCopyPdf.ts` and
   `lib/email/fullmaktPdf.ts` subset the same font and are affected (reported, not
   changed here).
-- The four new templates (fastpris and timpris) are newly written text and need
-  the owner's review before use.
+- The six new templates (fastpris, timpris and portfoljpris) are newly written text
+  and need the owner's review before use.

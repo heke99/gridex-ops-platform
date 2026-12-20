@@ -4,10 +4,22 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
-import { readEdielProcessNextActions } from '@/lib/ediel/operations/processNextAction'
+import { senderFollowUp } from '@/lib/ediel/sla/ackFollowUp'
+import { readEdielProcessNextActions, type EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
 
 export const dynamic='force-dynamic'
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+function SenderWatch({decision, evaluatedAt}: {decision: EdielProcessNextAction; evaluatedAt: string}) {
+ const watch = senderFollowUp(decision, evaluatedAt)
+ if (!watch) return null
+ if (watch.state === 'uncertain') return <p>Kontrollera kvittensens tidsgrund och originalet.</p>
+ const pending = watch.pending.join(' och ')
+ return <p className="mt-2 font-semibold" role="status">
+  {watch.state === 'warning' ? `Förvarning för ${pending}` : `Följ upp utebliven ${pending}`}.
+  {' '}Avsändarens bevakningsfrist är <time dateTime={watch.dueAt}>{watch.dueAt}</time>. Ingen automatisk omsändning.
+ </p>
+}
+
 export default async function EdielProcessWatchesPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const context=await requireAdminPageAccess(['communication.read'])
  const query={...await searchParams}
@@ -20,11 +32,12 @@ export default async function EdielProcessWatchesPage({searchParams}:{searchPara
  const membership=scope.memberships.find(row=>row.companyId===scope.companyId)
  const canRead=Boolean(scope.companyId&&context.companyId===scope.companyId&&membership?.status==='active'&&context.permissions.includes('communication.read'))
  const canReview=canRead&&isCompanyWritableInTenantWorkspace(membership?.companyStatus)&&context.permissions.includes('cases.write')
+ const evaluatedAt = new Date().toISOString()
  let unavailable=!canRead
  let decisions:Awaited<ReturnType<typeof readEdielProcessNextActions>>=new Map()
  if(canRead&&scope.companyId){
   try{decisions=await readEdielProcessNextActions({companyId:scope.companyId,actorUserId:context.userId,environment,
-   messageIds:typeof query.sourceId==='string'?[query.sourceId]:undefined,evaluatedAt:new Date().toISOString(),access:{canRead,canReview,canPrepare:false}})}
+   messageIds:typeof query.sourceId==='string'?[query.sourceId]:undefined,evaluatedAt,access:{canRead,canReview,canPrepare:false}})}
   catch{unavailable=true}
  }
  return <div className="min-h-screen bg-slate-50"><AdminHeader title="Ediel processbevakning" userEmail={context.email}/><main className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
@@ -35,6 +48,7 @@ export default async function EdielProcessWatchesPage({searchParams}:{searchPara
    <p className="text-sm">{query.sourceId?'Exakt valt källmeddelande.':'Översikt med högst 100 bevakningar per källägare. Ange källmeddelandets ID för ett exakt beslut.'}</p>
    {!decisions.size?<p>Inget kvalificerat processbeslut hittades i detta urval.</p>:Array.from(decisions.values()).map(d=><article key={d.sourceMessageId} className="rounded-xl border bg-white p-4" aria-label="Processbeslut">
     <h2 className="break-all font-semibold"><Link href={`/admin/ediel/process-watches?environment=${environment}&sourceId=${encodeURIComponent(d.sourceMessageId)}`} className="underline focus-visible:outline">{d.sourceMessageId}</Link></h2><p className="mt-2">{d.summary}</p>
+    <SenderWatch decision={d} evaluatedAt={evaluatedAt}/>
     <dl className="mt-3 space-y-2 text-sm"><div><dt className="font-semibold">Väntar på</dt><dd>{d.waitingFor.join(', ')||'Inget automatiskt externt steg'}</dd></div><div><dt className="font-semibold">Ansvar</dt><dd>{d.responsibility==='counterparty'?'Motpartens svar; eget bolag bevakar':'Eget bolag granskar'}</dd></div>
      <div><dt className="font-semibold">Tidsgrund</dt><dd>{d.timeBasis.anchor==='z09_validity_day'?`Originalets giltighetsdag ${d.timeBasis.validityDay??'saknas'}, bevakningsdag ${d.timeBasis.dueDay??'saknas'}. Faktisk SMTP-acceptans ${d.timeBasis.actualAcceptedAt??'saknas'} prövas separat.`:`Faktisk SMTP-acceptans ${d.timeBasis.anchorAt??'saknas'} för egen uppföljning.`}</dd></div>
      <div><dt className="font-semibold">Affärsbevakning till</dt><dd>{d.timeBasis.businessDueAt??'Ingen numerisk tidsgräns i källbeslutet'}</dd></div><div><dt className="font-semibold">Teknisk bevakning till</dt><dd>{d.timeBasis.technicalDueAt??'Ingen aktiv teknisk tidsgräns'}</dd></div>

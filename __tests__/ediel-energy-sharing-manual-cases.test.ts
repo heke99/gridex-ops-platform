@@ -163,3 +163,76 @@ describe('ingående punkter (13 kap. 9 och 11 §§)', () => {
       p_share: '1', p_valid_from: '2027-02-01', p_valid_to: null, p_note: null } }])
   })
 })
+
+describe('energidelning med svenska kalendergränser', () => {
+  it.each([
+    ['notified_at', '2027-03-28T02:30', 'energy_sharing_notified_at_invalid'],
+    ['notified_at', '2027-10-31T02:30', 'energy_sharing_notified_at_invalid'],
+    ['notified_at', '2027-02-29T09:00', 'energy_sharing_notified_at_invalid'],
+    ['sharing_start_date', '2027-02-29', 'energy_sharing_start_date_invalid'],
+  ])('stoppar %s %s före registrering', async (field, value, code) => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    const form = new FormData()
+    form.set('metering_point_id', '735999000000000001')
+    form.set('notified_at', '2028-02-29T09:00')
+    form.set(field, value)
+    await expect(registerEnergySharingCaseAction(form)).rejects.toThrow('redirect:/admin/ediel/energy-sharing?error=' + code)
+    expect(io.rpcCalls).toEqual([])
+  })
+
+  it.each(['valid_from', 'valid_to'])('stoppar ogiltigt %s innan en punkt sparas', async field => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    const form = new FormData()
+    form.set('case_id', '00000000-0000-4000-8000-000000000001')
+    form.set('metering_point_id', '735999000000000101')
+    form.set('point_type', 'uttag')
+    form.set('share', '1')
+    form.set('valid_from', '2028-02-29')
+    form.set(field, '2028-02-30')
+    await expect(addEnergySharingPointAction(form)).rejects.toThrow('energy_sharing_validity_invalid')
+    expect(io.rpcCalls).toEqual([])
+  })
+
+  it('godtar skottdagen men inte ett normaliserat datum för mottagningen', () => {
+    const input = {
+      customerId: null, meteringPointId: '735999000000000001',
+      notifiedAt: '2028-02-29T09:00:00Z', sharingStartDate: '2028-02-29', note: null,
+    }
+    expect(validateEnergySharingRegistration(input)).toBeNull()
+    expect(validateEnergySharingRegistration({ ...input, notifiedAt: '2027-02-29T09:00:00Z' }))
+      .toBe('energy_sharing_notified_at_invalid')
+  })
+})
+
+describe('energidelning under den upprepade hösttimmen', () => {
+  function notice(time: string, offset: string) {
+    const form = new FormData()
+    form.set('metering_point_id', '735999000000000001')
+    form.set('notified_at', time)
+    form.set('notified_offset', offset)
+    return form
+  }
+
+  it.each([
+    ['120', '2027-10-31T00:30:00.000Z'],
+    ['60', '2027-10-31T01:30:00.000Z'],
+  ])('skiljer på de två förekomsterna med offset %s minuter', async (offset, utc) => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    await expect(registerEnergySharingCaseAction(notice('2027-10-31T02:30', offset))).rejects.toThrow('?ok=1')
+    expect(io.rpcCalls).toEqual([{
+      fn: 'gridex_energy_sharing_register_v1',
+      args: expect.objectContaining({ p_notified_at: utc, p_company_id: 'company-A' }),
+    }])
+  })
+
+  it.each([
+    ['2027-07-01T10:00', '60'],
+    ['2027-01-01T10:00', '120'],
+    ['2027-10-31T02:30', '90'],
+    ['2027-03-28T02:30', '120'],
+  ])('nekar %s med ogiltigt tidsval %s', async (time, offset) => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    await expect(registerEnergySharingCaseAction(notice(time, offset))).rejects.toThrow('energy_sharing_notified_at_invalid')
+    expect(io.rpcCalls).toEqual([])
+  })
+})

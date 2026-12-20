@@ -14,7 +14,7 @@ export type CompanyActorConfiguration = {
   actors: EdielConfigRow[]
   brpSettings: EdielConfigRow[]
   routeProfiles: EdielConfigRow[]
-  mailboxes: EdielConfigRow[]
+  sharedProductionMailboxCount: number
   counterparties: EdielConfigRow[]
   messageRules: EdielConfigRow[]
   latestInboundAt: string | null
@@ -55,6 +55,8 @@ function stringValue(row: Record<string, unknown>, key: string): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null
 }
 
+const previewLimit = 50
+
 async function safeList(
   table: string,
   companyId: string,
@@ -65,7 +67,7 @@ async function safeList(
       .from(table)
       .select('*')
       .eq('company_id', companyId)
-      .limit(50)
+      .limit(previewLimit)
 
     query = query.order(orderColumn, { ascending: false })
     const { data, error } = await query
@@ -74,34 +76,48 @@ async function safeList(
       throw error
     }
 
-    return ((data ?? []) as EdielConfigRow[])
+    const recent = (data ?? []) as EdielConfigRow[]
+    if (recent.length < previewLimit || !['ediel_route_profiles', 'ediel_message_rules'].includes(table)) {
+      return recent
+    }
+
+    // The technical preview can be full of test rows. Include production
+    // configurations even when their last change predates the preview.
+    const rows = new Map(recent.map((row) => [row.id, row]))
+    for (let start = 0; ; start += previewLimit) {
+      const page = await supabaseService.from(table).select('*')
+        .eq('company_id', companyId)
+        .eq('environment', 'production')
+        .order('id')
+        .range(start, start + previewLimit - 1)
+      if (page.error) throw page.error
+      const production = (page.data ?? []) as EdielConfigRow[]
+      for (const row of production) rows.set(row.id, row)
+      if (production.length < previewLimit) return [...rows.values()]
+    }
   } catch (error) {
     if (isMissingRelationError(error)) return []
     throw error
   }
 }
 
-async function safeSharedMailboxes(): Promise<EdielConfigRow[]> {
+async function safeSharedProductionMailboxCount(): Promise<number> {
   try {
-    const { data, error } = await supabaseService
+    const { count, error } = await supabaseService
       .from('ediel_mailboxes')
-      .select('*')
+      .select('id', { count: 'exact', head: true })
       .is('company_id', null)
+      .eq('is_shared_platform_mailbox', true)
+      .eq('environment', 'production')
       .eq('is_active', true)
-      .limit(20)
 
     if (error) {
-      if (isMissingRelationError(error) || error.code === '42703') return []
+      if (isMissingRelationError(error) || error.code === '42703') return 0
       throw error
     }
-
-    return ((data ?? []) as EdielConfigRow[]).filter((row) => {
-      const metadata = row.metadata
-      if (!metadata || typeof metadata !== 'object') return true
-      return (metadata as Record<string, unknown>).scope === 'platform_shared'
-    })
+    return count ?? 0
   } catch (error) {
-    if (isMissingRelationError(error)) return []
+    if (isMissingRelationError(error)) return 0
     throw error
   }
 }
@@ -141,12 +157,11 @@ async function unresolvedInboundCount(companyId: string): Promise<number> {
 }
 
 export async function getCompanyActorConfiguration(companyId: string): Promise<CompanyActorConfiguration> {
-  const [actors, brpSettings, routeProfiles, sharedMailboxes, companyMailboxes, counterparties, messageRules, latestInbound, latestOutbound, unresolved] = await Promise.all([
+  const [actors, brpSettings, routeProfiles, sharedProductionMailboxCount, counterparties, messageRules, latestInbound, latestOutbound, unresolved] = await Promise.all([
     safeList('ediel_actor_settings', companyId),
     safeList('ediel_brp_settings', companyId),
     safeList('ediel_route_profiles', companyId),
-    safeSharedMailboxes(),
-    safeList('ediel_mailboxes', companyId),
+    safeSharedProductionMailboxCount(),
     safeList('ediel_counterparties', companyId, 'created_at'),
     safeList('ediel_message_rules', companyId),
     latestMessageAt(companyId, 'inbound'),
@@ -158,7 +173,7 @@ export async function getCompanyActorConfiguration(companyId: string): Promise<C
     actors,
     brpSettings,
     routeProfiles,
-    mailboxes: [...sharedMailboxes, ...companyMailboxes],
+    sharedProductionMailboxCount,
     counterparties,
     messageRules,
     latestInboundAt: latestInbound,

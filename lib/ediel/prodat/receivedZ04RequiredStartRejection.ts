@@ -1,3 +1,4 @@
+import {stockholmDateForInstant} from '@/lib/time/stockholm'
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -104,7 +105,7 @@ export async function loadReceivedZ04RequiredStartRejection(source:EdielMessageR
    ||!Array.isArray(projection.applicationReferences)||!projection.applicationReferences.includes(legal.applicationReference))return null
   // Birth date selects only catalogue evidence, never a business start/ground.
   const evidence=await resolveCanonicalRulePack({family:'PRODAT',messageCode:'Z04',transactionSubtype:'A',direction:'inbound',
-   applicationReference:legal.applicationReference,businessDate:new Date(Number(received/BigInt(1000))).toISOString().slice(0,10),
+   applicationReference:legal.applicationReference,businessDate:stockholmDateForInstant(new Date(Number(received/BigInt(1000)))),
    requireBuilder:false,requireStateMachine:false})
   const named=receivedOriginalRulePackWitness({profileKey:evidence.profileKey,databaseProfileKey:evidence.databaseProfileKey,
    messageProfileId:evidence.messageProfileId,rulePackId:evidence.rulePackId,sourceHash:evidence.sourceHash,

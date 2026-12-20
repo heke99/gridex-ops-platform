@@ -15,6 +15,8 @@ vi.mock('@/lib/tenant/entityGuards', () => ({loadCustomerTenantContext: async ()
 vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({autoSendSigningLinkAfterCreate: vi.fn()}))
 vi.mock('@/lib/customer-contracts/db', () => ({createCustomerContract: io.create,getContractOfferById: async () => ({id:'offer-a',is_active:true,status:'active'}),addCustomerContractEvent:vi.fn(),getCustomerContractById:vi.fn(),updateCustomerContract:vi.fn()}))
 vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
+// QB23: the customer copy after a confirmed import is covered by qb23-signed-upload-customer-copy.test.ts.
+vi.mock('@/lib/customer-contracts/signedContractCopy', () => ({ sendSignedContractCopy: async () => ({ ok: true, status: 'queued' }) }))
 vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { storage: { from: () => ({ upload: io.upload, remove: io.remove }) } } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({

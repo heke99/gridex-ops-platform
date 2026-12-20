@@ -55,7 +55,10 @@ describe('P40/41/96/97 unused UNH0068 and S010, with P119 incoming PRODAT except
     expect(check(raw, 'inbound')).toHaveLength(2)
   })
   it('does not infer UNUSED guidance for U or CONTRL from P', () => {
-    for (const type of ['APERAK:D:04A:UN:E5SE5A', 'UTILTS:D:02B:UN:E5SE5A', 'CONTRL:2:2:UN:EDIEL2']) expect(check(changed(type), 'outbound')).toEqual([])
+    for (const type of ['APERAK:D:04A:UN:E5SE5A', 'UTILTS:D:02B:UN:E5SE5A', 'CONTRL:2:2:UN:EDIEL2']) {
+      expect(edifactUnusedHeaderObservations(changed(type), 'outbound')).toEqual([])
+      expect(check(changed(type), 'outbound').map(i => i.fieldPath)).toEqual(['UNH/0068', 'UNH/S010/0070', 'UNH/S010/0073'])
+    }
   })
   it('observes each physical UNH separately without borrowing another profile', () => {
     const raw = changed('PRODAT:D:97A:UN:E2SE6A').replace("UNZ+1+OWN-P-ACK'", `UNH+SECOND+${profile}+COMMON'BGM+++27'UNT+3+SECOND'UNZ+2+OWN-P-ACK'`)

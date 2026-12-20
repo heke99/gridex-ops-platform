@@ -12,7 +12,6 @@ export const SMTPS = 3465
 export const DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 export const MAIL_USER = 'mailer'
 export const MAIL_PASS = 'mailpw'
-export const MAIL_ADDRESS = 'mailer@localhost'
 /** Shared Ediel sender mailbox. GreenMail runs with auth disabled (its configured-user login cannot contain '@'), so this address is
  * created by its first SMTP login; it is deliberately not a preconfigured user. TLS verification stays on. */
 export const OUT_ADDRESS = 'ediel-out@localhost'
@@ -75,28 +74,38 @@ export async function readMailbox(user: string = MAIL_USER, pass: string = MAIL_
 }
 
 /** Deliver one raw RFC-822 message to the polled mailbox over verified SMTPS. */
-export async function deliverRaw(raw: string | Buffer): Promise<void> {
+async function deliverRaw(address: string, raw: string | Buffer): Promise<void> {
   const transport = smtpTransport()
-  await transport.sendMail({envelope: {from: 'second@localhost', to: [MAIL_ADDRESS]}, raw})
+  await transport.sendMail({envelope: {from: 'second@localhost', to: [address]}, raw})
   transport.close()
 }
 
-export function edifactMail(input: {messageId: string; edifact: string; from?: string; subject?: string; date?: string}): string {
-  return [`From: ${input.from ?? 'nat@example.invalid'}`, `To: ${MAIL_ADDRESS}`, `Subject: ${input.subject ?? 'EDIEL'}`,
+function edifactMail(address: string, input: {messageId: string; edifact: string; from?: string; subject?: string; date?: string}): string {
+  return [`From: ${input.from ?? 'nat@example.invalid'}`, `To: ${address}`, `Subject: ${input.subject ?? 'EDIEL'}`,
     `Message-ID: <${input.messageId}>`, `Date: ${input.date ?? new Date().toUTCString()}`, 'MIME-Version: 1.0',
     'Content-Type: application/edifact', 'Content-Transfer-Encoding: 7bit', '', input.edifact, ''].join('\r\n')
 }
 
 /** Company + active mailbox row pointing at the local IMAPS endpoint. The password is passed by env reference only. */
-export function seedPollMailbox(companyId: string = randomUUID()): {companyId: string; mailboxId: string} {
+export function seedPollMailbox(companyId: string = randomUUID()) {
   process.env.NATMAIL_IMAP_PASS = MAIL_PASS
   const mailboxId = randomUUID()
+  // GreenMail creates this loopback account on login. One physical account per
+  // mailbox keeps prior companies out of both address and IMAP ownership checks.
+  const address = `poll-${mailboxId}@example.invalid`
   sql(`INSERT INTO public.companies(id,name,status) VALUES(${lit(companyId)},'Synthetic native mail company','active') ON CONFLICT DO NOTHING;
     INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,imap_host,imap_port,username,secret_reference,
       is_active,poll_interval_minutes,metadata,smtp_host,smtp_port,smtp_from)
-    VALUES(${lit(mailboxId)},${lit(companyId)},'test','Synthetic native IMAPS mailbox',${lit(MAIL_ADDRESS)},${lit(HOST)},${IMAPS},${lit(MAIL_USER)},
-      'env:NATMAIL_IMAP_PASS',true,5,'{"imap_secure":true}'::jsonb,${lit(HOST)},${SMTPS},${lit(MAIL_ADDRESS)});`)
-  return {companyId, mailboxId}
+    VALUES(${lit(mailboxId)},${lit(companyId)},'test','Synthetic native IMAPS mailbox',${lit(address)},${lit(HOST)},${IMAPS},${lit(address)},
+      'env:NATMAIL_IMAP_PASS',true,5,'{"imap_secure":true}'::jsonb,${lit(HOST)},${SMTPS},${lit(address)});`)
+  return {
+    companyId, mailboxId, address,
+    deliverRaw: (raw: string | Buffer) => deliverRaw(address, raw),
+    edifactMail: (input: Parameters<typeof edifactMail>[1]) => edifactMail(address, input),
+    imapClient: () => imapClient(address),
+    readMailbox: () => readMailbox(address),
+    purgeMailbox: () => purgeMailbox(address),
+  }
 }
 
 /** Move every pending IMAP retry of the mailbox into the past (the product schedules retries by wall clock). */

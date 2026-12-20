@@ -122,7 +122,7 @@ function bygg(bolag: (typeof BOLAG)[number], datum: Datum) {
     companyId: bolag.companyId, role: 'supplier', businessCode: 'Z03', sender: { edielId: bolag.transport }, receiver: { edielId: NAT },
     legalSenderId: bolag.legal, meteringPoint: { id: 'OBJECT' }, customer: { id: 'CUSTOMER', idAgency: '89', name: 'Customer' },
     dates: { createdAt: `${datum}T10:00:00Z`, startDate: '2027-05-01' }, codedAttributes: { Z13: 'Z22' },
-    references: { documentReference: 'DOC1', LI: 'CASE' }, environment: 'test', referenceDate: datum,
+    references: { documentReference: 'DOC1', LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, environment: 'test', referenceDate: datum,
     dependentConditionFacts: { market: 'electricity', endUserAddressObjects: [selectedAddressFact('OBJECT', bolag.companyId, '9', 'CUSTOMER')],
       invoiceeObjects: [selectedInvoiceeFact('OBJECT', bolag.companyId, '9', 'CUSTOMER')] },
   })

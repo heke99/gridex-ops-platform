@@ -42,15 +42,17 @@ describe('Unicode names in a fullmakt PDF', () => {
     expect(fs.readFileSync(path.join(path.dirname(FULLMAKT_UNICODE_FONT_PATH), 'OFL.txt'), 'utf8')).toMatch(/SIL OPEN FONT LICENSE Version 1\.1/)
   })
 
-  it('draws a name outside WinAnsi with the embedded, subset Noto Sans font', async () => {
+  it('draws a name outside WinAnsi with the whole embedded Noto Sans font', async () => {
     const pdf = await renderFullmaktPdf({ customerName: NAME, signerName: NAME, verificationReference: 'poa_verification_unicode-1234' })
     expect(inspectPdfStructure(pdf)).toEqual({ ok: true })
     const source = pdf.toString('latin1')
     expect(source).toMatch(/\/BaseFont \/NotoSans-Regular-\d+/)
     expect(source).toMatch(/\/FontFile2/)
     expect(source).not.toMatch(/\/BaseFont \/Helvetica/)
-    // Subset per document: far smaller than the 629 kB font file.
-    expect(pdf.length).toBeLessThan(60_000)
+    // Layout 4 embeds the whole font (QB23: the fontkit subset breaks glyphs
+    // such as Ł and Ž); layouts 1–3 keep their subset, see qb23-noto-font-full-embed.
+    expect(pdf.length).toBeGreaterThan(300_000)
+    expect(pdf.length).toBeLessThan(400_000)
     const text = embeddedPdfText(pdf)
     expect(text).toContain(`  Namn: ${NAME}`)
     expect(text).toContain(`  Undertecknare: ${NAME}`)
