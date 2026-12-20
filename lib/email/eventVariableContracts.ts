@@ -1,3 +1,10 @@
+import {
+  CONTRACT_END_INFORMATION_VARIABLE_CONTRACT,
+  CONTRACT_RENEWAL_EMAIL_VARIABLE_CONTRACTS,
+  CONTRACT_RENEWAL_SAMPLE_VARIABLES,
+  CONTRACT_RENEWAL_TEMPLATE_VARIABLES,
+} from './contractRenewalEmails'
+
 export const EMAIL_TEMPLATE_VARIABLES = [
   'customer_name',
   'first_name',
@@ -31,6 +38,8 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'support_phone',
   'support_url',
   'customer_service_contact',
+  // QB23: the facts of renewal and end notices (lib/email/contractRenewalEmails.ts).
+  ...CONTRACT_RENEWAL_TEMPLATE_VARIABLES,
 ] as const
 
 export type EmailTemplateVariable = (typeof EMAIL_TEMPLATE_VARIABLES)[number]
@@ -216,12 +225,9 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'support_email'],
     ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
   ),
-  // G2-AVTALSSLUT-INFO: tidpunkten för avtalets slut och vad som händer då.
-  'contract.end_information': contract(
-    'contract.end_information',
-    ['customer_name', 'company_name', 'contract_end_date', 'support_email'],
-    ['first_name', 'customer_number', 'portal_url'],
-  ),
+  // G2-AVTALSSLUT-INFO: tidpunkten för avtalets slut och vad som händer då (QB23: med pris
+  // och uppsägningstid efter slutet, lib/email/contractRenewalEmails.ts).
+  'contract.end_information': CONTRACT_END_INFORMATION_VARIABLE_CONTRACT,
   // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
   'portal.access_closure_notice': contract(
     'portal.access_closure_notice',
@@ -235,6 +241,8 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'cancellation_deadline', 'customer_service_contact'],
     ['first_name', 'customer_number', 'contract_name', 'contract_number', 'signed_at', 'support_email', 'support_phone', 'support_url', 'portal_url'],
   ),
+  // QB23: renewal information, reminder and confirmation (lib/email/contractRenewalEmails.ts).
+  ...CONTRACT_RENEWAL_EMAIL_VARIABLE_CONTRACTS,
 } satisfies Record<string, EmailEventVariableContract>
 
 const CONTRACT_BY_TEMPLATE = new Map(
@@ -292,6 +300,7 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   support_phone: '+46 8 000 00 00',
   support_url: 'https://www.example.invalid/kundservice',
   customer_service_contact: 'e-post support@example.invalid, telefon +46 8 000 00 00',
+  ...CONTRACT_RENEWAL_SAMPLE_VARIABLES,
 }
 
 export function sampleEmailVariablesForEvent(eventOrTemplateKey: string) {
