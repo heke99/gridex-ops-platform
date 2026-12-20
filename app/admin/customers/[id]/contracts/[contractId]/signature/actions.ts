@@ -6,6 +6,8 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
+import { contractSendFacilityStaffNotice, SIGNATURE_INVITATION_HELD_WARNING } from '@/lib/customer-contracts/contractTemplateStaff'
+import { parseContractSendFacilityForm, type ContractSendFacility } from '@/lib/customer-contracts/contractSendFacility'
 import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { supabaseService } from '@/lib/supabase/service'
@@ -156,6 +158,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   const commandId = text(formData.get('signature_command_id'))
   const expectedRequestId = text(formData.get('expected_signature_request_id'))
   let deliveryStatus = 'queued'
+  let held = false
+  let sentFacility: ContractSendFacility | null = null
 
   if (!customerId || !contractId) {
     throw new Error('customer_id och contract_id krävs')
@@ -171,6 +175,9 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     if (!await canSendSignatureForCompany(companyId)) {
       throw new Error(SIGNATURE_COMPANY_NOT_OPERATIONAL)
     }
+    // Facility values staff entered or confirmed in the send form (plan §11 seam); refused values
+    // come back as a Swedish message before anything is created.
+    const facility = parseContractSendFacilityForm(formData)
 
     const { data: contract, error: contractError } = await supabaseService
       .from('customer_contracts')
@@ -212,8 +219,14 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       command: { id: commandId, expectedRequestId: expectedRequestId || null },
       // Validated and frozen on the signing request by the server and the database.
       poaValidity: poaValidityInputFromForm(formData),
+      facility,
     })
     deliveryStatus = result.deliveryStatus
+    held = result.held === true
+    // Plan §11 seam: the facility values the frozen document prints (`values`) and what differs
+    // from the site (`changes`, with `siteId`). The write-back to customer, site and metering
+    // point, built separately, hooks in here; until then nothing is stored and staff are told.
+    sentFacility = result.facility
 
     revalidatePath(`/admin/customers/${customerId}`)
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
@@ -225,5 +238,12 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     )
   }
 
-  redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?sent=1&delivery=${encodeURIComponent(deliveryStatus)}`)
+  const facilityNotice = contractSendFacilityStaffNotice(sentFacility)
+  // Customer mail only from the company's verified domain: a held invitation is not reported as sent.
+  if (held) {
+    const warning = [SIGNATURE_INVITATION_HELD_WARNING, facilityNotice].filter(Boolean).join(' ')
+    redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?delivery=held&warning=${encodeURIComponent(warning)}`)
+  }
+  const sentWarning = facilityNotice ? `&warning=${encodeURIComponent(facilityNotice)}` : ''
+  redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?sent=1&delivery=${encodeURIComponent(deliveryStatus)}${sentWarning}`)
 }

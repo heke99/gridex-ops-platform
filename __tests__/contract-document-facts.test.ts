@@ -325,6 +325,15 @@ describe('loadContractDocumentFacts: invoice address and annual consumption cond
     const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-ef' })
     expect(facts?.site).toMatchObject({ annualConsumptionKwh: null, annualConsumptionSource: null, hasEstimatedAnnualConsumption: false })
   })
+
+  it('plan §11.1: keeps the stored facility address parts when one is missing, and the ids may be missing', async () => {
+    io.tables.customer_sites = io.tables.customer_sites.map((row) => (row.customer_id === 'cust-ef'
+      ? { ...row, postal_code: null, facility_id: null, grid_area_code: null, price_area_code: null } : row))
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-ef' })
+    expect(facts?.site).toMatchObject({ address: null, addressParts: { street: 'Elgatan 1', postalCode: null, city: 'Stockholm' } })
+    const complete = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(complete?.site.addressParts).toEqual({ street: 'Elgatan 1', postalCode: '11122', city: 'Stockholm' })
+  })
 })
 
 describe('sameContractDocumentAddress', () => {

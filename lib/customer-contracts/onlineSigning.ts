@@ -1,4 +1,4 @@
-import { contractQuarterHourPriceConsentRequirement, ensureDynamicPriceConsentForSigning, readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
+import { contractQuarterHourPriceConsentRequirement, DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
@@ -28,6 +28,11 @@ import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwne
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
+import { renderContractDocumentPdf } from '@/lib/contract-documents/pdf';
+import type { RenderedContractDocument } from '@/lib/contract-documents/render';
+import { ContractTemplateSendBlockedError, loadOnlineSignatureContractDocument, loadSignatureRequestContractDocument, prepareContractTemplateDocument } from './contractTemplateSigning';
+import type { ContractSendFacility, ContractSendFacilityValues } from './contractSendFacility';
+import { signedTemplateCheckboxStates, templateContractPdfNote, templateSignatureEvidence, templateSigningChoices, TemplateSigningChoiceError, TEMPLATE_DOCUMENT_CHANGED_TEXT } from './templateSigningChoices';
 
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
 const SIGNATURE_EVENT_KEY = "contract.signature_requested";
@@ -407,12 +412,18 @@ export async function sendOnlineContractSignatureRequest(input: {
   command?: { id: string; expectedRequestId: string | null };
   /** Staff choice of fullmakt validity; none = signing day and 12 months. Frozen on the request. */
   poaValidity?: PoaValidityInput | null;
+  /**
+   * Facility values staff entered or confirmed when sending (plan §11 seam). They are printed in
+   * the frozen contract document; the result's `facility` lists what differs from the site.
+   */
+  facility?: ContractSendFacilityValues | null;
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
   const poaValidity = normalizePoaValidityChoice(input.poaValidity);
+  // v3 = v2 plus the filled contract template frozen on the inserted request (20261219770000).
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
-    name: 'gridex_queue_customer_contract_signature_command_v2',
+    name: 'gridex_queue_customer_contract_signature_command_v3',
     args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
   const args = {
@@ -427,10 +438,16 @@ export async function sendOnlineContractSignatureRequest(input: {
     p_expected_request_id: input.command?.expectedRequestId ?? null,
     p_poa_validity: poaValidity,
   };
-  async function command(mail: Record<string, unknown> | null) {
-    const { data, error } = await rpc('gridex_queue_customer_contract_signature_command_v2', { ...args, p_mail: mail });
+  async function command(mail: Record<string, unknown> | null, frozen: FrozenContractDocument | null = null) {
+    const { data, error } = await rpc('gridex_queue_customer_contract_signature_command_v3', {
+      ...args, p_mail: mail,
+      p_contract_document: frozen?.document ?? null,
+      p_expected_contract_updated_at: frozen?.expectedContractUpdatedAt ?? null,
+    });
     const validityMessage = poaValidityErrorMessage(error?.message);
     if (validityMessage) throw new Error(validityMessage);
+    const documentMessage = contractDocumentQueueErrorMessage(error?.message);
+    if (documentMessage) throw new Error(documentMessage);
     if (error?.message === 'signature_command_stale' || error?.message === 'signature_command_scope_conflict') {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
@@ -439,7 +456,19 @@ export async function sendOnlineContractSignatureRequest(input: {
   }
 
   let data = await command(null);
+  let frozen: FrozenContractDocument | null = null;
+  let facility: ContractSendFacility | null = null;
   if (data === null) {
+    // A published template for the contract's product and customer kind is filled and frozen on
+    // the new request; without one the existing flow is unchanged. Missing values block the send.
+    const prepared = await prepareContractTemplateDocument({
+      companyId: input.companyId, contractId: input.contractId, poaValidity, facility: input.facility ?? null,
+    });
+    if (prepared.status === 'missing_values') throw new ContractTemplateSendBlockedError(prepared.missing);
+    frozen = prepared.status === 'ready'
+      ? { document: prepared.document, expectedContractUpdatedAt: prepared.expectedContractUpdatedAt }
+      : null;
+    facility = prepared.status === 'ready' ? prepared.facility : null;
     const url = signingUrl(randomBytes(32).toString('hex'));
     const [company, customerResult, contractResult, sender] = await Promise.all([
       companyEmailContext(input.companyId, input.contractId),
@@ -447,7 +476,11 @@ export async function sendOnlineContractSignatureRequest(input: {
         .eq('id', input.customerId).eq('company_id', input.companyId).single(),
       supabaseService.from('customer_contracts').select('contract_name,contract_number')
         .eq('id', input.contractId).eq('company_id', input.companyId).eq('customer_id', input.customerId).single(),
-      getEffectiveSender(input.companyId, { legalOrCritical: true, requireSendReady: true }),
+      getEffectiveSender(input.companyId, { legalOrCritical: true, requireSendReady: true }).catch((error: unknown) => {
+        // Owner decision: customer mail only from the company's verified domain. Nothing is created.
+        if (isVerifiedSenderHeld(error)) throw new Error(SIGNATURE_SENDER_HELD_MESSAGE);
+        throw error;
+      }),
     ]);
     if (customerResult.error) throw customerResult.error;
     if (contractResult.error) throw contractResult.error;
@@ -496,7 +529,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       template_snapshot: { template_id: template.id, template_key: template.template_key, template_name: template.name,
         subject: template.subject, body_html: template.body_html, body_text: template.body_text,
         language: template.language, updated_at: template.updated_at },
-    });
+    }, frozen);
   }
 
   const receipt = asObject(data);
@@ -514,15 +547,50 @@ export async function sendOnlineContractSignatureRequest(input: {
         companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
         signatureRequestId: request.request_id, communicationLogId,
       });
-      deliveryStatus = delivery.status;
-    } catch {
-      deliveryStatus = 'unknown';
+      deliveryStatus = isVerifiedSenderHeld(delivery) ? 'held' : delivery.status;
+    } catch (error) {
+      deliveryStatus = isVerifiedSenderHeld(error) ? 'held' : 'unknown';
     }
   }
+  const documentSha256 = optionalString(receipt.contract_document_sha256);
+  // A new request holds exactly the rendered document; a replay returns what was frozen first.
+  if (frozen && !receipt.replayed && documentSha256 !== frozen.document.documentSha256) throw new Error('signature_command_receipt_invalid');
   return {
     request, deliveryStatus,
+    /** The invitation is held (not sent) until the company's sender domain is verified. */
+    held: deliveryStatus === 'held',
+    /** The filled contract template frozen on the request; null for the existing flow. */
+    contractDocument: documentSha256
+      ? { documentSha256, templateVersionId: requiredString(receipt.contract_template_version_id, 'signature_command_receipt_invalid') }
+      : null,
+    /**
+     * Plan §11 seam: the facility values the newly frozen document prints and what differs from
+     * the site (`changes`), for the write-back to customer, site and metering point. Null for the
+     * existing flow and for a replayed command (its document was frozen earlier).
+     */
+    facility: frozen && !receipt.replayed ? facility : null,
     emailResult: { ok: true, log: { id: communicationLogId }, senderMode: optionalString(receipt.sender_mode) ?? 'unknown' },
   };
+}
+
+type FrozenContractDocument = { document: RenderedContractDocument; expectedContractUpdatedAt: string };
+
+/** Staff message when customer mail is held until the company's sender domain is verified. */
+export const SIGNATURE_SENDER_HELD_MESSAGE = 'Signeringslänken skickades inte. Kunders mejl skickas bara från bolagets verifierade avsändardomän, och den är inte verifierad ännu. Verifiera domänen i bolagets e-postinställningar och skicka sedan länken igen.';
+
+/** A send result or error that says the mail is held for an unverified sender (never sent). */
+export function isVerifiedSenderHeld(value: unknown): boolean {
+  const result = asObject(value instanceof Error ? { message: value.message, code: (value as { code?: unknown }).code } : value);
+  return result.held === true || result.status === 'held'
+    || [result.error, result.code, result.message].some((item) => typeof item === 'string' && item.includes('verified_sender_required'));
+}
+
+/** The staff message for a refusal of the frozen contract document; null for other errors. */
+function contractDocumentQueueErrorMessage(message: string | undefined): string | null {
+  if (!message?.startsWith('contract_document_')) return null;
+  if (message === 'contract_document_stale') return 'Avtalet ändrades medan avtalsdokumentet skapades. Ingen ny länk har skapats. Ladda om sidan och skicka länken igen.';
+  if (message === 'contract_document_template_not_published') return 'Avtalsmallen har ändrats eller publicerats på nytt. Ingen ny länk har skapats. Ladda om sidan och skicka länken igen.';
+  return 'Avtalsdokumentet kunde inte frysas på signeringslänken. Ingen ny länk har skapats. Ladda om sidan och försök igen.';
 }
 
 async function signedContractState(receipt: OnlineSignatureReceipt) {
@@ -1003,6 +1071,13 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
   const earlyStartRequested = lastDay ? earlyStart?.requested === true : null;
   // Owner decision 2026-12-20: the documents name the recorded consent to quarter-hour pricing.
   const priceConsent = await signedContractPriceConsent(receipt);
+  // Plan 20261219 avtalsmallar: a contract signed on its filled template gets that document as its
+  // one signed PDF (no separate agreement confirmation).
+  if (asObject(contractState.signature_snapshot).contract_document !== undefined) {
+    return prepareSignedTemplateContractDocument(receipt, context, {
+      poaAttachment, poaScopes: archivedPoa?.scopes ?? [], legalChoices, priceConsent, earlyStartRequested,
+    });
+  }
   // An archived original is never rebuilt; it is read back below.
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
@@ -1056,21 +1131,7 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
   });
   let pdfBuffer: Buffer;
   if (contractState.document_sha256) {
-    const boundDocument = await supabaseService
-      .from("customer_contract_documents")
-      .select("*")
-      .eq("company_id", receipt.company_id)
-      .eq("customer_contract_id", receipt.contract_id)
-      .eq("document_type", "signed_contract_pdf")
-      .eq("document_sha256", contractState.document_sha256)
-      .eq("storage_bucket", CUSTOMER_CONTRACT_DOCUMENT_BUCKET)
-      .eq("mime_type", "application/pdf")
-      .not("archived_at", "is", null)
-      .not("verified_at", "is", null)
-      .maybeSingle();
-    if (boundDocument.error) throw boundDocument.error;
-    if (!boundDocument.data) throw new Error("signed_contract_document_binding_missing");
-    pdfBuffer = await downloadAndVerifyCustomerContractDocument(boundDocument.data as CustomerContractDocumentRow);
+    pdfBuffer = await readBoundSignedContractPdf(receipt, contractState.document_sha256);
     attachment.content = pdfBuffer.toString("base64");
   } else {
     pdfBuffer = Buffer.from(attachment.content, "base64");
@@ -1104,26 +1165,7 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     },
   });
 
-  if (
-    contractState.document_sha256 &&
-    contractState.document_sha256 !== documentSha256
-  ) {
-    throw new Error("signed_contract_document_hash_conflict");
-  }
-  if (!contractState.document_sha256) {
-    const bindDocument = await supabaseService
-      .from("customer_contracts")
-      .update({ document_sha256: documentSha256 })
-      .eq("id", receipt.contract_id)
-      .eq("company_id", receipt.company_id)
-      .is("document_sha256", null)
-      .select("document_sha256")
-      .maybeSingle();
-    if (bindDocument.error) throw bindDocument.error;
-    if (bindDocument.data?.document_sha256 !== documentSha256) {
-      throw new Error("signed_contract_document_binding_changed");
-    }
-  }
+  await bindSignedContractDocument(receipt, contractState.document_sha256, documentSha256);
 
   return {
     documentSha256,
@@ -1132,6 +1174,131 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     // Names exactly the attached files; the customer PDF holds no evidence data.
     packageNote: contractConfirmationPdfNote(poaAttachment ? archivedPoa?.scopes ?? [] : null),
     powerOfAttorney: legalChoices.powerOfAttorney,
+  };
+}
+
+/** The archived and verified signed PDF bound to the contract; an original is never rebuilt. */
+async function readBoundSignedContractPdf(receipt: OnlineSignatureReceipt, documentSha256: string): Promise<Buffer> {
+  const boundDocument = await supabaseService
+    .from("customer_contract_documents")
+    .select("*")
+    .eq("company_id", receipt.company_id)
+    .eq("customer_contract_id", receipt.contract_id)
+    .eq("document_type", "signed_contract_pdf")
+    .eq("document_sha256", documentSha256)
+    .eq("storage_bucket", CUSTOMER_CONTRACT_DOCUMENT_BUCKET)
+    .eq("mime_type", "application/pdf")
+    .not("archived_at", "is", null)
+    .not("verified_at", "is", null)
+    .maybeSingle();
+  if (boundDocument.error) throw boundDocument.error;
+  if (!boundDocument.data) throw new Error("signed_contract_document_binding_missing");
+  return downloadAndVerifyCustomerContractDocument(boundDocument.data as CustomerContractDocumentRow);
+}
+
+/** Sets customer_contracts.document_sha256 once (compare-and-set); a bound value must match. */
+async function bindSignedContractDocument(receipt: OnlineSignatureReceipt, bound: string | null, documentSha256: string) {
+  if (bound && bound !== documentSha256) {
+    throw new Error("signed_contract_document_hash_conflict");
+  }
+  if (bound) return;
+  const bindDocument = await supabaseService
+    .from("customer_contracts")
+    .update({ document_sha256: documentSha256 })
+    .eq("id", receipt.contract_id)
+    .eq("company_id", receipt.company_id)
+    .is("document_sha256", null)
+    .select("document_sha256")
+    .maybeSingle();
+  if (bindDocument.error) throw bindDocument.error;
+  if (bindDocument.data?.document_sha256 !== documentSha256) {
+    throw new Error("signed_contract_document_binding_changed");
+  }
+}
+
+/**
+ * The signed PDF of a template contract: the frozen document with the customer's actual
+ * checkbox states (from the hash-bound signature snapshot) and the signing evidence, archived
+ * once as signed_contract_pdf and bound by document_sha256. An archived PDF is read back,
+ * never rendered again.
+ */
+async function prepareSignedTemplateContractDocument(
+  receipt: SignedOnlineSignatureReceipt,
+  context: SignedReceiptContext,
+  extra: {
+    poaAttachment: EmailAttachment | null;
+    poaScopes: string[];
+    legalChoices: SigningLegalChoices;
+    priceConsent: QuarterHourPriceConsentDocument | null;
+    earlyStartRequested: boolean | null;
+  },
+): Promise<SignedContractDocuments> {
+  const { contractState, contractNumber, withdrawalRight } = context;
+  const signature = asObject(contractState.signature_snapshot);
+  const signed = asObject(signature.contract_document);
+  if (signature.signature_request_id !== receipt.request_id) throw new Error("signed_contract_document_attempt_mismatch");
+  const document = await loadSignatureRequestContractDocument(receipt.company_id, receipt.request_id, receipt.contract_id);
+  if (!document || signed.document_sha256 !== document.documentSha256 || signed.template_version_id !== document.templateVersionId
+    || signed.template_body_sha256 !== document.bodySha256) {
+    throw new Error("signed_contract_template_document_mismatch");
+  }
+  const states = signedTemplateCheckboxStates(document, signed.checkboxes);
+  if (!states) throw new Error("signed_contract_template_checkboxes_invalid");
+  const filename = `avtal-${contractNumber}.pdf`;
+  let pdfBuffer: Buffer;
+  if (contractState.document_sha256) {
+    pdfBuffer = await readBoundSignedContractPdf(receipt, contractState.document_sha256);
+  } else {
+    const identity = asObject(signature.customer_identity_snapshot);
+    pdfBuffer = await renderContractDocumentPdf(document, {
+      checkboxes: states,
+      signature: templateSignatureEvidence(document, {
+        customerName: context.customerName,
+        identityPersonalNumber: optionalString(identity.personal_number),
+        signedAt: receipt.signed_at,
+        signatureSnapshotSha256: receipt.signature_snapshot_sha256,
+      }),
+    });
+  }
+  const documentSha256 = createHash("sha256").update(pdfBuffer).digest("hex");
+  if (!contractState.document_sha256) await archiveSignedCustomerContractPdf({
+    companyId: receipt.company_id,
+    customerContractId: receipt.contract_id,
+    pdfBuffer,
+    mimeType: "application/pdf",
+    documentSha256,
+    generatedAt: receipt.signed_at,
+    generationSnapshot: {
+      schema: "gridex_signed_template_contract_document_v1",
+      signature_request_id: receipt.request_id,
+      contract_id: receipt.contract_id,
+      contract_number: contractNumber,
+      signed_at: receipt.signed_at,
+      template_version_id: document.templateVersionId,
+      template_body_sha256: document.bodySha256,
+      contract_document_sha256: document.documentSha256,
+      checkbox_states: states,
+      offer_reference: receipt.offer_reference,
+      contract_publication_version_id: receipt.contract_publication_version_id,
+      price_plan_version_id: receipt.price_plan_version_id,
+      legal_bundle_version_id: receipt.legal_bundle_version_id,
+      pricing_snapshot_sha256: receipt.pricing_snapshot_sha256,
+      signature_snapshot_sha256: receipt.signature_snapshot_sha256,
+      receipt_legal_choices: receiptLegalChoicesSnapshot(extra.legalChoices),
+      early_start_requested: extra.earlyStartRequested,
+      withdrawal_right: withdrawalRight,
+    },
+  });
+  await bindSignedContractDocument(receipt, contractState.document_sha256, documentSha256);
+  return {
+    documentSha256,
+    attachments: [
+      { filename, content: pdfBuffer.toString("base64"), contentType: "application/pdf" },
+      ...(extra.poaAttachment ? [extra.poaAttachment] : []),
+    ],
+    legalVersionsSummary: legalVersionsSummaryWithPriceConsent(legalVersionsSummary(extra.legalChoices), extra.priceConsent),
+    packageNote: templateContractPdfNote(extra.poaAttachment ? extra.poaScopes : null),
+    powerOfAttorney: extra.legalChoices.powerOfAttorney,
   };
 }
 
@@ -1192,6 +1359,12 @@ export async function finalizeOnlineContractSignature(input: {
   earlyStartRequested?: boolean;
   /** The early-start text version the page showed; absent when no checkbox was shown. */
   earlyStartTextVersion?: string | null;
+  /**
+   * Only for a link with a frozen contract document: the ticked checkbox keys and the document
+   * hash the page showed. They replace the fullmakt, consent and early-start fields above.
+   */
+  contractCheckboxes?: readonly string[] | null;
+  contractDocumentSha256?: string | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen, bundet till just detta försök
@@ -1199,6 +1372,15 @@ export async function finalizeOnlineContractSignature(input: {
   // 6B: without its own evidence secret production signs nothing and stores nothing.
   assertSignatureEvidenceReady();
   const pending = await loadOnlineSignatureReceipt(input.token);
+  const tokenHash = hashOnlineSignatureToken(input.token);
+  const frozen = await loadOnlineSignatureContractDocument(tokenHash);
+  if (frozen.status === 'unverifiable') throw new Error('contract_document_unverifiable');
+  if (frozen.status === 'frozen') {
+    if (frozen.requestId !== pending.request_id || frozen.companyId !== pending.company_id || frozen.contractId !== pending.contract_id) {
+      throw new Error('contract_document_scope_mismatch');
+    }
+    return finalizeTemplateContractSignature(input, pending, tokenHash, frozen.document);
+  }
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
@@ -1231,8 +1413,11 @@ export async function finalizeOnlineContractSignature(input: {
     },
   );
   if (error) throw error;
-  const receipt = parseReceipt(data);
+  return completeOnlineSignature(parseReceipt(data));
+}
 
+/** After the signing transaction: the pending delivery continuation (F27). */
+async function completeOnlineSignature(receipt: OnlineSignatureReceipt) {
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
   // The signing transaction already created a pending delivery continuation
   // (F27). Attempt it now; a failure stays pending for the retry worker and
@@ -1247,6 +1432,78 @@ export async function finalizeOnlineContractSignature(input: {
   }
 
   return { receipt, deliveryError: delivery.error, confirmationState: delivery.state };
+}
+
+/**
+ * Signing a link with a frozen contract document (plan 20261219 avtalsmallar, step C). The
+ * customer's ticks are the evidence: the dynamic-price consent and the early-start choice are
+ * stored before the signature, bound to this attempt; the fullmakt is exactly the ticked boxes;
+ * gridex_finalize_customer_contract_signature_v3 checks the document and the boxes again and
+ * puts the document hash and template version into the signature snapshot.
+ */
+async function finalizeTemplateContractSignature(
+  input: Parameters<typeof finalizeOnlineContractSignature>[0],
+  pending: OnlineSignatureReceipt,
+  tokenHash: string,
+  document: RenderedContractDocument,
+) {
+  let checkboxKeys: string[] = [];
+  let poaAccepted = false;
+  let poaScopes: string[] = [];
+  if (!pending.signed_at) {
+    if (input.contractDocumentSha256 !== document.documentSha256) {
+      throw new TemplateSigningChoiceError('contract_document_changed', TEMPLATE_DOCUMENT_CHANGED_TEXT);
+    }
+    const poaTerms = await loadOnlineSignaturePoaTerms(pending);
+    const choices = templateSigningChoices(document, input.contractCheckboxes ?? [], { powerOfAttorneyRequired: poaTerms.required });
+    await ensureDynamicPriceConsentForSigning({
+      companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
+      contractType: pending.contract_type, accepted: choices.dynamicPriceConsentAccepted,
+      // The signing page shows the current risk information next to the document's consent box.
+      riskInformationVersion: choices.dynamicPriceConsentAccepted ? DYNAMIC_PRICE_RISK_VERSION : null,
+      signatureRequestId: pending.request_id,
+      today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+      pricingSnapshots: [pending.pricing_snapshot],
+    });
+    if (choices.earlyStart) await recordTemplateEarlyStartChoice(tokenHash, choices.earlyStart);
+    checkboxKeys = choices.checkboxKeys;
+    poaAccepted = choices.powerOfAttorneyAccepted;
+    poaScopes = choices.powerOfAttorneyScopes;
+  }
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_finalize_customer_contract_signature_v3', args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  // An already signed link replays its receipt before any check (the keys are not read).
+  const { data, error } = await rpc('gridex_finalize_customer_contract_signature_v3', {
+    p_token_hash: tokenHash,
+    p_signed_ip_hash: evidenceIpHash(input.ipAddress),
+    p_signed_user_agent: input.userAgent?.slice(0, 1000) ?? null,
+    p_signer_ip: input.ipAddress?.trim() || null,
+    p_poa_accepted: poaAccepted,
+    p_poa_scopes: poaScopes,
+    p_poa_terms_version: poaAccepted ? ONLINE_POA_TERMS_VERSION : null,
+    p_contract_checkboxes: checkboxKeys,
+  });
+  if (error) throw error;
+  return completeOnlineSignature(parseReceipt(data));
+}
+
+/**
+ * The early-start choice of a template signing, stored as the existing evidence
+ * (signing_early_start_choice_v1) with the text version of the document's own checkbox text.
+ */
+async function recordTemplateEarlyStartChoice(tokenHash: string, choice: { requested: boolean; textVersion: string }) {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_record_signing_early_start_choice_v1', args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  const { data, error } = await rpc('gridex_record_signing_early_start_choice_v1', {
+    p_token_hash: tokenHash, p_requested: choice.requested, p_text_version: choice.textVersion,
+  });
+  if (error) throw new Error(error.message ?? 'early_start_choice_failed');
+  const stored = asObject(data);
+  if (stored.requested !== choice.requested || stored.text_version !== choice.textVersion || typeof stored.signature_request_id !== 'string') {
+    throw new Error('early_start_choice_unverified');
+  }
 }
 
 /**

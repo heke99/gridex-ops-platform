@@ -637,6 +637,8 @@
     "20261219792000_email_readiness_contract_renewal_mails.sql": "137532d07a0579d7db13c4f2cdfbf72206d3d0abdc5b0ef8058dad7616911075",
     "20261219800000_verified_sender_customer_mail_hold.sql": "14e476e49d1e5677d72f45ae8261c9a2b327dcce5dd875917f47978c88778c7b",
     "20261219801000_verified_sender_customer_mail_readiness_views.sql": "d529e565985688b4a8e2c51dfad28bde3db6f74d5cd365e895435ccd56039159",
-    "20261219809000_customer_contract_date_columns_drift.sql": "f2916235b0b945a9b9463b0d9e4b93acd37667e58d89258c01a57852a702e8d1"
+    "20261219809000_customer_contract_date_columns_drift.sql": "f2916235b0b945a9b9463b0d9e4b93acd37667e58d89258c01a57852a702e8d1",
+    "20261219770000_contract_document_signing_freeze.sql": "3341644413cd52235bb4d7c3c2cd6ef6dfed3ade5335cb92b1c8ed7e58f12df2",
+    "20261219771000_contract_document_signing_finalize.sql": "d975bb5a612c6fe3286fcaf489759f9271e4141a75d333e9a41798e09a3cc249"
   }
 }

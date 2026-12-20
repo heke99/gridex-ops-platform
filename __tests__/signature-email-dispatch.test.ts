@@ -37,7 +37,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     if (io.resendTransport === 'recipient_not_current') io.tables.tenant_email_outbox[0].status = 'cancelled'
     return { data: io.resendTransport, error: null }
   }
-  if (name !== 'gridex_queue_customer_contract_signature_command_v2') throw new Error('unexpected RPC')
+  // v3 = the v2 command plus the frozen contract document (20261219770000); no template here.
+  if (name !== 'gridex_queue_customer_contract_signature_command_v3') throw new Error('unexpected RPC')
+  if (args.p_contract_document !== null || args.p_expected_contract_updated_at !== null) throw new Error('unexpected contract document')
   io.commandArgs.push(args)
   if (io.commandError) return { data: null, error: { message: io.commandError } }
   const mail = args.p_mail as Row | null
@@ -55,6 +57,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     communication_log_id: 'log-a', replayed: !mail, delivery_status: io.tables.tenant_email_outbox[0].status }, error: null }
 } } }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: async () => undefined }))
+// The template step has its own tests (contract-template-send-flow.test.ts); this company has no published template.
+vi.mock('@/lib/customer-contracts/contractTemplateSigning', async (original) => ({
+  ...(await original<typeof import('@/lib/customer-contracts/contractTemplateSigning')>()),
+  prepareContractTemplateDocument: async () => ({ status: 'no_template', reason: 'synthetic' }),
+}))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: async () => ({ name: 'Supplier', supportEmail: 'support@example.invalid' }) }))
 // Native command is the persistence port. The actual app renderer and
 // durable dispatcher run while provider transport stays in memory.

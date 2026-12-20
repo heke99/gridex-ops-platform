@@ -3,6 +3,7 @@
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
+import { TemplateSigningChoiceError } from '@/lib/customer-contracts/templateSigningChoices'
 
 function firstForwardedIp(value: string | null): string | null {
   if (!value) return null
@@ -18,6 +19,11 @@ export async function signContractAction(formData: FormData) {
     requestHeaders.get('x-real-ip')?.trim() ??
     null
   const userAgent = requestHeaders.get('user-agent')
+  // A link with a frozen contract document posts its checkbox keys and the document hash it showed.
+  const contractDocumentSha256 = typeof formData.get('contract_document_sha256') === 'string'
+    ? String(formData.get('contract_document_sha256')).trim().toLowerCase()
+    : null
+  const contractCheckboxes = formData.getAll('contract_checkbox').filter((value): value is string => typeof value === 'string')
 
   try {
     await finalizeOnlineContractSignature({
@@ -30,9 +36,15 @@ export async function signContractAction(formData: FormData) {
       dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
       earlyStartRequested: formData.get('early_start_requested') === 'yes',
       earlyStartTextVersion: typeof formData.get('early_start_text_version') === 'string' ? String(formData.get('early_start_text_version')) : null,
+      contractDocumentSha256,
+      contractCheckboxes,
     })
   } catch (error) {
     unstable_rethrow(error)
+    // A box the customer must tick (or a changed document): nothing was signed or stored.
+    if (error instanceof TemplateSigningChoiceError) {
+      redirect(`/sign/contract/${token}?error=contract_checkbox&reason=${encodeURIComponent(error.code)}${error.checkboxKey ? `&checkbox=${encodeURIComponent(error.checkboxKey)}` : ''}`)
+    }
     // The signature may already be committed (e.g. a double click, or only the
     // confirmation e-mail failed afterwards); only report failure when it is not.
     // An unreadable receipt leaves the outcome unknown: it must not be shown as
