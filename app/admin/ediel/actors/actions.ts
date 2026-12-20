@@ -343,8 +343,9 @@ async function createActorImportPreviewRun(input: {
   parsed: ActorImportRecord[]
   userId: string
   gridOwnerPlan?: GridOwnerReconciliationPlan | null
+  rejectedPreview?: ActorImportPreviewSummary
 }) {
-  const preview = await buildActorImportPreview(input.parsed,input.userId)
+  const preview = input.rejectedPreview ?? await buildActorImportPreview(input.parsed, input.userId)
   const run = await supabaseService
     .from('platform_actor_import_runs')
     .insert({
@@ -363,7 +364,11 @@ async function createActorImportPreviewRun(input: {
         fileName: input.fileName,
         preview,
         ...(input.gridOwnerPlan ? { gridOwnerPlan: summarizeGridOwnerPlan(input.gridOwnerPlan) } : {}),
-        nextStep: 'Granska diffen. Kör därefter importen igen med bekräftelsetext IMPORTERA för att uppdatera masterdata.',
+        nextStep: preview.routesSeen === 0
+          ? 'Importen är spärrad. Granska filens kommunikationsadresser.'
+          : preview.conflicts > 0
+          ? 'Importen är spärrad. Kontrollera Ediel-ID och juridisk part innan du gör en ny förhandsgranskning.'
+          : 'Granska diffen. Kör därefter importen igen med bekräftelsetext IMPORTERA för att uppdatera masterdata.',
       },
       error_log: preview.issues,
     })
@@ -371,7 +376,12 @@ async function createActorImportPreviewRun(input: {
     .single()
   if (run.error) throw run.error
 
-  for (const issue of preview.issues.slice(0, 200)) {
+  // The audit stores every issue. Reserve space in the bounded review list
+  // for identity conflicts and insert them last for the newest-first view.
+  const identities = preview.issues.filter(issue => issue.issueType === 'identifier_conflict').slice(0, 200)
+  const otherIssues = preview.issues.filter(issue => issue.issueType !== 'identifier_conflict')
+  const review = [...otherIssues.slice(0, 200 - identities.length), ...identities]
+  for (const issue of review) {
     const result = await supabaseService.from('platform_actor_import_issues').insert({
       import_run_id: run.data.id,
       actor_id: null,
@@ -425,6 +435,19 @@ async function recordGridOwnerApply(uiRunId: string, result: GridOwnerApplyResul
   if (update.error) throw update.error
 }
 
+async function assertApplicablePreview(
+  input: Pick<Parameters<typeof createActorImportPreviewRun>[0], 'fileName' | 'source' | 'importType' | 'parsed' | 'userId'>,
+  preview: ActorImportPreviewSummary,
+) {
+  if (preview.routesSeen !== 0 && preview.conflicts === 0) return
+  await createActorImportPreviewRun({ ...input, rejectedPreview: preview })
+  revalidatePath('/admin/ediel/actors')
+  if (preview.routesSeen === 0) {
+    throw new Error('ediel_registry_zero_routes_source_held: Importen saknar routes. Granska originalfilens format och kommunikationsuppgifter innan tillämpning.')
+  }
+  throw new Error('Importen stoppades eftersom förhandsgranskningen hittade konflikt i Ediel-ID/aktörsmatchning. Lös granskningspunkterna innan importen godkänns.')
+}
+
 export async function importPlatformActorsAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
   const file = formData.get('actorImportFile')
@@ -444,7 +467,13 @@ export async function importPlatformActorsAction(formData: FormData) {
     if(prior) {
       // The registry batch is immutable and replayed, but grid_owners may have
       // drifted since; reconciliation is idempotent and runs again when requested.
-      const gridSource=syncGridOwners?await gridOwnerSourceFor(importType,decodeRegistryUpload(sourceBytes,importType),context.userId):null
+      const replayText = syncGridOwners ? decodeRegistryUpload(sourceBytes, importType) : null
+      if (replayText !== null && importType === 'companies_xml') {
+        const parsed = parseCompaniesXml(replayText)
+        const preview = await buildActorImportPreview(parsed, context.userId)
+        await assertApplicablePreview({ fileName, source, importType, parsed, userId: context.userId }, preview)
+      }
+      const gridSource = replayText !== null ? await gridOwnerSourceFor(importType, replayText, context.userId) : null
       const gridOwnerResult=gridSource?await applyGridOwnerReconciliation({...gridSource,sourceKind:importType as GridOwnerReconciliationPlan['sourceKind'],port:createSupabaseGridOwnerPort(context.userId)}):null
       if(syncGridOwners)await recordGridOwnerApply(prior.uiRunId,gridOwnerResult,prior)
       await logAdminActionAndUsage({companyId:null,actorUserId:context.userId,entityType:'platform_actor_import_run',entityId:prior.uiRunId,
@@ -481,15 +510,7 @@ export async function importPlatformActorsAction(formData: FormData) {
 
   const snapshot = await readSnapshotFor(parsed, context.userId)
   const preview = await buildActorImportPreview(parsed,context.userId,snapshot)
-  if (preview.routesSeen === 0) {
-    await createActorImportPreviewRun({ fileName, source, importType, parsed, userId: context.userId })
-    revalidatePath('/admin/ediel/actors')
-    throw new Error('ediel_registry_zero_routes_source_held: Importen saknar routes. Granska originalfilens format och kommunikationsuppgifter innan tillämpning.')
-  }
-  if (preview.conflicts > 0) {
-    await createActorImportPreviewRun({ fileName, source, importType, parsed, userId: context.userId })
-    throw new Error('Importen stoppades eftersom förhandsgranskningen hittade konflikt i Ediel-ID/aktörsmatchning. Lös granskningspunkterna innan importen godkänns.')
-  }
+  await assertApplicablePreview({ fileName, source, importType, parsed, userId: context.userId }, preview)
 
   const applied = await applyActorRegistryRecords({ xmlSnapshot: snapshot, sourceBytes, sourceKind: importType as 'companies_xml' | 'companies_txt' | 'csv', sourceFilename: fileName, actorUserId: context.userId,
     actors: txtActors?carryForwardTxtRegistryFacts(txtActors,snapshot.actors):(importType === 'companies_xml' ? parseActorRegistryXml(textContent) : parsed.map(record => ({ name: record.name, legalName: record.name, market: record.market, countryCode: record.countryCode, orgNumber: record.orgNumber, edielId: record.edielId, svkId: record.svkId, eic: record.eic,
