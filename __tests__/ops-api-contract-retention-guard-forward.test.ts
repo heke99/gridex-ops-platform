@@ -9,7 +9,7 @@ import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerR
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
 import { archiveSignedCustomerContractPdf } from '@/lib/customer-contracts/documents'
 
-const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), upload: vi.fn(), email: vi.fn(), company: vi.fn(), random: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), upload: vi.fn(), email: vi.fn(), company: vi.fn(), random: vi.fn(), template: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('node:crypto', async () => { const actual = await vi.importActual<typeof import('node:crypto')>('node:crypto'); return { ...actual, randomBytes: (n: number) => { io.random(n); return actual.randomBytes(n) } } })
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from, storage: { from: () => ({ upload: io.upload }) } } }))
@@ -21,6 +21,11 @@ vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async ()
 }) }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: io.company }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://synthetic.invalid' }))
+// The contract template step (20261219770000) reads contract data, so it must also run after the guard.
+vi.mock('@/lib/customer-contracts/contractTemplateSigning', async (original) => ({
+  ...(await original<typeof import('@/lib/customer-contracts/contractTemplateSigning')>()),
+  prepareContractTemplateDocument: io.template,
+}))
 vi.mock('@/lib/customer-contracts/agreementPdf', () => ({ buildAgreementPdfAttachment: () => { throw Error('unexpected_pdf_builder') } }))
 vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ attemptContractConfirmationDelivery: () => { throw Error('unexpected_confirmation') }, listDueContractConfirmations: () => [], recordContractConfirmationFailure: () => { throw Error('unexpected_confirmation_failure') } }))
 
@@ -110,7 +115,7 @@ async function noEffects(action: () => Promise<unknown>, code: string) {
   const before = await dataSnapshot()
   await expect(action()).rejects.toMatchObject({ code })
   expect(effects).toEqual({ preparations: [], marks: [], emails: [], uploads: [], documents: [] })
-  expect(io.random).not.toHaveBeenCalled(); expect(io.from).not.toHaveBeenCalled()
+  expect(io.random).not.toHaveBeenCalled(); expect(io.from).not.toHaveBeenCalled(); expect(io.template).not.toHaveBeenCalled()
   expect(await dataSnapshot()).toEqual(before)
 }
 
@@ -125,11 +130,14 @@ beforeEach(async () => {
   io.company.mockResolvedValue({ name: 'Synthetic', supportEmail: 'synthetic@example.invalid' })
   io.email.mockImplementation(async (input: unknown) => { effects.emails.push(input); return { status: 'queued' } })
   io.upload.mockImplementation(async (...input: unknown[]) => { effects.uploads.push(input); return { data: {}, error: null } })
+  io.template.mockResolvedValue({ status: 'no_template', reason: 'synthetic' })
   io.rpc.mockImplementation(async (rpc: string, args: Row) => {
     if (rpc === 'ediel_require_contract_records_available_v1') return invoke(args.p_company_id as string, args.p_contract_id as string)
     // The independent native OPS-1711-73 fixture exercises the real durable
     // command; here it is a port behind the actual retention guard and caller.
-    if (rpc === 'gridex_queue_customer_contract_signature_command_v2') {
+    // v3 = the v2 command plus the frozen contract document; no template here, so none is sent.
+    if (rpc === 'gridex_queue_customer_contract_signature_command_v3') {
+      if (args.p_contract_document !== null || args.p_expected_contract_updated_at !== null) throw Error('unexpected_contract_document')
       if (!args.p_mail) return { data: null, error: null }
       effects.preparations.push(structuredClone(args))
       effects.marks.push({ p_request_id: own.request, p_company_id: args.p_company_id })

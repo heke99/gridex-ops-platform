@@ -3,6 +3,7 @@
 import type { ContractDocumentFacts } from '@/lib/customer-contracts/documentFacts'
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
+import { CONTRACT_DOCUMENT_FIELDS, contractFieldAppliesTo } from '@/lib/contract-documents/fields'
 
 export const FACTS_COMPANY_A = '00000000-0000-4000-8000-00000000000a'
 export const FACTS_COMPANY_B = '00000000-0000-4000-8000-00000000000b'
@@ -105,8 +106,9 @@ export function syntheticFacts(
       fixedSharePercent: productKey === 'mixpris_fast' ? 60 : null,
       managedSharePercent: productKey === 'mixpris_forvaltat' ? 70 : null,
       variableSharePercent: productKey === 'mixpris_fast' ? 40 : productKey === 'mixpris_forvaltat' ? 30 : null,
-      portfolioId: productKey === 'mixpris_forvaltat' ? '00000000-0000-4000-8000-0000000000aa' : null,
-      portfolioName: productKey === 'mixpris_forvaltat' ? 'Portfölj Stabil' : null,
+      // Every product whose templates print the purchase portfolio (the registry decides).
+      portfolioId: contractFieldAppliesTo(CONTRACT_DOCUMENT_FIELDS['pris.inkopsportfolj'], productKey, kind) ? '00000000-0000-4000-8000-0000000000aa' : null,
+      portfolioName: contractFieldAppliesTo(CONTRACT_DOCUMENT_FIELDS['pris.inkopsportfolj'], productKey, kind) ? 'Portfölj Stabil' : null,
       campaign: options.campaign ?? null,
     },
     powerOfAttorney: {
