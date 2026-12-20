@@ -242,6 +242,8 @@ export async function savePowerOfAttorney(
     accepted_source?: string | null;
     scopeSummary?: Record<string, unknown> | null;
     signedScopes?: string[] | null;
+    /** Plan §11 decision 3: the contract a card-uploaded fullmakt is for (caller verifies it). */
+    customer_contract_id?: string | null;
   },
 ): Promise<PowerOfAttorneyRow> {
   const actorId = await getActorId(supabase);
@@ -270,6 +272,7 @@ export async function savePowerOfAttorney(
   if (input.accepted_source !== undefined) payload.accepted_source = input.accepted_source;
   if (input.scopeSummary !== undefined) payload.scope_summary = input.scopeSummary;
   if (input.signedScopes !== undefined) payload.signed_scope_snapshot = input.signedScopes ?? [];
+  if (input.customer_contract_id !== undefined) payload.customer_contract_id = input.customer_contract_id;
 
   if (input.id) {
     // Read the stored fullmakt in the customer's company first. A fullmakt that

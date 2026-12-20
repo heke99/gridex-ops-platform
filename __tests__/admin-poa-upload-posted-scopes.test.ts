@@ -15,7 +15,12 @@ const io = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('next/server', () => ({ after: () => undefined }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: 'staff-a' }) }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminActionAccess: async () => ({ userId: 'staff-a', isPlatformAdmin: true }),
+  requireCompanyOperationalActionAccess: async () => ({ userId: 'staff-a', isPlatformAdmin: true }),
+  isPlatformAdminContext: (guard: { isPlatformAdmin?: boolean }) => guard.isPlatformAdmin === true,
+}))
+vi.mock('@/lib/customers/uploadedPoaUnblock', () => ({ unblockWorkWaitingForUploadedPoa: async () => ({ status: 'not_usable', reason: 'not_under_test' }) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCustomerSiteTenant: async () => undefined, assertMeteringPointTenant: async () => undefined }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {

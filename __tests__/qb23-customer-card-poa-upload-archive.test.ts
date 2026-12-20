@@ -19,7 +19,12 @@ const ARCHIVED_PDF = Buffer.from('%PDF-1.4\n% synthetic fullmakt, no customer da
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: 'staff-a', isPlatformAdmin: true }) }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminActionAccess: async () => ({ userId: 'staff-a', isPlatformAdmin: true }),
+  requireCompanyOperationalActionAccess: async () => ({ userId: 'staff-a', isPlatformAdmin: true }),
+  isPlatformAdminContext: (guard: { isPlatformAdmin?: boolean }) => guard.isPlatformAdmin === true,
+}))
+vi.mock('@/lib/customers/uploadedPoaUnblock', () => ({ unblockWorkWaitingForUploadedPoa: async () => ({ status: 'not_usable', reason: 'not_under_test' }) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   storage: { from: () => ({ upload: async (path: string) => { io.uploads.push(`${io.company}:${path}`); return { error: null } } }) },

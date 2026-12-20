@@ -12,6 +12,8 @@ export default function CustomerAuthorizationDocumentsCard({
  sites,
  documents,
  powersOfAttorney,
+ companyStaff = false,
+ contracts = [],
 }: CustomerAuthorizationDocumentsCardProps) {
  const [relations, setRelations] = useState<RelationsResponse>({
  gridOwnerDataRequests: [],
@@ -63,7 +65,7 @@ export default function CustomerAuthorizationDocumentsCard({
 
  return (
  <section className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
- <UploadForm customerId={customerId} sites={sites} documents={documents} />
+ <UploadForm customerId={customerId} sites={sites} documents={documents} companyStaff={companyStaff} contracts={contracts} />
 
  <div className="space-y-6">
  <DocumentHistoryList

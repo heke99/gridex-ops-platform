@@ -15,18 +15,30 @@ const initialUploadCustomerAuthorizationDocumentActionState = {
  duplicateDocumentId: null,
 }
 
+/** A contract of the customer that a fullmakt can be bound to (plan §11 decision 3). */
+export type UploadContractOption = { id: string; siteId: string | null; label: string }
+
 export default function UploadForm({
  customerId,
  sites,
  documents,
+ companyStaff = false,
+ contracts = [],
 }: {
  customerId: string
  sites: CustomerSiteRow[]
  documents: CustomerAuthorizationDocumentRow[]
+ /** Plan §11 decision 4: company staff upload fullmakter only, without the platform automation switches. */
+ companyStaff?: boolean
+ contracts?: UploadContractOption[]
 }) {
  const [selectedSiteId, setSelectedSiteId] = useState<string>(sites[0]?.id ?? '')
  const [documentType, setDocumentType] = useState<'power_of_attorney' | 'complete_agreement'>(
  'power_of_attorney'
+ )
+ const siteContracts = useMemo(
+ () => contracts.filter((contract) => contract.siteId === selectedSiteId),
+ [contracts, selectedSiteId]
  )
 
  const [uploadState, uploadFormAction] = useActionState(
@@ -49,11 +61,12 @@ export default function UploadForm({
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div>
  <h2 className="text-lg font-semibold text-slate-900 ">
- Fullmakt / komplett avtal
+ {companyStaff ? 'Ladda upp fullmakt' : 'Fullmakt / komplett avtal'}
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Signerad eller verifierad fullmakt är nu en operations-trigger: systemet kan skapa
- rätt nätägarbegäran, switchärende och outbound utan att handläggaren behöver hoppa mellan sidor.
+ {companyStaff
+ ? 'Ladda upp kundens signerade fullmakt. Ett leverantörsbyte som väntar på fullmakt fortsätter automatiskt, och saknade anläggningsuppgifter begärs från nätägaren med fullmakten.'
+ : 'Signerad eller verifierad fullmakt är nu en operations-trigger: systemet kan skapa rätt nätägarbegäran, switchärende och outbound utan att handläggaren behöver hoppa mellan sidor.'}
  </p>
  </div>
 
@@ -76,6 +89,9 @@ export default function UploadForm({
  <input type="hidden" name="customer_id" value={customerId} />
 
  <div className="grid gap-4 md:grid-cols-2">
+ {companyStaff ? (
+ <input type="hidden" name="document_type" value="power_of_attorney" />
+ ) : (
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Dokumenttyp</span>
  <select
@@ -95,6 +111,7 @@ export default function UploadForm({
  <p className="text-xs text-slate-600">Här sparar du en dokumentkopia. Registrera ett signerat avtal under fliken Avtal för att koppla det till rätt kundavtal.</p>
  ) : null}
  </label>
+ )}
 
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Anläggning</span>
@@ -143,7 +160,7 @@ export default function UploadForm({
  />
  </label>
 
- <div className="grid gap-4 md:grid-cols-3">
+ <div className={companyStaff ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4 md:grid-cols-3'}>
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Giltig från</span>
  <input
@@ -162,6 +179,7 @@ export default function UploadForm({
  />
  </label>
 
+ {!companyStaff ? (
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Startdatum för leverantörsbyte</span>
  <input
@@ -170,8 +188,10 @@ export default function UploadForm({
  className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
  />
  </label>
+ ) : null}
  </div>
 
+ {!companyStaff ? (<>
  <div className="grid gap-4 md:grid-cols-3">
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Periodens första dag</span>
@@ -214,7 +234,10 @@ export default function UploadForm({
  className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
  />
  </label>
+ </div>
+ </>) : null}
 
+ <div className="grid gap-4 md:grid-cols-2">
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Ersätt tidigare dokument</span>
  <select
@@ -257,6 +280,21 @@ export default function UploadForm({
  type="date"
  className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
  />
+ </label>
+ <label className="space-y-1 text-sm text-slate-700 md:col-span-3">
+ <span className="font-medium">Avtal som fullmakten gäller</span>
+ <select
+ key={selectedSiteId}
+ name="contract_id"
+ defaultValue={siteContracts.length === 1 ? siteContracts[0].id : ''}
+ className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
+ >
+ <option value="">Inget särskilt avtal</option>
+ {siteContracts.map((contract) => (
+ <option key={contract.id} value={contract.id}>{contract.label}</option>
+ ))}
+ </select>
+ <span className="block text-xs text-slate-600">Ett leverantörsbyte för ett avtal använder bara en fullmakt som gäller samma avtal och anläggning.</span>
  </label>
  <div className="md:col-span-3">
  <span className="text-sm font-medium text-slate-700">Fullmaktens omfattning</span>
@@ -325,6 +363,7 @@ export default function UploadForm({
  </label>
  </div>
 
+ {!companyStaff ? (
  <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-sm ">
  <div>
  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 ">
@@ -418,6 +457,7 @@ export default function UploadForm({
  <span>Starta leverantörsbyte direkt från verifierad fullmakt. Backend väljer rätt marknadsmeddelande.</span>
  </label>
  </div>
+ ) : null}
 
  <SubmitButton idleLabel="Ladda upp dokument" pendingLabel="Laddar upp..." />
  </form>
