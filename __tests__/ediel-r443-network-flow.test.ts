@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), task: vi.fn(), req
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mock.rpc, from: mock.from } }))
 vi.mock('@/lib/analytics/alerts', () => ({ createDashboardAlert: vi.fn() }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: mock.request }))
+vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: mock.prepare }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: mock.task }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: mock.structure }))
@@ -80,14 +81,16 @@ const day = '2027-01-01'
 const scanDay = (time:string) => runDailyMeteringControl({ companyId:A, now:new Date(time) })
 const readWatch = async () => (await db.query(`select status, final_due_date::text, received_at
   from metering_series_watch where company_id=$1 and metering_point_id=$2 and measurement_day=$3`,[A,POINT_A,day])).rows[0]
-const autopilot = (now:string) => runMeteringMarketDataAutopilot({companyId:A, billingMonth:'2026-12',actorUserId:id(80),now:new Date(now)})
+const autopilot = (now:string) => runMeteringMarketDataAutopilot({ communicationRouteByPoint: new Map([[POINT_A, 'test-route']]), companyId:A, billingMonth:'2026-12',actorUserId:id(80),now:new Date(now)})
 beforeAll(async () => {
   await db.exec("alter table normalized_metering_values add column quality_status text default 'measured'")
   mock.rpc.mockImplementation(async (name,p) => {
     expect(name).toBe('gridex_metering_daily_control_v1')
     return {data:await control(p.p_company_id,p.p_measurement_day,p.p_now,p.p_final_due_date),error:null}
   })
-  mock.request.mockResolvedValue({id:id(77)})
+  mock.request.mockImplementation(async input => ({ id:id(77),
+    automation_origin: input.automationOrigin, automation_key: input.automationKey, request_payload: input.requestPayload,
+  }))
   mock.from.mockImplementation(table => {
     const filters = new Map<string,unknown>()
     const q = {
