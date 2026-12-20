@@ -129,3 +129,18 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
 - **Skickas:** en kopia mejlas till kunden direkt efter signering, som bilaga i paketmejlet. Mejlet är idempotent, så det går inte iväg två gånger. Misslyckade utskick försöks igen av den befintliga arbetaren.
 - **Skicka igen:** personalen kan skicka en ny kopia från kundkortet. Kopian är exakt samma arkiverade bytes, och utskicket loggas. Knappen ligger i en låst fil och blir en patch; åtgärden läggs i en ny fil.
 - **Portalen:** kunden kan ladda ner avtalet. Sidan är låst och blir en patch; API-routen läggs i en ny fil.
+
+## 8. Ägarkrav 2026-12-20: mall för 100 % portföljavtal
+
+- **Ny produktnyckel `portfoljpris`** för avtal där hela förbrukningen prissätts genom bolagets förvaltade inköpsportfölj, utan rörlig andel. I dag ger ett sådant avtal ingen mall. Efter ändringen mappas det till den nya nyckeln. Treledade blandningar har fortfarande ingen mall.
+- **Mallarna** finns för privat och företag och följer strukturen i Mixpris Förvaltat utan spotdelen.
+  - Alla priser, avgifter, portföljnamn, tider och datum är fält.
+  - Texten förklarar tydligt hur priset beräknas, att kunden inte äger säkringarna och att det inte finns något pristak eller någon garanterad besparing.
+  - Fullmakt ingår i företagsmallen. Ångerrätt gäller privatkunder och enskild firma.
+  - Inget samtycke till dynamiskt pris, eftersom priset inte är dynamiskt.
+- **Lagstöd** (elmarknadslagen 2026:1281, i kraft 2027-01-01):
+  - Ingen brytavgift för konsumenter och småföretag, eftersom ett förvaltat pris inte är ett fast pris och avgift bara får tas för fastprissatt el (12 kap. 7–8 §§).
+  - Meddelande 60–90 dagar före slutdatum vid tidsbestämt avtal (11 §).
+  - Information om möjligheter, kostnader och risker tas med som god sed (23 §).
+  - Ändrade villkor meddelas två månader i förväg med rätt att säga upp avtalet. Distansavtalslagen och avtalsvillkorslagen gäller också.
+- **Texten är nyskriven** och markeras för ägarens granskning i `DIFFERENCES.md`. Läggs till i redigeraren och vid utskick automatiskt när den nya nyckeln är sammanfogad.
