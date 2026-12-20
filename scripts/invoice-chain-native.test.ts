@@ -37,13 +37,14 @@ const ORIGINAL_28 = day28('12')
 type Chain = { f: Ground; underlayId: string; pricingRunId: string; approvers: [string, string] }
 type Item = { id: string; status: string; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
 
-async function buildPricedChain(): Promise<Chain> {
+async function buildPricedChain(beforePricing?: (f: Ground) => Promise<void>): Promise<Chain> {
   const { f } = await activatedSupply(START)
   for (const day of [28, 29, 30, 31]) {
     // BILLNEG01.04 original: local 28 October 00 h carries 12 kWh (corrected later to 18 kWh).
     const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day, day === 28 ? ORIGINAL_28 : undefined))
     must(result.error === null && result.returned === 24, `ingest_${day}:${JSON.stringify(result)}`)
   }
+  await beforePricing?.(f)
   // Spot months are platform-wide: import and lock once (identical synthetic prices in every native suite).
   const locked = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month='${MONTH}' AND status='locked'))`)
   if (!locked) {
@@ -324,6 +325,42 @@ describe.sequential('invoice chain on the owned native stack', () => {
 })
 
 describe.sequential('owner rounding case through the product chain into Nordfin XML', () => {
+  it('R44.3 PROV.A26: a newer E66 correction before pricing contributes once even after replay', async () => {
+    const corrected = await buildPricedChain(async f => {
+      const replacement = await receiveHourlyE66(f, 2026, 10, 28, day28('18'), { correction: true })
+      const revisions = () => sql<unknown>(`SELECT jsonb_agg(jsonb_build_object(
+        'state', revision_status, 'quantity', quantity_kwh, 'replacement', source_message_id=${literal(replacement.source.id)})
+        ORDER BY revision_number) FROM public.normalized_metering_values
+        WHERE company_id=${literal(f.companyId)} AND metering_point_id=${literal(f.pointId)}
+          AND period_start='2026-10-27T23:00:00Z'`)
+      expect(revisions()).toEqual([{ state: 'current', quantity: 12, replacement: false }])
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect((await ingest(f, replacement)).error).toBeNull()
+        expect(revisions()).toEqual([
+          { state: 'replaced', quantity: 12, replacement: false },
+          { state: 'current', quantity: 18, replacement: true },
+        ])
+      }
+    })
+    const { f, underlayId, pricingRunId } = corrected
+    // Four days at 7.56 kWh/day, replacing the first 0.20 with 18 instead of 12.
+    const expected = 48.04
+    expect(sql<number>(`SELECT to_jsonb(total_kwh) FROM public.billing_underlays
+      WHERE company_id=${literal(f.companyId)} AND id=${literal(underlayId)}`)).toBe(expected)
+    expect(sql<unknown>(`SELECT jsonb_agg(quantity) FROM public.pricing_preview_lines
+      WHERE company_id=${literal(f.companyId)} AND pricing_run_id=${literal(pricingRunId)}
+        AND line_type='base_price'`)).toEqual([expected])
+    const prepare = () => prepareInvoiceDraftsForReview({
+      companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId,
+    })
+    expect(await prepare()).toMatchObject({ created: 1, errors: [] })
+    expect(await prepare()).toMatchObject({ created: 0, alreadyPrepared: 1, errors: [] })
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('underlay',billing_underlay_id,'kwh',total_kwh))
+      FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}`))
+      .toEqual([{ underlay: underlayId, kwh: expected }])
+    expect(invoices(f.companyId)).toHaveLength(1)
+  }, 900_000)
+
   it('TERM02.08 / OPS-1811C-08: rows 100,015 + 0,015 kr give 100,02 + 0,02 = 100,04, VAT 25,01, 125,05 in the approved invoice and the Nordfin XML', async () => {
     // Two fixed monthly rows of 100,015 and 0,015 SEK, zero energy (0 kWh every hour, no markup, no invoice fee).
     const { f } = await activatedSupply('2026-09-30', { invoiceFeeSek: 0, priceComponents: [
