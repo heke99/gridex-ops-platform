@@ -539,6 +539,22 @@ describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
     expect(crlAlarms()).toEqual([])
   })
 
+  it.each(['oförändrat','omvalt','rutt'] as const)('CONTRL kontrollerar mottagare efter paketering (%s)', async change => {
+    const message = configure('CONTRL', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]
+    io.authority = authority([crlPem])
+    atTime(afterLimit())
+    io.enter = () => {
+      if (change === 'rutt') io.route = { ...io.route!, receiver_certificate_id: uid(99) }
+      if (change === 'omvalt') io.recipients = [leaf(20, 'b')]
+    }
+    const result = sendEdielMessageViaSmtp(message, { actorUserId: actor })
+    if (change === 'oförändrat') await result
+    else await expect(result).rejects.toMatchObject({ disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' } })
+    expect(io.dispatches).toHaveLength(change === 'oförändrat' ? 1 : 0)
+    expect(io.authorityReads).toEqual([])
+  })
+
   it('en kvittens stoppas inte av CRL-grinden på en S/MIME-route och nedgraderas inte till klartext', async () => {
     configure('CONTRL', 'smime', uid(20)); io.authority = authority([crlPem]); atTime(afterLimit())
     await expect(sendEdielMessageViaSmtp(io.message!, { actorUserId: actor })).rejects.toThrow('UNIT_RECIPIENT_RESOLUTION_REACHED')
