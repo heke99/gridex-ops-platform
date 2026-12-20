@@ -19,10 +19,10 @@ const store = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-vi.mock('@/lib/metering/contractMeteringResolution', () => ({ loadMeteringResolutionRequirements: async () => new Map() }))
+const completeness = vi.hoisted(() => vi.fn<typeof import('@/lib/metering/validation').evaluateMeteringCompletenessForMonth>())
 vi.mock('@/lib/metering/validation', () => ({
   companyAllowsEstimatedMeteringValues: async () => false,
-  evaluateMeteringCompletenessForMonth: async () => ({ issues: [] }),
+  evaluateMeteringCompletenessForMonth: completeness,
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
@@ -42,6 +42,8 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query, order: () => query, limit: () => query, lte: () => query, or: () => query,
         range: result,
+        lt(key: string, value: string) { filters.push(row => String(row[key]) < value); return query },
+        gt(key: string, value: string) { filters.push(row => String(row[key]) > value); return query },
         eq(key: string, value: unknown) {
           if (key === 'company_id') store.companyFilters.push({ table, companyId: value })
           filters.push(row => row[key] === value)
@@ -77,6 +79,7 @@ const qualifiedEndedSupplyBasis = () => ({
 const evaluate = () => evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
 
 beforeEach(() => {
+  completeness.mockResolvedValue({ billingMonth, status: 'complete', issues: [], meteringPointCount: 1, valueCount: 360, estimatedValueCount: 0 })
   store.updates.length = 0
   store.companyFilters.length = 0
   store.basis = qualifiedEndedSupplyBasis()
@@ -157,4 +160,83 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect(readiness.issues.map(issue => issue.code)).toContain('delivery_not_started')
     expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
   })
+})
+
+it.each([
+  ['hour', 'quarter_hour', 'hour', false],
+  ['quarter_hour', 'monthly', 'quarter_hour', true],
+  [null, 'quarter_hour', 'hour', false],
+] as const)('uses the ended contract and its locked resolution %s with meter %s', async (locked, reading, resolution, mismatch) => {
+  Object.assign(store.tables.customer_contracts[0], { contract_type: 'variable_hourly', metering_point_id: 'point-a' })
+  Object.assign(store.tables.metering_points[0], { reading_frequency: reading })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: locked } })
+  store.tables.customer_contracts.push({
+    id: 'contract-b', company_id: companyId, customer_id: 'customer-b', metering_point_id: 'point-a',
+    status: 'active', contract_type: 'fixed', starts_at: '2026-11-01',
+  })
+  completeness.mockClear()
+  await evaluate()
+  expect(completeness).toHaveBeenCalledWith(expect.objectContaining({
+    companyId,
+    meteringPoints: [expect.objectContaining({
+      meteringPointId: 'point-a', requiredResolution: resolution, meterCannotDeliver: mismatch,
+    })],
+  }))
+})
+
+it.each([
+  ['legacy dates', 360, 'hour', false, 'ready'],
+  ['last hour missing', 359, 'hour', false, 'blocked'],
+  ['later preliminary values', 361, 'hour', false, 'ready'],
+  ['other customer', 360, 'hour', false, 'blocked'],
+  ['other supply', 360, 'hour', false, 'blocked'],
+  ['quarantined', 360, 'hour', false, 'blocked'],
+  ['other direction', 360, 'hour', false, 'blocked'],
+  ['blocked gate', 360, 'hour', false, 'blocked'],
+  ['quarter-hour contract', 360, 'quarter_hour', false, 'blocked'],
+  ['exact half-day end', 348, 'hour', true, 'ready'],
+] as const)('checks actual final debit coverage for %s', async (scenario, count, interval, exact, status) => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  completeness.mockImplementationOnce(actual.evaluateMeteringCompletenessForMonth)
+  const instant = (index: number) => new Date(Date.parse('2026-10-31T23:00:00Z') + index * 3_600_000).toISOString()
+  const hours = exact ? 348 : 360
+  store.basis.totalKwh = String(hours)
+  Object.assign(store.tables.billing_underlays[0], {
+    energy_direction: 'consumption', billing_period_end: exact ? '2026-11-15' : '2026-11-16',
+    payload: exact ? { billing_period_start_instant: instant(0), billing_period_end_instant: instant(hours) } : {},
+  })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: interval } })
+  store.tables.normalized_metering_values = Array.from({ length: count }, (_, index) => ({
+    id: String(index).padStart(4, '0'), revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
+    period_start: instant(index), period_end: instant(index + 1), quantity_kwh: '1',
+    status: 'stored', customer_id: 'customer-a', supply_period_id: 'supply-a', direction: 'consumption',
+    billing_status: 'billable', billing_gate_status: 'eligible',
+    quality_status: index >= hours ? 'preliminary' : null,
+  }))
+  const last = store.tables.normalized_metering_values[count - 1]
+  if (scenario === 'other customer') last.customer_id = 'customer-b'
+  if (scenario === 'other supply') last.supply_period_id = 'supply-b'
+  if (scenario === 'quarantined') last.status = 'quarantined'
+  if (scenario === 'other direction') last.direction = 'production'
+  if (scenario === 'blocked gate') last.billing_gate_status = 'blocked'
+  const result = await evaluate()
+  expect(result.status).toBe(status)
+  expect(result.readyUnderlayIds).toEqual(status === 'ready' ? [underlayId] : [])
+  if (status === 'ready') expect(result.issues).toEqual([])
+})
+
+it('retains the last microsecond of a quarter-hour delivery obligation', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  const start = '2026-11-02T00:00:00.000Z'
+  store.tables.normalized_metering_values = [{
+    id: 'value', revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
+    period_start: start, period_end: '2026-11-02T00:15:00.000Z', quantity_kwh: '1',
+  }]
+  const result = await actual.evaluateMeteringCompletenessForMonth({
+    companyId, billingMonth, meteringPoints: [{
+      meteringPointId: 'point-a', requiredResolution: 'quarter_hour',
+      expectedPeriod: { start, end: '2026-11-02T00:15:00.000001Z' },
+    }],
+  })
+  expect(result.issues.map(issue => issue.code)).toEqual(['metering_gap'])
 })
