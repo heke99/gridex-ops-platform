@@ -1,5 +1,8 @@
 // QB23: the daily run of renewal notices for contracts that renew automatically.
 //
+// 0. QB23 renewal pricing (lib/contract-renewals/renewalPriceRunner.ts): remind companies and
+//    lock the price after the binding end of renewing fixed-price contracts, before any notice
+//    is built, so a notice prepared on the lock day states the locked price.
 // 1. Cancel open notices whose contract no longer qualifies (terminated, no longer renewing,
 //    moved binding end, a reminder whose window has passed).
 // 2. For every due notice (gridex_list_due_contract_renewal_notices_v1): build the facts, check
@@ -23,6 +26,9 @@ import {
 } from './db'
 import { buildContractNoticeFacts } from './facts'
 import { closeContractNoticeTask, ensureContractNoticeTask } from './operatorTask'
+import { loadLockedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
+import { getRenewalPriceDecision } from './renewalPriceDb'
+import { runContractRenewalPriceStep, type RenewalPriceStepResult } from './renewalPriceRunner'
 import { companySenderVerified, loadNoticeTemplate, sendContractNoticeEmail, type NoticeSendOutcome } from './send'
 import type { ContractNoticeKind, DueContractNotice, NoticeCompanyContact } from './types'
 import {
@@ -31,6 +37,7 @@ import {
   checkNoticeTemplate,
   followOnTextsHaveMarketing,
   manualPostPeriodReached,
+  marketingFindings,
   type NoticeReason,
 } from './verdict'
 
@@ -42,6 +49,8 @@ export type ContractRenewalRunResult = {
   cancelled: number
   failed: number
   receipts: number
+  /** QB23 renewal pricing step; absent when the deps run no price step. */
+  prices?: RenewalPriceStepResult
 }
 
 export type ContractRenewalRunnerDeps = {
@@ -56,6 +65,9 @@ export type ContractRenewalRunnerDeps = {
   ensureTask: typeof ensureContractNoticeTask
   closeTask: typeof closeContractNoticeTask
   recordLegalEvent: typeof recordCustomerLegalEvent
+  /** QB23 renewal pricing: the daily price step and the decision a fixed-price notice states. */
+  runPriceStep?: typeof runContractRenewalPriceStep
+  loadRenewalPrice?: (companyId: string, contractId: string) => Promise<RenewalPriceDecision | null>
 }
 
 export const defaultContractRenewalRunnerDeps: ContractRenewalRunnerDeps = {
@@ -70,6 +82,8 @@ export const defaultContractRenewalRunnerDeps: ContractRenewalRunnerDeps = {
   ensureTask: ensureContractNoticeTask,
   closeTask: closeContractNoticeTask,
   recordLegalEvent: recordCustomerLegalEvent,
+  runPriceStep: runContractRenewalPriceStep,
+  loadRenewalPrice: getRenewalPriceDecision,
 }
 
 const STALE_LIMIT = 500
@@ -151,10 +165,11 @@ export async function processDueContractNotice(deps: ContractRenewalRunnerDeps, 
   row: DueContractNotice, today: string): Promise<Counted> {
   if (row.source !== 'renewing' && row.kind !== 'term_end_reminder') throw new Error('contract_renewal_notice_kind_source_mismatch')
   const contact = await cache.contact(row.company_id)
-  const facts = buildContractNoticeFacts({ row, kind: row.kind, contact })
+  const renewalPrice = await loadLockedRenewalPrice(deps.loadRenewalPrice, row)
+  const facts = buildContractNoticeFacts({ row, kind: row.kind, contact, renewalPrice })
   const channel = agreedEmailChannel(row)
   const template = checkNoticeTemplate(row.kind, await cache.template(row.company_id, row.kind))
-  const usesFollowOn = facts.ok ? facts.facts.priceModel === 'follow_on' : row.source === 'fixed_term' || row.contract_type === 'fixed'
+  const usesFollowOn = facts.ok ? facts.facts.priceModel === 'follow_on' : row.source === 'fixed_term'
   const verdict = assessContractNotice({
     kind: row.kind,
     today,
@@ -163,7 +178,8 @@ export async function processDueContractNotice(deps: ContractRenewalRunnerDeps, 
     channel,
     senderVerified: await cache.sender(row.company_id),
     template,
-    followOnMarketing: usesFollowOn && followOnTextsHaveMarketing(row),
+    followOnMarketing: (usesFollowOn && followOnTextsHaveMarketing(row)) ||
+      (renewalPrice !== null && marketingFindings(renewalPrice.productLabel).length > 0),
   })
   const variables = facts.ok ? facts.facts.variables : null
   const details: Record<string, unknown> = {
@@ -230,6 +246,16 @@ export async function runContractRenewalNotices(input: { today: string; limit: n
   const today = strictIsoDate(input.today, 'today')
   const limit = Math.min(Math.max(Math.floor(input.limit), 1), 500)
   const result: ContractRenewalRunResult = { scanned: 0, sent: 0, held: 0, manual: 0, cancelled: 0, failed: 0, receipts: 0 }
+  if (deps.runPriceStep) {
+    // Its own failures are counted inside; a failure of the whole step never stops the notices.
+    try {
+      result.prices = await deps.runPriceStep({ today, limit: 1000 })
+      result.failed += result.prices.failed
+    } catch (error) {
+      result.failed += 1
+      console.error('[contract-renewal-notices] price step failed', { error: error instanceof Error ? error.message : 'unknown' })
+    }
+  }
   result.cancelled += await deps.cancelStale(today, STALE_LIMIT)
   const rows = await deps.listDue({ today, limit })
   result.scanned = rows.length

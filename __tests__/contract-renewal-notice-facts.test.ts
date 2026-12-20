@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { buildContractNoticeFacts, swedishLongDate } from '@/lib/contract-renewals/facts'
 import type { ContractNoticeKind, ContractNoticeSource } from '@/lib/contract-renewals/types'
 import { CONTACT, FOLLOW_ON, noticeRow } from './helpers/contractRenewalFixtures'
+import { lockedRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from '@/lib/contract-renewals/renewalPrice'
 import {
   agreedEmailChannel,
   assessContractNotice,
@@ -16,8 +17,18 @@ import {
 import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES, PREVIOUS_CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE } from '@/lib/email/contractRenewalEmails'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 
-function facts(row: ContractNoticeSource, kind: ContractNoticeKind, contact = CONTACT) {
-  const result = buildContractNoticeFacts({ row, kind, contact })
+function lockedPrice(overrides: Partial<RenewalPriceDecision> = {}) {
+  const locked = lockedRenewalPrice({ id: 'decision-1', company_id: noticeRow().company_id, customer_id: noticeRow().customer_id,
+    contract_id: noticeRow().contract_id, effective_on: '2027-03-01', price_area: 'SE3', status: 'locked', choice: 'new_prices',
+    decided_by: 'company', fixed_price_ore_per_kwh: '89.9000', monthly_fee_sek: '39.00', price_option_id: null, product_name: null,
+    choice_due_by: '2026-12-15', lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null, successor_snapshot_id: 'snapshot-2',
+    locked_on: '2026-12-16', ...overrides })
+  if (!locked) throw new Error('not locked')
+  return locked
+}
+
+function facts(row: ContractNoticeSource, kind: ContractNoticeKind, contact = CONTACT, renewalPrice?: LockedRenewalPrice) {
+  const result = buildContractNoticeFacts({ row, kind, contact, renewalPrice })
   if (!result.ok) throw new Error(`facts failed: ${result.reasons.join(',')}`)
   return result.facts
 }
@@ -43,15 +54,21 @@ describe('notice facts', () => {
     expect(f.variables.terms_summary_text).toContain('Uppsägningstid: 1 månad.')
   })
 
-  it('renewing fixed price: the follow-on product and price, break fee only before the binding end (8 §)', () => {
+  it('renewing fixed price: the locked new price, never the expired fixed price; break fee only before the binding end (8 §)', () => {
     const row = noticeRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5, ...FOLLOW_ON })
-    const before = facts(row, 'binding_end_notice')
-    expect(before.priceModel).toBe('follow_on')
-    expect(before.followOnProduct).toBe('Rörligt månadspris')
-    expect(before.variables.price_after_term).toBe(`Rörligt månadspris: ${FOLLOW_ON.follow_on_price_reference}`)
-    expect(before.variables.after_term_text).toContain('tills vidare från och med 1 mars 2027 som Rörligt månadspris, utan ny bindningstid')
+    const before = facts(row, 'binding_end_notice', CONTACT, lockedPrice())
+    expect(before.priceModel).toBe('renewal_price')
+    expect(before.variables.price_after_term).toBe('Fast elpris: fast elpris 89,9 öre/kWh; månadsavgift 39 kr/mån. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+    expect(before.variables.price_after_term).not.toContain('89,5')
+    expect(before.variables.after_term_text).toContain('från och med 1 mars 2027')
+    expect(before.variables.after_term_text).toContain('Det tidigare fasta priset gäller inte efter bindningstiden')
+    expect(before.variables.after_term_text).not.toContain('Rörligt månadspris')
     expect(before.variables.termination_text).toContain('Säger du upp det före 1 mars 2027 kan en brytavgift tas ut')
-    const after = facts(row, 'renewal_confirmation')
+    const product = facts(row, 'binding_end_notice', CONTACT, lockedPrice({ choice: 'area_product', decided_by: 'default_area_product',
+      product_name: 'Fast pris SE3', monthly_fee_sek: null, fixed_price_ore_per_kwh: '95' }))
+    expect(product.variables.price_after_term).toContain('Fast pris SE3: fast elpris 95 öre/kWh.')
+    expect(product.variables.after_term_text).toContain('som Fast pris SE3')
+    const after = facts(row, 'renewal_confirmation', CONTACT, lockedPrice())
     expect(after.variables.termination_text).not.toContain('brytavgift tas ut enligt')
     expect(after.variables.termination_text).toContain('ingen bindningstid längre, så ingen brytavgift')
     expect(after.variables.binding_text).toContain('löpte ut 1 mars 2027')
@@ -96,7 +113,10 @@ describe('notice facts', () => {
     expect(missing).toEqual({ ok: false, reasons: expect.arrayContaining(['customer_name_missing', 'contract_reference_missing',
       'company_contact_missing', 'price_unknown', 'notice_period_unknown']) })
     expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed' }), kind: 'binding_end_notice', contact: CONTACT }))
-      .toEqual({ ok: false, reasons: expect.arrayContaining(['follow_on_terms_unknown', 'notice_period_unknown']) })
+      .toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
+    // The follow-on product never substitutes for the renewal price of a renewing fixed-price contract.
+    expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed', ...FOLLOW_ON }), kind: 'binding_end_notice', contact: CONTACT }))
+      .toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
     expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'portfolio' }), kind: 'binding_end_notice', contact: CONTACT }))
       .toEqual({ ok: false, reasons: ['contract_type_unsupported'] })
   })
@@ -116,7 +136,7 @@ describe('notice facts', () => {
     ]
     for (const [kind, row] of rows) {
       const template = TEMPLATE_BY_KIND[kind]
-      const f = facts(row, kind)
+      const f = facts(row, kind, CONTACT, row.contract_type === 'fixed' ? lockedPrice() : undefined)
       const rendered = renderEmailTemplate({ subject: template.subject, body_html: template.body_html, body_text: template.body_text } as never,
         f.variables, { eventKey: template.template_key })
       expect(rendered.text).not.toMatch(/\{\{|undefined|null/)

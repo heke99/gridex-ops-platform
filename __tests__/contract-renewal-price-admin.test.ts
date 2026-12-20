@@ -1,0 +1,197 @@
+// QB23 renewal pricing (owner decision 2026-12-20): the admin page Priser efter bindningstiden
+// and its actions. The page is guarded first and reads only the selected company; the choice
+// action checks contracts.read + pricing.write for the company, parses Swedish decimals, and
+// locks at once from the lock day; settings go through the company admin guard and the owner
+// check in the database.
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const COMPANY = '00000000-0000-4000-8000-0000000000a1'
+const OTHER = '00000000-0000-4000-8000-0000000000b1'
+const CONTRACT = '00000000-0000-4000-8000-000000000101'
+const OPTION = '00000000-0000-4000-8000-00000000d001'
+
+const mocks = vi.hoisted(() => ({
+  calls: [] as Array<{ fn: string; args: unknown[] }>,
+  rows: [] as unknown[],
+  today: '2026-12-01',
+  owner: false,
+  canChoose: true,
+  operational: vi.fn(),
+  scopedAction: vi.fn(),
+  choose: vi.fn(),
+  lock: vi.fn(),
+  updateSettings: vi.fn(),
+  closeTasks: vi.fn(),
+}))
+
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminPageKeyAccess: async (...args: unknown[]) => { mocks.calls.push({ fn: 'pageKey', args }); return { userId: 'user-1', companyId: COMPANY } },
+  requireCompanyScopedAdminAccess: async (...args: unknown[]) => { mocks.calls.push({ fn: 'scopedAdmin', args }); return { userId: 'user-1' } },
+  requireCompanyOperationalActionAccess: mocks.operational,
+  requireCompanyScopedActionAccess: mocks.scopedAction,
+}))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentCompanyOperationalAction: async () => mocks.canChoose }))
+vi.mock('@/lib/contract-renewals/db', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/contract-renewals/db')>(),
+  isContractRenewalSettingsOwner: async () => mocks.owner,
+}))
+vi.mock('@/lib/contract-renewals/renewalPriceDb', () => ({
+  listRenewalPriceWork: async (input: { companyId: string }) => { mocks.calls.push({ fn: 'listWork', args: [input] }); return mocks.rows },
+  listFixedPriceProducts: async (companyId: string) => { mocks.calls.push({ fn: 'products', args: [companyId] })
+    return [{ id: OPTION, name: 'Fast pris SE3', optionReference: 'FAST-SE3', isDefault: true }] },
+  readRenewalPriceSettings: async () => ({ priceOptionId: OPTION, choiceLeadDays: 30 }),
+  chooseRenewalPrice: mocks.choose,
+  lockRenewalPrice: mocks.lock,
+  updateRenewalPriceSettings: mocks.updateSettings,
+  cancelStaleRenewalPriceDecisions: vi.fn(),
+  openRenewalPriceDecision: vi.fn(),
+  getRenewalPriceDecision: vi.fn(),
+}))
+vi.mock('@/lib/contract-renewals/renewalPriceRunner', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/contract-renewals/renewalPriceRunner')>(),
+  closeRenewalPriceTasks: mocks.closeTasks,
+}))
+vi.mock('@/lib/time/stockholm', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/time/stockholm')>(),
+  currentStockholmCalendarDate: () => mocks.today,
+}))
+
+import ContractRenewalPricesPage from '@/app/admin/contracts/forlangningar/priser/page'
+import { chooseRenewalPriceAction, updateRenewalPriceSettingsAction } from '@/app/admin/contracts/forlangningar/priser/actions'
+import { ContractNoticeDbError } from '@/lib/contract-renewals/db'
+import { renewalPriceTaskId } from '@/lib/contract-renewals/renewalPriceRunner'
+
+function work(overrides: Record<string, unknown> = {}) {
+  return {
+    company_id: COMPANY, customer_id: '00000000-0000-4000-8000-0000000000c1', contract_id: CONTRACT, effective_on: '2027-03-01',
+    reminder_on: '2026-11-16', choice_due_by: '2026-12-15', lock_on: '2026-12-16', price_area: 'SE3', customer_type: 'private',
+    preferred_option_id: null, contract_name: 'Fast pris 12 mån', contract_number: 'AV-1', customer_contract_reference: null,
+    customer_name: 'Anna Exempel', decision_id: 'd-1', decision_status: 'awaiting_company', choice: null, decided_by: null,
+    fixed_price_ore_per_kwh: null, monthly_fee_sek: null, product_name: null, reminder_sent_at: '2026-11-16T05:00:00Z',
+    reminder_task_id: null, blocking_task_id: null, blocked_reason: null, locked_on: null, successor_snapshot_id: null, ...overrides,
+  }
+}
+
+function form(values: Record<string, string>): FormData {
+  const data = new FormData()
+  for (const [key, value] of Object.entries(values)) data.set(key, value)
+  return data
+}
+
+async function redirectOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (message.startsWith('redirect:')) return decodeURIComponent(message.slice('redirect:'.length))
+    throw error
+  }
+  throw new Error('expected a redirect')
+}
+
+async function render(search: Record<string, string> = {}) {
+  return renderToStaticMarkup(await ContractRenewalPricesPage({ searchParams: Promise.resolve(search) }))
+}
+
+beforeEach(() => {
+  mocks.calls.length = 0
+  mocks.rows = []
+  mocks.today = '2026-12-01'
+  mocks.owner = false
+  mocks.canChoose = true
+  for (const fn of [mocks.operational, mocks.scopedAction, mocks.choose, mocks.lock, mocks.updateSettings, mocks.closeTasks]) fn.mockReset()
+  mocks.operational.mockResolvedValue({ userId: 'user-1' })
+  mocks.scopedAction.mockResolvedValue({ userId: 'user-1' })
+  mocks.choose.mockImplementation(async (input: { companyId: string; contractId: string }) => ({ ...work(), company_id: input.companyId, status: 'decided' }))
+})
+
+describe('page', () => {
+  it('guards first and reads only the selected company, settled decisions included', async () => {
+    await render({ company: OTHER })
+    expect(mocks.calls[0]).toEqual({ fn: 'pageKey', args: ['contracts.catalog'] })
+    expect(mocks.calls[1]).toEqual({ fn: 'scopedAdmin', args: [OTHER] })
+    expect(mocks.calls.find((call) => call.fn === 'listWork')?.args[0]).toMatchObject({ companyId: OTHER, includeSettled: true })
+    expect(mocks.calls.find((call) => call.fn === 'products')?.args).toEqual([OTHER])
+  })
+
+  it('shows both choices for an open decision, the blocked reason, and a locked price without a form', async () => {
+    mocks.rows = [
+      work(),
+      work({ contract_id: '00000000-0000-4000-8000-000000000102', decision_status: 'blocked', blocked_reason: 'area_product_ambiguous' }),
+      work({ contract_id: '00000000-0000-4000-8000-000000000103', decision_status: 'locked', choice: 'new_prices', decided_by: 'company',
+        fixed_price_ore_per_kwh: '89.5', monthly_fee_sek: '39' }),
+    ]
+    const html = await render()
+    expect(html).toContain('(a) Nya priser från 1 mars 2027')
+    expect(html).toContain('(b) Bolagets fastprisprodukt för SE3')
+    expect(html).toContain('Blockerad: bolaget har flera fastprisprodukter för elområdet och ingen är vald som standard')
+    expect(html).toContain('Fast elpris: fast elpris 89,5 öre/kWh; månadsavgift 39 kr/mån (exkl. moms)')
+    expect(html.match(/name="choice" value="new_prices"/g)).toHaveLength(2)
+    expect(html).toContain('Standardvalet ändras av bolagets ägare.')
+  })
+
+  it('without pricing.write no choice form; the owner gets the default form', async () => {
+    mocks.rows = [work()]
+    mocks.canChoose = false
+    mocks.owner = true
+    const html = await render()
+    expect(html).not.toContain('name="choice"')
+    expect(html).toContain('name="renewal_price_option_id"')
+    expect(html).toContain('Fast pris SE3')
+  })
+})
+
+describe('choice action', () => {
+  const base = { company_id: COMPANY, contract_id: CONTRACT, effective_on: '2027-03-01' }
+
+  it('new prices before the lock day: guarded with pricing.write, Swedish decimals, locked later', async () => {
+    const url = await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '89,5', monthly_fee_sek: '39' })))
+    expect(mocks.operational).toHaveBeenCalledWith(COMPANY, { allOf: ['contracts.read', 'pricing.write'] })
+    expect(mocks.choose).toHaveBeenCalledWith({ companyId: COMPANY, actorUserId: 'user-1', contractId: CONTRACT, effectiveOn: '2027-03-01',
+      choice: 'new_prices', fixedPriceOrePerKwh: 89.5, monthlyFeeSek: 39, priceOptionId: null })
+    expect(mocks.lock).not.toHaveBeenCalled()
+    expect(url).toContain('status=ok&message=Priset är valt. Det låses när kundbeskedet förbereds.')
+  })
+
+  it('from the lock day the choice is locked at once and both tasks are closed', async () => {
+    mocks.today = '2026-12-20'
+    mocks.lock.mockResolvedValue({ ...work(), status: 'locked' })
+    const url = await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'area_product', price_option_id: OPTION })))
+    expect(mocks.choose).toHaveBeenCalledWith(expect.objectContaining({ choice: 'area_product', priceOptionId: OPTION, fixedPriceOrePerKwh: null }))
+    const blocked = renewalPriceTaskId('blocked', COMPANY, CONTRACT, '2027-03-01')
+    expect(mocks.lock).toHaveBeenCalledWith({ companyId: COMPANY, contractId: CONTRACT, effectiveOn: '2027-03-01', today: '2026-12-20',
+      actorUserId: 'user-1', blockingTaskId: blocked })
+    expect(mocks.closeTasks).toHaveBeenCalledWith(COMPANY, [renewalPriceTaskId('choice', COMPANY, CONTRACT, '2027-03-01'), blocked], 'user-1')
+    expect(url).toContain('Priset är valt och låst')
+  })
+
+  it('refuses bad input and a refused guard before any write; database codes become Swedish', async () => {
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '8x' }))))
+      .toContain('status=error&message=Ange elpriset som ett tal.')
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'old_price' })))).toContain('Välj avtal och prisval.')
+    expect(mocks.choose).not.toHaveBeenCalled()
+    mocks.operational.mockRejectedValueOnce(new Error('Du saknar behörighet.'))
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '90' })))).toContain('status=error')
+    expect(mocks.choose).not.toHaveBeenCalled()
+    mocks.choose.mockRejectedValueOnce(new ContractNoticeDbError({ code: '55000', message: 'contract_renewal_price_locked' }))
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '90' }))))
+      .toContain('Priset är redan låst och kan inte ändras här.')
+  })
+})
+
+describe('default settings action', () => {
+  it('company admin guard; the owner check is the database and its code is Swedish', async () => {
+    expect(await redirectOf(updateRenewalPriceSettingsAction(form({ company_id: COMPANY, renewal_price_option_id: OPTION, renewal_choice_lead_days: '30' }))))
+      .toContain('status=ok')
+    expect(mocks.scopedAction).toHaveBeenCalledWith(COMPANY)
+    expect(mocks.updateSettings).toHaveBeenCalledWith({ companyId: COMPANY, actorUserId: 'user-1', priceOptionId: OPTION, choiceLeadDays: 30 })
+    mocks.updateSettings.mockRejectedValueOnce(new ContractNoticeDbError({ code: '42501', message: 'contract_renewal_settings_owner_required' }))
+    expect(await redirectOf(updateRenewalPriceSettingsAction(form({ company_id: COMPANY, renewal_price_option_id: '', renewal_choice_lead_days: '30' }))))
+      .toContain('Bara bolagets ägare kan ändra standardvalet.')
+  })
+})

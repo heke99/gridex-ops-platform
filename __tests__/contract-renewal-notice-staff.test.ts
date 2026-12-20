@@ -179,6 +179,35 @@ describe('renewing contract notice sent by staff', () => {
     expect(confirmed.recorded[0].details).toMatchObject({ renewal_term_confirmed_by_staff: true })
   })
 
+  it('renewing fixed price: a company choice is locked when staff send early; without a choice nothing is sent', async () => {
+    const fixedDue = [dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON, operator_task_id: 'task-r' })]
+    const base = { id: 'decision-1', company_id: COMPANY, customer_id: noticeRow().customer_id, contract_id: noticeRow().contract_id,
+      effective_on: ENDS, price_area: 'SE3', choice: 'new_prices' as const, decided_by: 'company' as const, fixed_price_ore_per_kwh: '92.5',
+      monthly_fee_sek: null, price_option_id: null, product_name: null, choice_due_by: '2026-12-15', lock_on: '2026-12-16',
+      blocked_reason: null, blocking_task_id: null }
+    let stored = { ...base, status: 'decided' as 'decided' | 'locked' | 'awaiting_company', successor_snapshot_id: null as string | null, locked_on: null as string | null }
+    const chosen = deps({ due: fixedDue })
+    chosen.d.loadRenewalPrice = vi.fn(async (companyId: string) => companyId === COMPANY ? stored : null)
+    chosen.d.lockRenewalPrice = vi.fn(async () => {
+      stored = { ...stored, status: 'locked', successor_snapshot_id: 'snap-2', locked_on: '2026-12-05' }
+      return { ...stored, unchanged: false }
+    })
+    expect(await sendContractNoticeNow({ companyId: COMPANY, contractId: noticeRow().contract_id, kind: 'binding_end_notice', actorUserId: USER, today: '2026-12-05' }, chosen.d))
+      .toEqual({ status: 'sent', logId: 'log-1' })
+    expect(chosen.d.lockRenewalPrice).toHaveBeenCalledWith({ companyId: COMPANY, contractId: noticeRow().contract_id, effectiveOn: ENDS,
+      today: '2026-12-05', blockingTaskId: null, actorUserId: USER })
+    expect(chosen.sent[0].variables.price_after_term).toContain('fast elpris 92,5 öre/kWh')
+
+    stored = { ...base, status: 'awaiting_company', successor_snapshot_id: null, locked_on: null }
+    const none = deps({ due: fixedDue })
+    none.d.loadRenewalPrice = vi.fn(async () => stored)
+    none.d.lockRenewalPrice = vi.fn()
+    expect(await refusal(sendContractNoticeNow({ companyId: COMPANY, contractId: noticeRow().contract_id, kind: 'binding_end_notice', actorUserId: USER, today: '2026-12-05' }, none.d)))
+      .toBe('facts_missing')
+    expect(none.d.lockRenewalPrice).not.toHaveBeenCalled()
+    expect(none.sent).toHaveLength(0)
+  })
+
   it('registers a posted renewing notice with its own deadline', async () => {
     const source = { ...noticeRow(), status: 'active', auto_renew_enabled: true, termination_notice_date: null, notices: [], end_notice_records: [] }
     const { d, recorded } = deps({ source })
