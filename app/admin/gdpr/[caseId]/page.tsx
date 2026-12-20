@@ -15,6 +15,7 @@ import {
   type ErasureScope,
 } from '@/lib/gdpr/erasure'
 import { readErasureCase } from '@/lib/gdpr/erasureView'
+import { gdprStaffDates } from '@/lib/gdpr/staffDates'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
 import {
@@ -139,7 +140,7 @@ export default async function GdprErasureCasePage({
   const open = erasureCase.status === 'assessed' || erasureCase.status === 'proposed' || erasureCase.status === 'approved'
   const isProposer = erasureCase.proposed_by === access.userId
   const outstanding = storage.filter((row) => row.status === 'pending' || row.status === 'failed').length
-  const today = new Date().toISOString().slice(0, 10)
+  const { today } = gdprStaffDates()
 
   return (
     <>

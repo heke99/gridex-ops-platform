@@ -3,6 +3,7 @@
 // case references, categories and timestamps only — no personal data.
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { CUSTOMER_ERASURE_PERMISSION, ErasureCommandError, callErasureCommand } from '@/lib/gdpr/erasure'
+import { gdprLedgerFileName } from '@/lib/gdpr/staffDates'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 
 export const dynamic = 'force-dynamic'
@@ -23,12 +24,11 @@ export async function GET(): Promise<Response> {
       p_company_id: companyId,
       p_actor_user_id: actorUserId,
     })
-    const day = new Date().toISOString().slice(0, 10)
     return new Response(`${JSON.stringify(document, null, 2)}\n`, {
       status: 200,
       headers: {
         'content-type': 'application/json; charset=utf-8',
-        'content-disposition': `attachment; filename="raderingslogg-${companyId}-${day}.json"`,
+        'content-disposition': `attachment; filename="${gdprLedgerFileName(companyId)}"`,
         'cache-control': 'no-store',
       },
     })
