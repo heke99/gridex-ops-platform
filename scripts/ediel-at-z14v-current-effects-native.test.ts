@@ -167,8 +167,8 @@ async function committedReplies(p:PendingZ14,source:EdielMessageRow,expectedPoin
  expect(sql(`SELECT jsonb_build_object('source',source_message_id,'company',company_id,'hash',payload_hash,'canonical',canonical_assessment_id) FROM gridex_received_sources.permission_effect_receipts WHERE id=${lit(plan!.plans[0].effectReceiptId)}`)).toEqual({source:source.id,company:p.f.ids.company,hash:createHash('sha256').update(source.raw_payload!).digest('hex'),canonical:plan!.plans[0].canonicalAssessmentId})
  return actual
 }
-async function firstPositive(p:PendingZ14,options:{change?:Record<string,unknown>;expectedPoint?:string;expectedStart?:string;afterBirth?:()=>void}={}){
- const expectedPoint=options.expectedPoint??p.f.point,expectedStart=options.expectedStart??p.f.fields.data_start
+async function firstPositive(p:PendingZ14,options:{change?:Record<string,unknown>;expectedPoint?:string;afterBirth?:()=>void}={}){
+ const expectedPoint=options.expectedPoint??p.f.point,expectedStart=p.f.fields.data_start
  const raw=z14Wire(p,options.change),physical=tokenizeEdifact(raw),original=(await getEdielMessageById(p.z13.id))!
  expect(original).toMatchObject({id:p.z13.id,company_id:p.f.ids.company,customer_id:p.f.ids.customer,direction:'outbound',environment:'test',message_family:'PRODAT',message_code:'Z13',status:'sent'})
  expect(original.raw_payload).toBe(p.z13.raw_payload)
@@ -301,27 +301,50 @@ it('fresh bounded V omits required 321 and cannot mutate the still-pending permi
  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({fieldNumber:'321'})})]))
 })
 
+it('R15 holds an expanded May start on the June request before granting or replying to the object',async()=>{
+ const p=await pendingZ14(),before=z14Market(p)
+ const reportStartDate='2026-05-01T00:00:00Z'
+ const raw=z14Wire(p,{reportStartDate})
+ const f302=(payload:string)=>{
+  const wire=tokenizeEdifact(payload)
+  return segmentComposite(wire.segments.find(s=>s.tag==='DTM'&&segmentComposite(s,1,wire.una)[0]==='90'),1,wire.una)
+ }
+ expect(f302(p.z13.raw_payload!)).toEqual(['90',prodatDate203('2026-06-01T00:00:00Z'),'203'])
+ expect(f302(raw)).toEqual(['90',prodatDate203(reportStartDate),'203'])
+ const source=await receiveZ14(p,raw)
+ await process(p,source)
+ const partition=()=>sql(`SELECT result FROM gridex_received_sources.permission_partition_receipts
+   WHERE company_id=${lit(p.f.ids.company)} AND source_message_id=${lit(source.id)}`)
+ const first=partition()
+ expect(first).toMatchObject({applied:false,manifest:[{permissionId:p.permissionId,status:'held',reason:'permission_report_start_review_required'}]})
+ expect(z14Market(p)).toEqual(before)
+ expect(replies(p,source).acks.filter(x=>x.message_family==='APERAK')).toEqual([])
+ await process(p,source)
+ expect(partition()).toEqual(first)
+ expect(z14Market(p)).toEqual(before)
+ expect(replies(p,source).acks.filter(x=>x.message_family==='APERAK')).toEqual([])
+})
+
 it.each([
  ['LI',{transactionReference:'UNRELATED-LI'}],['customer',{customerId:'198001011234'}],
  ['object',{meterPointId:'735999260731000014'}],['agency',{siteIdAgency:'89'}],
  ['purpose',{permissionPurpose:'B71'}],
- ['expanded start',{reportStartDate:'2026-05-01T00:00:00Z'}],
+ ['grant before request',{}],
 ] as const)('fresh first-response %s obeys the original customer scope and independent grant boundary',async(name,change)=>{
  const p=await pendingZ14(),mutation:Record<string,unknown>=change
  if(['LI','customer','purpose'].includes(name)){
   const before=z14Market(p),source=await receiveZ14(p,z14Wire(p,change))
   await process(p,source);expect(z14Market(p)).toEqual(before);noPositiveObjectAck(p,source);return
  }
- // Preserve the exact original adverse mutant bytes. Customer-bound Z13 has
- // no physical point; NAD IT89 and a declared May start are lawful inputs.
- // Original RED artifacts remain adverse history, not waived native results.
+ // Exercise the grant boundary after a matching June approval. The May
+ // reply itself is tested separately before any grant can be issued.
  const outsider=await pendingZ14(),foreignBefore=z14Market(outsider)
  const expectedPoint=name==='object'?String(mutation.meterPointId):p.f.point
- const source=await firstPositive(p,{change,expectedPoint,expectedStart:name==='expanded start'?String(mutation.reportStartDate):undefined})
+ const source=await firstPositive(p,{change,expectedPoint})
  expect(z14Market(outsider)).toEqual(foreignBefore)
- if(name==='object'||name==='expanded start'){
+ if(name==='object'||name==='grant before request'){
   const unchanged=z14Market(p)
-  await expect(createGrant(p,name==='object'?{object_ids:[expectedPoint]}:{data_start:String(mutation.reportStartDate)}))
+  await expect(createGrant(p,name==='object'?{object_ids:[expectedPoint]}:{data_start:'2026-05-01T00:00:00Z'}))
    .rejects.toMatchObject({message:'ediel_grant_scope_exceeds_assignment'})
   expect(z14Market(p)).toEqual(unchanged);expect(z14Market(outsider)).toEqual(foreignBefore)
   currentScope(p,source)
