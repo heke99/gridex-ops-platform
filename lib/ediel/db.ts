@@ -7,7 +7,7 @@ import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { assertNoTgtLeakageInProductionInput } from '@/lib/ediel/core/productionGuards'
-import { findRulebookTestCase } from '@/lib/ediel/rulebook/testCaseMatcher'
+import { findRulebookTestCase, findSupplierAgtRun } from '@/lib/ediel/rulebook/testCaseMatcher'
 import { parseRulebookMessage } from '@/lib/ediel/rulebook/messageParser'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
 import type {
@@ -1084,6 +1084,16 @@ export async function createEdielTestRun(
   input: CreateEdielTestRunInput
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
+  const supplierCase = findSupplierAgtRun(input.testCaseCode)
+  if (supplierCase && (input.roleCode !== supplierCase.roleCode
+    || (input.environmentType ?? 'agt_test') !== 'agt_test'
+    || input.testSuite !== supplierCase.suite
+    || (input.actorRole != null && !['supplier', 'electricity_supplier'].includes(input.actorRole))
+    || (input.messageFamily != null && input.messageFamily !== supplierCase.messageFamily)
+    || (input.businessCode != null && input.businessCode !== supplierCase.messageCode)
+    || (input.messageVariant != null && input.messageVariant !== supplierCase.messageVariant))) {
+    throw new Error('agt_supplier_case_identity_mismatch')
+  }
   const configurationSnapshot = await captureCurrentEdielConfigurationSnapshot(companyId, input.actorUserId)
   const legacyTransportMetadata = {
     actorRole: input.actorRole ?? null,
@@ -1103,10 +1113,11 @@ export async function createEdielTestRun(
     company_id: companyId,
     configuration_snapshot_id: configurationSnapshot.id,
     configuration_hash: configurationSnapshot.hash,
-    rulebook_version: input.approvalVersion ?? 'runtime-current',
+    // The canonical evidence RPC compares the seeded machine version, not the UI label.
+    rulebook_version: supplierCase ? `rulebook-${supplierCase.approvalVersion}` : input.approvalVersion ?? 'runtime-current',
     engine_version: 'actor-testing-evidence-v2',
     environment: 'test',
-    message_variant: input.messageVariant ?? null,
+    message_variant: supplierCase?.messageVariant ?? input.messageVariant ?? null,
     setup_package: input.setupPackage ?? input.testSuite,
     approval_version: input.approvalVersion ?? null,
     role_code: input.roleCode,
@@ -1127,15 +1138,15 @@ export async function createEdielTestRun(
   })
   const extendedPayload = cleanObject({
     ...basePayload,
-    actor_role: input.actorRole ?? null,
-    message_family: input.messageFamily ?? null,
-    business_code: input.businessCode ?? null,
+    actor_role: supplierCase?.roleCode ?? input.actorRole ?? null,
+    message_family: supplierCase?.messageFamily ?? input.messageFamily ?? null,
+    business_code: supplierCase?.messageCode ?? input.businessCode ?? null,
     encryption_mode: input.encryptionMode ?? 'none',
     certificate_id: input.certificateId ?? null,
     certificate_fingerprint_sha256: input.certificateFingerprintSha256 ?? null,
     route_profile_id: input.routeProfileId ?? null,
-    environment_type: input.environmentType ?? null,
-    expected_flow: input.expectedFlow ?? [],
+    environment_type: supplierCase ? 'agt_test' : input.environmentType ?? null,
+    expected_flow: input.expectedFlow ?? supplierCase?.expectedSteps ?? [],
     actual_flow: input.actualFlow ?? [],
     raw_edifact: input.rawEdifact ?? null,
     encrypted_payload_ref: input.encryptedPayloadRef ?? null,
@@ -1148,7 +1159,7 @@ export async function createEdielTestRun(
     .select('*')
     .single()
 
-  if (result.error && isSchemaCompatibilityError(result.error)) {
+  if (!supplierCase && result.error && isSchemaCompatibilityError(result.error)) {
     result = await supabaseService
       .from('ediel_test_runs')
       .insert({
@@ -1178,7 +1189,7 @@ export async function createEdielTestRun(
         status: 'pending',
         expected_family: rulebookCase.family,
         expected_code: rulebookCase.code,
-        expected_direction: null,
+        expected_direction: supplierCase?.expectedSteps[0]?.direction ?? null,
         expected_ack: JSON.stringify({
           contrl: rulebookCase.expectedContrl,
           aperak: rulebookCase.expectedAperak,

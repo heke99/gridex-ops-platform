@@ -1,3 +1,4 @@
+import { instantMicros } from '@/lib/time/instantMicros'
 import { Buffer } from 'node:buffer'
 import { supabaseService } from '@/lib/supabase/service'
 import { projectCanonicalActorTestState } from '@/lib/ediel/actorTestProjection'
@@ -5,8 +6,6 @@ import {
   attachEdielMessageToTestRun,
   createEdielMessageEvent,
   createEdielTestRun,
-  getEdielMessageById,
-  listAckMessagesForSource,
   listEdielTestRunMessages,
   listEdielMessagesByIds,
 } from '@/lib/ediel/db'
@@ -24,6 +23,7 @@ import {
   createEdielSupplierAgtResponsesForInbound,
 } from '@/lib/ediel/testing/agtEngine'
 import {
+  getEdielAgtSupplier2026ACase,
   inferEdielAgtCaseForInboundMessage,
   type EdielAgtExpectedStep,
 } from '@/lib/ediel/testing/agtRegistry'
@@ -101,36 +101,9 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-function isTerminalStatus(status: ActorTestStatus): boolean {
-  return status === 'passed' || status === 'manual_verified' || status === 'failed' || status === 'blocked'
-}
-
-function asActorTestStatus(status: string | null | undefined): ActorTestStatus {
-  if (status === 'running' || status === 'passed' || status === 'failed' || status === 'blocked' || status === 'manual_verified') return status
-  return 'not_started'
-}
-
 function isSentLike(message: EdielMessageRow | null | undefined): boolean {
   if (!message) return false
   return ['provider_accepted', 'sent', 'delivered', 'acknowledged'].includes(String(message.status ?? ''))
-}
-
-function isPositiveContrl(message: EdielMessageRow | null | undefined): boolean {
-  if (!message || upper(message.message_family) !== 'CONTRL') return false
-  if (message.ack_outcome === 'positive') return true
-  if (message.syntax_check_status === 'ok' || message.syntax_check_status === 'warning') return true
-  return !String(message.raw_payload ?? '').includes("UCI+7") && !String(message.raw_payload ?? '').includes("UCI+4")
-}
-
-function isNegativeAperak(message: EdielMessageRow | null | undefined): boolean {
-  if (!message || upper(message.message_family) !== 'APERAK') return false
-  if (message.ack_outcome === 'negative') return true
-  const raw = String(message.raw_payload ?? '').toUpperCase()
-  return raw.includes('ERC+40') || raw.includes('ERC+41') || raw.includes('ERC+42') || raw.includes('BGM+313')
-}
-
-function isUtiltsErr(message: EdielMessageRow | null | undefined): boolean {
-  return Boolean(message && upper(message.message_family) === 'UTILTS_ERR')
 }
 
 async function getCompany(companyId: string): Promise<ActorTestingCompanyRow> {
@@ -383,10 +356,6 @@ async function findMessagesForResult(result: ActorTestResultRow): Promise<EdielM
   return listEdielMessagesByIds(uniqueIds, { companyId: result.company_id })
 }
 
-function firstMessage(messages: EdielMessageRow[], family: string, predicate?: (message: EdielMessageRow) => boolean): EdielMessageRow | null {
-  return messages.find((message) => upper(message.message_family) === upper(family) && (!predicate || predicate(message))) ?? null
-}
-
 async function buildEvidenceFromMessages(params: {
   testCase: ActorTestCaseDefinition
   sourceMessage?: EdielMessageRow | null
@@ -419,65 +388,61 @@ async function buildEvidenceFromMessages(params: {
   }
 }
 
-function normalizedReferenceSet(message: EdielMessageRow): Set<string> {
-  return new Set([
-    message.id,
-    message.interchange_reference,
-    message.external_reference,
-    message.transaction_reference,
-    message.correlation_reference,
-    message.message_reference,
-    message.bgm_reference,
-  ].map(trimOrNull).filter((value): value is string => Boolean(value)).map((value) => value.toUpperCase()))
-}
-
-function messageReferencesSource(message: EdielMessageRow, source: EdielMessageRow): boolean {
-  const sourceRefs = normalizedReferenceSet(source)
-  const candidateRefs = [
-    message.original_message_id,
-    message.original_transaction_id,
-    message.related_message_id,
-    message.correlation_reference,
-    message.message_reference,
-    message.external_reference,
-    message.transaction_reference,
-    message.bgm_reference,
-  ].map(trimOrNull).filter((value): value is string => Boolean(value)).map((value) => value.toUpperCase())
-  return candidateRefs.some((value) => sourceRefs.has(value))
-}
-
 function isCurrentTestEvidence(message: EdielMessageRow, companyId: string, run: EdielTestRunRow): boolean {
+  if (run.company_id !== companyId || run.environment !== 'test' || run.is_stale) return false
   if (message.company_id !== companyId || message.environment !== 'test' || message.test_flag !== 1) return false
-  const startedAt = Date.parse(String(run.started_at ?? ''))
-  const createdAt = Date.parse(String(message.created_at ?? ''))
-  return Number.isNaN(startedAt) || Number.isNaN(createdAt) || createdAt >= startedAt
+  if (message.direction === 'inbound' && !['received', 'parsed', 'validated', 'acknowledged'].includes(message.status)) return false
+  const startedAt = instantMicros(run.started_at ?? run.created_at)
+  const createdAt = instantMicros(message.created_at)
+  return startedAt !== null && createdAt !== null && createdAt >= startedAt
 }
 
-async function findInboundAcksForOutbound(companyId: string, run: EdielTestRunRow, outbound: EdielMessageRow): Promise<EdielMessageRow[]> {
-  const { data, error } = await supabaseService
-    .from('ediel_messages')
-    .select('*')
-    .eq('company_id', companyId)
-    .eq('environment', 'test')
-    .eq('test_flag', 1)
-    .eq('direction', 'inbound')
-    .in('message_family', ['CONTRL', 'APERAK', 'UTILTS_ERR'])
-    .gte('created_at', run.started_at ?? outbound.created_at)
-    .order('created_at', { ascending: true })
-    .limit(100)
+async function currentRunMessages(companyId: string, run: EdielTestRunRow): Promise<EdielMessageRow[]> {
+  const links = await listEdielTestRunMessages({ companyId, testRunId: run.id })
+  const ids = new Set(links.filter((link) => link.company_id === companyId && link.test_run_id === run.id)
+    .map((link) => link.ediel_message_id))
+  const rows = await listEdielMessagesByIds([...ids], { companyId })
+  return rows.filter((row) => ids.has(row.id) && isCurrentTestEvidence(row, companyId, run))
+}
 
-  if (error) throw error
-  return ((data ?? []) as unknown as EdielMessageRow[]).filter((row) =>
-    isCurrentTestEvidence(row, companyId, run) && messageReferencesSource(row, outbound)
-  )
+function onlyMessage(rows: EdielMessageRow[]): EdielMessageRow | null {
+  return rows.length === 1 ? rows[0] : null
+}
+
+function actorSource(messages: EdielMessageRow[], testCase: ActorTestCaseDefinition): EdielMessageRow | null {
+  const direction = testCase.direction === 'actor_to_portal' ? 'outbound' : 'inbound'
+  return onlyMessage(messages.filter((message) =>
+    message.direction === direction &&
+    upper(message.message_family) === testCase.messageFamily &&
+    upper(String(message.message_code ?? '')) === testCase.messageCode
+  ))
+}
+
+// Only persisted links qualify for the canonical RPC. A shared business reference
+// cannot establish a test run, source message or return direction.
+function linkedReply(
+  messages: EdielMessageRow[],
+  source: EdielMessageRow | null,
+  family: 'CONTRL' | 'APERAK' | 'UTILTS_ERR',
+  outcome?: 'positive' | 'negative',
+): EdielMessageRow | null {
+  if (!source?.sender_ediel_id || !source.receiver_ediel_id) return null
+  const direction = source.direction === 'outbound' ? 'inbound' : 'outbound'
+  return onlyMessage(messages.filter((message) =>
+    upper(message.message_family) === family &&
+    message.related_message_id === source.id &&
+    message.direction === direction &&
+    message.sender_ediel_id === source.receiver_ediel_id &&
+    message.receiver_ediel_id === source.sender_ediel_id &&
+    (direction === 'inbound' || isSentLike(message)) &&
+    (!outcome || message.ack_outcome === outcome)
+  ))
 }
 
 async function resolveEvidenceStatus(params: {
   testCase: ActorTestCaseDefinition
   companyId: string
   run: EdielTestRunRow
-  sourceMessage?: EdielMessageRow | null
-  createdAckMessages?: EdielMessageRow[]
 }): Promise<{
   status: ActorTestStatus
   portalStatus: string
@@ -487,19 +452,15 @@ async function resolveEvidenceStatus(params: {
   aperak: EdielMessageRow | null
   utiltsErr: EdielMessageRow | null
 }> {
-  const runLinks = await listEdielTestRunMessages({ companyId: params.companyId, testRunId: params.run.id })
-  const linkedMessages = await listEdielMessagesByIds(runLinks.map((link) => link.ediel_message_id), { companyId: params.companyId })
-  const created = params.createdAckMessages ?? []
-  const source = params.sourceMessage ? [params.sourceMessage] : []
-  let messages = Array.from(new Map([...source, ...linkedMessages, ...created].map((message) => [message.id, message])).values())
+  const messages = await currentRunMessages(params.companyId, params.run)
+  const expected = getEdielAgtSupplier2026ACase(params.testCase.key)?.expectedResponses ?? []
+  const source = actorSource(messages, params.testCase)
+  const contrl = expected.includes('positive_contrl') ? linkedReply(messages, source, 'CONTRL', 'positive') : null
+  const aperak = expected.includes('negative_aperak') ? linkedReply(messages, source, 'APERAK', 'negative') : null
+  const utiltsErr = expected.includes('negative_utilts') ? linkedReply(messages, source, 'UTILTS_ERR') : null
 
   if (params.testCase.direction === 'actor_to_portal') {
-    const outbound = messages.find((message) => message.direction === 'outbound' && upper(message.message_family) === 'PRODAT') ?? params.sourceMessage ?? null
-    const inboundAcks = outbound ? await findInboundAcksForOutbound(params.companyId, params.run, outbound) : []
-    messages = Array.from(new Map([...messages, ...inboundAcks].map((message) => [message.id, message])).values())
-
-    const contrl = firstMessage(messages, 'CONTRL', (message) => isPositiveContrl(message) && Boolean(outbound && messageReferencesSource(message, outbound)))
-    const aperak = firstMessage(messages, 'APERAK', (message) => isNegativeAperak(message) && Boolean(outbound && messageReferencesSource(message, outbound)))
+    const outbound = source
     if (outbound && isSentLike(outbound) && contrl && aperak) {
       return {
         status: 'passed',
@@ -522,23 +483,7 @@ async function resolveEvidenceStatus(params: {
     }
   }
 
-  const sourceBusiness = messages.find((message) =>
-    isCurrentTestEvidence(message, params.companyId, params.run) &&
-    message.direction === 'inbound' &&
-    upper(message.message_family) === upper(params.testCase.messageFamily) &&
-    upper(String(message.message_code ?? '')) === upper(params.testCase.messageCode)
-  ) ?? null
-  const contrl = sourceBusiness
-    ? firstMessage(messages, 'CONTRL', (message) => message.direction === 'outbound' && messageReferencesSource(message, sourceBusiness))
-    : null
-  const aperak = sourceBusiness
-    ? firstMessage(messages, 'APERAK', (message) => messageReferencesSource(message, sourceBusiness))
-    : null
-  const utiltsErr = sourceBusiness
-    ? firstMessage(messages, 'UTILTS_ERR', (message) => message.direction === 'outbound' && messageReferencesSource(message, sourceBusiness))
-    : null
-
-  if (!sourceBusiness) {
+  if (!source) {
     return {
       status: 'running',
       portalStatus: 'Testet är startat. Väntar på inbound från Edielportalen.',
@@ -551,7 +496,7 @@ async function resolveEvidenceStatus(params: {
   }
 
   if (params.testCase.messageFamily === 'PRODAT') {
-    if (contrl && aperak && isSentLike(contrl) && isSentLike(aperak)) {
+    if (contrl && aperak) {
       return {
         status: 'passed',
         portalStatus: 'Beviskedja komplett: inbound PRODAT + CONTRL + APERAK skapad/skickad.',
@@ -573,17 +518,8 @@ async function resolveEvidenceStatus(params: {
     }
   }
 
-  const finalPortalAperak = utiltsErr
-    ? firstMessage(messages, 'APERAK', (message) =>
-        message.direction === 'inbound' &&
-        isCurrentTestEvidence(message, params.companyId, params.run) &&
-        (messageReferencesSource(message, utiltsErr) || Boolean(sourceBusiness && messageReferencesSource(message, sourceBusiness)))
-      )
-    : null
-  if (
-    contrl && utiltsErr && finalPortalAperak &&
-    isSentLike(contrl) && isSentLike(utiltsErr)
-  ) {
+  const finalPortalAperak = expected.includes('inbound_aperak') ? linkedReply(messages, utiltsErr, 'APERAK') : null
+  if (contrl && utiltsErr && finalPortalAperak) {
     return {
       status: 'passed',
       portalStatus: 'Beviskedja komplett: inbound UTILTS + skickad CONTRL + skickad UTILTS_ERR + avslutande inbound APERAK.',
@@ -655,7 +591,6 @@ export async function runActorTestAutomation(params: {
       testCase,
       companyId: params.companyId,
       run,
-      sourceMessage: sent,
     })
     const evidence = await buildEvidenceFromMessages({ testCase, sourceMessage: sent, messages: status.messages })
     const result = await upsertActorResult({
@@ -766,8 +701,6 @@ export async function syncActorTestingForMessage(params: {
     testCase,
     companyId: company.id,
     run,
-    sourceMessage: params.edielMessage,
-    createdAckMessages,
   })
   const evidence = await buildEvidenceFromMessages({ testCase, sourceMessage: params.edielMessage, messages: status.messages })
   await upsertActorResult({
@@ -799,17 +732,7 @@ export async function syncActorTestResultFromExistingMessages(params: {
   if (!testCase) throw new Error('Okänt aktörstest.')
   const run = await findOrCreateActorTestRun({ actorUserId: params.actorUserId, companyId: params.companyId, testCase })
   const result = await getLatestResult(params.companyId, testCase.key)
-  const runLinks = await listEdielTestRunMessages({ companyId: params.companyId, testRunId: run.id })
-  const linkedMessages = await listEdielMessagesByIds(
-    runLinks.map((link) => link.ediel_message_id),
-    { companyId: params.companyId },
-  )
-  const source = linkedMessages.find((message) =>
-    isCurrentTestEvidence(message, params.companyId, run) &&
-    upper(message.message_family) === upper(testCase.messageFamily) &&
-    upper(String(message.message_code ?? '')) === upper(testCase.messageCode) &&
-    (testCase.direction === 'portal_to_actor' ? message.direction === 'inbound' : message.direction === 'outbound')
-  ) ?? null
+  const source = actorSource(await currentRunMessages(params.companyId, run), testCase)
 
   let createdAckMessages: EdielMessageRow[] = []
   if (source) {
@@ -832,7 +755,7 @@ export async function syncActorTestResultFromExistingMessages(params: {
     }
   }
 
-  const resolved = await resolveEvidenceStatus({ testCase, companyId: params.companyId, run, sourceMessage: source, createdAckMessages })
+  const resolved = await resolveEvidenceStatus({ testCase, companyId: params.companyId, run })
   const evidence = await buildEvidenceFromMessages({ testCase, sourceMessage: source, messages: resolved.messages })
   const saved = await upsertActorResult({
     actorUserId: params.actorUserId,
