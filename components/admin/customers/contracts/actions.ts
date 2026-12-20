@@ -56,6 +56,20 @@ import {
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
+import {
+  companyCustomerType,
+  isActiveCompanyPortfolio,
+  isBusinessCustomerType,
+  mixSharesSnapshot,
+  parseBusinessRepresentative,
+  parseContractMixShares,
+  parseDiscountMonths,
+  parseNoticeDays,
+  parseStaffContractDocumentFields,
+  storedContractMixShares,
+  type ContractMixShares,
+} from '@/lib/customer-contracts/documentFields'
 
 function manualContractVatRate(formData: FormData, contract?: CustomerContractRow): number | null {
   // Bound or frozen commercial terms keep their authoritative historic rate.
@@ -111,12 +125,15 @@ function buildPriceSnapshot(input: {
   greenFeeValue?: number | null
   discountValue?: number | null
   discountUnit?: string | null
+  discountMonths?: number | null
   startFeeSek?: number | null
   adminFeeSek?: number | null
   breakFeeSek?: number | null
   vatRate?: number | null
+  mixShares?: ContractMixShares | null
 }) {
   return {
+    ...mixSharesSnapshot(input.mixShares ?? null),
     fixedPriceOrePerKwh: input.fixedPriceOrePerKwh ?? null,
     spotMarkupOrePerKwh: input.spotMarkupOrePerKwh ?? null,
     variableFeeOrePerKwh: input.variableFeeOrePerKwh ?? null,
@@ -126,6 +143,7 @@ function buildPriceSnapshot(input: {
     greenFeeValue: input.greenFeeValue ?? null,
     discountValue: input.discountValue ?? null,
     discountUnit: input.discountUnit ?? null,
+    discountMonths: input.discountMonths ?? null,
     startFeeSek: input.startFeeSek ?? null,
     adminFeeSek: input.adminFeeSek ?? null,
     breakFeeSek: input.breakFeeSek ?? null,
@@ -827,6 +845,16 @@ export async function createContractAction(formData: FormData) {
   }
   const consentError = staffDynamicPriceConsentError(formData, signingChoice, parseContractType(formData.get('contract_type')))
   if (consentError) return consentError
+  // Avtalsmallar step D: campaign months, notice in days, mix shares with the company's
+  // portfolio and the business representative (lib/customer-contracts/documentFields).
+  const documentFields = await parseStaffContractDocumentFields(formData, {
+    companyId,
+    customerId,
+    contractType: parseContractType(formData.get('contract_type')),
+    fixedPriceOrePerKwh: parseNumberOrNull(formData.get('fixed_price_ore_per_kwh')),
+  })
+  if (!documentFields.ok) return {status:'invalid' as const, message: documentFields.message, field: documentFields.field}
+  const { discountMonths, noticeDays, mixShares, representative } = documentFields.value
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -894,6 +922,10 @@ export async function createContractAction(formData: FormData) {
     termsVersion,
     discountValue,
     discountUnit,
+    discountMonths,
+    mixShares,
+    businessRepresentativeName: representative.name,
+    businessRepresentativePersonalNumber: representative.personalNumber,
     startFeeSek,
     adminFeeSek,
     breakFeeSek,
@@ -908,10 +940,12 @@ export async function createContractAction(formData: FormData) {
       greenFeeValue,
       discountValue,
       discountUnit,
+      discountMonths,
       startFeeSek,
       adminFeeSek,
       breakFeeSek,
       vatRate,
+      mixShares,
     }),
     campaignSnapshot: buildCampaignSnapshot({
       campaignName,
@@ -930,6 +964,8 @@ export async function createContractAction(formData: FormData) {
     greenFeeValue,
     bindingMonths: parseIntOrNull(formData.get('binding_months')),
     noticeMonths: parseIntOrNull(formData.get('notice_months')),
+    // AVT-015: days win over months (lib/customer-contracts/contractTerm).
+    noticeDays,
     optionalFeeLines: [],
     startsAt,
     endsAt,
@@ -1021,7 +1057,7 @@ function controlledContractUpdateError(error: unknown): unknown {
 }
 
 const SEALED_TEXT_FIELDS = ['site_id', 'metering_point_id', 'contract_name', 'contract_type', 'green_fee_mode', 'discount_unit', 'terms_version'] as const
-const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'auto_renew_term_months'] as const
+const SEALED_NUMBER_FIELDS = ['fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'variable_fee_ore_per_kwh', 'monthly_fee_sek', 'invoice_fee_sek', 'green_fee_value', 'discount_value', 'discount_months', 'start_fee_sek', 'admin_fee_sek', 'break_fee_sek', 'binding_months', 'notice_months', 'notice_days', 'auto_renew_term_months'] as const
 const SEALED_DATE_FIELDS = ['starts_at', 'ends_at', 'signed_at'] as const
 
 /** True when a submitted value differs from a column the database seals once
@@ -1222,6 +1258,31 @@ export async function updateContractAction(formData: FormData) {
   const adminFeeSek = parseNumberOrNull(formData.get('admin_fee_sek'))
   const breakFeeSek = parseNumberOrNull(formData.get('break_fee_sek'))
   const vatRate = manualContractVatRate(formData, before)
+  // Avtalsmallar step D. An absent field keeps the stored value.
+  const discountMonthsField = parseDiscountMonths(formData)
+  if (!discountMonthsField.ok) throw new Error(discountMonthsField.message)
+  const discountMonths = formData.has('discount_months') ? discountMonthsField.value : before.discount_months ?? null
+  const noticeDaysField = parseNoticeDays(formData)
+  if (!noticeDaysField.ok) throw new Error(noticeDaysField.message)
+  const noticeDays = formData.has('notice_days') ? noticeDaysField.value : before.notice_days ?? null
+  const updateContractType = parseContractType(formData.get('contract_type'))
+  const submittedMix = formData.has('fixed_share_percent') || formData.has('managed_share_percent') || formData.has('portfolio_id')
+  let mixShares: ContractMixShares | null = null
+  if (submittedMix) {
+    const mix = parseContractMixShares(formData, { contractType: updateContractType, fixedPriceOrePerKwh })
+    if (!mix.ok) throw new Error(mix.message)
+    if (mix.value && !(await isActiveCompanyPortfolio(companyId, mix.value.portfolioId))) {
+      throw new Error('Portföljen finns inte som aktiv portfölj i bolaget.')
+    }
+    mixShares = mix.value
+  } else if (updateContractType === 'mixed' || updateContractType === 'portfolio') {
+    mixShares = storedContractMixShares(before.price_snapshot)
+  }
+  const submittedRepresentative = formData.has('business_representative_name') || formData.has('business_representative_personal_number')
+  const representativeField = submittedRepresentative
+    ? parseBusinessRepresentative(formData, { customerType: await companyCustomerType(companyId, customerId) })
+    : null
+  if (representativeField && !representativeField.ok) throw new Error(representativeField.message)
 
   // Catalog-backed contracts need a documented reason when prices are changed.
   const updatePricingError = firstContractPricingError(validateContractPricing({
@@ -1255,6 +1316,14 @@ export async function updateContractAction(formData: FormData) {
       termsVersion,
       discountValue,
       discountUnit,
+      discountMonths,
+      mixShares,
+      ...(representativeField?.ok
+        ? {
+            businessRepresentativeName: representativeField.value.name,
+            businessRepresentativePersonalNumber: representativeField.value.personalNumber,
+          }
+        : {}),
       startFeeSek,
       adminFeeSek,
       breakFeeSek,
@@ -1271,10 +1340,12 @@ export async function updateContractAction(formData: FormData) {
           greenFeeValue,
           discountValue,
           discountUnit,
+          discountMonths,
           startFeeSek,
           adminFeeSek,
           breakFeeSek,
           vatRate,
+          mixShares,
         }),
       },
       campaignSnapshot: buildCampaignSnapshot({
@@ -1294,6 +1365,9 @@ export async function updateContractAction(formData: FormData) {
       greenFeeValue,
       bindingMonths: parseIntOrNull(formData.get('binding_months')),
       noticeMonths: parseIntOrNull(formData.get('notice_months')),
+      // AVT-015: days win over months (lib/customer-contracts/contractTerm).
+      noticeDays,
+      clearNoticeDays: formData.has('notice_days') && noticeDays === null,
       startsAt,
       endsAt,
       signedAt,
@@ -1369,4 +1443,73 @@ export async function updateContractAction(formData: FormData) {
   }
 
   revalidatePath(`/admin/customers/${customerId}`)
+}
+
+export type ContractRepresentativeResult =
+  | { status: 'saved' }
+  | { status: 'invalid'; message: string; field?: string }
+
+/**
+ * Avtalsmallar step D: set or clear the representative (företrädare) of an unsigned
+ * business contract. Owner decision: the name is given when the contract is sent, the
+ * personal number is optional and there is no BankID or ID check. Both fields empty
+ * clears the representative. Signed contracts are frozen (the database refuses too).
+ */
+export async function setContractBusinessRepresentativeAction(formData: FormData): Promise<ContractRepresentativeResult> {
+  const guard = await requireAdminActionAccess(['contracts.write'])
+  const customerId = getString(formData, 'customer_id')
+  const contractId = getString(formData, 'customer_contract_id')
+  if (!customerId || !contractId) {
+    return { status: 'invalid', message: 'Kund eller avtal saknas. Ladda om sidan och försök igen.' }
+  }
+  const { companyId } = await loadCustomerTenantContext(customerId, guard)
+  await assertContractTenant({ companyId, customerId, contractId })
+  const before = await getCustomerContractById(contractId, { companyId })
+  if (!before || before.customer_id !== customerId || before.company_id !== companyId) {
+    throw new Error('Kundavtalet kunde inte hittas')
+  }
+  if (before.signed_at || before.locked_at || SEALED_CONTRACT_STATUSES.has(before.status)) {
+    return { status: 'invalid', message: SIGNED_CONTRACT_EDIT_REFUSED_MESSAGE }
+  }
+  const customerType = await companyCustomerType(companyId, customerId)
+  if (!isBusinessCustomerType(customerType)) {
+    return { status: 'invalid', field: 'business_representative_name', message: 'Företrädare anges bara för företagskunder.' }
+  }
+  const parsed = parseBusinessRepresentative(formData, { customerType })
+  if (!parsed.ok) return { status: 'invalid', field: parsed.field, message: parsed.message }
+
+  const { data, error } = await tenantUpdate(companyId, 'customer_contracts', {
+    business_representative_name: parsed.value.name,
+    business_representative_personal_number: parsed.value.personalNumber,
+    updated_by: guard.userId,
+    updated_at: new Date().toISOString(),
+  })
+    .eq('id', contractId)
+    .eq('customer_id', customerId)
+    .is('signed_at', null)
+    .is('locked_at', null)
+    .select('id')
+  if (error) {
+    const code = (error as { code?: unknown }).code
+    if (code === '55000') return { status: 'invalid', message: SIGNED_CONTRACT_EDIT_REFUSED_MESSAGE }
+    if (code === '23514') return { status: 'invalid', field: 'business_representative_name', message: 'Företrädarens uppgifter kunde inte sparas. Kontrollera namn och personnummer.' }
+    throw error
+  }
+  if (!Array.isArray(data) || data.length !== 1) {
+    return { status: 'invalid', message: SIGNED_CONTRACT_EDIT_REFUSED_MESSAGE }
+  }
+
+  await addCustomerContractEvent({
+    companyId,
+    customerContractId: contractId,
+    customerId,
+    eventType: 'updated',
+    note: parsed.value.name ? 'Företrädare för företagsavtalet angiven' : 'Företrädare för företagsavtalet borttagen',
+    // Never the personal number itself in the event log.
+    metadata: { businessRepresentativeSet: Boolean(parsed.value.name), businessRepresentativePersonalNumberSet: Boolean(parsed.value.personalNumber) },
+    actorUserId: guard.userId,
+  })
+  revalidatePath(`/admin/customers/${customerId}`)
+  revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
+  return { status: 'saved' }
 }
