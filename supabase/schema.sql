@@ -51917,7 +51917,12 @@ CREATE TABLE public.grid_owner_data_requests (
     metadata jsonb DEFAULT '{}'::jsonb,
     operation_id uuid,
     partner_response_log jsonb DEFAULT '[]'::jsonb NOT NULL,
-    last_partner_response_at timestamp with time zone
+    last_partner_response_at timestamp with time zone,
+    CONSTRAINT grid_owner_monthly_source_check CHECK (
+CASE
+    WHEN ((automation_key ~~ 'meter-values:%'::text) OR (automation_origin = ANY (ARRAY['metering_market_data_autopilot_v1'::text, 'staff_bulk_metering_v1'::text]))) THEN (((automation_origin = ANY (ARRAY['metering_market_data_autopilot_v1'::text, 'staff_bulk_metering_v1'::text])) AND (request_scope = 'meter_values'::text) AND (automation_key = ((((('meter-values:'::text || (company_id)::text) || ':'::text) || (metering_point_id)::text) || ':'::text) || (request_payload ->> 'billing_month'::text))) AND ((request_payload ->> 'time_zone'::text) = 'Europe/Stockholm'::text) AND ((requested_period_start >= '1999-12-31'::date) AND (requested_period_start <= '2200-11-30'::date)) AND (EXTRACT(day FROM (requested_period_start + 1)) = (1)::numeric) AND (requested_period_end = ((((requested_period_start + 1) + '1 mon'::interval))::date - 1)) AND ((request_payload ->> 'billing_month'::text) = to_char(((requested_period_start + 1))::timestamp without time zone, 'YYYY-MM'::text)) AND ((request_payload ->> 'requested_period_start'::text) = to_char(((((requested_period_start + 1))::timestamp without time zone AT TIME ZONE 'Europe/Stockholm'::text) AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'::text)) AND ((request_payload ->> 'requested_period_end'::text) = to_char(((((requested_period_end + 1))::timestamp without time zone AT TIME ZONE 'Europe/Stockholm'::text) AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'::text))) IS TRUE)
+    ELSE true
+END)
 );
 
 --
