@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import {
+  readGridOwnerConfirmedConflictFields,
   readOpenContractFacilityConflict,
   WRITE_BACK_FIELD_LABELS,
   WRITE_BACK_PROTECTION_TEXT,
@@ -19,6 +20,9 @@ export const dynamic = 'force-dynamic'
 // Owner decision 2026-12-20: a value the grid owner verified, or one on a signed contract,
 // can be overwritten here too; the page says so on each such row and the overwrite is
 // audited with the reason.
+// Owner decision 2026-12-20 (812000): overwriting a grid-owner verified value resets the
+// verification so the grid owner confirms the new value, unless the grid owner already
+// confirmed exactly that value for the site. The page says which applies before staff confirm.
 
 export default async function ContractFacilityValuesPage({
   params,
@@ -39,6 +43,11 @@ export default async function ContractFacilityValuesPage({
   const protectedRows = conflict?.conflicts.filter((entry) => entry.protections.length > 0) ?? []
   const verifiedRows = protectedRows.some((entry) => entry.protections.includes('grid_owner_verified'))
   const signedRows = protectedRows.some((entry) => entry.protections.includes('contract_signed'))
+  const confirmedFields: ReadonlySet<string> = conflict && verifiedRows
+    ? await readGridOwnerConfirmedConflictFields({ companyId, siteId: conflict.siteId, conflicts: conflict.conflicts })
+    : new Set<string>()
+  const reverifyRows = protectedRows.filter((entry) => entry.protections.includes('grid_owner_verified') && !confirmedFields.has(entry.field))
+  const keptRows = protectedRows.filter((entry) => entry.protections.includes('grid_owner_verified') && confirmedFields.has(entry.field))
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
@@ -77,6 +86,18 @@ export default async function ContractFacilityValuesPage({
                 <p className="font-semibold">Skyddade värden</p>
                 <ul className="mt-1 list-disc pl-5">
                   {verifiedRows ? <li>Minst ett sparat värde är verifierat av nätägaren. Skriv bara över det om du vet att nätägarens uppgift är fel eller inaktuell.</li> : null}
+                  {reverifyRows.length ? (
+                    <li>
+                      Nätägaren måste bekräfta det nya värdet igen: verifieringen tas bort när du skriver över, och en begäran eller uppgift om att be nätägaren bekräfta skapas.
+                      {' '}Gäller: {reverifyRows.map((entry) => WRITE_BACK_FIELD_LABELS[entry.field].toLocaleLowerCase('sv-SE')).join(', ')}.
+                    </li>
+                  ) : null}
+                  {keptRows.length ? (
+                    <li>
+                      Det nya värdet är det som nätägaren redan har bekräftat för anläggningen och förblir verifierat.
+                      {' '}Gäller: {keptRows.map((entry) => WRITE_BACK_FIELD_LABELS[entry.field].toLocaleLowerCase('sv-SE')).join(', ')}.
+                    </li>
+                  ) : null}
                   {signedRows ? <li>Avtalet är redan signerat. En ändring gäller uppgifter som kunden har signerat.</li> : null}
                 </ul>
                 <p className="mt-1">Om du sparar avtalets uppgifter loggas de gamla och nya värdena med orsaken.</p>
@@ -112,6 +133,11 @@ export default async function ContractFacilityValuesPage({
                           ))}
                         </ul>
                       ) : <span className="text-slate-500">—</span>}
+                      {entry.protections.includes('grid_owner_verified') ? (
+                        <span className="mt-1 block text-xs text-slate-700">
+                          {confirmedFields.has(entry.field) ? 'Stämmer med nätägarens bekräftelse' : 'Nätägaren behöver bekräfta igen'}
+                        </span>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
