@@ -1,5 +1,5 @@
 diff --git a/quality/assurance/two-tenant-fixtures.json b/quality/assurance/two-tenant-fixtures.json
-index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5ce8285426 100644
+index 7f8779c119..a594f678ce 100644
 --- a/quality/assurance/two-tenant-fixtures.json
 +++ b/quality/assurance/two-tenant-fixtures.json
 @@ -1078,8 +1078,8 @@
@@ -7,9 +7,9 @@ index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5c
     "expected": "deny_404",
     "evidence": [
 -    "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
--    "lib/partner-api/core.ts:898#.eq('company_id', context.client.company_id)"
-+    "lib/partner-api/core.ts:145#const result = await requireIntegrationApiAccess(request, sc",
-+    "lib/partner-api/core.ts:1003#.eq('company_id', context.client.company_id)"
+-    "lib/partner-api/core.ts:929#.eq('company_id', context.client.company_id)"
++    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
++    "lib/partner-api/core.ts:1045#.eq('company_id', context.client.company_id)"
     ],
     "coverage": "COVERED",
     "tests": [
@@ -28,8 +28,8 @@ index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5c
     "table": "metering_values",
     "expected": "own_only",
     "evidence": [
--    "lib/partner-api/simple.ts:1156#const { customer, site } = await requireCustomerSite(context",
--    "lib/partner-api/simple.ts:1172#.eq('company_id', context.client.company_id)"
+-    "lib/partner-api/simple.ts:1185#const { customer, site } = await requireCustomerSite(context",
+-    "lib/partner-api/simple.ts:1201#.eq('company_id', context.client.company_id)"
 +    "lib/partner-api/simple.ts:1226#const { customer, site } = await requireCustomerSite(context",
 +    "lib/partner-api/simple.ts:1242#.eq('company_id', context.client.company_id)"
     ],
@@ -40,7 +40,7 @@ index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5c
     "expected": "deny_401",
     "evidence": [
 -    "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
-+    "lib/partner-api/core.ts:145#const result = await requireIntegrationApiAccess(request, sc",
++    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
      "lib/integrations/apiAuth.ts:512#export async function requireIntegrationApiAccess("
     ],
     "coverage": "COVERED",
@@ -50,8 +50,8 @@ index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5c
     "evidence": [
 -    "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
 -    "lib/partner-api/core.ts:291#.eq('company_id', companyId)"
-+    "lib/partner-api/core.ts:145#const result = await requireIntegrationApiAccess(request, sc",
-+    "lib/partner-api/core.ts:295#.eq('company_id', companyId)"
++    "lib/partner-api/core.ts:149#const result = await requireIntegrationApiAccess(request, sc",
++    "lib/partner-api/core.ts:299#.eq('company_id', companyId)"
     ],
     "coverage": "COVERED",
     "tests": [
@@ -66,3 +66,30 @@ index 3af737274f578b92596ec9de5653bd3599f9b146..dffc79fece459a47d6d7f39d4ab15b5c
     ],
     "coverage": "COVERED",
     "tests": [
+@@ -2443,7 +2443,7 @@
+    "expected": "own_only",
+    "evidence": [
+     "app/api/v1/customer/powers-of-attorney/route.ts:24#companyId: context.client.company_id,",
+-    "lib/customer-portal/apiData.ts:232#.eq('customer_id', input.context.customerId)"
++    "lib/customer-portal/apiData.ts:237#.eq('customer_id', input.context.customerId)"
+    ],
+    "coverage": "COVERED",
+    "tests": [
+@@ -2463,7 +2463,7 @@
+    "expected": "own_only",
+    "evidence": [
+     "app/api/v1/customer/legal-acceptances/route.ts:56#requireCustomerPortalApiContext(request, ['customer_legal.read'])",
+-    "lib/customer-portal/apiData.ts:232#.eq('customer_id', input.context.customerId)"
++    "lib/customer-portal/apiData.ts:237#.eq('customer_id', input.context.customerId)"
+    ],
+    "coverage": "COVERED",
+    "tests": [
+@@ -2874,7 +2874,7 @@
+    "table": "customer_invoices",
+    "expected": "deny_404",
+    "evidence": [
+-    "app/portal/fakturor/[id]/pdf/route.ts:25#const context = await getCustomerPortalContext()",
++    "app/portal/fakturor/[id]/pdf/route.ts:68#const context = await getCustomerPortalContext()",
+     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
+     "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
+    ],

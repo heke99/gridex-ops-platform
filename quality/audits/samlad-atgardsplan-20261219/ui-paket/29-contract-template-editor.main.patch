@@ -1,5 +1,5 @@
 diff --git a/__tests__/role-contract/contract.ts b/__tests__/role-contract/contract.ts
-index da1034acf1..8265eddf4b 100644
+index 2614771b27..f330fbbdab 100644
 --- a/__tests__/role-contract/contract.ts
 +++ b/__tests__/role-contract/contract.ts
 @@ -105,6 +105,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
@@ -10,7 +10,7 @@ index da1034acf1..8265eddf4b 100644
    '/admin/contracts': anyOf('contracts.read'),
    '/admin/contracts/villkorsandring': pageKey('contracts.catalog'),
    '/admin/customer-cases': pageKey('support.cases'),
-@@ -311,6 +312,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
+@@ -310,6 +311,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
    '/admin/billing/settings': row('x x x x x x . x . . x x x . . x'),
    '/admin/companies': row('. . . . . . . . . . . . . . . x'),
    '/admin/company-settings': row('x x . . x . x . . . x . x x . x'),
@@ -18,7 +18,7 @@ index da1034acf1..8265eddf4b 100644
    '/admin/contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH read contracts
    '/admin/contracts/villkorsandring': row('x x . . x x x . x x x x x . . x'),
    '/admin/customer-cases': row('x x . . x x x . . . x . . . . x'), // B14: DC, DH answer cases
-@@ -437,6 +439,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
+@@ -434,6 +436,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
    'certificate_trust': row('. . . . . . . . . . . . . . . x'),
    'certificate_crl_sources': row('. . . . . . . . . . . . . . . x'),
    'contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH
@@ -27,13 +27,13 @@ index da1034acf1..8265eddf4b 100644
    'company_settings': row('x x . . x . x . . . x . x x . x'),
    'customer_login': row('x x . . x . x . . . x . x x . x'),
 diff --git a/lib/admin/adminPathAccess.ts b/lib/admin/adminPathAccess.ts
-index d4aec04b40..84165a039b 100644
+index 6c3054c5d6..548ac8c1ab 100644
 --- a/lib/admin/adminPathAccess.ts
 +++ b/lib/admin/adminPathAccess.ts
 @@ -68,6 +68,10 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
+   // requireAdminPageAccess, then every company role is redirected to /admin.
    '/admin/company-actor-status': platform,
    '/admin/company-settings': key('company.settings'),
-   '/admin/company-settings/avsandare-och-f-skatt': key('company.settings'),
 +  // Contract templates (avtalsmallar): everyone with the company settings reads; the page and
 +  // the database let only the company's active owner edit and publish.
 +  '/admin/company-settings/avtalsmallar': key('company.settings'),
@@ -42,10 +42,10 @@ index d4aec04b40..84165a039b 100644
    '/admin/contracts/villkorsandring': key('contracts.catalog'),
    '/admin/controltower': key('operations.control_tower'),
 diff --git a/lib/admin/navigation.ts b/lib/admin/navigation.ts
-index 4865cd2e6e..0340d2cdeb 100644
+index fb3d487531..6661f8eeb2 100644
 --- a/lib/admin/navigation.ts
 +++ b/lib/admin/navigation.ts
-@@ -108,6 +108,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
+@@ -107,6 +107,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
      description: 'Avtalsmallar, priser och publicering',
      items: [
        { key: 'contracts', label: 'Avtal', href: '/admin/contracts', description: 'Avtalskatalog, publicering och teckningsbarhet', pageKey: 'contracts.catalog' },

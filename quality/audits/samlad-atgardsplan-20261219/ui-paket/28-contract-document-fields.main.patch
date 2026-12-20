@@ -1,6 +1,6 @@
 diff --git a/__tests__/contract-document-fields-form.test.ts b/__tests__/contract-document-fields-form.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..54d5cc8f59ad71bb2360ac42aa9c09f5a5a0da19
+index 0000000000..54d5cc8f59
 --- /dev/null
 +++ b/__tests__/contract-document-fields-form.test.ts
 @@ -0,0 +1,46 @@
@@ -51,7 +51,7 @@ index 0000000000000000000000000000000000000000..54d5cc8f59ad71bb2360ac42aa9c09f5
 +  })
 +})
 diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
-index da0a95835f0851e0dfae3d4646c1b304cac13ff3..951d6f541b6ca68b71cc640f12ca9e87d98981a4 100644
+index da0a95835f..951d6f541b 100644
 --- a/components/admin/customers/contracts/ContractForms.tsx
 +++ b/components/admin/customers/contracts/ContractForms.tsx
 @@ -298,6 +298,24 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
@@ -224,7 +224,7 @@ index da0a95835f0851e0dfae3d4646c1b304cac13ff3..951d6f541b6ca68b71cc640f12ca9e87
          <AutoRenewFields />
  
 diff --git a/components/admin/customers/contracts/CustomerContractsCard.tsx b/components/admin/customers/contracts/CustomerContractsCard.tsx
-index 1521f76e0f9740d8a2aabdbd41628fe6c5b6e302..d1e6e86ec1f7ab72df60fc4ac4b0338ed93bdb61 100644
+index 1521f76e0f..d1e6e86ec1 100644
 --- a/components/admin/customers/contracts/CustomerContractsCard.tsx
 +++ b/components/admin/customers/contracts/CustomerContractsCard.tsx
 @@ -24,6 +24,7 @@ import {

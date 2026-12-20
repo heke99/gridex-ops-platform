@@ -1,4 +1,5 @@
 diff --git a/app/admin/customers/[id]/document-actions.part-2.ts b/app/admin/customers/[id]/document-actions.part-2.ts
+index 7bbb90f40c..782c2c152e 100644
 --- a/app/admin/customers/[id]/document-actions.part-2.ts
 +++ b/app/admin/customers/[id]/document-actions.part-2.ts
 @@ -16,6 +16,7 @@ import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCo
@@ -33,6 +34,7 @@ diff --git a/app/admin/customers/[id]/document-actions.part-2.ts b/app/admin/cus
    const setAsActive = toBoolean(formData, 'set_as_active')
    const archivePreviousActive = toBoolean(formData, 'archive_previous_active')
 diff --git a/docs/openapi/customer-portal-v1.json b/docs/openapi/customer-portal-v1.json
+index 7bf33ba9be..4ddb9cf861 100644
 --- a/docs/openapi/customer-portal-v1.json
 +++ b/docs/openapi/customer-portal-v1.json
 @@ -17679,10 +17679,11 @@
@@ -50,6 +52,7 @@ diff --git a/docs/openapi/customer-portal-v1.json b/docs/openapi/customer-portal
            "status": {
              "type": [
 diff --git a/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json b/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
+index 7bf33ba9be..4ddb9cf861 100644
 --- a/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
 +++ b/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
 @@ -17679,10 +17679,11 @@
