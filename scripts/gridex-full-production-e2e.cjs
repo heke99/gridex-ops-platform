@@ -196,6 +196,7 @@ const coverageWorkflowDigests = [
   '6c8b367653966df2407a734c23c8b55f82c25e7f13ba24627269d12f1020c176',
   'f4a3978325a5e80b3234be9e0e1f2c80d18d1a996b636ff48086ac3cebcb7ea8',
   '5c9493b3696d7604b30447a4ef6a74b20e8af88c80e405d4e948c8d0294ae974',
+  '7b8a63ef6c7865327e884fa584bf3bb43eaf6943fc1e40062014647f2c4fe192',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',
