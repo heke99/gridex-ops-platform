@@ -1,4 +1,3 @@
-import { eligibleTgtMessage } from "@/lib/ediel/testing/tgtRegistry.part-4"
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { listAckMessagesForSource } from '@/lib/ediel/db'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
@@ -25,7 +24,7 @@ import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageBy
 import { createAckDraftForMessage, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import { runUtiltsRuntimeForMessage, serializeUtiltsRuntimeUtiltsErrMessageText } from "@/lib/ediel/utiltsEngine"
 import type { EdielAperakApplicationError, EdielAckScope } from "@/lib/ediel/ack"
-import { getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
+import { eligibleTgtMessage, getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
 
 import { inferTgtTestCaseCodeForInboundTestData } from "@/lib/ediel/testing/tgtAutoMatcher"
 import type { EdielMessageRow } from "@/lib/ediel/types"
