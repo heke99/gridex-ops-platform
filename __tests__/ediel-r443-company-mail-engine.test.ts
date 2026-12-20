@@ -1,0 +1,148 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const port = vi.hoisted(() => ({
+  links: vi.fn(), actor: vi.fn(), boxes: vi.fn(), poll: vi.fn(), queue: vi.fn(), list: vi.fn(), ids: vi.fn(),
+  from: vi.fn(), original: vi.fn(), profile: vi.fn(), diagnostic: vi.fn(), jobs: vi.fn(),
+}));
+vi.mock("@/lib/ediel/services/authorization", () => ({ assertEdielTenantActor: port.actor }));
+vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from: port.from } }));
+vi.mock("@/lib/ediel/db", () => ({
+  listEdielTestRunMessages: port.links, listEdielMessagesByIds: port.list, getEdielMessageById: port.original,
+  getEdielRouteProfileByCommunicationRouteId: port.profile,
+}));
+vi.mock("@/lib/inbound-mail/edielMailboxPoller.part-1", async original => ({
+  ...await original<typeof import("@/lib/inbound-mail/edielMailboxPoller.part-1")>(),
+  listConfiguredEdielMailboxes: port.boxes,
+}));
+vi.mock("@/lib/inbound-mail/edielMailboxPoller.part-2", async original => ({
+  ...await original<typeof import("@/lib/inbound-mail/edielMailboxPoller.part-2")>(),
+  processQueuedInboundProcessingJobs: port.queue, pollEdielMailbox: port.poll,
+  listEdielMessageIdsForInboundEmails: port.ids, ensureDiagnosticEdielMessagesForInboundEmails: port.diagnostic,
+  logInboundPollRun: async () => undefined,
+}));
+vi.mock("@/lib/inbound-mail/inboundOverdueMonitor", () => ({ createInboundOverdueTasks: port.jobs }));
+vi.mock("@/lib/ediel/brpLoss", () => ({ watchBrpLossDeadlines: port.jobs }));
+vi.mock("@/lib/customer-contracts/terminationGridNotice", () => ({ watchGridTerminationNotices: port.jobs }));
+vi.mock("@/lib/customer-operations/automation", () => ({ processCustomerOperationJobs: port.jobs }));
+
+import { pollAndIngestEdielMailbox } from "@/lib/ediel/flows/inboundProcessing";
+import { runInboundEdielMailEngine } from "@/lib/inbound-mail/edielMailboxPoller";
+
+const box = { id: "shared", is_active: true, company_id: null, is_shared_platform_mailbox: true, environment: "test" };
+const input = { actorUserId: "user", companyId: "A", sharedOnly: true, environment: "test" as const };
+const good = { id: "one", company_id: "A", inbound_email_message_id: "old", environment: "test",
+  direction: "inbound", test_flag: 1, tenant_resolution_status: "tenant_resolved" };
+const batch = { outcome: "complete", errors: [], mailboxId: box.id, environment: box.environment,
+  inboundEmailMessageIds: ["fresh"], dedupedInboundEmailMessageIds: ["old", "foreign"], fetched: 3, deduped: 2, stored: 1 };
+beforeEach(() => {
+  vi.resetAllMocks();
+  port.boxes.mockResolvedValue([box]);
+  port.links.mockResolvedValue([]);
+  port.poll.mockResolvedValue(batch);
+  port.queue.mockResolvedValue({ processed: 0, failed: 0 });
+  port.jobs.mockResolvedValue(null);
+  port.ids.mockResolvedValue(["one", "two"]);
+  port.diagnostic.mockResolvedValue([]);
+  port.list.mockResolvedValue([good, { ...good, id: "two", company_id: "B" }]);
+  const query = { select: () => query, in: () => query, eq: () => query,
+    then: (resolve: (v: unknown) => void) => resolve({ data: [
+      { id: "old", company_id: null, environment: "test", mailbox_id: box.id },
+      { id: "foreign", company_id: "B", environment: "test", mailbox_id: box.id },
+      { id: "fresh", company_id: null, environment: "test", mailbox_id: "other" },
+    ], error: null }) };
+  port.from.mockReturnValue(query);
+});
+
+it("limits manual pickup to validated originals and leaves global effects for the platform", async () => {
+  const result = await pollAndIngestEdielMailbox({ ...input, createDiagnosticMessagesForUnresolved: true });
+  expect(port.queue).not.toHaveBeenCalled();
+  expect(port.jobs).not.toHaveBeenCalled();
+  expect(port.diagnostic).not.toHaveBeenCalled();
+  expect(port.original).not.toHaveBeenCalled();
+  expect(port.poll).toHaveBeenCalledWith(expect.objectContaining({
+    actorUserId: null, markSeen: false, forceLock: false, trackUids: false,
+  }));
+  expect(port.ids).toHaveBeenCalledWith(["old"]);
+  expect(port.list).toHaveBeenCalledWith(["one", "two"], { companyId: "A" });
+  expect([...result]).toEqual([good]);
+  expect(result.pollResult).toEqual({ debug: { configurationError: null, errorsByMailbox: [] } });
+});
+it.each([{ company_id: null }, { direction: "outbound" }, { environment: "production" },
+  { tenant_resolution_status: null }, { test_flag: 0 }, { resolved_company_id: "B" }, { tenant_resolution_status: "tenant_unresolved" },
+  { inbound_email_message_id: "foreign" }, { id: "unknown" }, { status: "cancelled" },
+])("rejects stale or unassigned re-read %j", async change => {
+  port.list.mockResolvedValue([{ ...good, ...change }]);
+  expect(await pollAndIngestEdielMailbox(input)).toHaveLength(0);
+  expect(port.original).not.toHaveBeenCalled();
+});
+it.each([{ environment: "production" }, { company_id: "B" }, { is_active: false }])("rejects wrong mailbox %j", async change => {
+  port.boxes.mockResolvedValue([{ ...box, ...change }]);
+  await expect(pollAndIngestEdielMailbox(input)).rejects.toThrow();
+  expect(port.poll).not.toHaveBeenCalled();
+  expect(port.queue).not.toHaveBeenCalled();
+});
+it("does not turn a blank company into a global poll", async () => {
+  await expect(pollAndIngestEdielMailbox({ ...input, companyId: " " })).rejects.toThrow();
+  expect(port.boxes).not.toHaveBeenCalled();
+});
+it("does not fall back to another mailbox when the selected route is absent", async () => {
+  port.profile.mockResolvedValue(null);
+  await expect(pollAndIngestEdielMailbox({ ...input, communicationRouteId: "missing" })).rejects.toThrow();
+  expect(port.boxes).not.toHaveBeenCalled();
+});
+it("redacts partial results, mailbox and other tenant errors", async () => {
+  port.poll.mockResolvedValue({ ...batch, outcome: "partial", errors: ["sensitive"] });
+  const result = await pollAndIngestEdielMailbox(input);
+  expect(result.pollResult.debug.configurationError).toBeTruthy();
+  expect(JSON.stringify(result.pollResult)).not.toMatch(/sensitive|foreign|shared|fresh/);
+});
+it("keeps the platform worker responsible for the queue and monitors", async () => {
+  port.ids.mockResolvedValue([]);
+  await runInboundEdielMailEngine({ environment: "test", force: true });
+  expect(port.queue).toHaveBeenCalledTimes(1);
+  expect(port.jobs).toHaveBeenCalled();
+});
+it("checks actual membership and permission before mailbox selection", async () => {
+  port.actor.mockRejectedValue(new Error("not permitted"));
+  await expect(pollAndIngestEdielMailbox(input)).rejects.toThrow("not permitted");
+  expect(port.boxes).not.toHaveBeenCalled();
+  expect(port.poll).not.toHaveBeenCalled();
+});
+it("never authorizes live mail through a test permission", async () => {
+  port.boxes.mockResolvedValue([{ ...box, environment: "production" }]);
+  port.poll.mockResolvedValue({ ...batch, environment: "production" });
+  expect(await pollAndIngestEdielMailbox({ ...input, environment: "production" })).toHaveLength(0);
+  expect(port.actor).toHaveBeenCalledWith({ companyId: "A", actorUserId: "user", permission: "communication.write" });
+});
+it("retires an original only after durable attachment for this run after the platform assigns it between two polls", async () => {
+  const request = { ...input, continueUnreadRun: true, unreadProgressScope: JSON.stringify(["agt", "A", "run-A", null]) };
+  let uids = [1];
+  const query = { select: () => query, in: () => query, eq: () => query,
+    then: (resolve: (v: unknown) => void) => resolve({ data: [
+      { id: "old", company_id: null, environment: "test", mailbox_id: box.id, imap_uid: 1,
+        imap_account_scope: "account", imap_folder: "INBOX", imap_uid_validity: 4 },
+    ], error: null }) };
+  port.from.mockReturnValue(query);
+  port.poll.mockImplementation(async options => {
+    if (uids.length) uids = await options.resolveManualUids({ accountScope: "account", folder: "INBOX", validity: 4, uids });
+    return { ...batch, inboundEmailMessageIds: [], dedupedInboundEmailMessageIds: [] };
+  });
+  port.list.mockResolvedValueOnce([]);
+  const first = await pollAndIngestEdielMailbox(request);
+  expect(first).toHaveLength(0);
+  expect(first.pollResult.debug.configurationError).toBeTruthy();
+  expect(uids).toEqual([1]);
+  expect([...(await pollAndIngestEdielMailbox(request))]).toEqual([good]);
+  // A return is not proof of durable attachment. Recover after a failed
+  // attachment, and ignore links from another run or company.
+  expect(uids).toEqual([1]);
+  const link = { company_id: "A", test_run_id: "run-A", ediel_message_id: "one", expected_direction: "inbound" };
+  port.links.mockResolvedValue([{ ...link, company_id: "B" }, { ...link, test_run_id: "other" }]);
+  expect([...(await pollAndIngestEdielMailbox(request))]).toEqual([good]);
+  port.links.mockResolvedValue([link]);
+  expect(await pollAndIngestEdielMailbox(request)).toHaveLength(0);
+  expect(port.links).toHaveBeenLastCalledWith({ companyId: "A", testRunId: "run-A" });
+  expect(uids).toEqual([]);
+  expect(await pollAndIngestEdielMailbox(request)).toHaveLength(0);
+  expect(port.queue).not.toHaveBeenCalled();
+});

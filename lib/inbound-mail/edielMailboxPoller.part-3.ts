@@ -10,7 +10,11 @@ import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminatio
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
 import { decideInboundEnvironmentGate } from "@/lib/ediel/inbound/environmentGate"
-import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
+import { supabaseService } from "@/lib/supabase/service"
+import { assertEdielTenantActor } from "@/lib/ediel/services/authorization"
+import type { Database } from "@/supabase/database.types"
+import { listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
+import { isPlatformSharedMailbox, NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
 export async function runInboundEdielMailEngine(
@@ -298,4 +302,135 @@ export function describeAutoProcessError(error: unknown): string {
   if (error instanceof Error) return error.message;
   const message = error && typeof error === "object" ? (error as { message?: unknown }).message : null;
   return typeof message === "string" && message.trim() ? message : "Okänt fel";
+}
+
+type ManualSource = Pick<Database["public"]["Tables"]["inbound_email_messages"]["Row"],
+  "id" | "company_id" | "mailbox_id" | "environment" | "imap_account_scope" | "imap_folder" |
+  "imap_uid_validity" | "imap_uid">;
+
+// The existing AGT action names the run explicitly. A caller cannot use this
+// cursor as a general history search or as authority to select a tenant.
+function manualAgtRun(scope: string | undefined, companyId: string): string {
+  let tuple: unknown;
+  try { tuple = JSON.parse(scope ?? ""); } catch { tuple = null; }
+  if (!Array.isArray(tuple) || tuple.length !== 4 || tuple[0] !== "agt" || tuple[1] !== companyId ||
+      typeof tuple[2] !== "string" || !tuple[2].trim()) throw new Error("Ogiltig AGT-körning.");
+  return tuple[2];
+}
+
+// A manual pickup can store transport originals. Only the scheduled platform
+// worker may claim jobs, resolve tenants or run business effects for the batch.
+export async function syncCompanyEdielMailbox(input: {
+  companyId: string; actorUserId: string; environment: string;
+  mailboxId?: string | null; sharedOnly: boolean; force: boolean; limit: number;
+  includeSeenRecent?: boolean; continueUnreadRun?: boolean;
+  unreadProgressScope?: string; recentDays?: number;
+}) {
+  const { companyId, actorUserId, sharedOnly, mailboxId } = input;
+  const environment = normalizeEnvironment(input.environment);
+  if (!companyId.trim() || !actorUserId.trim() || actorUserId === "system" || !environment ||
+      (mailboxId != null && !mailboxId.trim())) {
+    throw new Error("Bolag, användare och giltig miljö krävs för brevlådesynk.");
+  }
+  const runId = input.continueUnreadRun ? manualAgtRun(input.unreadProgressScope, companyId) : null;
+  if (runId && environment !== "test") throw new Error("AGT kräver testmiljö.");
+  if (environment === "production") {
+    await assertEdielTenantActor({ companyId, actorUserId, permission: "communication.write" });
+  } else {
+    await assertEdielTenantActor({ companyId, actorUserId,
+      permissionAnyOf: ["communication.write", "ediel_testing.write", "ediel.send", "communication.send"] });
+  }
+  const boxes = await listConfiguredEdielMailboxes({
+    companyId: sharedOnly ? null : companyId, environment, mailboxId, sharedOnly,
+  });
+  if (!boxes.length || boxes.some(box => !box.is_active || box.environment !== environment ||
+      (mailboxId && box.id !== mailboxId) ||
+      (sharedOnly ? !isPlatformSharedMailbox(box) : box.company_id !== companyId))) {
+    throw new Error(NO_ACTIVE_EDIEL_MAILBOX_ERROR);
+  }
+  const { selected } = selectDueEdielMailboxes(boxes,
+    { force: input.force, leaseMs: edielMailboxLeaseMs() }, envInt("EDIEL_INBOUND_MAILBOX_POLL_LIMIT", 10));
+  const readAssigned = async (verified: Set<string>) => {
+    if (!verified.size) return [];
+    const ids = await listEdielMessageIdsForInboundEmails([...verified]);
+    const rows = await listEdielMessagesByIds(ids, { companyId });
+    return rows.filter(row => ids.includes(row.id) && row.company_id === companyId &&
+      row.inbound_email_message_id && verified.has(row.inbound_email_message_id) &&
+      row.environment === environment && row.direction === "inbound" && row.status !== "cancelled" &&
+      row.test_flag === (environment === "test" ? 1 : 0) &&
+      row.tenant_resolution_status === "tenant_resolved" &&
+      (!("resolved_company_id" in row) || row.resolved_company_id == null || row.resolved_company_id === companyId));
+  };
+  let incomplete = false;
+  const batches = await mapWithConcurrency(selected, envInt("EDIEL_INBOUND_MAILBOX_CONCURRENCY", 3),
+    async mailbox => {
+      const owned = (row: { company_id: string | null; mailbox_id: string | null; environment: string | null }) =>
+        row.mailbox_id === mailbox.id && row.environment === environment &&
+        (row.company_id === companyId || (sharedOnly && row.company_id === null));
+      const resumed: Awaited<ReturnType<typeof readAssigned>> = [];
+      const result = await pollEdielMailbox({
+        mailbox, actorUserId: sharedOnly ? null : actorUserId, manualCompanyPickup: true,
+        maxMessages: Number.isFinite(input.limit) ? Math.min(100, Math.max(1, Math.floor(input.limit))) : 10,
+        forceLock: false, markSeen: false, trackUids: false,
+        includeSeenRecent: input.includeSeenRecent, recentDays: input.recentDays,
+        continueUnreadRun: input.continueUnreadRun,
+        unreadProgressScope: JSON.stringify(["company", companyId, input.unreadProgressScope ?? null]),
+        async resolveManualUids({ accountScope, folder, validity, uids }) {
+          if (!runId) throw new Error("AGT-körning saknas.");
+          const links = await listEdielTestRunMessages({ companyId, testRunId: runId });
+          const linked = new Set(links.filter(link => link.company_id === companyId &&
+            link.test_run_id === runId && link.expected_direction === "inbound").map(link => link.ediel_message_id));
+          const pending = new Set(uids);
+          for (let offset = 0; offset < uids.length; offset += 100) {
+            const page = uids.slice(offset, offset + 100);
+            const { data, error }: { data: ManualSource[] | null; error: unknown } = await supabaseService.from("inbound_email_messages")
+              .select("id,company_id,mailbox_id,environment,imap_account_scope,imap_folder,imap_uid_validity,imap_uid")
+              .eq("environment", environment).eq("mailbox_id", mailbox.id).eq("imap_account_scope", accountScope)
+              .eq("imap_folder", folder).eq("imap_uid_validity", validity).in("imap_uid", page);
+            if (error) throw new Error("Kunde inte verifiera väntande original.");
+            const sources = new Map<string, number>();
+            const seen = new Set<number>();
+            for (const row of data ?? []) {
+              if (row.imap_uid == null || !page.includes(row.imap_uid) || seen.has(row.imap_uid) ||
+                  row.mailbox_id !== mailbox.id || row.environment !== environment ||
+                  row.imap_account_scope !== accountScope || row.imap_folder !== folder ||
+                  row.imap_uid_validity !== validity) throw new Error("Motstridig transportidentitet.");
+              seen.add(row.imap_uid);
+              if (owned(row)) sources.set(row.id, row.imap_uid);
+              else pending.delete(row.imap_uid);
+            }
+            const assigned = await readAssigned(new Set(sources.keys()));
+            // Keep each physical original until a later read proves the
+            // attachment. Losing the lease or failing after return is retryable.
+            const remaining = assigned.filter(row => !linked.has(row.id));
+            const delivered = new Set(assigned.filter(row => linked.has(row.id)).map(row => row.inbound_email_message_id));
+            const waiting = new Set(remaining.map(row => row.inbound_email_message_id));
+            for (const [id, uid] of sources) {
+              if (delivered.has(id) && !waiting.has(id)) pending.delete(uid);
+              else if (!waiting.has(id)) incomplete = true;
+            }
+            if (seen.size !== page.length) incomplete = true;
+            resumed.push(...remaining);
+          }
+          return [...pending];
+        },
+      });
+      if (result.mailboxId !== mailbox.id || result.environment !== environment) {
+        throw new Error("Brevlådans miljö eller identitet har ändrats.");
+      }
+      if (result.outcome !== "complete" || result.errors.length) incomplete = true;
+      if (result.outcome !== "complete" && result.outcome !== "partial") return [];
+      if (input.continueUnreadRun) return resumed;
+
+      const originals = [...new Set([...result.inboundEmailMessageIds, ...result.dedupedInboundEmailMessageIds])];
+      if (!originals.length) return [];
+      const { data, error } = await supabaseService.from("inbound_email_messages")
+        .select("id,company_id,mailbox_id,environment").eq("environment", environment)
+        .eq("mailbox_id", mailbox.id).in("id", originals);
+      if (error) throw new Error("Kunde inte verifiera brevlådans original.");
+      return readAssigned(new Set((data ?? []).filter(row => originals.includes(row.id) && owned(row)).map(row => row.id)));
+    });
+  const messages = batches.flat();
+  const configurationError = incomplete ? "Brevlådesynken väntar på plattformsbehandling eller ny hämtning." : null;
+  return Object.assign(messages, { pollResult: { debug: { configurationError, errorsByMailbox: [] } } });
 }

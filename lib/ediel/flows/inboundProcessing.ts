@@ -48,7 +48,7 @@ import {
   ACTIVE_EDIEL_MESSAGE_FAMILIES,
   isActiveEdielMessageFamily,
 } from "@/lib/ediel/types";
-import { runInboundEdielMailEngine } from "@/lib/inbound-mail/edielMailboxPoller";
+import { runInboundEdielMailEngine, syncCompanyEdielMailbox } from "@/lib/inbound-mail/edielMailboxPoller";
 import { ensureActorUserId } from "@/lib/ediel/flows/shared";
 import { formatErrorMessage } from "@/lib/errors";
 import { createSupplierSwitchEvent } from "@/lib/operations/db";
@@ -1528,6 +1528,26 @@ export async function pollAndIngestEdielMailbox(params: {
   const resolvedMailboxId =
     params.mailboxId ?? routeProfile?.mailbox_id ?? legacyMailboxAsId;
   const useSharedMailbox = params.sharedOnly ?? !resolvedMailboxId;
+
+  if (params.companyId != null && !companyId) throw new Error("ediel_mailbox_route_company_required");
+  if (companyId) {
+    const environment = params.environment ?? routeProfile?.environment ?? "test";
+    if (params.communicationRouteId && (
+      !routeProfile || routeProfile.company_id !== companyId ||
+      routeProfile.communication_route_id !== params.communicationRouteId ||
+      !routeProfile.is_enabled || routeProfile.is_active === false ||
+      (routeProfile.environment && routeProfile.environment !== environment) ||
+      (routeProfile.mailbox_id && routeProfile.mailbox_id !== resolvedMailboxId)
+    )) throw new Error("Brevlådans kommunikationsväg är inte aktiv för valt bolag och miljö.");
+
+    return syncCompanyEdielMailbox({
+      actorUserId, companyId, environment, mailboxId: resolvedMailboxId,
+      sharedOnly: useSharedMailbox, force: params.force ?? true,
+      includeSeenRecent: params.includeSeenRecent, continueUnreadRun: params.continueUnreadRun,
+      unreadProgressScope: params.unreadProgressScope, recentDays: params.recentDays,
+      limit: params.limit ?? 10,
+    });
+  }
 
   const result = await runInboundEdielMailEngine({
     actorUserId,
