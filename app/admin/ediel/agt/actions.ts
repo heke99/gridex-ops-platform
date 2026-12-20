@@ -169,26 +169,22 @@ async function ensureAgtRunForCase(params: {
   testRunId?: string | null;
 }): Promise<EdielTestRunRow> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId: params.companyId });
-  const explicitRun = params.testRunId
-    ? runs.find((run) => run.id === params.testRunId)
-    : null;
+  const compatible = (run: EdielTestRunRow) =>
+    run.company_id === params.companyId &&
+    isEdielAgtRunApprovalVersion(run.approval_version) &&
+    (run.status === "draft" || run.status === "running") &&
+    run.role_code === params.testCase.roleCode &&
+    run.test_suite === params.testCase.suite &&
+    run.test_case_code === params.testCase.testCaseCode;
 
-  if (
-    explicitRun &&
-    (explicitRun.status === "draft" || explicitRun.status === "running")
-  ) {
-    return explicitRun;
+  if (params.testRunId) {
+    const explicit = runs.find(run => run.id === params.testRunId);
+    if (!explicit || !compatible(explicit)) {
+      throw new Error("AGT-körningen är inte aktiv för valt bolag och testfall.");
+    }
+    return explicit;
   }
-
-  const activeRun = runs.find(
-    (run) =>
-      isEdielAgtRunApprovalVersion(run.approval_version) &&
-      (run.status === "draft" || run.status === "running") &&
-      run.role_code === params.testCase.roleCode &&
-      run.test_suite === params.testCase.suite &&
-      run.test_case_code === params.testCase.testCaseCode,
-  );
-
+  const activeRun = runs.find(compatible);
   if (activeRun) return activeRun;
 
   return createEdielTestRun({
@@ -319,9 +315,11 @@ async function resolveAgtCompanyIdForAction(
 function agtCaseRedirect(
   testCaseCode: string,
   companyId?: string | null,
+  pending = false,
 ): string {
   const params = new URLSearchParams();
   if (companyId) params.set("companyId", companyId);
+  if (pending) params.set("mailboxSync", "pending");
   const suffix = params.toString();
   return `/admin/ediel/agt/${testCaseCode}${suffix ? `?${suffix}` : ""}`;
 }
@@ -895,7 +893,8 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
   }
 
   revalidateAgt();
-  redirect(agtCaseRedirect(testCase.testCaseCode, companyId));
+  const pending = Boolean(imported.pollResult?.debug?.configurationError);
+  redirect(agtCaseRedirect(testCase.testCaseCode, companyId, pending));
 }
 
 export async function importAgtRawInboundForCaseAction(formData: FormData) {

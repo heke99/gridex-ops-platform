@@ -1,3 +1,4 @@
+import { eligibleTgtMessage } from "@/lib/ediel/testing/tgtRegistry.part-4"
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { listAckMessagesForSource } from '@/lib/ediel/db'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
@@ -44,7 +45,7 @@ export async function listRecentMessagesForSystemTest(definition: {
     family: string;
     code: string;
   }>;
-}): Promise<EdielMessageRow[]> {
+}, companyId: string): Promise<EdielMessageRow[]> {
   const portalSteps = definition.expectedSteps.filter(
     (step) => step.actor === "portal" && step.direction === "inbound",
   );
@@ -55,6 +56,9 @@ export async function listRecentMessagesForSystemTest(definition: {
   let query = supabaseService
     .from("ediel_messages")
     .select("*")
+    .eq("company_id", companyId)
+    .eq("environment", "test")
+    .eq("test_flag", 1)
     .eq("direction", "inbound")
     .neq("status", "cancelled")
     .order("created_at", { ascending: false })
@@ -71,6 +75,7 @@ export async function listRecentMessagesForSystemTest(definition: {
 
   const targetCode = normalizeCode(definition.testCaseCode);
   return ((data ?? []) as EdielMessageRow[]).filter((message) => {
+    if (message.direction !== "inbound" || !eligibleTgtMessage(message, companyId)) return false;
     const rawText = [
       message.raw_payload,
       JSON.stringify(message.parsed_payload ?? {}),
