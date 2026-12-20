@@ -89,9 +89,9 @@ export function reviewSharingProfile(scope: Scope, tx: SharingTransaction, proof
     })) {
     return result('profile')
   }
-  if (profile === 'Z13S' || profile === 'Z14S') {
-    // P27 SG14 and code list. The requested reporting frequency is independent
-    // of quarter-hour measurement. V.D18 never infers a legal entity from a missing purpose.
+  if (request || approval) {
+    // P26 and P27 SG14 require F222 and F506 on Z13 and positive Z14,
+    // including history. Quarter-hour measurement does not set the reporting frequency.
     const schedule = proof.schedule
     if (!schedule || !['D', 'W', 'M', 'Q', 'Y'].includes(schedule.frequency)
       || f[222] !== schedule.frequency || schedule.product !== '8716867000030'

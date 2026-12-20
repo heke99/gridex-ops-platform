@@ -1,6 +1,9 @@
+import { prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
+import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
+import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { param, rulesForStage } from '@/lib/ediel/rules/registry'
+import { getRule, param, rulesForStage } from '@/lib/ediel/rules/registry'
 
 import { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
@@ -33,6 +36,36 @@ export function wireEdielCapability(input: { messageCode: string | null | undefi
   const typer = param(ENERGIDELNING_REGEL, 'transaktionstyper', at) as readonly string[]
   const varianter = param(ENERGIDELNING_REGEL, 'varianter', at) as readonly string[]
   return typer.includes(token) || varianter.includes(token) || varianter.includes(`${code}${token}`) ? 'energy_sharing' : null
+}
+
+// The scalar subtype represents only the first physical F223. A later
+// transaction can require a hold, never confer a capability on its siblings.
+export function prodatSharingHold(input: {
+  family: string; messageCode: string; referenceDate: string
+  rawSegments: readonly string[]; una?: EdifactServiceStringAdvice; receivedAssociation?: () => string | null
+}): EdielRequestedCapability | null {
+  if (input.family !== 'PRODAT' || !['Z13', 'Z14', 'Z15', 'Z18'].includes(input.messageCode)) return null
+  const reasons = prodatCharacteristicValues('223', input.rawSegments, input.una)
+  if (!reasons.some(reason => reason.toUpperCase() === 'S19')) return null
+  return prodatWireHold({ ...input, subtypeOrReasonCode: 'S19' })
+}
+
+// Apply the same version gate to the first F223 and every later transaction.
+// Only an accepted inbound UNH can keep the original F223 diagnostic.
+// Unknown editions cannot cancel the hold in force at admission.
+export function prodatWireHold(input: {
+  messageCode: string; subtypeOrReasonCode?: string | null; referenceDate: string
+  receivedAssociation?: () => string | null
+}): EdielRequestedCapability | null {
+  const transaction = { messageCode: input.messageCode, subtypeOrReasonCode: input.subtypeOrReasonCode }
+  const active = wireEdielCapability({ ...transaction, referenceDate: input.referenceDate })
+  if (!active || input.subtypeOrReasonCode?.trim().toUpperCase() !== 'S19') return active
+  const association = input.receivedAssociation?.()?.trim().toUpperCase()
+  if (!association || !prodatInboundVersionRule(input.referenceDate).versioner.includes(association)) return active
+  const original = getRule('PRODAT-VERSION-SAND').perioder.find(period =>
+    (period.params.versioner as readonly string[]).includes(association))
+  return original?.giltigFran
+    ? wireEdielCapability({ ...transaction, referenceDate: original.giltigFran }) : active
 }
 
 /** Förmågespärren (steg 13): energidelning som DGI släpps först när bolagets

@@ -7,7 +7,7 @@ import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {readSourceBoundAckRulePackEvidence,readPersistedOutboundAckRulePackEvidence,sourceQualifiedOutboundAck,sourceBoundAckCanonicalPolicy,type SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import { isProdatCalendarMinute } from '@/lib/ediel/prodat/render/dates'
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
-import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { prodatSharingHold, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { prodatInterchangeFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
@@ -692,7 +692,9 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
     : undefined
   const policy = resolveCanonicalEdielPolicy({
     family: familyValue,
-    requestedCapability: requestedEdielCapability({ message_intent: input.messageRow?.message_intent ?? null, parsed_payload: input.parsedPayload ?? {} }),
+    requestedCapability: requestedEdielCapability({ message_intent: input.messageRow?.message_intent ?? null, parsed_payload: input.parsedPayload ?? {} })
+      ?? prodatSharingHold({ family: familyValue, messageCode: code, referenceDate, rawSegments: parsed.rawSegments, una: parsed.una,
+        receivedAssociation: dir === 'inbound' ? () => parsedAssociationAssignedCode(parsed) : undefined }),
     messageCode: code,
     subtypeOrReasonCode: parsed.subtype,
     prodatDependentFacts: sourceQualifiedProdatFacts(input,code,parsed.rawSegments,parseUna(input.rawPayload)),
