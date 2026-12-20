@@ -128,7 +128,8 @@ const observations:Row[]=[]
 async function exists(table:'inbound_email_messages'|'ediel_messages',key:unknown){
   return (await db.query('select 1 from public.'+table+' where id=$1',[key])).rows.length>0
 }
-it.each([false,true])('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status and UCI plans across minutes (later mail processed first=%s)',async reversed=>{
+it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the original, response and business effects (%s)',async scenario=>{
+  const reversed = scenario === 'reversed'
   vi.clearAllMocks()
   saved=null
   for(const rows of [mails,messages,parses,events,effects,observations,io.commits]) rows.length=0
@@ -192,12 +193,34 @@ it.each([false,true])('PROV.A09 persist, reload, replay duplicate, compare sourc
   const run=(inboundEmailMessageId:string)=>processInboundEmailMessage({
     inboundEmailMessageId,actorUserId:input.actorUserId,allowTestEnvironmentBusinessEffects:true,
   })
-  const arrive=(mailId:string,at:string)=>{
+  const storeManual=(mailId:string,at:string)=>{
     mails.push({id:mailId,company_id:null,environment:'test',mailbox_id:id(19),received_at:at,updated_at:at,
       raw_email:null,body_text:'Ediel',raw_edifact_payload:original.raw_payload,has_attachments:false,
       sender_ediel_id:'90001',interchange_reference:'ORIGINAL',match_payload:{},
       ediel_mailboxes:{id:id(19),company_id:null,environment:'test',metadata:{scope:'platform_shared'}}})
+  }
+  const arrive=(mailId:string,at:string)=>{
+    storeManual(mailId,at)
     return run(mailId)
+  }
+  if (scenario === 'unqualified') {
+    // SC014: the first technical original has no legal tenant. A later
+    // matched mail with the same UNB and no verified IMAP clock must not
+    // create a legal original or wait for a supposed earlier business one.
+    storeManual(firstMail,'2026-10-01T08:15:00Z')
+    const held = { ...original, company_id:null, inbound_email_message_id:firstMail, mailbox_message_id:firstMail }
+    messages.push(held)
+    const snapshot = structuredClone(held)
+    await expect(arrive(input.inboundEmailMessageId,'2026-10-01T08:15:00Z'))
+      .rejects.toThrow('ediel_inbound_original_persistence_required')
+    expect(messages).toEqual([snapshot])
+    expect(parses).toHaveLength(1)
+    expect(parses[0]).toMatchObject({inbound_email_message_id:input.inboundEmailMessageId, validation_report:{
+      interchangeService:{ombudContrl:{outcome:'negative',rejectingDefectIds:['A-UNB-DUBBLETT']}}}})
+    expect([events,effects,observations,io.commits]).toEqual([[],[],[],[]])
+    expect(io.task).not.toHaveBeenCalled()
+    expect(io.smtp).not.toHaveBeenCalled()
+    return
   }
   // The second physical delivery is picked up before the first. Its parse
   // is retained for retry, but it cannot take ownership of the original.

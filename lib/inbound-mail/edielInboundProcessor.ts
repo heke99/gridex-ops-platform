@@ -794,7 +794,12 @@ export async function processInboundEmailMessage(input: {
   // duplicate must not take ownership of the business original.
   const reuse = parsed.messageFamily === 'PRODAT' && !splitParentId && Array.isArray(interchangeService.findings)
     && interchangeService.findings.some(f => objectValue(f).defectId === 'A-UNB-DUBBLETT' && objectValue(f).mode === 'aktiv')
-  const duplicateGuard = reuse ? { duplicateReceivedAt: text(row.received_at) } : {}
+  const duplicateGuard = reuse ? {
+    duplicateReception: {
+      receivedAt: text(row.received_at),
+      verifiedOrder: retainedImapMime.kind === 'verified' && !recovery && row.received_at_source === 'imap_internal_date',
+    },
+  } : {}
   const safeMatch = outboundMatch.status === 'matched'
   const matchStatus = environmentGate ? TEST_ENVIRONMENT_MATCH_STATUS : safeMatch ? 'matched' : outboundMatch.status
 

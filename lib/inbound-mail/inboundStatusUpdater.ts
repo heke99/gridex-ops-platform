@@ -363,8 +363,10 @@ function physicalReceiptUtc(value: string): string {
   return remainder === BigInt(0) ? utc : utc.slice(0, -1) + String(remainder).padStart(3, '0') + 'Z'
 }
 
+type DuplicateReception = Readonly<{ receivedAt: string | null; verifiedOrder: boolean }>
+
 export async function createInboundEdielMessage(input: {
-  duplicateReceivedAt?: string | null
+  duplicateReception?: DuplicateReception
   companyId: string
   actorUserId?: string | null
   environment?: string | null
@@ -394,7 +396,7 @@ export async function createInboundEdielMessage(input: {
   await assertEdielTenantActor({ companyId, actorUserId, permission: 'communication.write' })
   if (!sourcePrincipal.ok) throw sourcePrincipal.error
   const { inboundEmailMessageId, environment } = sourcePrincipal
-  const duplicate = input.duplicateReceivedAt
+  const duplicate = input.duplicateReception
   if(duplicate === undefined && input.parsed.messageFamily==='PRODAT'&&observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload)){
     if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
     return createAssignedProdatHeaderNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
@@ -508,7 +510,10 @@ export async function createInboundEdielMessage(input: {
   }
   const existing = await findExistingInboundEdielMessageByCanonicalIdentity({companyId:companyId,environment:normalizedEnvironment,inboundEmailMessageId:inboundEmailMessageId,parsed:input.parsed})
   if (duplicate !== undefined) {
-    const at = parseSourceReceiptInstant(duplicate)
+    // A held technical original may have no legal company. Only proven IMAP
+    // order supports waiting for an earlier business original. Never insert a copy.
+    if (!existing && !duplicate.verifiedOrder) return null
+    const at = parseSourceReceiptInstant(duplicate.receivedAt)
     const original = parseSourceReceiptInstant(existing?.message_received_at)
     if (!existing || !existing.mailbox_message_id || existing.mailbox_message_id === inboundEmailMessageId ||
         existing.inbound_email_message_id !== existing.mailbox_message_id || existing.company_id !== companyId ||
@@ -886,7 +891,7 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
 }
 
 export async function applySafeInboundStatusUpdate(input: {
-  duplicateReceivedAt?: string | null
+  duplicateReception?: DuplicateReception
   companyId: string
   environment?: string | null
   parsed: ParsedEdifactEnvelope
@@ -903,7 +908,7 @@ export async function applySafeInboundStatusUpdate(input: {
   if (input.outboundMatch.status !== 'matched' || !input.outboundMatch.entityId) return
 
   const inboundEdielMessageId = await createInboundEdielMessage({
-    duplicateReceivedAt: input.duplicateReceivedAt,
+    duplicateReception: input.duplicateReception,
     companyId: input.companyId,
     actorUserId: input.actorUserId,
     environment: input.environment,
