@@ -431,9 +431,15 @@ export function canShowCustomerWorkspaceTab(
   tab: CustomerWorkspaceTab,
   isPlatformAdmin: boolean,
   canReadContracts: boolean,
+  /** Plan §11 decision 4: company staff with masterdata.write upload fullmakter on the card. */
+  canUploadAuthorizationDocuments = false,
 ): boolean {
   if (tab === "ediel-operations") {
     return isPlatformAdmin;
+  }
+
+  if (tab === "authorization-documents") {
+    return isPlatformAdmin || canUploadAuthorizationDocuments;
   }
 
   if (tab === "contracts") {

@@ -6,6 +6,7 @@ import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from 
 import {
   contractFacilityWriteBackNotice,
   keepContractSendFacilityValues,
+  confirmedFacilityValues,
   readOpenContractFacilityConflict,
   registerContractSendFacility,
 } from '@/lib/customer-contracts/contractFacilityWriteBack'
@@ -15,8 +16,10 @@ import { isUuid } from '@/lib/validation/uuid'
 // Plan §11 phase 2: staff decide on the facility values that differ from the site after a
 // contract was sent. The confirmed values come from the open conflict row in the database
 // (company- and customer-bound), never from the form; the database overwrites only while
-// the row still names the current stored value, never over a grid-owner verified value or
-// after signing. Keeping the stored values closes the row; both decisions are audited.
+// the row still names the current stored value and the same protections (owner decision
+// 2026-12-20: a grid-owner verified value and a value after signing may be overwritten this
+// way, audited with the reason). Keeping the stored values closes the row; both decisions
+// are audited.
 
 const PERMISSION = ['contracts.write']
 const GONE = 'Uppgifterna har redan hanterats eller ändrats. Kontrollera anläggningen på kundkortet.'
@@ -54,7 +57,7 @@ export async function confirmContractFacilityValuesAction(formData: FormData) {
     if (!conflict || !conflict.conflicts.length) {
       target = signaturePage(s.customerId, s.contractId, 'warning', GONE)
     } else {
-      const values = Object.fromEntries(conflict.conflicts.map((entry) => [entry.field, entry.entered]))
+      const values = confirmedFacilityValues(conflict.conflicts)
       const result = await registerContractSendFacility({
         companyId: s.companyId,
         customerId: s.customerId,

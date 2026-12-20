@@ -7,7 +7,7 @@ import type { CustomerWorkspaceTab } from './page.part-1'
 export const TENANT_WORKSPACE_GROUPS: Array<{ id: string; label: string; tabs: CustomerWorkspaceTab[] }> = [
   { id: 'overview', label: 'Översikt', tabs: ['overview', 'legal-readiness'] },
   { id: 'details', label: 'Uppgifter', tabs: ['profile'] },
-  { id: 'agreements', label: 'Avtal & anläggningar', tabs: ['contracts', 'sites'] },
+  { id: 'agreements', label: 'Avtal & anläggningar', tabs: ['contracts', 'sites', 'authorization-documents'] },
   { id: 'invoices', label: 'Fakturor', tabs: ['billing-metering'] },
   { id: 'history', label: 'Ärenden & historik', tabs: ['communication', 'notes', 'lifecycle-decisions'] },
 ]

@@ -4,11 +4,13 @@ import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 
 import { supabaseService } from '@/lib/supabase/service'
-import { assertCustomerSiteTenant } from '@/lib/tenant/entityGuards'
+import { assertContractTenant, assertCustomerSiteTenant } from '@/lib/tenant/entityGuards'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { unblockWorkWaitingForUploadedPoa, type UploadedPoaUnblockResult } from '@/lib/customers/uploadedPoaUnblock'
 import { archiveCustomerAuthorizationDocument, createAuditLogEntry, getCustomerAuthorizationDocumentById, listActiveCustomerAuthorizationDocumentsByScope, getPowerOfAttorneyById, buildDocumentUploadIdempotencyKey, findExistingCustomerAuthorizationDocumentByFingerprint, saveCustomerAuthorizationDocument, savePowerOfAttorney, setCustomerAuthorizationDocumentAsActive, syncCustomerOperationsForCustomer, syncCustomerOperationsForSite } from '@/lib/operations/db'
 
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
@@ -22,6 +24,37 @@ import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
 
+/**
+ * Plan §11 decision 3: the contract a card-uploaded fullmakt is for, verified in the
+ * customer's company and on the same facility. A contract-bound switch only counts a
+ * fullmakt bound to its contract (gridex_supplier_switch_power_of_attorney_v1).
+ */
+async function verifiedUploadContract(input: { companyId: string; customerId: string; siteId: string | null; contractId: string | null }): Promise<string | null> {
+  if (!input.contractId) return null
+  if (!input.siteId) throw new Error('Välj anläggning när fullmakten gäller ett avtal.')
+  await assertContractTenant({ companyId: input.companyId, customerId: input.customerId, contractId: input.contractId })
+  const { data, error } = await tenantSelect(input.companyId, 'customer_contracts', 'id,customer_site_id,site_id')
+    .eq('customer_id', input.customerId).eq('id', input.contractId).maybeSingle()
+  if (error) throw error
+  const contract = data as { customer_site_id?: string | null; site_id?: string | null } | null
+  const contractSite = contract?.customer_site_id ?? contract?.site_id ?? null
+  if (!contract || contractSite !== input.siteId) throw new Error('Avtalet gäller inte den valda anläggningen.')
+  return input.contractId
+}
+
+function uploadedPoaUnblockMessage(result: UploadedPoaUnblockResult | null): string | null {
+  if (!result || result.status !== 'done') return null
+  if (result.requeuedJobIds.length) {
+    return result.waitsUntil
+      ? 'Leverantörsbytet som väntade på fullmakt fortsätter automatiskt när fullmakten börjar gälla.'
+      : 'Leverantörsbytet som väntade på fullmakt fortsätter automatiskt. Saknas anläggningsuppgifter begärs de från nätägaren med fullmakten.'
+  }
+  if (result.resumedFacilityRequestIds.length) {
+    return 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Leverantörsbytet fortsätter när svaret är godkänt.'
+  }
+  return null
+}
+
 function isPdfUpload(file: File): boolean {
   return String(file.type ?? '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name ?? '')
 }
@@ -31,6 +64,11 @@ export async function uploadCustomerAuthorizationDocumentAction(
   formData: FormData
 ): Promise<UploadCustomerAuthorizationDocumentActionState> {
   const guard = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  // Plan §11 decision 4: company staff upload fullmakter from the customer card too. Platform
+  // admins keep the full form; company staff upload a fullmakt only, and what continues
+  // after it runs through the held-work unblock below (decision 3), not the platform
+  // automation switches.
+  const companyStaff = !isPlatformAdminContext(guard)
 
   const actor = { id: guard.userId }
   const supabase = await createSupabaseServerClient()
@@ -100,6 +138,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     'auto_send_requests_after_uploaded_fullmakt'
   )
   const replaceDocumentId = formValue(formData, 'replace_document_id') || null
+  const requestedContractId = formValue(formData, 'contract_id') || null
   const requestType = normalizeSwitchRequestType(formValue(formData, 'request_type'))
   const fileValue = formData.get('document_file')
 
@@ -113,9 +152,17 @@ export async function uploadCustomerAuthorizationDocumentAction(
   }
 
   let actionContext: CustomerDocumentActionContext
+  let contractId: string | null = null
   try {
     actionContext = await requireCustomerDocumentActionContext(customerId, guard)
+    // The permission is resolved again in the customer's own company: a permission held in
+    // another company never counts here.
+    await requireCompanyOperationalActionAccess(actionContext.companyId, [MASTERDATA_PERMISSIONS.WRITE])
     await assertCustomerSiteTenant({ companyId: actionContext.companyId, customerId, siteId })
+    if (companyStaff && documentType !== 'power_of_attorney') {
+      throw new Error('Från kundkortet kan bolagets handläggare ladda upp fullmakter.')
+    }
+    contractId = await verifiedUploadContract({ companyId: actionContext.companyId, customerId, siteId, contractId: requestedContractId })
   } catch (error) {
     return {
       status: 'error',
@@ -264,6 +311,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
         source: 'manual_pdf_upload',
       },
       signedScopes: poaScopes,
+      ...(contractId ? { customer_contract_id: contractId } : {}),
       valid_from: validFrom,
       valid_to: validTo,
       document_path: filePath,
@@ -278,6 +326,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const savedDocument = await saveCustomerAuthorizationDocument(supabase, {
     customer_id: customerId,
     site_id: siteId,
+    ...(contractId ? { customer_contract_id: contractId } : {}),
     power_of_attorney_id: savedPowerOfAttorneyId,
     document_type: documentType,
     status: setAsActive ? 'active' : 'uploaded',
@@ -350,14 +399,14 @@ export async function uploadCustomerAuthorizationDocumentAction(
     documentType,
     markAsSigned,
     savedPowerOfAttorneyId,
-    autoCreateGridOwnerRequests,
+    autoCreateGridOwnerRequests: autoCreateGridOwnerRequests && !companyStaff,
     includeCustomerMasterdata,
     includeMeterValues,
     includeBillingUnderlay,
-    autoCreateSwitchRequest,
-    autoQueueSwitchOutbound,
-    autoSendRequestsAfterSignedFullmakt,
-    autoSendRequestsAfterUploadedFullmakt,
+    autoCreateSwitchRequest: autoCreateSwitchRequest && !companyStaff,
+    autoQueueSwitchOutbound: autoQueueSwitchOutbound && !companyStaff,
+    autoSendRequestsAfterSignedFullmakt: autoSendRequestsAfterSignedFullmakt && !companyStaff,
+    autoSendRequestsAfterUploadedFullmakt: autoSendRequestsAfterUploadedFullmakt && !companyStaff,
   })
   if (poaArchiveError) {
     automationDecision.warnings.push(
@@ -487,6 +536,29 @@ export async function uploadCustomerAuthorizationDocumentAction(
     }
   }
 
+  // Plan §11 decision 3: a signed fullmakt for supplier switch restarts work of this
+  // facility that waited for a fullmakt (switch job, or the facility request). Not when the
+  // platform automation above already created a switch request. Best effort: the upload is
+  // saved; a failure is shown and audited.
+  let uploadedPoaUnblock: UploadedPoaUnblockResult | null = null
+  let uploadedPoaUnblockError: string | null = null
+  if (markAsSigned && savedPowerOfAttorneyId && siteId && poaScopes.includes('supplier_switch') && !switchRequestId) {
+    try {
+      uploadedPoaUnblock = await unblockWorkWaitingForUploadedPoa({
+        companyId: actionContext.companyId,
+        customerId,
+        siteId,
+        powerOfAttorneyId: savedPowerOfAttorneyId,
+        authorizationDocumentId: savedDocument.id,
+        uploadedAt: new Date().toISOString(),
+        actorUserId: actor.id,
+      })
+    } catch (error) {
+      uploadedPoaUnblockError = error instanceof Error ? error.message : String(error)
+      automationDecision.warnings.push('Väntande leverantörsbyte kunde inte startas om automatiskt. Starta om det från kundkortet.')
+    }
+  }
+
   const syncSummary = siteId
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
@@ -512,6 +584,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
       poaArchivePath: poaArchive?.path ?? null,
       poaArchiveSha256: poaArchive?.sha256 ?? null,
       poaArchiveError,
+      contractId,
+      companyStaffUpload: companyStaff,
+      uploadedPoaUnblock,
+      uploadedPoaUnblockError,
       archivedDocumentIds,
       revokedPowerOfAttorneyIds,
       createdGridOwnerRequestIds,
@@ -566,6 +642,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     switchRequestId ? `Switch request: ${switchRequestId}.` : null,
     switchOutboundId ? `Switch outbound: ${switchOutboundId}.` : null,
     switchEdielMessageId ? `Ediel Z03 skapades automatiskt: ${switchEdielMessageId}.` : null,
+    uploadedPoaUnblockMessage(uploadedPoaUnblock),
     automationDecision.warnings.length
       ? `Begränsningar: ${automationDecision.warnings.join(' ')}`
       : null,

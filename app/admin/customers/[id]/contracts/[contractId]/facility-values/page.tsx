@@ -4,6 +4,7 @@ import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import {
   readOpenContractFacilityConflict,
   WRITE_BACK_FIELD_LABELS,
+  WRITE_BACK_PROTECTION_TEXT,
 } from '@/lib/customer-contracts/contractFacilityWriteBack'
 import { SIGNATURE_INVITATION_HELD_WARNING } from '@/lib/customer-contracts/contractTemplateStaff'
 import { assertContractTenant, loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
@@ -15,6 +16,9 @@ export const dynamic = 'force-dynamic'
 // Plan §11 phase 2: after a contract was sent, facility values that differ from what the
 // site already has are not overwritten silently. Staff confirm them here or keep the stored
 // values; the values shown are the ones recorded on the conflict row in the database.
+// Owner decision 2026-12-20: a value the grid owner verified, or one on a signed contract,
+// can be overwritten here too; the page says so on each such row and the overwrite is
+// audited with the reason.
 
 export default async function ContractFacilityValuesPage({
   params,
@@ -32,6 +36,9 @@ export default async function ContractFacilityValuesPage({
   const issueId = isUuid(query.issue ?? '') ? String(query.issue) : null
   const conflict = issueId ? await readOpenContractFacilityConflict({ companyId, customerId, contractId, issueId }) : null
   const signatureHref = `/admin/customers/${customerId}/contracts/${contractId}/signature`
+  const protectedRows = conflict?.conflicts.filter((entry) => entry.protections.length > 0) ?? []
+  const verifiedRows = protectedRows.some((entry) => entry.protections.includes('grid_owner_verified'))
+  const signedRows = protectedRows.some((entry) => entry.protections.includes('contract_signed'))
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
@@ -64,22 +71,48 @@ export default async function ContractFacilityValuesPage({
           <>
             <p className="mt-2 text-sm leading-6 text-slate-700">
               Uppgifterna i avtalet skiljer sig från det som redan är sparat på anläggningen. Välj vilka uppgifter som ska gälla.
-              Ett värde som nätägaren har verifierat ändras aldrig härifrån.
             </p>
+            {protectedRows.length ? (
+              <div role="note" className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+                <p className="font-semibold">Skyddade värden</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {verifiedRows ? <li>Minst ett sparat värde är verifierat av nätägaren. Skriv bara över det om du vet att nätägarens uppgift är fel eller inaktuell.</li> : null}
+                  {signedRows ? <li>Avtalet är redan signerat. En ändring gäller uppgifter som kunden har signerat.</li> : null}
+                </ul>
+                <p className="mt-1">Om du sparar avtalets uppgifter loggas de gamla och nya värdena med orsaken.</p>
+              </div>
+            ) : null}
             <table className="mt-4 w-full text-left text-sm">
               <thead className="text-slate-500">
                 <tr>
                   <th scope="col" className="py-2 pr-3 font-medium">Uppgift</th>
                   <th scope="col" className="py-2 pr-3 font-medium">Sparat på anläggningen</th>
-                  <th scope="col" className="py-2 font-medium">I avtalet</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">I avtalet</th>
+                  <th scope="col" className="py-2 font-medium">Skydd</th>
                 </tr>
               </thead>
               <tbody>
                 {conflict.conflicts.map((entry) => (
                   <tr key={entry.field} className="border-t border-slate-100">
                     <th scope="row" className="py-2 pr-3 font-medium text-slate-800">{WRITE_BACK_FIELD_LABELS[entry.field]}</th>
-                    <td className="py-2 pr-3 font-mono text-slate-700">{entry.stored}</td>
-                    <td className="py-2 font-mono text-slate-950">{entry.entered}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-700">
+                      {entry.stored ?? '—'}
+                      {entry.pointStored ? (
+                        <span className="block font-sans text-xs text-slate-600">Mätpunkten: <span className="font-mono">{entry.pointStored}</span></span>
+                      ) : null}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-slate-950">{entry.entered}</td>
+                    <td className="py-2 text-slate-800">
+                      {entry.protections.length ? (
+                        <ul className="space-y-1">
+                          {entry.protections.map((protection) => (
+                            <li key={protection} className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">
+                              {WRITE_BACK_PROTECTION_TEXT[protection]}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <span className="text-slate-500">—</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -91,7 +124,7 @@ export default async function ContractFacilityValuesPage({
                   <input type="hidden" name="contract_id" value={contractId} />
                   <input type="hidden" name="issue_id" value={conflict.issueId} />
                   <button className="rounded-2xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800">
-                    Spara avtalets uppgifter på anläggningen
+                    {protectedRows.length ? 'Bekräfta och skriv över med avtalets uppgifter' : 'Spara avtalets uppgifter på anläggningen'}
                   </button>
                 </form>
                 <form action={keepContractFacilityValuesAction}>

@@ -17,6 +17,8 @@ type PoaLike = Record<string, unknown>;
 type Props = {
   customerId: string;
   isPlatformAdmin?: boolean;
+  /** Plan §11 decision 4: company staff with masterdata.write upload the fullmakt here too. */
+  canUploadPowerOfAttorney?: boolean;
   readiness: CustomerOpsReadiness;
   acceptances: CustomerLegalAcceptance[];
   documents: CustomerDocument[];
@@ -137,6 +139,7 @@ function ReadinessBox({
 export default function CustomerLegalReadinessCard({
   customerId,
   isPlatformAdmin = false,
+  canUploadPowerOfAttorney,
   readiness,
   acceptances,
   documents,
@@ -145,6 +148,7 @@ export default function CustomerLegalReadinessCard({
   powersOfAttorney = [],
 }: Props) {
   const latestTimeline = timeline.slice(0, 10);
+  const canUpload = canUploadPowerOfAttorney ?? isPlatformAdmin;
   const display = (labels: Record<string, string>, value: string, fallback: string) => labels[value] ?? (isPlatformAdmin ? value || fallback : fallback);
   const renderTimeline = (event: CustomerOpsTimelineEvent) => {
     const eventLabel = event.source === 'communication_log'
@@ -274,7 +278,7 @@ export default function CustomerLegalReadinessCard({
       <section className="min-w-0 rounded-2xl border border-slate-200 p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-black text-slate-950">Fullmakt</h3>
-          {isPlatformAdmin ? <Link
+          {canUpload ? <Link
             href={`/admin/customers/${customerId}?tab=authorization-documents`}
             className="rounded-2xl border border-slate-300 px-3 py-1.5 text-xs font-black text-slate-800 hover:bg-slate-50"
           >
@@ -289,7 +293,9 @@ export default function CustomerLegalReadinessCard({
         </div>
         {powersOfAttorney.length === 0 ? (
           <p className="mt-3 text-sm font-semibold text-slate-600">
-            Fullmakt saknas. Be en behörig handläggare registrera kundens fullmakt.
+            {canUpload
+              ? "Fullmakt saknas. Ladda upp kundens signerade fullmakt eller skicka en fullmaktslänk."
+              : "Fullmakt saknas. Be en behörig handläggare registrera kundens fullmakt."}
           </p>
         ) : (
           <div role="region" aria-label="Fullmakter" tabIndex={0} className="mt-4 grid max-h-96 gap-3 overflow-y-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">

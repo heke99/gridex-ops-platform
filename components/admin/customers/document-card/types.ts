@@ -12,6 +12,10 @@ export type CustomerAuthorizationDocumentsCardProps = {
   meteringPoints: MeteringPointRow[]
   documents: CustomerAuthorizationDocumentRow[]
   powersOfAttorney: PowerOfAttorneyRow[]
+  /** Plan §11 decision 4: company staff get the fullmakt-only upload form. */
+  companyStaff?: boolean
+  /** Plan §11 decision 3: contracts a fullmakt can be bound to (same customer). */
+  contracts?: Array<{ id: string; siteId: string | null; label: string }>
 }
 
 export type RelationsResponse = {
