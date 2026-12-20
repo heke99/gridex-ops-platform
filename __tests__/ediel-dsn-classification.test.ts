@@ -140,7 +140,7 @@ describe('DSN classification before EDIFACT extraction', () => {
     const multi = "UNB+UNOC:3+ONE+TWO+261210:1010+R'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66'UNT+3+1'UNH+2+PRODAT:D:97A:UN:E2SE6A'BGM+Z03'UNT+3+2'UNZ+2+R'"
     const insert = vi.fn()
     mocks.from.mockImplementation((table: string) => {
-      const data = table === 'inbound_email_messages' ? [{ id: 'legacy', environment: 'test' }]
+      const data = table === 'inbound_email_messages' ? [{ id: 'legacy', received_at: '2026-10-25T01:02:03Z', environment: 'test' }]
         : table === 'ediel_messages' ? [] : table === 'inbound_ediel_parse_results' ? [
           { id: 'sibling', inbound_email_message_id: 'legacy', raw_payload: edi },
           { id: 'held', inbound_email_message_id: 'legacy', raw_payload: multi },
@@ -152,6 +152,7 @@ describe('DSN classification before EDIFACT extraction', () => {
       }
     })
     await expect(ensureDiagnosticEdielMessagesForInboundEmails(['legacy'])).resolves.toEqual([])
+    expect(mocks.from).toHaveBeenCalledWith('inbound_ediel_parse_results')
     expect(insert).not.toHaveBeenCalled()
   })
   it.each([listEdielMessageIdsForInboundEmails, ensureDiagnosticEdielMessagesForInboundEmails])(
@@ -248,7 +249,7 @@ describe('DSN classification before EDIFACT extraction', () => {
         insert: vi.fn((rows: Array<Record<string, unknown>>) => { inserting = true; inserted.push(...rows); return query }),
         then: (resolve: (value: unknown) => unknown) => {
           let data: Array<Record<string, unknown>>
-          if (table === 'inbound_email_messages') data = [{ id: 'existing', environment: 'test', raw_email: edi }, { id: 'new', environment: 'production', raw_email: edi }, { id: 'dsn', raw_email: report() }]
+          if (table === 'inbound_email_messages') data = [{ id: 'existing', environment: 'test', raw_email: edi }, { id: 'new', received_at: '2026-10-25T01:02:03Z', environment: 'production', raw_email: edi }, { id: 'dsn', raw_email: report() }]
           else if (table === 'inbound_ediel_parse_results') data = [{ id: 'parse-new', inbound_email_message_id: 'new', company_id: 'company-a', raw_payload: edi, message_family: 'PRODAT' }].filter((row) => values.includes(row.inbound_email_message_id))
           else if (table === 'ediel_messages') data = inserting ? [{ id: 'created' }] : [
             { id: 'newest-existing', inbound_email_message_id: 'existing', environment: 'test', direction: 'inbound' },
@@ -284,7 +285,7 @@ describe('DSN classification before EDIFACT extraction', () => {
   })
   it('preserves an already mislabelled historical diagnostic without reusing or replacing it', async () => {
     mocks.from.mockImplementation((table: string) => {
-      const rows = table === 'inbound_email_messages' ? [{id: 'parent', environment: 'production', raw_email: edi}]
+      const rows = table === 'inbound_email_messages' ? [{id: 'parent', received_at: '2026-10-25T01:02:03Z', environment: 'production', raw_email: edi}]
         : table === 'ediel_messages' ? [{id: 'historic', inbound_email_message_id: 'parent', environment: 'test', direction: 'inbound'}] : null
       if (!rows) throw new Error(`Unexpected diagnostic query: ${table}`)
       return {
@@ -319,5 +320,39 @@ describe('DSN classification before EDIFACT extraction', () => {
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ matchStatus: 'dsn_transport_review' }))
     expect(mocks.tenant).not.toHaveBeenCalled()
     expect(mocks.from).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('physical receipt time during diagnostic replay', () => {
+  const instant = '2026-10-25T02:05:11.123456+02:00'
+  it.each([true, false])('keeps only proven receipt instants with parsed source = %s', async (parsed) => {
+    const mail = [instant, null, '2026-02-30T00:00:00Z'].map((received_at, index) => ({
+      id: 'mail-' + index, company_id: 'company', environment: 'test', received_at,
+      created_at: '2026-12-01T00:00:00Z', raw_email: edi,
+    }))
+    const inserted: Array<Record<string, unknown>> = []
+    mocks.from.mockImplementation((table: string) => {
+      let columns = '*'
+      let ids = mail.map(row => row.id)
+      const query = {
+        select(selected: string) { columns = selected; return query },
+        in(_key: string, values: string[]) { ids = values; return query },
+        order() { return query },
+        insert(rows: Array<Record<string, unknown>>) { inserted.push(...rows); return query },
+        then(resolve: (result: unknown) => unknown) {
+          const rows = table === 'inbound_email_messages' ? mail.filter(row => ids.includes(row.id))
+            : table === 'inbound_ediel_parse_results' && parsed ? ids.map(id => ({
+              id: 'parse-' + id, inbound_email_message_id: id, company_id: 'company',
+              message_family: 'PRODAT', message_code: 'Z01', raw_payload: edi,
+            })) : []
+          const data = rows.map(row => Object.fromEntries(Object.entries(row)
+            .filter(([key]) => columns === '*' || columns.split(',').includes(key))))
+          return Promise.resolve({ data, count: data.length, error: null }).then(resolve)
+        },
+      }
+      return query
+    })
+    await ensureDiagnosticEdielMessagesForInboundEmails(mail.map(row => row.id))
+    expect(inserted.map(row => [row.inbound_email_message_id, row.message_received_at])).toEqual([['mail-0', instant]])
   })
 })

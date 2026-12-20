@@ -18,6 +18,7 @@ import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorag
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
 
 type VerifiedImapTransport = {
@@ -1252,20 +1253,27 @@ function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
       heldInterchange(original.mime.rawEdifactPayload)))
 }
 
-async function readDiagnosticInboundEnvironments(ids: string[]): Promise<Map<string, EdielEnvironment>> {
+async function readDiagnosticInboundEnvironments(ids: string[]) {
   const environments = new Map<string, EdielEnvironment>()
-  if (!ids.length) return environments
+  const receipts = new Map<string, string>()
+  if (!ids.length) return { environments, receipts }
   const { data, error } = await supabaseService.from('inbound_email_messages')
-    .select(`id,environment,ediel_mailboxes(environment),match_status,raw_email,raw_edifact_payload,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
+    .select(`id,received_at,environment,ediel_mailboxes(environment),match_status,raw_email,raw_edifact_payload,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
   if (error) throw error
   const rows = new Map(((data ?? []) as Array<Record<string, unknown>>).map(row => [row.id, row]))
   for (const id of ids) {
     const row = rows.get(id)
     if (!row || holdInboundDiagnostic(row)) continue
     const environment = readRetainedInboundEnvironment(row)
-    if (environment) environments.set(id, environment)
+    if (!environment) continue
+    environments.set(id, environment)
+    // Existing messages remain visible. New diagnostics require the physical
+    // instant, including sub-millisecond precision, from the original mail.
+    if (typeof row.received_at === 'string' && parseSourceReceiptInstant(row.received_at) !== null) {
+      receipts.set(id, row.received_at)
+    }
   }
-  return environments
+  return { environments, receipts }
 }
 
 type ExistingInboundEdielMessage = {
@@ -1334,7 +1342,7 @@ async function listEdielMessagesForNonDsnInboundEmails(
 export async function listEdielMessageIdsForInboundEmails(
   inboundEmailMessageIds: string[],
 ): Promise<string[]> {
-  const environments = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
   const messages = await listEdielMessagesForNonDsnInboundEmails([...environments.keys()])
   return listScopedExistingEdielMessageIds(messages, environments)
 }
@@ -1361,7 +1369,7 @@ export async function listRecentParsedInboundEmailIds(limit = 50): Promise<strin
 export async function ensureDiagnosticEdielMessagesForInboundEmails(
   inboundEmailMessageIds: string[],
 ): Promise<string[]> {
-  const environments = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
   const ids = [...environments.keys()]
   if (!ids.length) return []
 
@@ -1372,7 +1380,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       .map((row) => row.inbound_email_message_id)
       .filter((value): value is string => Boolean(value)),
   );
-  const missingIds = ids.filter((id) => !existingInboundIds.has(id));
+  const missingIds = ids.filter((id) => receipts.has(id) && !existingInboundIds.has(id));
   if (missingIds.length === 0) return existingIds;
 
   const parsedSources = await readDiagnosticParses(missingIds, 'create')
@@ -1432,7 +1440,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
         : "business_blocked",
       processing_status: row.company_id ? "received" : "tenant_unresolved",
       inbound_email_message_id: row.inbound_email_message_id,
-      message_received_at: nowIso(),
+      message_received_at: receipts.get(inboundId),
       parsed_at: nowIso(),
       failure_reason: row.company_id
         ? null
@@ -1475,6 +1483,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       const inboundId = typeof row.id === "string" ? row.id : null;
       const environment = readRetainedInboundEnvironment(row)
       if (!inboundId || !environment || environment !== environments.get(inboundId)) continue
+      if (!missingPayloadIds.includes(inboundId) || row.received_at !== receipts.get(inboundId)) continue
       const attachments = attachmentsByEmail.get(inboundId) ?? [];
       const smimeAttachment = attachments.find((attachment) => {
         const mimeType = String(attachment.mime_type ?? "").toLowerCase();
@@ -1522,7 +1531,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
         business_match_status: "business_blocked",
         processing_status: securityStatus === "decrypt_failed" ? "smime_decrypt_failed" : "missing_payload",
         inbound_email_message_id: inboundId,
-        message_received_at: row.received_at ?? row.created_at ?? nowIso(),
+        message_received_at: row.received_at,
         parsed_at: nowIso(),
         failure_reason: reason,
       });
