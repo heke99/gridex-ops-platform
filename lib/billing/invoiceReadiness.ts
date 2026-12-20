@@ -4,7 +4,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
-import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { evaluateMeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
 import {
   companyAllowsEstimatedMeteringValues,
   evaluateMeteringCompletenessForMonth,
@@ -541,7 +541,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   if (contractIds.length > 0) {
     const contractResult = await supabaseService
       .from('customer_contracts')
-      .select('id,company_id,customer_id,status,customer_site_id,site_id,contract_price_snapshot_id,price_area_used,price_snapshot,metadata,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_address_same_as_site,vat_rate,export_blocked,export_block_reason,billing_blocker_reasons')
+      .select('id,company_id,customer_id,contract_type,status,customer_site_id,site_id,contract_price_snapshot_id,price_area_used,price_snapshot,metadata,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_address_same_as_site,vat_rate,export_blocked,export_block_reason,billing_blocker_reasons')
       .eq('company_id', input.companyId)
       .in('id', contractIds)
     if (contractResult.error) throw contractResult.error
@@ -593,7 +593,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   if (meteringPointIds.length > 0) {
     const meterResult = await supabaseService
       .from('metering_points')
-      .select('id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,price_area_code,bidding_zone_code')
+      .select('id,company_id,customer_id,reading_frequency,site_id,customer_site_id,meter_point_id,metering_point_id,price_area_code,bidding_zone_code')
       .eq('company_id', input.companyId)
       .in('id', meteringPointIds)
     if (meterResult.error) throw meterResult.error
@@ -618,6 +618,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
 
   if (captureIds && (paymentTerms.dueDays === null || !/^[0-9]{1,9}$/.test(String(paymentTerms.dueDays)))) return false
+  const resolutionByUnderlay = new Map<string, ReturnType<typeof evaluateMeteringResolutionRequirement>>()
   const candidateConfigurations: Array<{ hash: string; snapshot: JsonRecord }> = []
   for (const underlay of underlays) {
     const underlayId = String(underlay.id ?? 'okänt')
@@ -637,6 +638,19 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       '',
     )
     const snapshot = snapshotId ? snapshotsById.get(snapshotId) ?? null : null
+    if (meterId && contract && customerId && contract.customer_id === customerId) {
+      const locked = snapshot?.contract_id === contract.id ? object(snapshot.snapshot_json) : {}
+      const lockedInterval = firstText([locked], ['interval_resolution', 'pricing.interval_resolution'])
+      resolutionByUnderlay.set(underlayId, evaluateMeteringResolutionRequirement({
+        meteringPointId: meterId,
+        readingFrequency: typeof meter?.reading_frequency === 'string' ? meter.reading_frequency : null,
+        contract: {
+          id: contract.id,
+          contract_type: firstText([locked, contract], ['contract_type']),
+          price_snapshot: lockedInterval || locked.contract_type ? locked : contract.price_snapshot,
+        },
+      }))
+    }
     const canonicalArea = resolveCanonicalBillingPriceArea({
       underlayPriceArea: underlay.price_area,
       contract: contract as JsonRecord | null,
@@ -807,37 +821,30 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const payload = row.payload && typeof row.payload === 'object' ? (row.payload as Record<string, unknown>) : {}
     return Boolean(payload.estimate) || Boolean(payload.reconciliation_of)
   }
+  // The final debit may belong to a terminated contract. Never substitute
+  // a successor customer's current contract at the same metering point.
   const meteringPoints = underlays
     .filter((row) => !isEstimateFlow(row))
-    .map((row) => ({
-      meteringPointId: typeof row.metering_point_id === 'string' ? row.metering_point_id : '',
-      expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
-      expectedPeriod: typeof row.billing_period_start === 'string' && typeof row.billing_period_end === 'string'
-        ? { start: row.billing_period_start, end: row.billing_period_end }
-        : undefined,
-    }))
+    .map((row) => {
+      const meteringPointId = String(row.metering_point_id ?? '')
+      const requirement = resolutionByUnderlay.get(String(row.id))
+      return {
+        meteringPointId,
+        requiredResolution: requirement?.contractResolution ?? null,
+        meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
+        expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
+        expectedPeriod: typeof row.billing_period_start === 'string' && typeof row.billing_period_end === 'string'
+          ? { start: row.billing_period_start, end: row.billing_period_end }
+          : undefined,
+      }
+    })
     .filter((entry) => entry.meteringPointId)
   if (meteringPoints.length > 0) {
-    const [allowEstimated, requirements] = await Promise.all([
-      companyAllowsEstimatedMeteringValues(input.companyId),
-      loadMeteringResolutionRequirements({
-        companyId: input.companyId,
-        meteringPointIds: meteringPoints.map((entry) => entry.meteringPointId),
-        onDate: `${billingMonth}-01`,
-      }),
-    ])
     meteringCompleteness = await evaluateMeteringCompletenessForMonth({
       companyId: input.companyId,
       billingMonth,
-      meteringPoints: meteringPoints.map((entry) => {
-        const requirement = requirements.get(entry.meteringPointId)
-        return {
-          ...entry,
-          requiredResolution: requirement?.contractResolution ?? null,
-          meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
-        }
-      }),
-      allowEstimatedValues: allowEstimated,
+      meteringPoints,
+      allowEstimatedValues: await companyAllowsEstimatedMeteringValues(input.companyId),
     })
     for (const issue of meteringCompleteness.issues) {
       if (issue.severity === 'blocked') {

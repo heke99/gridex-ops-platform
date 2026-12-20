@@ -19,10 +19,10 @@ const store = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-vi.mock('@/lib/metering/contractMeteringResolution', () => ({ loadMeteringResolutionRequirements: async () => new Map() }))
+const completeness = vi.hoisted(() => vi.fn(async () => ({ issues: [] })))
 vi.mock('@/lib/metering/validation', () => ({
   companyAllowsEstimatedMeteringValues: async () => false,
-  evaluateMeteringCompletenessForMonth: async () => ({ issues: [] }),
+  evaluateMeteringCompletenessForMonth: completeness,
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
@@ -157,4 +157,26 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect(readiness.issues.map(issue => issue.code)).toContain('delivery_not_started')
     expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
   })
+})
+
+it.each([
+  ['hour', 'quarter_hour', 'hour', false],
+  ['quarter_hour', 'monthly', 'quarter_hour', true],
+  [null, 'quarter_hour', 'hour', false],
+] as const)('uses the ended contract and its locked resolution %s with meter %s', async (locked, reading, resolution, mismatch) => {
+  Object.assign(store.tables.customer_contracts[0], { contract_type: 'variable_hourly', metering_point_id: 'point-a' })
+  Object.assign(store.tables.metering_points[0], { reading_frequency: reading })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: locked } })
+  store.tables.customer_contracts.push({
+    id: 'contract-b', company_id: companyId, customer_id: 'customer-b', metering_point_id: 'point-a',
+    status: 'active', contract_type: 'fixed', starts_at: '2026-11-01',
+  })
+  completeness.mockClear()
+  await evaluate()
+  expect(completeness).toHaveBeenCalledWith(expect.objectContaining({
+    companyId,
+    meteringPoints: [expect.objectContaining({
+      meteringPointId: 'point-a', requiredResolution: resolution, meterCannotDeliver: mismatch,
+    })],
+  }))
 })
