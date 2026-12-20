@@ -1795,6 +1795,15 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       if (mode === 'first' || mode === 'replay') await expect(run).resolves.toEqual({ state: 'separate_energy_review', sourceId, meterValueId })
       else if (mode === 'held') await expect(run).resolves.toEqual({ state: 'separate_peak_review', sourceId })
       else await expect(run).rejects.toThrow(mode === 'error' ? 'e66_separate_peak_review_failed:stale' : 'e66_separate_peak_review_receipt_invalid')
+      const decisions = io.from.mock.calls.flatMap(([table],index)=>table === 'ediel_inbound_business_decisions'
+        ? [io.from.mock.results[index].value] : [])
+      const confirmed = mode === 'first' || mode === 'replay' || mode === 'held'
+      expect(decisions).toHaveLength(confirmed ? 1 : 0)
+      if (confirmed) {
+        expect(decisions[0].update).toHaveBeenCalledWith(expect.objectContaining({ decision_status: 'pending_review' }))
+        expect(Object.fromEntries(decisions[0].eq.mock.calls)).toEqual({ company_id: message.company_id,
+          ediel_message_id: message.id, message_family: 'UTILTS', message_code: 'E66', decision_status: 'ready_to_answer' })
+      }
       expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_commit_e66_qualification_v1')).toHaveLength(1)
       expect(io.ack).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ackFamily: 'CONTRL', outcome: 'positive' }))
       expect(io.timers).toHaveBeenCalledBefore(io.ack)

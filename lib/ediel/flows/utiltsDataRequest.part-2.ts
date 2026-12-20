@@ -500,8 +500,12 @@ async function processInboundUtiltsMessageOnce(params: {
     const prepared = await prepareCurrentContracts()
     const pair = separatePeakReviewPair(message.raw_payload, prepared)
     if (pair) {
-      // Preserve both physical IDEs and bind them to the exact source. The
-      // queue owns all writes, including the independent energy observation.
+      // The queue owns the physical IDEs and the independent energy observation.
+      if (message.id !== params.edielMessageId || runtimeSourceMessage.id !== message.id ||
+          companyId !== message.company_id || runtimeSourceMessage.environment !== message.environment ||
+          message.direction !== 'inbound' || message.message_code !== 'E66') {
+        throw new Error('e66_peak_review_scope_required')
+      }
       const command = prepareUtiltsPersistenceRpcArguments({
         actorUserId, companyId, environment: runtimeSourceMessage.environment, sourceMessageId: runtimeSourceMessage.id,
         messageCode, rawPayload: runtimeSourceMessage.raw_payload ?? '', contracts: prepared,
@@ -514,6 +518,9 @@ async function processInboundUtiltsMessageOnce(params: {
       const id = await params.holdDurableE66SeparatePeakReview(
         canonicalAssessmentId, pair.transactionId, pair.energyTransactionId, command.p_transactions,
       )
+      // Both validated receipts require review, including a hold without a meter value.
+      const { holdE66PeakDecision } = await import('@/lib/ediel/inboundBusinessDecision')
+      await holdE66PeakDecision(message)
       return {
         message, matchedDataRequest: canonicalLinks.matchedDataRequest, ackIds, internalReviewRequired: true,
         separatePeakReview: id ? 'energy_recorded' : 'held',
