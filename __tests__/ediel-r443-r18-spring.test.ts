@@ -1,3 +1,4 @@
+import { measurementQuarter } from '@/lib/ediel/operations/messages166'
 import { parseMeteringObservations } from '@/lib/ediel/utilts/meteringObservationParser'
 import { parseUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
@@ -103,14 +104,14 @@ describe('R18 spring E66 SQL persistence', () => {
   afterEach(async () => { await db.exec('rollback') })
 
 
-  it('stores adjacent fixed-market-time spring quarters and preserves report receipt separately', async () => {
+  it('stores adjacent fixed-market-time spring quarters and separates registration and receipt from independent report evidence', async () => {
     await db.exec('begin')
     const original=energyHandoffMessage('2027-03-28',company)
     // DTM+735 +0100 fixes the measurement and registration wall clock.
     // The local civil clock jumps from 01:59 to 03:00. Receipt occurs two minutes after reporting.
-    const head=original.raw_payload!.split("SEQ++1'")[0].replace('260831:1811','270328:0345')
-      .replace('202703281811','202703280245').replace('?+0200:406','?+0100:406')
-      .replace('202607010000202607010015','202703280145202703280215').replace('202607010020','202703280245')
+    const head=original.raw_payload!.split("SEQ++1'")[0].replace('260831:1811','270328:0343')
+      .replace('202703281811','202703280240').replace('?+0200:406','?+0100:406')
+      .replace('202607010000202607010015','202703280145202703280215').replace('202607010020','202703280230')
     const prefix = head + "SEQ++1'QTY+136:2'SEQ++2'QTY+136:3'"
     const raw=prefix+"UNT+"+(prefix.split("UNH+")[1].split("'").length)+"+1'UNZ+1+260831181101'"
     await db.exec('create function public.ediel_is_qualified_retention_transition_v1(public.ediel_messages,public.ediel_messages) returns boolean language sql as $$select false$$')
@@ -141,9 +142,9 @@ describe('R18 spring E66 SQL persistence', () => {
     expect((await publicPersist(raw,args.p_transactions))[0]).toMatchObject({idempotentReplay:true})
     expect(await effects()).toEqual({receipts:1,acks:1,series:1,values:2,contracts:1})
     await db.exec('commit;begin')
-    const read=await db.query<{at:Date,quantity:string,received:Date,registered:Date,local_report:string,contract:typeof contracts[number]}>(`
+    const read=await db.query<{at:Date,quantity:string,received:Date,registered:Date,local_registration:string,contract:typeof contracts[number]}>(`
        select v.reading_at at,v.quantity::text quantity,m.message_received_at received,s.registration_date registered,
-       to_char(s.registration_date at time zone 'Europe/Stockholm','YYYY-MM-DD HH24:MI') local_report,
+       to_char(s.registration_date at time zone 'Europe/Stockholm','YYYY-MM-DD HH24:MI') local_registration,
        gridex_utilts_binding.stored_contract_v1(m.company_id,m.id,s.source_transaction_reference) contract
        from public.ediel_messages m join public.meter_reading_series s on s.source_ediel_message_id=m.id and s.company_id=m.company_id
        join public.meter_reading_values v on v.series_id=s.id and v.company_id=s.company_id
@@ -153,8 +154,19 @@ describe('R18 spring E66 SQL persistence', () => {
       expect(row.at.toISOString()).toBe(expected[i].periodStart)
       expect(row.quantity).toBe(String(i+2))
       expect(row.contract.observations[i]).toMatchObject(expected[i])
-      expect(row.registered.toISOString()).toBe(new Date(reportedAt).toISOString())
-      expect(row.local_report).toBe('2027-03-28 03:45')
+      expect(row.registered.toISOString()).toBe('2027-03-28T01:30:00.000Z')
+      expect(row.local_registration).toBe('2027-03-28 03:30')
+      // Neither DTM+597, DTM+137, UNB nor receipt is a reporting event.
+      // This separate fixture only checks the scoped review of the stored quarters.
+      const scope = { companyId: company, environment, caseId: row.contract.transactionId,
+        legalPartyId: '91100', objectId: '735999260731000007' } as const
+      const report = { ...scope, at: reportedAt, reference: 'synthetic-report' }
+      const wall = i === 0 ? '2027-03-28T01:45:00' : '2027-03-28T02:00:00'
+      expect(measurementQuarter(scope, wall, report)).toEqual({
+        start: row.at.toISOString(), end: row.contract.observations[i].periodEnd, reportedAt,
+      })
+      expect(measurementQuarter(scope, wall, { ...report, reference: '' })).toBeNull()
+      expect(measurementQuarter(scope, wall, { ...report, companyId: 'other' })).toBeNull()
       expect(row.received.toISOString()).toBe('2027-03-28T01:47:00.000Z')
     }
   }, 30000)
