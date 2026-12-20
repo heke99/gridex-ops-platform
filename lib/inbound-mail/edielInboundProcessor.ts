@@ -40,7 +40,7 @@ import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
 import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
 import { planOmbudContrl } from '@/lib/ediel/ack/ombudContrl'
-import { qualifyDuplicateContrl } from './duplicateContrlPlan'
+import { persistProdatParse } from './duplicateContrlPlan'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
 
@@ -207,7 +207,8 @@ async function observeInterchangeService(input: {
   const mismatched = stored && (stored.id !== input.inboundEmailMessageId ||
     stored.sender !== input.parsed.senderEdielId || stored.reference !== input.parsed.interchangeReference)
   const reuse = mismatched ? null : await findInterchangeReferenceReuse({
-    requireSuccessfulRead: true, requireStoredMatch: Boolean(stored), inboundEmailMessageId: input.inboundEmailMessageId,
+    requireSuccessfulRead: true, requireStoredMatch: Boolean(stored), allowUnindexedSource: !stored,
+    inboundEmailMessageId: input.inboundEmailMessageId,
     environment: input.environment, senderEdielId: input.parsed.senderEdielId,
     interchangeReference: input.parsed.interchangeReference }).catch(() => null)
   if (reuse === null) return {
@@ -675,19 +676,20 @@ export async function processInboundEmailMessage(input: {
     ? planFelMottagareAperak({ rawPayload: parsed.rawPayload, tenantStatus: tenant.status, legalReceiverUnknown: true,
       receivedAt: text(row.received_at) ?? text(row.created_at), interchangeReference: buildEdielInterchangeReference() })
     : null
-  const service = tenant.companyId && posts.length === 1 && parsed.messageFamily === 'PRODAT'
-    && !recovery && !splitParentId && objectValue(interchangeService.ombudContrl).status === 'planned'
-    ? await qualifyDuplicateContrl({ companyId: tenant.companyId, inboundEmailMessageId: input.inboundEmailMessageId,
-      current: interchangeService, observeAt })
-    : interchangeService
-  const parseResultId = await createParseResult({
+  const insert = (service: Record<string, unknown>, firstId?: string) => createParseResult({
     inboundEmailMessageId: input.inboundEmailMessageId,
     companyId: tenant.companyId,
     parsed,
     tenantResolution: tenant.shared,
     recoveredSmime: Boolean(recovery),
     interchangeService: felMottagare ? { ...service, felMottagareAperak: felMottagare } : service,
+    ...(firstId ? { firstId } : {}),
   })
+  const parseResultId = tenant.companyId && posts.length === 1 && parsed.messageFamily === 'PRODAT'
+    && !recovery && !splitParentId && objectValue(interchangeService.ombudContrl).status === 'planned'
+    ? await persistProdatParse({ companyId: tenant.companyId, inboundEmailMessageId: input.inboundEmailMessageId,
+      current: interchangeService, observeAt, insert })
+    : await insert(interchangeService)
 
   if (tenant.status !== 'resolved' || !tenant.companyId) {
     const unresolvedTenantStatus = tenant.status === 'ambiguous' ? 'ambiguous' : 'unassigned'
@@ -788,6 +790,11 @@ export async function processInboundEmailMessage(input: {
     }
   }
 
+  // The later delivery may be the first job picked up. A technical
+  // duplicate must not take ownership of the business original.
+  const reuse = parsed.messageFamily === 'PRODAT' && !splitParentId && Array.isArray(interchangeService.findings)
+    && interchangeService.findings.some(f => objectValue(f).defectId === 'A-UNB-DUBBLETT' && objectValue(f).mode === 'aktiv')
+  const duplicateGuard = reuse ? { duplicateReceivedAt: text(row.received_at) } : {}
   const safeMatch = outboundMatch.status === 'matched'
   const matchStatus = environmentGate ? TEST_ENVIRONMENT_MATCH_STATUS : safeMatch ? 'matched' : outboundMatch.status
 
@@ -801,6 +808,7 @@ export async function processInboundEmailMessage(input: {
         environment,
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
+        ...duplicateGuard,
         parsed,
         outboundMatch,
         meteringPointMatch,
@@ -817,6 +825,7 @@ export async function processInboundEmailMessage(input: {
         meteringPointMatch,
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
+        ...duplicateGuard,
         actorUserId: input.actorUserId ?? null,
         tenantResolution: tenant.shared,
       })
@@ -827,6 +836,7 @@ export async function processInboundEmailMessage(input: {
         environment,
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
+        ...duplicateGuard,
         parsed,
         outboundMatch,
         meteringPointMatch,

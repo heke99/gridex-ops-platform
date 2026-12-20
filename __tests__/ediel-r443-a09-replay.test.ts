@@ -128,7 +128,10 @@ const observations:Row[]=[]
 async function exists(table:'inbound_email_messages'|'ediel_messages',key:unknown){
   return (await db.query('select 1 from public.'+table+' where id=$1',[key])).rows.length>0
 }
-it('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status and UCI plans across minutes',async()=>{
+it.each([false,true])('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status and UCI plans across minutes (later mail processed first=%s)',async reversed=>{
+  vi.clearAllMocks()
+  saved=null
+  for(const rows of [mails,messages,parses,events,effects,observations,io.commits]) rows.length=0
   db=new PGlite()
   const actor=input.actorUserId,company=input.companyId,other=id(99)
   try {
@@ -196,10 +199,28 @@ it('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status
       ediel_mailboxes:{id:id(19),company_id:null,environment:'test',metadata:{scope:'platform_shared'}}})
     return run(mailId)
   }
-  expect(await arrive(firstMail,'2026-10-01T08:00:00Z')).toMatchObject({status:'processed',companyId:input.companyId})
+  // The second physical delivery is picked up before the first. Its parse
+  // is retained for retry, but it cannot take ownership of the original.
+  const sourceMail = (mailId:string,at:string,uid:number) => {
+    const mime=['MIME-Version: 1.0','Content-Type: text/plain','',original.raw_payload].join('\r\n')
+    return {id:mailId,company_id:null,environment:'test',mailbox_id:id(19),received_at:at,updated_at:at,
+      raw_email:mime,body_text:original.raw_payload,raw_edifact_payload:original.raw_payload,has_attachments:false,
+      imap_uid_validity:17,imap_uid:uid,imap_account_scope:'a'.repeat(64),imap_folder:'INBOX',
+      received_at_source:'imap_internal_date',raw_mailbox_bytes_sha256:digest(mime),raw_message_sha256:digest(mime),
+      sender_ediel_id:'90001',interchange_reference:'ORIGINAL',match_payload:{},
+      ediel_mailboxes:{id:id(19),company_id:null,environment:'test',metadata:{scope:'platform_shared'}}}
+  }
+  if(reversed){
+    mails.push(sourceMail(firstMail,'2026-10-01T08:00:00Z',51),sourceMail(input.inboundEmailMessageId,'2026-10-01T08:15:00Z',52))
+    await expect(run(input.inboundEmailMessageId)).rejects.toThrow('inbound_duplicate_original_pending')
+    expect(parses).toHaveLength(1)
+    expect([messages,events,effects,observations,io.commits]).toEqual([[],[],[],[],[]])
+    expect(io.smtp).not.toHaveBeenCalled()
+  }
+  expect(await (reversed?run(firstMail):arrive(firstMail,'2026-10-01T08:00:00Z'))).toMatchObject({status:'processed',companyId:input.companyId})
   expect(effects).toMatchObject([{filters:{id:id(15),company_id:input.companyId},update:{status:'business_response_received'}}])
   const prior=JSON.parse(JSON.stringify(messages))
-  expect(await arrive(input.inboundEmailMessageId,'2026-10-01T08:15:00Z')).toMatchObject({status:'protocol_response_prepared',companyId:input.companyId})
+  expect(await (reversed?run(input.inboundEmailMessageId):arrive(input.inboundEmailMessageId,'2026-10-01T08:15:00Z'))).toMatchObject({status:'protocol_response_prepared',companyId:input.companyId})
   expect(observations.map(r=>[r.classification,r.isReplay])).toEqual([['first_reception',false],['protocol_duplicate',false]])
   const state={mails,messages,parses,events,effects,saved,commits:io.commits}
   await db.query('insert into proof_snapshot values ($1::jsonb)',[JSON.stringify(state)])
@@ -224,7 +245,7 @@ it('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status
   expect((await db.query('select id from gridex_ediel_inbound_receptions.response_requests')).rows).toEqual([{id:observations[1].responseRequestId}])
   expect(saved).toEqual(persisted.saved)
   expect(effects).toEqual(persisted.effects)
-  expect(parses.slice(0,2)).toEqual(persisted.parses)
+  expect(parses.slice(0,reversed?3:2)).toEqual(persisted.parses)
   expect(events).toHaveLength(1)
   expect(effects).toHaveLength(1)
   expect(io.task).not.toHaveBeenCalled()
@@ -235,38 +256,43 @@ it('PROV.A09 persist, reload, replay duplicate, compare source-bound 103, status
   const draft=(io.commits[0].p_draft as {rawPayload:string}).rawPayload
   for(const segment of ['DTM+178:202610010915:203','RFF+ACW:DOC','ERC+40::260','FTX+AAO++103::260+Dubblett av meddelandet',
     'RFF+Z07:735123456789012345','RFF+LI:ORIGINAL-LI']) expect(draft).toContain(segment)
-  expect(parses.map(row=>row.inbound_email_message_id)).toEqual([firstMail,input.inboundEmailMessageId,input.inboundEmailMessageId])
+  const order=[firstMail,input.inboundEmailMessageId,input.inboundEmailMessageId]
+  if(reversed)order.unshift(input.inboundEmailMessageId)
+  expect(parses.map(row=>row.inbound_email_message_id)).toEqual(order)
+  const firstIndex=reversed?1:0
   for(const [index,row] of parses.entries()){
     const report=row.validation_report as {interchangeService:{ombudContrl:{rawPayload:string;rawPayloadSha256:string}}}
     const plan=report.interchangeService.ombudContrl
     expect(plan).toMatchObject({status:'planned',dispatch:'technical_endpoint_contrl',sent:false,
-      outcome:index?'negative':'positive',rejectingDefectIds:index?['A-UNB-DUBBLETT']:[]})
+      outcome:index!==firstIndex?'negative':'positive',rejectingDefectIds:index!==firstIndex?['A-UNB-DUBBLETT']:[]})
     expect(plan.rawPayloadSha256).toBe(digest(plan.rawPayload))
     expect(tokenizeEdifact(plan.rawPayload).segments.filter(s=>s.tag==='UCI').map(s=>s.raw))
-      .toEqual(['UCI+ORIGINAL+90001:ZZ:S+90002:ZZ:R+'+(index?'4':'1')])
+      .toEqual(['UCI+ORIGINAL+90001:ZZ:S+90002:ZZ:R+'+(index!==firstIndex?'4':'1')])
   }
   const bytes=(row:Row)=>(row.validation_report as {interchangeService:{ombudContrl:{rawPayload:string}}}).interchangeService.ombudContrl.rawPayload
-  expect(bytes(parses[2]),'CONTRL draft for same duplicate after +17 min').toEqual(bytes(parses[1]))
+  const duplicates=parses.filter(row=>row.inbound_email_message_id===input.inboundEmailMessageId)
+  expect(duplicates).toHaveLength(reversed?3:2)
+  expect(new Set(duplicates.map(bytes)).size,'CONTRL draft for same duplicate after +17 min').toBe(1)
   // The protected retry may use just the time of the prior qualified plan.
   // Never reuse raw bytes or proceed to the business or 103 ports on drift.
-  const stored = (parses[1].validation_report as {interchangeService:{ombudContrl:Row}}).interchangeService
+  const stored = (duplicates[0].validation_report as {interchangeService:{ombudContrl:Row}}).interchangeService
   const retained = stored.ombudContrl
   for (const mismatch of [{mailboxId:id(18)}, {environment:'production'}, {sourceSha256:'0'.repeat(64)},
-      {sent:true}, {rawPayload:bytes(parses[0])}, {rawPayloadSha256:digest(bytes(parses[0]))},
+      {sent:true}, {rawPayload:bytes(parses[firstIndex])}, {rawPayloadSha256:digest(bytes(parses[firstIndex]))},
       {plannedAt:'2026-10-01T08:18:00.000Z'}, {plannedAt:null}]) {
     stored.ombudContrl = {...retained,...mismatch}
     await expect(run(input.inboundEmailMessageId)).rejects.toThrow('inbound_reuse_source_changed')
-    expect(parses).toHaveLength(3)
+    expect(parses).toHaveLength(order.length)
     expect(effects).toHaveLength(1)
     expect(io.commits).toHaveLength(1)
   }
   stored.ombudContrl = retained
   // Replaying the first mail after the duplicate arrived now finds a second
   // UNB. Conversely the earlier mail may disappear from the live lookup.
-  await expect(run(firstMail)).rejects.toThrow('inbound_reuse_source_changed')
+  if(!reversed)await expect(run(firstMail)).rejects.toThrow('inbound_reuse_source_changed')
   mails.splice(mails.findIndex(mail => mail.id === firstMail), 1)
   await expect(run(input.inboundEmailMessageId)).rejects.toThrow('inbound_reuse_source_changed')
-  expect(parses).toHaveLength(3)
+  expect(parses).toHaveLength(order.length)
   expect(effects).toHaveLength(1)
   expect(io.commits).toHaveLength(1)
   }finally{vi.useRealTimers();await db.close()}

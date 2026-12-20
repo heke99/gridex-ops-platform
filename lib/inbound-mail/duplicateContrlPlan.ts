@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 type Report = Record<string, unknown>
@@ -9,21 +10,42 @@ function record(value: unknown): Report {
 // PROV.A09. A retry of the same physical duplicate must not change UNB time
 // under the same technical reference. Only the time is reused, never a stored
 // decision, route or payload. Recheck the envelope before persisting a report.
-export async function qualifyDuplicateContrl(input: {
+// The first parse of this physical mail has one PK, shared by manual
+// processing and workers. A collision never grants read access to that row.
+function firstParseId(mail: string): string {
+  const id = createHash('sha256').update('gridex/prodat/first-parse/v1:').update(mail).digest()
+  id[6] = (id[6] & 15) | 0x80 // UUIDv8
+  id[8] = (id[8] & 63) | 0x80
+  const hex = id.subarray(0, 16).toString('hex')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
+export async function persistProdatParse(input: {
   companyId: string
   inboundEmailMessageId: string
   current: Report
   observeAt: (at: Date) => Promise<Report>
-}): Promise<Report> {
+  insert: (service: Report, firstId?: string) => Promise<string>
+}): Promise<string> {
   const plan = record(input.current.ombudContrl)
   const duplicate = Array.isArray(plan.rejectingDefectIds) && plan.rejectingDefectIds.includes('A-UNB-DUBBLETT')
-  const { data, error } = await tenantSelect(input.companyId, 'inbound_ediel_parse_results',
-    'company_id,inbound_email_message_id,validation_report')
+  const history = () => tenantSelect(input.companyId, 'inbound_ediel_parse_results',
+    'id,company_id,inbound_email_message_id,validation_report')
     .eq('inbound_email_message_id', input.inboundEmailMessageId)
-    .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1)
+  const { data, error } = await history().order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1)
   if (error || !Array.isArray(data) || data.length > 1) throw new Error('interchange_reception_unproven')
-  if (!data.length) return input.current
-  const prior = record(data[0])
+  let prior: Report
+  if (!data.length) {
+    const id = firstParseId(input.inboundEmailMessageId)
+    try {
+      return await input.insert(input.current, id)
+    } catch (conflict) {
+      if (!conflict || typeof conflict !== 'object' || !('code' in conflict) || conflict.code !== '23505') throw conflict
+      const winner = await history().eq('id', id).limit(1)
+      if (winner.error || winner.data?.length !== 1 || record(winner.data[0]).id !== id) throw new Error('inbound_reuse_source_changed')
+      prior = record(winner.data[0])
+    }
+  } else prior = record(data[0])
   if (prior.company_id !== input.companyId || prior.inbound_email_message_id !== input.inboundEmailMessageId) {
     throw new Error('inbound_reuse_source_changed')
   }
@@ -32,7 +54,7 @@ export async function qualifyDuplicateContrl(input: {
   // the first parse. Neither event authorizes changing a persisted decision.
   const wasDuplicate = Array.isArray(saved.rejectingDefectIds) && saved.rejectingDefectIds.includes('A-UNB-DUBBLETT')
   if (duplicate !== wasDuplicate) throw new Error('inbound_reuse_source_changed')
-  if (!duplicate) return input.current
+  if (!duplicate) return input.insert(input.current)
   const at = new Date(typeof saved.plannedAt === 'string' ? saved.plannedAt : NaN)
   if (saved.status !== 'planned' || saved.sent !== false || saved.outcome !== 'negative'
     || saved.dispatch !== 'technical_endpoint_contrl' || !Number.isFinite(at.getTime()) || at.toISOString() !== saved.plannedAt
@@ -46,5 +68,5 @@ export async function qualifyDuplicateContrl(input: {
     || verified.rawPayloadSha256 !== saved.rawPayloadSha256 || verified.rawPayload !== saved.rawPayload) {
     throw new Error('inbound_reuse_source_changed')
   }
-  return checked
+  return input.insert(checked)
 }
