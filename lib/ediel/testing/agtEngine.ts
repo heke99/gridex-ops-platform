@@ -954,6 +954,27 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
       ? await findActiveAgtRunForDefinition(params.companyId, definition)
       : null
 
+  // Check every persisted reply before linking any step or creating a draft.
+  // The lookup is per original, but distinct transaction references can yield
+  // several active replies of one family, including opposite outcomes.
+  const existingAcks = await listBusinessAckMessagesForSource({ sourceMessageId: sourceMessage.id, companyId: params.companyId, environment: sourceMessage.environment, actorUserId: params.actorUserId })
+  const reusable = new Map<EdielAgtAckPlanItem, EdielMessageRow>()
+  for (const item of plan) {
+    if (item.ackFamily === 'UTILTS_ERR') continue // Qualified separately by prepareSourceAckDraft.
+    const candidates = existingAcks.filter(ack =>
+      ack.message_family === item.ackFamily && ack.status !== 'cancelled' && ack.status !== 'failed')
+    if (!candidates.length) continue
+    const [reply] = candidates
+    if (candidates.length !== 1 || !reply.id || reply.company_id !== params.companyId ||
+        reply.environment !== 'test' || reply.test_flag !== 1 || reply.direction !== 'outbound' ||
+        reply.related_message_id !== sourceMessage.id || reply.ack_outcome !== item.outcome ||
+        !sourceMessage.sender_ediel_id || !sourceMessage.receiver_ediel_id ||
+        reply.sender_ediel_id !== sourceMessage.receiver_ediel_id || reply.receiver_ediel_id !== sourceMessage.sender_ediel_id) {
+      throw new Error('AGT-kvittensen kan inte entydigt knytas till originalet och det förväntade svaret.')
+    }
+    reusable.set(item, reply)
+  }
+
   if (definition && activeRun) {
     const sourceStep = findStep(definition, {
       actor: 'portal',
@@ -977,15 +998,10 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
     })
   }
 
-  const existingAcks = await listBusinessAckMessagesForSource({ sourceMessageId: sourceMessage.id, companyId: params.companyId, environment: sourceMessage.environment, actorUserId: params.actorUserId })
   const created: EdielMessageRow[] = []
 
   for (const item of plan) {
-    const alreadyExists = item.ackFamily==='UTILTS_ERR'?undefined:existingAcks.find((ack) =>
-      ack.message_family === item.ackFamily &&
-      ack.status !== 'cancelled' &&
-      ack.status !== 'failed'
-    )
+    const alreadyExists = reusable.get(item)
     const prepared = item.ackFamily === 'UTILTS_ERR'
       ? await prepareSourceAckDraft({ actorUserId: params.actorUserId, sourceMessage, ackFamily: 'UTILTS_ERR',
           messageText: item.messageText ?? 'E14' })

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { createEdielSupplierAgtResponsesForInbound } from "@/lib/ediel/testing/agtEngine";
 import { getEdielAgtSupplier2026ACase } from "@/lib/ediel/testing/agtRegistry";
 
 const io = vi.hoisted(() => ({ ack: vi.fn(), existing: vi.fn(), source: vi.fn(), attach: vi.fn(), event: vi.fn(), runs: vi.fn(), create: vi.fn(), poll: vi.fn(), runtime: vi.fn() }));
@@ -21,8 +22,12 @@ import { pollAgtMailboxForCaseAction } from "@/app/admin/ediel/agt/actions";
 vi.mock("@/lib/ediel/systemTestSettings",()=>({requireEdielSystemTestRuntimeContext:async()=>({
   companyId:"A",testSuite:"AGT",actorEdielId:"11111",testPortalEdielId:"22222",
 })}))
-const parties={raw_payload:"UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'",
+const parties={message_received_at:"2026-12-20T09:00:00.000001Z",raw_payload:"UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'",
   sender_ediel_id:"22222",receiver_ediel_id:"11111"}
+const reply = { company_id: "A", related_message_id: "in", direction: "outbound", status: "draft",
+  environment: "test", test_flag: 1, sender_ediel_id: "11111", receiver_ediel_id: "22222" };
+const positiveContrl = { ...reply, id: "ack1", message_family: "CONTRL", ack_outcome: "positive" };
+const negativeAperak = { ...reply, id: "ack2", message_family: "APERAK", ack_outcome: "negative" };
 const testCase = getEdielAgtSupplier2026ACase("L1")!;
 const matching = { id: "run", company_id: "A", approval_version: testCase.approvalVersion, status: "running",
   environment: "test", environment_type: "agt_test", is_stale: false, actor_role: testCase.roleCode,
@@ -66,8 +71,8 @@ it("recovers a partial L2 draft sequence without recreating CONTRL", async () =>
     message_family: fixture.messageFamily, message_code: fixture.messageCode };
   io.source.mockResolvedValue(source);
   io.poll.mockResolvedValue([source]);
-  const contrl = { id: "ack1", message_family: "CONTRL", status: "draft" };
-  const aperak = { id: "ack2", message_family: "APERAK", status: "draft" };
+  const contrl = positiveContrl;
+  const aperak = negativeAperak;
   io.existing.mockResolvedValueOnce([]).mockResolvedValueOnce([contrl]);
   io.ack.mockResolvedValueOnce(contrl).mockRejectedValueOnce(new Error("draft interrupted")).mockResolvedValueOnce(aperak);
   const form = new FormData();
@@ -86,8 +91,8 @@ it("restores a missing outbound link before acknowledging a completed AGT draft 
     message_family: "PRODAT", message_code: "Z04" };
   io.source.mockResolvedValue(source);
   io.poll.mockResolvedValue([source]);
-  io.existing.mockResolvedValue([{ id: "ack1", message_family: "CONTRL", status: "draft" },
-    { id: "ack2", message_family: "APERAK", status: "draft" }]);
+  io.existing.mockResolvedValue([positiveContrl,
+    negativeAperak]);
   let interrupted = true;
   let other = false;
   io.attach.mockImplementation(async link => {
@@ -132,3 +137,38 @@ it.each([false,true])("skips newer foreign and malformed mailbox entries before 
  expect(io.attach.mock.calls.map(([p])=>[p.edielMessageId,p.testRunId,p.companyId]))
    .toEqual([["in","run","A"],["in","run","A"]])
 })
+
+function prepareL2() {
+  io.runs.mockResolvedValue([{ ...matching, business_code: "Z04", test_case_code: "L2" }]);
+  io.source.mockResolvedValue({ ...parties, id: "in", status: "received", created_at: "2026-12-20T09:00:01Z",
+    company_id: "A", test_flag: 1, environment: "test", direction: "inbound", message_family: "PRODAT", message_code: "Z04" });
+  return createEdielSupplierAgtResponsesForInbound({ companyId: "A", actorUserId: "operator",
+    sourceMessageId: "in", testCaseCode: "L2", testRunId: "run" });
+}
+
+it.each([
+  [positiveContrl, { ...positiveContrl, id: "other", transaction_reference: "other" }, negativeAperak],
+  [positiveContrl, negativeAperak, { ...negativeAperak, id: "other", ack_outcome: "positive" }],
+  [{ ...negativeAperak, id: "other", ack_outcome: "positive" }, negativeAperak, positiveContrl],
+  [{ ...positiveContrl, ack_outcome: "negative" }, negativeAperak],
+  [positiveContrl, { ...negativeAperak, ack_outcome: "positive" }],
+  [positiveContrl, { ...negativeAperak, sender_ediel_id: "33333" }],
+  [{ ...positiveContrl, receiver_ediel_id: "33333" }, negativeAperak],
+  [positiveContrl, { ...negativeAperak, test_flag: 0 }],
+  [positiveContrl, { ...negativeAperak, company_id: "B" }],
+  [positiveContrl, { ...negativeAperak, related_message_id: "different" }],
+].map(messages => ({ messages })))("refuses an unsafe L2 replay before any draft or link ($#)", async ({ messages }) => {
+  io.existing.mockResolvedValue(messages);
+  await expect(prepareL2()).rejects.toThrow("AGT-kvittensen");
+  expect(io.ack).not.toHaveBeenCalled();
+  expect(io.attach).not.toHaveBeenCalled();
+  expect(io.event).not.toHaveBeenCalled();
+});
+
+it("recovers both planned L2 links in the presence of cancelled and failed attempts", async () => {
+  io.existing.mockResolvedValue([{ ...negativeAperak, id: "old", status: "cancelled" },
+    { ...positiveContrl, id: "failed", status: "failed" }, negativeAperak, positiveContrl]);
+  await expect(prepareL2()).resolves.toEqual([positiveContrl, negativeAperak]);
+  expect(io.attach.mock.calls.map(([link]) => link.edielMessageId)).toEqual(["in", "ack1", "ack2"]);
+  expect(io.ack).not.toHaveBeenCalled();
+});
