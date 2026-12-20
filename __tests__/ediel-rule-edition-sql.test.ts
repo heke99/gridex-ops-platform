@@ -101,6 +101,13 @@ function nastaDag(datum: string): string {
   return d.toISOString().slice(0, 10)
 }
 
+// Build the same full registry once for both the hash check and the simulated
+// newer edition. Keep the readiness test focused on the real SQL transition.
+let currentEdition: ReturnType<typeof generator.buildEdition>
+beforeAll(() => {
+  currentEdition = generator.buildEdition(root)
+}, 60_000)
+
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;`)
@@ -117,7 +124,7 @@ afterAll(async () => {
 describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
   it('den senast publicerade utgåvan är lika med registrets (--check)', () => {
     expect(generator.checkPublished(root)).toEqual([])
-    expect(generator.buildEdition(root)).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
+    expect(currentEdition).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
   })
 
   it('databasens gällande utgåva har registrets datahash och källhash', async () => {
@@ -324,7 +331,7 @@ describe('beredskapen kräver att DB:s datahash är registrets editionDataHash',
     expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'match', databaseDataHash: editionDataHash() })
     await db.exec('begin')
     try {
-      const nyare = { ...generator.buildEdition(root), editionDataHash: 'd'.repeat(64) }
+      const nyare = { ...currentEdition, editionDataHash: 'd'.repeat(64) }
       await db.exec(generator.renderBlock(nyare))
       expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'database_newer', databaseDataHash: 'd'.repeat(64), codeDataHash: editionDataHash() })
     } finally {
