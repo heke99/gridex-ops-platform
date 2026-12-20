@@ -1,4 +1,5 @@
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import type { UtiltsConsumptionContract } from '@/lib/ediel/utilts/consumptionContract'
 import type {
@@ -255,11 +256,15 @@ export async function createGridOwnerDataRequest(input: {
   // needs (month / hour / quarter-hour), capped by what the meter delivers.
   let resolutionPayload: Record<string, unknown> = {}
   if (input.requestScope === 'meter_values' && input.meteringPointId && !input.requestPayload?.requested_resolution) {
+    // Resolve the contract on the Swedish delivery day without changing the UTC period key.
+    const start = input.requestedPeriodStart
     const requirement = (
       await loadMeteringResolutionRequirements({
         companyId,
         meteringPointIds: [input.meteringPointId],
-        onDate: input.requestedPeriodStart?.slice(0, 10) ?? null,
+        onDate: start && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(start)
+          ? stockholmDateForInstant(start)
+          : start?.slice(0, 10) ?? null,
       })
     ).get(input.meteringPointId)
     if (requirement) {
