@@ -1,0 +1,95 @@
+// masterplan-free: plan 20261219 avtalsmallar step D (product key for the contract templates).
+import { describe, expect, it } from 'vitest'
+import {
+  CONTRACT_DOCUMENT_PRODUCT_KEYS,
+  contractDocumentMixShares,
+  contractDocumentProductKey,
+} from '@/lib/customer-contracts/documentProduct'
+
+const mix = (spot: number, portfolio: number, fixed: number) => ({
+  snapshot_json: {
+    portfolio_method: {
+      mix_shares: { spot_weight_percent: spot, portfolio_weight_percent: portfolio, fixed_weight_percent: fixed },
+    },
+  },
+})
+
+describe('contractDocumentProductKey: single-type contracts', () => {
+  it.each([
+    ['fixed', 'fastpris'],
+    ['variable_hourly', 'timpris'],
+    ['hourly_spot', 'timpris'],
+    ['variable_quarterly', 'kvartspris'],
+    ['variable_monthly', 'rorligt_manadspris'],
+    ['variable', 'rorligt_manadspris'],
+    ['variable_spot', 'rorligt_manadspris'],
+    ['spot', 'rorligt_manadspris'],
+  ])('%s → %s, whatever the snapshot says', (contractType, key) => {
+    expect(contractDocumentProductKey({ contract_type: contractType }, null)).toEqual({ key, reason: null })
+    expect(contractDocumentProductKey({ contract_type: contractType }, mix(50, 0, 50))).toEqual({ key, reason: null })
+  })
+
+  it('every key in the table is a known template product', () => {
+    expect(CONTRACT_DOCUMENT_PRODUCT_KEYS).toEqual(['fastpris', 'timpris', 'kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat'])
+  })
+
+  it.each([
+    [null, 'Avtalet saknar avtalstyp.'],
+    ['', 'Avtalet saknar avtalstyp.'],
+    ['manual_override', 'Ett manuellt avtal utan prismodell har ingen avtalsmall.'],
+    ['something_else', 'Avtalstypen something_else har ingen avtalsmall.'],
+  ])('%s → no template, with a reason', (contractType, reason) => {
+    expect(contractDocumentProductKey({ contract_type: contractType }, null)).toEqual({ key: null, reason })
+  })
+})
+
+describe('contractDocumentProductKey: mixed and portfolio contracts', () => {
+  it.each([
+    ['mixed', mix(50, 0, 50), 'mixpris_fast'],
+    ['mixed', mix(30, 70, 0), 'mixpris_forvaltat'],
+    ['portfolio', mix(20, 80, 0), 'mixpris_forvaltat'],
+  ])('%s with shares → %s', (contractType, snapshot, key) => {
+    expect(contractDocumentProductKey({ contract_type: contractType }, snapshot)).toEqual({ key, reason: null })
+  })
+
+  it.each([
+    ['mixed', mix(40, 30, 30), 'blandningen stöds inte av mallarna'],
+    ['mixed', mix(0, 50, 50), 'utan rörlig andel'],
+    ['mixed', mix(100, 0, 0), 'bara rörlig andel'],
+    ['portfolio', mix(0, 100, 0), 'Förvaltat pris utan rörlig andel'],
+    ['portfolio', mix(50, 0, 50), 'fast andel'],
+    ['portfolio', mix(100, 0, 0), 'utan förvaltad andel'],
+    ['mixed', null, 'saknar andelar'],
+    ['portfolio', {}, 'saknar andelar'],
+  ])('%s %j → no template', (contractType, snapshot, reason) => {
+    const product = contractDocumentProductKey({ contract_type: contractType }, snapshot as Record<string, unknown> | null)
+    expect(product.key).toBeNull()
+    expect(product.reason).toContain(reason)
+  })
+})
+
+describe('contractDocumentMixShares', () => {
+  it('reads the portfolio method first, then a legacy mix object', () => {
+    expect(contractDocumentMixShares(mix(30, 70, 0))).toEqual({ spotPercent: 30, portfolioPercent: 70, fixedPercent: 0, source: 'portfolio_method' })
+    expect(contractDocumentMixShares({ mix: { spot_weight_percent: '60', fixed_weight_percent: '40' } }))
+      .toEqual({ spotPercent: 60, portfolioPercent: null, fixedPercent: 40, source: 'mix' })
+  })
+
+  it('falls back to the snapshot row columns, then to base components without adding price areas up', () => {
+    expect(contractDocumentMixShares({ spot_weight_percent: 50, fixed_weight_percent: 50, snapshot_json: {} }))
+      .toEqual({ spotPercent: 50, portfolioPercent: null, fixedPercent: 50, source: 'snapshot_columns' })
+    expect(contractDocumentMixShares({
+      snapshot_json: {
+        base_price_components_snapshot: [
+          { source_type: 'spot', weight_percent: 40 },
+          { source_type: 'fixed', weight_percent: 60, price_area: 'SE3' },
+          { source_type: 'fixed', weight_percent: 60, price_area: 'SE4' },
+        ],
+      },
+    })).toEqual({ spotPercent: 40, portfolioPercent: 0, fixedPercent: 60, source: 'base_components' })
+  })
+
+  it('ignores weights outside 0..100', () => {
+    expect(contractDocumentMixShares({ mix: { spot_weight_percent: 150, fixed_weight_percent: -5 } }).source).toBeNull()
+  })
+})
