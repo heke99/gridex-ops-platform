@@ -18,7 +18,7 @@ beforeEach(() => {
   maybeSingle.mockResolvedValue({ data: { id, attachments: [attachment()] }, error: null })
 })
 it('denies tenant admins before querying attachment bytes', async () => {
-  access.mockResolvedValue({ guard: { isPlatformAdmin: false } })
+  access.mockResolvedValue({ guard: { isPlatformAdmin: false, userId: actor } })
   expect((await run()).status).toBe(403); expect(from).not.toHaveBeenCalled()
 })
 it('returns verified original bytes only as a private sandboxed download', async () => {

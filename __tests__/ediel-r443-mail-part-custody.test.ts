@@ -233,7 +233,7 @@ it.each([false, true])(
     const get = (part: number) =>
       GET(new Request('https://example.invalid'), { params: Promise.resolve({ id, part: String(part) }) })
     for (const companyId of ['company-a', 'company-b']) {
-      access.mockResolvedValue({ guard: { companyId, isPlatformAdmin: false } })
+      access.mockResolvedValue({ guard: { companyId, userId: '22222222-2222-4222-8222-222222222222', isPlatformAdmin: false } })
       for (const part of [2, 3]) expect((await get(part)).status).toBe(403)
     }
     access.mockResolvedValue({ guard: { isPlatformAdmin: true, userId: id } })
