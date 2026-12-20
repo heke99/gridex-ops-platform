@@ -41,7 +41,7 @@ import {PRODAT_FIXTURE_COMPANY,prodatFixtureAckResult,prodatFixtureSourceRpc,wit
 import {permissionAckMessage as message,permissionAckObject as object,alphabets,characteristic} from './fixtures/prodat-permission-ack'
 import type {EdielAperakApplicationError} from '@/lib/ediel/ack'
 beforeEach(()=>{state.retain=false;state.effects=[];state.drafts=[];state.events=[];state.registryFailure=false;state.sourceReceiptFailure=false})
-const run=(message:EdielMessageRow)=>{state.message=withProdatFixtureInsertContext({...message,status:'received',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:message.id})}
+const run=(message:EdielMessageRow,agt=true)=>{state.message=withProdatFixtureInsertContext({...message,status:'received',parsed_payload:agt?{fileEngine:{mode:'agt'}}:{}} as EdielMessageRow);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:message.id})}
 for(const a of alphabets)for(const [code,status,end,field] of [['Z14',"x:+",null,'322'],['Z15','A74',"x:+",'324'],['Z18',null,'X99','324']] as const)it(`persist/reload own field diagnosis and hold conflicting dual reference ${code}/${a.join('')}`,async()=>{
  const m=message(code,'S17',status,end,a);await run(m)
  const report=JSON.parse(JSON.stringify(state.message.validation_report)) as {responsePlan:{family:string;applicationErrors?:EdielAperakApplicationError[]}[]}
@@ -55,7 +55,7 @@ for(const a of alphabets)for(const [code,status,end,field] of [['Z14',"x:+",null
  expect(state.message.raw_payload).toBe(m.raw_payload);expect(state.message.validation_report).toMatchObject({applicationDecision:'rejected'})
 })
 for(const [code,reason,status,end] of [['Z14','Z96','A76',null],['Z15','Z24','A74','E37'],['Z18','S17',null,'E37']] as const)it(`persisted positive ${code}/${reason}/${end}`,async()=>{
- await run(message(code,reason,status,end));expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted',prodatProcessingDisposition:{kind:'continue'}})
+ await run(message(code,reason,status,end),false);expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted',prodatProcessingDisposition:{kind:'continue'}})
  // Z14/Z15 positives need the native permission effect, which the declared
  // unit port does not apply; Z18 sends its dual-reference ERC100 (P16B resolved).
  const aperaks=state.drafts.filter(d=>d.messageFamily==='APERAK').map(d=>String(d.rawPayload))
@@ -64,7 +64,7 @@ for(const [code,reason,status,end] of [['Z14','Z96','A76',null],['Z15','Z24','A7
 })
 it('false322/324 remains accepted through stored response and raw evidence',async()=>{
  const body=object('Z13'),refs=body.findIndex(segment=>segment[0]==='RFF')
- const m=message('Z13','S17',null,null,alphabets[0],[...body.slice(0,refs),...characteristic('Z23','X99'),...characteristic('Z25','X99'),...body.slice(refs)]);await run(m)
+ const m=message('Z13','S17',null,null,alphabets[0],[...body.slice(0,refs),...characteristic('Z23','X99'),...characteristic('Z25','X99'),...body.slice(refs)]);await run(m,false)
  expect(state.message.raw_payload).toBe(m.raw_payload);expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted',prodatProcessingDisposition:{kind:'continue'}})
  expect(state.drafts.map(d=>d.rawPayload).join('')).toContain('ERC+100::260')
 })
@@ -115,4 +115,42 @@ it.each([false,true])('R14 holds inbound processing with retained CONTRL %s', as
     payload: expect.objectContaining({prodatProcessingDisposition: state.message.validation_report?.prodatProcessingDisposition}),
   }))
   expect(state.effects).toEqual([])
+})
+it('AGT without an attached run cannot approve a permission response through the ordinary Z18 path',async()=>{
+ await run(message('Z18','S17',null,'E37'))
+ expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted'})
+ expect(state.drafts.map(d=>d.messageFamily)).toEqual(['CONTRL'])
+ expect(state.effects).toEqual(['actor-auto'])
+ expect(state.events).toContainEqual(expect.objectContaining({eventStatus:'warning',
+   payload:expect.objectContaining({actorTestingGlobalHook:true,reviewRequired:true,authorizesBusinessEffects:false})}))
+})
+
+it.each([['retained',true],['repair',true],['retained',false],['repair',false]] as const)('does not count %s ACKs as created in the gate audit (AGT=%s)',async (kind,agt)=>{
+ const original=message('Z18','S17',null,'X99')
+ state.retain=true
+ const receive=()=>{
+  state.message=withProdatFixtureInsertContext({...original,status:'received',parsed_payload:{
+    ...(agt?{fileEngine:{mode:'agt'}}:{}),inboundEnvironmentGate:{businessEffects:'suppressed'},
+  }} as EdielMessageRow)
+  return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:original.id})
+ }
+ const gates=()=>state.events.flatMap(e=>{
+  const p=e.payload as Record<string,unknown>
+  return p?.inboundEnvironmentGate==='test_environment_store_and_acknowledge_only'?[p.createdAckMessageIds]:[]
+ })
+ await receive()
+ expect(gates()).toEqual([['CONTRL','APERAK']])
+ const prepared=await import('@/lib/ediel/ack/prepareSourceAckDraft')
+ const writes=vi.spyOn(outbox,'createOutboxItem').mockResolvedValue(null)
+ const spy=vi.spyOn(prepared,'prepareSourceAckDraft').mockImplementation(async p=>{
+  const draft=state.drafts.find(d=>d.messageFamily===p.ackFamily)!
+  const ack=prodatFixtureAckResult({...p,draft})
+  return {kind:'existing',message:{...ack,status:kind==='repair'?'draft':'sent'} as EdielMessageRow,queueRepair:kind==='repair'}
+ })
+ try {
+  await receive()
+  expect(writes.mock.calls.map(([p])=>p.message.message_family)).toContain('APERAK')
+  expect(gates()).toEqual([['CONTRL','APERAK'],[]])
+  expect(state.effects).toEqual(agt?['actor-auto','actor-auto']:[])
+ } finally {spy.mockRestore();writes.mockRestore()}
 })

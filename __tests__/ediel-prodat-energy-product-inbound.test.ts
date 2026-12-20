@@ -28,9 +28,9 @@ import {withProdatFixtureInsertContext} from './helpers/prodatInboundSourceFixtu
 
 import {permissionMessage} from './fixtures/prodat-energy-product'
 beforeEach(()=>{p16bBlockedAperaks.length=0;state.effects=[];state.drafts=[];state.events=[];state.registryFailure=false})
-const run=(message:EdielMessageRow)=>{state.message=withProdatFixtureInsertContext({...message,status:'received',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:message.id})}
+const run=(message:EdielMessageRow,agt=true)=>{state.message=withProdatFixtureInsertContext({...message,status:'received',parsed_payload:agt?{fileEngine:{mode:'agt'}}:{}} as EdielMessageRow);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:message.id})}
 for(const code of ['Z13','Z14'])for(const energy of [null,'INVALID','8716867000030'])it(`persists own ${code}/${energy} diagnosis and enforces full96A response grammar`,async()=>{
- await run(permissionMessage(code,'S17',energy))
+ await run(permissionMessage(code,'S17',energy),energy!=='8716867000030')
  const erc=energy===null?'41':energy==='INVALID'?'42':null
  expect(state.message.validation_report).toMatchObject({applicationDecision:erc?'rejected':'accepted',prodatProcessingDisposition:{kind:'continue'},responsePlan:expect.arrayContaining([expect.objectContaining({family:'APERAK',outcome:erc?'negative':'positive'})])})
  const report=JSON.parse(JSON.stringify(state.message.validation_report)) as {responsePlan:{family:string;applicationErrors?:{fieldCode:string;ercCode:string}[]}[]}
@@ -58,7 +58,7 @@ for(const code of ['Z13','Z14'])for(const energy of [null,'INVALID','87168670000
 })
 it('false extra506 persists no negative or hold and preserves raw evidence through staging',async()=>{
  const wire=raw([...head(),...own('1','735123456789012345','CASE'),...characteristic('Z14','INVALID',4)],'Z01')
- await run(source(wire));expect(state.message.raw_payload).toBe(wire);expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted',prodatProcessingDisposition:{kind:'continue'}})
+ await run(source(wire),false);expect(state.message.raw_payload).toBe(wire);expect(state.message.validation_report).toMatchObject({applicationDecision:'accepted',prodatProcessingDisposition:{kind:'continue'}})
  expect(state.drafts.length).toBeGreaterThan(0);expect(state.drafts.every(d=>d.messageFamily==='CONTRL')).toBe(true)
  expect(state.effects).toContain('business');expect(state.effects).not.toContain('facility')
 })
@@ -70,4 +70,13 @@ it('independent own fourth242 diagnosis survives false506 while full96A holds du
  expectOwnReferencePair(state.drafts.filter(d=>d.messageFamily==='APERAK').map(d=>String(d.rawPayload)))
  expect(state.events.some(event=>String(event.message).includes('UNSM_MESSAGE_STRUCTURE_INVALID'))).toBe(false)
  expect(wire).toContain('ERC+42::260');expect(wire).not.toContain('ERC+100::260');expect(state.message.validation_report.prodatProcessingDisposition).toMatchObject({kind:'continue'})
+})
+it('AGT without an attached run cannot take the ordinary Z01 business path',async()=>{
+ const wire=raw([...head(),...own('1','735123456789012345','CASE'),...characteristic('Z14','INVALID',4)],'Z01')
+ await run(source(wire))
+ expect(state.message.raw_payload).toBe(wire)
+ expect(state.effects).toEqual(['actor-auto'])
+ expect(state.drafts.map(d=>d.messageFamily)).toEqual(['CONTRL'])
+ expect(state.events).toContainEqual(expect.objectContaining({eventStatus:'warning',
+   payload:expect.objectContaining({actorTestingGlobalHook:true,reviewRequired:true,authorizesBusinessEffects:false})}))
 })
