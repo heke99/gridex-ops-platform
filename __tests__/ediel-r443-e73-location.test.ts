@@ -210,7 +210,12 @@ it('FK-U-F-065-1-04/E73', ({ task }) => {
 })
 
 // AV07, U §3.3. Simulated agreement rows are separate from the message.
-const db = vi.hoisted(() => ({ from: vi.fn() }))
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+const bulk=vi.hoisted(()=>({create:vi.fn(),send:vi.fn()}))
+vi.mock('server-only',()=>({}))
+vi.mock('@/lib/cis/db',()=>({createGridOwnerDataRequest:bulk.create}))
+vi.mock('@/lib/ediel/orchestrator',()=>({prepareAndQueueUtiltsE73:bulk.send}))
+vi.mock('@/lib/tenant/scope',()=>({assertUserCanOperateCompany:async()=>undefined}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: db }))
 describe('AV07 E73 object and requested type', () => {
   const companyId = '00000000-0000-4000-8000-000000000001'
@@ -351,6 +356,12 @@ describe('AV07 live source selection with synthetic database ports', () => {
     } }
   const identity = { companyId, environment, legalActorId: id(15), legalEdielId: '12345', transportActorId: id(15),
     transportEdielId: '12345', roleCodes: ['electricity_supplier'], representedByTransportAgent: false, transportRelationId: null }
+  const resolution='60', method='Z02'
+  const selection = { status:'selected', coverage:{supplyPeriodId:id(71), baselineSourceMessageId:id(72)},
+    states:[{sourceMessageId:id(73), assessmentId:id(74), meterSourceMessageId:id(75), registerSourceMessageId:id(76),
+      measurements:{measurementMethod:{value:method, sourceMessageId:id(77)}}}] }
+  const parsed = { measurementMethod:method, resolution, readingFrequency:'D', timeSeriesProduct:'8716867000030',
+    structuralSource:{snapshotId:id(78), readsetHash:'a'.repeat(64), selection} }
   const common = { id: id(16), ...subject, environment, direction: 'outbound', message_standard: 'edifact',
     message_family: 'UTILTS', message_code: 'E73', grid_owner_data_request_id: requestId, communication_route_id: routeId,
     sender_ediel_id: '12345', receiver_ediel_id: '54321', route_profile_id: id(10), transaction_reference: transactionId,
@@ -366,7 +377,9 @@ describe('AV07 live source selection with synthetic database ports', () => {
     ports.assignment.mockReset()
     ports.identity.mockReset().mockImplementation(async ({asOf}) => ({ identity, evidence: { evaluatedAt: asOf, completeness: 'exact_count' } }))
     ports.structure.mockReset().mockResolvedValue({ legalSupplier: '12345', legalNetwork: '54321', objectId: source.objectId,
-      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, fields: { productCode: '8716867000030' } })
+      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, snapshotId:id(79), readsetHash:'b'.repeat(64),
+      selection:structuredClone(selection), resolution,
+      fields: { productCode: '8716867000030', measurementMethod:method, reportingFrequency:'D' } })
     ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}] })
     raw = (await buildUtiltsOutboundDraft({
       code: 'E73', environment, senderEdielId: '12345', receiverEdielId: '54321',
@@ -376,7 +389,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
     })).rawPayload!
     rows = structuredClone({
       grid_owner_data_requests: [request],
-      ediel_messages: [{ ...common, raw_payload: raw }],
+      ediel_messages: [{ ...common, raw_payload: raw, parsed_payload:parsed }],
       tenant_message_capabilities: [{ ...active, id: id(11), message_family: 'UTILTS', message_code: 'E73', direction: 'outbound', bilateral: true }],
       platform_actor_identifiers: [{ actor_id:id(13), identifier_type:'EdielId', identifier_value:'54321', is_verified:true, valid_from:null,valid_to:null }],
       grid_owners: [{ ...tenant, id: id(7), platform_market_actor_id: id(13), ediel_id: '54321', is_active: true }],
@@ -416,6 +429,97 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  for (const stage of ['queue','recovery','send'] as const) {
+    it.each(['missing','snapshot','hash','supply','source','meter','register','inherited','method','frequency','resolution','product'] as const)(
+      'checks saved DDQ structure at '+stage+' (%s)',async change=>{
+        const row=rows.ediel_messages[0]
+        const verify=()=>assertE73RequestAgreement({...input,stage,raw,messageId:common.id,
+          sending:structuredClone(row) as unknown as import('@/lib/ediel/types').EdielMessageRow})
+        // A new protected read has a different receipt even for the same selected sources.
+        await verify()
+        const data=structuredClone(parsed)
+        const state=data.structuralSource.selection.states[0]
+        if(change==='snapshot') data.structuralSource.snapshotId='invalid'
+        if(change==='hash') data.structuralSource.readsetHash='invalid'
+        if(change==='supply') data.structuralSource.selection.coverage.supplyPeriodId=id(87)
+        if(change==='source') state.sourceMessageId=id(87)
+        if(change==='meter') state.meterSourceMessageId=id(87)
+        if(change==='register') state.registerSourceMessageId=id(87)
+        if(change==='inherited') state.measurements.measurementMethod.sourceMessageId=id(87)
+        if(change==='method') data.measurementMethod='Z04'
+        if(change==='frequency') data.readingFrequency='M'
+        if(change==='resolution') data.resolution='15'
+        if(change==='product') data.timeSeriesProduct='other'
+        row.parsed_payload=change==='missing'?null:data
+        ports.certificate.mockClear()
+        await expect(verify()).rejects.toThrow('utilts_e73_agreement_required')
+        expect(ports.certificate).not.toHaveBeenCalled()
+      })
+  }
+  it('rejects DDQ when only the sending copy uses a different structural receipt',async()=>{
+    const sending=structuredClone(rows.ediel_messages[0]) as unknown as import('@/lib/ediel/types').EdielMessageRow
+    sending.parsed_payload={...parsed,structuralSource:{...parsed.structuralSource,snapshotId:id(98)}}
+    await expect(assertE73RequestAgreement({...input,stage:'send',raw,messageId:common.id,sending}))
+      .rejects.toThrow('utilts_e73_agreement_required')
+  })
+  it.each(['valid','revoked','changed','ambiguous'])('staff document batch %s',async mode=>{
+    const {queueStaffBulkMeteringRequests,bulkMeteringPeriod}=await import('@/lib/cis/bulkMeteringCoverage')
+    const period=bulkMeteringPeriod('2026-11')
+    const terms=structuredClone(agreement.terms)
+    terms.series.periodStart=period.start
+    terms.series.periodEnd=period.end
+    rows.tenant_bilateral_agreements[0].terms=terms
+    if(mode==='revoked')rows.powers_of_attorney[0].revoked_at=times.valid_from
+    if(mode==='ambiguous')rows.tenant_bilateral_agreements.push({...agreement,id:id(50),terms})
+    const point={...site,id:id(8)}
+    bulk.create.mockReset().mockImplementation(async p=>({...request,
+      authorization_document_id:mode==='changed'?id(97):p.authorizationDocumentId,
+      automation_origin:p.automationOrigin,automation_key:p.automationKey,
+      request_payload:{...p.requestPayload,authorization_document_id:p.authorizationDocumentId,
+        requested_period_start:p.requestedPeriodStart,requested_period_end:p.requestedPeriodEnd}}))
+    db.rpc.mockReset().mockResolvedValue({data:'token',error:null})
+    bulk.send.mockReset().mockResolvedValue({id:id(61)})
+    const selection={period,sites:[{...customer,id:id(6)}],meteringPoints:[{...point,id:id(77)},point],
+      coverage:new Map([id(77),id(8)].map(key=>[key,{request:'none',status:'empty'}]))}
+    const result=await queueStaffBulkMeteringRequests({actorUserId,environment,
+      selection:selection as unknown as Parameters<typeof queueStaffBulkMeteringRequests>[0]['selection']})
+    expect(result.outcomes.map(row=>row.status)).toEqual(['review',mode==='valid'?'queued':'review'])
+    expect(bulk.create).toHaveBeenCalledTimes(['revoked','ambiguous'].includes(mode)?0:1)
+    if(mode==='valid')expect(bulk.create).toHaveBeenCalledWith(expect.objectContaining({
+      authorizationDocumentId:id(9),automationOrigin:'staff_bulk_metering_v1',automationKey:'meter-values:'+companyId+':'+id(8)+':2026-11',
+    }))
+    expect(db.rpc).toHaveBeenCalledTimes(mode==='valid'?1:0)
+    expect(bulk.send).toHaveBeenCalledTimes(mode==='valid'?1:0)
+  })
+  const resolve = async () => (await import('@/lib/ediel/utilts/e73LocationReview')).staffE73Document({
+    companyId, actorUserId, environment, customerId:id(5), siteId:id(6), pointId:id(8), ownerId:id(7),
+    start:binding.periodStart,end:binding.periodEnd,
+  })
+  it('staff document matches the sole DDQ mandate even with unrelated documents',async()=>{
+    rows.customer_authorization_documents.unshift({...rows.customer_authorization_documents[0],id:id(87)})
+    await expect(resolve()).resolves.toBe(id(9))
+  })
+  it('staff document keeps DGI separate',async()=>{
+    rows.tenant_bilateral_agreements[0].terms={...agreement.terms,senderRole:'DGI'}
+    await expect(resolve()).resolves.toBeNull()
+    expect(db.from).not.toHaveBeenCalledWith('authorization_scopes')
+  })
+  it.each([
+    ['grid_owners','environment','production'],['grid_owners','company_id',id(91)],
+    ['tenant_bilateral_agreements','counterparty_actor_id',id(91)],['tenant_bilateral_agreements','is_enabled',false],
+    ['customer_authorization_documents','site_id',null],['customer_authorization_documents','metering_point_id',id(91)],
+    ['authorization_scopes','customer_id',id(91)],['authorization_scopes','revoked_at',times.valid_from],
+    ['authorization_scopes','covers_metering_data',false],['powers_of_attorney','status','revoked'],
+    ['powers_of_attorney','company_id',id(91)],['powers_of_attorney','expires_at',times.valid_from],
+    ['metering_points','customer_id',id(91)],['customer_sites','grid_owner_id',id(91)],
+  ] as const)('staff document refuses %s %s',async (table,field,value)=>{
+    rows[table][0][field]=value
+    await expect(resolve()).rejects.toThrow('utilts_e73_agreement_required')
+  })
+  it.each(['DDQ','DGI'])('staff document refuses ambiguous agreement with %s',async role=>{
+    rows.tenant_bilateral_agreements.push({...agreement,id:id(90),terms:{...agreement.terms,senderRole:role}})
+    await expect(resolve()).rejects.toThrow('utilts_e73_agreement_required')
+  })
   it.each([null, '', '  ', 'unknown', 'both'])('holds DDQ E66 for an unproven site direction %j', async direction => {
     const prepare = () => assertE73RequestAgreement({ ...input, stage: 'prepare' })
     rows.customer_sites[0].site_type = direction
@@ -463,6 +567,30 @@ describe('AV07 live source selection with synthetic database ports', () => {
       .rejects.toThrow('utilts_e73_agreement_required')
     expect(ports.certificate).not.toHaveBeenCalled()
   })
+  for (const stage of ['prepare', 'draft', 'queue', 'recovery', 'send'] as const) {
+    it.each(['valid', 'expires', 'revoked', 'document archived', 'scope revoked'] as const)(
+      'rechecks DDQ at ' + stage + ' if the mandate changes while resolving the recipient (%s)', async change => {
+        const expiry = new Date(scope.now.getTime() + 10)
+        rows.powers_of_attorney[0].expires_at = expiry.toISOString()
+        const certificate = ports.certificate.getMockImplementation()!
+        ports.certificate.mockImplementationOnce(async (...args) => {
+          if (change === 'expires') vi.setSystemTime(expiry)
+          if (change === 'revoked') rows.powers_of_attorney[0].revoked_at = scope.now.toISOString()
+          if (change === 'scope revoked') rows.authorization_scopes[0].revoked_at = scope.now.toISOString()
+          if (change === 'document archived') rows.customer_authorization_documents[0].status = 'archived'
+          return certificate(...args)
+        })
+        const { assertSealedE73Agreement } = await import('@/lib/ediel/flows/utiltsSupplierRequest')
+        const sending = structuredClone(rows.ediel_messages[0]) as unknown as import('@/lib/ediel/types').EdielMessageRow
+        const result = stage === 'send' ? assertSealedE73Agreement(sending, actorUserId)
+          : stage === 'queue' ? assertE73RequestAgreement({ ...input, stage, raw, messageId: common.id })
+          : stage === 'recovery' ? assertE73RequestAgreement({ ...input, stage, routeId: null })
+          : stage === 'draft' ? check() : assertE73RequestAgreement({ ...input, stage })
+        if (change === 'valid') await expect(result).resolves.toMatchObject({ authority: { documentId: id(9) } })
+        else await expect(result).rejects.toThrow('utilts_e73_agreement_required')
+        expect(ports.certificate).toHaveBeenCalledOnce()
+      })
+  }
   it('uses the independent request and fresh agreement for the actual draft and queue', async () => {
     await assertE73RequestAgreement({ ...input, stage: 'prepare' })
     await check()

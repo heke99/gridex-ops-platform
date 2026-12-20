@@ -151,23 +151,40 @@ export async function queueStaffBulkMeteringRequests(input: {
 
   for (const { point, site, companyId, gridOwnerId } of candidates) {
     const key = `meter-values:${companyId}:${point.id}:${period.month}`
-    const request = await createGridOwnerDataRequest({
-      actorUserId: input.actorUserId,
-      customerId: site.customer_id,
-      siteId: site.id,
-      meteringPointId: point.id,
-      gridOwnerId,
-      requestScope: 'meter_values',
-      requestedPeriodStart: period.start,
-      requestedPeriodEnd: period.end,
-      automationOrigin: 'staff_bulk_metering_v1',
-      automationKey: key,
-      requestPayload: { billing_month: period.month, time_zone: period.timeZone, ediel_environment: input.environment, dispatch_batch_key: batchKey },
-    })
+    let request: Awaited<ReturnType<typeof createGridOwnerDataRequest>>
+    let authorizationDocumentId: string | null
+    try {
+      const { staffE73Document } = await import('@/lib/ediel/utilts/e73LocationReview')
+      authorizationDocumentId = await staffE73Document({
+        companyId, actorUserId: input.actorUserId, environment: input.environment,
+        customerId: site.customer_id, siteId: site.id, pointId: point.id, ownerId: gridOwnerId,
+        start: period.start, end: period.end,
+      })
+      request = await createGridOwnerDataRequest({
+        actorUserId: input.actorUserId,
+        authorizationDocumentId,
+        customerId: site.customer_id,
+        siteId: site.id,
+        meteringPointId: point.id,
+        gridOwnerId,
+        requestScope: 'meter_values',
+        requestedPeriodStart: period.start,
+        requestedPeriodEnd: period.end,
+        automationOrigin: 'staff_bulk_metering_v1',
+        automationKey: key,
+        requestPayload: { billing_month: period.month, time_zone: period.timeZone, ediel_environment: input.environment, dispatch_batch_key: batchKey },
+      })
+    } catch (error) {
+      if (!(error instanceof Error) || !['utilts_e73_agreement_required', 'grid_owner_data_request_scope_mismatch'].includes(error.message)) throw error
+      outcomes.push({ meteringPointId: point.id, status: 'review' })
+      continue
+    }
 
     const persisted = request.request_payload
     if (request.company_id !== companyId || request.customer_id !== site.customer_id || request.site_id !== site.id
       || request.metering_point_id !== point.id || request.grid_owner_id !== gridOwnerId || request.request_scope !== 'meter_values'
+      || request.authorization_document_id !== authorizationDocumentId
+      || (persisted.authorization_document_id ?? null) !== authorizationDocumentId
       || request.automation_origin !== 'staff_bulk_metering_v1' || request.automation_key !== key
       || request.status !== 'pending' || persisted.ediel_environment !== input.environment
       || persisted.billing_month !== period.month || persisted.time_zone !== period.timeZone
