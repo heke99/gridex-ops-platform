@@ -154,7 +154,7 @@ describe('help', () => {
   })
 
   it('marks the newly written starter products', () => {
-    expect([...NEWLY_WRITTEN_STARTER_PRODUCTS].sort()).toEqual(['fastpris', 'timpris'])
+    expect([...NEWLY_WRITTEN_STARTER_PRODUCTS].sort()).toEqual(['fastpris', 'portfoljpris', 'timpris'])
   })
 })
 
