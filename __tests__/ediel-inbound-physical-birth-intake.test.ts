@@ -1,5 +1,6 @@
 // Component-only real parser/intake chronology with declared catalog/DB ports.
 // Native source admission and whole Z02/H contracts require separate evidence.
+import {energyHandoffMessage} from './helpers/utiltsObservationHandoff'
 import {beforeEach,expect,it,vi} from 'vitest'
 import {parseInboundEmailContent} from '@/lib/inbound-mail/edielEmailParser'
 import {createInboundEdielMessage} from '@/lib/inbound-mail/inboundStatusUpdater'
@@ -143,4 +144,27 @@ it.each(['Z25','Z22'].flatMap(reason=>[{company_id:'foreign-company'},{received_
  await expect(createInboundEdielMessage(input(payload))).rejects.toThrow('ediel_actual_inbound_receipt_clock_required')
  expect(io.catalog).not.toHaveBeenCalled();expect(db.writes('ediel_messages')).toEqual([])
  expect(db.state.rpcCalls.map(c=>c.name)).toEqual(['gridex_actor_has_company_permission'])
+})
+it.each([
+ ['2026-09-22T00:30:00.123456+02:00','2026-09-21T22:30:00.123456Z'],
+ ['2026-09-21T22:30:00.000001Z','2026-09-21T22:30:00.000001Z'],
+ ['2026-09-21T22:30:00.9999Z','2026-09-21T22:30:00.999900Z'],
+])('preserves the physical PostgreSQL receipt instant %s for the canonical original',async(receipt,expected)=>{
+ const payload=wire('Z04',['Z25']);setup(payload);patchMail({received_at:receipt})
+ expect(await createInboundEdielMessage(input(payload))).toBe(newId)
+ expect(db.writes('ediel_messages')[0].payload).toMatchObject({message_received_at:expected,inbound_email_message_id:mailId,mailbox_message_id:mailId})
+ expect(io.catalog).toHaveBeenCalledWith(expect.objectContaining({businessDate:'2026-09-22'}))
+})
+it('preserves microseconds on the physical E66 source without granting business effects',async()=>{
+ const payload=energyHandoffMessage().raw_payload!
+ setup(payload);patchMail({received_at:'2026-09-21T11:00:00.123457+00:00'})
+ expect(await createInboundEdielMessage(input(payload))).toBe(newId)
+ expect(db.writes('ediel_messages')[0].payload).toMatchObject({message_family:'UTILTS',message_code:'E66',message_received_at:'2026-09-21T11:00:00.123457Z',mailbox_message_id:mailId,inbound_email_message_id:mailId})
+ expect(db.writes('meter_values')).toEqual([])
+})
+it.each(['2026-02-29T12:00:00Z','2026-09-21T12:00:00','2026-09-21T12:00:00.1234567Z'])('holds an unqualified retained clock %s before insert',async receipt=>{
+ const payload=wire();setup(payload);patchMail({received_at:receipt})
+ await expect(createInboundEdielMessage(input(payload))).rejects.toThrow('ediel_actual_inbound_receipt_clock_required')
+ expect(db.writes('ediel_messages')).toEqual([])
+ expect(io.catalog).not.toHaveBeenCalled()
 })
