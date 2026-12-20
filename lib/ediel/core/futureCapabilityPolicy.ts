@@ -1,11 +1,10 @@
-import { prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getRule, param, rulesForStage } from '@/lib/ediel/rules/registry'
 
-import { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { EDIEL_ENERGY_SHARING_CAPABILITY, prodatInboundVersionRule } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 
 export type EdielRequestedCapability = 'energy_sharing'
