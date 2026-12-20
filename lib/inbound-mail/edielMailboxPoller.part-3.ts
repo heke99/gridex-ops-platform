@@ -37,6 +37,8 @@ export async function runInboundEdielMailEngine(
     actorUserId?: string | null;
     sharedOnly?: boolean;
     createDiagnosticMessagesForUnresolved?: boolean;
+    /** Explicit platform-admin poll only. Company tests also poll shared inboxes. */
+    replayPlatformHistory?: boolean;
     resumeDurableE66?: boolean;
     resumeDurableE66RequestRetry?: boolean;
     /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
@@ -128,17 +130,19 @@ export async function runInboundEdielMailEngine(
     ...item.inboundEmailMessageIds,
     ...item.dedupedInboundEmailMessageIds,
   ]);
-  const diagnosticInboundEmailIds = input.createDiagnosticMessagesForUnresolved
-    ? Array.from(
-        new Set([
-          ...allInboundEmailMessageIds,
-          ...(await listRecentParsedInboundEmailIds(input.processLimit ?? 50)),
-        ]),
-      )
-    : allInboundEmailMessageIds;
+  const historyMailboxes = input.createDiagnosticMessagesForUnresolved && input.replayPlatformHistory &&
+    sharedOnly && !input.companyId && environment
+    ? mailboxes.filter(mailbox => isPlatformSharedMailbox(mailbox) && mailbox.environment === environment &&
+        results.some(result => result.outcome === 'complete' && result.mailboxId === mailbox.id &&
+          result.environment === environment))
+    : [];
+  const history = environment && historyMailboxes.length
+    ? await listRecentParsedInboundEmailIds(historyMailboxes.map(mailbox => mailbox.id), environment, input.processLimit ?? 50)
+    : new Map<string, { mailboxId: string; environment: 'test' | 'production' }>();
+  const diagnosticInboundEmailIds = [...new Set([...allInboundEmailMessageIds, ...history.keys()])];
   const fetchedEdielMessageIds = input.createDiagnosticMessagesForUnresolved
     ? await ensureDiagnosticEdielMessagesForInboundEmails(
-        diagnosticInboundEmailIds,
+        diagnosticInboundEmailIds, history,
       )
     : await listEdielMessageIdsForInboundEmails(allInboundEmailMessageIds);
   // A queue retry can complete even when IMAP returns no (unseen) mail.
