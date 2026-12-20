@@ -62,6 +62,8 @@ export async function runMeteringMarketDataAutopilot(input: {
   companyId: string
   billingMonth: string
   actorUserId: string
+  // Trusted point-specific routes only. Billing-provider settings cannot select an Ediel lane.
+  communicationRouteByPoint?: ReadonlyMap<string, string>
   now?: Date
 }): Promise<MeteringAutopilotResult> {
   const bounds = stockholmMonthBounds(input.billingMonth)
@@ -143,6 +145,16 @@ export async function runMeteringMarketDataAutopilot(input: {
     if (missing) {
       const automationKey = `meter-values:${input.companyId}:${point.id}:${input.billingMonth}`
       try {
+        // Staff bulk and the autopilot share this month's key. Do not reserve
+        // it if preparation would immediately stop for lack of an Ediel lane.
+        const communicationRouteId = text(input.communicationRouteByPoint?.get(point.id))
+        if (!communicationRouteId) {
+          throw new Error('environment_not_resolved: Välj Ediel-miljö och kommunikationsväg för mätpunkten innan begäran skapas.')
+        }
+        const { resolveOutboundRuntimeEnvironment } = await import('@/lib/ediel/flows/shared')
+        const environment = await resolveOutboundRuntimeEnvironment({
+          companyId: input.companyId, preferredRouteId: communicationRouteId,
+        })
         const request = await createGridOwnerDataRequest({
           actorUserId: input.actorUserId,
           customerId,
@@ -157,13 +169,22 @@ export async function runMeteringMarketDataAutopilot(input: {
           notes: `Automatisk begäran om saknade validerade mätvärden för ${input.billingMonth}.`,
           requestPayload: {
             billing_month: input.billingMonth,
+            ediel_environment: environment,
+            communication_route_id: communicationRouteId,
             issue_codes: issueCodes,
             time_zone: bounds.timeZone,
             requested_resolution: requirement?.requestResolution ?? null,
             requested_resolution_source: requirement?.source ?? null,
           },
         })
+        if (request.automation_origin !== 'metering_market_data_autopilot_v1' ||
+          request.automation_key !== automationKey ||
+          request.request_payload?.ediel_environment !== environment ||
+          request.request_payload?.communication_route_id !== communicationRouteId) {
+          throw new Error('Den befintliga mätvärdesbegäran har ett annat ursprung, annan miljö eller annan kommunikationsväg.')
+        }
         await ensureAndPrepareUtiltsFromDataRequest({
+          communicationRouteId,
           actorUserId: input.actorUserId,
           dataRequestId: request.id,
           utiltsCode: 'E73',

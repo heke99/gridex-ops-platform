@@ -24,7 +24,11 @@ const io = vi.hoisted(() => {
     state, request, point, companyId, otherCompanyId,
     agreement: vi.fn<(_input: { stage: string }) => Promise<void>>(),
     task: vi.fn(async () => ({})),
-    createRequest: vi.fn(async () => request()),
+    createRequest: vi.fn(async () => ({
+      ...request(), automation_origin: 'metering_market_data_autopilot_v1',
+      automation_key: 'meter-values:' + companyId + ':meter:2026-03',
+      request_payload: { ediel_environment: 'test', communication_route_id: 'tgt-route' },
+    })),
     createOutbound: vi.fn(async ({ communicationRouteId }: { communicationRouteId?: string | null }) => {
       const outbound = { id: 'own-outbound', company_id: companyId, communication_route_id: communicationRouteId ?? '' }
       state.existing = outbound
@@ -175,8 +179,6 @@ vi.mock('@/lib/ediel/flows/shared', async importOriginal => {
   return {
     ...actual,
     makeServerClient: async () => ({}),
-    resolveOutboundRuntimeEnvironment: async (input: Parameters<typeof actual.resolveOutboundRuntimeEnvironment>[0]) =>
-      io.state.monthlyEnvironment && !input.preferredRouteId ? 'test' : actual.resolveOutboundRuntimeEnvironment(input),
     finalizeOutboundDraft: io.finalize,
   }
 })
@@ -196,7 +198,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const monthly = () => runMeteringMarketDataAutopilot({ companyId, billingMonth: '2026-03', actorUserId: 'actor' })
+const monthly = () => runMeteringMarketDataAutopilot({
+  companyId, billingMonth: '2026-03', actorUserId: 'actor',
+  communicationRouteByPoint: new Map([[state.monthlyEnvironment ? 'meter' : 'different-point', 'tgt-route']]),
+})
 const direct = (code: 'E66' | 'E73' = 'E73') => ensureAndPrepareUtiltsFromDataRequest({
   actorUserId: 'actor', dataRequestId: 'request', utiltsCode: code, communicationRouteId: 'tgt-route',
 })
@@ -210,13 +215,13 @@ function expectNoOutbound() {
   expect(io.status).not.toHaveBeenCalled()
 }
 
-it('keeps the actual monthly job fail-closed without an environment and creates no outbound row', async () => {
-  const result = await monthly()
+it.each(['absent', 'other point', 'blank'])('leaves the monthly key available with route %s', async mode => {
+  const result = mode === 'other point' ? await monthly() : await runMeteringMarketDataAutopilot({
+    companyId, billingMonth: '2026-03', actorUserId: 'actor',
+    ...(mode === 'blank' ? { communicationRouteByPoint: new Map([['meter', '  ']]) } : {}),
+  })
   expect(result.decisions).toMatchObject([{ decision: 'REVIEW', error: expect.stringContaining('environment_not_resolved') }])
-  expect(io.createRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    requestedPeriodStart: '2026-02-28T23:00:00.000Z',
-    requestedPeriodEnd: '2026-03-31T22:00:00.000Z',
-  }))
+  expect(io.createRequest).not.toHaveBeenCalled()
   expect(io.task).toHaveBeenCalledOnce()
   expect(io.route).not.toHaveBeenCalled()
   expectNoOutbound()
@@ -244,6 +249,11 @@ it('uses the same qualified route for the monthly candidate and its outbound row
   state.monthlyEnvironment = true
   const result = await monthly()
   expect(result.decisions).toMatchObject([{ decision: 'RETRY', dataRequestId: 'request' }])
+  expect(io.createRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    requestPayload: expect.objectContaining({ ediel_environment: 'test', communication_route_id: 'tgt-route' }),
+    requestedPeriodStart: '2026-02-28T23:00:00.000Z',
+    requestedPeriodEnd: '2026-03-31T22:00:00.000Z',
+  }))
   expect(io.createOutbound).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     sourceId: 'request', communicationRouteId: 'tgt-route',
   }))
@@ -379,5 +389,20 @@ it('AV07 keeps an automated request in review if its qualified test route lacks 
   expect(result.decisions).toMatchObject([{ decision: 'REVIEW', error: 'fixture monthly agreement denied' }])
   expect(io.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['prepare'])
   expect(io.task).toHaveBeenCalledOnce()
+  expectNoOutbound()
+})
+
+it.each([
+  { automation_origin: 'staff_bulk_metering_v1' },
+  { automation_key: 'different' },
+  { request_payload: { ediel_environment: 'production', communication_route_id: 'tgt-route' } },
+  { request_payload: { ediel_environment: 'test', communication_route_id: 'other' } },
+])('holds a reused monthly key with mismatching source %j', async patch => {
+  state.monthlyEnvironment = true
+  const created = await io.createRequest.getMockImplementation()!()
+  io.createRequest.mockResolvedValueOnce({ ...created, ...patch })
+  expect((await monthly()).decisions[0].decision).toBe('REVIEW')
+  expect(io.task).toHaveBeenCalledOnce()
+  expect(io.route).not.toHaveBeenCalled()
   expectNoOutbound()
 })

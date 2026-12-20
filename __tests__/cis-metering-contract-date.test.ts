@@ -61,6 +61,7 @@ vi.mock('@/lib/metering/validation', () => ({
   evaluateMeteringCompletenessForMonth: async () => ({ issues: [{ code: 'metering_values_missing' }] }),
 }))
 const prepare = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: prepare }))
 
 function sharedPoint(hasOwnContract: boolean, existing: Record<string, string> = {}) {
@@ -92,6 +93,7 @@ it.each([[true, 'hour'], [false, 'quarter_hour']] as const)('isolates direct req
 async function runMonthly() {
   const { runMeteringMarketDataAutopilot } = await import('@/lib/metering/monthlyAutopilot')
   return runMeteringMarketDataAutopilot({
+    communicationRouteByPoint: new Map([['meter', 'test-route']]),
     actorUserId: 'actor', companyId: 'company', billingMonth: '2026-07', now: new Date('2026-09-10T12:00Z'),
   })
 }

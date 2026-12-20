@@ -25,6 +25,7 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.createRequest }))
+vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepareRequest }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.createTask }))
 vi.mock('@/lib/metering/contractMeteringResolution', async original => ({
@@ -112,13 +113,18 @@ beforeEach(() => {
   io.serverCap = 1000
   io.nextPageError = null
   io.repeatPage = false
-  io.createRequest.mockReset().mockResolvedValue({ id: 'synthetic-request' })
+  io.createRequest.mockReset().mockImplementation(async input => ({ id: 'synthetic-request',
+    automation_origin: input.automationOrigin, automation_key: input.automationKey, request_payload: input.requestPayload,
+  }))
   io.prepareRequest.mockReset().mockResolvedValue(undefined)
   io.createTask.mockReset().mockResolvedValue(undefined)
 })
 
 function decide() {
-  return runMeteringMarketDataAutopilot({ companyId: company, billingMonth: month, actorUserId: 'synthetic-actor', now: new Date('2028-03-15T12:00:00+01:00') })
+  return runMeteringMarketDataAutopilot({
+    communicationRouteByPoint: new Map([[point, 'test-route']]),
+    companyId: company, billingMonth: month, actorUserId: 'synthetic-actor', now: new Date('2028-03-15T12:00:00+01:00'),
+  })
 }
 
 function expectWholeMonthRequest() {
