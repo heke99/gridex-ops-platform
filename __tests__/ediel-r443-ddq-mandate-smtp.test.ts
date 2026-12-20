@@ -64,6 +64,12 @@ describe.each([
     } }
   const identity = { companyId, environment, legalActorId: id(15), legalEdielId: '12345', transportActorId: id(15),
     transportEdielId: '12345', roleCodes: ['electricity_supplier'], representedByTransportAgent: false, transportRelationId: null }
+  const method=resolution==='60'?'Z02':'Z04'
+  const selection = { status:'selected', coverage:{supplyPeriodId:id(71), baselineSourceMessageId:id(72)},
+    states:[{sourceMessageId:id(73), assessmentId:id(74), meterSourceMessageId:id(75), registerSourceMessageId:id(76),
+      measurements:{measurementMethod:{value:method, sourceMessageId:id(77)}}}] }
+  const parsed = { measurementMethod:method, resolution, readingFrequency:'D', timeSeriesProduct:'8716867000030',
+    structuralSource:{snapshotId:id(78), readsetHash:'a'.repeat(64), selection} }
   const common = { id: id(16), ...subject, environment, direction: 'outbound', message_standard: 'edifact',
     message_family: 'UTILTS', message_code: 'E73', grid_owner_data_request_id: requestId, communication_route_id: routeId,
     sender_ediel_id: '12345', receiver_ediel_id: '54321', route_profile_id: id(10), transaction_reference: transactionId,
@@ -79,7 +85,9 @@ describe.each([
     ports.assignment.mockReset()
     ports.identity.mockReset().mockImplementation(async ({asOf}) => ({ identity, evidence: { evaluatedAt: asOf, completeness: 'exact_count' } }))
     ports.structure.mockReset().mockResolvedValue({ legalSupplier: '12345', legalNetwork: '54321', objectId: source.objectId,
-      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, fields: { productCode: '8716867000030' } })
+      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, snapshotId:id(79), readsetHash:'b'.repeat(64),
+      selection:structuredClone(selection), resolution,
+      fields: { productCode: '8716867000030', measurementMethod:method, reportingFrequency:'D' } })
     ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}] })
     raw = (await buildUtiltsOutboundDraft({
       code: 'E73', environment, senderEdielId: '11111', receiverEdielId: '54321',
@@ -158,7 +166,7 @@ describe.each([
     rows.ediel_route_profiles[0].sender_ediel_id = '11111'
     expect(raw).toContain('NAD+MS+12345:SVK:260')
     const row = rows.ediel_messages[0]
-    Object.assign(row,{parsed_payload:{requestedMessageCode:requested,resolution},validation_report:{},raw_payload:raw,sender_ediel_id:'11111',mime_type:'application/edifact',message_version:'E5SE5A'})
+    Object.assign(row,{parsed_payload:{requestedMessageCode:requested,...parsed},validation_report:{},raw_payload:raw,sender_ediel_id:'11111',mime_type:'application/edifact',message_version:'E5SE5A'})
     await assertE73RequestAgreement({...input,expected:{...expected,sender:'11111'},stage:'queue',raw,messageId:common.id})
     row.status='queued'
     const sending = structuredClone(row) as unknown as EdielMessageRow
