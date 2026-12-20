@@ -29,6 +29,10 @@ const manualMailWorkerFiles = [
   "./node_modules/pako/**/*", "./node_modules/tslib/**/*", "./node_modules/xlsx/**/*",
 ];
 const withRuleFiles = (route: string, files: string[]) => [...files, ...(edielRuleTracing[route] ?? [])];
+// Contract template starter texts (avtalsmallar) are read from disk by path: the editor page's
+// "Börja från startmall" server action loads them.
+const CONTRACT_TEMPLATE_STARTER_FILES = ["./lib/contract-documents/starter-templates/*.md"];
+const CONTRACT_TEMPLATE_EDITOR_ROUTE = routeGlob("/admin/company-settings/avtalsmallar/[product]/[kind]");
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -45,6 +49,7 @@ const nextConfig: NextConfig = {
     ...edielRuleTracing,
     '/api/internal/manual-inbound/cron': withRuleFiles('/api/internal/manual-inbound/cron', manualMailWorkerFiles),
     '/api/webhooks/manual-inbound': withRuleFiles('/api/webhooks/manual-inbound', manualMailWorkerFiles),
+    [CONTRACT_TEMPLATE_EDITOR_ROUTE]: withRuleFiles(CONTRACT_TEMPLATE_EDITOR_ROUTE, CONTRACT_TEMPLATE_STARTER_FILES),
   },
   // Keep the established Turbopack development server explicit when the
   // production-only webpack chunk hook below is present (Next 16).

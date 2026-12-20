@@ -1,4 +1,5 @@
-// masterplan-free: plan 20261219 avtalsmallar step D (product key for the contract templates).
+// masterplan-free: plan 20261219 avtalsmallar step D (product key for the contract templates),
+// and the owner request 2026-12-20: a 100 % portfolio (förvaltat) contract maps to portfoljpris.
 import { describe, expect, it } from 'vitest'
 import {
   CONTRACT_DOCUMENT_PRODUCT_KEYS,
@@ -32,7 +33,8 @@ describe('contractDocumentProductKey: single-type contracts', () => {
 
   it('uses the template registry’s product keys (one source, step A)', () => {
     expect(CONTRACT_DOCUMENT_PRODUCT_KEYS).toBe(TEMPLATE_PRODUCT_KEYS)
-    expect([...CONTRACT_DOCUMENT_PRODUCT_KEYS].sort()).toEqual(['fastpris', 'kvartspris', 'mixpris_fast', 'mixpris_forvaltat', 'rorligt_manadspris', 'timpris'])
+    expect([...CONTRACT_DOCUMENT_PRODUCT_KEYS].sort())
+      .toEqual(['fastpris', 'kvartspris', 'mixpris_fast', 'mixpris_forvaltat', 'portfoljpris', 'rorligt_manadspris', 'timpris'])
   })
 
   it.each([
@@ -50,15 +52,24 @@ describe('contractDocumentProductKey: mixed and portfolio contracts', () => {
     ['mixed', mix(50, 0, 50), 'mixpris_fast'],
     ['mixed', mix(30, 70, 0), 'mixpris_forvaltat'],
     ['portfolio', mix(20, 80, 0), 'mixpris_forvaltat'],
+    // Owner request 2026-12-20: the whole consumption priced through the managed portfolio.
+    ['portfolio', mix(0, 100, 0), 'portfoljpris'],
+    ['mixed', mix(0, 100, 0), 'portfoljpris'],
+    ['portfolio', { snapshot_json: { mix: { portfolio_weight_percent: '100' } } }, 'portfoljpris'],
+    ['portfolio', { snapshot_json: { base_price_components_snapshot: [{ source_type: 'portfolio', weight_percent: 100 }] } }, 'portfoljpris'],
+    ['portfolio', { portfolio_weight_percent: 100, spot_weight_percent: 0, fixed_weight_percent: 0, snapshot_json: {} }, 'portfoljpris'],
   ])('%s with shares → %s', (contractType, snapshot, key) => {
     expect(contractDocumentProductKey({ contract_type: contractType }, snapshot)).toEqual({ key, reason: null })
   })
 
   it.each([
     ['mixed', mix(40, 30, 30), 'blandningen stöds inte av mallarna'],
+    ['portfolio', mix(40, 30, 30), 'blandningen stöds inte av mallarna'],
     ['mixed', mix(0, 50, 50), 'utan rörlig andel'],
     ['mixed', mix(100, 0, 0), 'bara rörlig andel'],
-    ['portfolio', mix(0, 100, 0), 'Förvaltat pris utan rörlig andel'],
+    ['portfolio', mix(0, 80, 0), 'inte 100 %'],
+    ['mixed', mix(0, 60, 0), 'inte 100 %'],
+    ['portfolio', mix(0, 50, 50), 'utan rörlig andel'],
     ['portfolio', mix(50, 0, 50), 'fast andel'],
     ['portfolio', mix(100, 0, 0), 'utan förvaltad andel'],
     ['mixed', null, 'saknar andelar'],

@@ -254,6 +254,7 @@ describe('loadContractDocumentFacts: product key per contract type', () => {
     ['mixed', mixJson(60, 0, 40), 'mixpris_fast'],
     ['mixed', mixJson(60, 40, 0, 'port-a'), 'mixpris_forvaltat'],
     ['portfolio', mixJson(25, 75, 0, 'port-a'), 'mixpris_forvaltat'],
+    ['portfolio', mixJson(0, 100, 0, 'port-a'), 'portfoljpris'],
     ['mixed', mixJson(40, 30, 30, 'port-a'), null],
   ])('%s %j → %s', async (contractType, snapshot, key) => {
     io.tables.customer_contracts.push(contract('ct-each', A, 'cust-private', { contract_type: contractType, price_snapshot: snapshot }))

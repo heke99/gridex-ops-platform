@@ -602,6 +602,9 @@
     "20261219720000_manual_outbox_grid_owner_follow_up_fullmakt.sql": "297a2381bc8c0bb617b7c13ac767f87d14708880e9f6e6794033efacae24d2eb",
     "20261219730000_contract_document_templates.sql": "4fabb5306572b02429c4dfaa4c3f9b66226caab2e175c2bda5eb8af84ede6855",
     "20261219740000_contract_document_facts.sql": "07c4b2181c5a1dbf863b2aae5c0b41c54cdf2c70a56bf303e71e2bf7fbad5a0b",
-    "20261219741000_company_contract_document_settings.sql": "be7aa9b2c9f0ee97d3a770598cc645d3a165ea8832ac73e092c53aec7ecd1dfa"
+    "20261219741000_company_contract_document_settings.sql": "be7aa9b2c9f0ee97d3a770598cc645d3a165ea8832ac73e092c53aec7ecd1dfa",
+    "20261219750000_company_contract_document_settings_writer.sql": "fe56dc772142523b9d38d5d4e39db1dbc70a917172fbfa8f4a5d4f6ea61f806a",
+    "20261219780000_contract_document_templates_portfoljpris.sql": "9148faf7cb38194bb3e020764edc23c3ca7636a0a2e8f28185cf8d81227ad178",
+    "20261219781000_contract_document_template_draft_lost_update.sql": "560147aed244605f2fd2d78d0adc22e50a3620fa10e97c0233c2322d406e3cca"
   }
 }
