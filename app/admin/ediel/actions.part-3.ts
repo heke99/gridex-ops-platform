@@ -60,6 +60,7 @@ import { assertNoExistingAckForSource } from './actions.part-4'
 
 export type EdielOperationalMessageActionResult =
   | { status: "processed" }
+  | { status: "manual_review_required" }
   | { status: "application_reply_exists"; existingAckMessageIds: string[] }
   | { status: "reply_failed_after_store"; reason: string; storedMeterValueCount: number; billingUnderlayId: string | null }
   | { status: "reprocess_in_progress" }
@@ -197,12 +198,15 @@ async function runOperationalMessageEngine(
     });
   }
 
+  let needsReview = false;
   const replyAttempt = utiltsReplyAttempt(edielMessageId);
   try {
     const processed = await replyAttempt.run(() => processEdielOperationalMessage({
       actorUserId: context.userId,
       edielMessageId,
     }));
+    needsReview = sourceMessage.message_family === "UTILTS" && sourceMessage.message_code === "S02" &&
+      processed.processed === false;
     // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
     if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,
       phase: "dgi_e66_engine_action_still_pending" });
@@ -219,7 +223,7 @@ async function runOperationalMessageEngine(
 
   await revalidateRelatedMessage(edielMessageId);
   revalidateEdiel(edielMessageId);
-  return { status: "processed" };
+  return { status: needsReview ? "manual_review_required" : "processed" };
 }
 
 export type BackendProdatAperakDecision = {
