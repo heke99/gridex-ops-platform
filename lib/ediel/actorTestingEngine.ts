@@ -23,6 +23,7 @@ import {
   createEdielSupplierAgtResponsesForInbound,
 } from '@/lib/ediel/testing/agtEngine'
 import {
+  EDIEL_AGT_SUPPLIER_2026A_CASES,
   getEdielAgtSupplier2026ACase,
   inferEdielAgtCaseForInboundMessage,
   isEdielAgtRunApprovalVersion,
@@ -703,6 +704,10 @@ export async function syncActorTestingForMessage(params: {
   const testCase = getActorTestCase(definition.testCaseCode)
   if (!testCase) return null
 
+  // An explicit case selects a definition, never a substitute for a matching step.
+  if (params.edielMessage.direction !== 'inbound' ||
+      !expectedStepForMessage({ testCase, message: params.edielMessage, steps: definition.expectedSteps })) return null
+
   const company = await findCompanyForMessage(params.edielMessage)
   if (!company) return null
 
@@ -998,4 +1003,24 @@ export function renderActorTestingEvidencePdf(pkg: ActorTestingEvidencePackage):
   const xrefOffset = offset
   const pdf = `%PDF-1.4\n${body}xref\n0 ${objects.length + 1}\n${xref.join('\n')}\ntrailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
   return new Uint8Array(Buffer.from(pdf, 'utf8'))
+}
+
+export function selectSupplierAgtFileCase(
+  direction: 'inbound' | 'outbound',
+  parsed: { messageFamily: string | null; messageCode: string | null },
+  original: string,
+  selectedCode?: string | null,
+) {
+  const selected = selectedCode?.trim().toUpperCase();
+  // A case supplied by an operator cannot override the actual step or a
+  // recognized E66 variant. A bare acknowledgement needs a case selection.
+  const variant = parsed.messageFamily === "UTILTS" && parsed.messageCode === "E66"
+    ? inferEdielAgtCaseForInboundMessage({ family: "UTILTS", code: "E66", rawPayload: original })
+    : null;
+  const cases = EDIEL_AGT_SUPPLIER_2026A_CASES.filter(c =>
+    (!selected || c.testCaseCode === selected) && (!variant || variant.testCaseCode === c.testCaseCode) &&
+    c.expectedSteps.some(step => step.direction === direction &&
+      step.family === parsed.messageFamily && step.code === parsed.messageCode));
+  if (cases.length !== 1) throw Error("AGT-originalet matchar inte ett entydigt testfall och steg.");
+  return cases[0];
 }

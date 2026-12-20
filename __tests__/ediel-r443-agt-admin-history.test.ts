@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { getEdielAgtSupplier2026ACase } from "@/lib/ediel/testing/agtRegistry";
 
 const io = vi.hoisted(() => ({
-  load: vi.fn(), register: vi.fn(), attach: vi.fn(), responses: vi.fn(), sync: vi.fn(),
+  load: vi.fn(), register: vi.fn(), runtime: vi.fn(), attach: vi.fn(), responses: vi.fn(), sync: vi.fn(),
   runs: vi.fn(), create: vi.fn(), cancel: vi.fn(), poll: vi.fn(), outbound: vi.fn(),
   links: vi.fn(), messages: vi.fn(), update: vi.fn(), event: vi.fn(), otherLinks: vi.fn(),
 }));
@@ -34,9 +34,14 @@ vi.mock("@/lib/supabase/tenantDb", () => ({ tenantDb: (company: string) => ({
 }) }));
 vi.mock("@/lib/supabase/server", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({}));
-vi.mock("@/lib/ediel/fileEngine", () => ({ registerEdielFile: io.register }));
-vi.mock("@/lib/ediel/systemTestSettings", () => ({}));
-vi.mock("@/lib/ediel/actorTestingEngine", () => ({ syncActorTestingForMessage: io.sync }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/ediel/fileEngine", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ediel/fileEngine")>(), registerEdielFile: io.register,
+}));
+vi.mock("@/lib/ediel/systemTestSettings", () => ({ requireEdielSystemTestRuntimeContext: io.runtime }));
+vi.mock("@/lib/ediel/actorTestingEngine", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ediel/actorTestingEngine")>(), syncActorTestingForMessage: io.sync,
+}));
 import {
   importAgtRawInboundForCaseAction as importRaw, attachAgtInboundAndCreateResponsesAction as attachExisting,
   createAgtSupplierTestRunAction as start, cleanupAgtCaseUnsentMessagesAction as cleanup,
@@ -62,6 +67,8 @@ function form(id = "current") {
 beforeEach(() => {
   vi.resetAllMocks();
   io.runs.mockResolvedValue([active, older]);
+  io.sync.mockResolvedValue({ testKey: "L2", companyId: "A" });
+  io.runtime.mockResolvedValue({ companyId: "A", testSuite: "AGT", actorEdielId: "11111", testPortalEdielId: "22222" });
   io.poll.mockResolvedValue([]);
   io.otherLinks.mockResolvedValue({ data: [], error: null });
 });
@@ -142,7 +149,9 @@ it("distinguishes starts one PostgreSQL microsecond apart when keeping the newes
   expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["older"]);
 });
 
-it.each(["manual import", "existing inbound"])(
+const original = "UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'";
+const parties = { raw_payload: original, sender_ediel_id: "22222", receiver_ediel_id: "11111" };
+it.each(["manual import", "existing inbound", "stored CRLF"])(
   "pins actor sync to the same validated L2 run on %s",
   async mode => {
     const current = { ...active, id: "admin-L2", test_case_code: "L2", business_code: "Z04" };
@@ -151,6 +160,7 @@ it.each(["manual import", "existing inbound"])(
     io.runs.mockResolvedValue([other, current]);
     const source = {
       id: "source", company_id: "A", direction: "inbound", status: "received", environment: "test",
+      ...parties, raw_payload: mode==="stored CRLF" ? original.replaceAll("'", "'\r\n") : original,
       test_flag: 1, message_family: "PRODAT", message_code: "Z04", created_at: "2026-12-20T09:02:00Z",
     };
     io.load.mockResolvedValue(source);
@@ -163,10 +173,17 @@ it.each(["manual import", "existing inbound"])(
     const data = form(current.id);
     data.set("test_case_code", "L2");
     const manual = mode === "manual import";
-    if (manual) data.set("raw_payload", "synthetic L2");
+    if (manual) data.set("raw_payload", original);
     else data.set("source_message_id", source.id);
     await expect(manual ? importRaw(data) : attachExisting(data)).rejects.toThrow("/admin/ediel/agt/L2?companyId=A");
     expect(io.register).toHaveBeenCalledTimes(manual ? 1 : 0);
+    if (manual) {
+      expect(io.runtime).toHaveBeenCalledWith({ companyId: "A", testSuite: "AGT",
+        actorRole: "supplier", messageFamily: "PRODAT", setupPackage: "agt_ddq_prodat_l", environmentType: "agt_test" });
+      expect(io.register).toHaveBeenCalledWith(expect.objectContaining({
+        companyId: "A", ownActorEdielId: "11111", testPortalEdielId: "22222",
+      }));
+    }
     expect(io.create).not.toHaveBeenCalled();
     expect(io.load).toHaveBeenCalledWith(source.id, { companyId: "A" });
     expect(io.attach).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -176,7 +193,49 @@ it.each(["manual import", "existing inbound"])(
       companyId: "A", testRunId: current.id, sourceMessageId: source.id,
     }));
     expect(io.sync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      explicitTestCaseCode: "L2", explicitTestRunId: current.id, edielMessage: source, autoSend: false,
+      explicitTestCaseCode: "L2", explicitTestRunId: current.id, edielMessage: source, autoRespond: false, autoSend: false,
     }));
   },
 );
+
+it.each([
+  { created_at: "2026-12-20T08:59:59.999999Z" }, { status: "cancelled" },
+  { environment: "production" }, { test_flag: 0 }, { company_id: "B" },
+  { sender_ediel_id: "33333" }, { receiver_ediel_id: "33333" }, { direction: "outbound" },
+  { raw_payload: original.replace("22222", "33333") }, { raw_payload: original.replace("Z04", "Z05") },
+  { id: "another" }, { raw_payload: null }, { resolved_company_id: "B" },
+])("rejects a stale or unrelated original before manual linkage %j", async change => {
+  io.runs.mockResolvedValue([{ ...active, test_case_code: "L2", business_code: "Z04" }]);
+  io.load.mockResolvedValue({
+    id: "source", company_id: "A", direction: "inbound", status: "received", environment: "test",
+    ...parties, test_flag: 1, message_family: "PRODAT", message_code: "Z04", created_at: active.created_at, ...change,
+  });
+  const data = form();
+  data.set("test_case_code", "L2");
+  data.set("source_message_id", "source");
+  await expect(attachExisting(data)).rejects.toThrow("matchar inte");
+  expect(io.attach).not.toHaveBeenCalled();
+  expect(io.responses).not.toHaveBeenCalled();
+  expect(io.sync).not.toHaveBeenCalled();
+});
+
+it.each(["manual","stored"])("audits a failed %s sync against the original company",async mode=>{
+  const current={...active,test_case_code:"L2",business_code:"Z04"}
+  io.runs.mockResolvedValue([current])
+  const source={...parties,id:"source",company_id:"A",environment:"test",direction:"inbound",
+    test_flag:1,status:"received",message_family:"PRODAT",message_code:"Z04",created_at:current.created_at}
+  io.load.mockResolvedValue(source)
+  io.register.mockResolvedValue({id:source.id})
+  io.responses.mockResolvedValue([])
+  io.attach.mockResolvedValue({company_id:"A",test_run_id:current.id,ediel_message_id:source.id,step_no:1,
+    expected_direction:"inbound",expected_family:"PRODAT",expected_code:"Z04"})
+  io.sync.mockRejectedValue(new Error("internal details"))
+  const data=form(current.id)
+  data.set("test_case_code","L2")
+  data.set("raw_payload",original)
+  data.set("source_message_id",source.id)
+  await expect(mode==="manual"?importRaw(data):attachExisting(data)).rejects.toThrow("synk")
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({eventCompanyId:"A",edielMessageId:source.id,
+    eventStatus:"warning",payload:expect.objectContaining({testRunId:current.id})}))
+  expect(JSON.stringify(io.event.mock.calls)).not.toContain("internal details")
+})

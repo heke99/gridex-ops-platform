@@ -43,6 +43,7 @@ import {
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator";
 import { registerEdielFile } from "@/lib/ediel/fileEngine";
 import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
+import { agtImportProfile, mailboxProfile } from "./importProfile";
 import { saveEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
@@ -235,6 +236,15 @@ async function attachExpectedAgtMessage(params: {
   testCase: EdielAgtTestCaseDefinition;
   message: EdielMessageRow;
 }): Promise<EdielAgtExpectedStep | null> {
+  const run = currentAdminRun(adminCaseRuns(
+    await listEdielTestRuns({ scope: "tenant", companyId: params.companyId }), params.companyId, params.testCase,
+  ), params.testRunId);
+  const started = run && instantMicros(run.started_at ?? run.created_at);
+  const received = instantMicros(params.message.created_at);
+  if (!run || started == null || received === null || received < started ||
+      params.message.company_id !== params.companyId || params.message.environment !== "test" ||
+      params.message.test_flag !== 1 ||
+      !["received", "parsed", "validated", "acknowledged"].includes(params.message.status)) return null;
   const step = expectedInboundStepForMessage(params.testCase, params.message);
   if (!step) return null;
 
@@ -857,9 +867,14 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
   });
 
   let matched = 0;
-  const sortedImported = [...imported].sort(
-    (a, b) => messageTime(b) - messageTime(a),
-  );
+  const started = instantMicros(testRun.started_at ?? testRun.created_at);
+  const local = imported.filter(message => message.company_id === companyId &&
+    message.environment === "test" && message.test_flag === 1 && message.direction === "inbound");
+  const matches = local.length ? await mailboxProfile(companyId, testCase) : null;
+  const sortedImported = local.filter(message => {
+    const received = instantMicros(message.created_at);
+    return started !== null && received !== null && received >= started && matches?.(message);
+  }).sort((a,b) => messageTime(b) - messageTime(a));
   const messagesToAttach =
     testCase.direction === "portal_to_actor"
       ? sortedImported
@@ -892,18 +907,19 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
     });
   }
 
-  if (matched === 0 && imported[0]) {
+  if (matched === 0 && local[0]) {
     await createEdielMessageEvent({
       actorUserId,
-      edielMessageId: imported[0].id,
+      edielMessageId: local[0].id,
+      eventCompanyId: companyId,
       eventType: "manual_note",
       eventStatus: "warning",
-      message: `AGT ${testCase.testCaseCode}: IMAP importerade ${imported.length} meddelanden, men inget matchade förväntat steg.`,
+      message: `AGT ${testCase.testCaseCode}: IMAP importerade ${local.length} meddelanden, men inget matchade förväntat steg.`,
       payload: {
         agt: true,
         testRunId: testRun.id,
         testCaseCode: testCase.testCaseCode,
-        importedCount: imported.length,
+        importedCount: local.length,
         matchedCount: matched,
       },
     });
@@ -912,6 +928,23 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
   revalidateAgt();
   const pending = Boolean(imported.pollResult?.debug?.configurationError);
   redirect(agtCaseRedirect(testCase.testCaseCode, companyId, pending));
+}
+
+async function syncAttachedOriginal(actorUserId: string, companyId: string, testRunId: string,
+  testCaseCode: string, message: EdielMessageRow) {
+  const synced = await syncActorTestingForMessage({
+    actorUserId, edielMessage: message, explicitTestRunId: testRunId, explicitTestCaseCode: testCaseCode,
+    autoRespond: false, autoSend: false,
+  }).catch(() => null);
+  if (!synced || synced.companyId !== companyId || synced.testKey !== testCaseCode) {
+    await createEdielMessageEvent({
+      actorUserId, eventCompanyId: companyId, edielMessageId: message.id,
+      eventType: "manual_note", eventStatus: "warning",
+      message: "Kopplingen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
+      payload: { agt: true, testRunId, testCaseCode },
+    });
+    throw Error("AGT-kopplingen är sparad men synkningen uteblev.");
+  }
 }
 
 export async function importAgtRawInboundForCaseAction(formData: FormData) {
@@ -934,7 +967,14 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
       "Ladda upp EDIFACT-fil eller klistra in inbound-payload från Edielportalen.",
     );
 
+  const profile = await agtImportProfile(companyId, "inbound", rawPayload, testCase.testCaseCode, uploaded.fileName);
+  const { runtime } = profile;
   const result = await registerEdielFile({
+    ownActorEdielId: runtime.actorEdielId,
+    ownActorName: runtime.actorName,
+    testPortalEdielId: runtime.testPortalEdielId,
+    testPortalName: runtime.testPortalName,
+    testPortalEmail: runtime.testPortalEmail,
     actorUserId,
     companyId,
     direction: "inbound",
@@ -949,10 +989,8 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
   });
 
   const message = await getEdielMessageById(result.id, { companyId });
-  if (!message)
-    throw new Error(
-      "Det importerade meddelandet kunde inte läsas efter import.",
-    );
+  if (!message || !profile.matches(message, result.id))
+    throw new Error("Det sparade AGT-meddelandet matchar inte importen.");
 
   const step = await attachExpectedAgtMessage({
     actorUserId,
@@ -976,14 +1014,7 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
     message,
   });
 
-  await syncActorTestingForMessage({
-    actorUserId,
-    edielMessage: message,
-    explicitTestRunId: testRun.id,
-    explicitTestCaseCode: testCase.testCaseCode,
-    autoRespond: true,
-    autoSend: false,
-  });
+  await syncAttachedOriginal(actorUserId, companyId, testRun.id, testCase.testCaseCode, message);
 
   revalidateAgt();
   redirect(agtCaseRedirect(testCase.testCaseCode, companyId));
@@ -1008,6 +1039,10 @@ export async function attachAgtInboundAndCreateResponsesAction(
 
   const message = await getEdielMessageById(sourceMessageId, { companyId });
   if (!message) throw new Error("Meddelandet hittades inte.");
+  if (!message.raw_payload || message.id !== sourceMessageId || message.company_id !== companyId)
+    throw Error("Meddelandet matchar inte vald AGT-källa.");
+  const profile = await agtImportProfile(companyId, "inbound", message.raw_payload, testCase.testCaseCode, null, "stored");
+  if (!profile.matches(message, sourceMessageId)) throw Error("Meddelandet matchar inte vald AGT-källa.");
 
   const step = await attachExpectedAgtMessage({
     actorUserId,
@@ -1031,14 +1066,7 @@ export async function attachAgtInboundAndCreateResponsesAction(
     message,
   });
 
-  await syncActorTestingForMessage({
-    actorUserId,
-    edielMessage: message,
-    explicitTestRunId: testRun.id,
-    explicitTestCaseCode: testCase.testCaseCode,
-    autoRespond: true,
-    autoSend: false,
-  });
+  await syncAttachedOriginal(actorUserId, companyId, testRun.id, testCase.testCaseCode, message);
 
   revalidateAgt();
   redirect(agtCaseRedirect(testCase.testCaseCode, companyId));

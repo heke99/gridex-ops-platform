@@ -57,9 +57,9 @@ import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNext
 import { processInboundEdielMessage } from "@/lib/ediel/flows/inboundProcessing"
 import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance"
 import { assertCompanyLiveEdielForOutbound } from "@/lib/tenant/liveAccess"
-import { autoAttachImportedMessageToActiveAgtRun, createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtResponsesForInbound, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
+import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtResponsesForInbound, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
 
-import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime"
+import { agtImportProfile } from "./agt/importProfile"
 import { getEdielSystemTestSettings, getEdielSystemTestRuntimeContext, requireEdielSystemTestRuntimeContext } from "@/lib/ediel/systemTestSettings"
 import { isAgtSystemTestCase } from "@/lib/ediel/systemTestPackages"
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine"
@@ -67,80 +67,28 @@ import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine"
 
 import type { EdielMessageRow } from "@/lib/ediel/types"
 
-import { collectTestDataFileEntries, deleteEdielMessagesByIds, describeReceivedUploadFields, encodedUploadFilesText, formFileText, formFilesText, formNumber, formString, inferInboundTgtTestCaseCode, isAgtL7OutboundMessage, isTestOrCertificationEdielMessage, mergeUploadedFileResults, parseDirection, parseEdielTestRoleCode, parseEdielTestSuite, parseFileEngineMode, requireScopedEdielMessageForAction, requireScopedEdielTestRunForAction, revalidateEdiel, revalidateRelatedMessage } from './actions.part-1'
+import { collectTestDataFileEntries, describeReceivedUploadFields, encodedUploadFilesText, formFileText, formFilesText, formNumber, formString, inferInboundTgtTestCaseCode, isAgtL7OutboundMessage, isTestOrCertificationEdielMessage, mergeUploadedFileResults, parseDirection, parseEdielTestRoleCode, parseEdielTestSuite, parseFileEngineMode, requireScopedEdielMessageForAction, requireScopedEdielTestRunForAction, revalidateEdiel, revalidateRelatedMessage } from './actions.part-1'
 
 export async function deleteAllEdielMessagesAction(formData?: FormData) {
   const context = await requirePlatformAdminActionAccess();
-  const confirmation = formString(formData?.get("confirmation") ?? null);
-  const cleanupScope = formString(formData?.get("cleanupScope") ?? null) ?? "test_only";
-  const dryRun = formData?.get("dryRun") === "on";
-
-  if (confirmation !== "RADERA TESTDATA") {
-    throw new Error("Skriv RADERA TESTDATA för att bekräfta rensning av Ediel-testdata.");
+  if (formData?.get("dryRun") !== "on" || formData.get("cleanupScope") !== "test_only") {
+    throw new Error("Direktradering är spärrad. Använd beslutad gallring av meddelandeinnehåll.");
   }
-
-  if (!dryRun && cleanupScope !== "test_only") {
-    throw new Error("Hårdradering är bara tillåten för testdata från den här vyn. Använd retention/arkivering för produktion.");
-  }
-
-  const { data: rows, error: rowsError } = await supabaseService
-    .from("ediel_messages")
-    .select("id,environment,test_flag,receiver_ediel_id,receiver_email,application_reference,mailbox")
-    .limit(5000);
-
-  if (rowsError) throw rowsError;
-
-  const testRows = (rows ?? []).filter((row: {
-    id: string;
-    environment?: string | null;
-    test_flag?: number | null;
-    receiver_ediel_id?: string | null;
-    receiver_email?: string | null;
-    application_reference?: string | null;
-    mailbox?: string | null;
-  }) => {
-    const applicationReference = String(row.application_reference ?? "").toUpperCase();
-    const receiverEmail = String(row.receiver_email ?? "").toLowerCase();
-    const mailbox = String(row.mailbox ?? "").toLowerCase();
-    return (
-      row.environment !== "production" ||
-      row.test_flag === 1 ||
-      row.receiver_ediel_id === "91100" ||
-      receiverEmail.endsWith("@ediel.se") ||
-      applicationReference.includes("AGT") ||
-      applicationReference.includes("TGT") ||
-      mailbox.includes("test") ||
-      mailbox.includes("agt") ||
-      mailbox.includes("tgt")
-    );
+  const { companyId } = await getOperationalCompanyScope(context.userId);
+  if (!companyId) throw new Error("Välj bolag för att förhandsgranska testdata.");
+  const { count, error } = await supabaseService.from("ediel_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId).eq("environment", "test").eq("test_flag", 1);
+  if (error) throw error;
+  if (typeof count !== "number") throw new Error("Antal testmeddelanden kunde inte fastställas.");
+  const { error: logError } = await supabaseService.from("ediel_cleanup_runs").insert({
+    company_id: companyId, environment: "test", scope: "test_only", dry_run: true,
+    status: "dry_run", affected_count: count, actor_user_id: context.userId,
+    filter: { source: "/admin/ediel/messages", test_only: true },
+    reason: "Förhandsgranskning av testmeddelanden för valt bolag.",
+    started_at: new Date().toISOString(), finished_at: new Date().toISOString(),
   });
-
-  const cleanupRun = {
-    company_id: null,
-    environment: null,
-    scope: cleanupScope,
-    dry_run: dryRun,
-    status: dryRun ? "dry_run" : "completed",
-    filter: { source: "/admin/ediel/messages", cleanupScope, test_only: true },
-    affected_count: testRows.length,
-    actor_user_id: context.userId,
-    reason: "Kontrollerad rensning av Ediel-testdata från meddelandevyn.",
-    started_at: new Date().toISOString(),
-    finished_at: new Date().toISOString(),
-  };
-
-  await supabaseService.from("ediel_cleanup_runs").insert(cleanupRun).then(({ error }: { error: { code?: string } | null }) => {
-    if (error && error.code !== "42P01" && error.code !== "PGRST205") throw error;
-  });
-
-  if (!dryRun) {
-    await deleteEdielMessagesByIds({
-      actorUserId: context.userId,
-      messageIds: testRows.map((row: { id: string }) => String(row.id)),
-      reason: "Ediel-testdata rensades från /admin/ediel/messages.",
-    });
-  }
-
+  if (logError) throw logError;
   revalidateEdiel();
 }
 
@@ -361,23 +309,18 @@ export async function registerEdielFileAction(formData: FormData) {
     throw new Error("Ladda upp en fil eller klistra in EDIFACT/CSV-innehåll.");
   }
 
-  const systemTestContext =
-    mode === "tgt" || mode === "agt"
-      ? await requireEdielSystemTestRuntimeContext({
-          companyId,
-          testSuite: mode === "agt" ? "AGT" : "TGT",
-          actorRole: systemTestActorRole,
-        })
-      : null;
-  const agtRuntime =
-    mode === "agt"
-      ? await getEdielAgtSupplierRuntime(companyId)
-      : null;
+  const direction = parseDirection(formData.get("direction"));
+  const agt = mode === "agt" && companyId ? await agtImportProfile(
+    companyId, direction, rawPayload, formString(formData.get("agtTestCaseCode")), uploaded.fileName,
+  ) : null;
+  const systemTestContext = mode === "tgt"
+    ? await requireEdielSystemTestRuntimeContext({ companyId, testSuite: "TGT", actorRole: systemTestActorRole })
+    : agt?.runtime;
 
   const message = await registerEdielFile({
     actorUserId: context.userId,
     companyId,
-    direction: parseDirection(formData.get("direction")),
+    direction,
     mode,
     rawPayload,
     fileName: uploaded.fileName,
@@ -386,15 +329,8 @@ export async function registerEdielFileAction(formData: FormData) {
     senderEmail: formString(formData.get("senderEmail")),
     receiverEmail: formString(formData.get("receiverEmail")),
     subject: formString(formData.get("subject")),
-    ownActorEdielId:
-      systemTestContext?.actorEdielId ??
-      agtRuntime?.actor?.actor_ediel_id ??
-      null,
-    ownActorName:
-      systemTestContext?.actorName ??
-      agtRuntime?.actor?.actor_name ??
-      agtRuntime?.actor?.sender_name ??
-      null,
+    ownActorEdielId: systemTestContext?.actorEdielId ?? null,
+    ownActorName: systemTestContext?.actorName ?? null,
     testPortalEdielId: systemTestContext?.testPortalEdielId ?? null,
     testPortalName: systemTestContext?.testPortalName ?? null,
     testPortalEmail: systemTestContext?.testPortalEmail ?? null,
@@ -404,6 +340,9 @@ export async function registerEdielFileAction(formData: FormData) {
   });
 
   const createdMessage = await getEdielMessageById(message.id, { companyId });
+  if (mode === "agt" && (!createdMessage || !agt?.matches(createdMessage, message.id))) {
+    throw Error("Det sparade AGT-meddelandet matchar inte importen.");
+  }
   if (createdMessage) {
     if (mode === "tgt") {
       const testCompanyId = companyId;
@@ -426,40 +365,29 @@ export async function registerEdielFileAction(formData: FormData) {
       }
     }
 
-    if (mode === "agt") {
-      const testCompanyId = companyId;
-      if (!testCompanyId) {
-        throw new Error(
-          "AGT-import saknar tenant efter registrering och kan inte kopplas till ett test-run.",
-        );
-      }
-      await autoAttachImportedMessageToActiveAgtRun({
-        actorUserId: context.userId,
-        companyId: testCompanyId,
-        edielMessage: createdMessage,
-        explicitTestCaseCode: formString(formData.get("agtTestCaseCode")),
-      });
-
-      await syncActorTestingForMessage({
-        actorUserId: context.userId,
-        edielMessage: createdMessage,
-        explicitTestCaseCode: formString(formData.get("agtTestCaseCode")),
-        autoRespond: true,
-        autoSend: true,
-      }).catch(async (error) => {
+    if (agt && direction === "inbound") {
+      try {
+        const synced = await syncActorTestingForMessage({
+          actorUserId: context.userId,
+          edielMessage: createdMessage,
+          explicitTestCaseCode: agt.testCase.testCaseCode,
+          explicitTestRunId: formString(formData.get("testRunId")) ?? undefined,
+          autoRespond: true,
+          autoSend: false,
+        });
+        if (!synced) throw Error("Filen är sparad men kunde inte synkas. Kontrollera vald AGT-körning.");
+      } catch (error) {
         await createEdielMessageEvent({
           actorUserId: context.userId,
           edielMessageId: createdMessage.id,
+          eventCompanyId: agt.runtime.companyId,
           eventType: "manual_note",
           eventStatus: "warning",
-          message: "Aktörstest-synk kunde inte slutföras automatiskt.",
-          payload: {
-            actorTesting: true,
-            error: error instanceof Error ? error.message : String(error),
-          },
+          message: "Filen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
+          payload: { actorTesting: true, testCaseCode: agt.testCase.testCaseCode },
         });
         throw error;
-      });
+      }
     }
   }
 

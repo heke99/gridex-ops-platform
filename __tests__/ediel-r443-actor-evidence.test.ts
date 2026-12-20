@@ -333,3 +333,16 @@ it.each([true, false])('never returns another run’s projected result after a w
   results = [{ company_id: 'A', test_key: 'L2', ediel_test_run_id: 'run' }]
   expect((await syncActorTestResultFromExistingMessages(input)).result?.ediel_test_run_id).toBe('run')
 })
+
+it('rejects a mismatched explicit case before attaching a file to a run', async () => {
+  candidates = [currentRun()]
+  given([original])
+  const message = { ...arrival.edielMessage, message_code: 'Z05' }
+  await expect(syncActorTestingForMessage({
+    ...arrival, edielMessage: message, explicitTestCaseCode: 'L2', autoRespond: true,
+  })).resolves.toBeNull()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.event).not.toHaveBeenCalled()
+  expect(port.respond).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
