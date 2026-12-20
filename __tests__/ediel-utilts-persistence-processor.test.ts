@@ -1679,7 +1679,8 @@ it.each([false,true])('F521 stale claim retains a draft for a new prepare-only c
  await assertDraftOnly()
 })
 
-it.each([[true, false], [false, false], [true, true]])('S02 agreement review logs only unmatched indices, daily first %s, all matched %s', async (first, allMatched) => {
+it.each([[true, false, true], [false, false, true], [true, true, true], [true, false, false]])(
+  'S02 agreement review logs only unmatched indices, daily first %s, all matched %s, current %s', async (first, allMatched, current) => {
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
   const agreements = await import('@/lib/ediel/operations/reviewReferredS02')
   const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
@@ -1687,7 +1688,7 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
   try {
     const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) }))
     io.get.mockResolvedValue(source)
-    results = undefined
+    results = current ? s02PlanningPair('clean', first).map(tx => ({ ...accepted(tx.reference), versionState: 'current' })) : undefined
     const response = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
     expect(lookup).toHaveBeenCalledOnce()
     expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
@@ -1695,6 +1696,11 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
     ])
     const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
     expect(event.eventStatus).toBe(allMatched ? 'success' : 'warning')
+    const saved = io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.s02Review
+    expect(saved.agreementReferral).toEqual(allMatched || !current ? undefined : {
+      version: 1, sourceMessageId: source.id, companyId: source.company_id, environment: source.environment,
+      transactionCount: 2, unmatched: [first ? 0 : 1],
+    })
     if (allMatched) expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
     else {
       expect(event.payload.s02UnmatchedAgreementIndices).toEqual([first ? 0 : 1])

@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -112,14 +113,13 @@ export async function holdS02Decision(message: EdielMessageRow, dateReview: bool
       message.message_family !== 'UTILTS' || message.message_code !== 'S02') {
     throw new Error('s02_date_review_scope_required')
   }
-  const { error } = await supabaseService.from('ediel_inbound_business_decisions')
-    .update({
-      decision_status: 'pending_review',
-      recommended_action: dateReview ? 'Granska bytesdatum omgående. Ursprunglig tidsfrist gäller.'
-        : 'Granska strukturunderlaget för S02. Ursprunglig tidsfrist gäller.',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('company_id', message.company_id).eq('ediel_message_id', message.id)
+  const { error } = await tenantUpdate(message.company_id, 'ediel_inbound_business_decisions', {
+    decision_status: 'pending_review',
+    recommended_action: dateReview ? 'Granska bytesdatum omgående. Ursprunglig tidsfrist gäller.'
+      : 'Granska strukturunderlaget för S02. Ursprunglig tidsfrist gäller.',
+    updated_at: new Date().toISOString(),
+  })
+    .eq('ediel_message_id', message.id)
     .eq('message_family', 'UTILTS').eq('message_code', 'S02').eq('decision_status', 'ready_to_answer')
   if (error) throw error
 }

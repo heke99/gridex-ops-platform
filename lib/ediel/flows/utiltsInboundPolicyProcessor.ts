@@ -19,6 +19,7 @@ import {
   buildUtiltsTransactionPersistencePayload,
   persistUtiltsTransactionResults,
   resolveUtiltsTransactionId,
+  storedUtiltsConsumptionVersionState,
 } from '@/lib/ediel/utilts/transactionPersistence'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
@@ -234,6 +235,20 @@ async function processExplicitNonBillingOutcome(params: {
     ...(unavailable.length ? { s02UnavailableSupplyIndices: unavailable } : {}),
   }
   const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
+  // The result of the lookup alone cannot distinguish absent terms from an
+  // unavailable source. Persist only the operator prompt, never a contract verdict.
+  const currentIds = new Set(agreementWarning ? persisted.persistenceResults
+    .filter(row => storedUtiltsConsumptionVersionState(row, params.message.id) === 'current')
+    .map(row => row.transactionId) : [])
+  const agreementReferral = agreementWarning && issuerIdentityAuthority && previousDocuments === 0
+    && !dokumentIdMatning.length && referrals.every(index => {
+      const id = persisted.dispositions[index]?.transactionId
+      return !!id && currentIds.has(id)
+    }) ? {
+      version: 1, sourceMessageId: params.message.id, companyId: params.message.company_id,
+      environment: params.message.environment, transactionCount: persisted.dispositions.length,
+      unmatched: agreementWarning.unmatchedAgreementIndices,
+    } : undefined
   const reviewIndices = {
     ...dateReview,
     ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
@@ -281,6 +296,7 @@ async function processExplicitNonBillingOutcome(params: {
         ...(s07Review ? { s07Review } : {}),
         ...(s02Review || priorDateHoldIndices.length ? {
           s02Review: { transactions: s02Review?.transactions ?? [], ...dateReview,
+            ...(agreementReferral ? { agreementReferral } : {}),
             ...(compared.length ? { matchedAgreementIndices: compared } : {}) },
         } : {}),
         ackPlan,

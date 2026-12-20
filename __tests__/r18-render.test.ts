@@ -58,3 +58,47 @@ it('upprepar inte samma varning i rapport och händelse',async()=>{
  const issues=await render(warning)
  expect(issues.match(/motstridiga bytesdatum/g)).toHaveLength(1)
 })
+
+const agreementReferral = { version: 1, sourceMessageId: 'msg', companyId: 'tenant', environment: 'test',
+  transactionCount: 2, unmatched: [1] }
+const agreementReview = { agreementReferral, matchedAgreementIndices: [0], transactions: [0, 1].map(transactionIndex =>
+  ({ transactionIndex, internalReviewRequired: true, reason: 'AV11', importAllowed: false })) }
+
+it('visar den sparade AV11-uppmaningen efter positiv ACK utan datumavvikelse eller event', async () => {
+  io.report.mockReturnValueOnce({ utiltsRuntime: { s02Review: agreementReview } })
+  const issues = await render(null)
+  expect(issues).toContain('Kontrollera avtalsträff för transaktion 2.')
+  expect(issues).not.toContain('bytesdatum')
+  expect(issues).not.toContain('Ursprunglig tidsfrist gäller.')
+})
+it('visar enbart kvarvarande AV11-index vid delvis synlig händelse', async () => {
+  io.report.mockReturnValueOnce({ utiltsRuntime: { s02Review: { ...agreementReview, matchedAgreementIndices: [],
+    agreementReferral: { ...agreementReferral, unmatched: [0, 1] } } } })
+  const issues = await render({ ...warning, payload: { s02UnmatchedAgreementIndices: [0] } })
+  for (const number of [1, 2]) expect(issues.split('avtalsträff för transaktion ' + number + '.')).toHaveLength(2)
+})
+it.each([
+  { agreementReferral: undefined }, { agreementReferral: { ...agreementReferral, version: 2 } },
+  { agreementReferral: { ...agreementReferral, companyId: 'other' } },
+  { agreementReferral: { ...agreementReferral, sourceMessageId: 'other' } },
+  { agreementReferral: { ...agreementReferral, environment: 'production' } },
+  { agreementReferral: { ...agreementReferral, transactionCount: 1 } },
+  { agreementReferral: { ...agreementReferral, unmatched: [1, 1] } },
+  { matchedAgreementIndices: [1] }, { matchedAgreementIndices: [] },
+  { transactions: [], priorDateHoldIndices: [1] },
+  { transactions: agreementReview.transactions.map(row => ({ ...row, importAllowed: true })) },
+])('härleder ingen avtalsträff ur ofullständig eller motstridig rapport %j', async patch => {
+  io.report.mockReturnValueOnce({ utiltsRuntime: { s02Review: { ...agreementReview, ...patch } } })
+  expect(await render(null)).not.toContain('avtalsträff')
+})
+
+it.each([
+  { company_id: null }, { company_id: ' ' }, { resolved_company_id: 'other' },
+  { environment: undefined }, { direction: 'outbound' }, { message_code: 'S07' },
+])('kräver rätt meddelandekontext för sparad AV11-varning %j', async patch => {
+  const { missingS02DateWarning } = await import('@/lib/ediel/operations/s02SwitchWarning')
+  expect(missingS02DateWarning({
+    id: 'msg', company_id: 'tenant', direction: 'inbound', message_family: 'UTILTS', message_code: 'S02',
+    environment: 'test', validation_report: { utiltsRuntime: { s02Review: agreementReview } }, ...patch,
+  }, [])).toBeNull()
+})

@@ -1,4 +1,4 @@
-type Source = { id: string; company_id?: string | null; direction: string; message_family: string; message_code: string | null }
+type Source = { environment?: string | null; resolved_company_id?: string | null; id: string; company_id?: string | null; direction: string; message_family: string; message_code: string | null }
 type Entry = { ediel_message_id: string; company_id?: string | null; event_type: string; event_status: string; payload: Record<string, unknown> }
 
 export function s02SwitchWarning(message: Source, event: Entry): string | null {
@@ -49,9 +49,40 @@ export function savedS02Dates(message: Source & { validation_report?: Record<str
   }
 }
 
+// Historical reports lack a versioned operator prompt. A missing match in
+// those reports is not evidence that an agreement warning was issued.
+function savedAgreementIndices(message: Source & { validation_report?: Record<string, unknown> | null }): number[] {
+  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+  const runtime = message.validation_report?.utiltsRuntime
+  if (!record(runtime) || !record(runtime.s02Review)) return []
+  const review = runtime.s02Review
+  const proof = review.agreementReferral
+  if (!record(proof) || proof.version !== 1 || !message.company_id?.trim() || !message.id?.trim()
+    || proof.companyId !== message.company_id || proof.sourceMessageId !== message.id
+    || (message.resolved_company_id != null && message.resolved_company_id !== message.company_id)
+    || (message.environment !== 'test' && message.environment !== 'production')
+    || proof.environment !== message.environment || !Array.isArray(review.transactions)) return []
+  const count = proof.transactionCount
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1) return []
+  const valid = (i: unknown): i is number => typeof i === 'number' && Number.isSafeInteger(i) && i >= 0 && i < count
+  const pending = new Set<number>()
+  for (const row of review.transactions) {
+    if (!record(row) || row.reason !== 'AV11' || row.internalReviewRequired !== true || row.importAllowed !== false
+      || !valid(row.transactionIndex) || pending.has(row.transactionIndex)) return []
+    pending.add(row.transactionIndex)
+  }
+  const matched = review.matchedAgreementIndices === undefined ? [] : review.matchedAgreementIndices
+  if (!Array.isArray(matched) || !Array.isArray(proof.unmatched) || !proof.unmatched.length) return []
+  for (const index of [...matched, ...proof.unmatched]) {
+    if (!valid(index) || !pending.delete(index)) return []
+  }
+  return pending.size === 0 ? proof.unmatched : []
+}
+
 export function missingS02DateWarning(message: Source & { validation_report?: Record<string, unknown> | null }, events: readonly Entry[]) {
-  const review = savedS02Dates(message)
-  if (!review) return null
+  const dates = savedS02Dates(message)
+  if (!dates) return null
+  const review = { ...dates, s02UnmatchedAgreementIndices: savedAgreementIndices(message) }
   const linked = events.filter(event => s02SwitchWarning(message, event) !== null)
   const missing = (key: keyof typeof review) => {
     const indices = review[key]
@@ -66,6 +97,7 @@ export function missingS02DateWarning(message: Source & { validation_report?: Re
     payload: {
       s02ConflictingSupplyIndices: missing('s02ConflictingSupplyIndices'),
       s02UnavailableSupplyIndices: missing('s02UnavailableSupplyIndices'),
+      s02UnmatchedAgreementIndices: missing('s02UnmatchedAgreementIndices'),
     },
   })
 }
