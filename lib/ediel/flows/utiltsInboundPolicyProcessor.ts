@@ -1,5 +1,5 @@
 import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
-import { s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
+import { savedS02Dates, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
@@ -19,6 +19,7 @@ import {
   buildUtiltsTransactionPersistencePayload,
   persistUtiltsTransactionResults,
   resolveUtiltsTransactionId,
+  storedUtiltsConsumptionVersionState,
 } from '@/lib/ediel/utilts/transactionPersistence'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
@@ -215,13 +216,39 @@ async function processExplicitNonBillingOutcome(params: {
   // The final event and the stored report must agree even if AV11 matched.
   // Never infer a conflict from an unavailable source or restart the ACK clock.
   const referrals = s02Review?.transactions.map(row => row.transactionIndex) ?? []
+  // Failed requalification cannot silently clear an earlier date referral.
+  // Keep the hold on the same persisted IDE only, without claiming a fresh conflict.
+  const prior = savedS02Dates(params.message)
+  const priorDateHoldIndices: number[] = []
+  if (prior) {
+    const matched = new Set(compared)
+    for (const index of new Set([...prior.s02ConflictingSupplyIndices, ...prior.s02UnavailableSupplyIndices])) {
+      if (!referrals.includes(index)) priorDateHoldIndices.push(index)
+      if (!matched.has(index) && !conflictingDates.has(index)) unavailableDates.add(index)
+    }
+  }
   const conflicts = referrals.filter(index => conflictingDates.has(index))
-  const unavailable = referrals.filter(index => unavailableDates.has(index))
+  const unavailable = [...referrals, ...priorDateHoldIndices].filter(index => unavailableDates.has(index))
   const dateReview = {
+    ...(priorDateHoldIndices.length ? { priorDateHoldIndices } : {}),
     ...(conflicts.length ? { s02ConflictingSupplyIndices: conflicts } : {}),
     ...(unavailable.length ? { s02UnavailableSupplyIndices: unavailable } : {}),
   }
   const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
+  // The result of the lookup alone cannot distinguish absent terms from an
+  // unavailable source. Persist only the operator prompt, never a contract verdict.
+  const currentIds = new Set(agreementWarning ? persisted.persistenceResults
+    .filter(row => storedUtiltsConsumptionVersionState(row, params.message.id) === 'current')
+    .map(row => row.transactionId) : [])
+  const agreementReferral = agreementWarning && issuerIdentityAuthority && previousDocuments === 0
+    && !dokumentIdMatning.length && referrals.every(index => {
+      const id = persisted.dispositions[index]?.transactionId
+      return !!id && currentIds.has(id)
+    }) ? {
+      version: 1, sourceMessageId: params.message.id, companyId: params.message.company_id,
+      environment: params.message.environment, transactionCount: persisted.dispositions.length,
+      unmatched: agreementWarning.unmatchedAgreementIndices,
+    } : undefined
   const reviewIndices = {
     ...dateReview,
     ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
@@ -236,11 +263,17 @@ async function processExplicitNonBillingOutcome(params: {
   }) : null
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
-  const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview
+  const dateReviewRequired = conflicts.length > 0 || unavailable.length > 0
+  const reviewReason = manualReviewReason ?? (dateReviewRequired ? 'S02_SWITCH_DATE' as const : undefined)
+  const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview || dateReviewRequired
   const s07Review = bilateralReview ? s07ReceiptReview({
     rawPayload: params.message.raw_payload, at: utiltsRegelTidpunkt(params.message),
     selectedGuideRevision: policy.guide.guideRevision,
   }) : undefined
+  if (policy.code === 'S02' && internalReviewRequired) {
+    const { holdS02Decision } = await import('@/lib/ediel/inboundBusinessDecision')
+    await holdS02Decision(params.message, dateReviewRequired)
+  }
   const updated = await updateEdielMessageStatus({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
@@ -257,10 +290,15 @@ async function processExplicitNonBillingOutcome(params: {
       ...(params.message.validation_report ?? {}),
       utiltsRuntime: {
         validation: runtime.validation,
-        ...(manualReviewReason ? { internalReviewRequired: true, manualReviewReason } : {}),
+        ...(internalReviewRequired ? { internalReviewRequired: true } : {}),
+        ...(reviewReason ? { manualReviewReason: reviewReason } : {}),
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...(s07Review ? { s07Review } : {}),
-        ...(s02Review ? { s02Review: { ...s02Review, ...dateReview, ...(compared.length ? { matchedAgreementIndices: compared } : {}) } } : {}),
+        ...(s02Review || priorDateHoldIndices.length ? {
+          s02Review: { transactions: s02Review?.transactions ?? [], ...dateReview,
+            ...(agreementReferral ? { agreementReferral } : {}),
+            ...(compared.length ? { matchedAgreementIndices: compared } : {}) },
+        } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
         ...(pointCountReview ? { pointCountReview } : {}),
@@ -311,7 +349,7 @@ async function processExplicitNonBillingOutcome(params: {
     matchedDataRequest: null,
     ackIds,
     internalReviewRequired,
-    ...(manualReviewReason ? { manualReviewReason } : {}),
+    ...(reviewReason ? { manualReviewReason: reviewReason } : {}),
     outboundRequestId: null,
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
@@ -319,7 +357,7 @@ async function processExplicitNonBillingOutcome(params: {
   }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
-type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E33' | 'E31_BPI' }
+type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE' }
 
 // U pp.53,121 and E16. Only a physical, disallowed UNB/0026 qualifies for
 // this warning. Without a selected policy and an original rule-pack receipt
