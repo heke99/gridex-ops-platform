@@ -5,6 +5,8 @@
 -- förrän filen har körts utan fel och COMMIT har gått igenom i miljön.
 -- Kör den en gång till direkt efter driftsättningen (idempotent: en upprepad
 -- körning ändrar ingenting och skriver ingen auditrad).
+-- Spara inga API-nycklar i plattformsadmin ("Spara avancerat") mellan de två
+-- körningarna. Se steg 3 om en sparning ändå har skett.
 -- ============================================================================
 --
 -- Körs av ordinarie DB-ansvarig:
@@ -106,6 +108,9 @@ $$;
 create temp table partner_backfill_run on commit drop as
 select gen_random_uuid()::text as run_id;
 
+-- Nycklarna som steg 2 faktiskt uppdaterade (jämförs med auditraderna i steg 3).
+create temp table partner_backfill_updated (id uuid primary key) on commit drop;
+
 -- Nycklarna i omfånget, som de såg ut före steg 2 (för auditraden).
 create temp table partner_backfill_before on commit drop as
 select c.id, c.company_id, c.name, c.status, c.scopes, c.last_used_at,
@@ -154,6 +159,9 @@ updated as (
   from targets t
   where c.id = t.id and c.scopes = t.old_scopes
   returning c.id, c.company_id, c.name, t.old_scopes, t.added, c.scopes as new_scopes
+),
+recorded as (
+  insert into partner_backfill_updated (id) select u.id from updated u returning id
 )
 insert into public.audit_logs (
   company_id, actor_user_id, actor_type, system_actor, entity_type, entity_id, action,
@@ -173,11 +181,40 @@ select u.company_id, null, 'system', 'partner_read_scopes_backfill_runbook',
 from updated u cross join partner_backfill_run r
 returning company_id, entity_id, new_values;
 
+-- Undantag i kontroll 2 nedan: en sparning i plattformsadmin efter första
+-- körningen sparar om gruppen "Mina sidor: kunddata" för en partnernyckel som
+-- fortfarande har customer_*.read, och lägger då till customer_legal.read och
+-- customer_events.read. Bara de två scopen gör inte nyckeln till en hemsidans
+-- eller Mina sidors nyckel, om och endast om denna runbook själv har gett nyckeln
+-- partner_*.read (auditrad från en tidigare körning). Varje annat hemsidans eller
+-- Mina sidors scope (website_*, customer_portal.*, skriv-, dokument-, notis-,
+-- support- och kopplingsscope) får fortfarande kontrollen att avbryta, liksom
+-- samma två scope på en nyckel som runbooken aldrig har ändrat.
+create or replace function pg_temp.partner_backfill_backfilled_with_portal_data(p_client_id uuid, p_scopes text[])
+returns boolean
+language sql stable as $$
+  select pg_temp.partner_backfill_website_or_portal(p_scopes)
+     and not pg_temp.partner_backfill_website_or_portal(array(
+       select s from unnest(p_scopes) s
+       where s <> all (array['customer_legal.read', 'customer_events.read']::text[])
+     ))
+     and exists (
+       select 1 from public.audit_logs a
+       where a.system_actor = 'partner_read_scopes_backfill_runbook'
+         and a.entity_type = 'integration_api_client'
+         and a.entity_id = p_client_id::text
+         and a.request_id <> (select r.run_id from partner_backfill_run r)
+     )
+$$;
+
 -- Steg 3 (verifiering), räknat på tabellens aktuella innehåll:
 --   partner_keys_missing_reads: partnernycklar som fortfarande saknar partner_*.read (ska vara 0)
 --   website_or_portal_keys_with_partner_reads: hemsidans eller Mina sidors nycklar
---     med något partner_*.read (ska vara 0)
---   audited_changes: auditrader från denna körning (ska vara lika många som raderna i steg 2)
+--     med något partner_*.read, utom undantaget ovan (ska vara 0)
+--   backfilled_partner_keys_with_portal_data_reads: nycklar som omfattas av undantaget
+--     (information; ska vara 0 om ingen admin-sparning skett mellan körningarna)
+--   updated_keys: nycklar som steg 2 uppdaterade i denna körning
+--   audited_changes: auditrader från denna körning (ska vara lika med updated_keys)
 create temp table partner_backfill_verification on commit drop as
 select
   (select count(*)::int from public.integration_api_clients c
@@ -188,7 +225,13 @@ select
   (select count(*)::int from public.integration_api_clients c
    where c.status in ('active', 'paused', 'disabled') and c.deleted_at is null and c.revoked_at is null
      and pg_temp.partner_backfill_website_or_portal(c.scopes)
-     and exists (select 1 from unnest(c.scopes) s where s like 'partner\_%.read')) as website_or_portal_keys_with_partner_reads,
+     and exists (select 1 from unnest(c.scopes) s where s like 'partner\_%.read')
+     and not pg_temp.partner_backfill_backfilled_with_portal_data(c.id, c.scopes)) as website_or_portal_keys_with_partner_reads,
+  (select count(*)::int from public.integration_api_clients c
+   where c.status in ('active', 'paused', 'disabled') and c.deleted_at is null and c.revoked_at is null
+     and exists (select 1 from unnest(c.scopes) s where s like 'partner\_%.read')
+     and pg_temp.partner_backfill_backfilled_with_portal_data(c.id, c.scopes)) as backfilled_partner_keys_with_portal_data_reads,
+  (select count(*)::int from partner_backfill_updated) as updated_keys,
   (select count(*)::int from public.audit_logs a, partner_backfill_run r
    where a.request_id = r.run_id and a.system_actor = 'partner_read_scopes_backfill_runbook') as audited_changes;
 
@@ -203,6 +246,11 @@ begin
     raise exception 'partner read-scope backfill verification failed: missing=%, website_or_portal_with_partner_reads=%',
       v.partner_keys_missing_reads, v.website_or_portal_keys_with_partner_reads
       using hint = 'Allt rullas tillbaka. Rätta nycklarna i steg 1b eller kör om filen.';
+  end if;
+  if v.audited_changes <> v.updated_keys then
+    raise exception 'partner read-scope backfill audit mismatch: audited_changes=%, updated_keys=%',
+      v.audited_changes, v.updated_keys
+      using hint = 'Allt rullas tillbaka. Varje uppdaterad nyckel ska ha exakt en auditrad.';
   end if;
 end
 $$;

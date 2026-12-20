@@ -133,7 +133,55 @@ describe('partner read-scope backfill runbook', () => {
   it('reports zero missing and zero forbidden keys in the verification step', async () => {
     const results = await db.exec(runbook)
     const verification = results.find((result) => result.fields.some((field) => field.name === 'partner_keys_missing_reads'))
-    expect(verification?.rows).toEqual([{ partner_keys_missing_reads: 0, website_or_portal_keys_with_partner_reads: 0, audited_changes: 4 }])
+    expect(verification?.rows).toEqual([{
+      partner_keys_missing_reads: 0, website_or_portal_keys_with_partner_reads: 0,
+      backfilled_partner_keys_with_portal_data_reads: 0, updated_keys: 4, audited_changes: 4,
+    }])
+  })
+
+  it('aborts and rolls back when the audit rows do not match the updated keys', async () => {
+    await db.exec(`
+      create function public.drop_audit_row() returns trigger language plpgsql as $$ begin return null; end $$;
+      create trigger drop_audit_row before insert on public.audit_logs for each row execute function public.drop_audit_row();`)
+    await expect(db.exec(runbook)).rejects.toThrow(/audited_changes=0, updated_keys=4/)
+    await db.exec('rollback').catch(() => undefined)
+    expect(await partnerReadsOf(keys.partnerWriter)).toEqual([])
+  })
+
+  // An admin "Spara avancerat" between the run before and the run after the
+  // deploy re-saves the customer_portal_data group of a backfilled partner key
+  // (it still holds customer_*.read), which adds customer_legal.read and
+  // customer_events.read. Those two scopes alone must not fail the second run.
+  const portalDataGroup = [
+    'customer_profile.read', 'customer_sites.read', 'customer_contracts.read', 'customer_invoices.read',
+    'customer_metering.read', 'customer_legal.read', 'customer_events.read', 'customer_power_of_attorney.read',
+  ]
+
+  it('passes the second run when a backfilled partner key was re-saved with the Mina sidor data group', async () => {
+    await db.exec(runbook)
+    await db.query('update public.integration_api_clients set scopes = array(select distinct s from unnest(scopes || $2::text[]) s) where id = $1', [keys.partnerWriter, portalDataGroup])
+    const results = await db.exec(runbook)
+    const verification = results.find((result) => result.fields.some((field) => field.name === 'partner_keys_missing_reads'))
+    expect(verification?.rows).toEqual([{
+      partner_keys_missing_reads: 0, website_or_portal_keys_with_partner_reads: 0,
+      backfilled_partner_keys_with_portal_data_reads: 1, updated_keys: 0, audited_changes: 0,
+    }])
+    expect(await partnerReadsOf(keys.partnerWriter)).toEqual(['partner_customers.read', 'partner_invoices.read'])
+  })
+
+  it.each([
+    ['a website scope', ['website_events.write']],
+    ['a Mina sidor scope', ['customer_portal.read']],
+    ['a Mina sidor write scope', ['customer_contact.write']],
+  ])('still aborts the second run when a backfilled partner key gained %s', async (_label, extra) => {
+    await db.exec(runbook)
+    await db.query('update public.integration_api_clients set scopes = scopes || $2::text[] where id = $1', [keys.partnerWriter, [...portalDataGroup, ...extra]])
+    await expect(db.exec(runbook)).rejects.toThrow(/website_or_portal_with_partner_reads=1/)
+  })
+
+  it('still aborts when a key the runbook never changed holds Mina sidor data reads and a partner read', async () => {
+    await db.query("update public.integration_api_clients set scopes = '{customer_legal.read,partner_customers.read}' where id = $1", [keys.quarterlyReader])
+    await expect(db.exec(runbook)).rejects.toThrow(/website_or_portal_with_partner_reads=1/)
   })
 
   it('aborts and rolls back when a website or portal key already holds a partner read', async () => {
