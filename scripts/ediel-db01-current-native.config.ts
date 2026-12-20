@@ -48,8 +48,8 @@ if (receipt.root_path !== root || receipt.checkout_sha !== head || receipt.base_
   throw new Error('db01_native_source_identity_mismatch')
 }
 const producerPath = 'lib/ediel/testing/agtEngine.ts'
-const producerHash = 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'
-const producerOid = '0877d54985f0c06a8461e63c252a4658fb18174e'
+const producerHash = '4e6583ad2e18be4e368a5087dd9fa368fc54378ef6505938468a0aba11bad67b'
+const producerOid = '9b8488da0a2e5a38f25948529e5a092e0aa416ce'
 const dependencies = ['lib/ediel/core/kernel.ts', 'lib/ediel/core/kernelLegacy.ts', 'lib/ediel/core/outboundOwnerWitness.ts',
   'lib/ediel/rulebook/canonicalEdielFacade.ts', 'lib/ediel/testing/tgtCanonicalDraftRoute.ts',
   'lib/ediel/testing/agtRuntime.ts', 'lib/ediel/testing/agtRegistry.ts',
@@ -77,15 +77,23 @@ if (receipt.required_input_paths?.length !== 59 || new Set(receipt.required_inpu
 // The replay repair changed only inbound responses. Keep the prior producer
 // auditable and reject a matching file copied onto an unrelated revision.
 const agtRevision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
-execFileSync('git', ['merge-base', '--is-ancestor', agtRevision, head], {cwd: root})
+const replyRevision = '9b36513071c82f6f645f496a45e9fb53637da212'
+execFileSync('git', ['merge-base', '--is-ancestor', agtRevision, replyRevision + '^'], {cwd: root})
+execFileSync('git', ['merge-base', '--is-ancestor', replyRevision, head], {cwd: root})
 for (const [revision, oid, digest] of [
   [agtRevision + '^', 'eaf3f28312e2d90131c4edaae5ed2cb70823194e', '3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'],
-  [agtRevision, producerOid, producerHash],
+  [agtRevision, '0877d54985f0c06a8461e63c252a4658fb18174e', 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'],
+  [replyRevision + '^', '0877d54985f0c06a8461e63c252a4658fb18174e', 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'],
+  [replyRevision, producerOid, producerHash],
 ]) {
   const entry = execFileSync('git', ['ls-tree', revision, '--', producerPath], {cwd: root, encoding: 'utf8'}).trim()
   const bytes = execFileSync('git', ['show', revision + ':' + producerPath], {cwd: root})
   if (entry !== '100644 blob ' + oid + '\t' + producerPath || createHash('sha256').update(bytes).digest('hex') !== digest) {
     throw Error('db01_agt_producer_lineage_mismatch')
+  }
+  const outbound = bytes.toString('utf8').split('\n').slice(0, 910).join('\n') + '\n'
+  if (createHash('sha256').update(outbound).digest('hex') !== '38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51') {
+    throw Error('db01_agt_outbound_source_changed')
   }
 }
 const kernelPath = 'lib/ediel/core/kernel.ts'

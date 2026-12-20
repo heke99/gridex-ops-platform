@@ -222,15 +222,22 @@ it.each(['mode', 'git_blob_oid', 'sha256'] as const)('refuses a changed kernel %
 it('pins the exact inbound successor and unchanged outbound producer bytes', () => {
   const revision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
   expect(git('merge-base', '--is-ancestor', revision, 'HEAD')).toBe('')
-  expect(input(revision, producer)).toEqual(input('HEAD', producer))
+  const successor = '9b36513071c82f6f645f496a45e9fb53637da212'
+  expect(git('merge-base', '--is-ancestor', revision, successor + '^')).toBe('')
+  expect(git('merge-base', '--is-ancestor', successor, 'HEAD')).toBe('')
+  expect(input(revision, producer)).toEqual({mode:'100644', git_blob_oid:'0877d54985f0c06a8461e63c252a4658fb18174e', sha256:'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'})
+  expect(input(successor + '^', producer)).toEqual(input(revision, producer))
+  expect(input(successor, producer)).toEqual({mode:'100644', git_blob_oid:'9b8488da0a2e5a38f25948529e5a092e0aa416ce', sha256:'4e6583ad2e18be4e368a5087dd9fa368fc54378ef6505938468a0aba11bad67b'})
+  expect(input('HEAD', producer)).toEqual(input(successor, producer))
   expect(input(revision + '^', producer).git_blob_oid).toBe('eaf3f28312e2d90131c4edaae5ed2cb70823194e')
-  for (const rev of [revision + '^', revision]) {
+  for (const rev of [revision + '^', revision, successor + '^', successor, 'HEAD']) {
     const outbound = git('show', rev + ':' + producer).split('\n').slice(0, 910).join('\n') + '\n'
     expect(createHash('sha256').update(outbound).digest('hex')).toBe('38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51')
   }
 })
 
 it.each([
+  {git_blob_oid:'0877d54985f0c06a8461e63c252a4658fb18174e',sha256:'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'},
   {mode:'100755'},
   {git_blob_oid:'eaf3f28312e2d90131c4edaae5ed2cb70823194e'},
   {sha256:'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'},
