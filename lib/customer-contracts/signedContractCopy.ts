@@ -25,13 +25,18 @@ import {
 //   * signed_upload: once after staff upload a signed PDF. The key is the
 //     contract and its document hash only, so the same signing is never mailed
 //     twice.
+//
+// Customer mail goes only from the company's verified domain (owner decision
+// 2026-12-20). While the sender is unverified sendCompanyEmail holds the mail
+// ({ ok: false, held: true, error: 'verified_sender_required' }); the copy is
+// then reported and audited as waiting, never as sent.
 
 export const SIGNED_CONTRACT_COPY_EVENT = 'contract.copy_sent'
 export const SIGNED_CONTRACT_COPY_PDF_NOTE = 'Ditt signerade avtal bifogas som PDF.'
 
 export type SignedContractCopySource = 'staff_resend' | 'signed_upload'
 
-export type SignedContractCopyRefusal = SignedContractArchiveErrorCode | 'request_invalid' | 'recipient_missing' | 'event_disabled' | 'delivery_uncertain' | 'send_failed'
+export type SignedContractCopyRefusal = SignedContractArchiveErrorCode | 'request_invalid' | 'recipient_missing' | 'event_disabled' | 'delivery_uncertain' | 'sender_unverified' | 'send_failed'
 
 export type SignedContractCopyResult =
   | { ok: true; status: 'queued' | 'duplicate'; recipient: string; documentSha256: string; communicationLogId: string | null }
@@ -42,6 +47,14 @@ const REFUSAL_MESSAGES: Record<Exclude<SignedContractCopyRefusal, SignedContract
   recipient_missing: 'Kunden saknar e-postadress för avtalet. Lägg till en e-postadress på kundkortet och försök igen. Ingen kopia har skickats.',
   event_disabled: 'Utskick av avtalskopior är avstängt i bolagets e-postinställningar. Ingen kopia har skickats.',
   delivery_uncertain: 'Ett tidigare utskick av samma kopia väntar på avstämning. Kontrollera kommunikationsloggen innan du försöker igen.',
+  sender_unverified: 'Kopian väntar tills bolagets avsändardomän är verifierad. Den har inte skickats till kunden än.',
+}
+
+/** The verified-sender hold: a result, not an exception, and never a sent mail. */
+function heldForVerifiedSender(sent: unknown): boolean {
+  if (!sent || typeof sent !== 'object') return false
+  const result = sent as { ok?: unknown; held?: unknown; error?: unknown }
+  return result.ok === false && (result.held === true || result.error === 'verified_sender_required')
 }
 
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/
@@ -80,7 +93,7 @@ async function audit(input: {
   customerId: string | null
   contractId: string
   source: SignedContractCopySource
-  action: 'customer_contract.signed_copy_sent' | 'customer_contract.signed_copy_refused'
+  action: 'customer_contract.signed_copy_sent' | 'customer_contract.signed_copy_held' | 'customer_contract.signed_copy_refused'
   metadata: Record<string, unknown>
 }) {
   if (!input.actorUserId) return
@@ -91,7 +104,9 @@ async function audit(input: {
     entityType: 'customer_contract',
     entityId: input.contractId,
     action: input.action,
-    label: input.action === 'customer_contract.signed_copy_sent' ? 'Kopia av signerat avtal skickad till kunden' : 'Kopia av signerat avtal skickades inte',
+    label: input.action === 'customer_contract.signed_copy_sent' ? 'Kopia av signerat avtal skickad till kunden'
+      : input.action === 'customer_contract.signed_copy_held' ? 'Kopia av signerat avtal väntar på verifierad avsändardomän'
+        : 'Kopia av signerat avtal skickades inte',
     metadata: { ...input.metadata, source: input.source },
     source: 'admin_ui',
   })
@@ -191,6 +206,12 @@ export async function sendSignedContractCopy(input: {
         action: 'customer_contract.signed_copy_sent', metadata: { outcome: status, document_id: archive.document.id, document_sha256: archive.sha256, communication_log_id: logId } })
     }
     return { ok: true, status, recipient, documentSha256: archive.sha256, communicationLogId: logId }
+  }
+
+  if (heldForVerifiedSender(sent)) {
+    await audit({ companyId: input.companyId, actorUserId: input.actorUserId, customerId: contract.customer_id, contractId: contract.id, source: input.source,
+      action: 'customer_contract.signed_copy_held', metadata: { outcome: 'sender_unverified', document_id: archive.document.id, document_sha256: archive.sha256, communication_log_id: logId } })
+    return { ok: false, code: 'sender_unverified', message: REFUSAL_MESSAGES.sender_unverified }
   }
 
   const code: SignedContractCopyRefusal = 'skipped' in sent && sent.skipped ? 'event_disabled'

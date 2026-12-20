@@ -12,11 +12,13 @@ import { isUuid } from '@/lib/validation/uuid'
 // (contracts.write and an operational membership there); the archived bytes are
 // verified and mailed by lib/customer-contracts/signedContractCopy.ts, which
 // logs the mail and the audit event. The request key is rendered with the
-// button: a double click is one mail, a later click a new one.
+// button: a double click is one mail, a later click a new one. While the
+// company's sender domain is unverified the copy is held and shown as waiting,
+// never as sent.
 
 export type SendSignedContractCopyState =
   | { status: 'idle' }
-  | { status: 'sent' | 'duplicate' | 'refused'; message: string }
+  | { status: 'sent' | 'duplicate' | 'held' | 'refused'; message: string }
 
 const PERMISSION = ['contracts.write']
 const FORBIDDEN = 'Du saknar behörighet att skicka en kopia av avtalet.'
@@ -52,7 +54,7 @@ export async function sendSignedContractCopyAction(
 
   try {
     const result = await sendSignedContractCopy({ companyId, contractId, customerId, source: 'staff_resend', requestKey, actorUserId })
-    if (!result.ok) return { status: 'refused', message: result.message }
+    if (!result.ok) return { status: result.code === 'sender_unverified' ? 'held' : 'refused', message: result.message }
     revalidatePath(`/admin/customers/${customerId}`)
     return result.status === 'duplicate'
       ? { status: 'duplicate', message: `Kopian har redan skickats eller köats till ${result.recipient}. Inget nytt mejl skickades.` }
