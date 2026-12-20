@@ -39,6 +39,8 @@ export const MANUAL_POA_SELECT = [
   'fullmakt_snapshot', 'evidence_payload', 'metadata', 'document_id', 'document_path', 'reference',
   'signer_name', 'signer_identity_number', 'method', 'accepted_at', 'signed_at', 'legal_text_version_id', 'source',
   'signed_scope_snapshot', 'metering_point_id', 'customer_contract_id', 'contract_id',
+  // Owner decision 2026-12-20: the signing evidence sent with the fullmakt reads these as stored.
+  'power_of_attorney_reference', 'accepted_ip_hash',
 ].join(',')
 
 function clean(value: unknown): string | null {

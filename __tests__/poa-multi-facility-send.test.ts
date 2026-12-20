@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
+import { minimalPdf } from './helpers/minimalPdf'
+import { prepareGridOwnerFullPoa } from './helpers/gridOwnerFullPoa'
 
 type Row = Record<string, unknown>
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, sends: [] as Array<Record<string, unknown>> }))
@@ -33,7 +35,7 @@ import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage
 const CO = '11111111-1111-4111-8111-111111111111'
 const OTHER_CO = '99999999-9999-4999-8999-999999999999'
 const GO = '44444444-4444-4444-8444-444444444444'
-const PDF_BYTES = Buffer.from('%PDF-1.4 arkiverad kundgemensam fullmakt')
+const PDF_BYTES = minimalPdf('arkiverad kundgemensam fullmakt')
 const PDF = PDF_BYTES.toString('base64')
 const SHA = createHash('sha256').update(PDF_BYTES).digest('hex')
 const ARCHIVE_PATH = `companies/${CO}/customers/cu-1/powers-of-attorney/poa-cw/fullmakt-${SHA}.pdf`
@@ -75,7 +77,7 @@ function requestRow(n: number, siteId: string, overrides: Row = {}): Row {
 
 function seed(input: { poa?: Row; cases: Array<{ siteId: string; request?: Row }> }): FakeDb {
   const poa = input.poa ?? customerWide()
-  return createFakeDb({
+  return prepareGridOwnerFullPoa(createFakeDb({
     manual_email_outbox: input.cases.map((_, i) => outboxRow(i + 1, poa)),
     grid_owner_information_requests: input.cases.map((entry, i) => requestRow(i + 1, entry.siteId, entry.request)),
     powers_of_attorney: [poa],
@@ -93,7 +95,7 @@ function seed(input: { poa?: Row; cases: Array<{ siteId: string; request?: Row }
     companies: [{ id: CO, legal_name: 'Elbolaget AB', org_number: '559999-9984' }],
     manual_communication_mailboxes: [{ id: 'mbx-1', company_id: null, mailbox_type: 'facility_information_request', environment: 'production', from_email: 'ops@gridex.example', reply_to_email: 'ops@gridex.example', is_active: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     metering_points: [], customer_contracts: [], ediel_mailboxes: [],
-  })
+  }))
 }
 
 beforeEach(() => {

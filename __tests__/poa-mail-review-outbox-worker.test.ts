@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
+import { minimalPdf } from './helpers/minimalPdf'
+import { prepareGridOwnerFullPoa } from './helpers/gridOwnerFullPoa'
 import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
 const port = vi.hoisted(() => ({
@@ -36,7 +38,7 @@ const CO = '11111111-1111-4111-8111-111111111111'
 const REQ = '22222222-2222-4222-8222-222222222222'
 const OUT = '33333333-3333-4333-8333-333333333333'
 const GO = '44444444-4444-4444-8444-444444444444'
-const PDF = Buffer.from('%PDF-1.4 fullmakt').toString('base64')
+const PDF = minimalPdf('fullmakt').toString('base64')
 // AVT-075..081: the fixture fullmakt is bound to the case facility, carries a
 // signed purpose list and an archive record; the queued row carries exactly the
 // archived extract with its locked hash and the bound sender identity.
@@ -51,7 +53,7 @@ function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string 
     valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, signed_scope_snapshot: ['facility_information_lookup'],
     document_path: ARCHIVE_PATH, metadata: { document_archive: { path: ARCHIVE_PATH, sha256: SHA } }, ...overrides.poa,
   }
-  return createFakeDb({
+  return prepareGridOwnerFullPoa(createFakeDb({
     manual_email_outbox: [{
       id: OUT, company_id: CO, request_id: REQ, to_email: 'anlaggning@owner.example', actual_recipient_email: 'anlaggning@owner.example',
       from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example', subject: 'S', body_html: '<p>x</p>', body_text: 'x',
@@ -78,7 +80,7 @@ function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string 
       from_email: 'ops@gridex.example', reply_to_email: 'ops@gridex.example', is_active: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     metering_points: [], customer_contracts: [],
     ediel_mailboxes: [],
-  })
+  }))
 }
 
 const outbox = (db: FakeDb) => db.tables.manual_email_outbox[0]
