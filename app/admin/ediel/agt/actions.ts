@@ -1,5 +1,6 @@
 "use server";
 
+import { parseSourceReceiptInstant } from "@/lib/ediel/utilts/receivedSourceInventory";
 import { instantMicros } from "@/lib/time/instantMicros";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 
@@ -154,6 +155,13 @@ function isPrimaryBusinessInboundForCase(
   );
 }
 
+function isCurrentInbound(message: EdielMessageRow, started: bigint | null): boolean {
+  const created = parseSourceReceiptInstant(message.created_at);
+  const received = parseSourceReceiptInstant(message.message_received_at);
+  return message.direction === "inbound" && started !== null &&
+    created !== null && created >= started && received !== null && received >= started;
+}
+
 function messageTime(message: EdielMessageRow): number {
   const raw =
     message.message_received_at ?? message.created_at ?? message.updated_at;
@@ -239,9 +247,7 @@ async function attachExpectedAgtMessage(params: {
   const run = currentAdminRun(adminCaseRuns(
     await listEdielTestRuns({ scope: "tenant", companyId: params.companyId }), params.companyId, params.testCase,
   ), params.testRunId);
-  const started = run && instantMicros(run.started_at ?? run.created_at);
-  const received = instantMicros(params.message.created_at);
-  if (!run || started == null || received === null || received < started ||
+  if (!run || !isCurrentInbound(params.message, parseSourceReceiptInstant(run.started_at ?? run.created_at)) ||
       params.message.company_id !== params.companyId || params.message.environment !== "test" ||
       params.message.test_flag !== 1 ||
       !["received", "parsed", "validated", "acknowledged"].includes(params.message.status)) return null;
@@ -867,14 +873,13 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
   });
 
   let matched = 0;
-  const started = instantMicros(testRun.started_at ?? testRun.created_at);
+  const started = parseSourceReceiptInstant(testRun.started_at ?? testRun.created_at);
   const local = imported.filter(message => message.company_id === companyId &&
     message.environment === "test" && message.test_flag === 1 && message.direction === "inbound");
   const matches = local.length ? await mailboxProfile(companyId, testCase) : null;
-  const sortedImported = local.filter(message => {
-    const received = instantMicros(message.created_at);
-    return started !== null && received !== null && received >= started && matches?.(message);
-  }).sort((a,b) => messageTime(b) - messageTime(a));
+  const sortedImported = local
+    .filter(message => isCurrentInbound(message, started) && matches?.(message))
+    .sort((a,b) => messageTime(b) - messageTime(a));
   const messagesToAttach =
     testCase.direction === "portal_to_actor"
       ? sortedImported

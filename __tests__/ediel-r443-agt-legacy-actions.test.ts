@@ -33,6 +33,7 @@ const run = {
   created_at: "2026-12-20T09:00:00Z", started_at: "2026-12-20T09:00:00Z",
 };
 const source = {
+  message_received_at: "2026-12-20T09:00:00.000001Z",
   id: "source", company_id: "A", direction: "inbound", status: "received", message_family: "PRODAT", message_code: "Z04",
   environment: "test", test_flag: 1, created_at: "2026-12-20T09:00:01Z", sender_ediel_id: "22222", receiver_ediel_id: "11111",
   raw_payload: "UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'",
@@ -83,7 +84,7 @@ it("requires a run before responding", async () => {
   untouched();
 });
 it.each([{ raw_payload: source.raw_payload.replace("22222", "33333") }, { resolved_company_id: "B" },
-  { test_flag: 0 }, { environment: "production" }, { status: "cancelled" }, { message_code: "Z05" }])(
+  { message_received_at: null }, { message_received_at: "2026-12-20T08:59:59.999999Z" }, { test_flag: 0 }, { environment: "production" }, { status: "cancelled" }, { message_code: "Z05" }])(
   "validates the stored original %j", async change => {
     io.load.mockResolvedValue({ ...source, ...change });
     await expect(reply(form())).rejects.toThrow();

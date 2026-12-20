@@ -1,3 +1,4 @@
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { Buffer } from 'node:buffer'
 import { supabaseService } from '@/lib/supabase/service'
@@ -437,9 +438,13 @@ function isCurrentTestEvidence(message: EdielMessageRow, companyId: string, run:
   if (run.company_id !== companyId || run.environment !== 'test' || run.is_stale) return false
   if (message.company_id !== companyId || message.environment !== 'test' || message.test_flag !== 1) return false
   if (message.direction === 'inbound' && !['received', 'parsed', 'validated', 'acknowledged'].includes(message.status)) return false
-  const startedAt = instantMicros(run.started_at ?? run.created_at)
-  const createdAt = instantMicros(message.created_at)
-  return startedAt !== null && createdAt !== null && createdAt >= startedAt
+  const startedAt = parseSourceReceiptInstant(run.started_at ?? run.created_at)
+  const createdAt = parseSourceReceiptInstant(message.created_at)
+  if (startedAt === null || createdAt === null || createdAt < startedAt) return false
+  if (message.direction === 'outbound') return true
+  // A delayed import can create a new row for mail received before this run.
+  const receivedAt = parseSourceReceiptInstant(message.message_received_at)
+  return message.direction === 'inbound' && receivedAt !== null && receivedAt >= startedAt
 }
 
 async function currentRunMessages(companyId: string, run: EdielTestRunRow): Promise<EdielMessageRow[]> {

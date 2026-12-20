@@ -150,7 +150,7 @@ it("distinguishes starts one PostgreSQL microsecond apart when keeping the newes
 });
 
 const original = "UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'";
-const parties = { raw_payload: original, sender_ediel_id: "22222", receiver_ediel_id: "11111" };
+const parties = { message_received_at: "2026-12-20T10:00:00.000000+01:00", raw_payload: original, sender_ediel_id: "22222", receiver_ediel_id: "11111" };
 it.each(["manual import", "existing inbound", "stored CRLF"])(
   "pins actor sync to the same validated L2 run on %s",
   async mode => {
@@ -199,6 +199,9 @@ it.each(["manual import", "existing inbound", "stored CRLF"])(
 );
 
 it.each([
+  { message_received_at: "2026-12-20T09:59:59.999999+01:00", created_at: "2026-12-20T09:01:00Z" },
+  { message_received_at: null }, { message_received_at: "2027-02-29T10:00:00Z" },
+  { created_at: "2027-02-29T10:00:00Z" },
   { created_at: "2026-12-20T08:59:59.999999Z" }, { status: "cancelled" },
   { environment: "production" }, { test_flag: 0 }, { company_id: "B" },
   { sender_ediel_id: "33333" }, { receiver_ediel_id: "33333" }, { direction: "outbound" },

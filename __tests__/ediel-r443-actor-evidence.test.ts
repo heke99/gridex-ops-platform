@@ -28,6 +28,7 @@ const base = {
   environment: 'test',
   test_flag: 1,
   created_at: '2026-12-19T13:00:00Z',
+  message_received_at: null,
   status: 'sent',
   direction: 'outbound',
   related_message_id: 'source',
@@ -35,6 +36,7 @@ const base = {
 const input = { actorUserId: 'operator', companyId: 'A', testKey: 'L2', autoRespond: false, autoSend: false }
 const original = {
   ...base,
+  message_received_at: base.created_at,
   sender_ediel_id: 'portal',
   receiver_ediel_id: 'actor',
   id: 'source',
@@ -146,6 +148,8 @@ it.each([
   ['wrong recipient', [original, c, { ...a, receiver_ediel_id: 'elsewhere' }]],
   ['cancelled original', [{ ...original, status: 'cancelled' }, c, a]],
   ['failed original', [{ ...original, status: 'failed' }, c, a]],
+  ['late import of previous original', [{ ...original, message_received_at: '2026-12-19T12:59:59.999999+01:00' }, c, a]],
+  ['no receipt instant', [{ ...original, message_received_at: null }, c, a]],
   ['invalid time', [original, c, { ...a, created_at: 'invalid' }]],
   ['ambiguous original', [original, { ...original, id: 'o2' }, c, a]],
 ] as const)('keeps L2 pending for %s', async (_, rows) => {
@@ -180,6 +184,7 @@ const outbound = {
   related_message_id: null,
 }
 const inbound = {
+  message_received_at: base.created_at,
   direction: 'inbound',
   status: 'received',
   receiver_ediel_id: 'actor',
@@ -188,6 +193,8 @@ const inbound = {
 it.each([
   ['complete', {}, 'passed'],
   ['cancelled receipt', { status: 'cancelled' }, 'running'],
+  ['prior receipt', { message_received_at: '2026-12-19T11:59:59.999999Z' }, 'running'],
+  ['missing receipt time', { message_received_at: null }, 'running'],
   ['failed receipt', { status: 'failed' }, 'running'],
   ['guessed negative', { ack_outcome: null, raw_payload: "ERC+40'" }, 'running'],
   ['unrelated', { related_message_id: 'other', external_reference: 'source' }, 'running'],
@@ -243,8 +250,15 @@ it.each([
   expect(port.rpc).not.toHaveBeenCalled()
 })
 
-it('does not reattach an earlier original to a newly selected run', async () => {
-  const message = { ...original, created_at: '2026-12-19T11:59:59.999999Z' } as unknown as EdielMessageRow
+it.each([
+  { created_at: '2026-12-19T11:59:59.999999Z' },
+  { created_at: '2027-02-29T13:00:00Z' },
+  { message_received_at: '2026-12-19T12:59:59.999999+01:00' },
+  { message_received_at: null },
+  { message_received_at: '2027-02-29T13:00:00Z' },
+  { message_received_at: '2026-12-19T13:00:00' },
+])('refuses an older or undated original before linking to the selected run %j', async patch => {
+  const message = { ...original, ...patch } as unknown as EdielMessageRow
   await expect(syncActorTestingForMessage({ actorUserId: 'operator', edielMessage: message })).resolves.toBeNull()
   expect(port.attach).not.toHaveBeenCalled()
   expect(port.respond).not.toHaveBeenCalled()

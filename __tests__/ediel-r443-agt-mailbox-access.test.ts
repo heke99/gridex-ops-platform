@@ -124,7 +124,7 @@ it.each([false,true])("skips newer foreign and malformed mailbox entries before 
     created_at:"2026-12-20T09:00:01Z",message_family:"PRODAT",message_code:"Z04"}
  io.runs.mockResolvedValue([{...matching,business_code:"Z04",test_case_code:"L2"}])
  io.source.mockResolvedValue(source)
- io.poll.mockResolvedValue([source,{...source,id:"bad",created_at:"2026-12-20T09:00:02Z",raw_payload:"malformed"},
+ io.poll.mockResolvedValue([source,{...source,id:"stale",created_at:"2026-12-20T09:00:04Z",message_received_at:"2026-12-20T08:59:59.999999Z"},{...source,id:"bad",created_at:"2026-12-20T09:00:02Z",raw_payload:"malformed"},
    {...source,id:"other",created_at:"2026-12-20T09:00:03Z",sender_ediel_id:"33333"}])
  io.existing.mockResolvedValue([])
  io.ack.mockRejectedValueOnce(new Error("matched correct original"))
