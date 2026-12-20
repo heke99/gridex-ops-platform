@@ -33,7 +33,8 @@
 --     (also inside gridex_contract_binding_ends_on_v1). No arithmetic on the raw columns.
 --   * Reads: gridex_list_due_contract_renewal_notices_v1 (the runner's due list),
 --     gridex_list_contract_term_overview_v1 (the admin list) and
---     gridex_get_contract_notice_source_v1 (one contract: staff send, preview, customer card). Writes: gridex_record_contract_renewal_notice_v1,
+--     gridex_get_contract_notice_source_v1 (one contract: staff send, preview, customer card)
+--     and gridex_list_pending_contract_end_notice_receipts_v1 (legal records still to write). Writes: gridex_record_contract_renewal_notice_v1,
 --     gridex_cancel_stale_contract_renewal_notices_v1 and the owner-only
 --     gridex_update_contract_renewal_settings_v1. All SECURITY DEFINER, service_role only.
 --   * 12 kap. 17 § note: a renewal that only follows the contract's own renewal clause is
@@ -373,6 +374,14 @@ begin
    for update;
 
   if v_existing.status = 'sent' then
+    -- Final: only the details of a sent notice may be completed (sent again, e.g. the legal
+    -- record written later); its status, channel, log and time never change.
+    if p_status = 'sent' and p_details is not null and p_details <> '{}'::jsonb then
+      update public.contract_renewal_notices
+         set details = details || p_details, updated_at = statement_timestamp()
+       where id = v_existing.id
+       returning * into v_existing;
+    end if;
     return to_jsonb(v_existing) || jsonb_build_object('unchanged', true);
   end if;
 
@@ -473,6 +482,23 @@ begin
 end
 $body$;
 
+-- Sent fixed-term notices whose legal record (customer_legal_records, contract_end_notice)
+-- could not be written at sending, e.g. because the existing producer recorded its handoff the
+-- same day. The runner writes them on a later day.
+create function public.gridex_list_pending_contract_end_notice_receipts_v1(p_limit integer)
+returns jsonb
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $body$
+  select coalesce(jsonb_agg(to_jsonb(d) order by d.sent_at, d.id), '[]'::jsonb) from (
+    select n.id, n.company_id, n.customer_id, n.contract_id, n.kind, n.term_end_on, n.due_by, n.channel,
+           n.communication_log_id, n.operator_task_id, n.sent_at, n.sent_by
+      from public.contract_renewal_notices n
+     where n.kind = 'fixed_term_end_notice' and n.status = 'sent' and n.details->>'legal_record_pending' = 'true'
+     order by n.sent_at, n.id
+     limit greatest(1, least(coalesce(p_limit, 100), 500))) d
+$body$;
+
 -- Owner-only settings (same owner rule as the company's contract templates): an active,
 -- enabled owner membership of an active or onboarding company. Audited with old and new values.
 create function public.gridex_update_contract_renewal_settings_v1(
@@ -557,6 +583,7 @@ revoke all on function public.gridex_get_contract_notice_source_v1(uuid, uuid) f
 revoke all on function public.gridex_record_contract_renewal_notice_v1(uuid, uuid, uuid, text, date, date, text, text, uuid, uuid, text, jsonb, uuid)
   from public, anon, authenticated;
 revoke all on function public.gridex_cancel_stale_contract_renewal_notices_v1(date, integer) from public, anon, authenticated;
+revoke all on function public.gridex_list_pending_contract_end_notice_receipts_v1(integer) from public, anon, authenticated;
 revoke all on function public.gridex_update_contract_renewal_settings_v1(uuid, uuid, boolean, integer, integer, text, text, text, integer)
   from public, anon, authenticated;
 grant execute on function public.gridex_list_due_contract_renewal_notices_v1(date, integer, uuid, uuid, boolean) to service_role;
@@ -565,6 +592,7 @@ grant execute on function public.gridex_get_contract_notice_source_v1(uuid, uuid
 grant execute on function public.gridex_record_contract_renewal_notice_v1(uuid, uuid, uuid, text, date, date, text, text, uuid, uuid, text, jsonb, uuid)
   to service_role;
 grant execute on function public.gridex_cancel_stale_contract_renewal_notices_v1(date, integer) to service_role;
+grant execute on function public.gridex_list_pending_contract_end_notice_receipts_v1(integer) to service_role;
 grant execute on function public.gridex_update_contract_renewal_settings_v1(uuid, uuid, boolean, integer, integer, text, text, text, integer)
   to service_role;
 

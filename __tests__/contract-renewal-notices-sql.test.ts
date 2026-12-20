@@ -277,8 +277,12 @@ describe('recording a notice', () => {
       const sent = await record({ status: 'sent', channel: 'email', log: LOG_1 })
       expect(sent).toMatchObject({ status: 'sent', channel: 'email', communication_log_id: LOG_1, held_reason: null, unchanged: false })
       expect(sent.sent_at).toBeTruthy()
-      const again = await record({ status: 'failed', reason: 'later failure' })
+      const again = await record({ status: 'failed', reason: 'later failure', details: { overwritten: true } })
       expect(again).toMatchObject({ status: 'sent', unchanged: true })
+      expect(again.details).not.toHaveProperty('overwritten')
+      const completed = await record({ status: 'sent', channel: 'post', log: null, details: { legal_record_pending: true } })
+      expect(completed).toMatchObject({ status: 'sent', channel: 'email', communication_log_id: LOG_1, sent_at: sent.sent_at, unchanged: true })
+      expect(completed.details).toMatchObject({ legal_record_pending: true, reasons: ['verified_sender_required'] })
       expect(await due(addDays(END, -70), { contract: RENEW_A, early: true })).toEqual([])
       expect(await q(`select id from public.contract_renewal_notices`)).toHaveLength(1)
       expect((await audits('contract_renewal_notice.status_changed')).map((row) => row.new_status)).toEqual(['held_unverified_sender', 'sent'])
@@ -440,6 +444,14 @@ describe('one contract\'s notice source and the fixed-term prepared notice', () 
       expect(source.end_notice_records).toEqual([expect.objectContaining({ channel: 'manual_review_required', contract_ends_on: END,
         notice_reference: uid(777) })])
       expect(await rpc('gridex_get_contract_notice_source_v1', [B, FIXED_A])).toBeNull()
+      expect(await rpc('gridex_list_pending_contract_end_notice_receipts_v1', [10])).toEqual([])
+      await record({ contract: FIXED_A, kind: 'fixed_term_end_notice', dueBy: addDays(END, -60), status: 'sent', channel: 'email', log: LOG_1,
+        details: { legal_record_pending: true } })
+      expect(await rpc('gridex_list_pending_contract_end_notice_receipts_v1', [10])).toEqual([expect.objectContaining({ company_id: A,
+        contract_id: FIXED_A, term_end_on: END, communication_log_id: LOG_1, operator_task_id: uid(777), sent_by: ADMIN_A })])
+      await record({ contract: FIXED_A, kind: 'fixed_term_end_notice', dueBy: addDays(END, -60), status: 'sent', channel: 'email', log: LOG_1,
+        details: { legal_record_pending: false } })
+      expect(await rpc('gridex_list_pending_contract_end_notice_receipts_v1', [10])).toEqual([])
       // The prepared fixed-term notice is never in the runner's list.
       for (const offset of [-90, -75, -60, -30, 0]) {
         expect((await due(addDays(END, offset), { contract: FIXED_A, early: true })).map((row) => row.kind))
