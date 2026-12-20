@@ -162,3 +162,24 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
 - **Kontrolleras:**
   - att det befintliga jobbet inte registrerar en notis som skickad när den stoppats;
   - vad som faktiskt händer med priset när en fastprisbindning löper ut. Faktureringskoden ändras inte utan ett verifierat fel.
+
+## 10. Ägarbeslut 2026-12-20: alla kundmejl från bolagets verifierade domän
+
+- **Regeln:** alla mejl till kunder skickas bara från bolagets egen verifierade domän och avsändaradress, aldrig från plattformens reservavsändare. Det gäller bland annat:
+  - avtal, signering, ånger, byte, välkomstmejl, fullmakt, anvisat avtal och notiser;
+  - personalens manuella mejl till kunder;
+  - fakturamejl, om plattformen skickar dem.
+
+  Interna mejl och mejl till nätägare och leverantörer omfattas inte.
+- **Utan verifierad domän:**
+  - Kundmejlet hålls kvar och skickas automatiskt en gång när domänen verifieras. Mejl som väntat för länge listas för personalen i stället.
+  - Bolaget får en uppgift "Verifiera avsändardomänen – kundmejl stoppas".
+  - Mejl som lagen kräver får en uppgift om att skicka informationen per post.
+  - En varning visas i admin.
+- **Inställningen "fallback tillåten"** påverkar inte längre kundmejl.
+- **Läget i ops-dev:** Gridex El AB har verifierad domän och påverkas inte. Testbolaget "gridex el 2" (onboarding) är inte verifierat, så dess kundmejl stoppas tills domänen verifieras.
+- **Inloggnings- och inbjudningsmejl till portalen:** det kontrolleras om de skickas av Supabase Auth. I så fall byggs en "Send Email Hook" som ägaren aktiverar i Supabase.
+- **Ändring i main (Codex #1567):** slutnotisen för tidsbestämda avtal skickas inte längre automatiskt. Varje avtal blir en uppgift för kontroll, eftersom avtalat sändsätt och pris efter avtalets slut inte kan styrkas.
+  - Automatiskt utskick sker nu bara när avtalat sändsätt (e-post), produkt och pris efter slutet samt verifierad avsändare är kända. Annars blir det en uppgift med uppgifterna ifyllda.
+  - En bolagsinställning anger vilken produkt som gäller efter ett tidsbestämt avtal.
+  - Codex-filen ändras genom en patch.
