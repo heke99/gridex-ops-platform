@@ -130,6 +130,33 @@ function bestReceiverEmail(profile: RouteProfileRow, route: CommunicationRouteRo
   return text(profile.smtp_to) ?? text(profile.receiver_email) ?? text(route?.target_email) ?? text(route?.endpoint)
 }
 
+// Static prerequisites of the SQL route selector. The source UNB, current
+// SMTP account, linked transport and uniqueness are rechecked per transaction.
+function technicalProfileUsable(profile: RouteProfileRow): boolean {
+  const now = Date.now()
+  const compatible = (a: unknown, b: unknown) => a == null || b == null || a === b
+  return profile.message_standard === 'edifact' && profile.payload_format === 'edifact' &&
+    !!text(profile.mailbox) && (profile.transport_profile_id != null ||
+      (!!text(profile.smtp_host) && typeof profile.smtp_port === 'number' &&
+       Number.isInteger(profile.smtp_port) && profile.smtp_port > 0 && profile.smtp_port <= 65535)) &&
+    compatible(profile.receiver_subaddress, profile.receiver_sub_address) &&
+    compatible(profile.sender_subaddress, profile.sender_sub_address) &&
+    (profile.valid_from == null || Date.parse(String(profile.valid_from)) <= now) &&
+    (profile.valid_to == null || Date.parse(String(profile.valid_to)) > now)
+}
+
+function technicalTarget(profile: RouteProfileRow, route: CommunicationRouteRow | null): string | null {
+  if (!route || route.company_id !== profile.company_id || !route.is_active ||
+      route.route_scope !== 'ediel_ack' || route.environment_type !== 'production' ||
+      (profile.message_family != null && profile.message_family !== 'CONTRL') ||
+      (profile.business_code != null && profile.business_code !== 'CONTRL')) return null
+  const target = route.target_email
+  if (typeof target !== 'string' || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(target)) return null
+  if ([profile.smtp_to, profile.receiver_email].some(address =>
+    text(address) && lower(address) !== lower(target))) return null
+  return target
+}
+
 function receiverEdielId(profile: RouteProfileRow, route: CommunicationRouteRow | null): string | null {
   return text(profile.receiver_ediel_id) ?? text(profile.counterparty_ediel_id) ?? text(route?.counterparty_ediel_id)
 }
@@ -168,13 +195,11 @@ async function loadRouteProfile(routeProfileId: string): Promise<RouteProfileRow
   return (data as RouteProfileRow | null) ?? null
 }
 
-async function loadCommunicationRoute(routeId: string | null | undefined): Promise<CommunicationRouteRow | null> {
-  if (!routeId) return null
-  const { data, error } = await supabaseService
-    .from('communication_routes')
-    .select('*')
-    .eq('id', routeId)
-    .maybeSingle()
+async function loadCommunicationRoute(routeId: string | null, requiredCompany?: string | null): Promise<CommunicationRouteRow | null> {
+  if (!routeId || requiredCompany === null) return null
+  let query = supabaseService.from('communication_routes').select('*').eq('id', routeId)
+  if (requiredCompany) query = query.eq('company_id', requiredCompany)
+  const { data, error } = await query.maybeSingle()
   if (error) throw error
   return (data as CommunicationRouteRow | null) ?? null
 }
@@ -270,20 +295,31 @@ export async function evaluateRouteProfileProductionReadiness(
     }
   }
 
-  const route = await loadCommunicationRoute(text(profile.communication_route_id))
+  // The technical CONTRL selector binds a tenant-owned target before queueing.
+  // A generic profile may also carry application responses.
+  const technical = profile.environment === 'production' &&
+    (profile.direction == null || profile.direction === 'outbound') &&
+    (profile.message_family === 'CONTRL' || profile.business_code === 'CONTRL' ||
+      (profile.message_family == null && profile.business_code == null && profile.message_code === 'CONTRL'))
+  const route = await loadCommunicationRoute(text(profile.communication_route_id),
+    technical ? text(profile.company_id) : undefined)
   const blockers: RouteProfileProductionReadinessIssue[] = []
   const warnings: RouteProfileProductionReadinessIssue[] = []
   const updates: JsonRecord = {}
   const metaUpdates: JsonRecord = {}
   const env = environmentFor(profile)
-  const family = messageFamily(profile)
-  const receiverId = receiverEdielId(profile, route)
-  const receiverEmail = bestReceiverEmail(profile, route)
+  const family = technical ? 'CONTRL' : messageFamily(profile)
+  const senderId = text(profile.sender_ediel_id) ?? (technical ? null : text(profile.own_ediel_id))
+  const receiverId = technical ? text(profile.receiver_ediel_id) : receiverEdielId(profile, route)
+  const receiverEmail = technical ? technicalTarget(profile, route) : bestReceiverEmail(profile, route)
   const production = env === 'production'
   const smimeRequired = production && lower(profile.encryption_mode) === 'smime' && profile.allow_unencrypted_production !== true
 
-  if (profile.is_enabled === false) addIssue(blockers, 'route_profile_disabled', 'Route profile är avstängd.')
-  if (profile.is_active === false) addIssue(blockers, 'route_profile_inactive', 'Route profile är inte aktiv.')
+  if (technical && !technicalProfileUsable(profile)) {
+    addIssue(blockers, 'technical_contrl_profile_invalid', 'Kontrollera format, brevlåda, transport, underadresser och giltighet för teknisk CONTRL.')
+  }
+  if (technical ? profile.is_enabled !== true : profile.is_enabled === false) addIssue(blockers, 'route_profile_disabled', 'Route profile är avstängd.')
+  if (technical ? profile.is_active !== true : profile.is_active === false) addIssue(blockers, 'route_profile_inactive', 'Route profile är inte aktiv.')
   if (production && (profile.is_production_ready === false || lower(profile.production_mode) === 'disabled')) {
     addIssue(blockers, 'production_route_profile_not_ready', 'Route profile finns och är kopplad till routen men är inte produktionsklar.', {
       isProductionReady: profile.is_production_ready ?? null,
@@ -294,7 +330,7 @@ export async function evaluateRouteProfileProductionReadiness(
   if (route?.is_active === false) addIssue(blockers, 'communication_route_inactive', 'Communication route är inte aktiv.')
   if (production && lower(profile.environment) !== 'production') addIssue(blockers, 'route_profile_not_production', 'Production kräver production route profile.')
   if (!text(profile.transport_mode) && !text(profile.transport_type)) addIssue(blockers, 'transport_mode_missing', 'Route profile saknar transportläge.')
-  if (!text(profile.sender_ediel_id) && !text(profile.own_ediel_id)) addIssue(blockers, 'sender_ediel_id_missing', 'Avsändarens Ediel-ID saknas.')
+  if (!senderId) addIssue(blockers, 'sender_ediel_id_missing', 'Avsändarens Ediel-ID saknas.')
   if (!receiverId) addIssue(blockers, 'receiver_ediel_id_missing', 'Mottagarens Ediel-ID saknas.')
   if (!text(profile.application_reference)) addIssue(blockers, 'application_reference_missing', 'Application reference saknas.')
   if (!receiverEmail) addIssue(blockers, 'receiver_email_missing', 'SMTP-mottagare saknas.')
@@ -305,7 +341,7 @@ export async function evaluateRouteProfileProductionReadiness(
   if (receiverEmail) {
     if (!text(profile.smtp_to)) updates.smtp_to = receiverEmail
     if (!text(profile.receiver_email)) updates.receiver_email = receiverEmail
-    metaUpdates.receiver_email_source = text(profile.smtp_to) || text(profile.receiver_email) ? 'route_profile' : 'communication_route'
+    metaUpdates.receiver_email_source = !technical && (text(profile.smtp_to) || text(profile.receiver_email)) ? 'route_profile' : 'communication_route'
   }
 
   let certificate: CertificateRow | null = null
@@ -384,7 +420,7 @@ export async function evaluateRouteProfileProductionReadiness(
       communicationRouteEndpoint: text(route?.endpoint),
       receiverEmail,
       receiverEdielId: receiverId,
-      senderEdielId: text(profile.sender_ediel_id) ?? text(profile.own_ediel_id),
+      senderEdielId: senderId,
       messageFamily: family,
       environment: env,
       productionSendLockStatus: productionLockStatus(profile),
