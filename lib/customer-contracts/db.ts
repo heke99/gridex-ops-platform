@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { manualContractDiscountComponent } from "@/lib/pricing/manualContractDiscount";
+import type { ContractMixShares } from "./documentFields";
 import {
   ELECTRICITY_INVOICE_FEE_SEK,
   removedElectricityInvoiceFee,
@@ -289,9 +290,91 @@ type ManualBindingInput = {
   endsAt?: string | null;
   /** The effective renewal flag the contract row is stored with (contractTerm.effectiveAutomaticRenewal). */
   autoRenewEnabled?: boolean | null;
+  /** Mixed/portfolio: the agreed shares and the company's portfolio (documentFields.parseContractMixShares). */
+  mixShares?: ContractMixShares | null;
   priceSnapshot?: Record<string, unknown> | null;
   actorUserId?: string | null;
 };
+
+/**
+ * Avtalsmallar step D (migration 20261219740000): the campaign length and the business
+ * representative stored on the contract row. A column is only written when it has a value,
+ * so an unchanged writer keeps working before the migration is deployed and an existing
+ * value is never cleared by an omitted field.
+ */
+export function customerContractDocumentColumns(input: {
+  discountMonths?: number | null;
+  businessRepresentativeName?: string | null;
+  businessRepresentativePersonalNumber?: string | null;
+}): { discount_months?: number; business_representative_name?: string; business_representative_personal_number?: string } {
+  const columns: { discount_months?: number; business_representative_name?: string; business_representative_personal_number?: string } = {};
+  if (input.discountMonths !== null && input.discountMonths !== undefined) {
+    if (!Number.isInteger(input.discountMonths) || input.discountMonths < 1 || input.discountMonths > 120) {
+      throw new Error("Rabattens längd anges i hela månader, 1–120.");
+    }
+    columns.discount_months = input.discountMonths;
+  }
+  if (input.businessRepresentativeName) columns.business_representative_name = input.businessRepresentativeName;
+  if (input.businessRepresentativePersonalNumber) {
+    if (!input.businessRepresentativeName) throw new Error("Företrädarens personnummer kräver ett namn.");
+    columns.business_representative_personal_number = input.businessRepresentativePersonalNumber;
+  }
+  return columns;
+}
+
+/**
+ * Mixed and portfolio contracts are bound like a catalog offer (lib/pricing/contractPricingVersioning):
+ * weighted spot/portfolio/fixed base components and a portfolio method with the company's
+ * portfolio, which the one-off offer readiness requires (portfolio_id, mix shares summing to 100).
+ */
+function manualMixPricing(input: ManualBindingInput, priceAreas: string[]): {
+  baseComponents: Array<Record<string, unknown>>;
+  portfolioMethod: Record<string, unknown>;
+  intervalResolution: "monthly" | "portfolio";
+} {
+  const shares = input.mixShares;
+  if (!shares) throw new Error("Mix- och portföljavtal kräver prisandelar och en portfölj.");
+  const sum = Math.round((shares.spotPercent + shares.portfolioPercent + shares.fixedPercent) * 1_000_000) / 1_000_000;
+  if (sum !== 100) throw new Error("Prisandelarna måste tillsammans bli exakt 100 procent.");
+  if (shares.fixedPercent > 0 && (input.fixedPriceOrePerKwh === null || input.fixedPriceOrePerKwh === undefined)) {
+    throw new Error("En fast andel kräver ett fast pris (öre/kWh).");
+  }
+  const baseComponents: Array<Record<string, unknown>> = [];
+  if (shares.spotPercent > 0) baseComponents.push({ source_type: "spot", label: "Spotpris", weight_percent: shares.spotPercent, fixed_price_sek_per_kwh: null, price_area: null });
+  if (shares.portfolioPercent > 0) baseComponents.push({ source_type: "portfolio", label: "Portföljpris", weight_percent: shares.portfolioPercent, fixed_price_sek_per_kwh: null, price_area: null });
+  if (shares.fixedPercent > 0) {
+    for (const priceArea of priceAreas.length > 0 ? priceAreas : [null]) {
+      baseComponents.push({
+        source_type: "fixed",
+        label: "Fast pris",
+        weight_percent: shares.fixedPercent,
+        fixed_price_sek_per_kwh: Math.round((input.fixedPriceOrePerKwh! / 100) * 100_000_000) / 100_000_000,
+        price_area: priceArea,
+      });
+    }
+  }
+  return {
+    baseComponents,
+    portfolioMethod: {
+      pricing_model: "portfolio_monthly_settlement",
+      portfolio_id: shares.portfolioId,
+      mix_shares: {
+        spot_weight_percent: shares.spotPercent,
+        portfolio_weight_percent: shares.portfolioPercent,
+        fixed_weight_percent: shares.fixedPercent,
+      },
+      management_fee: { amount: 0, unit: "ore_per_kwh", calculation_base: "portfolio_cost" },
+      calculation_base: "portfolio_cost",
+      vat_rate: (input.vatRate ?? 25) / 100,
+      settlement_timing: "after_month_close",
+      estimate_rule: "none",
+      display_rules: { show_historical_final: true, show_indication: false, indication_non_binding: true },
+      final_billing_requires: "locked_settlement",
+    },
+    // A mixed contract's spot share is monthly (catalog rule); a portfolio contract settles monthly.
+    intervalResolution: input.contractType === "mixed" ? "monthly" : "portfolio",
+  };
+}
 
 /**
  * AVT-015: the notice columns of a customer contract. Days win over months and
@@ -553,8 +636,13 @@ async function prepareManualCanonicalBinding(
     });
   }
 
-  const baseComponents =
-    input.fixedPriceOrePerKwh === null || input.fixedPriceOrePerKwh === undefined
+  const mixPricing =
+    input.contractType === "mixed" || input.contractType === "portfolio"
+      ? manualMixPricing(input, priceAreas)
+      : null;
+  const baseComponents = mixPricing
+    ? mixPricing.baseComponents
+    : input.fixedPriceOrePerKwh === null || input.fixedPriceOrePerKwh === undefined
       ? []
       : priceAreas.map((priceArea) => ({
           source_type: "manual",
@@ -587,6 +675,9 @@ async function prepareManualCanonicalBinding(
     ...(notice.notice_days !== undefined ? { notice_days: notice.notice_days } : {}),
     base_components: baseComponents,
     price_components: priceComponents,
+    ...(mixPricing
+      ? { portfolio_method: mixPricing.portfolioMethod, interval_resolution: mixPricing.intervalResolution }
+      : {}),
   };
 
   const { data, error } = await supabaseService.rpc(
@@ -932,6 +1023,11 @@ export async function createCustomerContract(input: {
   discountValue?: number | null;
   discountUnit?: string | null;
   discountMonths?: number | null;
+  /** Mixed/portfolio shares and portfolio for the manual binding. */
+  mixShares?: ContractMixShares | null;
+  /** Avtalsmallar step D: the business customer's representative (no BankID or ID check). */
+  businessRepresentativeName?: string | null;
+  businessRepresentativePersonalNumber?: string | null;
   startFeeSek?: number | null;
   adminFeeSek?: number | null;
   breakFeeSek?: number | null;
@@ -1026,6 +1122,7 @@ export async function createCustomerContract(input: {
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
           noticeDays: input.noticeDays,
+          mixShares: input.mixShares,
           optionalFeeLines: input.optionalFeeLines,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
@@ -1120,6 +1217,7 @@ export async function createCustomerContract(input: {
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
       ...notice,
+      ...customerContractDocumentColumns(input),
       optional_fee_lines: input.optionalFeeLines ?? [],
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
@@ -1189,6 +1287,11 @@ export async function updateCustomerContract(input: {
   discountValue?: number | null;
   discountUnit?: string | null;
   discountMonths?: number | null;
+  /** Mixed/portfolio shares and portfolio for the manual binding. */
+  mixShares?: ContractMixShares | null;
+  /** Avtalsmallar step D: the business customer's representative (no BankID or ID check). */
+  businessRepresentativeName?: string | null;
+  businessRepresentativePersonalNumber?: string | null;
   startFeeSek?: number | null;
   adminFeeSek?: number | null;
   breakFeeSek?: number | null;
@@ -1272,6 +1375,7 @@ export async function updateCustomerContract(input: {
           bindingMonths: input.bindingMonths,
           noticeMonths: input.noticeMonths,
           noticeDays: input.noticeDays,
+          mixShares: input.mixShares,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
           autoRenewEnabled,
@@ -1368,6 +1472,7 @@ export async function updateCustomerContract(input: {
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
       ...notice,
+      ...customerContractDocumentColumns(input),
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
       confirmed_start_at: input.confirmedStartAt ?? null,
