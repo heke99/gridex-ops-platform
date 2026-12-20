@@ -48,7 +48,7 @@ describe('actual registry zero-route preview/apply consumer', () => {
   it('retains the diagnostic preview then rejects new apply without an actor/route mutation RPC', async () => {
     await expect(importPlatformActorsAction(input('apply'))).rejects.toThrow('ediel_registry_zero_routes_source_held')
     expect(io.writes.some((write) => write.table === 'platform_actor_import_runs' && write.row.safe === false)).toBe(true)
-    expect(io.rpc.mock.calls.map(([name])=>name)).toEqual(['ediel_read_actor_registry_batch_v1','ediel_read_registry_preview_snapshot_v1','ediel_read_registry_preview_snapshot_v1'])
+    expect(io.rpc.mock.calls.map(([name])=>name)).toEqual(['ediel_read_actor_registry_batch_v1','ediel_read_registry_preview_snapshot_v1'])
   })
   it('retains source-specific missing route fields and country in the actual preview', async () => {
     const form = input('preview')
