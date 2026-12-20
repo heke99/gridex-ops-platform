@@ -128,7 +128,10 @@ export function xmlRegistryOrgNumber(
   if (current && typeof declared === 'string' && declared === current && normalizeOrgNumber(declared) === normalized) {
     return { value: current, conflict: false }
   }
-  return { value: normalized, conflict: Boolean(current && normalized && current !== normalized) }
+  // A country prefix or other non-format characters are part of the identity.
+  const value = typeof declared === 'string' && /[^0-9 -]/.test(declared)
+    && normalizeOrgNumber(declared) === normalized ? declared : normalized
+  return { value, conflict: Boolean(current && value && current !== value) }
 }
 
 async function xmlOrgSnapshot(input: RegistryApplyInput): Promise<RegistrySnapshot['actors']> {

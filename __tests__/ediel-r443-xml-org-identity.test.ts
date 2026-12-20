@@ -90,3 +90,15 @@ it.each(['preview', 'apply'])(
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('ediel_apply_actor_registry_v1')
   },
 )
+
+it('does not discard a legal prefix to fit a numeric-only record', async () => {
+  registry([current('1234567890')])
+  await expect(run('AB123456-7890')).rejects.toThrow('ediel_registry_legal_org_conflict')
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain('ediel_apply_actor_registry_v1')
+})
+
+it('retains a new foreign prefix on the first import and on later snapshots', async () => {
+  registry([])
+  await run('AB123456-7890')
+  expect(rpc.mock.calls.at(-1)?.[1].p_records[0].orgNumber).toBe('AB123456-7890')
+})
