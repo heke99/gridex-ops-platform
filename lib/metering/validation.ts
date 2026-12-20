@@ -159,7 +159,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     byMeteringPoint.set(row.metering_point_id, list)
   }
 
-  let estimatedValueCount = 0
+  const estimatedValueIds = new Set<string>()
   for (const window of periods) {
     const { entry } = window
     const report = (issue: MeteringCompletenessIssue) => {
@@ -184,6 +184,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       continue
     }
     const intervals = pointRows.map((row) => ({
+      id: row.id,
       originalMicros: toMicros(row.period_end) - toMicros(row.period_start),
       start: Math.max(toMicros(row.period_start), window.startMicros),
       end: Math.min(toMicros(row.period_end), window.endMicros),
@@ -195,7 +196,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     let overlapMicros = 0
     let cursor = window.startMicros
     for (const interval of intervals) {
-      if (interval.estimateKind !== null) estimatedValueCount += 1
+      if (interval.estimateKind !== null) estimatedValueIds.add(interval.id)
       if (interval.start < cursor) overlapMicros += Math.min(cursor, interval.end) - interval.start
       const effectiveStart = Math.max(interval.start, cursor)
       if (interval.end > effectiveStart) { coveredMicros += interval.end - effectiveStart; cursor = interval.end }
@@ -250,7 +251,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
 
   const hasBlockingIssues = issues.some((issue) => issue.severity === 'blocked')
   const status: MeteringCompletenessResult['status'] = rows.length === 0 ? 'no_data' : hasBlockingIssues ? (issues.every((issue) => issue.code === 'metering_estimated') ? 'estimated_only' : 'incomplete') : 'complete'
-  return { billingMonth: input.billingMonth, status, meteringPointCount: meteringPointIds.length, valueCount: rows.length, estimatedValueCount, issues }
+  return { billingMonth: input.billingMonth, status, meteringPointCount: meteringPointIds.length, valueCount: rows.length, estimatedValueCount: estimatedValueIds.size, issues }
 }
 
 export async function companyAllowsEstimatedMeteringValues(companyId: string): Promise<boolean> {

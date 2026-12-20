@@ -367,3 +367,22 @@ it('keeps UTILTS quality counts on the priced supply and customer across adjacen
     { underlayId: 'underlay-b', severity: 'blocked', code: 'metering_estimated', details: { temporary_count: 0, calculated_count: 1 } },
   ])
 })
+
+it.each(['21', '56'])('counts one UTILTS %s reading once across price windows while flagging each underlay', async quality => {
+  const edge = '2026-05-14T22:00:00.000Z'
+  state.tables.normalized_metering_values = [value({
+    source_type: 'ediel_utilts', quality_status: quality, customer_id: 'a', supply_period_id: 's',
+    status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
+  })]
+  const result = await evaluateMeteringCompletenessForMonth({
+    companyId: 'company-1', billingMonth: MONTH,
+    meteringPoints: [{ start: MONTH_START, end: edge }, { start: edge, end: MONTH_END }].map((expectedPeriod, index) => ({
+      meteringPointId: 'mp-1', expectedPeriod,
+      billingScope: { customerId: 'a', supplyPeriodId: 's', underlayId: 'bill-' + index, direction: 'consumption' },
+    })),
+  })
+  expect(result.issues).toMatchObject(['bill-0', 'bill-1'].map(underlayId => ({
+    underlayId, code: 'metering_estimated', severity: 'blocked', details: { estimated_count: 1 },
+  })))
+  expect(result).toMatchObject({ status: 'estimated_only', valueCount: 1, estimatedValueCount: 1 })
+})
