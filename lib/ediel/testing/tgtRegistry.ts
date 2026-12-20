@@ -1,5 +1,5 @@
 // Stable public facade. Implementations are split into 4 characterized modules.
-export { eligibleTgtMessage, eligibleTgtRun } from './tgtRegistry.part-4'
+export { belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, matchesExpectedStep } from './tgtRegistry.part-4'
 export type { EdielTgtExpectedStep, EdielTgtTestCaseDefinition, EdielTgtStepMatch, EdielTgtRunEvaluation } from './tgtRegistry.part-1'
 export { EDIEL_TGT_TEST_CASES } from './tgtRegistry.part-3'
 export type { EdielTgtRunEvaluationOptions, EdielTgtNextAction, EdielTgtCoverageSummary } from './tgtRegistry.part-4'
