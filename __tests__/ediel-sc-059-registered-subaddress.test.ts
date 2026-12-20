@@ -49,10 +49,11 @@ function storage(table: string) {
   if (!(table in tables)) throw Error(`SC059 unprovided storage port:${table}`)
   const filters: Array<[string, unknown]> = []
   let payload: Row | undefined, update = false, bound = Infinity
-  let completed: { data: Row | Row[] | null; error: null } | undefined
+  let completed: { data: Row | Row[] | null; count: number; error: null } | undefined
   const execute = (single: boolean) => {
     if (completed) return completed
-    let selected = tables[table].filter(row => filters.every(([key, value]) => row[key] === value)).slice(0, bound)
+    const matches = tables[table].filter(row => filters.every(([key, value]) => row[key] === value))
+    let selected = matches.slice(0, bound)
     if (payload) {
       if (!(table in writeIds)) throw Error(`SC059 forbidden write:${table}`)
       if (update) {
@@ -65,7 +66,7 @@ function storage(table: string) {
       writes.push({ table, row: structuredClone(selected[0]) })
     }
     if (single && selected.length > 1) throw Error('SC059 ambiguous finite row')
-    completed = { data: single ? selected[0] ?? null : selected, error: null }
+    completed = { data: single ? selected[0] ?? null : selected, count: matches.length, error: null }
     return completed
   }
   const query = {
@@ -112,7 +113,7 @@ function selectProjection(edielId: string, name: string, messageFamily: Family) 
     communication_address: route!.smtp, communication_type: 'smtp', party_id: route!.legal_id,
     interchange_party_id: route!.technical_id, subaddress: route!.subaddress, application_reference: null,
     metadata: { blank_subaddress_requires_review: false, subaddress_status: route!.subaddress === null ? 'not_required_confirmed' : 'registered' } }]
-  tables.grid_owners = [{ id: gridOwnerId, company_id: companyId, platform_market_actor_id: actorId, name: actor.name, ediel_id: actor.ediel_id, is_active: true }]
+  tables.grid_owners = [{ id: gridOwnerId, environment: 'production', company_id: companyId, platform_market_actor_id: actorId, name: actor.name, ediel_id: actor.ediel_id, is_active: true }]
   tables.ediel_actor_settings = [{ id: id(5), company_id: companyId, environment: 'production', is_active: true,
     actor_role: 'supplier', market_roles: ['electricity_supplier', 'energy_service_company'], ediel_id: own.ediel_id,
     sender_name: own.name, sender_subaddress: null, sender_sub_address: null,
@@ -200,7 +201,7 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     selectProjection(edielId, name, selectedFamily)
     expect(await materialize()).toMatchObject({ status: 'materialized', communicationRouteId: id(6), edielRouteProfileId: id(7), companyMarketPartyRouteId: id(8) })
     expect(writes.map(write => write.table)).toEqual(Object.keys(writeIds))
-    expect(tables.ediel_route_profiles[0]).toMatchObject({ sender_subaddress: null, sender_sub_address: null,
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ actor_setting_id: id(5), sender_subaddress: null, sender_sub_address: null,
       receiver_ediel_id: edielId, receiver_subaddress: subaddress, receiver_sub_address: subaddress, counterparty_subaddress: subaddress })
     expect(io.safeReadiness).toHaveBeenCalledWith({ routeProfileId: id(7), actorUserId: id(9), applyFixes: true, approveProduction: false })
     expect(tables.ediel_actor_settings[0].first_production_send_approved).toBe(false)

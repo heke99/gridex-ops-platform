@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { validateUnsmGrammar } from '@/lib/ediel/core/unsmGrammar'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
-import { planFelMottagareAperak } from '@/lib/ediel/ack/ombudFelMottagare'
-import { duplicate103ErcGroups } from '@/lib/ediel/inbound/duplicateResponses'
+import { duplicate103ErcGroups, duplicate103ObjectReferences } from '@/lib/ediel/inbound/duplicateResponses'
 
 const wire = (body: string[], profile: string) =>
   "UNB+UNOC:3+22222:ZZ+11111:ZZ+261001:1200+I++23-DDQ-PRODAT++++1'" +
@@ -52,18 +51,18 @@ describe('M-01 byggare: ombudets APERAK när ett objekt har fler än två refere
     const raw = ["UNA:+.? '", "UNB+UNOC:3+7350000000001:14+21660:ZZ:SUB1+261210:1000+ICREF1++23-DDQ-PRODAT'",
       "UNH+M1+PRODAT:D:96B:UN:E2SE6A'", "BGM+Z04+DOC1+9'", "DTM+137:202612101000:203'", "NAD+FR+7350000000001::9+++++++SE'", "NAD+DO+7300000000099::9+++++++SE'",
       "LIN+1++735999000000000001:::9'", "RFF+LI:A1'", "RFF+LI:A2'", "RFF+LI:A3'", "UNT+10+M1'", "UNZ+1+ICREF1'"].join('')
-    const at = '2026-12-10T09:00:00.000Z'
-    const plan = planFelMottagareAperak({ rawPayload: raw, tenantStatus: 'unassigned', legalReceiverUnknown: true, receivedAt: at, interchangeReference: 'GXREF1', createdAt: new Date(at) })
-    if (plan.status !== 'planned') throw new Error(`planned: ${JSON.stringify(plan)}`)
-    const parsed = tokenizeEdifact(plan.rawPayload)
+    // Exercise ordering with an established error rather than inventing a B.Q22 receiver code.
+    const refs = duplicate103ObjectReferences(tokenizeEdifact(raw))
+    const reply = wire(['BGM+++27', ...head.slice(1, 4), ...duplicate103ErcGroups(refs)], 'APERAK:D:96A:UN:E2SE6A')
+    const parsed = tokenizeEdifact(reply)
     const groups: string[][] = []
     for (const s of parsed.segments) {
       if (s.tag === 'ERC') groups.push([])
       else if (s.tag === 'RFF' && groups.length) groups[groups.length - 1].push(segmentComposite(s, 1, parsed.una).join(':'))
     }
     expect(groups).toEqual([['Z07:735999000000000001', 'LI:A1'], ['LI:A2'], ['LI:A3']])
-    expect(structural(plan.rawPayload, 'outbound')).toEqual([])
-    expect(validateUnsmGrammar(plan.rawPayload, { direction: 'outbound' }).syntaxOk).toBe(true)
+    expect(structural(reply, 'outbound')).toEqual([])
+    expect(validateUnsmGrammar(reply, { direction: 'outbound' }).syntaxOk).toBe(true)
   })
 })
 

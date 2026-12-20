@@ -12,7 +12,7 @@ import {renderContrl2Ediel2} from '@/lib/ediel/contrlEngine'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal} from './helpers/ediel-normal-switch-native-fixture'
 import {configureEdielSmtpEnv} from './helpers/natMailSendChain'
-import {SMTPS, deliverRaw, edifactMail, purgeMailbox, seedPollMailbox, sha256} from './helpers/natMailFixture'
+import {SMTPS, purgeMailbox, seedPollMailbox, sha256} from './helpers/natMailFixture'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 function contrl(original: EdielMessageRow, positive: boolean, interchangeReference: string, messageReference: string) {
@@ -25,12 +25,14 @@ function contrl(original: EdielMessageRow, positive: boolean, interchangeReferen
 }
 
 it('EDIEL02.02 keeps both physical originals and raises one visible reference-conflict signal without a new effect on the first', async () => {
-  await purgeMailbox(); await purgeMailbox('recipient@example.invalid', 'recipient@example.invalid').catch(() => undefined)
+  await purgeMailbox('recipient@example.invalid', 'recipient@example.invalid').catch(() => undefined)
   configureEdielSmtpEnv(SMTPS, (k, v) => vi.stubEnv(k, v)); vi.stubEnv('EMAIL_PROVIDER', 'resend')
   const f = await seedNormalSwitchNativeFixture({requestedStartDate: futureNativeSupplyDate()})
   const sent = await processEdielOutbox({actorUserId: f.actorUserId, companyId: f.companyId, environment: 'test', limit: 1})
   expect(sent.results).toMatchObject([{status: 'sent', delivery: 'new_acceptance'}])
-  const {mailboxId} = seedPollMailbox(f.companyId)
+  const inbox = seedPollMailbox(f.companyId)
+  const {mailboxId, deliverRaw, edifactMail} = inbox
+  await inbox.purgeMailbox()
   const engine = () => runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId,
     // Proves the business chain with test-environment fixtures; the deployed test mailbox only stores and acknowledges (steg 8).
     allowTestEnvironmentBusinessEffects: true})

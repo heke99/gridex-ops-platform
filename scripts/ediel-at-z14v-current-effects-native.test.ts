@@ -244,6 +244,21 @@ async function publishGrant(p:PendingZ14,grant:Record<string,unknown>){
  return p.f.command({action:'publish_grant',commandId:randomUUID(),assignmentId:p.f.assignment,expectedVersion:(await currentAssignment(p.f)).version,grantId:grant.grantId,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE company_id=${lit(p.f.ids.company)} AND id=${lit(grant.grantId)}`)})
 }
 
+// R44.3 G05 covers the separation between reviewed assignment evidence and
+// the customer's market decision. The issuer receipts here are synthetic.
+it('G05 keeps publication held after signed assignment evidence and a sent Z13 without an approved Z14',async()=>{
+ const p=await pendingZ14()
+ expect(sql(`SELECT public.ediel_service_assignment_assessment_v1(${lit(p.f.ids.company)},${lit(p.f.assignment)})`))
+  .toMatchObject({status:'authorized'})
+ const grant=await createGrant(p)
+ expect(grant).toMatchObject({status:'held',accessGranted:false})
+ const pending=z14Market(p)
+ expect(pending.permission).toMatchObject({source_z13_message_id:p.z13.id,source_z14_message_id:null,inbound_z14_message_id:null})
+ expect(pending.grants).toEqual([expect.objectContaining({id:grant.grantId,status:'held'})])
+ expect(await publishGrant(p,grant)).toMatchObject({status:'held',missing:['current_source_approved_market_permission']})
+ expect(z14Market(p)).toEqual(pending)
+})
+
 it.each([false,true])('first mailbox-born private Z14V/S17 commits permission and physical ACKs, bounded=%s; V triggers no VH historical job',async bounded=>{
  const p=await pendingZ14(bounded),source=await firstPositive(p)
  // Preserve adverse historical review at independent-at-z14v-review.md:44/110.

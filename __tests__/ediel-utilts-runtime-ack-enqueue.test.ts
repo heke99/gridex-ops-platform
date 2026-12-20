@@ -64,3 +64,25 @@ describe('createUtiltsRuntimeAcks enqueues fresh ACK drafts', () => {
     expect(io.outbox).not.toHaveBeenCalled(); expect(io.create).not.toHaveBeenCalled()
   })
 })
+
+it.each([
+  ['S01','production','23-DDK-S01-S','DDK',true],
+  ['S01','test','23-DDK-S01-S','DDK',false],
+  ['S01','production','23-DEA-S01-T','DEA',false],
+  ['E31','test','23-DDQ-E31-S','DDK',true],
+  ['E31','production','23-DDK-E31-S','DDQ',true],
+  ['E31','production','23-DDQ-E31-S','DDQ',false],
+  ['E31','production','23-DDQ-E31-T','DDQ',true],
+] as const)('old positive draft %s %s %s %s',async (code,environment,app,role,held)=>{
+  const raw_payload="UNA:+.? 'UNB+UNOC:3+1+2+261219:1430+X++"+app+"'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+"+code+":SVK:260+DOC+9+AB'NAD+"+role+"'IDE+24+TX-1'NAD+DDK+77777'UNT+5+1'UNZ+1+X'"
+  const message={...source(),message_code:code,environment,raw_payload,application_reference:app}
+  io.prepare.mockResolvedValue({ kind:'existing',queueRepair:true,message:{id:'old',status:'draft',company_id:COMPANY} })
+  const operation=createUtiltsRuntimeAcks({actorUserId:'actor',sourceMessage:message,ackPlan:plan({shouldSendAperak:true,aperakOutcome:'positive'}),transactionDispositions:disp('accepted','positive_aperak')})
+  if (held) {
+    await expect(operation).rejects.toThrow('utilts_settlement_recipient_review')
+    expect(io.prepare).not.toHaveBeenCalled()
+  } else await expect(operation).resolves.toEqual(['old'])
+  expect(io.create).not.toHaveBeenCalled()
+  expect(io.outbox).toHaveBeenCalledTimes(held?0:1)
+  expect(io.finalize).toHaveBeenCalledTimes(held?0:1)
+})

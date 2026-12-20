@@ -7,7 +7,7 @@ const fixture = vi.hoisted(() => ({
   access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
   companyRead: vi.fn(), prepare: vi.fn(), approve: vi.fn(), path: vi.fn(), unexpectedRead: vi.fn(),
   readIntent: vi.fn(), readFrozen: vi.fn(), createFile: vi.fn(), recover: vi.fn(), revalidate: vi.fn(),
-  readSelection: vi.fn(),
+  readSelection: vi.fn(), reviewRows: vi.fn(), rpc: vi.fn(),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -38,14 +38,13 @@ vi.mock('@/lib/billing/providers/registry', async original => ({
   loadTenantInvoiceProviderSelection: fixture.path,
 }))
 vi.mock('@/lib/supabase/service', () => ({
-  supabaseService: { from: fixture.unexpectedRead },
+  supabaseService: { from: fixture.unexpectedRead, rpc: fixture.rpc },
 }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: fixture.pageAccess }))
 vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => true, canPresentCompanyOperationalAction: async () => true }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('@/app/admin/billing/ConsolidatedInvoiceReview', () => ({ default: () => null }))
-vi.mock('@/lib/billing/readInvoiceEdielReview', () => ({ readInvoiceEdielReviewSources: async () => null }))
 vi.mock('@/lib/billing/invoiceApprovalSelection', async original => ({
   ...await original<typeof import('@/lib/billing/invoiceApprovalSelection')>(),
   readInvoiceApprovalSelection: fixture.readSelection,
@@ -53,11 +52,12 @@ vi.mock('@/lib/billing/invoiceApprovalSelection', async original => ({
 vi.mock('@/lib/billing/invoiceReviewData', () => ({
   invoiceReviewActivePath: (selection: { invoice_export_target_system?: string; billing_provider_environment?: string } | null) =>
     selection ? { provider: selection.invoice_export_target_system, environment: selection.billing_provider_environment } : null,
-  listInvoiceReviewRows: async () => [{
-    underlayId: 'underlay-a', customerId: 'customer-a', customerName: 'Syntetisk kund',
-    status: 'ready_for_review', amountIncVat: 33, totalKwh: 10, statusLabel: 'Klar för granskning',
-  }],
+  listInvoiceReviewRows: fixture.reviewRows,
 }))
+const defaultRows = [{
+  underlayId: 'underlay-a', customerId: 'customer-a', customerName: 'Syntetisk kund',
+  status: 'ready_for_review', amountIncVat: 33, totalKwh: 10, statusLabel: 'Klar för granskning',
+}]
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: fixture.prepare }))
 vi.mock('@/lib/billing/invoiceApprovedDispatch', () => ({ approveAndSendReadyInvoicesForMonth: fixture.approve }))
 vi.mock('@/lib/billing/consolidatedInvoiceAdmin', () => ({}))
@@ -118,6 +118,7 @@ const fileIntent = (companyId: string) => ({
 
 beforeEach(() => {
   vi.resetAllMocks()
+  fixture.reviewRows.mockResolvedValue(defaultRows)
   setContext(context('company-a'))
   fixture.membershipScope.mockResolvedValue({ companyId: 'company-b' })
   fixture.companyRead.mockReturnValue({ maybeSingle: async () => ({ data: providerPath(), error: null }) })
@@ -330,4 +331,36 @@ it('prepares drafts only through the separate preparation command', async () => 
   await expect(prepareInvoiceDraftsAction(approvalRequest())).rejects.toThrow(new Error('/admin/billing?month=2026-10&prepared=1'))
   expect(fixture.prepare).toHaveBeenCalledExactlyOnceWith({ companyId: 'company-a', billingMonth: month, environment: 'test', provider: 'file_export', actorUserId: 'actor' })
   expect(fixture.approve).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('keeps E66 review visible behind invoice blockers, platform=%s', async platform => {
+  setContext(context('company-a', platform, ['billing_underlay.read']))
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+  const row = defaultRows[0]
+  fixture.reviewRows.mockResolvedValue([
+    { ...row, underlayId: id(1), status: 'blocked', statusLabel: 'Konkurrerande utkast', blocker: 'Granska utkast' },
+    { ...row, underlayId: id(2), status: 'failed', statusLabel: 'Överföringsfel', blocker: 'Kontrollera överföringen' },
+    { ...row, underlayId: id(3), status: 'blocked', customerId: 'customer-b' },
+    { ...row, underlayId: id(4) },
+  ])
+  fixture.rpc.mockImplementation(async (name: string) => {
+    if (name !== 'gridex_read_billing_ediel_blocker_sources_v1') throw new Error('Unexpected RPC')
+    return { data: [
+      { underlay_id: id(1), source_message_id: id(5) },
+      { underlay_id: id(2), source_message_id: null },
+      { underlay_id: id(4), source_message_id: id(6) },
+    ], error: null }
+  })
+  const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, customer: 'customer-a' }) }))
+  expect(fixture.rpc).toHaveBeenCalledWith('gridex_read_billing_ediel_blocker_sources_v1', {
+    p_company_id: 'company-a', p_actor_user_id: 'actor', p_underlay_ids: [id(1), id(2)],
+  })
+  expect(html.match(/Mätvärdenas Ediel-källa behöver granskas/g)).toHaveLength(2)
+  expect(html).toContain('Granska utkast')
+  expect(html).toContain('Kontrollera överföringen')
+  expect(html.includes(`/admin/ediel/messages/${id(5)}`)).toBe(platform)
+  expect(html).not.toContain(id(6))
+  expect(fixture.prepare).not.toHaveBeenCalled()
+  expect(fixture.approve).not.toHaveBeenCalled()
+  expect(fixture.createFile).not.toHaveBeenCalled()
 })

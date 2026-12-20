@@ -572,12 +572,39 @@ if (phase === 'historical') {
     expect(provider.send).not.toHaveBeenCalled()
   })
 
-  it('current public protected H creator runs sign/archive/review/current qualification and creates NULL despite the optional retired hint', async () => {
-    const f = await chain.authorized(), h = readHandoff(), {original} = await originateWithHint(f, h.addressId)
-    expect(original).toMatchObject({party_address_id: null})
-    expect(original).toMatchObject({company_id: f.companyId, communication_route_id: f.routeId, route_profile_id: f.routeProfileId})
-    expect(sql(`SELECT to_jsonb(EXISTS(SELECT FROM public.ediel_outbox WHERE ediel_message_id=${literal(original.id)}))`)).toBe(true)
-    expect(provider.send).not.toHaveBeenCalled(); expect(historicalRows(h)).toEqual(h.historicalRows)
+  it('current qualified H start is refused by AV05 before the protected writer without changing the historical address graph', async () => {
+    const f = await chain.authorized(), h = readHandoff(), before = graph(f.companyId)
+    const calls = vi.spyOn(supabaseService, 'rpc')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(chain.originate(f)).rejects.toThrow(/^AV05 är inte aktiverad för Z03 med Z25\.$/)
+      expect(calls.mock.calls.some(([name]) => String(name) === 'ediel_create_bilateral_prodat_original_v1')).toBe(false)
+      expect(graph(f.companyId)).toEqual(before)
+      expect(provider.send).not.toHaveBeenCalled()
+      expect(historicalRows(h)).toEqual(h.historicalRows)
+    }
+  })
+
+  it('current protected LK creator ignores the retired address hint and queues a fresh NULL original through the same public RPC', async () => {
+    const h = readHandoff()
+    const {bilateralClosureNativeChain} = await import('./helpers/ediel-bilateral-lk-native-fixture')
+    const {lkOperation} = bilateralClosureNativeChain({provider: provider.send, receivedHStart: chain.receivedHStart})
+    const calls: unknown[][] = []
+    vi.spyOn(supabaseService, 'rpc').mockImplementation(((name: string, args: Record<string, unknown>) => {
+      if (name === 'ediel_create_bilateral_prodat_original_v1') {
+        calls.push([args.p_company_id, args.p_actor_user_id])
+        return rpc(name, {...args, p_draft: {...args.p_draft as Json, partyAddressId: h.addressId}})
+      }
+      return rpc(name, args)
+    }) as typeof supabaseService.rpc)
+    const f = await lkOperation(), {original} = f
+    expect(calls).toEqual([[f.companyId, f.actorUserId]])
+    expect(original).toMatchObject({party_address_id: null, direction: 'outbound', message_code: 'Z08', environment: 'test',
+      company_id: f.companyId, communication_route_id: f.routeId, route_profile_id: f.routeProfileId})
+    expect(sql(`SELECT to_jsonb(EXISTS(SELECT FROM public.ediel_outbox WHERE company_id=${literal(f.companyId)}
+      AND ediel_message_id=${literal(original.id)} AND status='queued'))`)).toBe(true)
+    // Only the ordinary Z03L start was sent through the synthetic provider.
+    expect(provider.send).toHaveBeenCalledTimes(1)
+    expect(historicalRows(h)).toEqual(h.historicalRows)
   })
 
   it('current real AGT L7 public run/render/preflight/locked route ignores the retained old profile hint and preserves actual route authority', async () => {

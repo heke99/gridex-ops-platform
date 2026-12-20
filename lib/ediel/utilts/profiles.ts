@@ -1,6 +1,12 @@
+import { utiltsRegelKoder } from '@/lib/ediel/utilts/registerKontroll'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
+import type { EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { inUtiltsHeaderSlot, type CanonicalUtiltsTransaction, type CanonicalUtiltsObservation, type CanonicalUtiltsReference } from './canonicalObservationScope'
 import { canonicalUtiltsObservationRequirements, getCanonicalUtiltsProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import type { UtiltsRuntimeFacts, UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine'
-import { expectedObservationCountForResolution } from '@/lib/ediel/utilts/resolution'
+import { expectedObservationCountForResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import {segmentComposite,segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {isValidUtiltsTransactionReference} from './physicalReference'
@@ -121,7 +127,7 @@ function intervalQuantities(
   messageCode: string | null | undefined,
   quantities: Array<{ qualifier: string | null; value: number | null; raw: string }>,
 ) {
-  if (!['E30','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
+  if (!['E30','E31','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
 
   // Field 516 in the Swedish 25-A-3 matrix is QTY+136 (periodic energy).
   // Field 517 is QTY+220 (meter reading). Register readings are evidence for
@@ -160,17 +166,28 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     const missingPeriod = profile.requiresPeriod && !singletonReading && (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd)
     if (missingPeriod) issues.push(issue(UTILTS_MISSING_DELIVERY_PERIOD_ISSUE, 'Leveransperiod saknas', `${profile.profileKey} kräver både start och slut i DTM+324.`, reference, '245'))
     if (profile.messageCode === 'E66') issues.push(...e66TransactionDateIssues(facts, index, reference, missingPeriod))
-    if (profile.requiresResolution && !singletonReading && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
+    // UTILTS pp. 25 (fig. 14), 60 and 82. DTM+354 describes volume
+    // intervals. A peak in a sibling IDE never exempts an energy series.
+    const peakOnly = profile.messageCode === 'E66' && transaction.quantities.length > 0
+      && transaction.quantities.every(quantity => quantity.qualifier === '42')
+    if (profile.requiresResolution && !singletonReading && !peakOnly && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
     const quantities = transaction.quantities
     const observations=facts.utiltsObservedTransactions?.[index]?.observations ?? []
     const requirement=canonicalUtiltsObservationRequirements(profile.messageCode,{quantityCount:quantities.length,
       hasAmountOrPrice:observations.some(observation=>observation.segments.some(segment=>segment.tag==='MOA' || segment.tag==='PRI'))})
     if (requirement.unitRequired && !transaction.unit) issues.push(issue('UTILTS_PROFILE_UNIT_MISSING', 'Enhet saknas', `${profile.profileKey} kräver MEA-enhet för denna kvantitetsgren.`, reference, '264'))
-    if (requirement.quantitiesRequired && quantities.length === 0) issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'))
+    // FK-U-F-061-1-06. A sibling SEQ or a different QTY cannot supply E31 energy.
+    const missingQuantity = profile.messageCode === 'E31'
+      ? !observations.length || observations.some(row => !row.quantities.some(q => q.qualifier === '136'))
+      : quantities.length === 0
+    if (requirement.quantitiesRequired && missingQuantity) {
+      const field = profile.messageCode === 'E31' ? '516' : ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'
+      issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, field))
+    }
 
     const countedQuantities = intervalQuantities(facts.messageCode, quantities)
     if (profile.validatesDst && countedQuantities.length > 0 && (!functionalEligible || functionalEligible.has(reference))) {
-      const expected = expectedObservationCountForResolution({
+      const expected = expectedUtiltsIntervals(profile.messageCode, {
         start: transaction.deliveryPeriodStart,
         end: transaction.deliveryPeriodEnd,
         value: transaction.resolution,
@@ -186,4 +203,138 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     }
   })
   return issues
+}
+// U 25-A-5 pp. 47–48, 131. One yearly volume represents the entire
+// declared period, even when it happens to contain two exact years.
+export function expectedUtiltsIntervals(code: string | null | undefined, input: Parameters<typeof expectedObservationCountForResolution>[0]) {
+  const count = expectedObservationCountForResolution(input)
+  return code === 'E66' && count !== null && normalizeEdifactResolution(input) === 'P1Y' ? 1 : count
+}
+
+export function outgoingE66Rules(policy: CanonicalEdielPolicy | undefined, render: boolean) {
+  // Use the rulebook's captured Stockholm admission date, never DTM+137
+  // or a new clock read. The same wire identifier also occurs on older guides.
+  const current = policy?.family === 'UTILTS' && policy.direction === 'outbound' &&
+    policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+    policy.guide.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256
+  const at = current ? policy.timeAnchors?.admissionAt ?? policy.referenceDate + 'T12:00:00Z' : null
+  return at ? {
+    products: utiltsRegelKoder('UTILTS-MOTT-506-KOD', at),
+    units: utiltsRegelKoder('UTILTS-MOTT-264-KOD', at),
+    render,
+  } : undefined
+}
+
+function isDirectObservationReference(obs: CanonicalUtiltsObservation, ref: CanonicalUtiltsReference): boolean {
+  // U pp.90–91: at most two contiguous RFFs. Preserve every raw
+  // occurrence for the other consumers, including unknown qualifiers.
+  const [first, second] = obs.references
+  if (obs.references.length > 2 || (ref === second && second.segmentIndex !== first.segmentIndex + 1)) return false
+  return ref.directReferenceSlot && (ref.components.length === 2) &&
+    !!ref.value && ref.value === ref.value.trim() && ref.value.length <= 70 &&
+    obs.segments.find(segment => segment.index === ref.segmentIndex)?.elements.length === 2
+}
+
+// U 25.A-5 p.91. Check the two used C506 identities in a single SG8.
+// A valid unused component on receipt does not change the qualifier (T §7.5).
+// Outbound messages also have to omit every unused component.
+export function invalidE66Reference(obs: CanonicalUtiltsObservation) {
+  let register = false
+  let meter = false
+  for (const ref of obs.references) {
+    if (!isDirectObservationReference(obs, ref)) return ref
+    if (ref.qualifier === 'AES' && !register) register = true
+    else if ((ref.qualifier === 'SE' || ref.qualifier === 'MG') && !meter) meter = true
+    else return ref
+  }
+  return null
+}
+
+function unusedLinData(segment: EdifactTokenizedSegment, una: EdifactServiceStringAdvice) {
+  const product = segmentComposite(segment, 3, una)
+  return segment.elements.length > 4 || !!segment.elements[1] || !!segment.elements[2] ||
+    !!product[1] || !!product[2] || product.length > 4
+}
+
+// U 25.A-5 pp.70,78,85. The Swedish profile ends at LOC/C517/3055
+// and MEA/C174/6411, and does not use MEA/C502.
+export function hasUnusedE66HeaderData(segment: EdifactTokenizedSegment, una: EdifactServiceStringAdvice): boolean {
+  if (segment.tag === 'LOC' && ['172', '239'].includes(segmentComposite(segment, 1, una)[0])) {
+    return segment.elements.length > 3 || segmentComposite(segment, 2, una).length > 3
+  }
+  return segment.tag === 'MEA' && (
+    segment.elements.length > 4 || !!segment.elements[2] || segmentComposite(segment, 3, una).length > 1
+  )
+}
+
+// U pp.56,80. C212/7140 and 3055 are used. Only qualified receipts
+// may ignore other LIN data (T §7.5). Never borrow a sibling IDE's LIN.
+const activeEnergy = '8716867000030'
+const reactiveEnergy = new Set(['8716867000047', '8716867000139', '8716867000146'])
+
+function e66Product(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+  const lines = tx.segments.filter(segment => segment.tag === 'LIN')
+  const [lin] = lines
+  if (lines.length !== 1 || !inUtiltsHeaderSlot(tx, lin) || segmentUntrimmedRaw(lin).trimStart() !== lin.raw ||
+      (unusedLinData(lin, una))) return null
+  const product = segmentComposite(lin, 3, una)
+  return product[3] === '9' && /^\d{13}$/.test(product[0]) ? product[0] : null
+}
+
+function e66Unit(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+  const measures = tx.segments.filter(segment => segment.tag === 'MEA')
+  const [mea] = measures
+  if (measures.length !== 1 || !inUtiltsHeaderSlot(tx, mea) || segmentUntrimmedRaw(mea).trimStart() !== mea.raw ||
+      mea.elements[1] !== 'AAZ' || (hasUnusedE66HeaderData(mea, una))) return null
+  return segmentComposite(mea, 3, una)[0] || null
+}
+
+type E66MeasurementRules = {
+  products: readonly string[]
+  units: readonly string[]
+  render: boolean
+}
+
+// U pp.56–57,80,85. The unit describes this IDE as a whole. VU-04
+// specifies active power in kW for both kinds of peak. Not an AV10 grant.
+export function outgoingE66MeasurementHeader(
+  tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice, rules?: E66MeasurementRules,
+) {
+  const product = e66Product(tx, una)
+  const unit = e66Unit(tx, una)
+  const peak = tx.observations.some(obs => obs.quantities.some(q => q.qualifier === '42'))
+  const energy = tx.observations.some(obs => obs.quantities.some(q => q.qualifier === '136' || q.qualifier === '220'))
+  let validProduct = product !== null && (!rules || rules.products.includes(product))
+  let validUnit = unit !== null && /^[A-Z0-9]{1,3}$/.test(unit) && (!rules || rules.units.includes(unit))
+  if (peak) {
+    validProduct &&= product === '8716867000016'
+    validUnit &&= !energy && unit === 'KWT'
+  } else if (rules && energy) {
+    // U §3.6.4 and example 2f. A draft can preserve the original active
+    // energy scale. No applicable unit exception is proved at dispatch.
+    if (product === activeEnergy) validUnit &&= unit === 'KWH' || (rules.render && (unit === 'MWH' || unit === 'GWH'))
+    else if (product && reactiveEnergy.has(product)) validUnit &&= unit === 'K3'
+    else validProduct = false
+  }
+  return { peak, energy: energy && !!rules, validProduct, validUnit }
+}
+
+
+// F224 belongs to the first reading of each register in this IDE.
+export function unresolvedE66ReadingMeter(tx: CanonicalUtiltsTransaction) {
+  const seen = new Set<string>()
+  for (const obs of tx.observations) {
+    if (!obs.quantities.some(q => q.qualifier === '220')) continue
+    const register = obs.references.find(ref => ref.qualifier === 'AES')?.value
+    const meter = obs.references.find(ref => ref.qualifier === 'SE' || ref.qualifier === 'MG')
+    if (!register || obs.quantities.some(q => q.qualifier === '42') || seen.has(register) === !!meter) return obs
+    seen.add(register)
+    if (meter?.qualifier === 'SE') {
+      const value = meter.value ?? ''
+      if (!/^[0-9]{2,30}$/.test(value)) return obs
+      const sum = [...value].reverse().reduce((total, digit, i) => total + Number(digit) * (i % 2 ? 3 : 1), 0)
+      if (sum % 10 !== 0) return obs
+    }
+  }
+  return null
 }

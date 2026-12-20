@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
         : null
     if (!result) return NextResponse.json({ error: 'Ett styrkt transportförsök eller ett exakt negativt ACK och rättad payload krävs.' }, { status: 400 })
     return NextResponse.json({ result }, { status: result.status === 'held' ? 409 : 200 })
-  } catch (error) {
-    return internalApiError({ context: 'ediel-prodat-recovery', error, code: 'ediel_prodat_recovery_failed', message: 'Ediel-rättelsen kunde inte förberedas.', metadata: { originalMessageId: scope.originalMessageId } })
+  } catch {
+    return internalApiError({ context: 'ediel-prodat-recovery', error: new Error('ediel_prodat_recovery_failed'), code: 'ediel_prodat_recovery_failed', message: 'Ediel-rättelsen kunde inte förberedas.', metadata: { originalMessageId: scope.originalMessageId } })
   }
 }

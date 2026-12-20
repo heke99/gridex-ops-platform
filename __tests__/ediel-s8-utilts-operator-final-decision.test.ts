@@ -33,6 +33,20 @@ const held = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], assignme
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (companyId: string) => ({ from: (table: string) => {
   const filters: [string, unknown][] = []
   held.reads.push(`${companyId}:${table}`)
+  if (table === 'ediel_test_runs') {
+    const query = {
+      select() { return query },
+      eq(key: string, value: string) {
+        expect([key, value]).toEqual(key === 'environment' ? ['environment', 'test'] : ['test_suite', 'UTILTS'])
+        return query
+      },
+      async in(key: string, values: string[]) {
+        expect([key, values]).toEqual(['status', ['draft', 'running']])
+        return { data: [], count: 0, error: null }
+      },
+    }
+    return query
+  }
   const source = table === 'ediel_service_assignments' ? [held.assignment] : table === 'ediel_message_events' ? held.events : held.rows
   const rows = () => source.filter(row => row && row.company_id === companyId && filters.every(([c, v]) => row[c] === v))
   const q: Record<string, unknown> = {}
@@ -137,12 +151,12 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs() })
 
 /** Synthetic TEST original declared before the modeled database insert. */
-function declaredTestSource(message: EdielMessageRow, receivedReference?: string): EdielMessageRow {
+function declaredTestSource(message: EdielMessageRow, receivedReference?: string, sentRole: 'DDQ' | 'DGI' = 'DDQ'): EdielMessageRow {
   if (message.raw_payload) {
     const unbs = tokenizeEdifact(message.raw_payload).segments.filter(t => t.tag === 'UNB')
     if (unbs.length === 1) { const raw = segmentUntrimmedRaw(unbs[0]); if (raw.endsWith('++1')) message.raw_payload = message.raw_payload.replace(raw, raw + '++1') }
   }
-  declareFixtureE66Request(message, undefined, receivedReference)
+  declareFixtureE66Request(message, sentRole === 'DGI' ? {request_scope:'meter_values'} : undefined, receivedReference, sentRole)
   Object.assign(message, receivedUtiltsOwnerFixture(message))
   message.id = '22222222-2222-4222-8222-' + String(++sourceOrdinal).padStart(12, '0')
   const captured = message.execution_context_snapshot as { receivedUtiltsContext: { sourceMessageId: string } }
@@ -176,13 +190,42 @@ function dgiPendingE66(): EdielMessageRow {
   message.application_reference = '23-DGI-E66-T'
   message.raw_payload = recountEdifactUnt(message.raw_payload!.replaceAll('23-DDQ-E66-T', '23-DGI-E66-T').replaceAll('23-DDQ-E66-S', '23-DGI-E66-S')
     .replace('NAD+DDQ', 'NAD+DGI').replace('STS+7++E88::260', 'STS+7++E23::260'))
-  const declared = declaredTestSource(message)
+  const declared = declaredTestSource(message, undefined, 'DGI')
   pendingSources.set(declared.id, declared)
   return declared
 }
 const reprocess = () => reprocessHeldDgiE66AfterAssignmentDecision({ companyId: COMPANY, actorUserId: UTILTS_FIXTURE_ACTOR, assignmentId: ASSIGNMENT, decision: 'approved' })
 
 describe('steg 8 PR-F: operator paths read the final decision of their one evaluation', () => {
+  it.each(['other role', 'period only', 'other legal supplier'])(
+    'holds E66 before any request effect on E73 with %s', async scenario => {
+      const incoming = energyHandoffMessage('2026-10-01')
+      incoming.sender_ediel_id = '91100'
+      incoming.receiver_ediel_id = '21660'
+      const message = declaredTestSource(incoming, undefined, scenario === 'other role' ? 'DGI' : 'DDQ')
+      if (scenario !== 'other role') {
+        sentE73Override = async args => {
+          const result = await declaredFixtureE73Rpc('gridex_read_sent_e73_period_v1', args)
+          const data = result?.data
+          if (!data || Array.isArray(data)) throw Error('expected sent E73 period')
+          const { replyBinding, ...period } = data
+          return { error: null, data: scenario === 'period only' ? period
+            : { ...period, replyBinding: { ...replyBinding, legalSender: '12345' } } }
+        }
+      }
+      io.get.mockResolvedValue(message)
+      const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+      expect(result).toMatchObject({ internalReviewRequired: true, matchedDataRequest: null,
+        ingestedMeterValueIds: [], billingUnderlayId: null, ackIds: [] })
+      expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: message.id,
+        payload: expect.objectContaining({ code: 'e66_request_correlation_review', reason: 'unverified_period' }) }))
+      expect(io.meter).not.toHaveBeenCalled()
+      expect(io.bill).not.toHaveBeenCalled()
+      expect(io.ack).not.toHaveBeenCalled()
+      expect(io.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_sync_current_e66_request_v1')
+      expect(io.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_persist_utilts_consumption_v1')
+      expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
+    })
   it('the operational bridge (Kör UTILTS engine) evaluates once and returns the recorded final decision', async () => {
     const message = e66(); io.get.mockResolvedValue(message)
     const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })

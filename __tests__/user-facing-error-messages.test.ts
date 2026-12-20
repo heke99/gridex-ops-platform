@@ -1,4 +1,4 @@
-// masterplan: F008, F009, F010 (huvudplan H35)
+// Huvudplan H35 — F008, F009, F010
 // Databas- och leverantörstext får aldrig visas för personal eller i API-svar.
 import { describe, expect, it, vi } from 'vitest'
 

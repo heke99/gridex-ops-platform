@@ -1,3 +1,4 @@
+import { supplierReceiverForPersistence } from './registeredReceiverEvidence'
 import {supabaseService} from '@/lib/supabase/service'
 import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -84,7 +85,7 @@ export async function reviewReceivedClosureSource(input:{companyId:string;enviro
           const party={version:1,owner:'received-source-party-binding-v1',ruleVersion:'1',source:{sourceMessageId:input.sourceMessageId,
             sourcePayloadHash:seed.evidence.sourcePayloadHash,companyId:input.companyId,environment:input.environment,receivedAt:original.message_received_at},
             object,assessedAt,completedAt:new Date().toISOString(),historicalKnowledge:'not_established',authentication:'not_assessed',
-            disposition:'accepted',reasons:[],receiver,facility,parties:{legalSender:wire.legalSender,legalReceiver:wire.legalReceiver,
+            disposition:'accepted',reasons:[],receiver:supplierReceiverForPersistence(receiver),facility,parties:{legalSender:wire.legalSender,legalReceiver:wire.legalReceiver,
               transportSender:wire.transportSender,transportReceiver:wire.transportReceiver}}
           result={object,disposition:'accepted',reasons:[],business,party}
         }catch{/* Every physical object stays represented; no partial promotion. */}

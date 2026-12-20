@@ -162,6 +162,13 @@ export function inferEdielFileName(params: {
   direction: EdielDirection
   extension: 'edi' | 'csv' | 'xml'
 }): string {
+  if (params.direction === 'outbound') {
+    // E48. Preserve every random nibble through MIME sanitisation, which
+    // removes digits. The filename is never the message or tenant identity.
+    const token = globalThis.crypto.randomUUID().replaceAll('-', '').replace(/[0-9a-f]/gi,
+      digit => String.fromCharCode(65 + Number.parseInt(digit, 16)))
+    return `ediel_${token}.${params.extension}`
+  }
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '')
   const safeFamily = params.family.replace(/[^A-Za-z0-9_]/g, '_')
   const safeCode = params.code.replace(/[^A-Za-z0-9_]/g, '_')

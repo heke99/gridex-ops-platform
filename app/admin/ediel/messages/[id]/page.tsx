@@ -1,3 +1,4 @@
+import { s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { readBusinessAckStatusForDisplay, businessAckStatusPresentation } from '@/lib/ediel/inbound/businessAckReadModel'
 // app/admin/ediel/messages/[id]/page.tsx
 
@@ -166,11 +167,12 @@ function getAckConflictEvents(events: EdielMessageEventRow[]): EdielMessageEvent
  return events.filter((event) => event.payload?.ackConflict === true)
 }
 
-function getIssueEvents(events: EdielMessageEventRow[]): EdielMessageEventRow[] {
+function getIssueEvents(message: EdielMessageRow, events: EdielMessageEventRow[]): EdielMessageEventRow[] {
  return events.filter(
  (event) =>
  event.payload?.duplicateBlocked === true ||
  event.payload?.ackConflict === true ||
+ s02SwitchWarning(message, event) !== null ||
  event.payload?.reason === 'UTILTS_E66_SG11_TIMESTAMP_QUANTITY_NOT_ALLOWED' ||
  isAckEnqueueBlockedEvent(event) ||
  event.event_status === 'error'
@@ -421,7 +423,7 @@ export default async function AdminEdielMessageDetailPage({
  const canonicalAckState = qualifiedAckPresentation.state
  const duplicateBlockEvents = getDuplicateBlockEvents(events)
  const ackConflictEvents = getAckConflictEvents(events)
- const issueEvents = getIssueEvents(events)
+ const issueEvents = getIssueEvents(message, events)
  const versionDiagnostics = getVersionDiagnostics(message.validation_report ?? {})
  const codeListDiagnostics = getCodeListDiagnostics(message.validation_report ?? {})
  const routeSummary = summarizeRouteRuntime(
@@ -899,11 +901,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </section>
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Issue events / dedupe</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Avvikelser och dubbletter</h2>
 
  {issueEvents.length === 0 ? (
  <div className="mt-4 text-sm text-slate-700">
- Inga duplicate-blocks, ack-konflikter eller error-events hittades för detta meddelande.
+ Inga avvikelser hittades för meddelandet.
  </div>
  ) : (
  <ul className="mt-4 space-y-3">
@@ -917,7 +919,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {event.payload?.ackConflict === true ? <Pill text="ack_conflict" /> : null}
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
- <div>{event.message ?? 'Issue event'}</div>
+ <div>{s02SwitchWarning(message, event) ?? event.message ?? 'Issue event'}</div>
  <div>Skapad: {formatDate(event.created_at)}</div>
  </div>
  <div className="mt-3">

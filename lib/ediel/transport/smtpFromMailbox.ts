@@ -1,7 +1,8 @@
 // A-SMTP-FROM (T 24.A r7 s. 16, 30-33): a reply or receipt is sent from the
 // mailbox the original was delivered to. Only an address that is a registered,
 // active Ediel mailbox of the same company (or the platform-shared mailbox) and
-// environment may be used; anything else falls back to the configured sender.
+// environment may be used. Ordinary traffic retains its configured fallback.
+// A bound response requires exactly one eligible registration.
 import { supabaseService } from '@/lib/supabase/service'
 
 export type SmtpFromMessage = {
@@ -15,7 +16,16 @@ export type SmtpFromDecision = {
   source: 'message_mailbox' | 'company_mailbox' | 'shared_mailbox' | 'configured_default'
 }
 
-type MailboxRow = { company_id: string | null; email_address: string | null }
+type MailboxRow = {
+  company_id: string | null
+  email_address: string | null
+  is_shared_platform_mailbox?: boolean | null
+}
+
+function eligibleMailbox(row: MailboxRow, companyId: string | null | undefined): boolean {
+  return Boolean(companyId) && (row.company_id === companyId ||
+    (row.company_id === null && row.is_shared_platform_mailbox === true))
+}
 
 function normalized(value: string | null | undefined): string | null {
   const trimmed = typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -25,7 +35,7 @@ function normalized(value: string | null | undefined): string | null {
 /** Pure decision over the already tenant-scoped mailbox rows. */
 export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonly MailboxRow[], configuredFrom: string): SmtpFromDecision {
   const owned = mailboxes.filter(row => normalized(row.email_address) &&
-    (row.company_id === null || (Boolean(message.company_id) && row.company_id === message.company_id)))
+    eligibleMailbox(row, message.company_id))
   const wanted = normalized(message.sender_email)
   if (wanted) {
     const hit = owned.find(row => normalized(row.email_address) === wanted)
@@ -44,10 +54,47 @@ export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonl
  * address is therefore used as From only when it is the authenticated sender;
  * otherwise the configured sender stays, and production raises smtp_from_fallback.
  */
-export function restrictSmtpFromToAuthenticatedSender(decision: SmtpFromDecision, configuredFrom: string, authenticatedSender: string | null | undefined): SmtpFromDecision {
-  const authenticated = normalized(authenticatedSender)
-  if (decision.source === 'configured_default' || !authenticated || normalized(decision.from) === authenticated) return decision
-  return { from: configuredFrom, source: 'configured_default' }
+export function mailboxRelayPolicy(authenticatedSender: string | null | undefined): (candidate: string) => boolean {
+  const account = normalized(authenticatedSender)
+  return candidate => !account || normalized(candidate) === account
+}
+
+// The relay can approve a mailbox, never supply a header value. Rebuild a
+// default decision from current configuration even if the candidate is stale.
+export function selectRelaySender(
+  decision: SmtpFromDecision,
+  configuredFrom: string,
+  allowsMailbox: (candidate: string) => boolean,
+): SmtpFromDecision {
+  if (decision.source === 'configured_default' || !allowsMailbox(decision.from)) {
+    return { from: configuredFrom, source: 'configured_default' }
+  }
+  return { from: decision.from, source: decision.source }
+}
+
+// Mirror gridex_ediel_transport.dsn_sending_mailbox_v1. Count registrations,
+// not distinct addresses: two active rows make the sending mailbox ambiguous.
+export async function resolveBoundAckSmtpFrom(
+  message: SmtpFromMessage,
+  original: string,
+  authenticatedSender?: string | null,
+): Promise<SmtpFromDecision> {
+  const scopeError = 'ediel_original_mailbox_smtp_custody_required'
+  if (!message.company_id || (message.environment !== 'test' && message.environment !== 'production')
+    || normalized(authenticatedSender) !== original) throw new Error(scopeError)
+  const { data, error } = await supabaseService.from('ediel_mailboxes')
+    .select('company_id,email_address,is_shared_platform_mailbox')
+    .eq('environment', message.environment)
+    .eq('is_active', true)
+    .ilike('email_address', original.replace(/([\\%_])/g, '\\$1'))
+    .limit(2)
+    .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
+  const row = data?.[0]
+  if (error || data?.length !== 1 || !row || row.email_address?.toLowerCase() !== original
+    || !eligibleMailbox(row, message.company_id)) {
+    throw new Error(scopeError)
+  }
+  return { from: original, source: 'message_mailbox' }
 }
 
 export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredFrom: string, authenticatedSender?: string | null): Promise<SmtpFromDecision> {
@@ -55,12 +102,13 @@ export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredF
     return { from: configuredFrom, source: 'configured_default' }
   }
   const { data, error } = await supabaseService.from('ediel_mailboxes')
-    .select('company_id,email_address')
+    .select('company_id,email_address,is_shared_platform_mailbox')
     .eq('environment', message.environment)
     .eq('is_active', true)
-    .or(`company_id.eq.${message.company_id},company_id.is.null`)
+    .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
   if (error) throw error
-  return restrictSmtpFromToAuthenticatedSender(chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom), configuredFrom, authenticatedSender)
+  const candidate = chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom)
+  return selectRelaySender(candidate, configuredFrom, mailboxRelayPolicy(authenticatedSender))
 }
 
 /**

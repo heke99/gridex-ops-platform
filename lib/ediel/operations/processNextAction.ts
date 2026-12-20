@@ -65,7 +65,7 @@ export function deriveEdielProcessNextAction(input:{companyId:string;message:Sou
   const applicationBlockers=['application_response_rejected',...technicalBlockers]
   if(e.expected_code==='Z14'&&e.status==='fulfilled')return result('business_response_received','tenant_operator',ackWaiting,applicationBlockers,
    'Det kvalificerade Z14-svaret är mottaget. Granska den separata negativa APERAK-kvittensen. Ingen automatisk omsändning.')
-  return result('technical_rejection','tenant_operator',[expectedResponse],applicationBlockers,'Granska den faktiska negativa APERAK-kvittensen. Affärssvaret prövas separat; ingen automatisk omsändning.')
+  return result('technical_rejection','tenant_operator',[expectedResponse,...ackWaiting],applicationBlockers,'Granska den faktiska negativa APERAK-kvittensen. Affärssvaret prövas separat; ingen automatisk omsändning.')
  }
  if(e.status==='fulfilled')return result('business_response_received',ackWaiting.length&&!technicalOverdue?'counterparty':'tenant_operator',ackWaiting,technicalBlockers,
   technicalOverdue?`${qualifiedResponse} Granska den separata tekniska sändarbevakningen.`:`${qualifiedResponse} Fortsatt process prövas från sitt eget källbeslut; eventuell kvittens bevakas separat.`)

@@ -45,15 +45,30 @@ describe('Spärr mot ny Z13 inom 21 dagar (V2-Z13-21D)', () => {
       { id: 'p-approved', company_id: 'c1', customer_id: 'k1', status: 'approved', outbound_z13_message_id: 'm-ok' },
       { id: 'p-other', company_id: 'c2', customer_id: 'k1', status: 'z13_sent', outbound_z13_message_id: 'm-other' },
     ]
+    const scope = { environment: 'test', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z13', customer_id: 'k1' }
     rows.messages = [
-      { id: 'm-old', company_id: 'c1', receiver_ediel_id: '22222', message_sent_at: '2026-12-10T09:00:00+01:00' },
-      { id: 'm-ok', company_id: 'c1', receiver_ediel_id: '22222', message_sent_at: '2026-12-15T09:00:00+01:00' },
-      { id: 'm-other', company_id: 'c2', receiver_ediel_id: '22222', message_sent_at: '2026-12-15T09:00:00+01:00' },
+      { ...scope, id: 'm-old', company_id: 'c1', receiver_ediel_id: '22222', message_sent_at: '2026-12-10T09:00:00+01:00' },
+      { ...scope, id: 'm-ok', company_id: 'c1', receiver_ediel_id: '22222', message_sent_at: '2026-12-15T09:00:00+01:00' },
+      { ...scope, id: 'm-other', company_id: 'c2', receiver_ediel_id: '22222', message_sent_at: '2026-12-15T09:00:00+01:00' },
     ]
     const now = new Date('2026-12-20T12:00:00+01:00')
-    await expect(unapprovedZ13RepeatEarliestDate({ companyId: 'c1', customerId: 'k1', permissionId: 'p-new', receiverEdielId: '22222' }, now)).resolves.toBe('2026-12-31')
-    await expect(unapprovedZ13RepeatEarliestDate({ companyId: 'c1', customerId: 'k1', permissionId: 'p-new', receiverEdielId: '33333' }, now)).resolves.toBeNull()
+    await expect(unapprovedZ13RepeatEarliestDate({ environment: 'test', companyId: 'c1', customerId: 'k1', permissionId: 'p-new', receiverEdielId: '22222' }, now)).resolves.toBe('2026-12-31')
+    await expect(unapprovedZ13RepeatEarliestDate({ environment: 'test', companyId: 'c1', customerId: 'k1', permissionId: 'p-new', receiverEdielId: '33333' }, now)).resolves.toBeNull()
     expect(rows.filters).toContain('metering_permissions.company_id')
     expect(rows.filters).toContain('ediel_messages.company_id')
+  })
+  it.each(['test', 'production'] as const)('isolerar Z13 i %s från andra miljöer och ovidkommande meddelanden', async environment => {
+    const input = { environment, companyId: 'c1', customerId: 'k1', permissionId: 'new', receiverEdielId: '22222' }
+    const now = new Date('2026-12-20T12:00:00+01:00')
+    const sent = { id: 'm', company_id: 'c1', customer_id: 'k1', receiver_ediel_id: '22222', environment,
+      direction: 'outbound', message_family: 'PRODAT', message_code: 'Z13', message_sent_at: '2026-12-10T09:00:00+01:00' }
+    rows.permissions = [{ id: 'prior', company_id: 'c1', customer_id: 'k1', status: 'z13_sent', outbound_z13_message_id: 'm' }]
+    for (const change of [{ environment: environment === 'production' ? 'test' : 'production' }, { direction: 'inbound' },
+      { message_family: 'UTILTS' }, { message_code: 'Z18' }, { customer_id: 'k2' }, { company_id: 'c2' }, { message_sent_at: null }]) {
+      rows.messages = [{ ...sent, ...change }]
+      await expect(unapprovedZ13RepeatEarliestDate(input, now)).resolves.toBeNull()
+    }
+    rows.messages = [sent]
+    await expect(unapprovedZ13RepeatEarliestDate(input, now)).resolves.toBe('2026-12-31')
   })
 })

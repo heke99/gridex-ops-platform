@@ -13,6 +13,7 @@ export type OriginalMailboxNativeInput = {
   receivedAt?: string
   smtpFrom: string
   senderEmail?: string
+  reuseCompanyMailbox?: boolean
   parsed?: ParsedEdifactEnvelope
 }
 export type OriginalMailboxNative = {
@@ -32,12 +33,21 @@ export async function seedOriginalMailboxNative(sql: Sql, literal: Literal, inpu
   if (parsed.rawPayload !== input.raw || (input.parsed && JSON.stringify(input.parsed) !== JSON.stringify(parsed))) {
     throw new Error('native_original_mailbox_actual_parse_required')
   }
-  const mailboxId = randomUUID(), inboundEmailMessageId = randomUUID()
+  // Some ESCO cases receive multiple originals in one tenant. Only the
+  // mailbox may recur. Never share a mail or parse record across originals.
+  const existing = input.reuseCompanyMailbox
+    ? sql<string[]>(`SELECT coalesce(jsonb_agg(id), '[]'::jsonb) FROM public.ediel_mailboxes
+        WHERE company_id=${literal(input.companyId)} AND environment=${literal(input.environment)}
+          AND is_active AND NOT is_shared_platform_mailbox AND lower(email_address)=lower(${literal(input.smtpFrom)})`)
+    : []
+  if (existing.length > 1) throw new Error('native_ambiguous_company_mailbox')
+  const mailboxId = existing[0] ?? randomUUID(), inboundEmailMessageId = randomUUID()
   const senderEmail = input.senderEmail ?? 'recipient@example.invalid'
   const receivedAt = input.receivedAt ?? new Date().toISOString()
   const rawEmail = `From: ${senderEmail}\r\nTo: ${input.smtpFrom}\r\nMessage-ID: <${inboundEmailMessageId}@example.invalid>\r\nContent-Type: application/edifact\r\n\r\n${input.raw}`
-  sql(`INSERT INTO public.ediel_mailboxes(id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox)
-    VALUES(${literal(mailboxId)},${literal(input.companyId)},'Synthetic original native mailbox',${literal(input.smtpFrom)},${literal(input.environment)},true,false);
+  const registration = existing.length ? '' : `INSERT INTO public.ediel_mailboxes(id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox)
+    VALUES(${literal(mailboxId)},${literal(input.companyId)},'Synthetic original native mailbox',${literal(input.smtpFrom)},${literal(input.environment)},true,false);`
+  sql(`${registration}
     INSERT INTO public.inbound_email_messages(id,company_id,environment,mailbox_id,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,body_text,processing_status,match_status)
     VALUES(${literal(inboundEmailMessageId)},${literal(input.companyId)},${literal(input.environment)},${literal(mailboxId)},${literal(`${inboundEmailMessageId}@example.invalid`)},${literal(receivedAt)}::timestamptz,${literal(senderEmail)},${literal(input.smtpFrom)},${literal(rawEmail)},${literal(input.raw)},${literal(input.raw)},'received','not_checked');`)
   const parseResultId = await createParseResult({ inboundEmailMessageId, companyId: input.companyId, parsed })

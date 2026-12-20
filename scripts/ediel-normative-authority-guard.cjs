@@ -677,7 +677,7 @@ module.exports = {
   NEW_MIGRATION_FROM,
 }
 
-if (require.main === module) {
+function runCli() {
   if (process.argv.includes('--lower-literal-baseline')) {
     console.log(`Ediel normative literal baseline: ${JSON.stringify(lowerLiteralBaseline(process.cwd()))}`)
     return
@@ -690,3 +690,5 @@ if (require.main === module) {
   }
   console.log(`Ediel normative authority guard passed. Literals: ${JSON.stringify(countRuntimeLiterals(process.cwd()).totals)}`)
 }
+
+if (require.main === module) runCli()

@@ -1,0 +1,156 @@
+import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
+
+// Inventory only. Neither a positive directory result nor the internal warning
+// window proves recipient identity, CRL freshness or permission to send.
+type Status = 'invalid' | 'expired' | 'unknown' | 'expires_soon' | 'valid'
+type Scope = { actor_id: string | null, environment: string | null, lookup_address?: string | null }
+const blocked = new Set(['revoked', 'invalid', 'mismatch', 'not_yet_valid', 'suspended', 'inactive', 'archived', 'deleted', 'validation_failed'])
+const order: Status[] = ['invalid', 'expired', 'unknown', 'expires_soon', 'valid']
+const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase()
+
+export function inventoryDate(value: string | null | undefined) {
+  if (!value) return null
+  const iso = /^(\d{4})-(\d\d)-(\d\d)[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)$/.exec(value)
+  const ms = Date.parse(value)
+  if (iso) {
+    // Date.parse rolls some impossible calendar days into the next month.
+    const day = new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3]))
+    if (day.getUTCDate() !== +iso[3] || day.getUTCMonth() !== +iso[2] - 1) return null
+  } else {
+    // Node X509Certificate uses OpenSSL's English GMT representation.
+    const parts = new Date(ms).toUTCString().split(' ')
+    const canonical = [parts[2], Number(parts[1]), parts[4], parts[3], 'GMT'].join(' ')
+    if (value.replace(/  /g, ' ') !== canonical) return null
+  }
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}
+
+export function inventoryStatus(status: unknown, from: string | null | undefined, to: string | null | undefined,
+  encryption?: unknown, metadata?: unknown): Status {
+  const flags = [status, encryption].map(normalize).filter(Boolean)
+  const meta = metadata as Record<string, unknown> | null
+  const start = Date.parse(inventoryDate(from) ?? '')
+  const end = Date.parse(inventoryDate(to) ?? '')
+  const now = Date.now()
+  if (flags.some(flag => blocked.has(flag)) || [meta?.crlStatus, meta?.crl_status].some(v => normalize(v) === 'revoked')
+    || Number.isNaN(start) || !Number.isFinite(end) || start >= end || start > now) return 'invalid'
+  if (end <= now || flags.includes('expired')) return 'expired'
+  if (!flags.length || flags.some(flag => !['active', 'valid', 'expires_soon'].includes(flag))) return 'unknown'
+  return end <= now + 45 * 86400000 || flags.includes('expires_soon') ? 'expires_soon' : 'valid'
+}
+
+// Scoped to one refresh of encryption certificates. A later source may add
+// a restriction but cannot clear another source's negative evidence.
+export class InventoryRun {
+  private statuses = new Map<string, Status>()
+  private observations: string[] = []
+
+  observe(route: Scope, fingerprint: string, value: Status, counted = false): Status {
+    const hash = fingerprint.trim().toUpperCase()
+    if (!hash) return 'invalid'
+    const key = JSON.stringify([route.actor_id, route.actor_id ? null : route.lookup_address, route.environment, hash])
+    const previous = this.statuses.get(key)
+    const result = previous && order.indexOf(previous) < order.indexOf(value) ? previous : value
+    this.statuses.set(key, result)
+    if (counted) this.observations.push(key)
+    return result
+  }
+
+  counts() {
+    const observations = this.observations.map(key => this.statuses.get(key))
+    return {
+      valid: observations.filter(value => value === 'valid' || value === 'expires_soon').length,
+      expired: observations.filter(value => value === 'expired').length,
+    }
+  }
+}
+
+// platform_actor_certificates has no company dimension. Tenant-owned rows
+// must stay in their own store, even for an identical network operator.
+export const sharedCertificateColumns = 'company_id,scope,usage,message_family,message_type,owner_subaddress,has_private_material,is_private_material_available,needs_verification,id,owner_ediel_id,owner_party_id,environment,purpose,certificate_type,subject,issuer,serial_number,fingerprint_sha256,certificate_fingerprint,valid_from,valid_to,certificate_valid_from,certificate_valid_to,status,encryption_status,source,public_certificate_pem,metadata'
+
+export type ExistingEdielCertificateRow = {
+  company_id: string | null
+  scope: string
+  usage: string | null
+  message_family: string | null
+  message_type: string | null
+  owner_subaddress: string | null
+  has_private_material: boolean
+  is_private_material_available: boolean
+  needs_verification: boolean
+  id: string
+  owner_ediel_id: string | null
+  owner_party_id: string | null
+  environment: string | null
+  purpose: string | null
+  certificate_type: string | null
+  subject: string | null
+  issuer: string | null
+  serial_number: string | null
+  fingerprint_sha256: string | null
+  certificate_fingerprint: string | null
+  valid_from: string | null
+  valid_to: string | null
+  certificate_valid_from: string | null
+  certificate_valid_to: string | null
+  status: string | null
+  encryption_status: string | null
+  source: string | null
+  public_certificate_pem: string | null
+  metadata: Record<string, unknown> | null
+}
+
+export function matchesSharedCertificate(cert: ExistingEdielCertificateRow, route: {
+  ediel_id: string | null
+  environment: string | null
+  communication_address: string | null
+  lookup_address?: string | null
+  subaddress: string | null
+  message_family?: string | null
+}): boolean {
+  if (cert.company_id !== null || cert.scope !== 'platform_shared' || cert.usage !== 'outbound_recipient'
+    || cert.purpose !== 'encryption' || cert.environment !== 'production' || route.environment !== cert.environment
+    || !route.ediel_id || route.ediel_id !== cert.owner_ediel_id || cert.has_private_material !== false
+    || cert.is_private_material_available !== false || cert.needs_verification !== false) return false
+  if (certificateSubaddressScopeBlocker(cert.owner_subaddress, route.subaddress)
+    || certificateMessageScopeBlocker(cert, { message_family: route.message_family ?? 'PRODAT' })) return false
+  const lookup = normalize(cert.metadata?.lookupMail)
+  const address = normalize(route.lookup_address ?? route.communication_address)
+  return Boolean(address && (!lookup || lookup === address))
+}
+
+export function checkedLookup(lookup: import('../security/expisoftCertificateDirectory').ExpisoftCertificateLookupResult) {
+  if (lookup.fetchedFromLdap && !lookup.throttled) return true
+  const [cert] = lookup.certificates
+  return lookup.verifiedCacheHit === true && lookup.throttled && !lookup.fetchedFromLdap &&
+    lookup.certificatesFound === 1 && lookup.certificates.length === 1 &&
+    !!cert?.certificateId && !!cert.fingerprintSha256 && !!cert.pem
+}
+
+// A directory observation cannot lift an existing restriction. Compare the
+// snapshot again on write so a concurrent revocation wins even at equal times.
+export async function updateInventoryCertificate(
+  db: typeof import('@/lib/supabase/service').supabaseService,
+  run: InventoryRun,
+  existing: { id: string; status: string; metadata: Record<string, unknown>; updated_at: string },
+  payload: { actor_id: string; environment: string; purpose: string; fingerprint_sha256: string; status: Status },
+) {
+  const hold = () => {
+    run.observe(payload, payload.fingerprint_sha256, 'invalid')
+    return false
+  }
+  if (blocked.has(normalize(existing.status)) || [existing.metadata?.crlStatus, existing.metadata?.crl_status]
+    .some(value => normalize(value) === 'revoked')) return hold()
+  const result = await db.from('platform_actor_certificates').update(payload)
+    .eq('id', existing.id).eq('actor_id', payload.actor_id)
+    .eq('environment', payload.environment).eq('purpose', payload.purpose)
+    .eq('fingerprint_sha256', payload.fingerprint_sha256)
+    .eq('status', existing.status).eq('updated_at', existing.updated_at)
+    .eq('metadata', JSON.stringify(existing.metadata)).select('id').maybeSingle()
+  if (result.error) {
+    hold()
+    throw result.error
+  }
+  return result.data?.id === existing.id || hold()
+}

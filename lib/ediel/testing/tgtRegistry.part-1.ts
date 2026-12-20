@@ -2,12 +2,20 @@
 import type { EdielDirection, EdielMessageRow, EdielTestRoleCode, EdielTestRunRow, EdielTestSuite } from "@/lib/ediel/types"
 
 
+type Z14Variant = "Z14V" | "Z14VH" | "Z14N";
+
+function expectedZ14Variants(variant: Z14Variant | "Z14VH/Z14V" | "Z15V"): readonly Z14Variant[] {
+  if (variant === "Z14VH/Z14V") return ["Z14VH", "Z14V"];
+  return variant === "Z15V" ? [] : [variant];
+}
+
 export type EdielTgtExpectedStep = {
   stepNo: number;
   direction: EdielDirection;
   actor: "gridex" | "portal";
   family: "PRODAT" | "UTILTS" | "APERAK" | "CONTRL" | "UTILTS_ERR";
   code: string;
+  z14Variants?: readonly Z14Variant[];
   outcome?: "positive" | "negative";
   required: boolean;
   title: string;
@@ -457,7 +465,7 @@ export function prodatEscoStartCase(params: {
   title: string;
   outboundCode: "Z13";
   inboundCode: "Z14";
-  inboundVariant: string;
+  inboundVariant: Z14Variant | "Z14VH/Z14V";
   purpose: string;
   testDataHint: string;
   portalAperakOutcome?: "positive" | "negative";
@@ -514,6 +522,7 @@ export function prodatEscoStartCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
+        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : {}),
         required: true,
         title: `Ta emot PRODAT ${params.inboundVariant}`,
         description:
@@ -703,7 +712,7 @@ export function prodatEscoNegativeAperakCase(params: {
   testCaseCode: string;
   title: string;
   inboundCode: "Z14" | "Z15";
-  inboundVariant: string;
+  inboundVariant: Z14Variant | "Z14VH/Z14V" | "Z15V";
   purpose: string;
   testDataHint: string;
 }): EdielTgtTestCaseDefinition {
@@ -726,6 +735,7 @@ export function prodatEscoNegativeAperakCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
+        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : {}),
         required: true,
         title: `Ta emot felaktig PRODAT ${params.inboundVariant}`,
         description: "Portalen skickar PRODAT med affärs-/anvisningsfel.",
@@ -826,7 +836,7 @@ export function prodatAgtEscoInboundPositiveCase(params: {
   testCaseCode: "E5" | "E6" | "E7";
   title: string;
   inboundCode: "Z14" | "Z15";
-  inboundVariant: string;
+  inboundVariant: Z14Variant | "Z14VH/Z14V" | "Z15V";
   purpose: string;
   testDataHint: string;
   aperakOutcome?: "positive" | "negative";
@@ -850,6 +860,7 @@ export function prodatAgtEscoInboundPositiveCase(params: {
         actor: "portal",
         family: "PRODAT",
         code: params.inboundCode,
+        ...(params.inboundCode === "Z14" ? { z14Variants: expectedZ14Variants(params.inboundVariant) } : {}),
         required: true,
         title: `Ta emot PRODAT ${params.inboundVariant}`,
         description:

@@ -110,6 +110,10 @@
       "schedule": "5 4 * * 1"
     },
     {
+      "path": "/api/cron/metering/deadline",
+      "schedule": "0 7,8 * * *"
+    },
+    {
       "path": "/api/cron/data-quality/scan",
       "schedule": "25 3 * * *"
     },

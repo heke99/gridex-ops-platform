@@ -100,7 +100,14 @@ describe('installed atomic normal-switch enqueue consumer',()=>{
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_original_atomic_enqueue_readback_unconfirmed')
   expect(io.queue).not.toHaveBeenCalled()
  })
- it.each(['L','LK','H'])('retains the normal %s gateway without using a generic queue',async subtype=>{
+ it.each(['Z23','Z25'])('AV05 stops H with reason %s before atomic or generic queue',async reasonForTransaction=>{
+  io.intent.mockResolvedValue({...intent,payload:{...intent.payload,transactionSubtype:'H',reasonForTransaction}})
+  await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
+  expect(io.rpc).not.toHaveBeenCalled()
+  expect(io.render).not.toHaveBeenCalled()
+  expect(io.queue).not.toHaveBeenCalled()
+ })
+ it.each(['L','LK'])('retains the normal %s gateway without using a generic queue',async subtype=>{
   io.intent.mockResolvedValue({...intent,payload:{...intent.payload,transactionSubtype:subtype}})
   await renderAndQueueNormalSwitch(await input());expect(io.rpc).toHaveBeenCalledWith('gridex_enqueue_normal_supplier_switch_v1',expect.objectContaining({p_intent_id:'intent'}));expect(io.queue).not.toHaveBeenCalled()
  })

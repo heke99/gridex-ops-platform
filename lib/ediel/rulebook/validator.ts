@@ -5,11 +5,12 @@ import {technicalSyntaxAckQualification,readPersistedEdielTechnicalContrlBasis,t
 import {commonHeaderOriginalSource,prodatCommonHeaderRejectionQualification,readPersistedProdatCommonHeaderNegativeAckBasis,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {readSourceBoundAckRulePackEvidence,readPersistedOutboundAckRulePackEvidence,sourceQualifiedOutboundAck,sourceBoundAckCanonicalPolicy,type SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
+import { isProdatCalendarMinute } from '@/lib/ediel/prodat/render/dates'
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
 import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
-import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
+import { prodatInterchangeFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
 import {validateProdatGasApplicability} from './prodatGasApplicabilityPolicy'
 import type {GasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -46,7 +47,7 @@ import type { RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 import { usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
-import { edielSendVersion, edielVersionFamilyForAssociation, frozenEdielGuideMatchesRegistered, prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
+import { edielSendVersion, edielVersionFamilyForAssociation, frozenEdielGuideMatchesRegistered, prodatInboundVersionRule, resolveEdielGuideAcceptance } from '@/lib/ediel/rulebook/guideRegistry'
 import type { RegistryRulePackSnapshot } from '@/lib/ediel/rulebook/fieldRuleRegistry'
 import { fieldRulesForMessage, validateFieldMatrixPayload, type RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -668,7 +669,8 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
   const referenceDate = admissionDate(input)
   const sourceBoundAck = isSourceBoundAckFamily(familyValue)
   const sourceMessageFamily = record(input.parsedPayload)?.canonicalSourceMessageFamily as string | null | undefined
-  const providedVersion = input.version ?? (familyValue === 'APERAK' ? parsedAssociationAssignedCode(parsed) : null)
+  const wireVersion = familyValue === 'APERAK' ? parsedAssociationAssignedCode(parsed) : null
+  const providedVersion = input.version ?? wireVersion
   const associationAssignedCode = associationAssignedCodeForPolicy({
     family: familyValue,
     code,
@@ -678,6 +680,16 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
     sourceMessageFamily,
   })
 
+  // An inbound P-APERAK may use the previous UNH association during the
+  // registered overlap. Never substitute the outbound version for that wire.
+  const inboundGuide = dir === 'inbound' && familyValue === 'APERAK' && wireVersion
+    && normalize(sourceMessageFamily) === 'PRODAT'
+    && wireVersion !== associationAssignedCode
+    && prodatInboundVersionRule(referenceDate).striktaVersioner.includes(wireVersion)
+    && wireVersion === normalizeIdentifier(providedVersion)
+    ? resolveEdielGuideAcceptance({ family: 'APERAK', referenceDate, associationAssignedCode: wireVersion })
+      .acceptedInbound.find(guide => guide.associationAssignedCode === wireVersion)
+    : undefined
   const policy = resolveCanonicalEdielPolicy({
     family: familyValue,
     requestedCapability: requestedEdielCapability({ message_intent: input.messageRow?.message_intent ?? null, parsed_payload: input.parsedPayload ?? {} }),
@@ -690,7 +702,8 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
     // Runtime guide aliases such as PRODAT 26A and CONTRL aliases are not UNH
     // association codes. APERAK is the exception: its source-bound association
     // is required to select the correct P- or U-family guide.
-    associationAssignedCode,
+    associationAssignedCode: inboundGuide?.associationAssignedCode ?? associationAssignedCode,
+    selectedGuideRevision: inboundGuide?.guideRevision,
     applicationReference: input.applicationReference ?? parsed.applicationReference ?? null,
     bilateralCapabilityVerified:qualifiedLifeEventContext(input)?.bilateralCapabilityVerified||(input.bilateralDraft&&input.bilateralDraftActorUserId?bilateralProdatOutboundDraftQualified({draft:input.bilateralDraft,actorUserId:input.bilateralDraftActorUserId,qualification:input.bilateralDraftQualification}):false),
     mode:input.mode==='send'&&input.bilateralDraftQualification?'parse':input.mode==='send'?'catalog_evidence':'parse',
@@ -728,6 +741,25 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
   return { ...policy, prodatDependentConditions: snapshot }
 }
 
+// P26/P27 A901 is optional. Every transmitted arrival must be a real format-203 minute.
+function prodatAperakArrivalIssues(parsed: ParsedRulebookMessage): EdielRulebookIssue[] {
+  const una = parsed.una ?? parseUna(null)
+  const wire = tokenizeEdifact(`${una.raw}${parsed.rawSegments.join(una.segmentTerminator)}${una.segmentTerminator}`)
+  for (const segment of wire.segments) {
+    if (segment.tag !== 'DTM') continue
+    const parts = segmentComposite(segment, 1, wire.una)
+    if (parts[0] !== '178') continue
+    if (parts.length !== 3 || parts[2] !== '203' || !isProdatCalendarMinute(parts[1] ?? '')) {
+      return [issue({
+        severity: 'error', code: 'FIELD_MATRIX_FIELD_FORMAT_INVALID', fieldPath: 'DTM/A901',
+        title: 'Ogiltig ankomsttid i PRODAT-APERAK',
+        description: 'DTM+178 ska innehålla ett giltigt kalenderdatum och klockslag i format 203.',
+      })]
+    }
+  }
+  return []
+}
+
 function canonicalValidation(input: RulebookValidationInput, inheritedAckPolicy?:CanonicalEdielPolicy): RulebookValidationResult {
   const parsed = parse(input)
   const family = normalize(input.family ?? parsed?.family)
@@ -762,6 +794,9 @@ function canonicalValidation(input: RulebookValidationInput, inheritedAckPolicy?
 
     const regelutfall: { utfall?: readonly RegelUtfall[] } = {}
     let fieldIssues = validateCanonicalPolicyFields({onRegelutfall:(utfall)=>{regelutfall.utfall=utfall},sourceMessage:input.messageRow,receivedZ02EndUserAddressContext:input.receivedZ02EndUserAddressContext,reportingContext:input.reportingContext, policy, rawPayload:input.rawPayload,rawSegments: parsed.rawSegments, una: parseUna(input.rawPayload) })
+    if (policy.family === 'APERAK' && policy.guide.documentName.includes('PRODAT')) {
+      fieldIssues.push(...prodatAperakArrivalIssues(parsed))
+    }
     if(input.ackSourceQualification&&isSourceBoundAckFamily(policy.family as ActiveCanonicalFamily)){
       const qualification=sourceQualifiedOutboundAck({qualification:input.ackSourceQualification,companyId:input.companyId,environment:input.environment})
       if(!qualification)throw new Error('ack_source_qualification_required')
@@ -876,7 +911,7 @@ function qualifyCommonHeaderNegativeAck(input:RulebookValidationInput,result:Rul
 
 export function validateRulebookMessage(input: RulebookValidationInput): RulebookValidationResult {
   input = captureAdmission(input)
-  const freeText = input.mode === 'send' && input.direction !== 'inbound' ? prodatFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }) : []
+  const freeText = input.mode === 'send' && input.direction !== 'inbound' ? prodatInterchangeFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }) : []
   const gasBoundary=input.mode==='send'&&input.direction!=='inbound'?gasApplicabilitySendIssue({message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,application_reference:input.applicationReference}):null
   const deathBoundary=input.mode==='send'?deathStatusSendIssue(input.requestedChangeBasis?requestedChangeRow(input):(input.deathStatusRow??input.messageRow??{...input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,company_id:input.companyId,environment:input.environment,direction:input.direction}),input.deathStatusContext,input.requestedChangeBasis):null
   const masterdataBoundary=input.mode==='send'?input.customerMasterdataRenderingSource?customerMasterdataRenderingIssue({rawPayload:input.validationPurpose==='render'&&!input.messageRow?input.rawPayload:null,companyId:input.companyId,environment:input.environment,family:input.family,code:input.code,source:input.customerMasterdataRenderingSource}):customerMasterdataSendIssue({...input.messageRow??input.customerMasterdataRow??input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,company_id:input.companyId,environment:input.environment,direction:direction(input)},input.customerMasterdataContext):null
@@ -896,7 +931,7 @@ export function validateRulebookMessage(input: RulebookValidationInput): Ruleboo
 
 export async function validateRulebookMessageWithRegistry(input: RulebookValidationInput): Promise<RulebookValidationResult> {
   input = captureAdmission(input)
-  if (input.mode === 'send' && input.direction !== 'inbound' && prodatFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }).length) return validateRulebookMessage(input)
+  if (input.mode === 'send' && input.direction !== 'inbound' && prodatInterchangeFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }).length) return validateRulebookMessage(input)
   const gasBoundary=input.mode==='send'&&input.direction!=='inbound'?gasApplicabilitySendIssue({message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,application_reference:input.applicationReference}):null
   const deathBoundary=input.mode==='send'?deathStatusSendIssue(input.requestedChangeBasis?requestedChangeRow(input):(input.deathStatusRow??input.messageRow??{...input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,company_id:input.companyId,environment:input.environment,direction:input.direction}),input.deathStatusContext,input.requestedChangeBasis):null
   const masterdataBoundary=input.mode==='send'?input.customerMasterdataRenderingSource?customerMasterdataRenderingIssue({rawPayload:input.validationPurpose==='render'&&!input.messageRow?input.rawPayload:null,companyId:input.companyId,environment:input.environment,family:input.family,code:input.code,source:input.customerMasterdataRenderingSource}):customerMasterdataSendIssue({...input.messageRow??input.customerMasterdataRow??input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,company_id:input.companyId,environment:input.environment,direction:direction(input)},input.customerMasterdataContext):null

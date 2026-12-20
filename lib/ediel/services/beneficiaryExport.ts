@@ -1,3 +1,4 @@
+import { parseBeneficiaryPage } from './projection'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielProjectionPage, EdielProjectionRequest } from './types'
 
@@ -60,5 +61,5 @@ export async function readBeneficiaryExport(input: Actor & { jobId: string }): P
   // Defense in depth (EDI-07): the returned scope must be the session's, not only the SQL filter.
   const scope = data as { beneficiaryCompanyId?: unknown; actorUserId?: unknown }
   if (scope.beneficiaryCompanyId !== input.beneficiaryCompanyId || scope.actorUserId !== input.actorUserId) throw new Error('ediel_export_scope_mismatch')
-  return { ...current, page: current.status === 'completed' ? data.page : null }
+  return { ...current, page: current.status === 'completed' ? parseBeneficiaryPage(data.page) : null }
 }
