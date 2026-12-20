@@ -108,7 +108,7 @@ export function syntheticValues(
       fast_elpris: productKey === 'fastpris' || productKey === 'mixpris_fast' ? '84.4' : null,
       fast_andel: productKey === 'mixpris_fast' ? 60 : null,
       forvaltad_andel: productKey === 'mixpris_forvaltat' ? 70 : null,
-      inkopsportfolj: productKey === 'mixpris_forvaltat' ? 'Portfölj Stabil' : null,
+      inkopsportfolj: productKey === 'mixpris_forvaltat' || productKey === 'portfoljpris' ? 'Portfölj Stabil' : null,
       kampanj: full ? 'Ingen månadsavgift' : null,
       kampanjperiod: full ? 'Tre månader från leveransstart' : null,
     },
