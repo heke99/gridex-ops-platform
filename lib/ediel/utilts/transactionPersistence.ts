@@ -486,19 +486,37 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
   return input.messageCode === 'E66' ? structuredClone(args) : args
 }
 
+// Retry only a confirmed PostgreSQL lock rejection. Never repeat draft creation,
+// outbox insertion, or a request whose commit is uncertain.
+async function retryUtiltsLock<T extends { status?: number; error: { code?: string; message: string } | null }>(
+  operation: () => PromiseLike<T>,
+): Promise<T> {
+  const first = await operation()
+  if (first.error?.code !== '55P03' || first.status === 0 || [502, 503, 504].includes(first.status ?? 0)) return first
+  await new Promise(resolve => setTimeout(resolve, 50))
+  return await operation()
+}
+
+function utiltsWriteError(prefix: string, error: { code?: string; message: string }) {
+  const failure = new Error(`${prefix}:${error.message}`)
+  return error.code === '55P03' ? Object.assign(failure, { code: error.code }) : failure
+}
+
 export async function persistUtiltsTransactionResults(input: UtiltsBoundPersistenceInput & { actorUserId: string }): Promise<UtiltsTransactionPersistenceResult[]> {
   // Narrow server-only boundary until the exact native-generated public types
   // arrive. No generated file is hand-edited or global client type weakened.
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_persist_utilts_consumption_v1', args: {
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
-  }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  }) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null; status?: number }>
   // Validate the original object identity before detaching the result check.
   const source = input.messageCode === 'S02' ? structuredClone(input) : input
-  const args = prepareUtiltsPersistenceRpcArguments(source)
-  const snapshot = input.messageCode === 'E66' ? structuredClone(input) : source
-  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', args)
+  const prepared = prepareUtiltsPersistenceRpcArguments(source)
+  // E66 preparation already detaches its arguments. S02 uses the private source above.
+  const args = input.messageCode === 'E66' || input.messageCode === 'S02' ? prepared : structuredClone(prepared)
+  const snapshot = input.messageCode === 'S02' ? source : structuredClone(input)
+  const { data, error } = await retryUtiltsLock(() => rpc('gridex_persist_utilts_consumption_v1', args))
 
-  if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)
+  if (error) throw utiltsWriteError('utilts_transaction_persistence_failed', error)
   try { return validateUtiltsPersistenceResults(snapshot, data) } catch (cause) {
     throw new Error(`utilts_transaction_persistence_invalid_result:${cause instanceof Error ? cause.message : 'unknown'}`, { cause })
   }
@@ -517,7 +535,7 @@ export async function finalizeUtiltsTransactionAck(input: {
     name: 'gridex_finalize_utilts_transaction_ack_v1',
     params: Record<string, string | null>,
   ) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null; status: number }>
-  const { data, error, status } = await rpc('gridex_finalize_utilts_transaction_ack_v1', {
+  const args = {
     p_company_id: input.companyId,
     p_environment: input.environment,
     p_source_message_id: input.sourceMessageId,
@@ -526,15 +544,16 @@ export async function finalizeUtiltsTransactionAck(input: {
     p_response_message_id: input.responseMessageId,
     p_actor_user_id: input.mixedScope?.actorUserId ?? null,
     p_mailbox_id: input.mixedScope?.mailboxId ?? null,
-  })
+  }
+  const { data, error, status } = await retryUtiltsLock(() => rpc('gridex_finalize_utilts_transaction_ack_v1', args))
 
   const commitUncertain = status === 0 || (!error?.code && [502, 503, 504].includes(status))
-  if (error && !commitUncertain) throw new Error(`utilts_transaction_ack_finalization_failed:${error.message}`)
+  if (error && !commitUncertain) throw utiltsWriteError('utilts_transaction_ack_finalization_failed', error)
   if (!commitUncertain) {
     const result = data as { status?: string; responseMessageId?: string } | null
     if (result?.status === 'conflict') throw new Error('utilts_transaction_ack_finalization_conflict')
     if ((result?.status === 'finalized' || result?.status === 'already_finalized') &&
-      result.responseMessageId === input.responseMessageId) return
+      result.responseMessageId === args.p_response_message_id) return
     throw new Error('utilts_transaction_ack_finalization_invalid_result')
   }
 
@@ -543,14 +562,14 @@ export async function finalizeUtiltsTransactionAck(input: {
   const { data: existing, error: readError } = await supabaseService
     .from('ediel_ack_transaction_results')
     .select('final_response_type,response_message_id,finalized_at')
-    .eq('company_id', input.companyId)
-    .eq('environment', input.environment)
-    .eq('source_message_id', input.sourceMessageId)
-    .eq('source_transaction_id', input.transactionId)
+    .eq('company_id', args.p_company_id)
+    .eq('environment', args.p_environment)
+    .eq('source_message_id', args.p_source_message_id)
+    .eq('source_transaction_id', args.p_transaction_id)
     .maybeSingle()
   if (!readError && existing?.finalized_at
-    && existing.final_response_type === input.responseType
-    && existing.response_message_id === input.responseMessageId) return
+    && existing.final_response_type === args.p_response_type
+    && existing.response_message_id === args.p_response_message_id) return
 
   const failure = error ?? readError
   if (failure) throw new Error(`utilts_transaction_ack_finalization_failed:${failure.message}`)
