@@ -374,6 +374,52 @@ describe('bound ACK SMTP From is the original receiving address',()=>{
 describe('technical reply profile lookup after persistence',()=>{
   const source='10000000-0000-4000-8000-000000000001'
   const technical=()=>({...queued('CONTRL',''),related_message_id:source,source_operation_id:`ediel_ack:${source}:CONTRL:message`})
+  it.each([
+    {sender_ediel_id:'OTHER'}, {receiver_ediel_id:'OTHER'},
+    {sender_ediel_id:null}, {receiver_ediel_id:null},
+  ])('does not count a wildcard for another UNB pair as a technical competitor: %o',async change=>{
+    const selected=profile('selected','CONTRL','','CONTRL')
+    configure([selected,{...profile('unrelated',null,'',null),...change}])
+    await expect(resolveSmtpRouteProfile(technical())).resolves.toEqual(selected)
+    await expect(evaluateEdielRouteContract(technical())).resolves.toMatchObject({ok:true,receiverEdielId:'COUNTERPART'})
+  })
+  it('uses the stored transport pair on a production-shaped source-bound CONTRL with APP',async()=>{
+    const selected={...profile('selected',null,app,null),environment:'production',
+      tls_required:true,encryption_mode:'none',transport_security_mode:'unencrypted'}
+    configure([{...selected,id:'unrelated',receiver_ediel_id:'OTHER'},selected])
+    const message={...technical(),application_reference:app,environment:'production' as const,test_flag:0 as const}
+    await expect(resolveSmtpRouteProfile(message)).resolves.toEqual(selected)
+    await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ok:true,receiverEdielId:'COUNTERPART'})
+  })
+  it('keeps a second compatible transport pair ambiguous despite a saved profile ID',async()=>{
+    configure([profile('selected','CONTRL','','CONTRL'),profile('other',null,'',null)])
+    await expect(resolveSmtpRouteProfile(technical())).rejects.toMatchObject({code:'PGRST116'})
+    await expect(evaluateEdielRouteContract(technical())).resolves.toMatchObject({ok:false,blocker:'ediel_route_profile_ambiguous'})
+  })
+  it('never sends on the wrong pair or substitutes a replacement after narrowing the set',async()=>{
+    const wrong={...profile('selected','CONTRL','','CONTRL'),receiver_ediel_id:'OTHER'}
+    configure([wrong])
+    await expect(resolveSmtpRouteProfile(technical())).rejects.toThrow('ediel_ack_route_profile_required')
+    expect(io.reads).not.toContain('ediel_route_runtime_v')
+    configure([wrong,profile('replacement',null,'',null)])
+    await expect(resolveSmtpRouteProfile(technical())).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    await expect(evaluateEdielRouteContract(technical())).resolves.toMatchObject({ok:false,blocker:'ediel_ack_route_profile_scope_mismatch'})
+  })
+  it.each([{receiver_ediel_id:'OTHER'},{target_email:'other@example.invalid'},{receiver_subaddress:'OTHER'}])(
+    'keeps the independent runtime checks after transport selection: %o',async change=>{
+      configure([profile('selected','CONTRL','','CONTRL'),{...profile('unrelated',null,'',null),sender_ediel_id:'OTHER'}])
+      io.override=change
+      await expect(resolveSmtpRouteProfile(technical())).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+      await expect(evaluateEdielRouteContract(technical())).resolves.toMatchObject({ok:false,blocker:'ediel_ack_route_profile_scope_mismatch'})
+    })
+  it('does not narrow legacy, mismatched source, non-message or application reply selectors',async()=>{
+    for(const message of [queued('CONTRL'),{...technical(),application_reference:app,related_message_id:'other'},
+      {...technical(),application_reference:app,source_operation_id:`ediel_ack:${source}:CONTRL:other`},
+      {...queued(),related_message_id:source,source_operation_id:`ediel_ack:${source}:APERAK:message`}]){
+      configure([profile('selected',null,app,null),{...profile('other',null,app,null),receiver_ediel_id:'OTHER'}])
+      await expect(resolveSmtpRouteProfile(message)).rejects.toMatchObject({code:'PGRST116'})
+    }
+  })
   it('keeps an explicit empty original UNB 0026 only for exact source-bound CONTRL',async()=>{
     configure([profile('selected','CONTRL','', 'CONTRL'),profile('other','CONTRL',app,'CONTRL')])
     await expect(evaluateEdielRouteContract(technical())).resolves.toMatchObject({ok:true})
