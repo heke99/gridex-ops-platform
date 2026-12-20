@@ -121,3 +121,11 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
    - Den nyskrivna texten granskas av ägaren.
 3. **Företrädaren** behöver inte signera med BankID, och ingen ID-kontroll krävs. Företrädarens namn anges vid utskick. Personnumret är frivilligt.
 4. **Bolagets telefonnummer** saknas tills vidare. Fältet är frivilligt och telefonraden visas bara när ett nummer finns. Det gäller generellt: frivilliga fält används bara inom sitt villkor.
+
+## 7. Ägarkrav 2026-12-20: det signerade avtalet sparas och skickas
+
+- **Sparas:** det signerade avtalet (den fullständiga PDF:en från mallen med signeringsintyg) arkiveras oföränderligt och hashkontrollerat. Det ligger alltid under kundkortet hos rätt bolag, även när avtalet har avslutats. Fullmaktens PDF ligger på samma ställe.
+  - Kundkortet har redan knappen "Ladda ner verifierad avtals-PDF" per avtal (`CustomerContractsCard.tsx`, låst #1489/#1522). Den börjar automatiskt visa det fullständiga avtalet.
+- **Skickas:** en kopia mejlas till kunden direkt efter signering, som bilaga i paketmejlet. Mejlet är idempotent, så det går inte iväg två gånger. Misslyckade utskick försöks igen av den befintliga arbetaren.
+- **Skicka igen:** personalen kan skicka en ny kopia från kundkortet. Kopian är exakt samma arkiverade bytes, och utskicket loggas. Knappen ligger i en låst fil och blir en patch; åtgärden läggs i en ny fil.
+- **Portalen:** kunden kan ladda ner avtalet. Sidan är låst och blir en patch; API-routen läggs i en ny fil.
