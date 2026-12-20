@@ -210,7 +210,12 @@ it('FK-U-F-065-1-04/E73', ({ task }) => {
 })
 
 // AV07, U §3.3. Simulated agreement rows are separate from the message.
-const db = vi.hoisted(() => ({ from: vi.fn() }))
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+const bulk=vi.hoisted(()=>({create:vi.fn(),send:vi.fn()}))
+vi.mock('server-only',()=>({}))
+vi.mock('@/lib/cis/db',()=>({createGridOwnerDataRequest:bulk.create}))
+vi.mock('@/lib/ediel/orchestrator',()=>({prepareAndQueueUtiltsE73:bulk.send}))
+vi.mock('@/lib/tenant/scope',()=>({assertUserCanOperateCompany:async()=>undefined}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: db }))
 describe('AV07 E73 object and requested type', () => {
   const companyId = '00000000-0000-4000-8000-000000000001'
@@ -416,6 +421,64 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  it.each(['valid','revoked','changed','ambiguous'])('staff document batch %s',async mode=>{
+    const {queueStaffBulkMeteringRequests,bulkMeteringPeriod}=await import('@/lib/cis/bulkMeteringCoverage')
+    const period=bulkMeteringPeriod('2026-11')
+    const terms=structuredClone(agreement.terms)
+    terms.series.periodStart=period.start
+    terms.series.periodEnd=period.end
+    rows.tenant_bilateral_agreements[0].terms=terms
+    if(mode==='revoked')rows.powers_of_attorney[0].revoked_at=times.valid_from
+    if(mode==='ambiguous')rows.tenant_bilateral_agreements.push({...agreement,id:id(50),terms})
+    const point={...site,id:id(8)}
+    bulk.create.mockReset().mockImplementation(async p=>({...request,
+      authorization_document_id:mode==='changed'?id(97):p.authorizationDocumentId,
+      automation_origin:p.automationOrigin,automation_key:p.automationKey,
+      request_payload:{...p.requestPayload,authorization_document_id:p.authorizationDocumentId,
+        requested_period_start:p.requestedPeriodStart,requested_period_end:p.requestedPeriodEnd}}))
+    db.rpc.mockReset().mockResolvedValue({data:'token',error:null})
+    bulk.send.mockReset().mockResolvedValue({id:id(61)})
+    const selection={period,sites:[{...customer,id:id(6)}],meteringPoints:[{...point,id:id(77)},point],
+      coverage:new Map([id(77),id(8)].map(key=>[key,{request:'none',status:'empty'}]))}
+    const result=await queueStaffBulkMeteringRequests({actorUserId,environment,
+      selection:selection as unknown as Parameters<typeof queueStaffBulkMeteringRequests>[0]['selection']})
+    expect(result.outcomes.map(row=>row.status)).toEqual(['review',mode==='valid'?'queued':'review'])
+    expect(bulk.create).toHaveBeenCalledTimes(['revoked','ambiguous'].includes(mode)?0:1)
+    if(mode==='valid')expect(bulk.create).toHaveBeenCalledWith(expect.objectContaining({
+      authorizationDocumentId:id(9),automationOrigin:'staff_bulk_metering_v1',automationKey:'meter-values:'+companyId+':'+id(8)+':2026-11',
+    }))
+    expect(db.rpc).toHaveBeenCalledTimes(mode==='valid'?1:0)
+    expect(bulk.send).toHaveBeenCalledTimes(mode==='valid'?1:0)
+  })
+  const resolve = async () => (await import('@/lib/ediel/utilts/e73LocationReview')).staffE73Document({
+    companyId, actorUserId, environment, customerId:id(5), siteId:id(6), pointId:id(8), ownerId:id(7),
+    start:binding.periodStart,end:binding.periodEnd,
+  })
+  it('staff document matches the sole DDQ mandate even with unrelated documents',async()=>{
+    rows.customer_authorization_documents.unshift({...rows.customer_authorization_documents[0],id:id(87)})
+    await expect(resolve()).resolves.toBe(id(9))
+  })
+  it('staff document keeps DGI separate',async()=>{
+    rows.tenant_bilateral_agreements[0].terms={...agreement.terms,senderRole:'DGI'}
+    await expect(resolve()).resolves.toBeNull()
+    expect(db.from).not.toHaveBeenCalledWith('authorization_scopes')
+  })
+  it.each([
+    ['grid_owners','environment','production'],['grid_owners','company_id',id(91)],
+    ['tenant_bilateral_agreements','counterparty_actor_id',id(91)],['tenant_bilateral_agreements','is_enabled',false],
+    ['customer_authorization_documents','site_id',null],['customer_authorization_documents','metering_point_id',id(91)],
+    ['authorization_scopes','customer_id',id(91)],['authorization_scopes','revoked_at',times.valid_from],
+    ['authorization_scopes','covers_metering_data',false],['powers_of_attorney','status','revoked'],
+    ['powers_of_attorney','company_id',id(91)],['powers_of_attorney','expires_at',times.valid_from],
+    ['metering_points','customer_id',id(91)],['customer_sites','grid_owner_id',id(91)],
+  ] as const)('staff document refuses %s %s',async (table,field,value)=>{
+    rows[table][0][field]=value
+    await expect(resolve()).rejects.toThrow('utilts_e73_agreement_required')
+  })
+  it.each(['DDQ','DGI'])('staff document refuses ambiguous agreement with %s',async role=>{
+    rows.tenant_bilateral_agreements.push({...agreement,id:id(90),terms:{...agreement.terms,senderRole:role}})
+    await expect(resolve()).rejects.toThrow('utilts_e73_agreement_required')
+  })
   it.each([null, '', '  ', 'unknown', 'both'])('holds DDQ E66 for an unproven site direction %j', async direction => {
     const prepare = () => assertE73RequestAgreement({ ...input, stage: 'prepare' })
     rows.customer_sites[0].site_type = direction

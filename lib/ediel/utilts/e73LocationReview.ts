@@ -182,19 +182,21 @@ function agreementTerms(scope: Binding, candidate: E73LocationSource) {
         areaOut: areaOut ?? null, periodStart, periodEnd },
     }
 }
+const staffBeforeRoute = Symbol('staff-before-route')
+
 async function checkE73Sender(input: {
   companyId: string
   environment: 'test' | 'production'
   actorUserId: string
   legalSender: string
-  transportSender: string
+  transportSender: string | typeof staffBeforeRoute
   role: 'DDQ' | 'DGI'
 }): Promise<string> {
   const denied = new Error('utilts_e73_agreement_required')
   try {
-    const { companyId, environment, legalSender, transportSender, role } = input
+    const { companyId, environment, legalSender, role } = input
     if ((environment !== 'test' && environment !== 'production') || (role !== 'DDQ' && role !== 'DGI') ||
-      !validUtiltsEdielIdentity(legalSender) || !validUtiltsEdielIdentity(transportSender)) throw denied
+      !validUtiltsEdielIdentity(legalSender)) throw denied
     const marketRole = role === 'DDQ' ? 'electricity_supplier' : 'energy_service_company'
     const { resolveCanonicalTenantEdielIdentityWithEvidence, EDIEL_TRANSPORT_AGENT_RELATION_TYPE } =
       await import('@/lib/ediel/tenant/tenantEdielIdentity')
@@ -202,6 +204,9 @@ async function checkE73Sender(input: {
     const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence({
       companyId, environment, asOf: now.toISOString(), requireExactCounts: true, transportCalendar: 'E73',
     })
+    const transportSender = input.transportSender === staffBeforeRoute
+      ? identity.transportEdielId : input.transportSender
+    if (typeof transportSender !== 'string' || !validUtiltsEdielIdentity(transportSender)) throw denied
     if (evidence.completeness !== 'exact_count' || evidence.evaluatedAt !== now.toISOString() ||
       identity.companyId !== companyId || identity.environment !== environment ||
       !clean(identity.legalActorId) || !clean(identity.transportActorId) ||
@@ -430,6 +435,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const { requireDataRequestStructure } = await import('@/lib/ediel/sources/dataRequestStructure')
   // An ESCO is not the supplier in the supply baseline. Its own received
   // Z14 and the protected Z13 reporting basis must agree on this object.
+  if (q.automation_origin === 'staff_bulk_metering_v1' &&
+    ((role === 'DGI' && q.authorization_document_id != null) ||
+      (q.request_payload?.authorization_document_id ?? null) !== q.authorization_document_id)) throw denied
   const dgi = role === 'DGI' ? await checkDgi({
     companyId, environment, actorId, actorUserId, networkActorId, mandateId, customerId, siteId, pointId, ownerId,
     objectId:meter.meter_point_id, area, product:'8716867000030', installation, legalSender, legalNetwork:receiver,
@@ -635,4 +643,61 @@ async function checkDgi(input: {
     (instant(row.valid_from) ?? at + BigInt(1)) <= at && (row.valid_to === null || (instant(row.valid_to) ?? at) > at))) throw denied
   return { ...evidence,objectId,identityAgency:'9',periodStart,periodEnd,
     legalSender:input.legalSender,legalNetwork:input.legalNetwork }
+}
+
+// Resolve only the source document for a new staff request. No route or
+// dispatch authority is granted here. The selected route must independently
+// pass assertE73RequestAgreement on preparation, queueing and every send.
+export async function staffE73Document(input: {
+  companyId:string; actorUserId:string; environment:'test'|'production'
+  customerId:string; siteId:string; pointId:string; ownerId:string; start:string; end:string
+}): Promise<string|null> {
+  const {companyId,actorUserId,environment,customerId,siteId,pointId,ownerId,start,end}=input
+  const denied=new Error('utilts_e73_agreement_required')
+  const {isEvidenceUuid}=await import('./durableSourceDiscovery')
+  if (![companyId,actorUserId,customerId,siteId,pointId,ownerId].every(isEvidenceUuid) ||
+    !['test','production'].includes(environment)) throw denied
+  const {assertEdielTenantActor}=await import('@/lib/ediel/services/authorization')
+  await assertEdielTenantActor({companyId,actorUserId,permission:'communication.write'})
+  const {supabaseService:db}=await import('@/lib/supabase/service')
+  const [site,point,owner]=await Promise.all([
+    db.from('customer_sites').select('grid_area_code,site_type').eq('company_id',companyId).eq('customer_id',customerId)
+      .eq('grid_owner_id',ownerId).eq('id',siteId).maybeSingle(),
+    db.from('metering_points').select('meter_point_id').eq('company_id',companyId).eq('customer_id',customerId)
+      .eq('grid_owner_id',ownerId).eq('site_id',siteId).eq('id',pointId).maybeSingle(),
+    db.from('grid_owners').select('platform_market_actor_id,ediel_id').eq('company_id',companyId)
+      .eq('environment',environment).eq('is_active',true).eq('id',ownerId).maybeSingle(),
+  ])
+  if (site.error || point.error || owner.error || !site.data || !point.data || !owner.data ||
+    !isEvidenceUuid(owner.data.platform_market_actor_id) || !validUtiltsEdielIdentity(owner.data.ediel_id)) throw denied
+  const {utiltsBilateralKapabilitet}=await import('./bilateralaAvtal')
+  const now=new Date().toISOString()
+  // Do not guess the role in the presence of multiple current agreements.
+  const {data:a,error}=await db.from('tenant_bilateral_agreements').select('id,source_reference,terms')
+    .eq('company_id',companyId).eq('environment',environment).eq('counterparty_actor_id',owner.data.platform_market_actor_id)
+    .eq('capability_code',utiltsBilateralKapabilitet('E73')).eq('is_enabled',true)
+    .eq('terms->>seriesId',pointId).eq('terms->>requestedType','E66')
+    .lte('valid_from',now).or('valid_to.is.null,valid_to.gt.'+now).maybeSingle()
+  if (error || !a || !isEvidenceUuid(a.id) || !clean(a.source_reference)) throw denied
+  const terms=a.terms
+  if (terms?.senderRole==='DGI') return null
+  const mandateId=terms?.mandateId
+  if (terms?.senderRole!=='DDQ' || !isEvidenceUuid(mandateId) || terms.agreementId!==a.id ||
+    terms.networkEdielId!==owner.data.ediel_id || terms.receiverRole!=='MDR' ||
+    terms.queryRight!==true || terms.receiveRight!==true || !point.data.meter_point_id ||
+    terms.series?.objectId!==point.data.meter_point_id || terms.series?.area!==e73GridAreaCode(site.data.grid_area_code) ||
+    terms.series?.periodStart!==start || terms.series?.periodEnd!==end) throw denied
+  const {e73InstallationDirection}=await import('./e73RequestCodes')
+  if (terms.series.objectKind!=='point' || terms.series.agency!=='9' ||
+    !['consumption','production','förbrukning','produktion'].includes(String(site.data.site_type ?? '').trim().toLowerCase()) ||
+    terms.series.installation!==e73InstallationDirection(site.data.site_type)) throw denied
+  await checkE73Sender({companyId,actorUserId,environment,legalSender:terms.legalEdielId,
+    transportSender:staffBeforeRoute,role:'DDQ'})
+  const scope=await db.from('authorization_scopes').select('authorization_document_id')
+    .eq('company_id',companyId).eq('customer_id',customerId).eq('id',mandateId).eq('status','active')
+    .eq('covers_metering_data',true).is('revoked_at',null).maybeSingle()
+  const documentId=scope.data?.authorization_document_id
+  if (scope.error || !isEvidenceUuid(documentId)) throw denied
+  await checkDdq({companyId,customerId,siteId,pointId,mandateId,documentId})
+  return documentId
 }
