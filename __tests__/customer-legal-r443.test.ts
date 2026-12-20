@@ -4,7 +4,7 @@ import { preliminarySettlementReview } from '@/lib/customer-legal/obligations'
 
 const io = vi.hoisted(() => ({ select: vi.fn() }))
 vi.mock('@/lib/customer-legal/db', () => ({ scopedSelect: io.select }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async () => ({ data: "W", error: null }) } }))
 it('A13 sends an operator to reconciliation, never to a kWh adjustment', () => {
   expect(PRELIMINARY_BILLING_LIMIT_WARNING).toContain('faktureringsskillnaden')
   expect(PRELIMINARY_BILLING_LIMIT_WARNING).not.toContain('sänk den preliminära förbrukningen')
@@ -26,9 +26,13 @@ it('uses the Swedish day for an estimated period that starts on the preceding UT
     limit: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: { id: 'W', occurred_on: '2027-01-01' } }) }
   io.select.mockReturnValue(query)
   const watch = await trackPreliminaryBilling({ companyId: 'A', customerId: 'customer', meteringPointId: 'P',
-    periodStart: '2027-08-31T22:00:00.000Z' })
+    contractId: 'C', supplyPeriodId: 'S', periodStart: '2027-08-31T22:00:00.000Z', periodEnd: '2027-09-30T22:00:00.000Z' })
   expect(watch.warning).toBe(PRELIMINARY_BILLING_LIMIT_WARNING)
   expect(query.eq).toHaveBeenCalledWith('metering_point_id', 'P')
+  expect(query.eq).toHaveBeenCalledWith('customer_id', 'customer')
+  expect(query.eq).toHaveBeenCalledWith('contract_id', 'C')
+  expect(query.eq).toHaveBeenCalledWith('details->>supplyPeriodId', 'S')
+  expect(query.is).toHaveBeenCalledWith('contract_id', null)
 })
 
 it('A13 excludes inapplicable terms and holds invalid dates without posting', () => {
