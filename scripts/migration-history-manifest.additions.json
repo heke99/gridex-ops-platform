@@ -592,6 +592,7 @@
     "20261219620000_contract_term_single_source.sql": "e74af60fcd33678810d50a7081037bd79fdc0c8c9cd4adf0027e5846ea6f168e",
     "20261219600000_poa_signing_link_resolves_blockers.sql": "2a25a5334b4c76d490f2bdde9f99f078259e24a6bfc511993ee9ffc52b8e8676",
     "20261219640000_meter_value_billed_once.sql": "9638ab28f3b0a6ca3caa37a4111a37e065eb563898aea5dd7ac961867e348732",
-    "20261219641000_invoice_file_credit_deduction.sql": "88a2faa982a3f3187a2fc060e0cbd038bf557ddfa96122fd8cef220717c6cf4a"
+    "20261219641000_invoice_file_credit_deduction.sql": "88a2faa982a3f3187a2fc060e0cbd038bf557ddfa96122fd8cef220717c6cf4a",
+    "20261219650000_gdpr_staff_dates_stockholm_day.sql": "1f6248769aba37d9a82d79c8d36ab4196e53850257c461ff3aac47420df65b42"
   }
 }
