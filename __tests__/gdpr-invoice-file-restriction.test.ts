@@ -189,6 +189,8 @@ vi.mock('@/lib/supabase/service', () => ({
                 return { data: { heldItemIds: (args.p_item_ids as string[]).filter(id => state.holds.has(id)), heldGroupInvoiceIds: [] }, error: null };
             }
             if (name === 'gridex_begin_invoice_file_transfer_v1') return { data: state.transfer, error: null };
+            // Row 4v: no credit notes to deduct in these fixtures.
+            if (name === 'gridex_invoice_file_credit_deductions_v1') return { data: [], error: null };
             if (name === 'gridex_record_invoice_file_rebuild_v1') {
                 return { data: { fileId: args.p_stopped_file_id, rebuiltFileId: args.p_rebuilt_file_id, replayed: false }, error: null };
             }
@@ -271,6 +273,23 @@ beforeEach(() => {
     state.tables = {
         companies: [{
             id: 'company-A',
+            name: 'Testbolag A',
+            legal_name: 'Testbolag A AB',
+            org_number: '556000-0001',
+            normalized_org_number: '5560000001',
+            vat_number: 'SE556000000101',
+            address_line_1: 'Testgatan 1',
+            address_line_2: null,
+            postal_code: '111 11',
+            city: 'Stockholm',
+            country_code: 'SE',
+            billing_address_line_1: null,
+            billing_postal_code: null,
+            billing_city: null,
+            billing_country_code: null,
+            f_tax_approved: true,
+            support_email: null,
+            legal_company_id: null,
             invoice_export_target_system: 'file_export',
             billing_provider_environment: 'test',
             invoice_export_enabled: true

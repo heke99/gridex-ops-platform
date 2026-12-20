@@ -1,0 +1,42 @@
+diff --git a/__tests__/portal-invoice-scalar-retired-copy.test.ts b/__tests__/portal-invoice-scalar-retired-copy.test.ts
+index 7fd68bdd23..be6e3c120e 100644
+--- a/__tests__/portal-invoice-scalar-retired-copy.test.ts
++++ b/__tests__/portal-invoice-scalar-retired-copy.test.ts
+@@ -307,7 +307,8 @@ describe('actual invoice scalar reads retain history while exact copies retire',
+     io.tables.customer_invoices[0].pdf_url = null; io.tables.customer_invoices[0].pdf_path = null
+     const html = await page()
+     expect(html).not.toContain('Öppna faktura-PDF')
+-    expect(html).toContain('Ingen PDF-kopia kan visas här just nu')
++    // FK-07: without a stored copy the customer downloads a copy built from the frozen invoice instead.
++    expect(html).toContain('Ladda ner faktura (PDF)')
+     expect(html).not.toContain('Ingen PDF finns')
+   })
+ 
+@@ -401,7 +402,8 @@ describe('actual invoice scalar reads retain history while exact copies retire',
+       document(uuid(21), { company_id: uuid(100) }),
+     ]
+     const html = await page()
+-    expect(html).toContain('Ingen PDF-kopia kan visas här just nu')
++    // FK-07: the frozen-data copy, never a foreign or unqualified document.
++    expect(html).toContain('Ladda ner faktura (PDF)')
+     expect(html).not.toContain('Ingen PDF finns')
+     expect(html).not.toContain('Öppna faktura-PDF')
+     expect(html).not.toContain(retiredUrl)
+diff --git a/app/(portal-detail)/portal/fakturor/[id]/page.tsx b/app/(portal-detail)/portal/fakturor/[id]/page.tsx
+index 65e00e0d7e..d18654184f 100644
+--- a/app/(portal-detail)/portal/fakturor/[id]/page.tsx
++++ b/app/(portal-detail)/portal/fakturor/[id]/page.tsx
+@@ -200,7 +200,12 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
+               <a href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/pdf`} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
+                 Öppna faktura-PDF
+               </a>
+-            ) : hasRetiredCopy ? null : (
++            ) : hasRetiredCopy ? null : !isPriceSeries && (groupedDocument ? groupedDocument.kind === 'ready' : lines.length > 0) ? (
++              // FK-06/FK-07: without a stored copy the route builds a copy from the issued invoice's frozen data.
++              <a href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/pdf`} data-testid="invoice-copy-pdf" className="mt-4 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
++                Ladda ner faktura (PDF)
++              </a>
++            ) : (
+               <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                 Ingen PDF-kopia kan visas här just nu. Kontakta kundservice om du behöver en kopia.
+               </div>

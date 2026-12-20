@@ -166,6 +166,8 @@ vi.mock('@/lib/supabase/service', () => ({
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: FileRpcArgs) {
             if (name === 'gridex_read_invoice_file_intent_v2') return { data: state.storedReceipt, error: null };
+            // Row 4v: no credit notes to deduct in these fixtures.
+            if (name === 'gridex_invoice_file_credit_deductions_v1') return { data: [], error: null };
             if (name !== 'gridex_write_invoice_file_intent_v2')
                 throw new Error('Unexpected RPC ' + name);
             state.calls.push({
@@ -246,6 +248,23 @@ beforeEach(() => {
     state.tables = {
         companies: [{
             id: 'company-A',
+            name: 'Testbolag A',
+            legal_name: 'Testbolag A AB',
+            org_number: '556000-0001',
+            normalized_org_number: '5560000001',
+            vat_number: 'SE556000000101',
+            address_line_1: 'Testgatan 1',
+            address_line_2: null,
+            postal_code: '111 11',
+            city: 'Stockholm',
+            country_code: 'SE',
+            billing_address_line_1: null,
+            billing_postal_code: null,
+            billing_city: null,
+            billing_country_code: null,
+            f_tax_approved: true,
+            support_email: null,
+            legal_company_id: null,
             invoice_export_target_system: 'file_export',
             billing_provider_environment: 'test',
             invoice_export_enabled: true
