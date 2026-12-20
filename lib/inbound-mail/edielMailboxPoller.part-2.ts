@@ -3,6 +3,7 @@ import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios1
 import type { InboundJobSyncResult } from "@/lib/inbound-mail/reprocessFeedback";
 import type { Database, Json } from "@/supabase/database.types"
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, readHeldTechnicalE66ImapUids } from "./edielImapScan"
+import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
 import { rawSourceToText } from "./mimeCharset"
@@ -1253,7 +1254,9 @@ function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
       heldInterchange(original.mime.rawEdifactPayload)))
 }
 
-async function readDiagnosticInboundEnvironments(ids: string[]) {
+type DiagnosticHistory = ReadonlyMap<string, { mailboxId: string; environment: EdielEnvironment }>
+
+async function readDiagnosticInboundEnvironments(ids: string[], history?: DiagnosticHistory) {
   const environments = new Map<string, EdielEnvironment>()
   const receipts = new Map<string, string>()
   if (!ids.length) return { environments, receipts }
@@ -1265,6 +1268,10 @@ async function readDiagnosticInboundEnvironments(ids: string[]) {
     const row = rows.get(id)
     if (!row || holdInboundDiagnostic(row)) continue
     const environment = readRetainedInboundEnvironment(row)
+    const expected = history?.get(id)
+    if (expected && (row.mailbox_id !== expected.mailboxId || row.environment !== expected.environment || environment !== expected.environment)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
     if (!environment) continue
     environments.set(id, environment)
     // Existing messages remain visible. New diagnostics require the physical
@@ -1347,29 +1354,45 @@ export async function listEdielMessageIdsForInboundEmails(
   return listScopedExistingEdielMessageIds(messages, environments)
 }
 
-export async function listRecentParsedInboundEmailIds(limit = 50): Promise<string[]> {
+const historyResult = z.object({
+  inbound_email_message_id: z.string().min(1),
+  inbound_email_messages: z.object({
+    id: z.string().min(1), mailbox_id: z.string().min(1), environment: z.enum(['test', 'production']),
+  }),
+})
+
+// History belongs to a completed platform poll, never to a company test.
+export async function listRecentParsedInboundEmailIds(
+  mailboxIds: string[], environment: EdielEnvironment, limit: number,
+): Promise<DiagnosticHistory> {
+  const history = new Map<string, { mailboxId: string; environment: EdielEnvironment }>()
+  if (!mailboxIds.length) return history
   const { data, error } = await supabaseService
-    .from("inbound_ediel_parse_results")
-    .select("inbound_email_message_id")
-    .not("inbound_email_message_id", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-
-  return Array.from(
-    new Set(
-      ((data ?? []) as Array<{ inbound_email_message_id?: string | null }>)
-        .map((row) => row.inbound_email_message_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
+    .from('inbound_ediel_parse_results')
+    .select('inbound_email_message_id,inbound_email_messages!inner(id,mailbox_id,environment)')
+    .in('inbound_email_messages.mailbox_id', mailboxIds)
+    .eq('inbound_email_messages.environment', environment)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  for (const row of data ?? []) {
+    const result = historyResult.safeParse(row)
+    if (!result.success) throw new Error('inbound_diagnostic_history_scope_mismatch')
+    const { inbound_email_message_id: id, inbound_email_messages: original } = result.data
+    if (original.id !== id ||
+        !mailboxIds.includes(original.mailbox_id) || original.environment !== environment ||
+        (history.has(id) && history.get(id)?.mailboxId !== original.mailbox_id)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
+    history.set(id, { mailboxId: original.mailbox_id, environment })
+  }
+  return history
 }
 
 export async function ensureDiagnosticEdielMessagesForInboundEmails(
-  inboundEmailMessageIds: string[],
+  inboundEmailMessageIds: string[], history?: DiagnosticHistory,
 ): Promise<string[]> {
-  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))], history)
   const ids = [...environments.keys()]
   if (!ids.length) return []
 
