@@ -1,0 +1,16 @@
+diff --git a/lib/website/customerApplicationSchemas.ts b/lib/website/customerApplicationSchemas.ts
+index a77a0b8d73..c68c24fa86 100644
+--- a/lib/website/customerApplicationSchemas.ts
++++ b/lib/website/customerApplicationSchemas.ts
+@@ -318,6 +318,11 @@ export const ApplicationSchema = z.object({
+   powerOfAttorney: PowerOfAttorneySchema,
+   power_of_attorney: PowerOfAttorneySchema,
+   metadata: z.record(z.string(), z.unknown()).optional(),
++  // AVT-094 and AVT-091 (2026-12-19.1), optional: the separate dynamic-price consent
++  // (checked in lib/pricing/dynamicPriceConsent.ts) and the customer's grid-agreement
++  // declaration (customerApplicationLegal.ts). Read from the request as sent.
++  dynamic_price_consent: z.record(z.string(), z.unknown()).optional(),
++  grid_agreement_holder: z.boolean().optional(),
+ });
+ 
+ type StructuredPowerOfAttorney = z.infer<typeof PowerOfAttorneySchema>;

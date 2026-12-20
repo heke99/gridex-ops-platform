@@ -2633,7 +2633,7 @@
             }
           },
           "422": {
-            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer.",
+            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer has a dynamic price (quarter-hour or hourly) and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12004,6 +12004,34 @@
           },
           "settlement": {
             "$ref": "#/components/schemas/WebsiteQuoteSettlement"
+          },
+          "dynamic_price_consent": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accepted",
+              "risk_information_version"
+            ],
+            "description": "AVT-094: optional. The separate consent to a dynamic price (quarter-hour or hourly), given after the risk information. Required for an offer with a dynamic price, ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application.",
+            "properties": {
+              "accepted": {
+                "type": "boolean",
+                "const": true
+              },
+              "risk_information_version": {
+                "type": "string",
+                "description": "The version of the risk text shown, as in details.risk_information_version."
+              },
+              "risk_text_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "Optional. SHA-256 of the risk text shown; must equal the current text when sent."
+              }
+            }
+          },
+          "grid_agreement_holder": {
+            "type": "boolean",
+            "description": "AVT-091: optional. True when the customer declares that they hold, or at the same time get, the grid agreement for the facility. Stored as evidence (customer declaration) before the signature. The grid owner's review of the switch remains the authority; nothing is blocked without it."
           }
         },
         "additionalProperties": false,
@@ -12556,7 +12584,8 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+            "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$",
+            "description": "A derived reference of this answer; the customer portal API uses portal_references.facility_reference (GET /api/v1/customer/contracts also accepts this one as facility_reference)."
           },
           "metering_point_reference": {
             "type": [
@@ -12570,10 +12599,77 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+            "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$",
+            "description": "A derived reference of this answer; the customer portal API uses portal_references.contract_reference."
           },
           "checkout": {
             "$ref": "#/components/schemas/WebsiteCheckoutResult"
+          },
+          "portal_references": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contract_reference",
+              "facility_reference"
+            ],
+            "description": "AVT-087: the stored references the customer portal API uses for the same contract and facility: contract_reference equals data[].contract_reference of GET /api/v1/customer/contracts and customer_contract_reference of POST /api/v1/customer/move-out; facility_reference equals data[].facility_reference of GET /api/v1/customer/sites. Null when the resource is not linked.",
+            "properties": {
+              "contract_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+              },
+              "facility_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+              }
+            }
+          },
+          "grid_agreement": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "description": "AVT-091: whether the customer declared holding the grid agreement for the facility with this purchase.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "customer_declared",
+                  "not_declared"
+                ]
+              }
+            }
+          },
+          "dynamic_price_consent": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "risk_information_version"
+            ],
+            "description": "AVT-094: recorded when the offer has a dynamic price and the separate consent was stored; not_required otherwise.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "recorded",
+                  "not_required"
+                ]
+              },
+              "risk_information_version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         },
         "additionalProperties": false,

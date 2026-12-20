@@ -6,7 +6,7 @@ import {
   logCustomerPortalSuccess,
   requireCustomerPortalApiContext,
 } from '@/lib/customer-portal/externalApi'
-import { listPortalPowersOfAttorneyPage, portalContextFromResolved } from '@/lib/customer-portal/apiData'
+import { listPortalPowersOfAttorneyPage, loadPortalReferenceLinks, portalContextFromResolved } from '@/lib/customer-portal/apiData'
 import {
   publicPageInput,
   publicPortalPowerOfAttorney,
@@ -28,9 +28,12 @@ export const dynamic = 'force-dynamic'
       provider: context.identity.provider,
     })
     const page = await listPortalPowersOfAttorneyPage(portalContext, publicPageInput(request.nextUrl.searchParams))
+    // AVT-087/AVT-090 (2026-12-19.1): stored references and the facilities each
+    // fullmakt applies to, read only once the page (and its cursor) is accepted.
+    const links = await loadPortalReferenceLinks(portalContext)
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: page.items.length })
     return customerPortalJson({
-      data: page.items.map((row) => publicPortalPowerOfAttorney(context.client.company_id, row)),
+      data: page.items.map((row) => publicPortalPowerOfAttorney(context.client.company_id, row, links)),
       page: page.page,
     })
   } catch (error) {

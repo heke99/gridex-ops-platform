@@ -1,6 +1,8 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
+import { poaPurposeKeysFromScopes } from '@/lib/customers/poaPurposes'
+import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
 
@@ -96,13 +98,65 @@ export function contractResponseOptions(request: Request) {
   return { includeStartDates, separateVariableFee, headers }
 }
 
+/**
+ * AVT-087 / AVT-090: the stored references of the customer's contracts and
+ * facilities (customer_contracts.customer_contract_reference,
+ * customer_sites.facility_reference), the ones GET /contracts and GET /sites
+ * return and move-out accepts. Read in the caller's company and customer only.
+ */
+export type PortalReferenceLinks = {
+  companyId: string
+  customerId: string
+  contracts: Array<{ id: string; reference: string | null; siteId: string | null }>
+  sites: Array<{ id: string; reference: string | null }>
+}
+
+/** Builds the links from rows already read for the customer (the portal bundle). */
+export function portalReferenceLinksFromRows(
+  companyId: string,
+  customerId: string,
+  contracts: unknown[],
+  sites: unknown[],
+): PortalReferenceLinks {
+  return {
+    companyId,
+    customerId,
+    contracts: contracts.map(record).filter((row) => text(row.id)).map((row) => ({
+      id: String(row.id),
+      reference: text(row.customer_contract_reference) ?? publicReference('contract', companyId, row.id),
+      siteId: text(row.customer_site_id) ?? text(row.site_id),
+    })),
+    sites: sites.map(record).filter((row) => text(row.id)).map((row) => ({
+      id: String(row.id),
+      reference: text(row.facility_reference) ?? publicReference('facility', companyId, row.id),
+    })),
+  }
+}
+
+function portalReferences(links: PortalReferenceLinks, contractId: unknown, siteId: unknown): JsonRecord {
+  const contract = text(contractId) ? links.contracts.find((item) => item.id === text(contractId)) : undefined
+  const site = text(siteId) ? links.sites.find((item) => item.id === text(siteId)) : undefined
+  return {
+    contract_reference: contract?.reference ?? null,
+    facility_reference: site?.reference ?? null,
+  }
+}
+
+/** AVT-100: which date start_date is, so that a requested date is never shown as the start. */
+export type ContractStartDateBasis = 'actual' | 'confirmed' | 'planned' | 'requested'
+
 export function publicPortalContract(
   companyId: string,
   value: unknown,
   includeStartDates = false,
   separateVariableFee = false,
+  links: PortalReferenceLinks | null = null,
 ): JsonRecord {
   const row = record(value)
+  const startDateBasis: ContractStartDateBasis | null = text(row.actual_start_date) ? 'actual'
+    : text(row.confirmed_start_date) ? 'confirmed'
+      : text(row.starts_at) ? 'planned'
+        : text(row.requested_start_date) ? 'requested' : null
   const markup = numberOrNull(row.markup_ore_per_kwh) ?? numberOrNull(row.spot_markup_ore_per_kwh)
   const variableFee = numberOrNull(row.variable_fee_ore_per_kwh)
   return {
@@ -121,6 +175,10 @@ export function publicPortalContract(
       text(row.confirmed_start_date) ??
       text(row.starts_at) ??
       text(row.requested_start_date),
+    // AVT-100 (2026-12-19.1): optional, present when start_date is.
+    ...(startDateBasis ? { start_date_basis: startDateBasis } : {}),
+    // AVT-090 (2026-12-19.1): the stored facility reference of GET /sites, when the contract names a facility.
+    ...(links ? { facility_reference: portalReferences(links, null, text(row.customer_site_id) ?? text(row.site_id)).facility_reference } : {}),
     ...(includeStartDates ? {
       requested_start_date: text(row.requested_start_date),
       confirmed_start_date: text(row.confirmed_start_date),
@@ -331,11 +389,54 @@ export function publicPortalLegalAcceptance(
   }
 }
 
+/** AVT-089: one heading per assignment, in the customer's language. */
+export const POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS = {
+  supplier_switch: 'Fullmakt för leverantörsbyte',
+  move_out: 'Fullmakt för utflyttning',
+  information_only: 'Fullmakt för inhämtning av uppgifter',
+} as const
+export type PowerOfAttorneyAssignment = keyof typeof POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS
+
+/**
+ * The assignment the fullmakt gives: the signed scopes when signed, otherwise
+ * the scope. A switch scope makes it a switch, a move-out scope a move-out;
+ * information purposes alone an information assignment (AVT-093). Null when
+ * the scopes name no purpose.
+ */
+export function powerOfAttorneyAssignment(value: unknown): PowerOfAttorneyAssignment | null {
+  const row = record(value)
+  const scopes = text(row.signed_at) && Array.isArray(row.signed_scope_snapshot) ? row.signed_scope_snapshot
+    : text(row.scope) ? [text(row.scope)] : []
+  const purposes = poaPurposeKeysFromScopes(scopes)
+  if (purposes.includes('supplier_switch')) return 'supplier_switch'
+  if (purposes.includes('move_out')) return 'move_out'
+  return purposes.length ? 'information_only' : null
+}
+
+/**
+ * AVT-090: the customer's facilities the fullmakt applies to, by their stored
+ * references. A fullmakt bound to a facility covers that facility; one without
+ * a facility or metering point covers all of the customer's facilities in the
+ * company (owner decision 2026-12-19, poaCoversFacility). Null when the read
+ * did not include the facility fields.
+ */
+function coveredFacilityReferences(row: JsonRecord, links: PortalReferenceLinks): string[] | null {
+  if (!('metering_point_id' in row) || !('site_id' in row)) return null
+  const poa = { ...row, company_id: links.companyId, customer_id: links.customerId }
+  return links.sites
+    .filter((site) => poaCoversFacility(poa, { companyId: links.companyId, customerId: links.customerId, siteId: site.id }).ok)
+    .map((site) => site.reference)
+    .filter((reference): reference is string => Boolean(reference))
+}
+
 export function publicPortalPowerOfAttorney(
   companyId: string,
   value: unknown,
+  links: PortalReferenceLinks | null = null,
 ): JsonRecord {
   const row = record(value)
+  const assignment = powerOfAttorneyAssignment(row)
+  const covered = links ? coveredFacilityReferences(row, links) : null
   const scopes = text(row.signed_at) && Array.isArray(row.signed_scope_snapshot)
     ? [...new Set(row.signed_scope_snapshot.filter(scope =>
         scope === 'supplier_switch' || scope === 'facility_information_lookup',
@@ -371,6 +472,11 @@ export function publicPortalPowerOfAttorney(
     expires_at: text(row.expires_at),
     revoked_at: text(row.revoked_at),
     created_at: text(row.created_at),
+    // 2026-12-19.1, optional: AVT-089 assignment and heading, AVT-087 stored
+    // references, AVT-090 the facilities it applies to.
+    ...(assignment ? { assignment, heading: POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS[assignment] } : {}),
+    ...(links ? { portal_references: portalReferences(links, row.contract_id, row.customer_site_id ?? row.site_id) } : {}),
+    ...(covered ? { covered_facility_references: covered } : {}),
   }
 }
 
@@ -438,9 +544,12 @@ export function publicPortalMeteringValue(
 export function publicPortalApplication(
   companyId: string,
   value: unknown,
+  links: PortalReferenceLinks | null = null,
 ): JsonRecord {
   const row = record(value)
   return {
+    // AVT-087 (2026-12-19.1, optional): the stored references of GET /contracts and GET /sites.
+    ...(links ? { portal_references: portalReferences(links, row.contract_id, row.customer_site_id) } : {}),
     application_reference: publicReference('application', companyId, row.id),
     contract_reference: publicReference('contract', companyId, row.contract_id),
     facility_reference: publicReference(
@@ -485,12 +594,16 @@ export function publicPortalBundleRows(
     notifications: unknown[]
     events: unknown[]
     applications: unknown[]
+    /** The customer the rows were read for; links the stored references (AVT-087, AVT-090). */
+    customerId?: string | null
   },
   includeStartDates = false,
   separateVariableFee = false,
 ): PublicPortalBundleRows {
+  const customerId = input.customerId ?? null
+  const links = customerId ? portalReferenceLinksFromRows(companyId, customerId, input.contracts, input.sites) : null
   return {
-    contracts: input.contracts.map((row) => publicPortalContract(companyId, row, includeStartDates, separateVariableFee)),
+    contracts: input.contracts.map((row) => publicPortalContract(companyId, row, includeStartDates, separateVariableFee, links)),
     ...publicPortalSiteRows(companyId, input.sites, input.meteringPoints),
     invoices: input.invoices.map((row) => publicPortalInvoice(companyId, row)),
     meteringValues: input.meteringValues.map((row) =>
@@ -501,14 +614,14 @@ export function publicPortalBundleRows(
       publicPortalLegalAcceptance(companyId, row),
     ),
     powersOfAttorney: input.powersOfAttorney.map((row) =>
-      publicPortalPowerOfAttorney(companyId, row),
+      publicPortalPowerOfAttorney(companyId, row, links),
     ),
     notifications: input.notifications.map((row) =>
       publicPortalNotification(companyId, row),
     ),
     events: input.events.map((row) => publicPortalEvent(companyId, row)),
     applications: input.applications.map((row) =>
-      publicPortalApplication(companyId, row),
+      publicPortalApplication(companyId, row, links),
     ),
   }
 }

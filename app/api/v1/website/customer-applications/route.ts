@@ -12,6 +12,7 @@ import { processWebsiteCustomerApplication } from '@/lib/website/customerApplica
 import { scheduleUsageEvent } from '@/lib/audit/actionLogger'
 import { readJsonWithLimit } from '@/lib/http/payloadLimit'
 import { publicWebsiteCustomerApplicationData } from '@/lib/website/publicCustomerApplication'
+import { publicWebsiteApplicationAdditions } from '@/lib/website/customerApplicationLegal'
 import { canonicalApiError, type ApiBlocker } from '@/lib/api/apiError'
 import { bindPayloadToTenant, TenantContextError } from '@/lib/tenant/context'
 import { loadTenantWebsiteFlowReadiness } from '@/lib/integrations/tenantWebsiteReadiness'
@@ -98,7 +99,12 @@ function publicApplicationErrorCode(value: unknown): string {
   return code.startsWith('tenant_') ? code.replace(/^tenant_/, 'organization_') : code
 }
 
+// Errors whose details are part of the public contract (2026-12-19.1). AVT-094:
+// the risk text and version the customer must consent to. No other details leave the API.
+const PUBLIC_ERROR_DETAIL_CODES = new Set(['dynamic_price_consent_required', 'dynamic_price_consent_outdated'])
+
 function publicApplicationMessage(code: string): string {
+  if (code.startsWith('dynamic_price_consent')) return 'A separate consent to the dynamic price is required for this agreement.'
   if (code.includes('idempotency')) return 'The request could not be completed with the supplied Idempotency-Key.'
   if (code.includes('quote')) return 'The authoritative quote could not be validated for this application.'
   if (code.includes('legal') || code.includes('acceptance')) return 'The legal acceptance evidence could not be validated.'
@@ -125,7 +131,7 @@ function buildErrorBody(
     correlationId: typeof body.correlation_id === 'string' ? body.correlation_id : requestId,
     field: (body.field as string | null | undefined) ?? null,
     blockers: checkoutDiagnostics?.blockers ?? [],
-    details: null,
+    details: PUBLIC_ERROR_DETAIL_CODES.has(code) && body.details && typeof body.details === 'object' ? body.details : null,
     stage: stage === 'tenant_readiness' ? 'integration_readiness' : stage,
     hint: checkoutDiagnostics?.hint ?? null,
     retryable: body.retryable === true,
@@ -268,10 +274,14 @@ async function submitApplication(request: NextRequest) {
     const responseBody = result.ok
       ? {
           ...result.body,
-          data: publicWebsiteCustomerApplicationData(
-            result.body.data,
-            auth.context.companyId,
-          ),
+          data: {
+            ...publicWebsiteCustomerApplicationData(
+              result.body.data,
+              auth.context.companyId,
+            ),
+            // AVT-087, AVT-091, AVT-094: optional, additive (2026-12-19.1).
+            ...publicWebsiteApplicationAdditions(result.body.data),
+          },
           request_id: requestId,
           correlation_id: requestId,
         }
