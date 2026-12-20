@@ -313,4 +313,12 @@ describe('security headers', () => {
     expect(headers['referrer-policy']).toBe('no-referrer')
     expect(cspDirectives(await deliveredCsp('/portal/fakturor/inv-1/pdf')).get('frame-ancestors')).toEqual(["'none'"])
   })
+
+  it('keeps no-referrer on the portal signed-contract PDF route', async () => {
+    const pathname = '/portal/avtal/00000000-0000-4000-8000-000000000101/pdf'
+    const headers = await effectiveHeaders(pathname)
+    expect(headers['referrer-policy']).toBe('no-referrer')
+    expect(headers['x-content-type-options']).toBe('nosniff')
+    expect(cspDirectives(await deliveredCsp(pathname)).get('frame-ancestors')).toEqual(["'none'"])
+  })
 })

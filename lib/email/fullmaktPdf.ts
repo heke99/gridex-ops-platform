@@ -8,8 +8,11 @@
 // PDF in the standard Helvetica font, byte for byte the same as earlier
 // originals, so archive and rebind checks still compare equal bytes. Any other
 // character (for example "Łódź") is drawn with the embedded Noto Sans font
-// (SIL OFL, assets/fonts/noto-sans), subset per document. Only a character that
-// Noto Sans lacks is refused with FullmaktPdfUnsupportedCharactersError.
+// (SIL OFL, assets/fonts/noto-sans). Layout 4 embeds the whole font: the
+// @pdf-lib/fontkit 1.1.1 subset leaves glyphs such as Ł, ó and Ž undrawable
+// (QB23). Layouts 1–3 keep the subset they were made with, so an earlier
+// archive re-renders to the same bytes. Only a character that Noto Sans lacks
+// is refused with FullmaktPdfUnsupportedCharactersError.
 //
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
@@ -271,7 +274,7 @@ export async function renderFullmaktPdf(input: FullmaktPdfInput): Promise<Buffer
   const lines = buildFullmaktPdfLines(input)
   const headerLines = [`Verifikatsnummer: ${val(input.verificationReference)}`, `Fullmaktsreferens: ${val(input.reference ?? input.powerOfAttorneyId)}`]
   if (!unsupportedCodePoints([...headerLines, ...lines]).length) return renderStandardFontPdf(input, lines)
-  return renderEmbeddedFontPdf(headerLines, lines)
+  return renderEmbeddedFontPdf(headerLines, lines, input.layout ?? 4)
 }
 
 // Builds a minimal valid PDF. Bytes for the content stream are written as
@@ -349,7 +352,7 @@ function wrapByWidth(line: string, width: (text: string) => number, max: number)
   return out
 }
 
-async function renderEmbeddedFontPdf(headerLines: string[], lines: string[]): Promise<Buffer> {
+async function renderEmbeddedFontPdf(headerLines: string[], lines: string[], layout: FullmaktPdfLayout): Promise<Buffer> {
   const [{ PDFDocument }, fontkitModule, fontBytes] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit'), loadUnicodeFont()])
   // The CommonJS build arrives as the default export; an ES module build as named exports.
   const fontkit: typeof fontkitModule.default = fontkitModule.default ?? fontkitModule
@@ -366,7 +369,9 @@ async function renderEmbeddedFontPdf(headerLines: string[], lines: string[]): Pr
   // No creation date or producer: the same input gives the same bytes.
   const document = await PDFDocument.create({ updateMetadata: false })
   document.registerFontkit(fontkit)
-  const font = await document.embedFont(fontBytes, { subset: true })
+  // Layout 4 and later: the whole font, since the subset breaks composite
+  // glyphs. Earlier layouts reproduce their originals, subset included.
+  const font = await document.embedFont(fontBytes, { subset: layout < 4 })
   const width = (text: string) => font.widthOfTextAtSize(text, FONT_SIZE)
   const max = PAGE_WIDTH - 2 * MARGIN
   const body = lines.map(clean).flatMap((line) => wrapByWidth(line, width, max))

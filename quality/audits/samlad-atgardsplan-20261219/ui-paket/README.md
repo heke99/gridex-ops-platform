@@ -49,6 +49,7 @@
 | 26 | `26-sign-page-patch-tests` | Nya sidtester som bara kan köras med 11 och 24: sidan visar bara det maskerade personnumret, läst i kvittots eget bolag (två bolag), och samtyckesrutan för kvartspris när `required` är sant samt det registrerade samtycket efter signering. Läggs på efter hela serien | — (bara en ny testfil) | `__tests__/sign-contract-page-identity-and-price-consent.test.ts` | `npx vitest run __tests__/sign-contract-page-identity-and-price-consent.test.ts` |
 | 28 | `28-contract-document-fields` | Personalens avtalsformulär: Kvartspris och Timpris, kampanjmånader, uppsägning i dagar, fast/förvaltad andel och portfölj för mixavtal, företrädare (namn, frivilligt personnummer) för företagskunder; kundkortet visar företrädaren. Staplad variant `28-…stacked-on-07-17.patch` efter 07 och 17 | #1489, #1522 | `__tests__/contract-document-actions.test.ts` | — |
 | 29 | `29-contract-template-editor` | Registrerar avtalsmallssidorna `/admin/company-settings/avtalsmallar` och `/admin/company-settings/avtalsmallar/[product]/[kind]` under `company.settings`, och menyposten "Avtalsmallar" under Avtal & pris | #1565/#1567 (`adminPathAccess.ts`), #1489/#1522 (`role-contract/contract.ts`) | `__tests__/role-contract/*.test.ts`, `pathRegistry.test.ts` | Tillämpas efter 01; raden ligger intill 01:s rad |
+| 30 | `30-signed-contract-access` | Kundkortet: "Signerat avtal (PDF)" för varje avtal (även avslutade), "Fullmakt (PDF)" per avtal och knappen "Skicka kopia till kunden" (bara med `canEdit` och arkiv bundet till avtalets hash); kundintaget mejlar kunden en kopia efter uppladdad signerad PDF; Mina sidor/avtal: "Ladda ner avtal (PDF)" (egen hunk, `app/portal/avtal/page.tsx`) | #1489, #1522 (`CustomerContractsCard.tsx`, `actions.part-2.ts`, `app/portal/avtal/page.tsx`) | `__tests__/customer-contracts-card-archive-link.test.ts`, `qb23-intake-signed-upload-copy.test.ts`, `qb23-portal-contract-pdf-link.test.ts` (ingår) | `npx vitest run __tests__/customer-contracts-card-archive-link.test.ts __tests__/qb23-intake-signed-upload-copy.test.ts __tests__/qb23-portal-contract-pdf-link.test.ts` |
 
 `lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
 (07) är inte låsta men ligger i patcharna eftersom ändringen inte fungerar eller
@@ -103,3 +104,21 @@ deras versioner av filerna här lika, så `.pr1489` och `.pr1522` är utbytbara.
 Varje `.main.patch` gäller var för sig mot grenen. Tillämpas alla i nummerordning (01–25, utom 17b, 20 och 22 som redan finns i grenen) krockar 10 med 08, 17 med 07 och 24 med 11. Använd då `10-…stacked.patch`, `17-…stacked.patch` och `24-…stacked.patch`, som bygger på de föregående patcharna. Hela serien gav ren typkontroll.
 
 Signeringssidans tester (`sign-contract-page-E02/E04/E06/E07`, `scenario-sign-poa-address-receipt`, `ops-1711-74-sign-outcome-unknown`, `signature-receipt-read-error`, `sign-contract-page-binding-button`, `sign-contract-page-early-start`, `e01-k15-no-platform-contact`) är följdändrade på grenen: de mockar `server-only`, `@/lib/customer-contracts/signingIdentity` (ingen identitet att visa, så sidans databasanrop är oförändrade) och har `loadOnlineSignaturePriceConsent` och `ONLINE_POA_SCOPES` i `onlineSigning`-mocken. De går igenom både utan patchar och med hela serien. Positiva tester för 11 och 24 på sidan finns i patch 26.
+
+### 30 (2026-12-20)
+
+Bygger på grenens QB23-delar: `lib/customer-contracts/signedContractAccess.ts`,
+`SendSignedContractCopyForm.tsx`, `lib/customer-contracts/signedContractCopy.ts` och
+routen `app/portal/avtal/[contractId]/pdf/route.ts`. Patchen har tre delar i följd:
+kundkortet (kort och test), kundintaget (`uploadCustomerIntakeDocuments` och test)
+och portalsidan (sida och test). Portalsidan läser inget nytt; länken visas när
+avtalet har `signed_at`, och routen kontrollerar kund, bolag och hash.
+Intagets kopia laddas med dynamisk import, så att åtgärdsfasaden inte får något
+`server-only`-beroende när modulen läses in. Den har samma nyckel (avtal +
+dokumenthash) som kopian vid uppladdning när avtalet skapas, så kunden får aldrig
+två kopior.
+
+Gäller både ensam mot grenen och efter hela serien (01–26 med de staplade
+varianterna). Typkontrollen är ren i båda fallen. Med hela serien fallerar 20 tester
+i `__tests__/customer-onboarding-final-audit-regression.test.ts`, med eller utan 30
+(`Unexpected test dependency @/lib/pricing/quarterHourPriceConsent`, från 24).
