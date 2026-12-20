@@ -306,6 +306,8 @@ export async function triggerEmailEvent(input: {
         variables: input.variables ?? {},
         createdBy: input.createdBy ?? null,
         idempotencyKey: `${input.idempotencyKey ?? 'default'}:${recipient.role}`,
+        // Owner decision 2026-12-20: the company's own admin copy is internal mail; the customer copy is customer mail.
+        audience: recipient.role === 'admin' ? 'internal' : 'customer',
         delayMinutes: rule.delay_minutes,
         attachments: input.attachments ?? [],
         metadata: {

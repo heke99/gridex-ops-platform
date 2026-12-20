@@ -119,9 +119,11 @@ export async function evaluateCustomerApplicationAutomationReadiness(companyId: 
   if (!checks.required_email_sender_queueable) {
     blockers.push(checks.verified_customer_email_sender
       ? 'Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.'
-      : 'Ingen avsändare kan köa obligatoriska kundmail: bolagets domän är inte verifierad och plattformens avsändare är avstängd eller saknas.')
+      : 'Kundmejl kräver verifierad avsändare: bolagets domän är inte verifierad, så kundmejlen väntar tills domänen är verifierad. Plattformens avsändare används inte för kundmejl.')
   } else if (!checks.verified_customer_email_sender) {
-    warnings.push('Bolagets domän är inte verifierad. Kundmail, även juridiska och kritiska, skickas från plattformens avsändare med bolagets namn och svarsadress tills domänen verifieras.')
+    // Owner decision 2026-12-20: queueable implies the company's own verified sender; a status the
+    // provider reports differently is only a warning.
+    warnings.push('Bolagets avsändare kan köa kundmejl men domänens verifieringsstatus är inte bekräftad. Kontrollera avsändarsidan.')
   }
   if (!checks.required_email_templates_active) blockers.push('En eller flera obligatoriska kundmailmallar saknas eller är inaktiva.')
   if (!checks.required_email_rules_active) blockers.push('En eller flera obligatoriska kundmailregler saknas eller är inaktiva.')

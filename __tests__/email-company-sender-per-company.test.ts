@@ -1,6 +1,8 @@
 // Owner decision B (2026-12-19): customer e-mail is sent from the company's own verified
-// customer-service sender, otherwise from the platform sender; never from an unverified address
-// and never as another company's address. Two companies, one in-memory service client.
+// customer-service sender; never from an unverified address and never as another company's
+// address. Owner decision 2026-12-20 ("Alla kundmejl") replaces the platform-sender fallback for
+// customer mail: without a verified sender a customer mail is held, never sent from the platform
+// sender; only internal mail may still use it. Two companies, one in-memory service client.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -14,6 +16,7 @@ const io = vi.hoisted(() => {
   return {
     tables: {} as Record<string, Row[]>,
     enqueued: [] as Row[],
+    held: [] as Row[],
     logs: [] as Row[],
     providerCalls: [] as string[],
   }
@@ -61,7 +64,15 @@ vi.mock('@/lib/email/emailTemplates', () => ({
     body_html: '<p>Hej</p>', body_text: 'Hej', language: 'sv', updated_at: '2026-12-19T00:00:00Z' }),
 }))
 vi.mock('@/lib/email/templateRenderer', () => ({ renderEmailTemplate: () => ({ subject: 'Ångermeddelande', html: '<p>Hej</p>', text: 'Hej' }) }))
-vi.mock('@/lib/email/emailOutbox', () => ({ enqueueTenantEmail: async (input: Row) => { io.enqueued.push(input); return { id: 'outbox-1' } } }))
+vi.mock('@/lib/email/emailOutbox', () => ({
+  enqueueTenantEmail: async (input: Row) => { io.enqueued.push(input); return { id: 'outbox-1' } },
+  holdTenantEmail: async (input: Row) => { io.held.push(input); return { id: 'held-1' } },
+}))
+vi.mock('@/lib/email/verifiedSenderHold', () => ({
+  ensureVerifiedSenderOperatorTasks: async () => undefined,
+  releaseHeldOutboxRow: async () => false,
+  cancelHeldOutboxRow: async () => false,
+}))
 vi.mock('@/lib/email/providers', () => ({
   getEmailProvider: () => ({
     findDomainByName: async (domain: string) => { io.providerCalls.push(`find:${domain}`); return { providerDomainId: 'resend-b', status: 'verified', records: [], sendReady: true } },
@@ -90,6 +101,7 @@ beforeEach(() => {
     tenant_email_outbox: [],
   }
   io.enqueued = []
+  io.held = []
   io.logs = []
   io.providerCalls = []
 })
@@ -117,11 +129,18 @@ describe('bolagets egen kundtjänstavsändare', () => {
     expect(JSON.stringify(a)).not.toContain('bolaget-b')
   })
 
-  it('utan verifierad domän används plattformens avsändare med bolagets svarsadress', async () => {
+  it('utan verifierad domän beskrivs plattformens avsändare bara för visning: kundmejl kan inte skickas med den', async () => {
     Object.assign(settingsOf(A), { verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender' })
-    const { getEffectiveSender } = await lib()
+    const { getEffectiveSender, isVerifiedSenderRequiredError } = await lib()
     expect(await getEffectiveSender(A)).toMatchObject({
       mode: 'fallback', from: 'Elbolaget A via Plattformen <noreply@plattform.example>', replyTo: 'svar@bolaget-a.se',
+      sendReady: false, verifiedSenderRequired: true,
+    })
+    const error = await getEffectiveSender(A, { requireSendReady: true }).catch((caught: unknown) => caught)
+    expect(isVerifiedSenderRequiredError(error)).toBe(true)
+    // Internal mail (for example the test mail to staff) may still use the platform sender.
+    expect(await getEffectiveSender(A, { audience: 'internal', requireSendReady: true })).toMatchObject({
+      mode: 'fallback', sendReady: true, from: 'Elbolaget A via Plattformen <noreply@plattform.example>',
     })
   })
 
@@ -133,58 +152,78 @@ describe('bolagets egen kundtjänstavsändare', () => {
     expect(sender.senderEmail).toBe('noreply@plattform.example')
   })
 
-  it('juridiskt utskick utan verifierad domän går från plattformens avsändare med bolagets namn och svarsadress', async () => {
+  it('juridiskt utskick utan verifierad domän hålls: aldrig plattformens avsändare, aldrig en overifierad adress', async () => {
     Object.assign(settingsOf(A), { verification_status: 'not_started', sender_mode: 'fallback_platform_sender' })
     const { sendCompanyEmail } = await import('@/lib/email/sendCompanyEmail')
     const sent = await sendCompanyEmail({ companyId: A, customerId: 'c-a', eventKey: 'withdrawal.portal_late_notice',
       templateKey: 'withdrawal.portal_late_notice', to: 'kund@example.test' })
-    expect(sent).toMatchObject({ ok: true, senderMode: 'fallback' })
-    expect(io.enqueued[0]).toMatchObject({ companyId: A, from: 'Elbolaget A via Plattformen <noreply@plattform.example>', replyTo: 'svar@bolaget-a.se' })
-    expect(JSON.stringify(io.enqueued[0])).not.toMatch(/kundtjanst@bolaget-a\.se|bolaget-b/)
+    expect(sent).toMatchObject({ ok: false, held: true, error: 'verified_sender_required', senderMode: 'verified_sender_required' })
+    expect(io.enqueued).toEqual([])
+    expect(io.held).toHaveLength(1)
+    expect(io.held[0]).toMatchObject({ companyId: A, to: 'kund@example.test' })
+    expect(JSON.stringify(io.held[0])).not.toMatch(/noreply@plattform\.example|kundtjanst@bolaget-a\.se|bolaget-b/)
+    expect(io.logs[0]).toMatchObject({ status: 'blocked', senderEmail: null, metadata: expect.objectContaining({ blocked_reason: 'verified_sender_required' }) })
   })
 
-  it('två bolag: det overifierade får plattformens avsändare, det verifierade sin egen, ingen får den andras', async () => {
+  it('två bolag: det overifierade får ingen avsändare för kundmejl, det verifierade sin egen, ingen får den andras', async () => {
     Object.assign(settingsOf(A), { verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender' })
-    const { getEffectiveSender } = await lib()
+    const { getEffectiveSender, isVerifiedSenderRequiredError } = await lib()
     const [a, b] = await Promise.all([
-      getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true }),
+      getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true }).catch((caught: unknown) => caught),
       getEffectiveSender(B, { legalOrCritical: true, requireSendReady: true }),
     ])
-    expect(a).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example', replyTo: 'svar@bolaget-a.se', fromName: 'Elbolaget A via Plattformen' })
+    expect(isVerifiedSenderRequiredError(a)).toBe(true)
+    expect((a as { companyId: string }).companyId).toBe(A)
     expect(b).toMatchObject({ mode: 'verified_domain', from: 'Kundtjänst B <kundtjanst@bolaget-b.se>', replyTo: 'hjalp@bolaget-b.se' })
-    expect(JSON.stringify(a)).not.toMatch(/bolaget-b|kundtjanst@bolaget-a/)
     expect(JSON.stringify(b)).not.toContain('bolaget-a')
+    const internal = await getEffectiveSender(A, { audience: 'internal', requireSendReady: true })
+    expect(internal).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example', replyTo: 'svar@bolaget-a.se', fromName: 'Elbolaget A via Plattformen' })
+    expect(JSON.stringify(internal)).not.toMatch(/bolaget-b|kundtjanst@bolaget-a/)
   })
 
   it('ett annat bolags verifierade adress på det overifierade bolagets rad används inte ens för juridiska mejl', async () => {
     Object.assign(settingsOf(A), { verification_status: 'pending_dns', sender_mode: 'fallback_platform_sender',
       sender_email: 'kundtjanst@bolaget-b.se', domain: 'bolaget-b.se' })
-    const { getEffectiveSender } = await lib()
-    const sender = await getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true })
-    expect(sender).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example' })
-    expect(sender.from).not.toContain('bolaget-b')
+    const { getEffectiveSender, isVerifiedSenderRequiredError } = await lib()
+    const error = await getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true }).catch((caught: unknown) => caught)
+    expect(isVerifiedSenderRequiredError(error)).toBe(true)
+    const internal = await getEffectiveSender(A, { audience: 'internal', requireSendReady: true })
+    expect(internal).toMatchObject({ mode: 'fallback', senderEmail: 'noreply@plattform.example' })
+    expect(internal.from).not.toContain('bolaget-b')
   })
 
   it.each([
     ['avstängd avsändare', { sender_mode: 'disabled' }],
     ['inaktiva inställningar', { is_active: false }],
-    ['avstängd plattformsavsändare för bolaget', { sender_mode: 'fallback_platform_sender', fallback_allowed: false }],
   ])('juridiskt utskick stoppas fortsatt vid %s', async (_label, extra) => {
     Object.assign(settingsOf(A), { verification_status: 'not_started', ...extra })
     const { sendCompanyEmail } = await import('@/lib/email/sendCompanyEmail')
     const sent = await sendCompanyEmail({ companyId: A, eventKey: 'withdrawal.portal_late_notice', templateKey: 'withdrawal.portal_late_notice', to: 'kund@example.test' })
     expect(sent).toMatchObject({ ok: false, senderMode: 'missing_sender' })
     expect(io.enqueued).toEqual([])
+    expect(io.held).toEqual([])
   })
 
-  it('obligatoriska mejl kan köas utan verifierad domän men inte när bolaget stängt av avsändaren', async () => {
+  it('inställningen för plattformens avsändare påverkar inte kundmejl: utan verifierad domän hålls mejlet ändå', async () => {
+    Object.assign(settingsOf(A), { verification_status: 'not_started', sender_mode: 'fallback_platform_sender', fallback_allowed: false })
+    const { sendCompanyEmail } = await import('@/lib/email/sendCompanyEmail')
+    const sent = await sendCompanyEmail({ companyId: A, eventKey: 'withdrawal.portal_late_notice', templateKey: 'withdrawal.portal_late_notice', to: 'kund@example.test' })
+    expect(sent).toMatchObject({ ok: false, held: true, senderMode: 'verified_sender_required' })
+    expect(io.enqueued).toEqual([])
+    expect(io.held).toHaveLength(1)
+  })
+
+  it('obligatoriska mejl kan köas bara med bolagets egen verifierade avsändare', async () => {
     const { canQueueLegalCompanyEmail } = await lib()
     const base = { is_active: true, sender_mode: 'fallback_platform_sender' as const, fallback_allowed: true, verification_status: 'pending_dns' as const,
       sender_email: 'kundtjanst@bolaget-a.se', sender_name: 'Kundtjänst A', domain: 'bolaget-a.se' }
-    expect(canQueueLegalCompanyEmail(base)).toBe(true)
-    expect(canQueueLegalCompanyEmail(null)).toBe(true)
-    expect(canQueueLegalCompanyEmail({ ...base, fallback_allowed: false })).toBe(false)
-    expect(canQueueLegalCompanyEmail({ ...base, sender_mode: 'disabled' })).toBe(false)
+    const verified = { ...base, sender_mode: 'verified_domain' as const, verification_status: 'verified' as const }
+    expect(canQueueLegalCompanyEmail(base)).toBe(false)
+    expect(canQueueLegalCompanyEmail(null)).toBe(false)
+    expect(canQueueLegalCompanyEmail(verified)).toBe(true)
+    expect(canQueueLegalCompanyEmail({ ...verified, fallback_allowed: false })).toBe(true)
+    expect(canQueueLegalCompanyEmail({ ...verified, sender_mode: 'disabled' })).toBe(false)
+    expect(canQueueLegalCompanyEmail({ ...verified, sender_email: 'kundtjanst@bolaget-b.se' })).toBe(false)
   })
 
   it('utan plattformsavsändare i miljön stoppas juridiska mejl för bolag utan verifierad domän', async () => {
@@ -195,7 +234,8 @@ describe('bolagets egen kundtjänstavsändare', () => {
     try {
       Object.assign(settingsOf(A), { verification_status: 'not_started', sender_mode: 'fallback_platform_sender' })
       const { getEffectiveSender, canQueueLegalCompanyEmail } = await lib()
-      await expect(getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true })).rejects.toThrow(/Fallback-avsändare saknas/)
+      await expect(getEffectiveSender(A, { legalOrCritical: true, requireSendReady: true })).rejects.toMatchObject({ code: 'verified_sender_required' })
+      await expect(getEffectiveSender(A, { audience: 'internal', requireSendReady: true })).rejects.toThrow(/Fallback-avsändare saknas/)
       await expect(getEffectiveSender(B, { legalOrCritical: true, requireSendReady: true })).resolves.toMatchObject({ mode: 'verified_domain' })
       expect(canQueueLegalCompanyEmail(null)).toBe(false)
     } finally {
@@ -206,10 +246,11 @@ describe('bolagets egen kundtjänstavsändare', () => {
 })
 
 describe('kontroll vid utskick från kön', () => {
-  it('släpper plattformsavsändaren och bolagets egen verifierade avsändare', async () => {
+  it('släpper bolagets egen verifierade avsändare och plattformsavsändaren bara för internt mejl', async () => {
     const { assertOutboxSenderAllowed } = await lib()
-    await expect(assertOutboxSenderAllowed(A, 'Elbolaget A via Plattformen <noreply@plattform.example>')).resolves.toBeUndefined()
     await expect(assertOutboxSenderAllowed(A, 'Kundtjänst A <KUNDTJANST@bolaget-a.se>')).resolves.toBeUndefined()
+    await expect(assertOutboxSenderAllowed(A, 'Elbolaget A via Plattformen <noreply@plattform.example>', { audience: 'internal' })).resolves.toBeUndefined()
+    await expect(assertOutboxSenderAllowed(A, 'Elbolaget A via Plattformen <noreply@plattform.example>')).rejects.toMatchObject({ code: 'verified_sender_required' })
   })
 
   it('stoppar en köad rad som bär ett annat bolags adress', async () => {
@@ -220,7 +261,8 @@ describe('kontroll vid utskick från kön', () => {
   it('stoppar bolagets adress när verifieringen upphört efter att mejlet köades', async () => {
     Object.assign(settingsOf(A), { verification_status: 'failed' })
     const { assertOutboxSenderAllowed } = await lib()
-    await expect(assertOutboxSenderAllowed(A, 'Kundtjänst A <kundtjanst@bolaget-a.se>')).rejects.toMatchObject({ code: 'sender_not_verified_for_company' })
+    // Held by the worker until the domain is verified again, never sent.
+    await expect(assertOutboxSenderAllowed(A, 'Kundtjänst A <kundtjanst@bolaget-a.se>')).rejects.toMatchObject({ code: 'verified_sender_required' })
   })
 })
 

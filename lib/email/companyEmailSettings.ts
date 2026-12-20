@@ -1,5 +1,20 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import {
+  VERIFIED_SENDER_REQUIRED_MESSAGE,
+  VerifiedSenderRequiredError,
+  normalizeEmailAudience,
+  type EmailAudience,
+} from './verifiedSenderRule'
+
+export {
+  VERIFIED_SENDER_HELD_MESSAGE,
+  VERIFIED_SENDER_REQUIRED,
+  VERIFIED_SENDER_REQUIRED_MESSAGE,
+  VerifiedSenderRequiredError,
+  isVerifiedSenderRequiredError,
+  type EmailAudience,
+} from './verifiedSenderRule'
 
 export type CompanyEmailVerificationStatus = 'not_started' | 'pending_dns' | 'verified' | 'failed' | 'disabled'
 
@@ -38,6 +53,8 @@ export type EffectiveSender = {
   domainVerifiedAt?: string | null
   sendReady?: boolean
   blocker?: string | null
+  /** Set on a description of customer mail without a verified sender: nothing can be sent to customers. */
+  verifiedSenderRequired?: boolean
 }
 
 type CompanyEmailSettingsInput = {
@@ -184,7 +201,7 @@ export async function seedDefaultCompanyEmailSettings(companyId: string) {
     fallbackAllowed: Boolean(DEFAULT_FROM_EMAIL),
     blockLegalMailWhenUnverified: true,
     readinessStatus: 'not_ready',
-    readinessNotes: ['Bolagets domän är inte verifierad. Kundmail skickas från plattformens avsändare med bolagets svarsadress tills domänen verifieras.'],
+    readinessNotes: ['Bolagets domän är inte verifierad. Kundmejl skickas bara från bolagets verifierade domän och väntar tills domänen är verifierad.'],
   })
 }
 
@@ -192,14 +209,27 @@ export type CompanyEmailSenderConfiguration = Pick<CompanyEmailSettings,
   'is_active' | 'sender_mode' | 'fallback_allowed' | 'verification_status' | 'sender_email' | 'sender_name' | 'domain'>
 
 /**
- * Owner decision 2026-12-19 (QB7): legal and critical mail follows the same sender rule as other
- * customer mail. Without a verified company domain it goes from the platform sender with the
- * company's name and reply-to; it is never sent from an unverified or another company's address.
- * `legalOrCritical` is kept so callers still state the mail class; it no longer requires a
- * verified domain. Disabled senders, a company that turned the platform sender off and a missing
- * platform sender still stop every mail.
+ * Owner decision 2026-12-20 ("Alla kundmejl", replaces QB7 of 2026-12-19): every e-mail to a
+ * customer, legal, critical or not, goes only from the company's own verified domain and sender
+ * address. Without one, customer mail is not sent from the platform sender; it is held and sent
+ * when the domain is verified (lib/email/verifiedSenderHold.ts). `audience` defaults to customer,
+ * so a caller that does not state it fails closed; only staff and internal mail passes
+ * `audience: 'internal'` and may still use the platform sender. `fallback_allowed` no longer has
+ * any effect on customer mail (the column is kept); it still governs internal mail.
+ * `legalOrCritical` is kept so callers state the mail class, and `requireVerifiedDomain` so a
+ * caller can ask for the verified domain explicitly; for customer mail both are already implied.
  */
-type CompanyEmailSenderRequirement = { legalOrCritical?: boolean; requireSendReady?: boolean }
+type CompanyEmailSenderRequirement = {
+  legalOrCritical?: boolean
+  requireSendReady?: boolean
+  audience?: EmailAudience
+  requireVerifiedDomain?: boolean
+}
+
+/** The audience the sender rule applies: customer unless `internal` is stated and no verified domain is asked for. */
+function senderRuleAudience(options: CompanyEmailSenderRequirement): EmailAudience {
+  return options.requireVerifiedDomain ? 'customer' : normalizeEmailAudience(options.audience)
+}
 
 /** The domain part of an address, lower case; '' when it is not one address. */
 export function emailAddressDomain(value: string | null | undefined) {
@@ -209,10 +239,10 @@ export function emailAddressDomain(value: string | null | undefined) {
 
 /**
  * Owner decision B (2026-12-19): the company's own sender is used only when its domain is verified,
- * the settings are active and the sender address lies on exactly that verified domain. Anything
- * else falls back to the platform sender; an unverified address is never used.
+ * the settings are active and the sender address lies on exactly that verified domain. Since
+ * 2026-12-20 this is also the precondition for every customer mail.
  */
-function hasVerifiedSenderIdentity<T extends CompanyEmailSenderConfiguration>(settings: T | null):
+export function hasVerifiedSenderIdentity<T extends CompanyEmailSenderConfiguration>(settings: T | null):
   settings is T & { sender_email: string; sender_name: string; domain: string } {
   return Boolean(settings?.verification_status === 'verified' && settings.is_active &&
     settings.sender_mode !== 'disabled' && settings.sender_email && settings.sender_name &&
@@ -223,6 +253,10 @@ function companyEmailSenderBlocker(settings: CompanyEmailSenderConfiguration | n
   if (settings && (!settings.is_active || settings.sender_mode === 'disabled')) {
     return 'E-postavsändaren är avstängd för bolaget. Aktivera avsändaren på bolagskortet innan utskick.'
   }
+
+  // Customer mail never uses the platform sender, so its switch and its configuration only matter
+  // for internal mail.
+  if (senderRuleAudience(options) === 'customer') return null
 
   if (settings?.sender_mode === 'fallback_platform_sender' && settings.fallback_allowed === false) {
     return 'Fallback-avsändare är avstängd för bolaget. Verifiera domänen innan utskick.'
@@ -235,17 +269,30 @@ function companyEmailSenderBlocker(settings: CompanyEmailSenderConfiguration | n
   return null
 }
 
-/** True when a legal or critical customer mail can be queued now (own verified sender or the platform sender). */
+/**
+ * True when a legal or critical customer mail can be sent now: only with the company's own active,
+ * verified sender (owner decision 2026-12-20). Without it the mail would be held.
+ */
 export function canQueueLegalCompanyEmail(settings: CompanyEmailSenderConfiguration | null) {
-  return companyEmailSenderBlocker(settings, { legalOrCritical: true, requireSendReady: true }) === null
+  return companyEmailSenderBlocker(settings, { legalOrCritical: true, requireSendReady: true }) === null &&
+    hasVerifiedSenderIdentity(settings)
 }
 
+/**
+ * The sender for an e-mail of the company. Customer mail (the default audience) gets only the
+ * company's verified sender: with `requireSendReady` (every caller that sends) an unverified
+ * company throws VerifiedSenderRequiredError, which sendCompanyEmail turns into a held mail.
+ * Without `requireSendReady` (pages that only describe the sender) the platform sender is
+ * returned for display with `sendReady: false`, `verifiedSenderRequired: true` and the blocker
+ * text; a row queued with it anyway is held by the outbox worker (assertOutboxSenderAllowed).
+ */
 export async function getEffectiveSender(companyId: string, options: CompanyEmailSenderRequirement = {}): Promise<EffectiveSender> {
   const [company, settings] = await Promise.all([
     getCompany(companyId),
     getCompanyEmailSettings(companyId),
   ])
 
+  const audience = senderRuleAudience(options)
   const blocker = companyEmailSenderBlocker(settings, options)
   if (blocker) throw new Error(blocker)
 
@@ -262,6 +309,8 @@ export async function getEffectiveSender(companyId: string, options: CompanyEmai
     }
   }
 
+  if (audience === 'customer' && options.requireSendReady) throw new VerifiedSenderRequiredError(companyId)
+
   const fallbackEmail = DEFAULT_FROM_EMAIL || 'missing-platform-fallback@example.invalid'
   const fallbackName = `${company.name} via ${DEFAULT_FROM_NAME}`
   // E01/K15: the reply-to is always the tenant's own contact. A platform
@@ -272,6 +321,20 @@ export async function getEffectiveSender(companyId: string, options: CompanyEmai
     company.support_email ??
     company.primary_contact_email ??
     null
+
+  if (audience === 'customer') {
+    return {
+      from: formatAddress(fallbackName, fallbackEmail),
+      replyTo: replyTo ?? undefined,
+      mode: 'fallback',
+      senderEmail: fallbackEmail,
+      fromName: fallbackName,
+      domainVerifiedAt: null,
+      sendReady: false,
+      blocker: VERIFIED_SENDER_REQUIRED_MESSAGE,
+      verifiedSenderRequired: true,
+    }
+  }
 
   return {
     from: formatAddress(fallbackName, fallbackEmail),
@@ -342,21 +405,27 @@ function addressOf(from: string) {
 }
 
 /**
- * Checked again when a queued e-mail is handed to the provider: the from address is either the
- * platform sender or this company's own sender on its still verified, active domain. A row that
- * names another company's address, or an address whose verification was withdrawn after the
- * e-mail was queued, is never sent.
+ * Checked again when a queued e-mail is handed to the provider. Customer mail (the default
+ * audience, and every row without an explicit internal marker) goes only from this company's own
+ * still verified, active sender: a row queued with the platform sender, or with the company's own
+ * address after its verification was withdrawn, throws VerifiedSenderRequiredError and is held
+ * by the worker until the domain is verified (owner decision 2026-12-20). Internal mail may also
+ * use the platform sender. A row that names another company's address is never sent.
  */
-export async function assertOutboxSenderAllowed(companyId: string, from: string) {
+export async function assertOutboxSenderAllowed(companyId: string, from: string, options: { audience?: EmailAudience } = {}) {
+  const audience = normalizeEmailAudience(options.audience)
   const address = addressOf(from)
-  if (DEFAULT_FROM_EMAIL && address === DEFAULT_FROM_EMAIL) return
+  const platformAddress = Boolean(DEFAULT_FROM_EMAIL && address === DEFAULT_FROM_EMAIL)
+  if (audience === 'internal' && platformAddress) return
   const { data, error } = await ((tenantDb(companyId).from('company_email_settings').select('*') as unknown as ScopedFilter).maybeSingle())
   if (error) throw new CompanySenderSettingsError('sender_check_failed', 'Avsändaren kunde inte kontrolleras före utskick.')
   const settings = data as CompanyEmailSettings | null
-  if (!hasVerifiedSenderIdentity(settings) || settings.company_id !== companyId || address !== settings.sender_email.trim().toLowerCase()) {
-    throw new CompanySenderSettingsError('sender_not_verified_for_company',
-      'Avsändaren är inte bolagets verifierade avsändare. Utskicket stoppades.')
-  }
+  const ownSettings = Boolean(settings && settings.company_id === companyId)
+  if (hasVerifiedSenderIdentity(settings) && ownSettings && address === settings.sender_email.trim().toLowerCase()) return
+  const ownAddress = Boolean(ownSettings && settings?.sender_email && address === settings.sender_email.trim().toLowerCase())
+  if (audience === 'customer' && (platformAddress || ownAddress)) throw new VerifiedSenderRequiredError(companyId)
+  throw new CompanySenderSettingsError('sender_not_verified_for_company',
+    'Avsändaren är inte bolagets verifierade avsändare. Utskicket stoppades.')
 }
 
 export type CompanySenderSettingsInput = {
@@ -402,9 +471,9 @@ export function parseCompanySenderForm(form: { get(name: string): unknown }): Co
 
 /**
  * Saves the company's own customer-service sender. The verification is kept only while the domain
- * is unchanged and the sender address still lies on it; otherwise it starts over and the platform
- * sender is used until the new domain is verified. Platform-only switches (fallback, legal-mail
- * block, active flag) are not changed here.
+ * is unchanged and the sender address still lies on it; otherwise it starts over and customer mail
+ * is held until the new domain is verified (owner decision 2026-12-20). Platform-only switches
+ * (fallback for internal mail, legal-mail block, active flag) are not changed here.
  */
 export async function saveCompanySenderSettings(companyId: string, input: CompanySenderSettingsInput) {
   const scopedCompanyId = tenantDb(companyId).companyId
@@ -434,7 +503,7 @@ export async function saveCompanySenderSettings(companyId: string, input: Compan
     spfStatus: null,
     dmarcStatus: null,
     readinessStatus: 'not_ready',
-    readinessNotes: ['Domänen behöver verifieras innan bolagets avsändare används.'],
+    readinessNotes: ['Domänen behöver verifieras innan bolagets avsändare används. Kundmejl väntar tills domänen är verifierad.'],
     lastVerificationCheckedAt: null,
     blockLegalMailWhenUnverified: true,
   })

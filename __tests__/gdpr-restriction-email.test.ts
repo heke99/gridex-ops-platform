@@ -5,10 +5,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-// The queued rows use the platform sender (checked again at dispatch, owner decision B).
+// The queued rows use the company's own verified sender: since the owner decision of 2026-12-20
+// ("Alla kundmejl") a customer mail is never sent from the platform sender (checked again at
+// dispatch, owner decision B), so the company's sender settings are part of the fixture.
 vi.hoisted(() => { process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'noreply@example.test' })
 const io = vi.hoisted(() => ({
   rows: [] as Row[],
+  settings: [] as Row[],
   updates: [] as Row[],
   sent: [] as Row[],
   restricted: false as boolean,
@@ -25,6 +28,10 @@ function query(table: string) {
     eq: (key: string, value: unknown) => { filters.push([key, value]); return q },
     maybeSingle: () => q, single: () => q,
     then: (resolve: (value: unknown) => unknown) => {
+      if (table === 'company_email_settings') {
+        const settings = io.settings.find((row) => filters.every(([key, value]) => row[key] === value)) ?? null
+        return Promise.resolve({ data: settings ? { ...settings } : null, error: null }).then(resolve)
+      }
       const rows = io.rows.filter((row) => filters.every(([key, value]) => row[key] === value))
       if (patch) {
         io.updates.push({ table, patch, filters: [...filters] })
@@ -58,9 +65,11 @@ const CUSTOMER = '22222222-2222-4222-8222-222222222222'
 
 beforeEach(() => {
   io.rows = [{ id: 'mail-1', company_id: COMPANY, customer_id: CUSTOMER, email_type: 'customer_notice', to_email: 'eva@example.test',
-    from_email: 'noreply@example.test', reply_to_email: null, subject: 'Hej', html_body: '<p>Hej</p>', text_body: null,
+    from_email: 'Kundtjänst <kundtjanst@bolaget.example>', reply_to_email: null, subject: 'Hej', html_body: '<p>Hej</p>', text_body: null,
     status: 'queued', attempts: 0, max_attempts: 5, next_attempt_at: '2026-01-01T00:00:00.000Z', provider_message_id: null,
     branding_snapshot: {}, attachments: [] }]
+  io.settings = [{ company_id: COMPANY, is_active: true, sender_mode: 'verified_domain', verification_status: 'verified',
+    sender_name: 'Kundtjänst', sender_email: 'kundtjanst@bolaget.example', domain: 'bolaget.example' }]
   io.updates = []
   io.sent = []
   io.restricted = false

@@ -41,8 +41,9 @@ describe('avsändaren som används nu', () => {
       .toEqual({ from: 'Kundtjänst A <kundtjanst@bolaget-a.se>', kind: 'Bolagets egen avsändare', replyTo: 'svar@bolaget-a.se' })
   })
 
-  it('plattformens avsändare med bolagets svarsadress annars', () => {
-    expect(describeSenderInUse({ from: 'Elbolaget A via Plattformen <noreply@plattform.example>', mode: 'fallback', replyTo: undefined }))
-      .toEqual({ from: 'Elbolaget A via Plattformen <noreply@plattform.example>', kind: 'Plattformens avsändare', replyTo: null })
+  it('annars ingen avsändare för kundmejl: kundmejlen väntar, plattformens avsändare visas inte som kundavsändare', () => {
+    // Owner decision 2026-12-20 ("Alla kundmejl"): customer mail never goes from the platform sender.
+    expect(describeSenderInUse({ from: 'Elbolaget A via Plattformen <noreply@plattform.example>', mode: 'fallback', replyTo: 'svar@bolaget-a.se' }))
+      .toEqual({ from: null, kind: 'Ingen avsändare för kundmejl ännu. Kundmejlen väntar och skickas när domänen är verifierad.', replyTo: 'svar@bolaget-a.se' })
   })
 })
