@@ -30,3 +30,10 @@ it('authorizes before reading runtime or gates', async () => { io.guard.mockReje
 it('does not evaluate a gate for an unknown registry case', async () => { const tree = await page('UNKNOWN'); expect(text(tree)).toContain('Okänt testfall'); expect(io.gate).not.toHaveBeenCalled(); expect(io.runtime).not.toHaveBeenCalled() })
 it('keeps tenant-scoped reads and company context on execution forms', async () => { const tree = await page(); expect(io.runs).toHaveBeenCalledWith({ scope: 'tenant', companyId: 'selected-company' }); expect(io.messages).toHaveBeenCalledWith({ direction: 'inbound', companyId: 'selected-company', limit: 80 }); for (const form of nodes(tree).filter(n => n.type === 'form' && [io.start, io.draft].includes(n.props.action as typeof io.start))) expect(nodes(form).filter(n => n.type === 'input' && n.props.name === 'company_id').map(n => n.props.value)).toEqual(['selected-company']); for (const action of [io.start, io.draft, io.poll, io.attach, io.cleanup, io.raw, io.send]) expect(action).not.toHaveBeenCalled() })
 it('renders returned warnings as text without manufacturing readiness', async () => { io.gate.mockResolvedValue({ ok: false, blockingIssues: ['actual blocker'], warnings: ['<synthetic-warning>'] }); const tree = await page(); expect(text(tree)).toContain('<synthetic-warning>'); expect(nodes(tree).some(n => n.props.dangerouslySetInnerHTML)).toBe(false); expect(button(tree, io.start).props.disabled).toBe(true) })
+
+it('shows a fixed pending notice without disclosing mailbox details', async () => {
+  const tree = await Page({ params: Promise.resolve({ testCaseCode: 'L1' }),
+    searchParams: Promise.resolve({ companyId: 'selected-company', mailboxSync: 'pending' }) })
+  expect(text(tree)).toContain('Synka igen')
+  expect(text(await page())).not.toContain('Synka igen')
+})

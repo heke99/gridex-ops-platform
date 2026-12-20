@@ -332,7 +332,7 @@ export default async function AgtCasePage({
   searchParams,
 }: {
   params: Promise<{ testCaseCode: string }>;
-  searchParams?: Promise<{ companyId?: string }>;
+  searchParams?: Promise<{ companyId?: string; mailboxSync?: string }>;
 }) {
   const { testCaseCode } = await params;
   const context = await requirePlatformAdminAccess();
@@ -460,6 +460,12 @@ export default async function AgtCasePage({
         workspaceName="Plattformskontroll"
         workspaceMode="platform"
       />
+
+      {companyId && query.mailboxSync === "pending" && (
+        <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          Hämtningen är inte klar. Synka igen när plattformen har behandlat inkommande brev.
+        </p>
+      )}
 
       <section className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-slate-50 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

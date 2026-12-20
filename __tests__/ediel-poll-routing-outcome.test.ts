@@ -7,6 +7,10 @@ const ports = vi.hoisted(() => ({
   rpc: vi.fn(), qualify: vi.fn(), mailboxes: vi.fn(),
   processMessage: vi.fn(),
   diagnosticMessageIds: vi.fn(),
+  poll: vi.fn(),
+  recent: vi.fn(),
+  originalMail: vi.fn(),
+  selected: [] as Array<{id: string; environment: string; company_id: string | null}>,
   history: [] as Array<Record<string, unknown>>,
 }))
 
@@ -19,9 +23,14 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     rpc: ports.rpc,
     from(table: string) {
+      if (table === 'inbound_email_messages' && ports.originalMail.getMockImplementation()) return ports.originalMail()
+      if (table === 'inbound_ediel_parse_results' && ports.recent.getMockImplementation()) return ports.recent()
       const query = {
         select: () => query,
         eq: () => query,
+        not: () => query,
+        lte: () => query,
+        is: () => query,
         or: () => query,
         order: () => query,
         limit: () => query,
@@ -41,12 +50,12 @@ vi.mock('@/lib/supabase/service', () => ({
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async original => ({
   ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-1')>(),
   listConfiguredEdielMailboxes: ports.mailboxes,
-  selectDueEdielMailboxes: () => ({ selected: [], due: [], skippedLocked: [], skippedNotDue: [] }),
+  selectDueEdielMailboxes: () => ({ selected: ports.selected, due: ports.selected, skippedLocked: [], skippedNotDue: [] }),
 }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
   ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(),
   processQueuedInboundProcessingJobs: async () => ({ processed: 0, failed: 0 }),
-  listRecentParsedInboundEmailIds: async () => ['local-fixture-email'],
+  pollEdielMailbox: ports.poll,
   ensureDiagnosticEdielMessagesForInboundEmails: ports.diagnosticMessageIds,
 }))
 vi.mock('@/lib/ediel/flows/inboundProcessing', () => ({ processInboundEdielMessage: ports.processMessage }))
@@ -74,6 +83,10 @@ const run = () => runInboundEdielMailEngine({ actorUserId, environment: 'test', 
 
 beforeEach(() => {
   ports.history.length = 0
+  ports.selected.length = 0
+  ports.poll.mockReset()
+  ports.recent.mockReset()
+  ports.originalMail.mockReset()
   ports.mailboxes.mockReset().mockResolvedValue([])
   ports.insertFailure.mockReset()
   ports.rpc.mockReset()
@@ -234,5 +247,83 @@ describe('durable E66 peak review in platform history', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('historical inbound diagnostics', () => {
+  const box = { id: '00000000-0000-4000-8000-000000000101', environment: 'test',
+    company_id: null, is_shared_platform_mailbox: true }
+  const input = { actorUserId, environment: 'test', sharedOnly: true,
+    createDiagnosticMessagesForUnresolved: true, replayPlatformHistory: true, processLimit: 2 }
+  const poll = { mailboxId: box.id, environment: box.environment, outcome: 'complete',
+    errors: [], inboundEmailMessageIds: ['fresh'], dedupedInboundEmailMessageIds: ['duplicate'],
+    fetched: 2, stored: 1, deduped: 1 }
+  const row = { inbound_email_message_id: 'prior',
+    inbound_email_messages: { id: 'prior', mailbox_id: box.id, environment: box.environment } }
+  function history(rows: unknown[]) {
+    const query = { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), not: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: rows, error: null }) }
+    ports.recent.mockReturnValue(query)
+    return query
+  }
+  beforeEach(() => {
+    ports.mailboxes.mockResolvedValue([box])
+    ports.selected.push(box)
+    ports.poll.mockResolvedValue(poll)
+    ports.diagnosticMessageIds.mockResolvedValue([])
+    history([row])
+  })
+  it('retains the current batch without looking up older mail during a normal shared test poll', async () => {
+    await runInboundEdielMailEngine({ ...input, replayPlatformHistory: false })
+    expect(ports.recent).not.toHaveBeenCalled()
+    expect(ports.diagnosticMessageIds.mock.calls[0][0]).toEqual(['fresh', 'duplicate'])
+  })
+  it.each(['partial', 'failed', 'skipped_locked'])('does not recover history after %s', async outcome => {
+    ports.poll.mockResolvedValue({ ...poll, outcome })
+    await runInboundEdielMailEngine(input)
+    expect(ports.recent).not.toHaveBeenCalled()
+  })
+  it('does not search outside the selected mailboxes when none completed', async () => {
+    ports.selected.length = 0
+    await runInboundEdielMailEngine(input)
+    expect(ports.recent).not.toHaveBeenCalled()
+    expect(ports.diagnosticMessageIds.mock.calls[0][0]).toEqual([])
+  })
+  it.each([{ environment: 'production' }, { mailbox_id: heldId }, { environment: null }])('rechecks the original before diagnostic creation %j', async change => {
+    const actual = await vi.importActual<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(
+      '@/lib/inbound-mail/edielMailboxPoller.part-2')
+    const original = { ...row.inbound_email_messages, ediel_mailboxes: { environment: 'test' }, ...change }
+    ports.originalMail.mockReturnValue({ select: vi.fn().mockReturnThis(),
+      in: vi.fn().mockResolvedValue({ data: [original], error: null }) })
+    await expect(actual.ensureDiagnosticEdielMessagesForInboundEmails(['prior'],
+      new Map([['prior', { mailboxId: box.id, environment: 'test' as const }]])))
+      .rejects.toThrow('inbound_diagnostic_history_scope_mismatch')
+    expect(ports.recent).not.toHaveBeenCalled()
+  })
+  it('does not allow a company poll to request platform history', async () => {
+    await runInboundEdielMailEngine({ ...input, companyId: acceptedId })
+    expect(ports.recent).not.toHaveBeenCalled()
+  })
+  it('restricts history at the database before the limit and preserves the physical mailbox', async () => {
+    const query = history([row, row])
+    await runInboundEdielMailEngine(input)
+    expect(query.select).toHaveBeenCalledWith(expect.stringContaining('inbound_email_messages!inner'))
+    expect(query.in).toHaveBeenCalledWith('inbound_email_messages.mailbox_id', [box.id])
+    expect(query.eq).toHaveBeenCalledWith('inbound_email_messages.environment', 'test')
+    expect(query.limit).toHaveBeenCalledWith(2)
+    expect(ports.diagnosticMessageIds.mock.calls[0][0]).toEqual(['fresh', 'duplicate', 'prior'])
+    expect(ports.diagnosticMessageIds.mock.calls[0][1].get('prior')).toEqual({ mailboxId: box.id, environment: 'test' })
+  })
+  it('rejects an ambiguous parent join', async () => {
+    history([{ ...row, inbound_email_messages: [row.inbound_email_messages, row.inbound_email_messages] }])
+    await expect(runInboundEdielMailEngine(input)).rejects.toThrow('inbound_diagnostic_history_scope_mismatch')
+    expect(ports.diagnosticMessageIds).not.toHaveBeenCalled()
+  })
+  it.each([{ environment: 'production' }, { mailbox_id: heldId }, { id: errorId }])('refuses mismatched stored mail %j', async change => {
+    history([{ ...row, inbound_email_messages: { ...row.inbound_email_messages, ...change } }])
+    await expect(runInboundEdielMailEngine(input)).rejects.toThrow('inbound_diagnostic_history_scope_mismatch')
+    expect(ports.diagnosticMessageIds).not.toHaveBeenCalled()
+    expect(ports.processMessage).not.toHaveBeenCalled()
   })
 })
