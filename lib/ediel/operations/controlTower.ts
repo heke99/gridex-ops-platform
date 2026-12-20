@@ -309,11 +309,25 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
   const size = 4
   const start = (page - 1) * size
   try {
-    let queue = supabaseService.from('ediel_manual_review_items')
+    // Only the guarded platform view may expand the scope beyond one company.
+    // Apply the same explicit scope before counting, paging and reading sources.
+    let companies: string[]
+    if (companyId === null) {
+      const { requirePlatformAdminAccess } = await import('@/lib/admin/guards')
+      await requirePlatformAdminAccess()
+      const { listPlatformCompanies } = await import('@/lib/tenant/scope')
+      const [directory, total] = await Promise.all([listPlatformCompanies(), safeCount('companies', null)])
+      companies = directory.map(company => company.id)
+      // A capped directory must never produce a plausible partial platform total.
+      if (new Set(companies).size !== total) throw Error('review_directory_incomplete')
+    } else {
+      companies = [companyId]
+    }
+    if (!companies.length || companies.some(id => !id?.trim())) throw Error('review_scope_unavailable')
+    const queue = supabaseService.from('ediel_manual_review_items')
       .select('id,company_id,ediel_message_id,created_at,payload', { count:'exact' })
-      .eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
+      .in('company_id', companies).eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
       .order('created_at', { ascending:true }).order('id', { ascending:true }).range(start, start + size - 1)
-    if (companyId !== null) queue = queue.eq('company_id', companyId)
     const { data, error, count } = await queue
     if (error || !data || count == null) throw Error('review_count_unavailable')
     const result: ReportStarts = { items:[], page, total:count, hasMore:start + size < count, incomplete:false }
@@ -322,15 +336,14 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
     // before showing a link, including in the all-companies platform view.
     const ids = data.flatMap(row => row.ediel_message_id ? [row.ediel_message_id] : [])
     if (!ids.length) return { ...result, incomplete:true }
-    let sources = supabaseService.from('ediel_messages').select('id,company_id,environment')
-      .in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
-    if (companyId !== null) sources = sources.eq('company_id',companyId)
+    const sources = supabaseService.from('ediel_messages').select('id,company_id,environment')
+      .in('company_id', companies).in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
     const messages = await sources
     if (messages.error || !messages.data) return { ...result, incomplete:true }
     for (const row of data) {
       const payload = row.payload
       const environment = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.environment : null
-      if (!row.company_id || (companyId !== null && row.company_id !== companyId)
+      if (!row.company_id || !companies.includes(row.company_id)
         || (environment !== 'test' && environment !== 'production')
         || !messages.data.some(source => source.id === row.ediel_message_id
           && source.company_id === row.company_id && source.environment === environment)) {

@@ -5,7 +5,7 @@ import { buildEdielControlTowerOperationsSummary } from '@/lib/ediel/operations/
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ rpc: vi.fn(), governance: vi.fn(), event: vi.fn(), writes: vi.fn(), legal: vi.fn() }))
+const io = vi.hoisted(() => ({ allCompanies: vi.fn(), platformGuard: vi.fn(), rpc: vi.fn(), governance: vi.fn(), event: vi.fn(), writes: vi.fn(), legal: vi.fn() }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: io.governance }))
 vi.mock('@/lib/ediel/tenant/sourceLegalContext', () => ({ requireEdielInboundLegalContext: io.legal }))
 vi.mock('@/lib/ediel/db', () => ({
@@ -133,6 +133,34 @@ it('limits links to an open item with its own inbound Z14 source and environment
     expect((await view('platform')).reportStarts?.items).toEqual([])
   }
 })
+it('limits the all-companies report queue to the guarded company directory, including counts', async () => {
+  await run()
+  const view = (companyId: string | null) => buildEdielControlTowerOperationsSummary({scope:'platform',companyId})
+  queue().push({...queue()[0], id:id(18), company_id:id(8), ediel_message_id:id(17)})
+  tables.ediel_messages.push({...message, id:id(17), company_id:id(8), environment:'test'})
+  expect((await view(id(2))).reportStarts).toMatchObject({total:1,items:[{href:'/admin/ediel/messages/'+id(1)}]})
+  expect(io.allCompanies).not.toHaveBeenCalled()
+  io.platformGuard.mockRejectedValueOnce(new Error('access denied'))
+  expect((await view(null)).reportStarts).toMatchObject({total:null,items:[],incomplete:true})
+  expect(io.allCompanies).not.toHaveBeenCalled()
+  tables.companies = [{id:id(2)}]
+  io.allCompanies.mockResolvedValueOnce([{id:id(2)}]).mockResolvedValueOnce([{id:id(2)},{id:id(8)}])
+    .mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('directory unavailable'))
+  expect((await view(null)).reportStarts).toMatchObject({total:1,items:[{href:'/admin/ediel/messages/'+id(1)}]})
+  tables.companies.push({id:id(8)})
+  expect((await view(null)).reportStarts).toMatchObject({total:2,items:[{href:'/admin/ediel/messages/'+id(1)},{href:'/admin/ediel/messages/'+id(17)}]})
+  for (let n=0; n<2; n++) expect((await view(null)).reportStarts).toMatchObject({total:null,items:[],incomplete:true})
+  expect(io.platformGuard).toHaveBeenCalledTimes(5)
+})
+
+it('never presents a truncated company directory as a complete platform total', async () => {
+  await run()
+  tables.companies = [{id:id(2)},{id:id(8)}]
+  io.allCompanies.mockResolvedValueOnce([{id:id(2)}])
+  const view = await buildEdielControlTowerOperationsSummary({scope:'platform',companyId:null})
+  expect(view.reportStarts).toMatchObject({total:null,items:[],incomplete:true})
+})
+
 it('does not mask a stale receipt on replay, or overwrite its resolution', async () => {
   await run()
   queue()[0].status='ignored'
@@ -175,11 +203,11 @@ it('finds the fifth case on the next page, scoped to the production source', asy
 
 vi.mock('@/components/admin/AdminHeader', () => ({default:() => null}))
 vi.mock('@/lib/admin/guards', () => ({
-  requirePlatformAdminAccess:vi.fn(),
+  requirePlatformAdminAccess:io.platformGuard,
   requireAdminPageKeyAccess:async () => ({userId:id(7)}),
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({resolveAdminTenantReadScope:async () => ({companyId:id(2),isPlatformAdmin:true})}))
-vi.mock('@/lib/tenant/scope', () => ({getOperationalCompanyScope:async () => ({})}))
+vi.mock('@/lib/tenant/scope', () => ({getOperationalCompanyScope:async () => ({}),listPlatformCompanies:io.allCompanies}))
 vi.mock('@/lib/ediel/operations/engineStatus', () => ({getEdielOperationsEngineStatus:() => ({checks:[]})}))
 
 it('renders the authorized server page with navigable results and no private source payload', async () => {
