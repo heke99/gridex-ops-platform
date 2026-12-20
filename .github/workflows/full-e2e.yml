@@ -109,7 +109,7 @@ jobs:
           retention-days: 30
 
   pr-certificate:
-    if: always() && github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !cancelled()
     needs: [smoke, coverage]
     permissions:
       contents: read
