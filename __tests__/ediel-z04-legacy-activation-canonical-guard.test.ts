@@ -451,3 +451,31 @@ describe('guarded two-endpoint forward lifecycle', () => {
     expect(await catalog()).toEqual(metadata)
   })
 })
+
+describe('Z04 UTC activation receipts across sessions', () => {
+  for (const zone of ['UTC','Europe/Stockholm','Pacific/Auckland']) {
+    it.each(['automatic','manual'] as const)('checks the same instant for %s in '+zone, async endpoint => {
+      await mechanicalConfirmation()
+      await db.exec(capturedFunction('gridex_received_sources.supply_period_source_basis_v1'))
+      const functions = [...signatures, 'public.activate_customer_supply_v1(uuid,uuid,uuid,date,uuid,text)',
+        'gridex_received_sources.supply_period_source_basis_v1(uuid,uuid,timestamptz,timestamptz)']
+      for (const fn of functions) await db.exec('ALTER FUNCTION ' + fn + ' RESET TimeZone')
+      const metadata = async () => (await db.query(`
+        SELECT oid,proacl,prosecdef,proowner,prosrc, array_remove(proconfig,'TimeZone=UTC') AS settings
+        FROM pg_proc WHERE oid=ANY($1::regprocedure[]) ORDER BY oid`, [functions])).rows
+      const before = await metadata()
+      expect(before).toHaveLength(4)
+      await db.exec(readFileSync(resolve('supabase/migrations/20261220000200_ediel_z04_utc_receipt.sql'),'utf8'))
+      expect(await metadata()).toEqual(before)
+      const zones = await db.query(`SELECT oid FROM pg_proc WHERE oid=ANY($1::regprocedure[])
+        AND 'TimeZone=UTC'=ANY(proconfig)`, [functions])
+      expect(zones.rows).toHaveLength(4)
+      await db.exec("SET LOCAL TIME ZONE '"+zone+"'")
+      const result = await (endpoint === 'automatic' ? automatic() : manual())
+      expect(result.error).toBeUndefined()
+      expect((await db.query<{TimeZone: string}>('show timezone')).rows[0].TimeZone).toBe(zone)
+      await db.exec("SET LOCAL TIME ZONE 'UTC'")
+      expect((await db.query('SELECT resulting_period=to_jsonb(p) ok FROM gridex_received_sources.normal_supply_activations a JOIN public.customer_supply_periods p ON p.id=a.period_id')).rows).toEqual([{ok:true}])
+    })
+  }
+})
