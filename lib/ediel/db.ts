@@ -7,8 +7,7 @@ import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { assertNoTgtLeakageInProductionInput } from '@/lib/ediel/core/productionGuards'
-import { getEdielAgtSupplier2026ACase } from '@/lib/ediel/testing/agtRegistry'
-import { findRulebookTestCase } from '@/lib/ediel/rulebook/testCaseMatcher'
+import { findRulebookTestCase, findSupplierAgtRun } from '@/lib/ediel/rulebook/testCaseMatcher'
 import { parseRulebookMessage } from '@/lib/ediel/rulebook/messageParser'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
 import type {
@@ -1085,7 +1084,7 @@ export async function createEdielTestRun(
   input: CreateEdielTestRunInput
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
-  const supplierCase = getEdielAgtSupplier2026ACase(input.testCaseCode)
+  const supplierCase = findSupplierAgtRun(input.testCaseCode)
   if (supplierCase && (input.roleCode !== supplierCase.roleCode
     || (input.environmentType ?? 'agt_test') !== 'agt_test'
     || input.testSuite !== supplierCase.suite
