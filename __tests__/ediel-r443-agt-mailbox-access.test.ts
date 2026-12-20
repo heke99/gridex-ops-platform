@@ -18,6 +18,11 @@ vi.mock("@/lib/ediel/orchestrator", () => ({ pollAndIngestEdielMailbox: io.poll 
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: {} }));
 import { pollAgtMailboxForCaseAction } from "@/app/admin/ediel/agt/actions";
 
+vi.mock("@/lib/ediel/systemTestSettings",()=>({requireEdielSystemTestRuntimeContext:async()=>({
+  companyId:"A",testSuite:"AGT",actorEdielId:"11111",testPortalEdielId:"22222",
+})}))
+const parties={raw_payload:"UNB+UNOC:3+22222:ZZ+11111:ZZ+261220:0900+A'UNH+1+PRODAT:D:96A:UN'BGM+Z04+1'UNT+3+1'UNZ+1+A'",
+  sender_ediel_id:"22222",receiver_ediel_id:"11111"}
 const testCase = getEdielAgtSupplier2026ACase("L1")!;
 const matching = { id: "run", company_id: "A", approval_version: testCase.approvalVersion, status: "running",
   environment: "test", environment_type: "agt_test", is_stale: false, actor_role: testCase.roleCode,
@@ -57,7 +62,7 @@ it("passes only a fixed pending signal and pins the run to the active company", 
 it("recovers a partial L2 draft sequence without recreating CONTRL", async () => {
   const fixture = getEdielAgtSupplier2026ACase("L2")!;
   io.runs.mockResolvedValue([{ ...matching, business_code: fixture.messageCode, test_case_code: fixture.testCaseCode }]);
-  const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
+  const source = { ...parties, id: "in", status: "received", created_at: "2026-12-20T09:00:01Z", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
     message_family: fixture.messageFamily, message_code: fixture.messageCode };
   io.source.mockResolvedValue(source);
   io.poll.mockResolvedValue([source]);
@@ -77,7 +82,7 @@ it("recovers a partial L2 draft sequence without recreating CONTRL", async () =>
 });
 it("restores a missing outbound link before acknowledging a completed AGT draft plan", async () => {
   io.runs.mockResolvedValue([{ ...matching, business_code: "Z04", test_case_code: "L2" }]);
-  const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
+  const source = { ...parties, id: "in", status: "received", created_at: "2026-12-20T09:00:01Z", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
     message_family: "PRODAT", message_code: "Z04" };
   io.source.mockResolvedValue(source);
   io.poll.mockResolvedValue([source]);
@@ -107,3 +112,23 @@ it("restores a missing outbound link before acknowledging a completed AGT draft 
   expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: "in",
     payload: expect.objectContaining({ agt: true, testRunId: "run", createdMessageIds: ["ack1", "ack2"] }) }));
 });
+
+it.each([false,true])("skips newer foreign and malformed mailbox entries before picking an L2 original (CRLF=%s)",async crlf=>{
+ const source={...parties,raw_payload:crlf ? parties.raw_payload.replaceAll("'", "'\r\n") : parties.raw_payload,
+    id:"in",company_id:"A",environment:"test",test_flag:1,status:"received",direction:"inbound",
+    created_at:"2026-12-20T09:00:01Z",message_family:"PRODAT",message_code:"Z04"}
+ io.runs.mockResolvedValue([{...matching,business_code:"Z04",test_case_code:"L2"}])
+ io.source.mockResolvedValue(source)
+ io.poll.mockResolvedValue([source,{...source,id:"bad",created_at:"2026-12-20T09:00:02Z",raw_payload:"malformed"},
+   {...source,id:"other",created_at:"2026-12-20T09:00:03Z",sender_ediel_id:"33333"}])
+ io.existing.mockResolvedValue([])
+ io.ack.mockRejectedValueOnce(new Error("matched correct original"))
+ const data=new FormData()
+ data.set("test_case_code","L2")
+ data.set("test_run_id","run")
+ await expect(pollAgtMailboxForCaseAction(data)).rejects.toThrow("matched correct original")
+ // The owner and response reconciler both check the link. The real DB
+ // adapter reuses a matching existing link on the second call.
+ expect(io.attach.mock.calls.map(([p])=>[p.edielMessageId,p.testRunId,p.companyId]))
+   .toEqual([["in","run","A"],["in","run","A"]])
+})

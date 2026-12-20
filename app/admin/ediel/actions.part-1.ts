@@ -1056,69 +1056,13 @@ export async function cancelEdielMessageAction(formData: FormData) {
   revalidateEdiel(edielMessageId);
 }
 
-export async function safeDeleteFromTable(tableName: string, ids: string[]) {
-  if (ids.length === 0) return;
-
-  const { error } = await supabaseService
-    .from(tableName)
-    .delete()
-    .in("ediel_message_id", ids);
-
-  if (error && error.code !== "42P01" && error.code !== "42703") {
-    throw error;
-  }
-}
-
-export async function deleteEdielMessagesByIds(params: {
-  actorUserId: string;
-  messageIds: string[];
-  reason: string;
-}) {
-  const messageIds = Array.from(new Set(params.messageIds.filter(Boolean)));
-  if (messageIds.length === 0) return;
-
-  await safeDeleteFromTable("ediel_test_run_messages", messageIds);
-  await safeDeleteFromTable("ediel_message_events", messageIds);
-  await safeDeleteFromTable("ediel_inbound_cases", messageIds);
-
-  const { error } = await supabaseService
-    .from("ediel_messages")
-    .delete()
-    .in("id", messageIds);
-
-  if (error) throw error;
-}
-
+// Keep stale form submissions behind the same company access check.
+// Deleting foreign-key dependents in separate requests can destroy evidence
+// even if the final delete is rejected by retention or a concurrent change.
 export async function deleteEdielMessageAction(formData: FormData) {
   const context = await requireEdielWriteActionAccess();
-  const edielMessageId = formString(formData.get("edielMessageId"));
-
-  if (!edielMessageId) throw new Error("edielMessageId saknas");
-
-  const message = await requireScopedEdielMessageForAction(
-    edielMessageId,
-    context,
-  );
-  const companyId = message.company_id ?? null;
-
-  let relatedQuery = supabaseService
-    .from("ediel_messages")
-    .select("id")
-    .or(`id.eq.${edielMessageId},related_message_id.eq.${edielMessageId}`);
-
-  if (companyId) {
-    relatedQuery = relatedQuery.eq("company_id", companyId);
-  }
-
-  const { data: relatedRows, error: relatedError } = await relatedQuery;
-
-  if (relatedError) throw relatedError;
-
-  await deleteEdielMessagesByIds({
-    actorUserId: context.userId,
-    messageIds: (relatedRows ?? []).map((row: { id: string }) => String(row.id)),
-    reason: "Raderad från /admin/ediel/messages.",
-  });
-
-  revalidateEdiel(edielMessageId);
+  const id = formString(formData.get("edielMessageId"));
+  if (!id) throw new Error("Meddelandets id saknas.");
+  await requireScopedEdielMessageForAction(id, context);
+  throw new Error("Direktradering är spärrad. Använd beslutad gallring av meddelandeinnehåll.");
 }
