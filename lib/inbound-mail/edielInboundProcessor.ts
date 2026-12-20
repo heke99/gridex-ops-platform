@@ -1,6 +1,7 @@
 import { holdUnattributedPackaging } from './unattributedPackagingHold'
 import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { prepareDuplicate103Response } from '@/lib/ediel/inbound/duplicateResponses'
 import { InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
 import { unpackInboundSmimeIfNeeded } from '@/lib/ediel/transport/smime'
@@ -195,6 +196,8 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
 }
 
 async function observeInterchangeService(input: {
+  packagingPlanAt?: Date
+  packagingMailboxId?: string | null
   verifiedImap: { id: unknown; sender: unknown; reference: unknown } | null
   inboundEmailMessageId: string
   environment: EdielEnvironment
@@ -214,7 +217,7 @@ async function observeInterchangeService(input: {
   const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
   const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
   const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
-    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1' })
+    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1', createdAt: input.packagingPlanAt })
   return {
     version: 1,
     findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
@@ -225,7 +228,13 @@ async function observeInterchangeService(input: {
         // bytes and hash. It is sent through the technical endpoint's CONTRL in S2,
         // whose outcome follows the same active service checks.
         rawPayload: plan.rawPayload, rawPayloadSha256: createHash('sha256').update(plan.rawPayload, 'utf8').digest('hex'),
-        dispatch: 'technical_endpoint_contrl' }
+        dispatch: 'technical_endpoint_contrl',
+        ...(input.packagingPlanAt ? {
+          plannedAt: input.packagingPlanAt.toISOString(),
+          mailboxId: input.packagingMailboxId ?? null,
+          sourceSha256: createHash('sha256').update(input.parsed.rawPayload).digest('hex'),
+          environment: input.environment,
+        } : {}) }
       : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
   }
 }
@@ -546,9 +555,21 @@ export async function processInboundEmailMessage(input: {
   // V2-BLANDADE: a company-bound child of a split interchange has no interchange
   // of its own; the ombud checks and the CONTRL plan stay with the parent row.
   const splitParentId = text(row.split_parent_id)
+  // The transport reference is stable per original. Recreate a retained
+  // packaging plan at its original time, never from a new wall clock.
+  const packagingReview = requiresUtiltsPackagingReview(parsed.rawPayload)
+  const priorService = objectValue(objectValue(row.match_payload).interchangeService)
+  const priorPlan = objectValue(priorService.ombudContrl)
+  const retained = priorPlan.status === 'planned' || priorPlan.sent === true || priorPlan.rawPayload !== undefined
+  const packagingPlanAt = retained ? new Date(text(priorPlan.plannedAt) ?? '') : new Date()
+  if (retained && (!packagingReview || splitParentId || !Number.isFinite(packagingPlanAt.getTime()))) {
+    throw new Error('inbound_packaging_source_changed')
+  }
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
     : await observeInterchangeService({
+      packagingPlanAt: packagingReview ? packagingPlanAt : undefined,
+      packagingMailboxId: text(row.mailbox_id),
       // Recovery verifies the protected ACK separately. Its encrypted IMAP original
       // has no clear UNB keys. Still require a successful duplicate lookup.
       verifiedImap: retainedImapMime.kind === 'verified' && !recovery
@@ -560,7 +581,12 @@ export async function processInboundEmailMessage(input: {
   // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
   // A packaging conflict cannot authorize a child, a tenant or a business effect.
   const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
-  if (reuseUnavailable || requiresUtiltsPackagingReview(parsed.rawPayload)) {
+  // Re-run current service checks and verify the whole persisted plan, including
+  // source hash and delivery state. A legacy or changed plan needs manual review.
+  if (retained && !isDeepStrictEqual(priorService, interchangeService)) {
+    throw new Error('inbound_packaging_source_changed')
+  }
+  if (reuseUnavailable || packagingReview) {
     if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
     // An attributed original stays under its existing custody. For an
     // unassigned original compare the version read before planning the ACK.
