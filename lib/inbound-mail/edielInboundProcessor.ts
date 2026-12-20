@@ -195,6 +195,8 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
 }
 
 async function observeInterchangeService(input: {
+  packagingPlanAt?: Date
+  packagingMailboxId?: string | null
   verifiedImap: { id: unknown; sender: unknown; reference: unknown } | null
   inboundEmailMessageId: string
   environment: EdielEnvironment
@@ -214,7 +216,7 @@ async function observeInterchangeService(input: {
   const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
   const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
   const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
-    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1' })
+    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1', createdAt: input.packagingPlanAt })
   return {
     version: 1,
     findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
@@ -225,7 +227,13 @@ async function observeInterchangeService(input: {
         // bytes and hash. It is sent through the technical endpoint's CONTRL in S2,
         // whose outcome follows the same active service checks.
         rawPayload: plan.rawPayload, rawPayloadSha256: createHash('sha256').update(plan.rawPayload, 'utf8').digest('hex'),
-        dispatch: 'technical_endpoint_contrl' }
+        dispatch: 'technical_endpoint_contrl',
+        ...(input.packagingPlanAt ? {
+          plannedAt: input.packagingPlanAt.toISOString(),
+          mailboxId: input.packagingMailboxId ?? null,
+          sourceSha256: createHash('sha256').update(input.parsed.rawPayload).digest('hex'),
+          environment: input.environment,
+        } : {}) }
       : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
   }
 }
@@ -315,6 +323,16 @@ export async function processInboundEmailMessage(input: {
     environment: text(row.environment),
     binding: input.testCenterTenantBinding,
   })
+
+  // An existing packaging plan belongs to the original. Even an early MIME,
+  // DSN or environment hold would replace match_payload and erase that plan.
+  // Never rebuild, dispatch or authorize a retained reply during reprocessing.
+  const priorService = objectValue(objectValue(row.match_payload).interchangeService)
+  const priorPlan = objectValue(priorService.ombudContrl)
+  if (priorPlan.status === 'planned' || priorPlan.sent === true || priorPlan.rawPayload !== undefined) {
+    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
 
   // A born technical-only original never acquires business authority when a
   // later registry lookup would resolve its legal party. Read before matchers.
@@ -546,9 +564,12 @@ export async function processInboundEmailMessage(input: {
   // V2-BLANDADE: a company-bound child of a split interchange has no interchange
   // of its own; the ombud checks and the CONTRL plan stay with the parent row.
   const splitParentId = text(row.split_parent_id)
+  const packagingReview = requiresUtiltsPackagingReview(parsed.rawPayload)
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
     : await observeInterchangeService({
+      packagingPlanAt: packagingReview ? new Date() : undefined,
+      packagingMailboxId: text(row.mailbox_id),
       // Recovery verifies the protected ACK separately. Its encrypted IMAP original
       // has no clear UNB keys. Still require a successful duplicate lookup.
       verifiedImap: retainedImapMime.kind === 'verified' && !recovery
@@ -560,7 +581,7 @@ export async function processInboundEmailMessage(input: {
   // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
   // A packaging conflict cannot authorize a child, a tenant or a business effect.
   const reuseUnavailable = 'reuseUnavailable' in interchangeService && interchangeService.reuseUnavailable === true
-  if (reuseUnavailable || requiresUtiltsPackagingReview(parsed.rawPayload)) {
+  if (reuseUnavailable || packagingReview) {
     if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
     // An attributed original stays under its existing custody. For an
     // unassigned original compare the version read before planning the ACK.
