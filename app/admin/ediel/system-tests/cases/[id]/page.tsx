@@ -1444,11 +1444,15 @@ export default async function SystemTestCasePage({
                                         edielMessageId={message.id}
                                         linkId={link.id}
                                       />
+                                      {runtimeSuiteForCase === "TGT" && message.direction === "outbound" &&
+                                      message.environment === "test" && message.test_flag === 1 &&
+                                      ["draft", "prepared", "queued"].includes(message.status) ? (
                                       <SoftDeleteMessageForm
                                         testRunId={evaluation.testRun.id}
                                         testCaseCode={testCase.testCaseCode}
                                         edielMessageId={message.id}
                                       />
+                                      ) : null}
                                     </div>
                                   </details>
                                 ) : null}
