@@ -1,5 +1,6 @@
 // Extracted from document-actions.ts; keep public imports on the facade module.
 import { customerCalendarE73Selection } from '@/lib/ediel/flows/e73CustomerCalendar'
+import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -16,9 +17,14 @@ import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCo
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
+import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
+
+function isPdfUpload(file: File): boolean {
+  return String(file.type ?? '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name ?? '')
+}
 
 export async function uploadCustomerAuthorizationDocumentAction(
   _previousState: UploadCustomerAuthorizationDocumentActionState,
@@ -317,6 +323,26 @@ export async function uploadCustomerAuthorizationDocumentAction(
     resolvedPowerOfAttorneyBlockers = blockerResult.resolved
   }
 
+  // Plan §11 (phase 1): like the intake upload, a signed fullmakt PDF uploaded
+  // on the card is archived at once under the company-bound fullmakt key
+  // (companies/<company>/customers/<customer>/powers-of-attorney/<poa>/) with
+  // its sha256; ensurePoaPdfArchive copies the original bytes. A failure keeps
+  // the upload, is shown and audited, and the grid-owner send archives again.
+  let poaArchive: { path: string; sha256: string } | null = null
+  let poaArchiveError: string | null = null
+  if (markAsSigned && savedPowerOfAttorneyId && isPdfUpload(fileValue)) {
+    try {
+      const archived = await ensurePoaPdfArchive({
+        companyId: actionContext.companyId,
+        customerId,
+        powerOfAttorneyId: savedPowerOfAttorneyId,
+      })
+      poaArchive = { path: archived.path, sha256: createHash('sha256').update(archived.pdf).digest('hex') }
+    } catch (error) {
+      poaArchiveError = error instanceof Error ? error.message : String(error)
+    }
+  }
+
   const automationDecision = await resolveUploadAutomationDecision({
     supabase,
     customerId,
@@ -333,6 +359,11 @@ export async function uploadCustomerAuthorizationDocumentAction(
     autoSendRequestsAfterSignedFullmakt,
     autoSendRequestsAfterUploadedFullmakt,
   })
+  if (poaArchiveError) {
+    automationDecision.warnings.push(
+      `Fullmaktens PDF kunde inte arkiveras ännu (${poaArchiveError}). Den arkiveras igen innan den skickas till nätägaren.`
+    )
+  }
 
   const archivedDocumentIds: string[] = []
   const revokedPowerOfAttorneyIds: string[] = []
@@ -477,6 +508,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
       linkedPowerOfAttorneyId: savedPowerOfAttorneyId,
       authorizationScopeId,
       resolvedPowerOfAttorneyBlockers,
+      fileChecksum,
+      poaArchivePath: poaArchive?.path ?? null,
+      poaArchiveSha256: poaArchive?.sha256 ?? null,
+      poaArchiveError,
       archivedDocumentIds,
       revokedPowerOfAttorneyIds,
       createdGridOwnerRequestIds,
