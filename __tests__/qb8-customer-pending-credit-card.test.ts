@@ -92,7 +92,7 @@ describe('QB8-2 kredit till nästa faktura på kundkortet', () => {
     io.rows.set(`${companyA}/${customer}`, [{ ...pending, deductible: false }, done])
     const html = await render({ companyId: companyA })
     expect(html).toMatch(/customer-pending-credit-total">0,00 kr</)
-    expect(html).toContain('Dras inte av automatiskt (originalfakturan skickades inte via Capway)')
+    expect(html).toContain('Dras inte av automatiskt (originalfakturan skickades varken via Capway eller i en fakturafil)')
   })
 
   it('visar ett läsfel eller en ej driftsatt läsfunktion i kortet utan att visa ett delvis saldo', async () => {

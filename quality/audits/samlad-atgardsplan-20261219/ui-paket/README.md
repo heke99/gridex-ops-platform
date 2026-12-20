@@ -39,6 +39,7 @@
 | 14 | `14-move-out-poa-rights` | Ingen patch behövs. Flyttfullmaktens rättigheter (ägarbeslut 2026-12-19, migration `20261219590000`) och texter ligger i olåsta filer: `poaPurposes.ts`, `fullmaktPdf.ts` (layout 4), partnerns `poaScope.ts`/`openApi.ts`, registret, kundkortets juridiska kort. Låsta sidor visar bara fasta bytesomfattningar (`app/sign/contract/[token]/page.tsx` med `ONLINE_POA_SCOPES`) eller skapar inga flyttfullmakter (`app/admin/customers/[id]/document-actions.part-2.ts`, #1567) | – | `__tests__/partner-poa-rights.test.ts`, `__tests__/poa-purpose-text.test.ts`, `__tests__/site-process-move-out-authorization.test.ts` | – |
 | 15 | `15-poa-followups` | Länk "Fullmakter" i portalens navigering | #1489, #1522 (`app/portal/layout.tsx`) | se paketets tester | `git apply --check` |
 | 17 | `17-contract-terms` | Fält för uppsägning i dagar i kundkortets avtalsformulär, tolkning i åtgärden och typ | #1489, #1522 (`ContractForms.tsx`) | se paketets tester | `git apply --check` |
+| 18 | `18-invoice-wave2` | Knappen "Ladda ner faktura (PDF)" på portalens fakturasida när frysta rader finns; kombineras med 04 (olika delar av sidan) | #1489, #1522 (`app/(portal-detail)/portal/fakturor/[id]/page.tsx`) | `__tests__/portal-invoice-scalar-retired-copy.test.ts` | `git apply --check` |
 
 `lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
 (07) är inte låsta men ligger i patcharna eftersom ändringen inte fungerar eller

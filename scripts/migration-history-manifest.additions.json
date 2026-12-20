@@ -590,6 +590,8 @@
     "20261219610000_withdrawal_late_attempt_task.sql": "92d0764c4c72e9e75e5daae64475b4cee2d814deab8eb549d3d27e8f4309ec0c",
     "20261219611000_seed_withdrawal_and_contract_delivery_templates.sql": "2add06c23796830ba732692285b61bb33bbd3c5858aef2bf0b37ec0e93d9dc95",
     "20261219620000_contract_term_single_source.sql": "e74af60fcd33678810d50a7081037bd79fdc0c8c9cd4adf0027e5846ea6f168e",
-    "20261219600000_poa_signing_link_resolves_blockers.sql": "2a25a5334b4c76d490f2bdde9f99f078259e24a6bfc511993ee9ffc52b8e8676"
+    "20261219600000_poa_signing_link_resolves_blockers.sql": "2a25a5334b4c76d490f2bdde9f99f078259e24a6bfc511993ee9ffc52b8e8676",
+    "20261219640000_meter_value_billed_once.sql": "9638ab28f3b0a6ca3caa37a4111a37e065eb563898aea5dd7ac961867e348732",
+    "20261219641000_invoice_file_credit_deduction.sql": "88a2faa982a3f3187a2fc060e0cbd038bf557ddfa96122fd8cef220717c6cf4a"
   }
 }

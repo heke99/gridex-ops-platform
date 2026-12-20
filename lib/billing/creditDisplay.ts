@@ -70,7 +70,7 @@ export function creditCapExceededMessage(maxIncVat: number | null, currency?: st
 /** Status of a credit note on the customer card. */
 export function pendingCreditStatusText(note: { remainingIncVat: number; deductedIncVat: number; deductible: boolean }): string {
   if (note.remainingIncVat <= 0) return 'Helt avdragen'
-  if (!note.deductible) return 'Dras inte av automatiskt (originalfakturan skickades inte via Capway)'
+  if (!note.deductible) return 'Dras inte av automatiskt (originalfakturan skickades varken via Capway eller i en fakturafil)'
   return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
 }
 
