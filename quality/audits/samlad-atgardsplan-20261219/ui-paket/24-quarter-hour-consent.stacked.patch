@@ -1,0 +1,214 @@
+diff --git a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.part-2.ts
+index d50c879a21..911ccf6098 100644
+--- a/app/admin/customers/actions.part-2.ts
++++ b/app/admin/customers/actions.part-2.ts
+@@ -30,7 +30,7 @@ import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocume
+ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
+ import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
+ import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
+-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
++import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
+ 
+ export async function uploadCustomerIntakeDocuments(params: {
+   companyId: string;
+@@ -802,9 +802,14 @@ export async function createCustomerGraph(
+     : params.contractStatus === "draft" ? "draft" : "pending_signature";
+   const contractStatus = requestedStatus;
+   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
+-  // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
++  // G2-DYNPRIS-SAMTYCKE (owner decision 2026-12-20): an uploaded signed agreement
++  // priced or settled per quarter-hour (or hour), whatever its type, needs the
+   // staff confirmation before anything is created.
+-  if (hasSignedAgreement && hasContract && isDynamicPriceContract(contractType) && params.dynamicPriceConsentConfirmed !== true) {
++  const quarterHourPriceConsentRequired = requiresQuarterHourPriceConsent({
++    contractType,
++    pricingSnapshots: [offer?.commercial_snapshot ?? null, offer?.version_snapshot?.pricing_snapshot ?? null],
++  });
++  if (hasSignedAgreement && hasContract && quarterHourPriceConsentRequired && params.dynamicPriceConsentConfirmed !== true) {
+     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
+   }
+   const signedScopes = params.signedPowerOfAttorneyFile
+diff --git a/app/admin/customers/intake/page.tsx b/app/admin/customers/intake/page.tsx
+index 8887b21b19..27355902b3 100644
+--- a/app/admin/customers/intake/page.tsx
++++ b/app/admin/customers/intake/page.tsx
+@@ -13,6 +13,7 @@ import {
+   listPriceAreas,
+ } from "@/lib/masterdata/db";
+ import { listContractOffers } from "@/lib/customer-contracts/db";
++import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
+ import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
+ import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
+ import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from "@/lib/admin/actionPresentation";
+@@ -134,6 +135,11 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
+     default_binding_months: offer.default_binding_months,
+     default_notice_months: offer.default_notice_months,
+     optional_fee_lines: offer.optional_fee_lines,
++    // Owner decision 2026-12-20: the offer's price or settlement per quarter-hour needs the consent.
++    quarter_hour_price_consent_required: requiresQuarterHourPriceConsent({
++      contractType: offer.contract_type,
++      pricingSnapshots: [offer.commercial_snapshot ?? null, offer.version_snapshot?.pricing_snapshot ?? null],
++    }),
+   }));
+ 
+   return (
+diff --git a/app/sign/contract/[token]/page.tsx b/app/sign/contract/[token]/page.tsx
+index ba44099e14..b95d19321d 100644
+--- a/app/sign/contract/[token]/page.tsx
++++ b/app/sign/contract/[token]/page.tsx
+@@ -1,8 +1,8 @@
+-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+ import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
+ import type { Metadata } from 'next'
+ import {
+   frozenPriceSummary,
++  loadOnlineSignaturePriceConsent,
+   loadOnlineSignatureReceipt,
+   loadOnlineSignaturePoaTerms,
+   loadOnlineSignaturePoaValidity,
+@@ -23,6 +23,8 @@ import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+ import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
+ import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
+ import { POA_PURPOSE_INTRO, poaPurposeLabels } from '@/lib/customers/poaPurposes'
++import { QUARTER_HOUR_PRICE_CONSENT_HEADING, QUARTER_HOUR_PRICE_CONSENT_LABEL } from '@/lib/pricing/quarterHourPriceConsent'
++import { quarterHourPriceConsentSummary } from '@/lib/customer-contracts/contractDocumentTerms'
+ 
+ const CONFIRMATION_TEXT = {
+   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
+@@ -147,6 +149,11 @@ export default async function ContractSigningPage({
+   const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
+   // 6B: only the masked personal number reaches the page; unreadable shows nothing.
+   const identityView = await optional(() => loadSigningIdentityView(receipt))
++  // Owner decision 2026-12-20: every contract priced or settled per quarter-hour (or hour), whatever
++  // its type, is signed only with the consent; the signed receipt shows it (version and time).
++  // Not optional before signing: an unread requirement must not hide the checkbox.
++  const priceConsent = await loadOnlineSignaturePriceConsent(receipt)
++  const priceConsentSummary = quarterHourPriceConsentSummary(priceConsent.consent)
+   const acceptedIds = signedChoices
+     ? new Set([...signedChoices.sections.accepted, ...signedChoices.sections.information,
+         ...(signedChoices.sections.powerOfAttorney?.document ? [signedChoices.sections.powerOfAttorney.document] : [])].map((version) => version.id))
+@@ -286,6 +293,9 @@ export default async function ContractSigningPage({
+             <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
+               Gå till Mina sidor
+             </a>
++            {priceConsentSummary ? (
++              <p className="mt-3 text-sm leading-6 text-emerald-900">{priceConsentSummary}</p>
++            ) : null}
+             {receipt.signature_snapshot_sha256 ? (
+               <p className="mt-3 break-all text-xs text-emerald-800">
+                 Kontrollkod för signeringen: {receipt.signature_snapshot_sha256}
+@@ -313,16 +323,16 @@ export default async function ContractSigningPage({
+             <form action={signContractAction} className="mt-5">
+               <input type="hidden" name="token" value={token} />
+               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
+-              {isDynamicPriceContract(receipt.contract_type) ? (
++              {priceConsent.required ? (
+                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+-                  <legend className="px-1 font-semibold">Avtal med dynamiskt elpris – risker</legend>
++                  <legend className="px-1 font-semibold">{QUARTER_HOUR_PRICE_CONSENT_HEADING} – risker</legend>
+                   <input type="hidden" name="dynamic_price_risk_version" value={DYNAMIC_PRICE_RISK_VERSION} />
+                   <ul className="list-disc space-y-1 pl-5">
+                     {DYNAMIC_PRICE_RISK_INFORMATION.map((line) => <li key={line}>{line}</li>)}
+                   </ul>
+                   <label className="mt-3 flex items-start gap-3">
+                     <input type="checkbox" name="dynamic_price_consent" value="yes" required className="mt-1 size-4 shrink-0" />
+-                    <span>Jag har tagit del av informationen om riskerna och samtycker särskilt till ett avtal med dynamiskt elpris.</span>
++                    <span>{QUARTER_HOUR_PRICE_CONSENT_LABEL}</span>
+                   </label>
+                 </fieldset>
+               ) : null}
+diff --git a/components/admin/customers/CustomerIntakeForm.tsx b/components/admin/customers/CustomerIntakeForm.tsx
+index bc1501a105..5d90bf83d5 100644
+--- a/components/admin/customers/CustomerIntakeForm.tsx
++++ b/components/admin/customers/CustomerIntakeForm.tsx
+@@ -47,6 +47,8 @@ type ContractOfferOption = {
+   break_fee_sek: number | null;
+   green_fee_mode: "none" | "sek_month" | "ore_per_kwh";
+   green_fee_value: number | null;
++  /** Owner decision 2026-12-20: the offer is priced or settled per quarter-hour (or hour). */
++  quarter_hour_price_consent_required?: boolean;
+   default_binding_months: number | null;
+   default_notice_months: number | null;
+   optional_fee_lines: Array<Record<string, unknown>> | null;
+@@ -105,11 +107,13 @@ const SIGNING_METHOD_HINTS: Record<(typeof SIGNING_METHOD_ORDER)[number], string
+ function ContractSigningMethodFields({
+   state,
+   offerTypes,
++  offerPriceConsent,
+   customerEmail,
+   canUploadSigned,
+ }: {
+   state: IntakeActionState;
+   offerTypes: Record<string, string>;
++  offerPriceConsent?: Record<string, boolean>;
+   customerEmail: string;
+   canUploadSigned: boolean;
+ }) {
+@@ -191,6 +195,7 @@ function ContractSigningMethodFields({
+             typeFieldNames={["contractTypeOverride"]}
+             offerFieldName="contractOfferId"
+             offerTypes={offerTypes}
++            offerPriceConsent={offerPriceConsent}
+             error={state.fieldErrors.dynamicPriceConsent ?? null}
+           />
+         </div>
+@@ -1119,6 +1124,7 @@ export default function CustomerIntakeForm({
+                 customerEmail={customerEmail}
+                 canUploadSigned={nextStepAccess.canUploadSignedContract === true}
+                 offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))}
++                offerPriceConsent={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.quarter_hour_price_consent_required === true]))}
+               />
+             </>
+           ) : null}
+diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
+index 5cc50a882d..0f2741bbae 100644
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -1,6 +1,7 @@
+ // components/admin/customers/contracts/ContractForms.tsx
+ import Link from "next/link";
+ import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
++import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
+ import type { OutboundRequestRow } from "@/lib/cis/types";
+ import type {
+   ContractOfferRow,
+@@ -1150,7 +1151,15 @@ export function CreateFromOfferForm({
+ 
+         <SectionCard title="Grunduppgifter">
+           <div className="grid gap-4 md:grid-cols-2">
+-            <SigningMethodFieldset contractType={offer.contract_type} />
++            <SigningMethodFieldset
++              contractType={offer.contract_type}
++              offerFieldName="contract_offer_id"
++              // Owner decision 2026-12-20: the offer's price or settlement per quarter-hour needs the consent.
++              offerPriceConsent={{ [offer.id]: requiresQuarterHourPriceConsent({
++                contractType: offer.contract_type,
++                pricingSnapshots: [offer.commercial_snapshot ?? null, offer.version_snapshot?.pricing_snapshot ?? null],
++              }) }}
++            />
+ 
+             <Field label="Anläggning">
+               <select
+@@ -1275,7 +1284,12 @@ export function CreateManualContractForm({
+ 
+ // Required staff choice of how a new contract is signed. The server validates
+ // the choice, the PDF and the date (resolveContractSigningChoice).
+-function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?: string | null; typeFieldNames?: string[] }) {
++function SigningMethodFieldset({ contractType, typeFieldNames, offerFieldName, offerPriceConsent }: {
++  contractType?: string | null;
++  typeFieldNames?: string[];
++  offerFieldName?: string;
++  offerPriceConsent?: Record<string, boolean>;
++}) {
+   const today = todayInStockholm();
+   return (
+     <fieldset className="space-y-2 text-sm md:col-span-2">
+@@ -1300,7 +1314,7 @@ function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?
+           <span className="text-slate-700">Signeringsdatum</span>
+           <input type="date" name="signed_date" defaultValue={today} max={today} className={inputClassName()} />
+         </label>
+-        <DynamicPriceConsentField name="dynamic_price_consent" contractType={contractType} typeFieldNames={typeFieldNames} />
++        <DynamicPriceConsentField name="dynamic_price_consent" contractType={contractType} typeFieldNames={typeFieldNames} offerFieldName={offerFieldName} offerPriceConsent={offerPriceConsent} />
+         <p className="text-xs text-slate-600 md:col-span-2">
+           Fil och datum krävs endast när kunden redan har signerat. &quot;Skicka avtal för signering&quot; skickar signeringslänken automatiskt till kundens e-post.
+         </p>

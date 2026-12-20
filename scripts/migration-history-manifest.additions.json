@@ -596,6 +596,7 @@
     "20261219650000_gdpr_staff_dates_stockholm_day.sql": "1f6248769aba37d9a82d79c8d36ab4196e53850257c461ff3aac47420df65b42",
     "20261219660000_credit_deduction_all_delivery_paths.sql": "c5720897145d88e027d6931958c84c53b8653da883dce28e5822f5417079927c",
     "20261219690000_manual_credit_deduction_approval.sql": "4d9997a66b577cd3a2680976fe6c078afd99bc49cd9e951246e4efe9ddebaa38",
+    "20261219700000_quarter_hour_price_consent_rule.sql": "1783e2bae719d4dbe6222cd2ba67988a97a0f4f51c3a7f2166e9ecbf61726619",
     "20261219670000_contract_binding_from_supply_start.sql": "854e5e38e4a27276767f4351e9f8bafd014c1af368b23fb9269b290d93d74dcf",
     "20261219710000_email_readiness_contract_delivery_mails.sql": "3ea66856516185deac4f4ca5029adf8c3f81f7b8a679e607117f747a62cd978b"
   }

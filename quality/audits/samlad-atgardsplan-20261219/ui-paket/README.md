@@ -44,6 +44,7 @@
 | 20 | `20-api-ops-parts` | Valfria fält `dynamic_price_consent` och `grid_agreement_holder` i webbens ansökningsschema | Ingen (tillämpad direkt 2026-12-20) | `__tests__/avt-087-091-094-website-application-route.test.ts` | — |
 | 22 | `22-grid-owner-full-poa` | Hela arkiverade fullmakten, byte-identisk och hashkontrollerad, plus signeringsbevis med rå IP i mejlet till nätägaren; utlämningen loggas. Fullständig ändring för överföring till main (filerna är olåsta och redan tillämpade i grenen) | Ingen (tillämpad direkt 2026-12-20) | `__tests__/poa-grid-owner-full-fullmakt-{queue,send}.test.ts` | — |
 | 23 | `23-binding-portal-select` | Portalens avtalsfråga läser faktisk/bekräftad leveransstart och `binding_start_basis`, så att bindningsslutet följer leveransstarten (`lib/customer-portal/db.ts`, `types.ts`) | #1489, #1522 | `__tests__/contract-binding-supply-start-*.test.ts` | — |
+| 24 | `24-quarter-hour-consent` | Samtyckesrutan för kvartspris på signeringssidan, i `actions.part-2.ts`, intagsformuläret och `ContractForms.tsx` | #1489, #1522 (signeringssidan), #1567 | `__tests__/qb22-quarter-hour-*.test.ts` | Signeringssidans tester behöver följdändring, se nedan |
 | 25 | `25-remainders` | Scopekontroll i `document-actions.part-2.ts`; `move_out` i portal-API:ts scopes-enum (källa och release 2026-12-19.1). Variant `.pr1567.patch` för #1567:s huvud | #1567 (OpenAPI-delen: olåst men utanför agentens filer) | `__tests__/admin-poa-upload-posted-scopes.test.ts`, `portal-poa-move-out-scopes.test.ts` | — |
 
 `lib/admin/navigation.ts` (08) och `components/admin/customers/contracts/actions.ts`
@@ -93,3 +94,10 @@ deras versioner av filerna här lika, så `.pr1489` och `.pr1522` är utbytbara.
 - H36 F013 (kompletteringar från läs-/fakturakonton), H20 (avtalsbehörighet per
   bolag) och H53 är behörighetslogik och migrationer, inte gränssnitt; de ingår
   inte här.
+
+### Ordning och staplade varianter (2026-12-20)
+
+Varje `.main.patch` gäller var för sig mot grenen. Tillämpas alla i nummerordning (01–25, utom 17b, 20 och 22 som redan finns i grenen) krockar 10 med 08, 17 med 07 och 24 med 11. Använd då `10-…stacked.patch`, `17-…stacked.patch` och `24-…stacked.patch`, som bygger på de föregående patcharna. Hela serien gav ren typkontroll.
+
+Signeringssidans tester (`sign-contract-page-E02/E04/E06/E07`, `scenario-sign-poa-address-receipt`, `ops-1711-74-sign-outcome-unknown`, `signature-receipt-read-error`) går inte igenom med patch 11 och 24 tillämpade: de saknar `server-only`-mock, `loadOnlineSignaturePriceConsent` i mocken och räknar sidans databasanrop exakt. Följdändring av testerna pågår.
+

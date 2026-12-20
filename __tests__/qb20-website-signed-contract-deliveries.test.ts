@@ -28,7 +28,7 @@ vi.mock('@/lib/supabase/service', () => {
       return { data: rows, error: null }
     }
     const query: any = {
-      select: () => query, not: () => query,
+      select: () => query, not: () => query, is: () => query, order: () => query, limit: () => query,
       eq: (key: string, value: unknown) => { filters.push([key, value]); return query },
       maybeSingle: async () => ({ data: run().data[0] ?? null, error: null }),
       single: async () => { const rows = run().data; return rows.length === 1 ? { data: rows[0], error: null } : { data: null, error: { message: `single ${table}` } } },
@@ -45,7 +45,7 @@ const companies = { A: '00000000-0000-4000-8000-0000000000a1', B: '00000000-0000
 const hash = (letter: string) => createHash('sha256').update(letter).digest('hex')
 
 function seed() {
-  io.rows = { companies: [], company_email_settings: [], tenant_legal_profiles: [], customer_contracts: [], contract_price_snapshots: [], customer_contract_documents: [] }
+  io.rows = { companies: [], company_email_settings: [], tenant_legal_profiles: [], customer_contracts: [], contract_price_snapshots: [], customer_contract_documents: [], customer_legal_records: [] }
   for (const [letter, companyId] of Object.entries(companies)) {
     io.rows.companies.push({ id: companyId, name: `Elbolaget ${letter}`, support_email: `kundservice@${letter.toLowerCase()}.test` })
     io.rows.customer_contracts.push({ id: `contract-${letter}`, company_id: companyId, customer_id: `customer-${letter}`, contract_price_snapshot_id: `snapshot-${letter}`, document_sha256: hash(letter) })

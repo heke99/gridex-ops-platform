@@ -48,6 +48,8 @@ const receipt: OnlineSignatureReceipt = { request_id: 'synthetic-request', compa
 beforeEach(() => {
   io.mail = []; io.writes = []; io.downloads = []; io.blob = originalPdf; io.bindRace = false
   io.rows = {
+    // No recorded quarter-hour price consent: a monthly contract needs none.
+    customer_legal_records: [],
     customer_contracts: [{ id: CONTRACT, company_id: COMPANY, withdrawal_deadline_at: null, document_sha256: HASH, tenant_communication_snapshot_sha256: 'a'.repeat(64), signature_snapshot: { recipient_email: 'original-signer@example.invalid', customer_identity_snapshot: { full_name: 'Original signer name' } } }],
     // No early-start evidence: the confirmation states that none was requested.
     customer_contract_evidence: [],
