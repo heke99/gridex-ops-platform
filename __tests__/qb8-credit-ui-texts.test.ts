@@ -84,7 +84,7 @@ describe('QB8 gemensamma texter för kredit, avdrag och att betala', () => {
     const html = plain(renderToStaticMarkup(createElement(CustomerPendingCreditView, { state: { kind: 'ready', balance: {
       pendingIncVat: 20, notes: [{ creditNoteId: 'n', creditNumber: 'KR-000002', issuedAt: '2026-12-02T10:00:00Z',
         originalInvoiceId: 'o', originalInvoiceNumber: 'F-1001', noteAmountIncVat: 375, deductedIncVat: 355, remainingIncVat: 20,
-        deductible: true, allocations: [] }] } } })))
+        deductible: true, deductionState: 'automatic', approval: null, approvalWithdrawable: true, allocations: [] }] } } })))
     expect(html).toContain('Kredit till nästa faktura')
     expect(html).toContain('>Kvarstående att dra av</th>')
     expect(html).toContain(pendingCreditStatusText({ remainingIncVat: 20, deductedIncVat: 355, deductible: true }))

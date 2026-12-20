@@ -7,6 +7,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ calls: [] as Array<{ name: string; args: Row }>, rows: new Map<string, Row[]>(),
   error: null as null | { code?: string; message?: string } }))
+vi.mock('server-only', () => ({}))
+// QB22: no note here awaits review, so the viewer's approval right is never read.
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminAccess: async () => { throw new Error('not expected') }, isPlatformAdminContext: () => false,
+}))
+vi.mock('@/app/admin/customers/[id]/credit-deduction-actions', () => ({
+  approveCreditDeductionAction: async () => ({ status: 'idle', message: '' }),
+  withdrawCreditDeductionAction: async () => ({ status: 'idle', message: '' }),
+}))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     rpc: async (name: string, args: Row) => {
@@ -32,7 +41,7 @@ const later = '38300000-0000-4000-8000-000000000022'
 const pending: Row = {
   credit_note_id: note2, credit_number: 'KR-000002', issued_at: '2026-12-02T10:00:00+00:00', original_invoice_id: original,
   original_invoice_number: 'F-1001', note_amount_inc_vat: '375.00', deducted_inc_vat: '355.00', remaining_inc_vat: '20.00',
-  deductible: true, allocations: [
+  deductible: true, deduction_state: 'automatic', approval: null, allocations: [
     { targetInvoiceId: later, targetInvoiceNumber: 'F-1003', amountIncVat: '100.00', allocatedAt: '2026-12-10T09:00:00.123456+00:00',
       releasedAt: '2026-12-12T09:00:00+00:00' },
     { targetInvoiceId: next, targetInvoiceNumber: 'F-1002', amountIncVat: '355.00', allocatedAt: '2026-12-15T09:00:00+00:00', releasedAt: null },
@@ -41,7 +50,7 @@ const pending: Row = {
 const done: Row = {
   credit_note_id: note1, credit_number: 'KR-000001', issued_at: '2026-12-01T10:00:00+00:00', original_invoice_id: original,
   original_invoice_number: 'F-1001', note_amount_inc_vat: '145.00', deducted_inc_vat: '145.00', remaining_inc_vat: '0.00',
-  deductible: true, allocations: [
+  deductible: true, deduction_state: 'automatic', approval: null, allocations: [
     { targetInvoiceId: next, targetInvoiceNumber: 'F-1002', amountIncVat: '145.00', allocatedAt: '2026-12-15T09:00:00+00:00', releasedAt: null },
   ],
 }
@@ -61,7 +70,7 @@ beforeEach(() => {
 describe('QB8-2 kredit till nästa faktura på kundkortet', () => {
   it('visar kvar att dra av, kreditnota, originalfaktura, datum och fakturan där delarna drogs', async () => {
     const html = await render({ companyId: companyA })
-    expect(io.calls).toEqual([{ name: 'gridex_customer_credit_balance_v1', args: { p_company_id: companyA, p_customer_id: customer } }])
+    expect(io.calls).toEqual([{ name: 'gridex_customer_credit_balance_v2', args: { p_company_id: companyA, p_customer_id: customer } }])
     expect(html).toContain('Kredit till nästa faktura')
     expect(html).toMatch(/data-testid="customer-pending-credit-total">20,00 kr</)
     expect(html).toContain('KR-000002')
@@ -89,7 +98,7 @@ describe('QB8-2 kredit till nästa faktura på kundkortet', () => {
   })
 
   it('en kreditnota som inte dras automatiskt räknas inte in i det som dras på nästa faktura', async () => {
-    io.rows.set(`${companyA}/${customer}`, [{ ...pending, deductible: false }, done])
+    io.rows.set(`${companyA}/${customer}`, [{ ...pending, deductible: false, deduction_state: 'not_sent' }, done])
     const html = await render({ companyId: companyA })
     expect(html).toMatch(/customer-pending-credit-total">0,00 kr</)
     // QB21: every delivery path deducts; only an original without a confirmed send (or credited by the provider) waits.

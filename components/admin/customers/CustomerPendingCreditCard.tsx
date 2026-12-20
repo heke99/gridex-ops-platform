@@ -2,17 +2,25 @@
 // QB8-2 (owner decision 2026-12-19): on the customer card staff see the credit that will be deducted from
 // the customer's next invoice: credit notes not yet (fully) deducted with what remains, the credit note and
 // original invoice number and date, and on which invoice each part was deducted once it has been.
+// QB22 (owner decision 2026-12-20): a credit note whose original the invoice provider credited waits for review;
+// staff with the credit decision right approve its deduction here (reason and confirmation required) or withdraw
+// the approval while nothing is allocated. The card shows the approval and who approved it.
 
 import {
   readCustomerCreditBalance,
   type CustomerCreditBalance,
 } from '@/lib/billing/customerCreditBalance'
 import {
+  creditDeductionApprovedText,
   PENDING_CREDIT_REMAINING_LABEL,
   PENDING_CREDIT_TITLE,
   pendingCreditAllocationText,
   pendingCreditStatusText,
 } from '@/lib/billing/creditDisplay'
+import { isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
+import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
+import { CREDIT_DEDUCTION_APPROVAL_PERMISSION } from '@/lib/billing/creditDeductionApproval'
+import { CreditDeductionApproveForm, CreditDeductionWithdrawForm } from './CreditDeductionApprovalForm'
 import { formatSek } from '@/lib/format/money'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { SectionCard } from './billing-metering/shared'
@@ -23,12 +31,20 @@ type CardProps = {
   customerId: string
   /** The page's billing read permission (billing_underlay.read or platform admin). */
   canReadBilling: boolean
+  /**
+   * Whether the viewer may approve deductions (billing_adjustment.full_credit_decide in this company). Resolved
+   * from the signed-in staff member when not given. Only shows the forms; the action and database check again.
+   */
+  canApproveDeduction?: boolean
 }
 
 type ViewState = { kind: 'ready'; balance: CustomerCreditBalance } | { kind: 'unavailable' } | { kind: 'failed' }
 
+/** Where the approval forms act, when the viewer may approve. */
+export type CreditApprovalScope = { companyId: string; customerId: string } | null
+
 /** Presentational part, rendered from an already scoped read. */
-export function CustomerPendingCreditView({ state }: { state: ViewState }) {
+export function CustomerPendingCreditView({ state, approvalScope = null }: { state: ViewState; approvalScope?: CreditApprovalScope }) {
   const description = 'Kreditnotor dras av på kundens nästa faktura. Originalfakturan visar alltid sitt fulla belopp för kunden.'
   if (state.kind !== 'ready') {
     return (
@@ -74,7 +90,22 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
                       <td className="py-2 pr-4 text-right tabular-nums">{formatSek(note.noteAmountIncVat)}</td>
                       <td className="py-2 pr-4 text-right font-semibold tabular-nums">{formatSek(note.remainingIncVat)}</td>
                       <td className="py-2">
-                        <div>{pendingCreditStatusText(note)}</div>
+                        <div data-testid="customer-pending-credit-status">{pendingCreditStatusText(note)}</div>
+                        {note.approval ? (
+                          <div className="mt-1 text-xs text-slate-700" data-testid="customer-pending-credit-approval">
+                            <div className="font-semibold">{creditDeductionApprovedText({
+                              approvedByLabel: note.approval.approvedByLabel,
+                              date: stockholmDateForInstant(note.approval.approvedAt),
+                            })}</div>
+                            <div>Skäl: {note.approval.reason}</div>
+                          </div>
+                        ) : null}
+                        {approvalScope && note.deductionState === 'awaiting_review' ? (
+                          <CreditDeductionApproveForm target={{ ...approvalScope, creditNoteId: note.creditNoteId, creditNumber: note.creditNumber }} />
+                        ) : null}
+                        {approvalScope && note.deductionState === 'approved' && note.approvalWithdrawable ? (
+                          <CreditDeductionWithdrawForm target={{ ...approvalScope, creditNoteId: note.creditNoteId, creditNumber: note.creditNumber }} />
+                        ) : null}
                         {note.allocations.length > 0 ? (
                           <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
                             {note.allocations.map(allocation => (
@@ -105,7 +136,21 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
  * Server component: reads the customer's credit balance in the customer's own company and renders it.
  * Renders nothing without billing read permission or a company.
  */
-export default async function CustomerPendingCreditCard({ companyId, customerId, canReadBilling }: CardProps) {
+/** The signed-in staff member's right to approve deductions in the customer's company; false on any doubt. */
+async function viewerMayApprove(companyId: string): Promise<boolean> {
+  try {
+    const viewer = await requireAdminAccess()
+    if (isStaffUiExcludedIdentity(viewer)) return false
+    if (isPlatformAdminContext(viewer)) return true
+    // F-1: the permissions are resolved for the viewer's selected company only.
+    return viewer.companyId === companyId && viewer.permissions.includes(CREDIT_DEDUCTION_APPROVAL_PERMISSION)
+  } catch (error) {
+    if ((error as { digest?: unknown })?.digest) throw error
+    return false
+  }
+}
+
+export default async function CustomerPendingCreditCard({ companyId, customerId, canReadBilling, canApproveDeduction }: CardProps) {
   if (!canReadBilling || !companyId) return null
   let state: ViewState
   try {
@@ -116,5 +161,8 @@ export default async function CustomerPendingCreditCard({ companyId, customerId,
     console.error('customer_pending_credit_read_failed', { code: (error as { code?: unknown })?.code ?? null })
     state = { kind: 'failed' }
   }
-  return <CustomerPendingCreditView state={state} />
+  const mayApprove = state.kind === 'ready'
+    && state.balance.notes.some(note => note.deductionState === 'awaiting_review' || note.deductionState === 'approved')
+    && (canApproveDeduction ?? await viewerMayApprove(companyId))
+  return <CustomerPendingCreditView state={state} approvalScope={mayApprove ? { companyId, customerId } : null} />
 }
