@@ -1,0 +1,187 @@
+diff --git a/__tests__/contract-document-fields-form.test.ts b/__tests__/contract-document-fields-form.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..54d5cc8f59ad71bb2360ac42aa9c09f5a5a0da19
+--- /dev/null
++++ b/__tests__/contract-document-fields-form.test.ts
+@@ -0,0 +1,46 @@
++// masterplan-free: plan 20261219 avtalsmallar step D (staff form fields, patch 28).
++// The manual contract form offers Kvartspris and Timpris, campaign months, notice in days,
++// mix shares with the company's portfolios and, for business customers only, the
++// representative. Every rule is validated by the server action (contract-document-actions).
++import React from 'react'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { describe, expect, it, vi } from 'vitest'
++
++vi.mock('server-only', () => ({}))
++vi.mock('next/navigation', () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }))
++
++import { CreateManualContractForm } from '@/components/admin/customers/contracts/ContractForms'
++
++type Props = React.ComponentProps<typeof CreateManualContractForm>
++
++function render(props: Partial<Props>): string {
++  return renderToStaticMarkup(React.createElement(CreateManualContractForm, {
++    customerId: 'customer-a', siteOptions: [], meteringPointOptions: [], ...props,
++  } as Props))
++}
++
++describe('manual contract form: template fields', () => {
++  it('offers Kvartspris and Timpris, campaign months, notice days and the mix fields', () => {
++    const html = render({ customerKind: 'private', portfolioOptions: [{ id: 'portfolio-a', label: 'Alfa Förvaltning' }] })
++    expect(html).toContain('<option value="variable_quarterly">Kvartspris (rörlig kvart)</option>')
++    expect(html).toMatch(/<option value="variable_hourly"[^>]*>Timpris \(rörlig tim\)<\/option>/)
++    expect(html).toMatch(/<input[^>]*name="discount_months"[^>]*>/)
++    expect(html).toMatch(/<input(?=[^>]*name="notice_days")(?=[^>]*max="3650")[^>]*>/)
++    expect(html).toMatch(/<input[^>]*name="fixed_share_percent"[^>]*>/)
++    expect(html).toMatch(/<input[^>]*name="managed_share_percent"[^>]*>/)
++    expect(html).toContain('<option value="portfolio-a">Alfa Förvaltning</option>')
++  })
++
++  it('shows the representative only for a business customer', () => {
++    expect(render({ customerKind: 'private' })).not.toContain('business_representative_name')
++    expect(render({})).not.toContain('business_representative_name')
++    const business = render({ customerKind: 'business' })
++    expect(business).toMatch(/<input[^>]*name="business_representative_name"[^>]*>/)
++    expect(business).toMatch(/<input[^>]*name="business_representative_personal_number"[^>]*>/)
++    expect(business).toContain('Ingen BankID- eller ID-kontroll')
++  })
++
++  it('says when the company has no active portfolio', () => {
++    expect(render({ portfolioOptions: [] })).toContain('Bolaget har ingen aktiv portfölj')
++  })
++})
+diff --git a/components/admin/customers/contracts/ContractForms.tsx b/components/admin/customers/contracts/ContractForms.tsx
+index da7aa1d92e46b75efa3ac9bfcbe01f6703c7c51c..920b499346b0bc0fc7b3e5883f69ac52def3c438 100644
+--- a/components/admin/customers/contracts/ContractForms.tsx
++++ b/components/admin/customers/contracts/ContractForms.tsx
+@@ -810,7 +810,8 @@ function ManualCoreFields({
+           >
+             <option value="fixed">Fast</option>
+             <option value="variable_monthly">Rörlig månad</option>
+-            <option value="variable_hourly">Rörlig tim</option>
++            <option value="variable_hourly">Timpris (rörlig tim)</option>
++            <option value="variable_quarterly">Kvartspris (rörlig kvart)</option>
+             <option value="portfolio">Portfölj</option>
+             <option value="mixed">Mix</option>
+           </select>
+@@ -1236,14 +1237,72 @@ export function CreateFromOfferForm({
+   );
+ }
+ 
++type PortfolioOption = { id: string; label: string };
++
++// Avtalsmallar step D: the shares of a mixed or portfolio contract. The server derives the
++// variable (spot) share as the rest and checks the portfolio belongs to the company
++// (lib/customer-contracts/documentFields.parseContractMixShares).
++function ManualMixFields({ portfolioOptions }: { portfolioOptions: PortfolioOption[] }) {
++  return (
++    <SectionCard
++      title="Mix och portfölj"
++      description="Fylls bara i för avtalstyp Mix eller Portfölj. Den rörliga andelen är det som återstår upp till 100 procent. Ett portföljavtal är 100 procent förvaltat."
++    >
++      <div className="grid gap-4 md:grid-cols-3">
++        <Field label="Fast andel (%)">
++          <input name="fixed_share_percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder="0" className={inputClassName()} />
++        </Field>
++        <Field label="Förvaltad andel (%)">
++          <input name="managed_share_percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder="0" className={inputClassName()} />
++        </Field>
++        <Field label="Portfölj">
++          <select name="portfolio_id" defaultValue="" className={inputClassName()}>
++            <option value="">{portfolioOptions.length ? "Välj portfölj" : "Bolaget har ingen aktiv portfölj"}</option>
++            {portfolioOptions.map((portfolio) => (
++              <option key={portfolio.id} value={portfolio.id}>
++                {portfolio.label}
++              </option>
++            ))}
++          </select>
++        </Field>
++      </div>
++    </SectionCard>
++  );
++}
++
++// Owner decision (avtalsmallar section 6): a business contract names its representative;
++// the personal number is optional and there is no BankID or ID check.
++function BusinessRepresentativeFields() {
++  return (
++    <SectionCard
++      title="Företrädare"
++      description="Den som tecknar avtalet för företaget. Namnet krävs innan avtalet skickas. Personnumret är frivilligt. Ingen BankID- eller ID-kontroll görs."
++    >
++      <div className="grid gap-4 md:grid-cols-2">
++        <Field label="Företrädarens namn">
++          <input name="business_representative_name" autoComplete="off" maxLength={200} className={inputClassName()} />
++        </Field>
++        <Field label="Företrädarens personnummer (frivilligt)">
++          <input name="business_representative_personal_number" autoComplete="off" inputMode="numeric" placeholder="ÅÅÅÅMMDD-NNNN" className={inputClassName()} />
++        </Field>
++      </div>
++    </SectionCard>
++  );
++}
++
+ export function CreateManualContractForm({
+   customerId,
+   siteOptions,
+   meteringPointOptions,
++  customerKind = null,
++  portfolioOptions = [],
+ }: {
+   customerId: string;
+   siteOptions: SiteOption[];
+   meteringPointOptions: MeteringPointOption[];
++  /** Avtalsmallar step D: business customers get the representative fields. */
++  customerKind?: "private" | "business" | null;
++  portfolioOptions?: PortfolioOption[];
+ }) {
+   return (
+     <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm ">
+@@ -1260,7 +1319,9 @@ export function CreateManualContractForm({
+         />
+         <CampaignVersionFields />
+         <ManualPriceFields />
++        <ManualMixFields portfolioOptions={portfolioOptions} />
+         <ExtraPriceFields />
++        {customerKind === "business" ? <BusinessRepresentativeFields /> : null}
+         <TerminationFields />
+         <AutoRenewFields />
+ 
+diff --git a/components/admin/customers/contracts/CustomerContractsCard.tsx b/components/admin/customers/contracts/CustomerContractsCard.tsx
+index 1521f76e0f9740d8a2aabdbd41628fe6c5b6e302..d1e6e86ec1f7ab72df60fc4ac4b0338ed93bdb61 100644
+--- a/components/admin/customers/contracts/CustomerContractsCard.tsx
++++ b/components/admin/customers/contracts/CustomerContractsCard.tsx
+@@ -24,6 +24,7 @@ import {
+ } from '@/lib/customer-contracts/db'
+ import type { CustomerContractRow } from '@/lib/customer-contracts/types'
+ import { listCustomerContractDocuments } from '@/lib/customer-contracts/documents'
++import { loadManualContractFormOptions } from '@/lib/customer-contracts/documentFields'
+ import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
+ import { listCustomerSitesByCustomerId, listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
+ import { listSupplierSwitchRequestsByCustomerId } from '@/lib/operations/db'
+@@ -161,7 +162,7 @@ export default async function CustomerContractsCard({
+  listOutboundRequestsByCustomerId(customerId, { companyId }),
+  ])
+ 
+- const [meteringPoints, contractDocuments] = await Promise.all([
++ const [meteringPoints, contractDocuments, manualFormOptions] = await Promise.all([
+  listMeteringPointsBySiteIds(
+  supabase,
+  sites.map((site) => site.id),
+@@ -171,6 +172,7 @@ export default async function CustomerContractsCard({
+  contracts.map((contract) => contract.id),
+  { companyId },
+  ),
++ canEdit ? loadManualContractFormOptions({ companyId, customerId }) : Promise.resolve({ customerKind: null, portfolioOptions: [] }),
+  ])
+  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
+  const documentsByContractId = new Map(
+@@ -572,7 +574,7 @@ export default async function CustomerContractsCard({
+  name: offer.name,
+  form: <CreateFromOfferForm customerId={customerId} offer={offer} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} />,
+  }))}
+- manual={<CreateManualContractForm customerId={customerId} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} />}
++ manual={<CreateManualContractForm customerId={customerId} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} customerKind={manualFormOptions.customerKind} portfolioOptions={manualFormOptions.portfolioOptions} />}
+  />
+  </div>
+  </details>
