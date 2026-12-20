@@ -206,6 +206,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Z04 UTC and billing bindings. Reader scope unchanged.
     '98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # R15 only changes the permission group writer. Same reader scope.
+    '5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

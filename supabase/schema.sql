@@ -40119,7 +40119,7 @@ CREATE FUNCTION gridex_received_sources.apply_permission_group_v1(p_company_id u
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
-    AS $$
+    AS $_$
 DECLARE m public.ediel_messages%rowtype; origin public.ediel_messages%rowtype; p public.metering_permissions%rowtype;
  wire jsonb; original jsonb; a jsonb; b jsonb; prior gridex_received_sources.permission_effect_transitions_v1%rowtype;
  ids uuid[]; mode text; reason text; next_status text; negative_status text; count_positive int:=0; count_negative int:=0;incomplete boolean:=false;
@@ -40187,6 +40187,41 @@ BEGIN
     
     OR start_day IS NULL OR gridex_received_sources.permission_time_v1(a->>'reportStart') IS NULL OR (a->>'reportEnd' IS NOT NULL AND gridex_received_sources.permission_time_v1(a->>'reportEnd') IS NULL) OR (a->>'reportEnd' IS NOT NULL AND end_day IS NULL) OR (end_day IS NOT NULL AND gridex_received_sources.permission_time_v1(a->>'reportEnd')
      <= gridex_received_sources.permission_time_v1(a->>'reportStart')) THEN RETURN jsonb_build_object('applied',false,'reason','permission_approved_object_evidence_invalid'); END IF;
+    -- R44.3 R15 / F302. Compare the correct physical Z13 request, even
+    -- when multiple installations share an LI. Keep the existing unique
+    -- customer-bound unspecified-point case. Never infer a later contract
+    -- from the reply itself. Unexplained starts require individual review.
+    IF mode='S17' THEN
+     DECLARE requested jsonb; src record; segment jsonb; own_line boolean; found_start boolean;
+     BEGIN
+      SELECT x INTO STRICT requested FROM jsonb_array_elements(original->'objects') x
+       WHERE x->>'li'=p.rff_li_reference AND (x->>'point' IS NULL OR
+        (x->>'point'=a->>'point' AND x->>'identityAgency' IS NOT DISTINCT FROM a->>'identityAgency'));
+      IF requested->>'reportStart' IS DISTINCT FROM a->>'reportStart'
+         OR (a->>'reportStart' ~ '^[0-9]{8}([01][0-9]|2[0-3])[0-5][0-9]$') IS NOT TRUE THEN
+       RETURN jsonb_build_object('applied',false,'reason','permission_report_start_review_required');
+      END IF;
+      -- The projection retains the value but not the DTM format qualifier.
+      -- Use the same UNA-aware lexer for every fragment of this point.
+      FOR src IN SELECT * FROM (VALUES (origin.raw_payload,requested),(m.raw_payload,a)) AS inputs(payload,obj) LOOP
+       own_line:=false; found_start:=false;
+       FOR segment IN SELECT value FROM jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v2(src.payload))
+                      ORDER BY (value->>'index')::integer LOOP
+        IF segment->>'tag'='LIN' THEN
+         own_line:=(src.obj->'lineIndexes') @> jsonb_build_array(segment->'index');
+        ELSIF own_line AND segment->>'tag'='DTM' AND segment#>>'{elements,1,0}'='90' THEN
+         IF segment#>'{elements,1}' IS DISTINCT FROM jsonb_build_array('90',src.obj->>'reportStart','203') THEN
+          RETURN jsonb_build_object('applied',false,'reason','permission_report_start_review_required');
+         END IF;
+         found_start:=true;
+        END IF;
+       END LOOP;
+       IF NOT found_start THEN
+        RETURN jsonb_build_object('applied',false,'reason','permission_report_start_review_required');
+       END IF;
+      END LOOP;
+     END;
+    END IF;
    ELSE RETURN jsonb_build_object('applied',false,'reason','permission_business_reason_unqualified'); END IF;
   END LOOP;
   IF p_validate_only THEN RETURN jsonb_build_object('qualified',true);END IF;
@@ -40293,7 +40328,7 @@ BEGIN
  IF wire->>'code'='Z14' AND mode='S18' AND count_positive>0 THEN PERFORM gridex_vh_history.open_v1(m.company_id,p.id,m.id,p_actor_user_id);END IF;
  IF wire->>'code'='Z15' AND mode='S18' AND reason='Z24' THEN PERFORM gridex_vh_history.restore_v1(m.company_id,p.id,m.id,p_actor_user_id,wire);END IF;
  RETURN jsonb_build_object('applied',true,'permissionId',p.id,'status',next_status,'stateVersion',after_state->'market_state_version');
-END $$;
+END $_$;
 
 --
 -- Name: apply_supply_before_legal_context_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: gridex_received_sources; Owner: -
