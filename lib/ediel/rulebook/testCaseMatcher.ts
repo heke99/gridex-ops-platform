@@ -1,3 +1,4 @@
+import { EDIEL_AGT_SUPPLIER_2026A_CASES } from "@/lib/ediel/testing/agtRegistry";
 import {
   activeRulebookRules,
   processGroupForMessage,
@@ -113,36 +114,20 @@ const TGT_ESCO: RulebookTestCase[] = [
 }));
 
 export function listRulebookTestCases(): RulebookTestCase[] {
-  const supplierCaseRows: Array<
-    [string, string, string, string, string | null]
-  > = [
-    ["L1", "PRODAT Z03", "PRODAT", "Z03", "L"],
-    ["L2", "PRODAT Z04", "PRODAT", "Z04", "L"],
-    ["L3", "PRODAT Z05", "PRODAT", "Z05", "L"],
-    ["L4", "PRODAT Z06", "PRODAT", "Z06", "E"],
-    ["L5", "PRODAT Z10", "PRODAT", "Z10", "M"],
-    ["L7", "PRODAT Z09", "PRODAT", "Z09", "F"],
-    ["UL1", "UTILTS S03", "UTILTS", "S03", null],
-    ["UL2", "UTILTS E66-KVART", "UTILTS", "E66", "KVART"],
-    ["UL3", "UTILTS E66-SCH", "UTILTS", "E66", "SCH"],
-    ["UL4", "UTILTS S02", "UTILTS", "S02", null],
-    ["UL6", "UTILTS E31-SCH", "UTILTS", "E31", "SCH"],
-  ];
-  const supplierCases: RulebookTestCase[] = supplierCaseRows.map(
-    ([testCaseCode, title, family, code, subtype]) => ({
-      testCaseCode,
-      suite: String(testCaseCode).startsWith("UL")
-        ? "AGT_UTILTS_SUPPLIER"
-        : "AGT_PRODAT_SUPPLIER",
-      title,
-      role: "supplier",
-      family,
-      code,
-      subtype,
-      processGroup: processGroupForMessage(family, code),
+  // The final inbound APERAK for UTILTS acknowledges the ERR reply, not the initial message.
+  const supplierCases: RulebookTestCase[] = EDIEL_AGT_SUPPLIER_2026A_CASES.map(
+    (definition) => ({
+      testCaseCode: definition.testCaseCode,
+      suite: `AGT_${definition.suite}_SUPPLIER`,
+      title: definition.title,
+      role: definition.roleCode,
+      family: definition.messageFamily,
+      code: definition.messageCode,
+      subtype: definition.messageVariant,
+      processGroup: processGroupForMessage(definition.messageFamily, definition.messageCode),
       expectedContrl: "positive",
-      expectedAperak: "by_case",
-      expectedUtiltsErr: "not_required",
+      expectedAperak: definition.expectedResponses.includes("negative_aperak") ? "negative" : "not_expected",
+      expectedUtiltsErr: definition.expectedResponses.includes("negative_utilts") ? "negative" : "not_expected",
       mandatory: true,
     }),
   );
