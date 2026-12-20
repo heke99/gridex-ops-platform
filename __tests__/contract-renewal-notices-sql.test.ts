@@ -99,16 +99,23 @@ const saveSettings = (args: { company?: string; actor?: string; reminder?: boole
     args.noticeMonths ?? null])
 const audits = (action: string) => q(`select * from public.audit_logs where action = $1 order by created_at, id`, [action])
 
-beforeAll(async () => {
-  db = new PGlite()
-  await db.exec(`create schema auth;
+const calendarFix = read('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql')
+
+/**
+ * A database with the real migration. timestamptz: customer_contracts.starts_at, ends_at and
+ * termination_notice_date as timestamptz (some environments), stored as Swedish midnight. The
+ * session runs in UTC so a conversion that ignored Stockholm time would be a day off.
+ */
+async function createDb(options: { timestamptz: boolean }): Promise<PGlite> {
+  const pg = new PGlite()
+  await pg.exec(`create schema auth;
     create role anon; create role authenticated; create role service_role;
     grant usage on schema auth to anon, authenticated, service_role;
     create function auth.role() returns text language sql stable as $$select current_setting('test.role', true)$$;
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid', true), '')::uuid$$;
     create function public.gridex_is_current_session_allowed() returns boolean language sql stable as $$select auth.uid() is not null$$;
     create function public.gridex_user_is_platform_admin() returns boolean language sql stable as $$select false$$;
-    set timezone = 'Europe/Stockholm';`)
+    set timezone = 'UTC';`)
   for (const name of tables) {
     const ddl = schema.match(new RegExp(String.raw`CREATE TABLE public\.${name} \([\s\S]*?\n\);`))![0]
     const columns = ddl.split('\n').slice(1, -1).filter((line) => /^    [a-z_][a-z0-9_]* /.test(line)).map((line) => {
@@ -118,9 +125,9 @@ beforeAll(async () => {
       if (column.startsWith('id uuid')) column = 'id uuid primary key default gen_random_uuid()'
       return column
     })
-    await db.exec(`create table public.${name} (${columns.join(', ')})`)
+    await pg.exec(`create table public.${name} (${columns.join(', ')})`)
   }
-  await db.exec(`alter table public.platform_table_classification add primary key (table_name);
+  await pg.exec(`alter table public.platform_table_classification add primary key (table_name);
     alter table public.customer_contracts add column notice_days integer, add column binding_start_basis text;
     create unique index customers_company_id_id_uidx on public.customers (company_id, id);
     create unique index customer_contracts_company_id_id_uidx on public.customer_contracts (company_id, id);
@@ -130,35 +137,47 @@ beforeAll(async () => {
       add constraint audit_logs_actor_type_check check (actor_type in ('user', 'system')),
       add constraint audit_logs_system_actor_check check (actor_user_id is not null or nullif(system_actor, '') is not null);
     grant usage on schema public to anon, authenticated, service_role;`)
-  await db.exec(schema.match(/CREATE FUNCTION public\.gridex_can_read_company\(p_company_id uuid\)[\s\S]*?\n\$\$;/)![0])
-  await db.exec(termSource.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_end_v1[\s\S]*?\n\$body\$;/)![0])
-  await db.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_start_v1[\s\S]*?\n\$body\$;/)![0])
-  await db.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_ends_on_v1[\s\S]*?\n\$body\$;/)![0])
-  await db.exec(endNoticeList.match(/CREATE OR REPLACE FUNCTION public\.gridex_list_due_contract_end_notices_v1[\s\S]*?\n\$body\$;/)![0])
-  await db.exec(migration)
+  if (options.timestamptz) {
+    await pg.exec(`alter table public.customer_contracts alter column starts_at type timestamptz using starts_at::timestamptz,
+      alter column ends_at type timestamptz using ends_at::timestamptz,
+      alter column termination_notice_date type timestamptz using termination_notice_date::timestamptz;`)
+  }
+  await pg.exec(schema.match(/CREATE FUNCTION public\.gridex_can_read_company\(p_company_id uuid\)[\s\S]*?\n\$\$;/)![0])
+  await pg.exec(termSource.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_end_v1[\s\S]*?\n\$body\$;/)![0])
+  await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_start_v1[\s\S]*?\n\$body\$;/)![0])
+  await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_ends_on_v1[\s\S]*?\n\$body\$;/)![0])
+  await pg.exec(endNoticeList.match(/CREATE OR REPLACE FUNCTION public\.gridex_list_due_contract_end_notices_v1[\s\S]*?\n\$body\$;/)![0])
+  await pg.exec(calendarFix.match(/ALTER FUNCTION public\.gridex_list_due_contract_end_notices_v1[\s\S]*?;/)![0])
+  await pg.exec(migration)
 
-  await db.query(`insert into public.companies(id, name, status) values ($1, 'Bolag A AB', 'active'), ($2, 'Bolag B AB', 'active')`, [A, B])
-  await db.query(`insert into public.company_memberships(company_id, user_id, membership_role, status, is_active, disabled_at, removed_at, suspended_at)
+  await pg.query(`insert into public.companies(id, name, status) values ($1, 'Bolag A AB', 'active'), ($2, 'Bolag B AB', 'active')`, [A, B])
+  await pg.query(`insert into public.company_memberships(company_id, user_id, membership_role, status, is_active, disabled_at, removed_at, suspended_at)
     values ($1, $3, 'owner', 'active', true, null, null, null),
            ($1, $4, 'admin', 'active', true, null, null, null),
            ($1, $6, 'owner', 'disabled', false, now(), null, null),
            ($2, $5, 'owner', 'active', true, null, null, null)`, [A, B, OWNER_A, ADMIN_A, OWNER_B, DISABLED_OWNER_A])
-  await db.query(`insert into public.customers(id, company_id, customer_type, full_name, email, invoice_email)
+  await pg.query(`insert into public.customers(id, company_id, customer_type, full_name, email, invoice_email)
     values ($1, $3, 'private', 'Kund A', 'kund-a@example.test', null), ($2, $4, 'private', 'Kund B', 'kund-b@example.test', null)`,
   [CUSTOMER_A, CUSTOMER_B, A, B])
   const contract = `insert into public.customer_contracts(id, company_id, customer_id, status, contract_name, contract_type,
       binding_months, auto_renew_enabled, ends_at, starts_at, actual_start_date, binding_start_basis, termination_notice_date)
     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
+  /** A Swedish day as the column stores it: the date itself, or Swedish midnight for timestamptz. */
+  const day = (value: string | null) => value === null || !options.timestamptz ? value
+    : `${value} 00:00:00 Europe/Stockholm`
   // Renewing, supply-start basis: binding 2026-03-01 + 12 months = 2027-03-01.
-  await db.query(contract, [RENEW_A, A, CUSTOMER_A, 'active', 'Rörligt', 'variable_monthly', 12, true, null, '2026-02-15', '2026-03-01', 'supply_start', null])
-  await db.query(contract, [RENEW_B, B, CUSTOMER_B, 'active', 'Fastpris', 'fixed', 12, true, null, '2026-02-15', '2026-03-01', 'supply_start', null])
+  await pg.query(contract, [RENEW_A, A, CUSTOMER_A, 'active', 'Rörligt', 'variable_monthly', 12, true, null, day('2026-02-15'), '2026-03-01', 'supply_start', null])
+  await pg.query(contract, [RENEW_B, B, CUSTOMER_B, 'active', 'Fastpris', 'fixed', 12, true, null, day('2026-02-15'), '2026-03-01', 'supply_start', null])
   // Fixed term: the existing producer owns its 11 § notice.
-  await db.query(contract, [FIXED_A, A, CUSTOMER_A, 'signed', 'Fastpris 1 år', 'fixed', 12, false, END, '2026-03-01', null, 'supply_start', null])
-  await db.query(contract, [OPEN_A, A, CUSTOMER_A, 'active', 'Tillsvidare', 'variable_monthly', null, false, null, '2026-03-01', null, 'supply_start', null])
-  await db.query(contract, [TERMINATED_A, A, CUSTOMER_A, 'active', 'Uppsagt', 'variable_monthly', 12, true, null, '2026-03-01', null, 'supply_start', '2026-11-01'])
+  await pg.query(contract, [FIXED_A, A, CUSTOMER_A, 'signed', 'Fastpris 1 år', 'fixed', 12, false, day(END), day('2026-03-01'), null, 'supply_start', null])
+  await pg.query(contract, [OPEN_A, A, CUSTOMER_A, 'active', 'Tillsvidare', 'variable_monthly', null, false, null, day('2026-03-01'), null, 'supply_start', null])
+  await pg.query(contract, [TERMINATED_A, A, CUSTOMER_A, 'active', 'Uppsagt', 'variable_monthly', 12, true, null, day('2026-03-01'), null, 'supply_start', day('2026-11-01')])
   // Existing contract (no basis): binding from starts_at, 2026-01-31 + 13 months clamps to 2027-02-28.
-  await db.query(contract, [LEGACY_A, A, CUSTOMER_A, 'active', 'Äldre', 'variable_monthly', 13, true, null, '2026-01-31', '2026-02-20', null, null])
-})
+  await pg.query(contract, [LEGACY_A, A, CUSTOMER_A, 'active', 'Äldre', 'variable_monthly', 13, true, null, day('2026-01-31'), '2026-02-20', null, null])
+  return pg
+}
+
+beforeAll(async () => { db = await createDb({ timestamptz: false }) })
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
   await db.exec(`delete from public.contract_renewal_notices; delete from public.company_contract_renewal_settings;
@@ -402,5 +421,107 @@ describe('row level security and the overview', () => {
       const single = await rpc<Row[]>('gridex_list_contract_term_overview_v1', [B, addDays(END, -70), 120, 100, RENEW_A])
       expect(single).toEqual([])
     })
+  })
+})
+
+describe('one contract\'s notice source and the fixed-term prepared notice', () => {
+  it('returns the facts, the notices and the existing producer records of the company\'s own contract only', async () => {
+    await asService(async () => {
+      await db.query(`insert into public.customer_legal_records(company_id, customer_id, contract_id, kind, occurred_on, due_by, details, legal_basis)
+        values ($1, $2, $3, 'contract_end_notice', '2026-12-10', $4, $5, 'ellagen (1997:857) 9 kap. 15 §')`,
+      [A, CUSTOMER_A, FIXED_A, addDays(END, -60), { channel: 'manual_review_required', contractEndsOn: END, noticeReference: uid(777) }])
+      await record({ contract: FIXED_A, kind: 'fixed_term_end_notice', dueBy: addDays(END, -60), status: 'sent', channel: 'email', log: LOG_1,
+        task: uid(777), actor: ADMIN_A })
+      const source = await rpc<Row & { notices: Row[]; end_notice_records: Row[] }>('gridex_get_contract_notice_source_v1', [A, FIXED_A])
+      expect(source).toMatchObject({ company_id: A, contract_id: FIXED_A, source: 'fixed_term', term_end_on: END, customer_name: 'Kund A',
+        follow_on_product_name: null, lead_days: 75 })
+      expect(source.notices).toEqual([expect.objectContaining({ kind: 'fixed_term_end_notice', status: 'sent', operator_task_id: uid(777),
+        communication_log_id: LOG_1 })])
+      expect(source.end_notice_records).toEqual([expect.objectContaining({ channel: 'manual_review_required', contract_ends_on: END,
+        notice_reference: uid(777) })])
+      expect(await rpc('gridex_get_contract_notice_source_v1', [B, FIXED_A])).toBeNull()
+      // The prepared fixed-term notice is never in the runner's list.
+      for (const offset of [-90, -75, -60, -30, 0]) {
+        expect((await due(addDays(END, offset), { contract: FIXED_A, early: true })).map((row) => row.kind))
+          .not.toContain('fixed_term_end_notice')
+      }
+    })
+  })
+
+  it('cancels an open fixed-term notice when the contract is no longer fixed term', async () => {
+    await asService(async () => {
+      await record({ contract: FIXED_A, kind: 'fixed_term_end_notice', dueBy: addDays(END, -60), status: 'held_unverified_sender',
+        reason: 'verified_sender_required' })
+      expect(await rpc<number>('gridex_cancel_stale_contract_renewal_notices_v1', [addDays(END, -70), 100])).toBe(0)
+      await db.query(`update public.customer_contracts set ends_at = null where id = $1`, [FIXED_A])
+      try {
+        expect(await rpc<number>('gridex_cancel_stale_contract_renewal_notices_v1', [addDays(END, -70), 100])).toBe(1)
+        expect((await one(`select held_reason from public.contract_renewal_notices where contract_id = $1`, [FIXED_A])).held_reason)
+          .toBe('contract_not_fixed_term')
+      } finally {
+        await db.query(`update public.customer_contracts set ends_at = $2 where id = $1`, [FIXED_A, END])
+      }
+    })
+  })
+})
+
+describe('timestamptz contract dates (some environments)', () => {
+  let dateDb: PGlite
+  let tzDb: PGlite
+  beforeAll(async () => {
+    dateDb = db
+    tzDb = await createDb({ timestamptz: true })
+  }, 60_000)
+  afterAll(async () => {
+    db = dateDb
+    await tzDb?.close()
+  })
+  const snapshot = async (target: PGlite, work: () => Promise<unknown>) => {
+    db = target
+    try {
+      return await asService(work)
+    } finally {
+      db = dateDb
+    }
+  }
+
+  it('stores the three columns as timestamptz and runs the session in UTC', async () => {
+    const types = (await tzDb.query<{ column_name: string; data_type: string }>(`select column_name, data_type from information_schema.columns
+      where table_name = 'customer_contracts' and column_name in ('starts_at', 'ends_at', 'termination_notice_date') order by column_name`)).rows
+    expect(types.map((row) => row.data_type)).toEqual(['timestamp with time zone', 'timestamp with time zone', 'timestamp with time zone'])
+    expect((await tzDb.query<{ tz: string }>(`select current_setting('TimeZone') as tz`)).rows[0].tz).toBe('UTC')
+  })
+
+  it('gives the same due list, term ends and overview as date columns on every day', async () => {
+    for (let offset = -95; offset <= 35; offset += 1) {
+      const today = addDays(END, offset)
+      const list = () => due(today, { early: true, limit: 500 })
+      expect(await snapshot(tzDb, list), today).toEqual(await snapshot(dateDb, list))
+      const existing = () => rpc('gridex_list_due_contract_end_notices_v1', [today, 500])
+      expect(await snapshot(tzDb, existing), today).toEqual(await snapshot(dateDb, existing))
+    }
+    const overview = () => rpc<Row[]>('gridex_list_contract_term_overview_v1', [A, addDays(END, -70), 120, 100])
+    const tzOverview = await snapshot(tzDb, overview) as Row[]
+    expect(tzOverview).toEqual(await snapshot(dateDb, overview))
+    expect(Object.fromEntries(tzOverview.map((row) => [row.contract_id, row.term_end_on]))).toMatchObject({
+      [RENEW_A]: END, [FIXED_A]: END, [LEGACY_A]: '2027-02-28',
+    })
+    expect(tzOverview.find((row) => row.contract_id === TERMINATED_A)?.termination_notice_date).toBe('2026-11-01')
+    const source = () => rpc<Row>('gridex_get_contract_notice_source_v1', [A, FIXED_A])
+    expect(await snapshot(tzDb, source)).toEqual(await snapshot(dateDb, source))
+  })
+
+  it('cancels and keeps the same notices with timestamptz columns', async () => {
+    const work = async () => {
+      await record({ status: 'scheduled' })
+      await record({ contract: FIXED_A, kind: 'term_end_reminder', dueBy: addDays(END, -1), status: 'scheduled' })
+      const cancelled = await rpc<number>('gridex_cancel_stale_contract_renewal_notices_v1', [addDays(END, -20), 100])
+      const rows = await q(`select contract_id, kind, status, held_reason from public.contract_renewal_notices order by kind`)
+      await db.exec(`delete from public.contract_renewal_notices; delete from public.audit_logs;`)
+      return { cancelled, rows }
+    }
+    const tz = await snapshot(tzDb, work)
+    expect(tz).toEqual(await snapshot(dateDb, work))
+    expect(tz).toMatchObject({ cancelled: 0 })
   })
 })

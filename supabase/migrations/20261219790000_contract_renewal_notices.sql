@@ -21,11 +21,19 @@
 --                            contracts (ends_at) alike.
 --       renewal_confirmation on or just after the binding end (0..30 days): the contract now
 --                            runs on; 12 kap. 15 § (the renewal carries the summary).
---     A fixed-term contract's 11 § notice is not listed here: it stays with the existing
---     producer (gridex_list_due_contract_end_notices_v1, contracts with ends_at).
---   * Reads: gridex_list_due_contract_renewal_notices_v1 (the runner's due list) and
---     gridex_list_contract_term_overview_v1 (the admin list and the read function for the
---     customer card and portal). Writes: gridex_record_contract_renewal_notice_v1,
+--       fixed_term_end_notice the prepared 11 § notice for a fixed-term contract (ends_at),
+--                            sent only by staff from the existing producer's manual task
+--                            (contract_end_notice_manual); never listed for the runner.
+--     A fixed-term contract's 11 § obligation stays with the existing producer
+--     (gridex_list_due_contract_end_notices_v1, contracts with ends_at).
+--   * Dates: customer_contracts.starts_at, ends_at and termination_notice_date are date in
+--     the repository schema and timestamptz in some environments. Every day is taken as
+--     (x::timestamptz at time zone 'Europe/Stockholm')::date inside functions that run with
+--     TimeZone Europe/Stockholm, which gives the same Swedish calendar day for both types
+--     (also inside gridex_contract_binding_ends_on_v1). No arithmetic on the raw columns.
+--   * Reads: gridex_list_due_contract_renewal_notices_v1 (the runner's due list),
+--     gridex_list_contract_term_overview_v1 (the admin list) and
+--     gridex_get_contract_notice_source_v1 (one contract: staff send, preview, customer card). Writes: gridex_record_contract_renewal_notice_v1,
 --     gridex_cancel_stale_contract_renewal_notices_v1 and the owner-only
 --     gridex_update_contract_renewal_settings_v1. All SECURITY DEFINER, service_role only.
 --   * 12 kap. 17 § note: a renewal that only follows the contract's own renewal clause is
@@ -71,7 +79,7 @@ create table public.contract_renewal_notices (
   company_id uuid not null references public.companies(id),
   customer_id uuid not null,
   contract_id uuid not null,
-  kind text not null check (kind in ('binding_end_notice', 'term_end_reminder', 'renewal_confirmation')),
+  kind text not null check (kind in ('binding_end_notice', 'term_end_reminder', 'renewal_confirmation', 'fixed_term_end_notice')),
   term_end_on date not null,
   due_by date not null,
   status text not null default 'scheduled' check (status in
@@ -142,6 +150,7 @@ create function public.gridex_list_due_contract_renewal_notices_v1(
 returns jsonb
 language sql stable security definer
 set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
 as $body$
   with settings as (
     select co.id as company_id,
@@ -155,7 +164,8 @@ as $body$
   ), base as (
     select c.*,
            case when c.ends_at is null then 'renewing' else 'fixed_term' end as source,
-           case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c) else c.ends_at end as term_end_on
+           case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
+                else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end as term_end_on
       from public.customer_contracts c
      where c.company_id is not null and c.customer_id is not null
        and c.status in ('signed', 'active') and c.termination_notice_date is null
@@ -186,7 +196,7 @@ as $body$
            cu.email as customer_email, cu.invoice_email as customer_invoice_email,
            x.invoice_email as contract_invoice_email,
            x.contract_name, x.contract_number, x.customer_contract_reference, x.contract_type,
-           x.binding_months, x.auto_renew_term_months, x.notice_days, x.notice_months,
+           x.binding_months, x.auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
            x.fixed_price_ore_per_kwh, x.spot_markup_ore_per_kwh, x.markup_ore_per_kwh, x.monthly_fee_sek, x.vat_rate,
            x.price_snapshot as contract_price_snapshot,
            ps.id as price_snapshot_id, ps.pricing_model as price_snapshot_pricing_model,
@@ -216,11 +226,13 @@ create function public.gridex_list_contract_term_overview_v1(
 returns jsonb
 language sql stable security definer
 set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
 as $body$
   with base as (
     select c.*,
            case when c.ends_at is null then 'renewing' else 'fixed_term' end as source,
-           case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c) else c.ends_at end as term_end_on
+           case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
+                else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end as term_end_on
       from public.customer_contracts c
      where c.company_id = p_company_id and c.customer_id is not null
        and c.status in ('signed', 'active')
@@ -230,7 +242,8 @@ as $body$
   select coalesce(jsonb_agg(to_jsonb(d) order by d.term_end_on, d.contract_id), '[]'::jsonb) from (
     select b.company_id, b.customer_id, b.id as contract_id, b.source, b.term_end_on, b.contract_name, b.contract_number,
            b.customer_contract_reference, b.contract_type, b.binding_months, b.auto_renew_term_months, b.notice_days,
-           b.notice_months, b.termination_notice_date, b.status,
+           b.notice_months, (b.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date as termination_notice_date,
+           b.status, b.auto_renew_enabled, b.break_fee_sek,
            coalesce(nullif(btrim(cu.full_name), ''), nullif(btrim(cu.company_name), '')) as customer_name, cu.customer_type,
            coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'kind', n.kind, 'status', n.status, 'channel', n.channel,
                        'due_by', n.due_by, 'sent_at', n.sent_at, 'held_reason', n.held_reason, 'operator_task_id', n.operator_task_id,
@@ -252,6 +265,64 @@ as $body$
      limit greatest(1, least(coalesce(p_limit, 200), 1000))) d
 $body$;
 
+-- One contract's notice facts (the same fields as the due list, without a kind or window):
+-- the staff send of a fixed-term contract's prepared notice, the admin preview and the read
+-- function for the customer card. Includes the contract's notices for its term end and its
+-- contract_end_notice records (the existing producer's handoff and any recorded dispatch).
+create function public.gridex_get_contract_notice_source_v1(p_company_id uuid, p_contract_id uuid)
+returns jsonb
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
+as $body$
+  with settings as (
+    select coalesce(s.reminder_enabled, true) as reminder_enabled,
+           coalesce(s.reminder_days_before_end, 30) as reminder_days,
+           coalesce(s.notice_lead_days, 75) as lead_days,
+           s.follow_on_product_name, s.follow_on_price_reference, s.follow_on_description, s.follow_on_notice_months
+      from public.companies co
+      left join public.company_contract_renewal_settings s on s.company_id = co.id
+     where co.id = p_company_id
+  ), base as (
+    select c.*,
+           case when c.ends_at is null then 'renewing' else 'fixed_term' end as source,
+           case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
+                else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end as term_end_on
+      from public.customer_contracts c
+     where c.company_id = p_company_id and c.id = p_contract_id and c.customer_id is not null
+  )
+  select to_jsonb(d) from (
+    select x.company_id, x.customer_id, x.id as contract_id, x.source, x.term_end_on, x.status,
+           x.auto_renew_enabled, (x.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date as termination_notice_date,
+           cu.customer_type, coalesce(nullif(btrim(cu.full_name), ''), nullif(btrim(cu.company_name), '')) as customer_name,
+           cu.email as customer_email, cu.invoice_email as customer_invoice_email,
+           x.invoice_email as contract_invoice_email,
+           x.contract_name, x.contract_number, x.customer_contract_reference, x.contract_type,
+           x.binding_months, x.auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
+           x.fixed_price_ore_per_kwh, x.spot_markup_ore_per_kwh, x.markup_ore_per_kwh, x.monthly_fee_sek, x.vat_rate,
+           x.price_snapshot as contract_price_snapshot,
+           ps.id as price_snapshot_id, ps.pricing_model as price_snapshot_pricing_model,
+           ps.invoice_delivery_method as price_snapshot_invoice_delivery_method, ps.snapshot_json as price_snapshot_json,
+           st.reminder_days, st.lead_days, st.follow_on_product_name, st.follow_on_price_reference, st.follow_on_description,
+           st.follow_on_notice_months,
+           coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'kind', n.kind, 'status', n.status, 'channel', n.channel,
+                       'due_by', n.due_by, 'sent_at', n.sent_at, 'operator_task_id', n.operator_task_id,
+                       'communication_log_id', n.communication_log_id, 'details', n.details) order by n.kind)
+                       from public.contract_renewal_notices n
+                      where n.company_id = x.company_id and n.contract_id = x.id and n.term_end_on = x.term_end_on), '[]'::jsonb) as notices,
+           coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'occurred_on', r.occurred_on, 'due_by', r.due_by,
+                       'channel', r.details->>'channel', 'contract_ends_on', r.details->>'contractEndsOn',
+                       'notice_reference', r.details->>'noticeReference', 'closed_at', r.closed_at) order by r.occurred_on, r.id)
+                       from public.customer_legal_records r
+                      where r.company_id = x.company_id and r.contract_id = x.id and r.kind = 'contract_end_notice'), '[]'::jsonb)
+             as end_notice_records
+      from base x
+      cross join settings st
+      join public.customers cu on cu.id = x.customer_id and cu.company_id = x.company_id
+      left join public.contract_price_snapshots ps
+        on ps.id = x.contract_price_snapshot_id and ps.company_id = x.company_id and ps.contract_id = x.id) d
+$body$;
+
 -- Records the outcome of one notice. A sent notice is final: a later call returns it
 -- unchanged (never sent twice, never downgraded). Every status change is audited; the first
 -- renewal_confirmation also records that the binding ended and the contract runs on.
@@ -262,6 +333,7 @@ create function public.gridex_record_contract_renewal_notice_v1(
 returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
 as $body$
 declare
   v_existing public.contract_renewal_notices%rowtype;
@@ -274,7 +346,7 @@ begin
   if p_company_id is null or p_customer_id is null or p_contract_id is null or p_term_end_on is null or p_due_by is null then
     raise exception using errcode = '22023', message = 'contract_renewal_notice_scope_required';
   end if;
-  if p_kind is null or p_kind not in ('binding_end_notice', 'term_end_reminder', 'renewal_confirmation') then
+  if p_kind is null or p_kind not in ('binding_end_notice', 'term_end_reminder', 'renewal_confirmation', 'fixed_term_end_notice') then
     raise exception using errcode = '22023', message = 'contract_renewal_notice_kind_invalid';
   end if;
   if p_status is null or p_status not in ('scheduled', 'sent', 'held_unverified_sender', 'manual_post_required',
@@ -354,6 +426,7 @@ create function public.gridex_cancel_stale_contract_renewal_notices_v1(p_today d
 returns integer
 language plpgsql security definer
 set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
 as $body$
 declare
   v_count integer;
@@ -366,8 +439,11 @@ begin
            case
              when c.id is null or c.status not in ('signed', 'active') then 'contract_not_active'
              when c.termination_notice_date is not null then 'contract_terminated'
-             when n.kind <> 'term_end_reminder' and (c.ends_at is not null or not c.auto_renew_enabled) then 'contract_not_renewing'
-             when (case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c) else c.ends_at end)
+             when n.kind in ('binding_end_notice', 'renewal_confirmation') and (c.ends_at is not null or not c.auto_renew_enabled)
+               then 'contract_not_renewing'
+             when n.kind = 'fixed_term_end_notice' and c.ends_at is null then 'contract_not_fixed_term'
+             when (case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
+                        else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end)
                   is distinct from n.term_end_on then 'term_end_moved'
              when n.kind = 'term_end_reminder' and p_today > n.due_by then 'window_passed'
            end as reason
@@ -406,6 +482,7 @@ create function public.gridex_update_contract_renewal_settings_v1(
 returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
 as $body$
 declare
   v_before public.company_contract_renewal_settings%rowtype;
@@ -476,6 +553,7 @@ $body$;
 
 revoke all on function public.gridex_list_due_contract_renewal_notices_v1(date, integer, uuid, uuid, boolean) from public, anon, authenticated;
 revoke all on function public.gridex_list_contract_term_overview_v1(uuid, date, integer, integer, uuid) from public, anon, authenticated;
+revoke all on function public.gridex_get_contract_notice_source_v1(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.gridex_record_contract_renewal_notice_v1(uuid, uuid, uuid, text, date, date, text, text, uuid, uuid, text, jsonb, uuid)
   from public, anon, authenticated;
 revoke all on function public.gridex_cancel_stale_contract_renewal_notices_v1(date, integer) from public, anon, authenticated;
@@ -483,6 +561,7 @@ revoke all on function public.gridex_update_contract_renewal_settings_v1(uuid, u
   from public, anon, authenticated;
 grant execute on function public.gridex_list_due_contract_renewal_notices_v1(date, integer, uuid, uuid, boolean) to service_role;
 grant execute on function public.gridex_list_contract_term_overview_v1(uuid, date, integer, integer, uuid) to service_role;
+grant execute on function public.gridex_get_contract_notice_source_v1(uuid, uuid) to service_role;
 grant execute on function public.gridex_record_contract_renewal_notice_v1(uuid, uuid, uuid, text, date, date, text, text, uuid, uuid, text, jsonb, uuid)
   to service_role;
 grant execute on function public.gridex_cancel_stale_contract_renewal_notices_v1(date, integer) to service_role;
