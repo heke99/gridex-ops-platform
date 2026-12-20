@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { parseBillingMonth } from '@/lib/time/stockholm'
+import { underlayIntervalPeriod } from '@/lib/billing/underlayIntervals'
+import { parseBillingMonth, stockholmMonthBounds } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
 import { evaluateMeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
@@ -823,6 +824,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
   // The final debit may belong to a terminated contract. Never substitute
   // a successor customer's current contract at the same metering point.
+  const monthWindow = stockholmMonthBounds(billingMonth)
   const meteringPoints = underlays
     .filter((row) => !isEstimateFlow(row))
     .map((row) => {
@@ -833,9 +835,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
         expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
-        expectedPeriod: typeof row.billing_period_start === 'string' && typeof row.billing_period_end === 'string'
-          ? { start: row.billing_period_start, end: row.billing_period_end }
-          : undefined,
+        underlayId: String(row.id),
+        expectedPeriod: underlayIntervalPeriod(row, monthWindow),
       }
     })
     .filter((entry) => entry.meteringPointId)
@@ -849,7 +850,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     for (const issue of meteringCompleteness.issues) {
       if (issue.severity === 'blocked') {
         for (const underlay of underlays) {
-          if (isEstimateFlow(underlay)) continue
+          if (isEstimateFlow(underlay) || (issue.underlayId && issue.underlayId !== underlay.id)) continue
           const meteringPointId = typeof underlay.metering_point_id === 'string' ? underlay.metering_point_id : null
           if (!issue.meteringPointId || issue.meteringPointId === meteringPointId) {
             blockedUnderlayIds.add(String(underlay.id))

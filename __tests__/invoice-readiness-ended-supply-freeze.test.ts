@@ -19,7 +19,7 @@ const store = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-const completeness = vi.hoisted(() => vi.fn(async () => ({ issues: [] })))
+const completeness = vi.hoisted(() => vi.fn<typeof import('@/lib/metering/validation').evaluateMeteringCompletenessForMonth>())
 vi.mock('@/lib/metering/validation', () => ({
   companyAllowsEstimatedMeteringValues: async () => false,
   evaluateMeteringCompletenessForMonth: completeness,
@@ -42,6 +42,8 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query, order: () => query, limit: () => query, lte: () => query, or: () => query,
         range: result,
+        lt(key: string, value: string) { filters.push(row => String(row[key]) < value); return query },
+        gt(key: string, value: string) { filters.push(row => String(row[key]) > value); return query },
         eq(key: string, value: unknown) {
           if (key === 'company_id') store.companyFilters.push({ table, companyId: value })
           filters.push(row => row[key] === value)
@@ -77,6 +79,7 @@ const qualifiedEndedSupplyBasis = () => ({
 const evaluate = () => evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
 
 beforeEach(() => {
+  completeness.mockResolvedValue({ billingMonth, status: 'complete', issues: [], meteringPointCount: 1, valueCount: 360, estimatedValueCount: 0 })
   store.updates.length = 0
   store.companyFilters.length = 0
   store.basis = qualifiedEndedSupplyBasis()
@@ -179,4 +182,32 @@ it.each([
       meteringPointId: 'point-a', requiredResolution: resolution, meterCannotDeliver: mismatch,
     })],
   }))
+})
+
+it.each([
+  ['legacy dates', 360, 'hour', false, 'ready'],
+  ['last hour missing', 359, 'hour', false, 'blocked'],
+  ['later preliminary values', 361, 'hour', false, 'ready'],
+  ['quarter-hour contract', 360, 'quarter_hour', false, 'blocked'],
+  ['exact half-day end', 348, 'hour', true, 'ready'],
+] as const)('checks actual final debit coverage for %s', async (_, count, interval, exact, status) => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  completeness.mockImplementationOnce(actual.evaluateMeteringCompletenessForMonth)
+  const instant = (index: number) => new Date(Date.parse('2026-10-31T23:00:00Z') + index * 3_600_000).toISOString()
+  const hours = exact ? 348 : 360
+  store.basis.totalKwh = String(hours)
+  Object.assign(store.tables.billing_underlays[0], {
+    billing_period_end: exact ? '2026-11-15' : '2026-11-16',
+    payload: exact ? { billing_period_start_instant: instant(0), billing_period_end_instant: instant(hours) } : {},
+  })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: interval } })
+  store.tables.normalized_metering_values = Array.from({ length: count }, (_, index) => ({
+    id: String(index).padStart(4, '0'), revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
+    period_start: instant(index), period_end: instant(index + 1), quantity_kwh: '1',
+    quality_status: index >= hours ? 'preliminary' : null,
+  }))
+  const result = await evaluate()
+  expect(result.status).toBe(status)
+  expect(result.readyUnderlayIds).toEqual(status === 'ready' ? [underlayId] : [])
+  if (status === 'ready') expect(result.issues).toEqual([])
 })

@@ -1,5 +1,5 @@
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
-import { parseBillingMonth, stockholmLocalToUtc } from "@/lib/time/stockholm";
+import { parseBillingMonth, stockholmLocalToUtc, stockholmDateForInstant, strictIsoDate } from "@/lib/time/stockholm";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -39,6 +39,54 @@ export function localDateBoundary(date: string): string {
     month: Number(match[2]),
     day: Number(match[3]),
   }).toISOString();
+}
+
+export function underlayIntervalPeriod(
+  underlay: Record<string, unknown>,
+  period: { start: string; end: string },
+): { start: string; end: string } {
+  const payload = object(underlay.payload);
+  const explicitStart = payload.billing_period_start_instant;
+  const explicitEnd = payload.billing_period_end_instant;
+  const hasExplicitPeriod = explicitStart !== undefined || explicitEnd !== undefined;
+  const instant = (value: unknown, field: string): string => {
+    const raw = text(value);
+    if (!raw || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)
+      || !Number.isFinite(Date.parse(raw))) {
+      throw new Error(`Fakturaperiodens ${field} saknar en giltig tidpunkt med tidszon.`);
+    }
+    return raw;
+  };
+  const legacyBoundary = (value: unknown, fallback: string, field: string): string => {
+    const raw = text(value);
+    if (!raw) return fallback;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return instant(raw, field);
+    const [year, month, day] = strictIsoDate(raw, field).split("-").map(Number);
+    return stockholmLocalToUtc({ year, month, day }).toISOString();
+  };
+  const start = hasExplicitPeriod
+    ? instant(explicitStart, "billing_period_start_instant")
+    : legacyBoundary(underlay.billing_period_start, period.start, "billing_period_start");
+  const end = hasExplicitPeriod
+    ? instant(explicitEnd, "billing_period_end_instant")
+    : legacyBoundary(underlay.billing_period_end, period.end, "billing_period_end");
+  if (Date.parse(end) <= Date.parse(start)) {
+    throw new Error("Fakturaperiodens slut måste ligga efter dess början.");
+  }
+  if (hasExplicitPeriod) {
+    if ((payload.billing_period_timezone !== undefined && payload.billing_period_timezone !== "Europe/Stockholm")
+      || (payload.billing_period_end_exclusive !== undefined && payload.billing_period_end_exclusive !== true)) {
+      throw new Error("Fakturaperiodens tidszon eller exklusiva slutgräns är ogiltig.");
+    }
+    for (const [field, boundary] of [["billing_period_start", start], ["billing_period_end", end]] as const) {
+      const civilDate = text(underlay[field]);
+      if (civilDate && /^\d{4}-\d{2}-\d{2}$/.test(civilDate)
+        && strictIsoDate(civilDate, field) !== stockholmDateForInstant(boundary)) {
+        throw new Error("Fakturaperiodens bevarade tidpunkt motsäger dess svenska kalenderdatum.");
+      }
+    }
+  }
+  return { start, end };
 }
 
 export function instantMicros(value: string): bigint | null {

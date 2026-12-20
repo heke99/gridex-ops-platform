@@ -13,6 +13,7 @@ export type MeteringCompletenessIssue = {
     | 'metering_point_resolution_mismatch'
   message: string
   severity: 'blocked' | 'warning'
+  underlayId?: string
   meteringPointId?: string | null
   details?: Record<string, unknown>
 }
@@ -92,6 +93,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
   billingMonth: string
   meteringPoints: Array<{
     meteringPointId: string
+    underlayId?: string
     expectedKwh?: number | null
     expectedPeriod?: { start: string; end: string }
     /** Resolution the customer's contract needs; values coarser than this cannot be billed. */
@@ -102,12 +104,24 @@ export async function evaluateMeteringCompletenessForMonth(input: {
   allowEstimatedValues?: boolean
 }): Promise<MeteringCompletenessResult> {
   const bounds = stockholmMonthBounds(input.billingMonth)
-  const window = { startMs: toMs(bounds.start), endMs: toMs(bounds.end), startIso: bounds.start, endIso: bounds.end }
+  const periods = input.meteringPoints.map(entry => {
+    const { start, end } = entry.expectedPeriod ?? bounds
+    const startMs = toMs(start)
+    const endMs = toMs(end)
+    if (!(endMs > startMs)) throw new Error('Ogiltig mätperiod för fakturaunderlaget.')
+    return { entry, startMs, endMs }
+  })
   const issues: MeteringCompletenessIssue[] = []
   const meteringPointIds = Array.from(new Set(input.meteringPoints.map((entry) => entry.meteringPointId).filter(Boolean)))
   if (meteringPointIds.length === 0) return { billingMonth: input.billingMonth, status: 'no_data', meteringPointCount: 0, valueCount: 0, estimatedValueCount: 0, issues: [] }
 
-  const rows = await loadNormalizedValues({ companyId: input.companyId, meteringPointIds, startIso: window.startIso, endIso: window.endIso })
+  // A fixed standard-time E66 period can extend past civil midnight in summer.
+  const startMs = periods.reduce((min, period) => Math.min(min, period.startMs), Infinity)
+  const endMs = periods.reduce((max, period) => Math.max(max, period.endMs), -Infinity)
+  const rows = await loadNormalizedValues({
+    companyId: input.companyId, meteringPointIds,
+    startIso: new Date(startMs).toISOString(), endIso: new Date(endMs).toISOString(),
+  })
   if (rows === null) {
     return { billingMonth: input.billingMonth, status: 'no_data', meteringPointCount: meteringPointIds.length, valueCount: 0, estimatedValueCount: 0, issues: [{ code: 'metering_values_missing', message: 'Normaliserade mätvärden kan inte läsas (tabell saknas). Kör senaste migrationen.', severity: 'warning' }] }
   }
@@ -120,16 +134,22 @@ export async function evaluateMeteringCompletenessForMonth(input: {
   }
 
   let estimatedValueCount = 0
-  for (const entry of input.meteringPoints) {
-    if (entry.meterCannotDeliver && entry.requiredResolution) {
-      issues.push({ code: 'metering_point_resolution_mismatch', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätpunkten rapporteras bara per månad. Kontrollera avtalet eller be nätägaren byta till intervallavläsning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution } })
+  for (const window of periods) {
+    const { entry } = window
+    const report = (issue: MeteringCompletenessIssue) => {
+      issues.push(entry.underlayId ? { ...issue, underlayId: entry.underlayId } : issue)
     }
-    const pointRows = byMeteringPoint.get(entry.meteringPointId) ?? []
+    if (entry.meterCannotDeliver && entry.requiredResolution) {
+      report({ code: 'metering_point_resolution_mismatch', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätpunkten rapporteras bara per månad. Kontrollera avtalet eller be nätägaren byta till intervallavläsning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution } })
+    }
+    const pointRows = (byMeteringPoint.get(entry.meteringPointId) ?? [])
+      .filter(row => toMs(row.period_start) < window.endMs && toMs(row.period_end) > window.startMs)
     if (pointRows.length === 0) {
-      issues.push({ code: 'metering_values_missing', message: 'Inga normaliserade mätvärden finns för mätpunkten i fakturaperioden.', severity: 'blocked', meteringPointId: entry.meteringPointId })
+      report({ code: 'metering_values_missing', message: 'Inga normaliserade mätvärden finns för mätpunkten i fakturaperioden.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
     }
     const intervals = pointRows.map((row) => ({
+      originalMs: toMs(row.period_end) - toMs(row.period_start),
       start: Math.max(toMs(row.period_start), window.startMs),
       end: Math.min(toMs(row.period_end), window.endMs),
       estimated: ESTIMATED_QUALITY_STATUSES.has(String(row.quality_status ?? '').toLowerCase()),
@@ -147,7 +167,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     }
     const windowMs = window.endMs - window.startMs
     const coverage = coveredMs / windowMs
-    if (overlapMs > 0) issues.push({ code: 'metering_overlap', message: `Mätvärden överlappar varandra (${Math.round(overlapMs / 3_600_000)} h dubbeltäckning) och riskerar dubbelfakturering.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { overlap_hours: overlapMs / 3_600_000 } })
+    if (overlapMs > 0) report({ code: 'metering_overlap', message: `Mätvärden överlappar varandra (${Math.round(overlapMs / 3_600_000)} h dubbeltäckning) och riskerar dubbelfakturering.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { overlap_hours: overlapMs / 3_600_000 } })
     const missingMs = windowMs - coveredMs
     // Quarter-hour contracts need every quarter; the tolerance applies only to coarser resolutions.
     const requiresExactQuarterCoverage = entry.requiredResolution === 'quarter_hour'
@@ -157,7 +177,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       const message = requiresExactQuarterCoverage
         ? `Mätvärden saknas för ${Math.ceil(missingMs / 60_000)} min av fakturaperioden.`
         : `Mätvärden täcker bara ${(coverage * 100).toFixed(1)} % av perioden (${Math.round(missingHours)} h saknas).`
-      issues.push({
+      report({
         code: 'metering_gap', message, severity: 'blocked', meteringPointId: entry.meteringPointId,
         details: { coverage_percent: coverage * 100, missing_hours: missingHours, time_zone: bounds.timeZone },
       })
@@ -166,28 +186,22 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       // Values must be at least as fine as the contract needs: a monthly total
       // covers the period but cannot price an hourly or quarter-hour contract.
       const requiredMs = resolutionMinutes(entry.requiredResolution) * 60_000
-      const coarsest = intervals.reduce((max, interval) => Math.max(max, interval.end - interval.start), 0)
+      const coarsest = intervals.reduce((max, interval) => Math.max(max, interval.originalMs), 0)
       // An hour can be 60 min only; allow DST/rounding slack, and treat any month as month.
       if (entry.requiredResolution !== 'month' && coarsest > requiredMs * 1.05) {
-        issues.push({ code: 'metering_resolution_insufficient', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätvärdena är grövre (${Math.round(coarsest / 60_000)} min per värde). Begär mätvärden med rätt upplösning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution, coarsest_interval_minutes: coarsest / 60_000 } })
+        report({ code: 'metering_resolution_insufficient', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätvärdena är grövre (${Math.round(coarsest / 60_000)} min per värde). Begär mätvärden med rätt upplösning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution, coarsest_interval_minutes: coarsest / 60_000 } })
       }
     }
     const estimatedForPoint = intervals.filter((interval) => interval.estimated).length
-    if (estimatedForPoint > 0) issues.push({ code: 'metering_estimated', message: `${estimatedForPoint} mätvärde(n) är preliminära/estimerade. Slutfaktura kräver slutliga värden.`, severity: input.allowEstimatedValues ? 'warning' : 'blocked', meteringPointId: entry.meteringPointId, details: { estimated_count: estimatedForPoint } })
+    if (estimatedForPoint > 0) report({ code: 'metering_estimated', message: `${estimatedForPoint} mätvärde(n) är preliminära/estimerade. Slutfaktura kräver slutliga värden.`, severity: input.allowEstimatedValues ? 'warning' : 'blocked', meteringPointId: entry.meteringPointId, details: { estimated_count: estimatedForPoint } })
     const expectedKwh = typeof entry.expectedKwh === 'number' && Number.isFinite(entry.expectedKwh) ? entry.expectedKwh : null
     if (expectedKwh !== null && expectedKwh > 0) {
-      let quantities = intervals.map(interval => interval.quantity)
-      if (entry.expectedPeriod) {
-        const start = toMs(entry.expectedPeriod.start)
-        const end = toMs(entry.expectedPeriod.end)
-        if (!(start >= window.startMs && end <= window.endMs && end > start)) continue
-        const periodRows = pointRows.filter(row => toMs(row.period_start) < end && toMs(row.period_end) > start)
-        if (!periodRows.length || periodRows.some(row => toMs(row.period_start) < start || toMs(row.period_end) > end)) continue
-        quantities = periodRows.map(row => typeof row.quantity_kwh === 'string' ? Number(row.quantity_kwh) : row.quantity_kwh)
-      }
+      // Never allocate an entire reading across a split-period boundary.
+      if (entry.expectedPeriod && pointRows.some(row => toMs(row.period_start) < window.startMs || toMs(row.period_end) > window.endMs)) continue
+      const quantities = intervals.map(interval => interval.quantity)
       const actualKwh = quantities.reduce<number>((sum, quantity) => sum + (typeof quantity === 'number' && Number.isFinite(quantity) ? quantity : 0), 0)
       const difference = Math.abs(actualKwh - expectedKwh)
-      if (difference > Math.max(expectedKwh * TOTAL_MISMATCH_TOLERANCE, 1)) issues.push({ code: 'metering_total_mismatch', message: `Summan av mätvärden (${actualKwh.toFixed(1)} kWh) avviker från underlagets kWh (${expectedKwh.toFixed(1)} kWh).`, severity: 'warning', meteringPointId: entry.meteringPointId, details: { actual_kwh: actualKwh, expected_kwh: expectedKwh } })
+      if (difference > Math.max(expectedKwh * TOTAL_MISMATCH_TOLERANCE, 1)) report({ code: 'metering_total_mismatch', message: `Summan av mätvärden (${actualKwh.toFixed(1)} kWh) avviker från underlagets kWh (${expectedKwh.toFixed(1)} kWh).`, severity: 'warning', meteringPointId: entry.meteringPointId, details: { actual_kwh: actualKwh, expected_kwh: expectedKwh } })
     }
   }
 
