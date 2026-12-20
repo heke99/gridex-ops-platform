@@ -25,6 +25,8 @@ vi.mock('@/lib/supabase/service', () => ({
           legal_bundle_version_id: 'bundle-b', contract_publication_version_id: 'publication-b', price_plan_version_id: 'plan-b',
         }, error: null }
       }
+      // A request without a frozen contract document (20261219770000): the existing flow.
+      if (name === 'gridex_signature_request_contract_document_v1') return { data: null, error: null }
       if (name === 'gridex_finalize_customer_contract_signature_v2') return { data: null, error: { message: 'synthetic_stop' } }
       throw new Error(`unexpected rpc ${name}`)
     },
@@ -50,7 +52,8 @@ describe('AVT-032/033: consent bound to the attempt', () => {
     })
     // The consent is stored before the signing function runs.
     expect(h.rpcCalls.map((call) => call.name)).toEqual([
-      'gridex_get_customer_contract_signature_receipt_v1', 'gridex_finalize_customer_contract_signature_v2',
+      'gridex_get_customer_contract_signature_receipt_v1', 'gridex_signature_request_contract_document_v1',
+      'gridex_finalize_customer_contract_signature_v2',
     ])
   })
 

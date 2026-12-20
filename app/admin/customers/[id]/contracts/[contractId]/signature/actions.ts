@@ -6,6 +6,7 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
+import { SIGNATURE_INVITATION_HELD_WARNING } from '@/lib/customer-contracts/contractTemplateStaff'
 import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { supabaseService } from '@/lib/supabase/service'
@@ -156,6 +157,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   const commandId = text(formData.get('signature_command_id'))
   const expectedRequestId = text(formData.get('expected_signature_request_id'))
   let deliveryStatus = 'queued'
+  let held = false
 
   if (!customerId || !contractId) {
     throw new Error('customer_id och contract_id krävs')
@@ -214,6 +216,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       poaValidity: poaValidityInputFromForm(formData),
     })
     deliveryStatus = result.deliveryStatus
+    held = result.held === true
 
     revalidatePath(`/admin/customers/${customerId}`)
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
@@ -225,5 +228,9 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     )
   }
 
+  // Customer mail only from the company's verified domain: a held invitation is not reported as sent.
+  if (held) {
+    redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?delivery=held&warning=${encodeURIComponent(SIGNATURE_INVITATION_HELD_WARNING)}`)
+  }
   redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?sent=1&delivery=${encodeURIComponent(deliveryStatus)}`)
 }
