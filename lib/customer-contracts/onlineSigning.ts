@@ -32,7 +32,7 @@ import { renderContractDocumentPdf } from '@/lib/contract-documents/pdf';
 import type { RenderedContractDocument } from '@/lib/contract-documents/render';
 import { ContractTemplateSendBlockedError, loadOnlineSignatureContractDocument, loadSignatureRequestContractDocument, prepareContractTemplateDocument } from './contractTemplateSigning';
 import type { ContractSendFacility, ContractSendFacilityValues } from './contractSendFacility';
-import { signedTemplateCheckboxStates, templateContractPdfNote, templateSigningChoices, TemplateSigningChoiceError } from './templateSigningChoices';
+import { signedTemplateCheckboxStates, templateContractPdfNote, templateSignatureEvidence, templateSigningChoices, TemplateSigningChoiceError, TEMPLATE_DOCUMENT_CHANGED_TEXT } from './templateSigningChoices';
 
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
 const SIGNATURE_EVENT_KEY = "contract.signature_requested";
@@ -1216,22 +1216,6 @@ async function bindSignedContractDocument(receipt: OnlineSignatureReceipt, bound
   }
 }
 
-/** The text a field printed in the frozen document (first occurrence); null when it is not printed. */
-function documentFieldText(document: RenderedContractDocument, key: string): string | null {
-  const lines: Array<readonly { text: string; field?: string }[]> = [];
-  for (const block of document.blocks) {
-    if (block.type === 'heading' || block.type === 'checkbox') lines.push(block.content);
-    else if (block.type === 'paragraph') lines.push(...block.lines);
-    else if (block.type === 'list') lines.push(...block.items);
-    else if (block.type === 'table') lines.push(...(block.header ?? []), ...block.rows.flat());
-  }
-  for (const line of lines) {
-    const node = line.find((item) => item.field === key);
-    if (node?.text.trim()) return node.text.trim();
-  }
-  return null;
-}
-
 /**
  * The signed PDF of a template contract: the frozen document with the customer's actual
  * checkbox states (from the hash-bound signature snapshot) and the signing evidence, archived
@@ -1266,20 +1250,14 @@ async function prepareSignedTemplateContractDocument(
     pdfBuffer = await readBoundSignedContractPdf(receipt, contractState.document_sha256);
   } else {
     const identity = asObject(signature.customer_identity_snapshot);
-    const business = document.customerKind === 'business';
-    // A business customer signs through the representative printed in the document (no BankID or
-    // identity check, owner decision); a personal number is shown only when one exists.
-    const signerName = business ? documentFieldText(document, 'kund.foretradare') ?? context.customerName : context.customerName;
-    const personalNumber = business ? documentFieldText(document, 'kund.foretradare_personnummer') : optionalString(identity.personal_number);
     pdfBuffer = await renderContractDocumentPdf(document, {
       checkboxes: states,
-      signature: {
-        signerName,
+      signature: templateSignatureEvidence(document, {
+        customerName: context.customerName,
+        identityPersonalNumber: optionalString(identity.personal_number),
         signedAt: receipt.signed_at,
-        method: 'email_link',
-        personalNumber,
-        verificationNumber: receipt.signature_snapshot_sha256,
-      },
+        signatureSnapshotSha256: receipt.signature_snapshot_sha256,
+      }),
     });
   }
   const documentSha256 = createHash("sha256").update(pdfBuffer).digest("hex");
@@ -1474,8 +1452,7 @@ async function finalizeTemplateContractSignature(
   let poaScopes: string[] = [];
   if (!pending.signed_at) {
     if (input.contractDocumentSha256 !== document.documentSha256) {
-      throw new TemplateSigningChoiceError('contract_document_changed',
-        'Avtalet har ändrats sedan sidan visades. Läs in sidan igen innan du signerar.');
+      throw new TemplateSigningChoiceError('contract_document_changed', TEMPLATE_DOCUMENT_CHANGED_TEXT);
     }
     const poaTerms = await loadOnlineSignaturePoaTerms(pending);
     const choices = templateSigningChoices(document, input.contractCheckboxes ?? [], { powerOfAttorneyRequired: poaTerms.required });

@@ -19,9 +19,12 @@
  *
  *   loadOnlineSignatureContractDocument(tokenHash)  the frozen document behind a signing link
  *   loadSignatureRequestContractDocument(companyId, requestId)  the same after signing
+ *   loadSigningPageContractDocument(token, receipt)  (signingPageContractDocument.ts) the signing
+ *     page's view: interactive checkboxes and the hash to post before signing, the signed states after
  *
  * The customer's ticks are mapped by templateSigningChoices.ts and signed through
- * gridex_finalize_customer_contract_signature_v3.
+ * gridex_finalize_customer_contract_signature_v3; a refusal's text for the page is
+ * templateSigningErrorText(code, checkboxKey).
  */
 import 'server-only'
 

@@ -118,7 +118,8 @@ import { createHash } from 'node:crypto'
 import type { RenderedContractDocument } from '@/lib/contract-documents/render'
 import { sha256Hex } from '@/lib/contract-documents/validate'
 import { loadOnlineSignatureContractDocument } from '@/lib/customer-contracts/contractTemplateSigning'
-import { finalizeOnlineContractSignature, hashOnlineSignatureToken, sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
+import { finalizeOnlineContractSignature, hashOnlineSignatureToken, loadOnlineSignatureReceipt, sendOnlineContractSignatureRequest } from '@/lib/customer-contracts/onlineSigning'
+import { loadSigningPageContractDocument } from '@/lib/customer-contracts/signingPageContractDocument'
 import { starterSource } from './helpers/contractDocumentFixtures'
 import { FACTS_COMPANY_A as A, FACTS_COMPANY_B as B, syntheticFacts } from './helpers/contractTemplateFacts'
 
@@ -156,11 +157,12 @@ function rpc(name: string, args: Row): { data: unknown; error: { message: string
       const mail = args.p_mail as Row | null
       if (!mail) return { data: null, error: null }
       const token = String(mail.signing_url).split('/').pop()!
-      const document = args.p_contract_document as RenderedContractDocument
+      // A contract without a published template is queued without a document (null columns).
+      const document = (args.p_contract_document ?? null) as RenderedContractDocument | null
       h.tables.customer_contract_signature_requests.push({
         id: REQUEST, company_id: A, customer_contract_id: CONTRACT, token_hash: hashOnlineSignatureToken(token), token,
-        contract_document: document, contract_document_sha256: document.documentSha256,
-        contract_template_version_id: document.templateVersionId, contract_template_body_sha256: document.bodySha256, used_at: null,
+        contract_document: document, contract_document_sha256: document?.documentSha256 ?? null,
+        contract_template_version_id: document?.templateVersionId ?? null, contract_template_body_sha256: document?.bodySha256 ?? null, used_at: null,
       })
       return { data: {
         request: { ok: true, request_id: REQUEST, company_id: A, customer_id: CUSTOMER, contract_id: CONTRACT, contract_number: 'AVT-2027-0001',
@@ -168,13 +170,14 @@ function rpc(name: string, args: Row): { data: unknown; error: { message: string
           offer_reference: 'offer-1', contract_publication_version_id: 'publication-1', price_plan_version_id: 'price-1', legal_bundle_version_id: 'bundle-1',
           contract_price_snapshot_id: 'snapshot-1' },
         communication_log_id: 'log-invite', replayed: false, delivery_status: 'queued', sender_mode: 'verified_domain',
-        contract_document_sha256: document.documentSha256, contract_template_version_id: document.templateVersionId,
+        contract_document_sha256: document?.documentSha256 ?? null, contract_template_version_id: document?.templateVersionId ?? null,
       }, error: null }
     }
     case 'gridex_get_customer_contract_signature_receipt_v1':
       return { data: request && request.token_hash === args.p_token_hash ? receiptRow(Boolean(request.used_at)) : null, error: null }
     case 'gridex_signature_request_contract_document_v1':
-      return { data: request && request.token_hash === args.p_token_hash ? {
+      // Mirrors 20261219770000: null for a request without a document.
+      return { data: request && request.token_hash === args.p_token_hash && request.contract_document ? {
         request_id: REQUEST, company_id: A, contract_id: CONTRACT, document: request.contract_document,
         document_sha256: request.contract_document_sha256, template_version_id: request.contract_template_version_id,
         template_body_sha256: request.contract_template_body_sha256,
@@ -423,5 +426,98 @@ describe('signing refusals before anything is stored', () => {
     await expect(finalizeOnlineContractSignature({ token, contractCheckboxes: ticks, contractDocumentSha256: document.documentSha256 }))
       .rejects.toMatchObject({ name: 'TemplateSigningChoiceError' })
     expect(h.finalizeCalls).toEqual([])
+  })
+})
+
+describe('the signing page document (app/sign/contract/[token], patch 31)', () => {
+  async function sendOnly() {
+    await sendOnlineContractSignatureRequest({
+      companyId: A, customerId: CUSTOMER, contractId: CONTRACT, recipientEmail: 'kund@exempel.example', actorUserId: 'staff-1',
+      command: { id: '33333333-3333-4333-8333-333333333333', expectedRequestId: null },
+    })
+    const request = h.tables.customer_contract_signature_requests[0]
+    return { token: String(request.token), request, document: request.contract_document as RenderedContractDocument }
+  }
+
+  async function page(token: string) {
+    return loadSigningPageContractDocument(token, await loadOnlineSignatureReceipt(token))
+  }
+
+  it('before signing: the frozen document with enabled checkbox inputs, its hash and the risk list for the consent box', async () => {
+    setup('kvartspris', 'private')
+    const { token, document } = await sendOnly()
+    const shown = await page(token)
+    if (shown.status !== 'unsigned') throw new Error(`expected unsigned, got ${shown.status}`)
+    expect(shown.documentSha256).toBe(document.documentSha256)
+    expect(shown.dynamicPriceConsent).toBe(true)
+    expect(shown.html).toContain(`data-document-sha256="${document.documentSha256}"`)
+    expect(shown.html.match(/name="contract_checkbox"/g)).toHaveLength(document.checkboxes.length)
+    expect(shown.html).not.toContain('disabled')
+    expect(shown.html).not.toMatch(/<input[^>]* checked/)
+    expect(shown.html).toMatch(/value="villkor\.accept"[^>]* required/)
+    // The optional early-start box is never pre-ticked or required.
+    expect(shown.html).not.toMatch(/value="anger\.tidig_start"[^>]* required/)
+    // Personnummer are masked on the signing page.
+    expect(shown.html).not.toContain('198112189876')
+  })
+
+  it('a fixed-price document has no consent box: no risk list', async () => {
+    setup('fastpris', 'private')
+    const { token } = await sendOnly()
+    const shown = await page(token)
+    expect(shown).toMatchObject({ status: 'unsigned', dynamicPriceConsent: false })
+  })
+
+  it('after signing: the boxes exactly as signed and the signing evidence, nothing to submit', { timeout: PDF_TIMEOUT }, async () => {
+    setup('kvartspris', 'private')
+    const { document } = await sendAndSign((doc) => doc.checkboxes.filter((box) => box.evidence !== 'early_start_request').map((box) => box.key))
+    const shown = await page(String(h.tables.customer_contract_signature_requests[0].token))
+    if (shown.status !== 'signed') throw new Error(`expected signed, got ${shown.status}`)
+    for (const box of document.checkboxes) {
+      const input = shown.html.match(new RegExp(`<input[^>]*value="${box.key.replace('.', '\\.')}"[^>]*>`))![0]
+      expect(input).toContain('disabled')
+      expect(input.includes(' checked')).toBe(box.evidence !== 'early_start_request')
+    }
+    expect(shown.html).toContain('Signerat elektroniskt av Cecilia Exempel')
+    expect(shown.html).toContain('Elektronisk signering via personlig länk')
+    expect(shown.html).not.toContain('Underskrift: ____')
+  })
+
+  it('a business contract shows the frozen representative as the signer', { timeout: PDF_TIMEOUT }, async () => {
+    setup('fastpris', 'business')
+    await sendAndSign((doc) => doc.checkboxes.map((box) => box.key))
+    const shown = await page(String(h.tables.customer_contract_signature_requests[0].token))
+    expect(shown.status).toBe('signed')
+    expect(shown.status === 'signed' && shown.html).toContain('Signerat elektroniskt av Bertil Exempel')
+  })
+
+  it('a signature snapshot of another signing request shows no box states rather than wrong ones', { timeout: PDF_TIMEOUT }, async () => {
+    setup('kvartspris', 'private')
+    await sendAndSign((doc) => doc.checkboxes.map((box) => box.key))
+    const contract = h.tables.customer_contracts[0] as Row
+    contract.signature_snapshot = { ...(contract.signature_snapshot as Row), signature_request_id: '00000000-0000-4000-8000-0000000000b9' }
+    expect(await page(String(h.tables.customer_contract_signature_requests[0].token))).toEqual({ status: 'signed_unavailable' })
+  })
+
+  it('a stored document that fails its hash check is never shown or offered for signing', async () => {
+    setup('kvartspris', 'private')
+    const { token, request } = await sendOnly()
+    request.contract_document_sha256 = 'd'.repeat(64)
+    expect(await page(token)).toEqual({ status: 'unverifiable' })
+  })
+
+  it('a document that belongs to another company or contract than the link is never shown', async () => {
+    setup('kvartspris', 'private')
+    const { token } = await sendOnly()
+    const receipt = await loadOnlineSignatureReceipt(token)
+    expect(await loadSigningPageContractDocument(token, { ...receipt, company_id: B })).toEqual({ status: 'unverifiable' })
+    expect(await loadSigningPageContractDocument(token, { ...receipt, contract_id: '00000000-0000-4000-8000-0000000000c9' })).toEqual({ status: 'unverifiable' })
+  })
+
+  it('a link without a frozen document leaves the page as it is', async () => {
+    setup('kvartspris', 'private')
+    h.templates = {}
+    const { token } = await sendOnly()
+    expect(await page(token)).toEqual({ status: 'none' })
   })
 })

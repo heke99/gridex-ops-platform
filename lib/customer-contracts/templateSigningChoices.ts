@@ -17,6 +17,7 @@
  */
 import { contractDocumentCheckbox } from '@/lib/contract-documents/registry'
 import type { RenderedContractCheckbox, RenderedContractDocument } from '@/lib/contract-documents/render'
+import type { ContractSigningEvidence } from '@/lib/contract-documents/state'
 import { sha256Hex } from '@/lib/contract-documents/validate'
 import { poaPurposeSentence } from '@/lib/customers/poaPurposes'
 
@@ -58,6 +59,36 @@ function checkboxLabel(checkbox: RenderedContractCheckbox): string {
   return contractDocumentCheckbox(checkbox.key)?.label ?? checkbox.text
 }
 
+/** The refusal when the page showed another document than the frozen one. */
+export const TEMPLATE_DOCUMENT_CHANGED_TEXT = 'Avtalet har ändrats sedan sidan visades. Läs in sidan igen innan du signerar.'
+
+/** The customer's Swedish text per refusal; `contract_checkbox_required` names the box. */
+const TEMPLATE_SIGNING_CHOICE_TEXT: Readonly<Record<Exclude<TemplateSigningChoiceCode, 'contract_checkbox_required'>, string>> = Object.freeze({
+  contract_document_changed: TEMPLATE_DOCUMENT_CHANGED_TEXT,
+  contract_checkbox_unknown: TEMPLATE_DOCUMENT_CHANGED_TEXT,
+  contract_poa_information_without_switch: 'Informationsfullmakten kan bara lämnas tillsammans med fullmakten för uppsägning och leverantörsbyte.',
+  contract_poa_required: 'Avtalet kräver fullmakt för uppsägning och leverantörsbyte. Kryssa i rutan för fullmakten för att kunna signera.',
+})
+
+function requiredCheckboxText(label: string): string {
+  return `Kryssa i rutan "${label}" för att kunna signera avtalet.`
+}
+
+/**
+ * The signing page's text for a refusal the sign action redirected with (?reason=&checkbox=).
+ * Only known codes and registry checkbox keys are used: the query string never puts its own
+ * text on the page. Null for an unknown code.
+ */
+export function templateSigningErrorText(reason: string | null | undefined, checkboxKey: string | null | undefined): string | null {
+  if (reason === 'contract_checkbox_required') {
+    const known = checkboxKey ? contractDocumentCheckbox(checkboxKey) : null
+    return known ? requiredCheckboxText(known.label) : 'Kryssa i alla rutor som krävs för att kunna signera avtalet.'
+  }
+  return reason && Object.prototype.hasOwnProperty.call(TEMPLATE_SIGNING_CHOICE_TEXT, reason)
+    ? TEMPLATE_SIGNING_CHOICE_TEXT[reason as keyof typeof TEMPLATE_SIGNING_CHOICE_TEXT]
+    : null
+}
+
 /** "avtalsmall-tidig-start+sha256:<hex>": the text version the early-start evidence stores. */
 export function templateEarlyStartTextVersion(text: string): string {
   return `${TEMPLATE_EARLY_START_TEXT_LABEL}+sha256:${sha256Hex(text)}`
@@ -84,15 +115,13 @@ export function templateSigningChoices(
   const chosen = new Set<string>()
   for (const key of ticked) {
     if (!known.has(key)) {
-      throw new TemplateSigningChoiceError('contract_checkbox_unknown',
-        'Avtalet har ändrats sedan sidan visades. Läs in sidan igen innan du signerar.', key)
+      throw new TemplateSigningChoiceError('contract_checkbox_unknown', TEMPLATE_SIGNING_CHOICE_TEXT.contract_checkbox_unknown, key)
     }
     chosen.add(key)
   }
   for (const checkbox of doc.checkboxes) {
     if (checkbox.required && !chosen.has(checkbox.key)) {
-      throw new TemplateSigningChoiceError('contract_checkbox_required',
-        `Kryssa i rutan "${checkboxLabel(checkbox)}" för att kunna signera avtalet.`, checkbox.key)
+      throw new TemplateSigningChoiceError('contract_checkbox_required', requiredCheckboxText(checkboxLabel(checkbox)), checkbox.key)
     }
   }
   const tickedWith = (evidence: RenderedContractCheckbox['evidence']) =>
@@ -100,12 +129,10 @@ export function templateSigningChoices(
   const poaSwitch = tickedWith('poa_switch')
   const poaInformation = tickedWith('poa_information')
   if (poaInformation && !poaSwitch) {
-    throw new TemplateSigningChoiceError('contract_poa_information_without_switch',
-      'Informationsfullmakten kan bara lämnas tillsammans med fullmakten för uppsägning och leverantörsbyte.')
+    throw new TemplateSigningChoiceError('contract_poa_information_without_switch', TEMPLATE_SIGNING_CHOICE_TEXT.contract_poa_information_without_switch)
   }
   if (options.powerOfAttorneyRequired && !poaSwitch) {
-    throw new TemplateSigningChoiceError('contract_poa_required',
-      'Avtalet kräver fullmakt för uppsägning och leverantörsbyte. Kryssa i rutan för fullmakten för att kunna signera.',
+    throw new TemplateSigningChoiceError('contract_poa_required', TEMPLATE_SIGNING_CHOICE_TEXT.contract_poa_required,
       documentCheckboxesWith(doc, 'poa_switch')[0]?.key ?? null)
   }
   const earlyStartBox = documentCheckboxesWith(doc, 'early_start_request')[0] ?? null
@@ -151,4 +178,45 @@ export function templateContractPdfNote(poaScopes: readonly string[] | null | un
   if (!poaScopes) return 'Ditt signerade avtal med alla villkor bifogas som PDF.'
   const purposes = poaPurposeSentence(poaScopes)
   return `Ditt signerade avtal och din fullmakt bifogas som PDF-filer.${purposes ? ` ${purposes}` : ''}`
+}
+
+/** The printed text of a field in the document (the first non-empty occurrence); null when absent. */
+export function documentFieldText(document: RenderedContractDocument, key: string): string | null {
+  const lines: Array<readonly { text: string; field?: string }[]> = []
+  for (const block of document.blocks) {
+    if (block.type === 'heading' || block.type === 'checkbox') lines.push(block.content)
+    else if (block.type === 'paragraph') lines.push(...block.lines)
+    else if (block.type === 'list') lines.push(...block.items)
+    else if (block.type === 'table') lines.push(...(block.header ?? []), ...block.rows.flat())
+  }
+  for (const line of lines) {
+    const node = line.find((item) => item.field === key)
+    if (node?.text.trim()) return node.text.trim()
+  }
+  return null
+}
+
+/**
+ * The signing evidence a signed template contract is shown with, in the signed PDF and on the
+ * signing page alike. A business customer signs through the representative printed in the
+ * document (no BankID or identity check, owner decision 2026-12-20); a personal number is
+ * shown only when one exists.
+ */
+export function templateSignatureEvidence(document: RenderedContractDocument, input: {
+  /** The signer's name from the signature snapshot (customer_identity_snapshot.full_name). */
+  customerName: string
+  /** The personal number in the signature snapshot; not used for a business customer. */
+  identityPersonalNumber: string | null
+  signedAt: string
+  /** The signature snapshot hash: the verification number of the signing. */
+  signatureSnapshotSha256: string
+}): ContractSigningEvidence {
+  const business = document.customerKind === 'business'
+  return {
+    signerName: business ? documentFieldText(document, 'kund.foretradare') ?? input.customerName : input.customerName,
+    signedAt: input.signedAt,
+    method: 'email_link',
+    personalNumber: business ? documentFieldText(document, 'kund.foretradare_personnummer') : input.identityPersonalNumber,
+    verificationNumber: input.signatureSnapshotSha256,
+  }
 }

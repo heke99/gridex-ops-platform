@@ -9,8 +9,10 @@ import {
   signedTemplateCheckboxStates,
   templateContractPdfNote,
   templateEarlyStartTextVersion,
+  templateSignatureEvidence,
   templateSigningChoices,
   TemplateSigningChoiceError,
+  templateSigningErrorText,
 } from '@/lib/customer-contracts/templateSigningChoices'
 import { ISSUED_AT, starterSource, templateInput } from './helpers/contractDocumentFixtures'
 import { syntheticFacts } from './helpers/contractTemplateFacts'
@@ -115,5 +117,33 @@ describe('template signing choices', () => {
     expect(templateContractPdfNote(null)).toBe('Ditt signerade avtal med alla villkor bifogas som PDF.')
     expect(templateContractPdfNote(['supplier_switch'])).toMatch(/^Ditt signerade avtal och din fullmakt bifogas som PDF-filer\. Fullmakten omfattar/)
     expect(templateContractPdfNote(null)).not.toContain('avtalsbekräftelse')
+  })
+
+  it('the signing page explains a refusal with the same Swedish text as the refusal itself', () => {
+    const d = doc('kvartspris', 'private')
+    const refused = refusal(() => templateSigningChoices(d, [], { powerOfAttorneyRequired: false }))
+    expect(templateSigningErrorText(refused.code, refused.checkboxKey)).toBe(refused.message)
+    const poa = refusal(() => templateSigningChoices(d, required(d), { powerOfAttorneyRequired: true }))
+    expect(templateSigningErrorText(poa.code, poa.checkboxKey)).toBe(poa.message)
+    const information = refusal(() => templateSigningChoices(d, [...required(d), 'fullmakt.information'], { powerOfAttorneyRequired: false }))
+    expect(templateSigningErrorText(information.code, null)).toBe(information.message)
+    expect(templateSigningErrorText('contract_document_changed', null)).toBe('Avtalet har ändrats sedan sidan visades. Läs in sidan igen innan du signerar.')
+  })
+
+  it('a query string never puts its own text on the page: unknown codes and keys get no or a generic text', () => {
+    expect(templateSigningErrorText('<script>', null)).toBeNull()
+    expect(templateSigningErrorText(undefined, undefined)).toBeNull()
+    expect(templateSigningErrorText('contract_checkbox_required', '<b>okänd</b>')).toBe('Kryssa i alla rutor som krävs för att kunna signera avtalet.')
+    expect(templateSigningErrorText('contract_checkbox_required', 'villkor.accept')).toMatch(/^Kryssa i rutan "[^<>]+" för att kunna signera avtalet\.$/)
+  })
+
+  it('the signer is the private customer, or the representative printed in a business document', () => {
+    const base = { customerName: 'Cecilia Exempel', identityPersonalNumber: '198112189876', signedAt: '2027-02-03T13:05:00.000Z', signatureSnapshotSha256: 'a'.repeat(64) }
+    expect(templateSignatureEvidence(doc('fastpris', 'private'), base)).toEqual({
+      signerName: 'Cecilia Exempel', signedAt: base.signedAt, method: 'email_link', personalNumber: '198112189876', verificationNumber: 'a'.repeat(64),
+    })
+    const business = templateSignatureEvidence(doc('fastpris', 'business'), { ...base, customerName: 'Exempelbolaget AB' })
+    expect(business).toMatchObject({ signerName: 'Bertil Exempel', method: 'email_link', verificationNumber: 'a'.repeat(64) })
+    expect(business.personalNumber).not.toBe('198112189876')
   })
 })
