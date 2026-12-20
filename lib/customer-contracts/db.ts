@@ -1313,6 +1313,8 @@ export async function updateCustomerContract(input: {
   noticeMonths?: number | null;
   /** AVT-015: notice period in days; wins over noticeMonths. */
   noticeDays?: number | null;
+  /** The form submitted an empty notice-days field: clear a stored notice_days. */
+  clearNoticeDays?: boolean;
   startsAt?: string | null;
   expectedStartAt?: string | null;
   confirmedStartAt?: string | null;
@@ -1472,6 +1474,7 @@ export async function updateCustomerContract(input: {
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
       ...notice,
+      ...(input.clearNoticeDays && notice.notice_days === undefined ? { notice_days: null } : {}),
       ...customerContractDocumentColumns(input),
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
