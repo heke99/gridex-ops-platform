@@ -73,12 +73,21 @@ export function isSupportEvent(eventType: string): boolean {
 export const SUPPORT_EVENT_REQUIRED_SCOPE = 'customer_support.write'
 
 /**
- * Support cases belong to the opt-in customer support module. A support event
- * from a credential without customer_support.write is refused before any write.
+ * Support cases belong to the customer support module. A credential configured
+ * for that module (it holds any customer_support.* scope) must hold
+ * customer_support.write to send support events; with only customer_support.read
+ * it is refused before any write. Website event credentials without any
+ * customer_support.* scope predate the module and have always created support
+ * cases through these routes with website_events.write; they keep doing so.
+ * The tenant still comes only from the credential, and the routes' own
+ * website_events.write requirement is unchanged.
  */
 export function supportEventScopeMissing(client: Pick<IntegrationApiClient, 'scopes'>, eventType: string): boolean {
   if (!isSupportEvent(eventType)) return false
-  return missingIntegrationApiScopes(client.scopes ?? [], [SUPPORT_EVENT_REQUIRED_SCOPE]).length > 0
+  const scopes = client.scopes ?? []
+  const configuredForSupportModule = scopes.some((scope) => scope.startsWith('customer_support.'))
+  if (!configuredForSupportModule) return false
+  return missingIntegrationApiScopes(scopes, [SUPPORT_EVENT_REQUIRED_SCOPE]).length > 0
 }
 
 async function resolveCustomerIdentity(client: IntegrationApiClient, payload: CustomerEventInput) {

@@ -1,6 +1,9 @@
-// Support cases created from customer events belong to the opt-in customer
-// support module: a credential without customer_support.write must be refused
-// before any event, domain event or support case is written.
+// Support cases created from customer events belong to the customer support
+// module. A credential that has been configured for that module (it holds a
+// customer_support.* scope) must also hold customer_support.write, or it is
+// refused before any event, domain event or support case is written. Website
+// event credentials without any customer_support.* scope predate the module
+// and keep sending support events with website_events.write alone.
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,14 +18,22 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/integrations/apiAuth', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/integrations/apiAuth')>(),
-  requireIntegrationApiAccess: async () => ({
-    ok: true, client: { id: CLIENT, company_id: TENANT, scopes: io.scopes }, context: { companyId: TENANT }, rateLimit: null,
-  }),
-  logIntegrationApiRequest: async () => undefined,
-  currentIntegrationApiResponseContext: () => null,
-}))
+vi.mock('@/lib/integrations/apiAuth', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/integrations/apiAuth')>()
+  return {
+    ...original,
+    // Real scope evaluation; only the credential lookup is synthetic.
+    requireIntegrationApiAccess: async (_request: unknown, required: readonly string[]) => {
+      const client = { id: CLIENT, company_id: TENANT, scopes: io.scopes }
+      if (original.missingIntegrationApiScopes(io.scopes, required).length > 0) {
+        return { ok: false, status: 403, errorCode: 'api_scope_missing', error: 'Missing scope.', client }
+      }
+      return { ok: true, client, context: { companyId: TENANT }, rateLimit: null }
+    },
+    logIntegrationApiRequest: async () => undefined,
+    currentIntegrationApiResponseContext: () => null,
+  }
+})
 vi.mock('@/lib/customer-portal/customerEvents', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/customer-portal/customerEvents')>(),
   recordWebsiteCustomerEvent: async () => {
@@ -60,10 +71,26 @@ beforeEach(() => {
 })
 
 describe.each(routes)('support events on %s', (path, post) => {
-  it('refuses a support event without customer_support.write before any write', async () => {
+  it('keeps support events working for a website events credential without support scopes', async () => {
+    const response = await post(request(path, 'customer.support_request'))
+    expect(response.status).toBe(200)
+    expect(io.recorded).toBe(1)
+    expect(io.supportCases).toBe(1)
+  })
+
+  it('refuses a support event from a read-only support credential before any write', async () => {
+    io.scopes = ['website_events.write', 'customer_support.read']
     const response = await post(request(path, 'customer.support_request'))
     expect(response.status).toBe(403)
     expect((await response.json()).error.code).toBe('api_scope_missing')
+    expect(io.recorded).toBe(0)
+    expect(io.supportCases).toBe(0)
+  })
+
+  it('refuses a support event without website_events.write', async () => {
+    io.scopes = ['customer_support.write']
+    const response = await post(request(path, 'customer.support_request'))
+    expect(response.status).toBe(403)
     expect(io.recorded).toBe(0)
     expect(io.supportCases).toBe(0)
   })
