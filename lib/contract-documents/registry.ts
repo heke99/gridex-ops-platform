@@ -3,8 +3,8 @@
  * customer kinds, checkboxes, conditions and signature blocks.
  *
  * Pure module: no server imports, usable in the editor, the signing page and
- * the server. The database (20261219730000) holds the same product keys and
- * customer kinds as CHECK constraints; keep them in step.
+ * the server. The database (20261219730000, portfoljpris added by 20261219780000)
+ * holds the same product keys and customer kinds as CHECK constraints; keep them in step.
  */
 
 export const CONTRACT_DOCUMENT_PRODUCT_KEYS = [
@@ -14,6 +14,7 @@ export const CONTRACT_DOCUMENT_PRODUCT_KEYS = [
   'mixpris_forvaltat',
   'fastpris',
   'timpris',
+  'portfoljpris',
 ] as const
 export type ContractDocumentProductKey = (typeof CONTRACT_DOCUMENT_PRODUCT_KEYS)[number]
 
@@ -24,6 +25,8 @@ export const CONTRACT_DOCUMENT_PRODUCT_LABELS: Readonly<Record<ContractDocumentP
   mixpris_forvaltat: 'Mixpris Förvaltat',
   fastpris: 'Fastpris',
   timpris: 'Timpris',
+  // 100 % portfolio (förvaltat) price; the offer catalogue and portal call it Portföljpris.
+  portfoljpris: 'Portföljpris',
 })
 
 export const CONTRACT_DOCUMENT_CUSTOMER_KINDS = ['private', 'business'] as const
@@ -145,7 +148,7 @@ export const CONTRACT_DOCUMENT_CHECKBOXES = Object.freeze({
   }),
   'bekraftelse.forvaltning': checkbox({
     key: 'bekraftelse.forvaltning', label: 'Bekräftelse av information om förvaltning', evidence: 'product_confirmation',
-    required: true, products: ['mixpris_forvaltat'],
+    required: true, products: ['mixpris_forvaltat', 'portfoljpris'],
   }),
   'bekraftelse.fast_pris': checkbox({
     key: 'bekraftelse.fast_pris', label: 'Bekräftelse av avtalstid, fast pris och förtida upphörande',

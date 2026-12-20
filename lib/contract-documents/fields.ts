@@ -72,7 +72,9 @@ export type ContractFieldDefinition = {
 
 const ALL: { products?: undefined; kinds?: undefined } = {}
 const MIX = ['mixpris_fast', 'mixpris_forvaltat'] as const
-const WITH_MARKUP = ['kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat', 'timpris'] as const
+const WITH_MARKUP = ['kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat', 'timpris', 'portfoljpris'] as const
+/** Products priced through a managed purchase portfolio. Portföljpris has no variable or managed share. */
+const WITH_PORTFOLIO = ['mixpris_forvaltat', 'portfoljpris'] as const
 
 function field(definition: Omit<ContractFieldDefinition, 'group' | 'name'>): ContractFieldDefinition {
   const [group, name] = definition.key.split('.') as [ContractFieldGroup, string]
@@ -134,8 +136,8 @@ const DEFINITIONS: ContractFieldDefinition[] = [
     requiredIn: { products: ['mixpris_forvaltat'] } }),
   field({ key: 'pris.rorlig_andel', label: 'Rörlig andel (%), 100 minus fast eller förvaltad andel', type: 'percent',
     products: MIX, derived: true }),
-  field({ key: 'pris.inkopsportfolj', label: 'Inköpsportfölj', type: 'text', products: ['mixpris_forvaltat'],
-    requiredIn: { products: ['mixpris_forvaltat'] } }),
+  field({ key: 'pris.inkopsportfolj', label: 'Inköpsportfölj', type: 'text', products: WITH_PORTFOLIO,
+    requiredIn: { products: WITH_PORTFOLIO } }),
   field({ key: 'pris.kampanj', label: 'Kampanj och rabatt', type: 'text', condition: 'kampanj' }),
   field({ key: 'pris.kampanjperiod', label: 'Kampanjperiod', type: 'text', condition: 'kampanj' }),
   // Fullmakten
