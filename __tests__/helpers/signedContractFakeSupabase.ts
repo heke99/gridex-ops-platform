@@ -34,6 +34,7 @@ function parseList(value: string): string[] {
 }
 
 function matches(row: Row, field: string, expression: string): boolean {
+  if (expression.startsWith('not.')) return !matches(row, field, expression.slice(4))
   const dot = expression.indexOf('.')
   const operator = expression.slice(0, dot)
   const value = expression.slice(dot + 1)
