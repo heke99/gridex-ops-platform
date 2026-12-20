@@ -14,6 +14,23 @@
 //   (lib/customer-contracts/db.ts), the notice receipt and every contract document read the
 //   term from here. __tests__/contract-term-single-source-sql.test.ts runs both on the same
 //   vectors.
+// - Binding start (QB22, owner decision 2026-12-20): the binding usually starts at the supply
+//   (delivery) start, and its length is the contract's own binding_months. A contract created
+//   from migration 20261219670000 on carries customer_contracts.binding_start_basis =
+//   'supply_start': its binding starts at the actual or confirmed supply start when one is
+//   known, otherwise at the planned or requested start, so the binding end moves when the
+//   confirmed start arrives later than planned. Existing contracts (binding_start_basis NULL)
+//   are not corrected: every reader keeps the start it used before. The fullmakt's validity
+//   (through the day before the same date, lib/customers/poaValidity.ts) is a separate rule;
+//   neither module uses the other.
+
+import {
+  contractCalendarDate,
+  hasContractStartDate,
+  resolveContractStartDate,
+  type ContractDateFields,
+  type ContractStartDatePolicy,
+} from './operationalDates'
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -93,6 +110,72 @@ export function contractBindingEnd(startsOn: string | null | undefined, bindingM
   const day = calendarDay(startsOn)
   const months = wholeNumber(bindingMonths, 1)
   return day && months ? addCalendarMonths(day, months) : null
+}
+
+/** QB22: the binding-start marker every contract created from migration 20261219670000 on carries. */
+export const BINDING_START_BASIS_SUPPLY_START = 'supply_start'
+
+export type BindingStartContract = ContractDateFields & {
+  binding_start_basis?: unknown
+  requested_start_date?: unknown
+  binding_months?: unknown
+}
+
+/** True for a contract created under the supply-start binding rule (QB22). */
+export function followsSupplyStartBinding(contract: { binding_start_basis?: unknown } | null | undefined): boolean {
+  return contract?.binding_start_basis === BINDING_START_BASIS_SUPPLY_START
+}
+
+/**
+ * The start an existing contract's reader used before QB22 (existing contracts are not
+ * corrected): 'commercial' = the signed starts_at (the contract store and the database
+ * trigger), 'confirmed_then_planning' = the fixed-price binding review, otherwise an
+ * operationalDates policy ('planning' for the portal and the invoice file, 'delivered' for
+ * the notice receipt).
+ */
+export type LegacyBindingStartPolicy = ContractStartDatePolicy | 'commercial' | 'confirmed_then_planning'
+
+const PLANNED_SUPPLY_START = ['starts_at', 'expected_start_at', 'requested_start_date'] as const
+
+/**
+ * The day the binding starts (public.gridex_contract_binding_start_v1). A supply-start
+ * contract: the actual or confirmed supply start (actual, confirmed, grid owner or Ediel
+ * confirmed), else the planned start (starts_at, expected_start_at, requested_start_date). An
+ * invalid authoritative date is never replaced by a planned one. An existing contract: the
+ * reader's previous start (`legacy`).
+ */
+export function contractBindingStartOn(
+  contract: BindingStartContract | null | undefined,
+  legacy: LegacyBindingStartPolicy,
+): string | null {
+  if (!contract) return null
+  if (followsSupplyStartBinding(contract)) {
+    if (hasContractStartDate(contract, 'confirmed')) return resolveContractStartDate(contract, 'confirmed')
+    for (const field of PLANNED_SUPPLY_START) {
+      const value = contract[field]
+      if (value == null || (typeof value === 'string' && !value.trim())) continue
+      return contractCalendarDate(value)
+    }
+    return null
+  }
+  if (legacy === 'commercial') return contractCalendarDate(contract.starts_at)
+  if (legacy === 'confirmed_then_planning') {
+    return resolveContractStartDate(contract, 'confirmed') ?? resolveContractStartDate(contract, 'planning')
+  }
+  return resolveContractStartDate(contract, legacy)
+}
+
+/**
+ * The binding end every reader shows (PDF data, notice receipt, billing review, portal,
+ * invoice file): the binding start plus the contract's own binding_months. Null without a
+ * known start or a positive binding. Never the fullmakt's day-before rule.
+ */
+export function contractBindingEndsOn(
+  contract: BindingStartContract | null | undefined,
+  legacy: LegacyBindingStartPolicy,
+): string | null {
+  const months = contract?.binding_months
+  return contractBindingEnd(contractBindingStartOn(contract, legacy), typeof months === 'number' || typeof months === 'string' ? months : null)
 }
 
 /**
