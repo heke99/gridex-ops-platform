@@ -494,7 +494,19 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
   }
   const evidence = {profileId,certificateId:certificate.id,fingerprints,dgi,authority}
-  if (stage === 'prepare') return evidence
+  // The initial mandate check protects certificate access. A certificate or
+  // bilateral lookup can finish after revocation or expiry. Re-read the same
+  // DDQ mandate before releasing evidence for any stage, including retries.
+  const finish = async () => {
+    if (role === 'DDQ') {
+      await checkDdq({ companyId, customerId, siteId, pointId, mandateId, documentId: authority.documentId })
+      const finishedAt = instant(new Date().toISOString())!
+      if ((a.valid_to !== null && (instant(a.valid_to) ?? finishedAt) <= finishedAt) ||
+        (p.valid_to !== null && (instant(p.valid_to) ?? finishedAt) <= finishedAt)) throw denied
+    }
+    return evidence
+  }
+  if (stage === 'prepare') return finish()
   if (!raw) throw denied
   const { segments, una } = tokenizeEdifact(raw)
   const one = (tag:string, value:string) => {
@@ -510,7 +522,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     !one('LIN','LIN+++' + structure.fields.productCode + ':::9') ||
     !(await reviewE73AgreementTerms({ ...binding, networkActorId, agreementRowId:a.id,
       sourceReference:a.source_reference },candidate,raw)).matches) throw denied
-  return evidence
+  return finish()
 }
 async function checkDgi(input: {
   companyId:string; environment:'test'|'production'; actorId:string; networkActorId:string; mandateId:string

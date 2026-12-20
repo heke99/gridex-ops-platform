@@ -48,7 +48,7 @@ vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOrigina
 }))
 vi.mock('@/lib/ediel/security/crl/crlSendGate', () => ({assertCrlAllowsEncryptedSend:async () => {}}))
 vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({inspectCmsRecipientCertificateSet:() => ({expectedReceiverPresent:true})}))
-const mailboxGate = vi.hoisted(() => ({active:true,replyTo:'sender@example.invalid'}))
+const mailboxGate = vi.hoisted(() => ({onLookup:vi.fn(),active:true,replyTo:'sender@example.invalid'}))
 const av07 = vi.hoisted(() => ({ check: vi.fn(), profile:vi.fn(), fence: vi.fn(), repair: vi.fn() }))
 vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', () => ({ assertSealedE73Agreement: av07.check }))
 vi.mock('@/lib/ediel/transport/acceptedProjectionRepair', () => ({ repairAcceptedEdielMessageProjection: av07.repair }))
@@ -58,7 +58,10 @@ vi.mock('@/lib/ediel/core/sourceRulePackEvidence', () => ({ captureEdielSourceRu
 vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({ sendCorrectionFencedEmail: av07.fence }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => {}, getEdielRouteProfileByCommunicationRouteId:av07.profile }))
 vi.mock('@/lib/ediel/transport/smtpFromMailbox', () => ({
-  resolveEdielSmtpFrom: async () => ({ from: 'sender@example.invalid', source: 'configured_default' }),
+  resolveEdielSmtpFrom: async () => {
+    mailboxGate.onLookup()
+    return { from: 'sender@example.invalid', source: 'configured_default' }
+  },
   raiseSmtpFromFallbackAlarm: async () => false,
 }))
 vi.mock('@/lib/ediel/mailReadiness', () => ({
@@ -97,6 +100,7 @@ describe('AV07 at E73 SMTP entry', () => {
   })
 
   beforeEach(() => {
+    mailboxGate.onLookup.mockReset()
     mailboxGate.replyTo = 'sender@example.invalid'
     attempt.accepted.mockReset().mockResolvedValue(null)
     attempt.route.mockReset().mockResolvedValue({})
@@ -150,6 +154,35 @@ describe('AV07 at E73 SMTP entry', () => {
       .rejects.toThrow('utilts_e73_agreement_required')
     expect(av07.check).toHaveBeenCalledTimes(3)
     expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it.each(['nodemailer-attachment', 'ediel-singlepart-base64'])(
+    'holds E73 when the mandate is revoked during the final sender lookup for %s', async smtpMimeMode => {
+      let revoked = false
+      const deliver = vi.fn()
+      av07.check.mockImplementation(async () => {
+        if (revoked) throw new Error('utilts_e73_agreement_required')
+        return evidence
+      })
+      av07.fence.mockImplementationOnce(async input => {
+        mailboxGate.onLookup.mockImplementationOnce(() => { revoked = true })
+        await input.finalProviderGate(binding(input))
+        deliver()
+        throw new Error('unexpected provider entry')
+      })
+      await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff', smtpMimeMode}))
+        .rejects.toThrow('utilts_e73_agreement_required')
+      expect(revoked).toBe(true)
+      expect(deliver).not.toHaveBeenCalled()
+    })
+
+  it('holds E73 when the return address changes during the last mandate check', async () => {
+    av07.check.mockResolvedValueOnce(evidence).mockResolvedValueOnce(evidence).mockImplementationOnce(async () => {
+      mailboxGate.replyTo = 'changed@example.invalid'
+      return evidence
+    })
+    await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff'}))
+      .rejects.toThrow('utilts_e73_agreement_required')
   })
 
   it('holds a tenant change during the final agreement lookup', async () => {

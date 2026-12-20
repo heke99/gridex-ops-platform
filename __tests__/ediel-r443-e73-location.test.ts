@@ -526,6 +526,30 @@ describe('AV07 live source selection with synthetic database ports', () => {
       .rejects.toThrow('utilts_e73_agreement_required')
     expect(ports.certificate).not.toHaveBeenCalled()
   })
+  for (const stage of ['prepare', 'draft', 'queue', 'recovery', 'send'] as const) {
+    it.each(['valid', 'expires', 'revoked', 'document archived', 'scope revoked'] as const)(
+      'rechecks DDQ at ' + stage + ' if the mandate changes while resolving the recipient (%s)', async change => {
+        const expiry = new Date(scope.now.getTime() + 10)
+        rows.powers_of_attorney[0].expires_at = expiry.toISOString()
+        const certificate = ports.certificate.getMockImplementation()!
+        ports.certificate.mockImplementationOnce(async (...args) => {
+          if (change === 'expires') vi.setSystemTime(expiry)
+          if (change === 'revoked') rows.powers_of_attorney[0].revoked_at = scope.now.toISOString()
+          if (change === 'scope revoked') rows.authorization_scopes[0].revoked_at = scope.now.toISOString()
+          if (change === 'document archived') rows.customer_authorization_documents[0].status = 'archived'
+          return certificate(...args)
+        })
+        const { assertSealedE73Agreement } = await import('@/lib/ediel/flows/utiltsSupplierRequest')
+        const sending = structuredClone(rows.ediel_messages[0]) as unknown as import('@/lib/ediel/types').EdielMessageRow
+        const result = stage === 'send' ? assertSealedE73Agreement(sending, actorUserId)
+          : stage === 'queue' ? assertE73RequestAgreement({ ...input, stage, raw, messageId: common.id })
+          : stage === 'recovery' ? assertE73RequestAgreement({ ...input, stage, routeId: null })
+          : stage === 'draft' ? check() : assertE73RequestAgreement({ ...input, stage })
+        if (change === 'valid') await expect(result).resolves.toMatchObject({ authority: { documentId: id(9) } })
+        else await expect(result).rejects.toThrow('utilts_e73_agreement_required')
+        expect(ports.certificate).toHaveBeenCalledOnce()
+      })
+  }
   it('uses the independent request and fresh agreement for the actual draft and queue', async () => {
     await assertE73RequestAgreement({ ...input, stage: 'prepare' })
     await check()

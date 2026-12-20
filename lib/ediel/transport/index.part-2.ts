@@ -718,10 +718,16 @@ export async function sendEdielMessageViaSmtp(
             message.raw_payload !== e73Original.raw_payload || message.id !== e73Original.id) {
             throw new Error('utilts_e73_agreement_required')
           }
-          await recheckE73()
           const currentMail = assertEdielSmtpReadiness()
           const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
           if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
+          // Sender resolution may wait on the mailbox. Revalidate the sealed
+          // agreement afterwards, then check local settings without more I/O.
+          await recheckE73()
+          const finalMail = assertEdielSmtpReadiness()
+          if (finalMail.from !== currentMail.from || finalMail.user !== currentMail.user || finalMail.replyTo !== replyTo) {
+            throw new Error('utilts_e73_agreement_required')
+          }
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         await checkZ01?.()
