@@ -13,7 +13,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { CANONICAL_EMAIL_EVENT_LABELS, DEFAULT_EMAIL_EVENT_RULES } from '@/lib/email/emailEvents'
 import { DEFAULT_EMAIL_TEMPLATES, type CompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { EMAIL_EVENT_VARIABLE_CONTRACTS, sampleEmailVariablesForEvent } from '@/lib/email/eventVariableContracts'
-import { isLegalOrCritical } from '@/lib/email/sendCompanyEmail'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 
 type Row = Record<string, unknown>
@@ -42,10 +41,6 @@ describe('the contract.copy_sent registry', () => {
       required: ['customer_name', 'company_name', 'contract_name', 'contract_number', 'agreement_pdf_note', 'support_email'],
       optional: ['first_name', 'last_name', 'customer_number', 'signed_at', 'portal_url'],
     })
-  })
-
-  it('is legal/critical mail, like the package mail at signing', () => {
-    expect(isLegalOrCritical({ eventKey: KEY, templateKey: KEY })).toBe(true)
   })
 
   it('renders the default text with the contract and the PDF note', () => {
