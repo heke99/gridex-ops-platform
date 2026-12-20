@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
+import { minimalPdf } from './helpers/minimalPdf'
+import { prepareGridOwnerFullPoa } from './helpers/gridOwnerFullPoa'
 
 type Row = Record<string, unknown>
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, sends: [] as Array<Record<string, unknown>> }))
@@ -34,7 +36,7 @@ const OTHER_CO = '99999999-9999-4999-8999-999999999999'
 const REQ = '22222222-2222-4222-8222-222222222222'
 const OUT = '33333333-3333-4333-8333-333333333333'
 const GO = '44444444-4444-4444-8444-444444444444'
-const PDF_BYTES = Buffer.from('%PDF-1.4 arkiverad fullmakt S')
+const PDF_BYTES = minimalPdf('arkiverad fullmakt S')
 const PDF = PDF_BYTES.toString('base64')
 const SHA = createHash('sha256').update(PDF_BYTES).digest('hex')
 const ARCHIVE_PATH = `companies/${CO}/customers/cu-1/powers-of-attorney/poa-1/fullmakt-${SHA}.pdf`
@@ -60,7 +62,7 @@ function poaAttachment(poa: Row, overrides: Row = {}): Row {
 
 function seed(input: { poa?: Row; poas?: Row[]; request?: Row; outbox?: Row; attachments?: Row[]; extra?: Record<string, Row[]> } = {}): FakeDb {
   const poa = basePoa(input.poa)
-  return createFakeDb({
+  return prepareGridOwnerFullPoa(createFakeDb({
     manual_email_outbox: [{
       id: OUT, company_id: CO, request_id: REQ, to_email: 'anlaggning@owner.example', actual_recipient_email: 'anlaggning@owner.example',
       from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example', subject: 'S', body_html: '<p>x</p>', body_text: 'x',
@@ -94,7 +96,7 @@ function seed(input: { poa?: Row; poas?: Row[]; request?: Row; outbox?: Row; att
     manual_communication_mailboxes: [{ id: 'mbx-1', company_id: null, mailbox_type: 'facility_information_request', environment: 'production', from_email: 'ops@gridex.example', reply_to_email: 'ops@gridex.example', is_active: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     metering_points: [], customer_contracts: [], ediel_mailboxes: [],
     ...input.extra,
-  })
+  }))
 }
 
 const outbox = (db: FakeDb) => db.tables.manual_email_outbox[0]

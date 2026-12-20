@@ -266,7 +266,7 @@ export function renderManualEmailTemplate(
   const senderIdentity = `Ombud: {{tenant_company_name}}\nOrganisationsnummer: {{tenant_organization_number}}\nFullmaktsreferens: {{poa_reference}}\nVerifikatsnummer: {{poa_verification_number}}`
   const body = partial ? template.body.replace(/^(?:Vi har inte fått|Vi vill påminna)[^\n]+/m, 'Tack för ert svar. Vi behöver kompletterande uppgifter i ärende {{case_reference}} för att kunna slutföra kontrollen av kundens elhandelsavtal.') : template.body
   const bodyText = applyVariables(body, variables).replace('Hej,', `Hej,\n\n${applyVariables(senderIdentity, variables)}`)
-  const bodyHtml = `<pre style="font-family: inherit; white-space: pre-wrap; margin: 0;">${escapeHtml(bodyText)}</pre>`
+  const bodyHtml = manualEmailHtmlFromText(bodyText)
   return {
     templateKey: key,
     templateVersion: template.version,
@@ -274,6 +274,11 @@ export function renderManualEmailTemplate(
     bodyText,
     bodyHtml,
   }
+}
+
+/** The HTML part of a manual e-mail: the plain text, escaped, as preformatted text. */
+export function manualEmailHtmlFromText(bodyText: string): string {
+  return `<pre style="font-family: inherit; white-space: pre-wrap; margin: 0;">${escapeHtml(bodyText)}</pre>`
 }
 
 function escapeHtml(value: string): string {

@@ -27,9 +27,11 @@ import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { canonicalUuidOrText, postgrestEq, quotePostgrestValue, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import {
+  manualEmailHtmlFromText,
   renderManualEmailTemplate,
   type ManualEmailTemplateKey,
 } from '@/lib/email/manualGridOwnerTemplates'
+import { appendPoaSigningEvidence, buildPoaSigningEvidence, PoaSigningEvidenceError, type PoaSigningEvidence } from '@/lib/customers/poaSigningEvidence'
 import {
   resolveManualOperationsMailbox,
   resolveManualMailboxEnvironment,
@@ -1078,6 +1080,29 @@ export async function requestMissingFacilityInformation(
       poaId: clean(poa.id), nextAction: issue, blockers: [issue] }
   }
 
+  // Owner decision 2026-12-20: the grid owner gets the whole archived fullmakt
+  // with its signing evidence. The evidence is read from the stored signing and
+  // archive records after archiving, and must name the attached bytes.
+  let signingEvidence: PoaSigningEvidence
+  try {
+    const stored = await tenantSelect(input.companyId, 'powers_of_attorney')
+      .eq('customer_id', String(poa.customer_id ?? input.customerId)).eq('id', String(poa.id)).maybeSingle()
+    if (stored.error) throw stored.error
+    signingEvidence = buildPoaSigningEvidence((stored.data as JsonRecord | null) ?? {})
+    if (signingEvidence.document_sha256 !== attachments[0]?.expected_sha256
+      || clean((stored.data as JsonRecord).document_path) !== clean(attachments[0]?.poa_document_path)) {
+      throw new PoaSigningEvidenceError('poa_signing_evidence_archive_missing')
+    }
+  } catch (error) {
+    if (!(error instanceof PoaSigningEvidenceError)) throw error
+    const issue = { code: error.code, message: 'Fullmaktens signeringsbevis kunde inte läsas ur arkivet eller matchar inte den arkiverade filen. Kontrollera fullmaktens arkiv före utskick.' }
+    await markRequestNeedsReview({ companyId: input.companyId, requestId, lastErrorCode: issue.code, lastErrorMessage: issue.message,
+      missingFields: ['poa_signing_evidence'], baseMetadata: (request.metadata as JsonRecord | null) ?? null })
+    return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId: null,
+      poaId: clean(poa.id), nextAction: issue, blockers: [issue] }
+  }
+  const bodyText = appendPoaSigningEvidence(rendered.bodyText, signingEvidence)
+
   let emailOutboxId: string | null = null
   let alreadyQueued = false
 
@@ -1171,8 +1196,8 @@ export async function requestMissingFacilityInformation(
       from_email: senderFromEmail,
       reply_to: senderReplyTo,
       subject: rendered.subject,
-      body_html: rendered.bodyHtml,
-      body_text: rendered.bodyText,
+      body_html: manualEmailHtmlFromText(bodyText),
+      body_text: bodyText,
       attachments,
       status: 'queued',
       provider: 'resend',
@@ -1184,6 +1209,8 @@ export async function requestMissingFacilityInformation(
       queued_at: now,
       recipient_resolution: { ...recipientResolution, recipient_contact_channel_id: contact.contactChannelId, attempt,
         poa_facility_use: poaFacilityUse,
+        // Owner decision 2026-12-20: the signing evidence in the body; the worker rebuilds and compares it.
+        poa_signing_evidence: signingEvidence,
         // AVT-081: the worker re-checks this exact sender identity at handover.
         sender_binding: manualSenderBinding({ mailbox: manualMailbox, channelType, environment: resolveManualMailboxEnvironment(),
           companyId: input.companyId, organizationNumber: tenantCompany.organizationNumber }) },
@@ -1292,6 +1319,7 @@ export async function requestMissingFacilityInformation(
       attachment_kind: attachmentKind,
       attachment_sha256: attachments[0]?.expected_sha256 ?? null,
       attachment_path: attachments[0]?.poa_document_path ?? null,
+      signing_evidence_sha256: signingEvidence.evidence_sha256,
       poa_facility_use: poaFacilityUse,
     }
     let recorded = false

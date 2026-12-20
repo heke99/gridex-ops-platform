@@ -25,6 +25,9 @@ import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } fr
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { poaCoversFacility, poaFacilityUseEvidence } from '@/lib/customer-operations/poaFacilityCoverage'
 import { buildPoaRecipientExtract, PoaRecipientExtractError, type PoaExtractRecipient } from '@/lib/customers/poaRecipientExtract'
+import { buildPoaSigningEvidence, poaSigningEvidenceText, PoaSigningEvidenceError } from '@/lib/customers/poaSigningEvidence'
+import { readPoaOriginal } from '@/lib/customers/poaDocuments'
+import { manualEmailHtmlFromText } from '@/lib/email/manualGridOwnerTemplates'
 
 type JsonRecord = Record<string, unknown>
 const MAX_ATTEMPTS = 5
@@ -411,6 +414,46 @@ export function manualOutboxAttemptFingerprint(row: JsonRecord): string {
     from: row.from_email ?? null, reply_to: row.reply_to ?? null, to: row.to_email ?? null, subject: row.subject ?? null,
     html: row.body_html ?? null, text: row.body_text ?? null, attachments,
   })).digest('hex')
+}
+
+/**
+ * Owner decision 2026-12-20, checked right before handover of a first send to
+ * the grid owner: exactly one attachment, byte-identical to the archived
+ * original read back now and matching its stored checksum; and the signing
+ * evidence in the body, rebuilt now from the stored records, unchanged since
+ * queueing. Any difference stops the send with a staff-visible reason.
+ */
+export async function manualGridOwnerFullPoaIssue(input: {
+  companyId: string; poa: JsonRecord; row: JsonRecord; resolution: JsonRecord
+  attachment: { content: string; sha256: string } | null
+}): Promise<ManualSendIssue | null> {
+  if (!input.attachment) {
+    return { code: 'poa_attachment_count_invalid', message: 'Nätägaren ska alltid få hela fullmakten som bilaga. Utskicket stoppades.' }
+  }
+  const bytes = Buffer.from(input.attachment.content, 'base64')
+  const original = await readPoaOriginal({ companyId: input.companyId, customerId: String(input.poa.customer_id ?? ''), powerOfAttorneyId: String(input.poa.id ?? '') })
+  if (original.status !== 'verified' || !original.pdf.equals(bytes) || original.sha256 !== input.attachment.sha256
+    || createHash('sha256').update(original.pdf).digest('hex') !== original.sha256) {
+    return { code: 'poa_archive_bytes_mismatch', message: 'Bilagan är inte byte för byte samma fil som fullmaktens arkiverade original, eller arkivets kontrollsumma stämmer inte. Utskicket stoppades; kontrollera fullmaktens arkiv.',
+      detail: { archive_status: original.status, archive_reason: 'reason' in original ? original.reason : null, attachment_sha256: input.attachment.sha256 } }
+  }
+  const queued = jsonObject(input.resolution.poa_signing_evidence)
+  if (!queued) {
+    return { code: 'poa_signing_evidence_missing', message: 'Utskicket saknar fullmaktens signeringsbevis (köat före ägarbeslutet 2026-12-20). Skapa om utskicket.' }
+  }
+  let current: ReturnType<typeof buildPoaSigningEvidence>
+  try { current = buildPoaSigningEvidence(input.poa) } catch (error) {
+    if (!(error instanceof PoaSigningEvidenceError)) throw error
+    return { code: error.code, message: 'Fullmaktens signeringsbevis kunde inte läsas ur arkivet. Utskicket stoppades.' }
+  }
+  const text = poaSigningEvidenceText(current)
+  const bodyText = String(input.row.body_text ?? '')
+  if (current.evidence_sha256 !== queued.evidence_sha256 || current.document_sha256 !== input.attachment.sha256
+    || !bodyText.includes(text) || String(input.row.body_html ?? '') !== manualEmailHtmlFromText(bodyText)) {
+    return { code: 'poa_signing_evidence_mismatch', message: 'Signeringsbeviset i mejlet stämmer inte med fullmaktens lagrade bevis eller den bifogade filen. Utskicket stoppades; skapa om utskicket.',
+      detail: { queued_evidence_sha256: clean(queued.evidence_sha256), current_evidence_sha256: current.evidence_sha256 } }
+  }
+  return null
 }
 
 /** The recipient a queued send goes to, for the per-recipient extract. */
@@ -842,6 +885,21 @@ export async function processManualEmailOutbox(input?: {
         expectedEvidenceFingerprint: poaMailEvidenceFingerprint(validatedPoa),
       })
       if (!verifiedAttachments.ok) throw permanentFromIssue(verifiedAttachments.issue)
+      // Owner decision 2026-12-20: a first send to the grid owner carries the
+      // whole archived fullmakt, byte for byte, and its signing evidence.
+      if (!followUpKind && !isManualSupplierInformationRequest(request)) {
+        const gridOwnerIssue = await manualGridOwnerFullPoaIssue({ companyId, poa: validatedPoa, row, resolution: recipientResolution,
+          attachment: verifiedAttachments.attachments[0] ?? null })
+        if (gridOwnerIssue) throw permanentFromIssue(gridOwnerIssue)
+        // Audit of the disclosure: what of the signing evidence went to whom.
+        recipientResolution = { ...recipientResolution, poa_signing_evidence_disclosure: {
+          recipient: 'grid_owner', to_email: toEmail, grid_owner_id: clean(request.grid_owner_id), poa_id: clean(validatedPoa.id),
+          evidence_sha256: clean(jsonObject(recipientResolution.poa_signing_evidence)?.evidence_sha256),
+          document_sha256: verifiedAttachments.attachments[0]?.sha256 ?? null,
+          raw_ip_disclosed: Boolean(clean(jsonObject(jsonObject(recipientResolution.poa_signing_evidence)?.ip_evidence)?.address)),
+          masked_identity_disclosed: Boolean(clean(jsonObject(recipientResolution.poa_signing_evidence)?.signer_identity_masked)),
+          checked_at: new Date().toISOString() } }
+      }
       // AVT-070/074: which extract of the signed original this recipient is
       // entitled to, bound to the original's checksum. Recorded with the send;
       // it never stops a send that passed every check above.
