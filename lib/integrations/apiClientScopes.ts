@@ -168,6 +168,39 @@ export const INTEGRATION_API_PERMISSION_GROUPS: ApiPermissionGroup[] = [
     sortOrder: 30,
   },
   {
+    // Granular Mina sidor reads that tenant_website and customer_portal keys are
+    // provisioned with. Keeping them in a group keeps them on an admin save
+    // (the form re-submits checked groups only) and in the allowed scope list.
+    // They only reach the linked customer; partner reads use partner_*.read.
+    groupKey: 'customer_portal_data',
+    label: 'Mina sidor: kunddata',
+    description: 'Inloggad kund kan läsa sin profil, sina anläggningar, avtal, fakturor, mätvärden, villkor, händelser och fullmakter.',
+    category: 'portal',
+    scopes: [
+      'customer_profile.read',
+      'customer_sites.read',
+      'customer_contracts.read',
+      'customer_invoices.read',
+      'customer_metering.read',
+      'customer_legal.read',
+      'customer_events.read',
+      'customer_power_of_attorney.read',
+    ],
+    recommendedDefault: false,
+    riskLevel: 'normal',
+    sortOrder: 31,
+  },
+  {
+    groupKey: 'customer_portal_sync',
+    label: 'Mina sidor: koppla och komplettera kund',
+    description: 'Hemsidan får koppla en inloggad kund och skicka in uppgifter som kompletterar en befintlig kund eller process.',
+    category: 'portal',
+    scopes: ['customer_sync.write'],
+    recommendedDefault: false,
+    riskLevel: 'normal',
+    sortOrder: 32,
+  },
+  {
     groupKey: 'customer_events',
     label: 'Kundhändelser och status',
     description: 'Hemsidan kan skicka och läsa kundhändelser/statusar.',
