@@ -205,6 +205,11 @@ export const ROUTE_HEADER_OVERRIDES = [
     source: '/portal/fakturor/:id/pdf',
     headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
   },
+  {
+    // app/portal/avtal/[contractId]/pdf/route.ts (QB23: the signed contract in Mina sidor)
+    source: '/portal/avtal/:contractId/pdf',
+    headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+  },
 ] as const
 
 /**
