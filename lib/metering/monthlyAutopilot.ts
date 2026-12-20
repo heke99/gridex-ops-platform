@@ -102,12 +102,17 @@ export async function runMeteringMarketDataAutopilot(input: {
       billingMonth: input.billingMonth,
       meteringPoints: [{
         meteringPointId: point.id,
+        expectedCustomerId: customerId,
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
       }],
       allowEstimatedValues: false,
     })
     const issueCodes = [...new Set(completeness.issues.map((issue) => issue.code))]
+    if (issueCodes.includes('unsafe_metering_scope')) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes })
+      continue
+    }
     // Values too coarse for the contract are requested again at the contract's resolution.
     const missing = issueCodes.some((code) =>
       code === 'metering_values_missing' || code === 'metering_gap' || code === 'metering_resolution_insufficient')

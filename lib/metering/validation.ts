@@ -5,6 +5,7 @@ import { resolutionMinutes, type MeteringResolution } from '@/lib/metering/contr
 
 export type MeteringCompletenessIssue = {
   code:
+    | 'unsafe_metering_scope'
     | 'metering_values_missing'
     | 'metering_gap'
     | 'metering_overlap'
@@ -116,6 +117,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
   billingMonth: string
   meteringPoints: Array<{
     meteringPointId: string
+    expectedCustomerId?: string
     billingScope?: BillingScope
     expectedKwh?: number | null
     expectedPeriod?: { start: string; end: string }
@@ -168,6 +170,10 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     const pointRows = (byMeteringPoint.get(entry.meteringPointId) ?? [])
       .filter(row => !entry.billingScope || eligibleForUnderlay(row, entry.billingScope))
       .filter(row => toMicros(row.period_start) < window.endMicros && toMicros(row.period_end) > window.startMicros)
+    if (entry.expectedCustomerId !== undefined && pointRows.some(row => row.customer_id !== entry.expectedCustomerId)) {
+      report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller värden utan säker koppling till aktuell kund.', severity: 'blocked', meteringPointId: entry.meteringPointId })
+      continue
+    }
     if (pointRows.length === 0) {
       report({ code: 'metering_values_missing', message: 'Inga normaliserade mätvärden finns för mätpunkten i fakturaperioden.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue

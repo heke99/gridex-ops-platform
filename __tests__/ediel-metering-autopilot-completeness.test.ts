@@ -4,6 +4,7 @@ import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 type Interval = {
   id: string
   company_id: string
+  customer_id: string | null
   metering_point_id: string
   period_start: string
   period_end: string
@@ -61,6 +62,7 @@ function interval(index: number, quantity = '1'): Interval {
   return {
     id: fixtureId(2 * (index + 1)),
     company_id: company,
+    customer_id: customer,
     metering_point_id: point,
     period_start: isoAt(index),
     period_end: isoAt(index + 1),
@@ -91,6 +93,7 @@ async function serveLocalQuery(input: RequestInfo | URL): Promise<Response> {
   expect(query.get('period_start')).toBe(`lt.${end}`)
   expect(query.get('period_end')).toBe(`gt.${start}`)
 
+  expect(query.get('select')?.split(',')).toContain('customer_id')
   const revision = query.get('revision_status')
   const order = query.get('order')
   const startAfter = query.get('id')?.slice('gt.'.length) ?? null
@@ -130,6 +133,16 @@ function expectWholeMonthRequest() {
 }
 
 describe('ordinary metering autopilot completeness through the PostgREST client', () => {
+  it.each([fixtureId(50_000), null])('stops before approval or E73 when a later page has a different or unknown customer (%s)', async customerId => {
+    io.rows = completeMonth()
+    io.rows[1000].customer_id = customerId
+    const result = await decide()
+    expect(result.stopped).toBe(1)
+    expect(result.decisions).toMatchObject([{ meteringPointId: point, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] }])
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(io.prepareRequest).not.toHaveBeenCalled()
+  })
+
   it.each([['1', 1000], ['0', 1000], ['1', 73]] as const)('accepts a complete month with quantity %s and a server cap of %s', async (quantity, cap) => {
     const current = completeMonth(quantity)
     io.serverCap = cap
