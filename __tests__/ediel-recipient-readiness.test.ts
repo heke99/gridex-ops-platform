@@ -195,3 +195,81 @@ describe.each(['explicit', 'candidate'] as const)('production recipient readines
     expect(database.updates).toEqual([])
   })
 })
+
+describe('technical CONTRL production recipient', () => {
+  function technicalProfile() {
+    const profile = arrange('explicit')
+    Object.assign(profile, {
+      direction: 'outbound', message_family: 'CONTRL', business_code: 'CONTRL', message_code: 'CONTRL',
+      encryption_mode: 'none', message_standard: 'edifact', payload_format: 'edifact',
+      mailbox: 'sender@example.invalid', smtp_host: 'smtp.example.invalid', smtp_port: 587,
+    })
+    const route = database.tables.communication_routes[0]
+    Object.assign(route, { route_scope: 'ediel_ack', environment_type: 'production', endpoint: profile.smtp_to })
+    return { profile, route }
+  }
+
+  it.each([null, '', '  ', 'missing-domain', 'user@domain', ' user@example.invalid', '<user@example.invalid>', 'a@b.c\n'])(
+    'blocks an unusable raw target %j even when SMTP and endpoint are populated', async target => {
+      const { profile, route } = technicalProfile()
+      route.target_email = target
+      const result = await evaluate(true)
+      expect(result).toMatchObject({ ready: false, status: 'blocked', evidence: { receiverEmail: null } })
+      expect(profile).toMatchObject({ is_production_ready: false, production_mode: 'disabled' })
+    },
+  )
+  it.each([otherCompanyId, null])('does not disclose or copy a target for route owner %j', async owner => {
+    const { profile, route } = technicalProfile()
+    route.company_id = owner
+    route.target_email = route.endpoint = 'foreign@example.invalid'
+    profile.smtp_to = profile.receiver_email = null
+    const result = await evaluate(true)
+    expect(result.ready).toBe(false)
+    expect(JSON.stringify([result, profile])).not.toContain('foreign@example.invalid')
+  })
+  it.each(['route_scope', 'environment_type'] as const)('checks the route %s', async column => {
+    const { route } = technicalProfile()
+    route[column] = column === 'route_scope' ? 'other' : 'tgt_test'
+    expect((await evaluate(false)).ready).toBe(false)
+  })
+  it('rejects a conflicting SMTP target instead of approving a different destination', async () => {
+    const { route } = technicalProfile()
+    route.target_email = 'other@example.invalid'
+    expect((await evaluate(true)).ready).toBe(false)
+  })
+  it('uses the technical target with null direction and a generic family when the code is CONTRL', async () => {
+    const { profile, route } = technicalProfile()
+    profile.direction = profile.message_family = profile.smtp_to = profile.receiver_email = null
+    expect(await evaluate(true)).toMatchObject({ ready: true, evidence: { messageFamily: 'CONTRL', receiverEmail: route.target_email } })
+    expect(profile.smtp_to).toBe(route.target_email)
+  })
+  it.each(['missing target', 'foreign company', 'missing receiver ID', 'valid'])(
+    'checks a profile qualified only by message_code for %s', async mode => {
+      const { profile, route } = technicalProfile()
+      profile.message_family = profile.business_code = null
+      if (mode === 'missing target') route.target_email = null
+      if (mode === 'foreign company') route.company_id = otherCompanyId
+      if (mode === 'missing receiver ID') profile.receiver_ediel_id = null
+      const result = await evaluate(true)
+      expect(result.ready).toBe(mode === 'valid')
+      expect(result.evidence.messageFamily).toBe('CONTRL')
+    },
+  )
+  it.each([
+    { sender_ediel_id: null, own_ediel_id: 'fallback' }, { is_active: null }, { is_enabled: null },
+    { message_standard: 'other' }, { payload_format: 'other' }, { mailbox: null },
+    { smtp_host: '' }, { smtp_port: null }, { receiver_sub_address: 'a', receiver_subaddress: 'b' },
+    { valid_from: '2999-01-01T00:00:00Z' }, { valid_to: '2000-01-01T00:00:00Z' },
+  ])('does not approve an unusable technical profile %j', async change => {
+    const { profile } = technicalProfile()
+    Object.assign(profile, change)
+    expect((await evaluate(true)).ready).toBe(false)
+    expect(profile.is_production_ready).toBe(false)
+  })
+  it('keeps the existing application-response selection for APERAK', async () => {
+    const { profile, route } = technicalProfile()
+    profile.message_family = profile.business_code = profile.message_code = 'APERAK'
+    route.target_email = null
+    expect((await evaluate(false)).ready).toBe(true)
+  })
+})
