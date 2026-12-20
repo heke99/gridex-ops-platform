@@ -1,7 +1,7 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
-import { poaPurposeKeysFromScopes } from '@/lib/customers/poaPurposes'
+import { isPoaSignedScope, poaAssignmentForScopes, POA_ASSIGNMENT_HEADINGS, type PoaAssignment } from '@/lib/customers/poaPurposes'
 import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
@@ -389,13 +389,9 @@ export function publicPortalLegalAcceptance(
   }
 }
 
-/** AVT-089: one heading per assignment, in the customer's language. */
-export const POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS = {
-  supplier_switch: 'Fullmakt för leverantörsbyte',
-  move_out: 'Fullmakt för utflyttning',
-  information_only: 'Fullmakt för inhämtning av uppgifter',
-} as const
-export type PowerOfAttorneyAssignment = keyof typeof POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS
+/** AVT-089: one heading per assignment, in the customer's language (shared rule in poaPurposes). */
+export const POWER_OF_ATTORNEY_ASSIGNMENT_HEADINGS = POA_ASSIGNMENT_HEADINGS
+export type PowerOfAttorneyAssignment = PoaAssignment
 
 /**
  * The assignment the fullmakt gives: the signed scopes when signed, otherwise
@@ -407,10 +403,7 @@ export function powerOfAttorneyAssignment(value: unknown): PowerOfAttorneyAssign
   const row = record(value)
   const scopes = text(row.signed_at) && Array.isArray(row.signed_scope_snapshot) ? row.signed_scope_snapshot
     : text(row.scope) ? [text(row.scope)] : []
-  const purposes = poaPurposeKeysFromScopes(scopes)
-  if (purposes.includes('supplier_switch')) return 'supplier_switch'
-  if (purposes.includes('move_out')) return 'move_out'
-  return purposes.length ? 'information_only' : null
+  return poaAssignmentForScopes(scopes)
 }
 
 /**
@@ -437,10 +430,9 @@ export function publicPortalPowerOfAttorney(
   const row = record(value)
   const assignment = powerOfAttorneyAssignment(row)
   const covered = links ? coveredFacilityReferences(row, links) : null
+  // Plan row 21v (additive): move_out is shown too; other values never are.
   const scopes = text(row.signed_at) && Array.isArray(row.signed_scope_snapshot)
-    ? [...new Set(row.signed_scope_snapshot.filter(scope =>
-        scope === 'supplier_switch' || scope === 'facility_information_lookup',
-      ))]
+    ? [...new Set(row.signed_scope_snapshot.filter(isPoaSignedScope))]
     : []
   return {
     power_of_attorney_reference:

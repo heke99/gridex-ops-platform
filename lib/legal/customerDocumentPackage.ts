@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import { publicReference } from '@/lib/integrations/publicReferences'
-import { POA_PURPOSE_INTRO, POA_PURPOSE_LABELS, poaPurposeKeysFromScopes, type PoaPurposeKey } from '@/lib/customers/poaPurposes'
+import {
+  POA_ASSIGNMENT_HEADINGS, POA_INFORMATION_ONLY_EXCLUSION, POA_PURPOSE_INTRO, POA_PURPOSE_LABELS,
+  poaAssignmentForScopes, poaPurposeKeysFromScopes, type PoaAssignment, type PoaPurposeKey,
+} from '@/lib/customers/poaPurposes'
 
 export const CUSTOMER_LEGAL_DOCUMENT_KINDS = [
   'agreement',
@@ -84,26 +87,34 @@ const GROUP_METADATA: Record<
  * withdrawal information. A pure information assignment (fullmakt only to get
  * information, no agreement and no switch) is a package of its own: only the
  * fullmakt, with a title and text that say it gives no right to switch.
+ *
+ * The assignment type is the shared one of poaPurposes (plan row 23v). A
+ * move-out assignment has no package text of its own yet: it keeps the earlier
+ * (default) package unchanged, so it is never described as information only.
  */
-export type CustomerLegalAssignment = 'supplier_switch' | 'information_only'
+export type CustomerLegalAssignment = PoaAssignment
 
 /** Information purposes, in the shared order and wording of poaPurposes. */
 const INFORMATION_PURPOSES: readonly PoaPurposeKey[] = ['grid_owner_data', 'current_supplier_contract', 'metering_data']
 
-// The purpose sentences come from poaPurposes; the title and the exclusion
-// sentence of an information-only fullmakt have no counterpart there yet.
-const INFORMATION_ONLY_TITLE = 'Fullmakt för inhämtning av uppgifter'
-const INFORMATION_ONLY_EXCLUSION = 'Fullmakten ger inte rätt att byta elleverantör eller att ingå avtal för din räkning.'
+// The purpose sentences, the title and the exclusion sentence all come from poaPurposes.
+const INFORMATION_ONLY_TITLE = POA_ASSIGNMENT_HEADINGS.information_only
+const INFORMATION_ONLY_EXCLUSION = POA_INFORMATION_ONLY_EXCLUSION
 
-/** The assignment the signed scopes describe: a switch scope makes it a switch package. */
+/**
+ * The assignment the signed scopes describe, by the shared rule: a switch scope
+ * makes it a switch package, a move-out scope a move-out; information purposes
+ * alone (or no purpose) an information assignment.
+ */
 export function customerLegalAssignmentForScopes(scopes: readonly unknown[]): CustomerLegalAssignment {
-  return poaPurposeKeysFromScopes(scopes).includes('supplier_switch') ? 'supplier_switch' : 'information_only'
+  return poaAssignmentForScopes(scopes) ?? 'information_only'
 }
 
 /** The information purposes an information-only fullmakt names; all of them when no scope is given. */
 function informationPurposeLabels(scopes: readonly unknown[] | undefined): string[] {
   const keys = scopes && scopes.length ? poaPurposeKeysFromScopes(scopes) : [...INFORMATION_PURPOSES]
   if (keys.includes('supplier_switch')) throw new Error('customer_legal_document_information_assignment_has_switch')
+  if (keys.includes('move_out')) throw new Error('customer_legal_document_information_assignment_has_move_out')
   const labels = INFORMATION_PURPOSES.filter((key) => keys.includes(key)).map((key) => POA_PURPOSE_LABELS[key])
   if (!labels.length) throw new Error('customer_legal_document_information_assignment_purpose_missing')
   return labels

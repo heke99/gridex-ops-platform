@@ -13,6 +13,8 @@ import { ApiInputError } from '@/lib/api/strictRequest'
 import {
   buildCustomerLegalDocuments,
   customerLegalAcceptanceCategoryForModule,
+  customerLegalAssignmentForScopes,
+  type CustomerLegalAssignment,
   type CustomerLegalDocument,
   type CustomerLegalModuleVersion,
 } from '@/lib/legal/customerDocumentPackage'
@@ -315,6 +317,13 @@ type LegalDocumentInput = {
   expectedCode?: string
   expectedVersion?: string
   expectedHash?: string
+  /**
+   * Plan row 23v: the assignment (switch, move-out, information-only) and the
+   * scopes, when the caller knows them, so the grouped package is built for
+   * that assignment. Omitted: the earlier (switch) package, unchanged.
+   */
+  assignment?: CustomerLegalAssignment
+  scopes?: readonly string[]
 }
 
 async function resolveLegalDocument(input: LegalDocumentInput & {
@@ -333,7 +342,12 @@ async function resolveLegalDocument(input: LegalDocumentInput & {
   )
 }
 
-function groupedLegalDocuments(companyId: string, legalBundleVersionId: string, rows: JsonRecord[]) {
+function groupedLegalDocuments(
+  companyId: string,
+  legalBundleVersionId: string,
+  rows: JsonRecord[],
+  assignmentInput: Pick<LegalDocumentInput, 'assignment' | 'scopes'> = {},
+) {
   const modules = rows.map((row) => ({
     id: String(row.id),
     module_key: String(row.module_key),
@@ -344,7 +358,13 @@ function groupedLegalDocuments(companyId: string, legalBundleVersionId: string, 
     legal_bundle_version_id: clean(row.legal_bundle_version_id),
     origin: clean(row.origin),
   })) satisfies CustomerLegalModuleVersion[]
-  return buildCustomerLegalDocuments({ companyId, legalBundleVersionId, modules })
+  return buildCustomerLegalDocuments({
+    companyId,
+    legalBundleVersionId,
+    modules,
+    ...(assignmentInput.assignment ? { assignment: assignmentInput.assignment } : {}),
+    ...(assignmentInput.scopes ? { scopes: assignmentInput.scopes } : {}),
+  })
 }
 
 function resolveLoadedLegalDocument(
@@ -376,7 +396,7 @@ function resolveLoadedLegalDocument(
     }
   }
 
-  const customerDocument = (groups ?? groupedLegalDocuments(input.companyId, input.legalBundleVersionId, rows))
+  const customerDocument = (groups ?? groupedLegalDocuments(input.companyId, input.legalBundleVersionId, rows, input))
     .find((candidate) => candidate.document_reference === input.documentReference)
   if (!customerDocument) throw new Error('LEGAL_DOCUMENT_REFERENCE_INVALID')
 
@@ -1015,10 +1035,13 @@ async function writePowerOfAttorney(input: {
   const siteId = input.refs.siteId
   const meteringPointId = input.refs.meteringPointId
   const reference = clean(input.poa.power_of_attorney_reference)
+  // The fullmakt's own scopes decide the assignment of its package (23v).
   const legalDocument = await resolveLegalDocument({
     companyId: input.client.company_id,
     refs: input.refs,
     documentReference: input.poa.document_reference,
+    assignment: customerLegalAssignmentForScopes(scopes),
+    scopes,
   })
   const poaModule =
     legalDocument.modules.length === 1 ? legalDocument.modules[0] : null

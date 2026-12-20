@@ -1,0 +1,68 @@
+diff --git a/app/admin/customers/[id]/document-actions.part-2.ts b/app/admin/customers/[id]/document-actions.part-2.ts
+--- a/app/admin/customers/[id]/document-actions.part-2.ts
++++ b/app/admin/customers/[id]/document-actions.part-2.ts
+@@ -16,6 +16,7 @@ import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCo
+ import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
+ import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
+ import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
++import { checkPostedPoaScopes } from '@/lib/customers/poaPurposes'
+ 
+ import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
+ import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
+@@ -60,10 +61,18 @@ export async function uploadCustomerAuthorizationDocumentAction(
+   const signerName = formValue(formData, 'signer_name') || null
+   const signerIdentityNumber = formValue(formData, 'signer_identity_number') || null
+   const signedDate = normalizeDateOrNull(formValue(formData, 'signed_date'))
+-  const selectedPoaScopes = formData
+-    .getAll('poa_scope')
+-    .map((value) => String(value).trim())
+-    .filter(Boolean)
++  // Plan row 21v: only the known scope values may be stored; an unknown value
++  // is refused before any bytes are written.
++  const postedPoaScopes = checkPostedPoaScopes(formData.getAll('poa_scope'))
++  if (!postedPoaScopes.ok) {
++    return {
++      status: 'error',
++      message: `Okänd fullmaktsomfattning: ${postedPoaScopes.unknown.join(', ')}. Välj leverantörsbyte, anläggningsuppgifter eller utflyttning.`,
++      documentId: null,
++      duplicateDocumentId: null,
++    }
++  }
++  const selectedPoaScopes: string[] = postedPoaScopes.scopes
+   const poaScopes = selectedPoaScopes.length > 0 ? selectedPoaScopes : ['supplier_switch', 'facility_information_lookup']
+   const setAsActive = toBoolean(formData, 'set_as_active')
+   const archivePreviousActive = toBoolean(formData, 'archive_previous_active')
+diff --git a/docs/openapi/customer-portal-v1.json b/docs/openapi/customer-portal-v1.json
+--- a/docs/openapi/customer-portal-v1.json
++++ b/docs/openapi/customer-portal-v1.json
+@@ -17679,10 +17679,11 @@
+               "type": "string",
+               "enum": [
+                 "supplier_switch",
+-                "facility_information_lookup"
++                "facility_information_lookup",
++                "move_out"
+               ]
+             },
+-            "description": "Present only on a signed power of attorney: the signed scopes."
++            "description": "Present only on a signed power of attorney: the signed scopes. move_out is an additive value (move-out fullmakt); clients must ignore unknown values."
+           },
+           "status": {
+             "type": [
+diff --git a/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json b/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
+--- a/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
++++ b/docs/openapi/releases/2026-12-19.1/customer-portal-v1.json
+@@ -17679,10 +17679,11 @@
+               "type": "string",
+               "enum": [
+                 "supplier_switch",
+-                "facility_information_lookup"
++                "facility_information_lookup",
++                "move_out"
+               ]
+             },
+-            "description": "Present only on a signed power of attorney: the signed scopes."
++            "description": "Present only on a signed power of attorney: the signed scopes. move_out is an additive value (move-out fullmakt); clients must ignore unknown values."
+           },
+           "status": {
+             "type": [

@@ -47,6 +47,60 @@ export const POA_MOVE_OUT_CONTRACT_LABEL = 'Hämta uppgifter om ditt nuvarande e
 
 export const POA_PURPOSE_INTRO = 'Fullmakten omfattar:'
 
+/**
+ * The assignment a fullmakt gives (AVT-089/AVT-093, plan row 23v): a switch, a
+ * move-out, or only getting information. One heading per assignment, in the
+ * customer's language, shared by the portal and the legal document package.
+ */
+export type PoaAssignment = 'supplier_switch' | 'move_out' | 'information_only'
+
+export const POA_ASSIGNMENT_HEADINGS = {
+  supplier_switch: 'Fullmakt för leverantörsbyte',
+  move_out: 'Fullmakt för utflyttning',
+  information_only: 'Fullmakt för inhämtning av uppgifter',
+} as const satisfies Record<PoaAssignment, string>
+
+/** What an information-only fullmakt does not give. */
+export const POA_INFORMATION_ONLY_EXCLUSION = 'Fullmakten ger inte rätt att byta elleverantör eller att ingå avtal för din räkning.'
+
+/**
+ * The assignment the scopes describe: a switch scope makes it a switch, a
+ * move-out scope a move-out; information purposes alone an information
+ * assignment. Null when the scopes name no purpose.
+ */
+export function poaAssignmentForScopes(scopes: readonly unknown[]): PoaAssignment | null {
+  const purposes = poaPurposeKeysFromScopes(scopes)
+  if (purposes.includes('supplier_switch')) return 'supplier_switch'
+  if (purposes.includes('move_out')) return 'move_out'
+  return purposes.length ? 'information_only' : null
+}
+
+/**
+ * The signed-scope values a fullmakt may carry (plan row 21v). The portal shows
+ * these and a posted scope list is checked against them; any other value is
+ * refused rather than stored or shown.
+ */
+export const POA_SIGNED_SCOPE_VALUES = ['supplier_switch', 'facility_information_lookup', 'move_out'] as const
+export type PoaSignedScope = (typeof POA_SIGNED_SCOPE_VALUES)[number]
+
+export function isPoaSignedScope(value: unknown): value is PoaSignedScope {
+  return typeof value === 'string' && (POA_SIGNED_SCOPE_VALUES as readonly string[]).includes(value)
+}
+
+/**
+ * A posted scope list (form values): trimmed, empties dropped, duplicates
+ * removed in order. Any value outside POA_SIGNED_SCOPE_VALUES makes the whole
+ * list unknown; the caller refuses it instead of storing it.
+ */
+export function checkPostedPoaScopes(values: readonly unknown[]):
+  | { ok: true; scopes: PoaSignedScope[] }
+  | { ok: false; unknown: string[] } {
+  const trimmed = values.map((value) => String(value ?? '').trim()).filter(Boolean)
+  const unknown = [...new Set(trimmed.filter((value) => !isPoaSignedScope(value)))]
+  if (unknown.length) return { ok: false, unknown }
+  return { ok: true, scopes: [...new Set(trimmed as PoaSignedScope[])] }
+}
+
 function normalizedScopes(scopes: readonly unknown[]): Set<string> {
   return new Set(scopes.filter((scope): scope is string => typeof scope === 'string')
     .map((scope) => scope.trim().toLowerCase()).filter(Boolean))

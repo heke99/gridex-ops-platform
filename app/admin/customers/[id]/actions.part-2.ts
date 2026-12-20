@@ -24,6 +24,7 @@ import { actionPreflight } from "@/lib/operations/businessActions/actionPrefligh
 import { startSupplierSwitch } from "@/lib/operations/businessActions/startSupplierSwitch"
 
 import { blockerText } from "@/lib/customers/customerOperationEvents"
+import { checkPostedPoaScopes } from "@/lib/customers/poaPurposes"
 import { prepareLegalPayloadForGridOwner } from "@/lib/legal/gridOwnerLegalPayload"
 
 import { enqueueCustomerDataRequestAutomation, enqueueSupplierSwitchAutomation, processCustomerOperationJobs } from "@/lib/customer-operations/automation"
@@ -64,10 +65,13 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const signerName = formValue(formData, "signer_name") || null;
   const signerIdentityNumber = formValue(formData, "signer_identity_number") || null;
   const signedDate = normalizeDateOrNull(formValue(formData, "signed_date"));
-  const selectedScopes = formData
-    .getAll("poa_scope")
-    .map((value) => String(value).trim())
-    .filter(Boolean);
+  // Plan row 21v: only the known scope values may be stored; an unknown value
+  // is refused before any bytes are written.
+  const postedScopes = checkPostedPoaScopes(formData.getAll("poa_scope"));
+  if (!postedScopes.ok) {
+    throw new Error(`Okänd fullmaktsomfattning: ${postedScopes.unknown.join(", ")}. Välj leverantörsbyte, anläggningsuppgifter eller utflyttning.`);
+  }
+  const selectedScopes: string[] = postedScopes.scopes;
   const poaScopes = selectedScopes.length > 0 ? selectedScopes : ["supplier_switch", "facility_information_lookup"];
   const fileValue = formData.get("document_file");
 
