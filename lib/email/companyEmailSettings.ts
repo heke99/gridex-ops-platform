@@ -8,6 +8,7 @@ import {
 } from './verifiedSenderRule'
 
 export {
+  VERIFIED_SENDER_HELD_MESSAGE,
   VERIFIED_SENDER_REQUIRED,
   VERIFIED_SENDER_REQUIRED_MESSAGE,
   VerifiedSenderRequiredError,

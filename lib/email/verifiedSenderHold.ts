@@ -31,7 +31,7 @@ import { isLegalOrCritical } from './legalCriticalEmail'
 import {
   VERIFIED_SENDER_REQUIRED,
   VERIFIED_SENDER_REQUIRED_EXPIRED,
-  VERIFIED_SENDER_REQUIRED_MESSAGE,
+  VERIFIED_SENDER_HELD_MESSAGE,
   isVerifiedSenderRequiredError,
 } from './verifiedSenderRule'
 
@@ -46,7 +46,8 @@ export const HELD_CUSTOMER_EMAIL_RELEASE_BATCH = 25
 export const VERIFIED_SENDER_SETTINGS_PATH = '/admin/company-settings/avsandare-och-f-skatt'
 
 const HELD_OUTBOX_STATUS = 'blocked_tenant_state'
-const OPEN_TASK_STATUSES = ['open', 'in_progress', 'blocked', 'action_required', 'pending']
+// lib/operations/types.ts CustomerOperationTaskStatus: open, in_progress, blocked; done and cancelled are closed.
+const OPEN_TASK_STATUSES = ['open', 'in_progress', 'blocked']
 const TASK_SOURCE = 'verified_sender_hold'
 
 type Row = Record<string, unknown>
@@ -243,7 +244,7 @@ export async function markCommunicationLogHeld(companyId: string, logId: string,
   const at = now.toISOString()
   const metadata = { ...objectOf(log.metadata), blocked_reason: VERIFIED_SENDER_REQUIRED, held_at: at }
   const { data, error } = await update<HeldLog>(companyId, 'communication_logs', {
-    status: 'blocked', blocked_at: at, error_message: VERIFIED_SENDER_REQUIRED_MESSAGE, metadata,
+    status: 'blocked', blocked_at: at, error_message: VERIFIED_SENDER_HELD_MESSAGE, metadata,
   }).eq('id', logId).eq('status', 'queued').select('id,status,event_key,template_key,customer_id,metadata').maybeSingle()
   if (error) throw error
   return data ?? log

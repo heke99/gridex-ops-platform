@@ -310,10 +310,11 @@ export async function loadTenantWebsiteFlowReadiness(input: {
   if (!checks.withdrawal_present) push(blockers, 'withdrawal_text_missing', 'legal', 'Publicerad ångerrättstext saknas.')
   if (!checks.power_of_attorney_text_present) push(blockers, 'power_of_attorney_text_missing', 'legal', 'Publicerad fullmaktstext saknas.')
   if (!checks.price_terms_present) push(blockers, 'price_terms_missing', 'legal', 'Publicerade prisvillkor saknas.')
-  // QB7 (owner decision 2026-12-19): an unverified domain is no blocker while the platform sender can
-  // queue the required mail with the company's reply-to; the automation readiness warns about it.
+  // Owner decision 2026-12-20 ("Alla kundmejl"): customer mail goes only from the company's own
+  // verified sender, never from the platform sender, so an unverified domain is a blocker again
+  // (website checkout already required verified_sender_present).
   if (!checks.required_email_sender_queueable) {
-    if (!checks.verified_sender_present) push(blockers, 'verified_email_sender_missing', 'email', 'Ingen avsändare kan köa obligatoriska kundmail: bolagets domän är inte verifierad och plattformens avsändare är avstängd eller saknas.')
+    if (!checks.verified_sender_present) push(blockers, 'verified_email_sender_missing', 'email', 'Kundmejl kräver verifierad avsändare: bolagets domän är inte verifierad, så kundmejlen väntar tills domänen är verifierad. Plattformens avsändare används inte för kundmejl.')
     else push(blockers, 'verified_email_sender_not_queueable', 'email', 'Den verifierade avsändaren kan inte köa obligatoriska kundmail. Kontrollera avsändarnamn och inställningarna på bolagskortet.')
   }
   if (!checks.required_email_templates_present) push(blockers, 'required_email_templates_missing', 'email', 'Obligatoriska kundmailmallar saknas eller är inaktiva.')

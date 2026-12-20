@@ -1,6 +1,7 @@
 // QB7 (owner decision 2026-12-19, 2): the sender page guides staff through the domain verification
 // in three steps, states the status in text and which sender is used now. Display only; the
-// verification itself runs in the server actions.
+// verification itself runs in the server actions. Owner decision 2026-12-20 ("Alla kundmejl"):
+// until the domain is verified no customer mail is sent; the page says so and shows the banner.
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,8 @@ const io = vi.hoisted(() => ({
   sender: null as Row | null,
   senderError: null as Error | null,
   senderCompanies: [] as string[],
+  senderOptions: [] as unknown[],
+  bannerCompanies: [] as string[],
 }))
 
 vi.mock('server-only', () => ({}))
@@ -26,13 +29,20 @@ vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope
 vi.mock('@/lib/tenant/companyFTax', () => ({ readCompanyFTax: async () => ({ approved: null, approvedOn: null, note: null, legalCompanyId: null }) }))
 vi.mock('@/lib/email/companyEmailSettings', () => ({
   getCompanyEmailSettings: async () => io.settings,
-  getEffectiveSender: async (companyId: string) => {
+  getEffectiveSender: async (companyId: string, options: unknown) => {
     io.senderCompanies.push(companyId)
+    io.senderOptions.push(options)
     if (io.senderError) throw io.senderError
     return io.sender
   },
 }))
 vi.mock('@/lib/email/dnsRecords', () => ({ getCompanyDnsRecords: async () => io.records }))
+vi.mock('@/components/admin/email/VerifiedSenderRequiredBanner', () => ({
+  default: ({ companyId, verificationHref }: { companyId: string; verificationHref?: string }) => {
+    io.bannerCompanies.push(companyId)
+    return React.createElement('div', { 'data-banner': companyId, 'data-href': verificationHref }, 'Kundmejl skickas bara från er verifierade domän.')
+  },
+}))
 vi.mock('@/app/admin/company-settings/avsandare-och-f-skatt/actions', () => ({
   checkCompanySenderVerificationAction: vi.fn(), saveCompanyFTaxAction: vi.fn(), saveCompanySenderAction: vi.fn(), startCompanySenderVerificationAction: vi.fn(),
 }))
@@ -55,18 +65,26 @@ beforeEach(() => {
   io.sender = { from: 'Elbolaget A via Plattformen <noreply@plattform.example>', mode: 'fallback', replyTo: 'svar@bolaget-a.se' }
   io.senderError = null
   io.senderCompanies = []
+  io.senderOptions = []
+  io.bannerCompanies = []
 })
 
 describe('avsändarsidan', () => {
-  it('visar de tre stegen, status i text och att plattformens avsändare används tills domänen är verifierad', async () => {
+  it('visar de tre stegen, status i text och att inga kundmejl skickas tills domänen är verifierad', async () => {
     const page = await html()
     expect(page).toContain('Steg 1. Ange domän och avsändare')
     expect(page).toContain('Steg 2. Lägg in DNS-posterna hos er domänleverantör')
     expect(page).toContain('Steg 3. Klicka på Kontrollera')
     expect(page).toContain('Väntar på DNS')
-    expect(page).toContain('Plattformens avsändare')
-    expect(page).toContain('Elbolaget A via Plattformen &lt;noreply@plattform.example&gt;')
-    expect(page).toMatch(/Tills domänen är verifierad<\/strong> skickas all e-post till kunderna – även avtalsbekräftelser/)
+    expect(page).toContain('Ingen avsändare för kundmejl ännu. Kundmejlen väntar och skickas när domänen är verifierad.')
+    expect(page).not.toContain('noreply@plattform.example')
+    expect(page).toMatch(/Tills domänen är verifierad<\/strong> skickas ingen e-post till kunderna – inte heller avtalsbekräftelser/)
+    expect(page).toContain('inställningen för plattformens avsändare gäller numera bara sådana mejl')
+    expect(page).toContain('data-banner="company-a"')
+    expect(page).toContain('data-href="#avsandare-verifiering"')
+    expect(page).toContain('id="avsandare-verifiering"')
+    expect(io.bannerCompanies).toEqual(['company-a'])
+    expect(io.senderOptions).toEqual([{ audience: 'customer' }])
     expect(page).toMatch(/<th scope="col"[^>]*>Typ<\/th><th scope="col"[^>]*>Namn<\/th><th scope="col"[^>]*>Värde<\/th>/)
     expect(page).toContain('aria-label="Kopiera värdet för TXT-posten resend._domainkey.bolaget-a.se"')
     expect(page).toContain('aria-label="Kopiera namnet för MX-posten send.bolaget-a.se"')

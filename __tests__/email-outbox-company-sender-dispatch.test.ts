@@ -1,6 +1,8 @@
 // Owner decision B (2026-12-19): the real outbox dispatcher re-checks the from address before the
 // provider. A row of company A carrying company B's address, or A's address after A's
-// verification was withdrawn, never reaches the provider. Two companies.
+// verification was withdrawn, never reaches the provider. Owner decision 2026-12-20 ("Alla
+// kundmejl"): a customer row with the platform sender is never sent either; only a row marked as
+// internal mail may use it. Two companies.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -44,11 +46,21 @@ vi.mock('@/lib/email/providers', () => ({
 }))
 
 import { sendTenantEmailOutboxRow } from '@/lib/email/emailOutbox'
+import { isVerifiedSenderRequiredError } from '@/lib/email/verifiedSenderRule'
 
-function outbox(companyId: string, from: string): Row {
+function outbox(companyId: string, from: string, brandingSnapshot: Row = {}): Row {
   return { id: `mail-${companyId}`, company_id: companyId, customer_id: null, email_type: 'customer_notice', to_email: 'kund@example.test',
     from_email: from, reply_to_email: null, subject: 'Hej', html_body: '<p>Hej</p>', text_body: null, status: 'processing',
-    attempts: 0, max_attempts: 5, branding_snapshot: {}, attachments: [] }
+    attempts: 0, max_attempts: 5, branding_snapshot: brandingSnapshot, attachments: [] }
+}
+
+async function rejection(promise: Promise<unknown>) {
+  try {
+    await promise
+    return null
+  } catch (error) {
+    return error
+  }
 }
 
 beforeEach(() => {
@@ -63,10 +75,18 @@ beforeEach(() => {
 })
 
 describe('utskick från kön kontrollerar avsändaren', () => {
-  it('bolag A:s rad med A:s verifierade adress och en rad med plattformsavsändaren skickas', async () => {
+  it('bolag A:s rad med A:s verifierade adress och en intern rad med plattformsavsändaren skickas', async () => {
     await sendTenantEmailOutboxRow(outbox(A, 'Kundtjänst A <kundtjanst@bolaget-a.se>') as never)
-    await sendTenantEmailOutboxRow(outbox(B, 'Elbolaget B via Plattformen <noreply@plattform.example>') as never)
+    await sendTenantEmailOutboxRow(outbox(B, 'Elbolaget B via Plattformen <noreply@plattform.example>', { email_audience: 'internal' }) as never)
     expect(io.sent.map((mail) => mail.from)).toEqual(['Kundtjänst A <kundtjanst@bolaget-a.se>', 'Elbolaget B via Plattformen <noreply@plattform.example>'])
+  })
+
+  it('ett kundmejl med plattformsavsändaren når aldrig leverantören: det ska hållas tills domänen är verifierad', async () => {
+    const error = await rejection(sendTenantEmailOutboxRow(outbox(B, 'Elbolaget B via Plattformen <noreply@plattform.example>') as never))
+    expect(isVerifiedSenderRequiredError(error)).toBe(true)
+    const marked = await rejection(sendTenantEmailOutboxRow(outbox(B, 'Elbolaget B via Plattformen <noreply@plattform.example>', { email_audience: 'customer' }) as never))
+    expect(isVerifiedSenderRequiredError(marked)).toBe(true)
+    expect(io.sent).toEqual([])
   })
 
   it('bolag A:s rad med bolag B:s adress når aldrig leverantören', async () => {
@@ -74,9 +94,10 @@ describe('utskick från kön kontrollerar avsändaren', () => {
     expect(io.sent).toEqual([])
   })
 
-  it('en adress vars verifiering upphört efter köläggningen skickas inte', async () => {
+  it('en adress vars verifiering upphört efter köläggningen skickas inte utan hålls', async () => {
     io.tables.company_email_settings[0].verification_status = 'pending_dns'
-    await expect(sendTenantEmailOutboxRow(outbox(A, 'Kundtjänst A <kundtjanst@bolaget-a.se>') as never)).rejects.toThrow(/inte bolagets verifierade avsändare/)
+    const error = await rejection(sendTenantEmailOutboxRow(outbox(A, 'Kundtjänst A <kundtjanst@bolaget-a.se>') as never))
+    expect(isVerifiedSenderRequiredError(error)).toBe(true)
     expect(io.sent).toEqual([])
   })
 })

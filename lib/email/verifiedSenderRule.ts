@@ -18,7 +18,12 @@ export const VERIFIED_SENDER_REQUIRED = 'verified_sender_required' as const
 /** A held mail older than the release cut-off: not sent automatically, listed for staff instead. */
 export const VERIFIED_SENDER_REQUIRED_EXPIRED = 'verified_sender_required_expired' as const
 
+/** Thrown when a customer mail cannot get a sender: nothing has been queued or held by the thrower. */
 export const VERIFIED_SENDER_REQUIRED_MESSAGE =
+  'Kundmejl skickas bara från bolagets verifierade domän och avsändaradress. Verifiera avsändardomänen innan kundmejl kan skickas.'
+
+/** Stored on a held mail: it waits and is sent when the domain is verified. */
+export const VERIFIED_SENDER_HELD_MESSAGE =
   'Kundmejl skickas bara från bolagets verifierade domän och avsändaradress. Mejlet väntar och skickas när avsändardomänen är verifierad.'
 
 /** Thrown by the sender resolution and the outbox sender check; sendCompanyEmail turns it into a held result. */
