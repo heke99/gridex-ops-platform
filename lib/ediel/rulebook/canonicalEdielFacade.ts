@@ -2,7 +2,7 @@ export {canonicalMessageCode,canonicalLogicalMessageCodeProjection} from '@/lib/
 export {EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS as canonicalEdifactMessageReferenceConstraints} from '@/lib/ediel/core/edifactReferenceConstraints'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/guideRegistry'
 /** PRODAT-versionerna (UNH/S009/0057) ur regelregistret, för segmentprofiler. */
-export { prodatAssociationCodes, prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
+export { prodatAssociationCodes } from '@/lib/ediel/rulebook/guideRegistry'
 import {AUTHORITATIVE_EDIEL_GUIDES} from '@/lib/ediel/rulebook/guideRegistry'
 import {
   canonicalAckRequirements,

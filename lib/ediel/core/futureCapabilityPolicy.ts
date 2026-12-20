@@ -4,7 +4,8 @@ import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getRule, param, rulesForStage } from '@/lib/ediel/rules/registry'
 
-import { EDIEL_ENERGY_SHARING_CAPABILITY, prodatInboundVersionRule } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 
 export type EdielRequestedCapability = 'energy_sharing'
@@ -60,7 +61,9 @@ export function prodatWireHold(input: {
   const active = wireEdielCapability({ ...transaction, referenceDate: input.referenceDate })
   if (!active || input.subtypeOrReasonCode?.trim().toUpperCase() !== 'S19') return active
   const association = input.receivedAssociation?.()?.trim().toUpperCase()
-  if (!association || !prodatInboundVersionRule(input.referenceDate).versioner.includes(association)) return active
+  if (!association) return active
+  const { inboundVersionRule } = selectRulebookVersion({ family: 'PRODAT', referenceDate: input.referenceDate })
+  if (!inboundVersionRule?.versioner.includes(association)) return active
   const original = getRule('PRODAT-VERSION-SAND').perioder.find(period =>
     (period.params.versioner as readonly string[]).includes(association))
   return original?.giltigFran
