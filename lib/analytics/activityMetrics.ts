@@ -142,7 +142,30 @@ export async function readActivityMetrics(
   const day = (q: TenantSelectQuery, field: string) => q.gte(field, period.from).lte(field, period.to)
   const values = (q: TenantSelectQuery) =>
     instant(q, 'period_start').eq('revision_status', 'current').neq('status', 'quarantined')
-  const tasks: [string, string, Filter][] = [
+  const tasks: [string, string, Filter, string?][] = [
+    [
+      'Registrerade nätbegäranden för mätvärden och fakturaunderlag',
+      'grid_owner_data_requests',
+      (q) => instant(q, 'requested_at').in('request_scope', ['meter_values', 'billing_underlay']),
+    ],
+    [
+      'Aktuella E66-mätserier med start i perioden',
+      'meter_reading_series',
+      (q) => {
+        // PostgREST or() takes a raw filter. Never interpolate filter syntax.
+        if (!/^[a-zA-Z0-9-]+$/.test(companyId)) throw new Error('Ogiltigt bolags-id')
+        return instant(q, 'period_start')
+          .eq('is_current', true)
+          .eq('message_code', 'E66')
+          .eq('series_kind', 'actual')
+          .eq('source.company_id', companyId)
+          .eq('source.environment', 'production')
+          .eq('source.test_flag', 0)
+          .eq('source.direction', 'inbound')
+          .or('resolved_company_id.is.null,resolved_company_id.eq.' + companyId, { referencedTable: 'source' })
+      },
+      'id,source:ediel_messages!meter_reading_series_source_ediel_message_id_fkey!inner(id)',
+    ],
     ['Mätvärden för perioden (aktuella versioner)', 'normalized_metering_values', values],
     [
       'Preliminära eller beräknade mätvärden',
@@ -195,9 +218,9 @@ export async function readActivityMetrics(
     customerCounts(companyId, period),
     firstSignatures(companyId, period),
     pointCounts(),
-    mapWithConcurrency(tasks, 3, async ([key, table, apply]) => {
+    mapWithConcurrency(tasks, 3, async ([key, table, apply, columns = 'id']) => {
       try {
-        const { count, error } = await apply(tenantSelect(companyId, table, 'id', { head: true, count: 'exact' }))
+        const { count, error } = await apply(tenantSelect(companyId, table, columns, { head: true, count: 'exact' }))
         if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return [key, count] as const
       } catch {
         // An unavailable source is not an empty cohort.

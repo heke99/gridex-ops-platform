@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { readActivityMetrics } from '@/lib/analytics/activityMetrics'
 
-type Row = Record<string, string | number | null>
+type Row = Record<string, string | number | boolean | null>
 const select = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: select }))
 
@@ -33,7 +33,12 @@ beforeEach(() => {
         rows = rows.filter((r) => r[k] !== v)
         return query
       },
-      or(condition: string) {
+      or(condition: string, options?: { referencedTable: string }) {
+        if (options?.referencedTable === 'source') {
+          expect(condition).toBe('resolved_company_id.is.null,resolved_company_id.eq.' + companyId)
+          rows = rows.filter(r => r['source.resolved_company_id'] == null || r['source.resolved_company_id'] === companyId)
+          return query
+        }
         const accepted = condition.split(',').map((part) => part.replace(/^quality_status\.ilike\./, ''))
         rows = rows.filter((r) => accepted.includes(String(r.quality_status).toLowerCase()))
         return query
@@ -229,4 +234,37 @@ it('counts open point-days, including repeated days for one point, without count
   const result = await readActivityMetrics('A', period)
   expect(result['Bevakningsdygn per mätpunkt under perioden, öppna nu']).toBe(3)
   expect(result).not.toHaveProperty('Saknade mätserier för perioden, öppna nu')
+})
+
+it('NK09 counts requests separately from current production E66 series and excludes foreign sources', async () => {
+  const request = { company_id: 'A', request_scope: 'meter_values', requested_at: period.start }
+  tables.grid_owner_data_requests = [
+    request, { ...request, request_scope: 'billing_underlay' }, { ...request, request_scope: 'customer_masterdata' },
+    { ...request, company_id: 'B' }, { ...request, requested_at: period.end },
+  ]
+  const series = {
+    company_id: 'A', is_current: true, message_code: 'E66', series_kind: 'actual', period_start: period.start,
+    'source.company_id': 'A', 'source.environment': 'production', 'source.test_flag': 0, 'source.direction': 'inbound',
+  }
+  tables.meter_reading_series = [
+    series, { ...series, 'source.resolved_company_id': 'A' }, { ...series, company_id: 'B' },
+    { ...series, 'source.company_id': 'B' }, { ...series, 'source.resolved_company_id': 'B' },
+    { ...series, 'source.test_flag': 1 }, { ...series, 'source.environment': 'test' },
+    { ...series, 'source.direction': 'outbound' }, { ...series, message_code: 'S02' },
+    { ...series, is_current: false }, { ...series, series_kind: 'forecast' }, { ...series, period_start: period.end },
+  ]
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Registrerade nätbegäranden för mätvärden och fakturaunderlag': 2,
+    'Aktuella E66-mätserier med start i perioden': 2,
+  })
+  expect(select).toHaveBeenCalledWith('A', 'meter_reading_series',
+    'id,source:ediel_messages!meter_reading_series_source_ediel_message_id_fkey!inner(id)', { head: true, count: 'exact' })
+})
+
+it('G22 keeps an unavailable series source distinct from zero network requests', async () => {
+  failure = 'meter_reading_series'
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Registrerade nätbegäranden för mätvärden och fakturaunderlag': 0,
+    'Aktuella E66-mätserier med start i perioden': null,
+  })
 })
