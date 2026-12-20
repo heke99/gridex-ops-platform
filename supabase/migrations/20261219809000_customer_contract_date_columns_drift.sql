@@ -7,10 +7,16 @@
 -- This migration converts any such column to date as the Swedish calendar day
 -- (Europe/Stockholm). Where every column is already date it does nothing.
 --
--- Dependent views and column triggers would block ALTER COLUMN TYPE. They are
--- captured with their definition, options, owner, grants and comment, dropped,
--- and recreated unchanged after the conversion. All of it runs in one
--- transaction, so a failure leaves the table as it was.
+-- Dependent views and column triggers would block ALTER COLUMN TYPE.
+-- * A view that other objects use (for example a function returning its row
+--   type) keeps its identity: its query is swapped for a column-identical
+--   placeholder with CREATE OR REPLACE, and the original query is put back
+--   after the conversion. This only works when the view's own columns keep
+--   their types; otherwise the migration stops.
+-- * Any other dependent view is dropped and recreated with its definition,
+--   options, owner, grants and comment.
+-- * Column triggers are dropped and recreated from their definition.
+-- All of it runs in one transaction, so a failure leaves the table as it was.
 BEGIN;
 
 DO $migration$
@@ -72,6 +78,15 @@ BEGIN
       'name', v_view.name, 'definition', v_view.definition, 'owner', v_view.owner,
       'options', coalesce(array_to_string(v_view.reloptions, ', '), ''),
       'comment', v_view.comment,
+      -- Used by something other than its own rule and row type: keep its identity.
+      'in_place', EXISTS (
+        SELECT 1 FROM pg_class vc JOIN pg_depend d ON d.refobjid IN (vc.oid, vc.reltype)
+         WHERE vc.oid = v_view.oid
+           AND d.classid NOT IN ('pg_rewrite'::regclass, 'pg_type'::regclass)),
+      'placeholder', (
+        SELECT 'SELECT ' || string_agg(format('NULL::%s AS %I', format_type(a.atttypid, a.atttypmod), a.attname),
+                                       ', ' ORDER BY a.attnum) || ' WHERE false'
+          FROM pg_attribute a WHERE a.attrelid = v_view.oid AND a.attnum > 0 AND NOT a.attisdropped),
       'grants', coalesce((
         SELECT jsonb_agg(jsonb_build_object(
                  'privilege', g.privilege_type,
@@ -102,7 +117,13 @@ BEGIN
     EXECUTE format('DROP TRIGGER %I ON public.customer_contracts', v_item ->> 'name');
   END LOOP;
   FOR v_item IN SELECT * FROM jsonb_array_elements(v_views) LOOP
-    EXECUTE format('DROP VIEW %s', v_item ->> 'name');
+    IF (v_item ->> 'in_place')::boolean THEN
+      EXECUTE format('CREATE OR REPLACE VIEW %s%s AS %s', v_item ->> 'name',
+        CASE WHEN v_item ->> 'options' <> '' THEN format(' WITH (%s)', v_item ->> 'options') ELSE '' END,
+        v_item ->> 'placeholder');
+    ELSE
+      EXECUTE format('DROP VIEW %s', v_item ->> 'name');
+    END IF;
   END LOOP;
 
   FOR v_col IN
@@ -120,6 +141,13 @@ BEGIN
   END LOOP;
 
   FOR v_item IN SELECT * FROM jsonb_array_elements(v_views) LOOP
+    IF (v_item ->> 'in_place')::boolean THEN
+      -- Same identity, owner, grants and comment; fails if a column type would change.
+      EXECUTE format('CREATE OR REPLACE VIEW %s%s AS %s', v_item ->> 'name',
+        CASE WHEN v_item ->> 'options' <> '' THEN format(' WITH (%s)', v_item ->> 'options') ELSE '' END,
+        v_item ->> 'definition');
+      CONTINUE;
+    END IF;
     EXECUTE format('CREATE VIEW %s%s AS %s', v_item ->> 'name',
       CASE WHEN v_item ->> 'options' <> '' THEN format(' WITH (%s)', v_item ->> 'options') ELSE '' END,
       v_item ->> 'definition');

@@ -1,8 +1,8 @@
 // Schema drift: customer_contracts.starts_at, ends_at and termination_notice_date are date in the
 // repository schema but timestamptz in an older database (found on ops-dev 2026-12-20). Runs the
 // real forward migration 20261219809000 in PostgreSQL (PGlite) against a table in the drifted shape
-// with a dependent security_invoker view, view grants, a comment and an UPDATE OF trigger, as on
-// ops-dev. Proves: values become the Stockholm calendar day; the view, its options, grants and
+// with a dependent security_invoker view, view grants, a comment, a view returned by a function and an
+// UPDATE OF trigger, as on ops-dev. Proves: values become the Stockholm calendar day; the view, its options, grants and
 // comment and the trigger come back; a second run and an already-date table are no-ops; the
 // (ends_at + 1) arithmetic from 20261219000200 works afterwards. Not hosted qualification.
 import fs from 'node:fs'
@@ -39,6 +39,16 @@ async function drifted(columnType: 'timestamptz' | 'date') {
     GRANT SELECT ON public.customer_contract_lifecycle_readiness_v TO authenticated;
     GRANT SELECT, INSERT ON public.customer_contract_lifecycle_readiness_v TO service_role;
     COMMENT ON VIEW public.customer_contract_lifecycle_readiness_v IS 'lifecycle readiness';
+    CREATE TABLE public.companies (id uuid PRIMARY KEY);
+    CREATE VIEW public.company_dashboard_summary_v WITH (security_invoker = true) AS
+      SELECT c.id AS company_id,
+             (SELECT count(*) FROM public.customer_contracts x
+               WHERE x.company_id = c.id AND x.ends_at >= CURRENT_DATE
+                 AND x.ends_at <= (CURRENT_DATE + '30 days'::interval)) AS ending_soon
+        FROM public.companies c;
+    GRANT SELECT ON public.company_dashboard_summary_v TO authenticated;
+    CREATE FUNCTION public.gridex_admin_dashboard_summary(p uuid) RETURNS SETOF public.company_dashboard_summary_v
+      LANGUAGE sql STABLE AS $$ SELECT * FROM public.company_dashboard_summary_v WHERE company_id = p $$;
     CREATE TABLE public.notice_log (id int, old_value text, new_value text);
     CREATE FUNCTION public.log_notice() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
@@ -65,7 +75,21 @@ describe('20261219809000 customer_contracts date drift', () => {
       (1, '00000000-0000-4000-8000-000000000001', '2026-06-30T22:00:00Z', '2026-12-31T23:00:00Z', NULL, now()),
       (2, '00000000-0000-4000-8000-000000000002', NULL, NULL, '2027-03-14T22:59:59Z', now())`)
 
+    await pg.exec(`INSERT INTO public.companies VALUES ('00000000-0000-4000-8000-000000000001')`)
+    const dashboardOid = (await pg.query<{ oid: number }>(`SELECT 'public.company_dashboard_summary_v'::regclass::oid AS oid`)).rows[0].oid
+
     await pg.exec(MIGRATION)
+
+    // The view a function returns keeps its identity, options and grant, and counts correctly again.
+    const dashboard = (await pg.query<{ oid: number; reloptions: string[] }>(`SELECT oid, reloptions FROM pg_class
+      WHERE oid = 'public.company_dashboard_summary_v'::regclass`)).rows[0]
+    expect(dashboard).toEqual({ oid: dashboardOid, reloptions: ['security_invoker=true'] })
+    expect((await pg.query(`SELECT grantee FROM information_schema.role_table_grants
+      WHERE table_name = 'company_dashboard_summary_v' AND grantee = 'authenticated'`)).rows).toEqual([{ grantee: 'authenticated' }])
+    await pg.exec(`UPDATE public.customer_contracts SET ends_at = CURRENT_DATE + 10 WHERE id = 1`)
+    expect((await pg.query<{ ending_soon: number }>(`SELECT ending_soon::int FROM public.gridex_admin_dashboard_summary(
+      '00000000-0000-4000-8000-000000000001')`)).rows).toEqual([{ ending_soon: 1 }])
+    await pg.exec(`UPDATE public.customer_contracts SET ends_at = '2027-01-01' WHERE id = 1`)
 
     expect(await columnTypes(pg)).toEqual([
       { attname: 'ends_at', type: 'date' },
