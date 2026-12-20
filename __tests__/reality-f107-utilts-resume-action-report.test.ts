@@ -193,3 +193,11 @@ describe('F107 "Kör UTILTS engine" after values are stored', () => {
     expect(replyFailedEvents()).toEqual([])
   })
 })
+
+it('reports pending S02 review to the caller without marking the forecast processed',async()=>{
+  db.state.messages[0].message_code='S02'
+  io.process.mockResolvedValueOnce({messageId:SOURCE,kind:'inbound_utilts',processed:false,summary:'Granska bytesdatum.'})
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({status:'manual_review_required'})
+  expect(io.revalidate).toHaveBeenCalledWith(SOURCE)
+  expect(io.revalidateRelated).toHaveBeenCalledWith(SOURCE)
+})

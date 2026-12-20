@@ -14,7 +14,7 @@ import {PRODAT_APERAK_APPLICATION_TEXTS} from '@/lib/ediel/prodat/prodatAperakTe
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal} from './helpers/ediel-normal-switch-native-fixture'
 import {configureEdielSmtpEnv} from './helpers/natMailSendChain'
-import {SMTPS, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
+import {SMTPS, imapClient, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>>
@@ -84,6 +84,22 @@ async function sentChain() {
   }
   return {f, receive}
 }
+
+// GreenMail before 2.1.15 parsed APPEND hours as hh. At noon this
+// backdated the test receipt by 12 hours and correctly prevented correlation.
+it('preserves IMAP INTERNALDATE across noon UTC for both F2 receipt offsets', async () => {
+  const client = imapClient(`clock-${randomUUID()}@example.invalid`)
+  await client.connect()
+  try {
+    const dates = [11, 12, 13].flatMap(hour => [0, 2].map(second => new Date(Date.UTC(2026, 11, 20, hour, 27, second))))
+    for (const date of dates) {
+      await client.append('INBOX', 'Subject: local clock check\r\n\r\nIMAP\r\n', [], date)
+    }
+    await client.mailboxOpen('INBOX', {readOnly: true})
+    const messages = await client.fetchAll('1:*', {internalDate: true})
+    expect(messages.map(message => message.internalDate)).toEqual(dates)
+  } finally { await client.logout() }
+})
 
 describe('E21: technical receipt and business answer in both orders (positive)', () => {
   it('CONTRL then APERAK: both end positive, the first stays accepted, nothing is rolled back', async () => {

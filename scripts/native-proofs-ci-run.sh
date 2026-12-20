@@ -33,7 +33,7 @@ bash scripts/native-stack/gen-pki.sh "$pki" > /dev/null 2>&1
 docker rm -f native-proofs-mail > /dev/null 2>&1 || true
 docker run -d --name native-proofs-mail --network host -v "$pki/server.p12:/home/greenmail/greenmail.p12:ro" \
   -e GREENMAIL_OPTS='-Dgreenmail.setup.test.all -Dgreenmail.auth.disabled -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.tls.keystore.file=/home/greenmail/greenmail.p12 -Dgreenmail.tls.keystore.password=changeit -Dgreenmail.users=mailer:mailpw@localhost,second:secondpw@localhost' \
-  greenmail/standalone:2.1.3 > /dev/null
+  greenmail/standalone:2.1.15@sha256:309ba544ea482e5d4265d09921cdab07c8dad2cc4481d715c9b8ff5d3f0a149f > /dev/null
 for _ in $(seq 1 60); do
   (exec 3<>/dev/tcp/127.0.0.1/3993) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/3465) 2>/dev/null && break
   sleep 2
