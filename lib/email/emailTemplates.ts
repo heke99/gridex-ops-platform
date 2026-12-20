@@ -75,6 +75,16 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_html: '<h2>Avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är ditt fullständiga avtal hos {{company_name}}. Spara mejlet och filerna.</p><p>{{agreement_pdf_note}}</p><h2>Villkor och information</h2><p>{{legal_versions_summary}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
     body_text: 'Avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är ditt fullständiga avtal hos {{company_name}}. Spara mejlet och filerna. {{agreement_pdf_note}} Villkor och information: {{legal_versions_summary}}. Frågor: {{support_email}}.',
   },
+  // QB23 (avtalsmallar-plan avsnitt 7): a copy of the archived signed contract,
+  // the exact archived bytes attached, sent by staff from the customer card or
+  // once after a staff-uploaded signed PDF. Seeded per company by 20261219760000.
+  {
+    template_key: 'contract.copy_sent',
+    name: 'Kopia av signerat avtal',
+    subject: 'Kopia av ditt signerade avtal {{contract_name}} ({{contract_number}})',
+    body_html: '<h2>Kopia av signerat avtal: {{contract_name}} ({{contract_number}})</h2><p>Hej {{customer_name}},</p><p>Här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat.</p><p>{{agreement_pdf_note}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Kopia av signerat avtal: {{contract_name}} ({{contract_number}}). Hej {{customer_name}}, här är en kopia av ditt signerade avtal hos {{company_name}}. Filen är densamma som vi har arkiverat. {{agreement_pdf_note}} Frågor: {{support_email}}.',
+  },
   {
     template_key: 'contract.cooling_off_sent',
     name: 'Ångerrätt',
