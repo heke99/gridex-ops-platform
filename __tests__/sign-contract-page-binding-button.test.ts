@@ -18,7 +18,14 @@ vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadSignedReceiptChoices: vi.fn(),
   loadSigningEarlyStartOffer: io.offer,
   frozenPriceSummary: vi.fn(() => 'pris'),
+  // The hourly-spot receipt needs the quarter-hour price consent before signing; the fixed one does not.
+  loadOnlineSignaturePriceConsent: vi.fn(async (r: { contract_type: string }) => ({ required: r.contract_type === 'hourly_spot', consent: null })),
+  ONLINE_POA_SCOPES: ['supplier_switch', 'facility_information_lookup'],
   ONLINE_POA_TERMS_VERSION: 'unit',
+}))
+// The page reads the customer's masked personal number in its own module; these receipts have none to show.
+vi.mock('@/lib/customer-contracts/signingIdentity', () => ({
+  loadSigningIdentityView: vi.fn(async () => ({ maskedPersonalNumber: null, canDispute: false })),
 }))
 vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractConfirmationState: io.state }))
 vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
