@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { prepareAndQueueUtiltsE73 } from '@/lib/ediel/flows/utiltsSupplierRequest'
+import { prepareAndQueueUtiltsE73, resolveE73AgreementRequest } from '@/lib/ediel/flows/utiltsSupplierRequest'
 import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
 import { prodatMarketMinuteToUtc } from '@/lib/ediel/prodat/render/dates'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
@@ -291,7 +291,7 @@ it.each(['customer_document_e73_calendar_v1', 'metering_market_data_autopilot_v1
 
 it.each(['E66', 'S02'])('preserves matching E73 target aliases for %s on the wire', async code => {
   state.applicationReference = code === 'E66' ? '23-DDQ-E66-T' : '23-DDQ-S02-S'
-  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null,
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, automation_key: null,
     request_payload: { requestedMessageCode: code, requested_message_code: code.toLowerCase(), requestedApplication: ' ' + code } }
   await expect(run(null, null)).resolves.toHaveProperty('id', 'message-1')
   expect(effects.finalize.mock.calls[0][0].draft.rawPayload).toContain('RFF+' + code + "'")
@@ -299,6 +299,7 @@ it.each(['E66', 'S02'])('preserves matching E73 target aliases for %s on the wir
 
 it('rejects S02 before looking for a customer calendar E66 original', async () => {
   state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: 'customer_document_e73_calendar_v1',
+    automation_key: 'customer_document_e73_calendar_v1:doc:site:meter:owner:test:2028-07-01:2028-07-01',
     authorization_document_id: 'doc', requested_period_start: '2028-07-01', requested_period_end: '2028-07-01',
     request_payload: { requestedApplication: 'S02', ediel_environment: 'test',
       delivery_period_start: '2028-06-30T22:00:00.000Z', delivery_period_end: '2028-07-01T22:00:00.000Z' } }
@@ -312,7 +313,7 @@ it.each([
   ['meter_values', { ediel_environment: 'production' }],
   ['meter_values', { ediel_environment: null }],
 ])('checks manual E73 scope %s and declared environment %j before creating drafts', async (request_scope, extra) => {
-  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, request_scope,
+  state.storedRequest = { ...storedMonthlyRequest('2028-07'), automation_origin: null, automation_key: null, request_scope,
     request_payload: { requestedMessageCode: 'E66', ...extra } }
   await expect(run(null, null)).rejects.toThrow('supplier_e73_queue_source_mismatch')
   expect(effects.route).not.toHaveBeenCalled()
@@ -336,6 +337,7 @@ it.each(['prepare', 'draft', 'queue'])('AV07 stops a manual E73 denial at %s bef
 
 function calendarRequest() {
   return { ...storedMonthlyRequest('2028-07'), automation_origin: 'customer_document_e73_calendar_v1',
+    automation_key: 'customer_document_e73_calendar_v1:doc:site:meter:owner:test:2028-07-01:2028-07-01',
     authorization_document_id: 'doc', requested_period_start: '2028-07-01', requested_period_end: '2028-07-01',
     request_payload: { requestedMessageCode: 'E66', ediel_environment: 'test',
       delivery_period_start: '2028-06-30T22:00:00.000Z', delivery_period_end: '2028-07-01T22:00:00.000Z' } }
@@ -396,5 +398,49 @@ it('stops a DGI request before intent when the Z14 structure is missing',async()
   state.applicationReference='23-DGI-E66-T'
   await expect(run('2026-07-01','2026-07-02')).rejects.toThrow('utilts_e73_agreement_required')
   expect(effects.structure).not.toHaveBeenCalled()
+  expectNoRequestEffects()
+})
+
+it.each([null, '', 'unknown', 'customer_document_e73_calendar_v1'])(
+  'rejects a monthly key before route or original lookup after its origin changes to %s', async automation_origin => {
+    state.storedRequest = { ...calendarRequest(), automation_origin, automation_key: storedMonthlyRequest('2028-07').automation_key }
+    await expect(run(null, null)).rejects.toThrow('utilts_e73_monthly_period_source_mismatch')
+    expect(effects.route).not.toHaveBeenCalled()
+    expectNoRequestEffects()
+  },
+)
+
+it.each(['missing', 'wrong BGM', 'duplicate BGM', 'changed period', 'duplicate period', 'duplicate offset'])(
+  'holds a customer calendar original with %s before replay', async defect => {
+    state.storedRequest = calendarRequest()
+    effects.original.mockResolvedValueOnce({ data: null, error: null })
+    await run(null, null)
+    const raw: string = effects.finalize.mock.calls[0][0].draft.rawPayload
+    const altered = defect === 'missing' ? null
+      : defect === 'wrong BGM' ? raw.replace('BGM+E73', 'BGM+E66')
+      : defect === 'duplicate BGM' ? raw.replace(/BGM\+[^']+'/u, '$&$&')
+      : defect === 'changed period' ? raw.replace('202806302300', '202806302301')
+      : raw.replace(defect === 'duplicate period' ? /DTM\+324[^']+'/u : /DTM\+735[^']+'/u, '$&$&')
+    expect(altered).not.toBe(raw)
+    vi.clearAllMocks()
+    effects.original.mockResolvedValueOnce({ data: { id: 'message-1', raw_payload: altered }, error: null })
+    await expect(run(null, null)).rejects.toThrow(defect === 'missing'
+      ? 'utilts_e73_original_scope_mismatch' : 'utilts_e73_original_period_mismatch')
+    expect(effects.original).toHaveBeenCalledOnce()
+    for (const effect of [effects.agreement, effects.route, effects.intent, effects.makeOutbound, effects.finalize,
+      effects.queue, effects.link, effects.status, effects.event]) expect(effect).not.toHaveBeenCalled()
+  },
+)
+
+it('rejects a monthly key that lost its origin when rechecking the agreement for a sealed E73', async () => {
+  const at = '2028-08-15T12:00:00Z'
+  const request: Parameters<typeof resolveE73AgreementRequest>[0] = {
+    ...storedMonthlyRequest('2028-07'), automation_origin: null, request_scope: 'meter_values', status: 'pending',
+    authorization_document_id: null, external_reference: null, response_payload: {}, notes: null,
+    requested_at: at, sent_at: null, received_at: null, failed_at: null, failure_reason: null,
+    created_at: at, updated_at: at, created_by: null, updated_by: null,
+  }
+  await expect(resolveE73AgreementRequest(request, 'tenant-1', 'test'))
+    .rejects.toThrow('utilts_e73_monthly_period_source_mismatch')
   expectNoRequestEffects()
 })

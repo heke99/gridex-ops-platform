@@ -1,3 +1,4 @@
+import { hasConflictingMonthlyOrigin } from '@/lib/billing/meterRequestBillingPeriod'
 import { assertE73RequestAgreement } from '@/lib/ediel/utilts/e73LocationReview'
 import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
 import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParties'
@@ -160,10 +161,10 @@ async function readCustomerCalendarOriginal(input: {
   const timestamps = wire.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, wire.una))
   const periods = timestamps.filter(parts => parts[0] === '324')
   const offsets = timestamps.filter(parts => parts[0] === '735')
-  const documentCode = wire.segments.find(segment => segment.tag === 'BGM')
+  const documents = wire.segments.filter(segment => segment.tag === 'BGM')
   const start = prodatDate203(input.period.start)
   const end = prodatDate203(input.period.end)
-  if (!documentCode || segmentComposite(documentCode, 1, wire.una)[0] !== 'E73'
+  if (documents.length !== 1 || segmentComposite(documents[0], 1, wire.una)[0] !== 'E73'
     || !start || !end || periods.length !== 1 || periods[0][1] !== start + end || periods[0][2] !== '719'
     || offsets.length !== 1 || offsets[0][1] !== '+0100' || offsets[0][2] !== '406') {
     throw new Error('utilts_e73_original_period_mismatch')
@@ -232,6 +233,7 @@ export async function prepareAndQueueUtiltsE73(params: {
     requestScope: dataRequest.request_scope,
     requestPayload: record(payload),
   })
+  if (hasConflictingMonthlyOrigin(dataRequest)) throw new Error('utilts_e73_monthly_period_source_mismatch')
   const customerCalendar = dataRequest.automation_origin === CUSTOMER_CALENDAR_E73_ORIGIN
   if (customerCalendar) {
     if (params.environment !== environment || record(dataRequest.request_payload).ediel_environment !== environment) {
@@ -523,6 +525,7 @@ export async function resolveE73AgreementRequest(request: GridOwnerDataRequestRo
     throw new Error('supplier_e73_queue_source_mismatch')
   }
   const requested = requestedMessageForDataRequest({ requestScope: request.request_scope, requestPayload: payload })
+  if (hasConflictingMonthlyOrigin(request)) throw new Error('utilts_e73_monthly_period_source_mismatch')
   const period = requestedDeliveryPeriod(request, requested)
   const transactionId = e73TransactionReference('E73' + request.id.replaceAll('-', '').toUpperCase())
   const capabilityId = await requireBilateralE73Capability({ companyId, environment })

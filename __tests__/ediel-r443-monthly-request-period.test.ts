@@ -50,7 +50,13 @@ it('rejects inconsistent monthly sources, including forged single-month lookup d
 })
 
 it('retains the single-month rule for ordinary requests', () => {
-  const row = { ...monthly(), automation_origin: null }
+  const row = { ...monthly(), automation_origin: null, automation_key: null }
   expect(meterRequestBillingMonth(row)).toBeNull()
   expect(meterRequestBillingMonth({ ...row, requested_period_start: '2026-07-03' })).toBe('2026-07')
 })
+
+it.each([null, '', 'unknown', 'customer_document_e73_calendar_v1'])(
+  'does not attribute a monthly key to ordinary dates after its origin changes to %s', automation_origin => {
+    expect(meterRequestBillingMonth({ ...monthly(), automation_origin, requested_period_start: '2026-07-03' })).toBeNull()
+  },
+)
