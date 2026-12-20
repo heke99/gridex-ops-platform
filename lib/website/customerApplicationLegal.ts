@@ -17,6 +17,7 @@ import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletio
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import { defaultPowerOfAttorneyLastValidDay } from '@/lib/customers/poaReadiness';
 import { stockholmDateForInstant } from '@/lib/time/stockholm';
+import { recordCustomerLegalEvent } from '@/lib/customer-legal/records';
 
 /**
  * Archives the private PDF of a website fullmakt. A known cause (uncertain
@@ -1644,4 +1645,115 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
   }
 
   return authorizationDocumentId;
+}
+
+// ---------------------------------------------------------------------------
+// AVT-091 (Ops part): the grid-agreement holder before the binding step.
+// SFS 2026:1281 12 kap. 2-3 §§: a supply contract only with the one who holds
+// (or at the same time gets) the grid agreement for the facility. Owner
+// decision 2026-12-10: the grid owner's Z03 review is the authority and nothing
+// is blocked before Z03. The website may now send the customer's own
+// declaration (grid_agreement_holder = true) with the purchase; it is stored as
+// grid_agreement_evidence (source customer_declaration) before the contract is
+// signed, and the answer says whether it was declared.
+// ---------------------------------------------------------------------------
+
+/**
+ * The optional top-level inputs of AVT-091 and AVT-094 (2026-12-19.1), read
+ * from the request as sent. The runtime schema must list them
+ * (ui-paket/20-api-ops-parts.main.patch); before that they are refused as
+ * unknown fields and never reach this point.
+ */
+export function websiteApplicationLegalInputs(rawBody: unknown): { dynamicPriceConsent: unknown; gridAgreementHolder: boolean } {
+  const raw = isObject(rawBody) ? rawBody : {};
+  return { dynamicPriceConsent: raw.dynamic_price_consent, gridAgreementHolder: raw.grid_agreement_holder === true };
+}
+
+function uniqueViolation(error: unknown): boolean {
+  return error instanceof Error && /duplicate key|unique constraint|23505/i.test(error.message);
+}
+
+/** Stores the declaration in the company, bound to the customer's contract and metering point. Idempotent per day. */
+export async function recordWebsiteGridAgreementDeclaration(input: {
+  companyId: string;
+  customerId: string;
+  contractId: string;
+  meteringPointId: string | null;
+  declared: boolean;
+  today: string;
+}): Promise<"customer_declared" | "not_declared"> {
+  if (input.declared !== true) return "not_declared";
+  const { data, error } = await tenantSelect(input.companyId, "customer_contracts", "id,customer_id")
+    .eq("id", input.contractId).eq("customer_id", input.customerId).maybeSingle();
+  if (error) throw error;
+  const contract = data as { id?: string; customer_id?: string } | null;
+  if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) {
+    throw new Error("grid_agreement_contract_not_in_company");
+  }
+  try {
+    await recordCustomerLegalEvent({
+      companyId: input.companyId, kind: "grid_agreement_evidence", customerId: input.customerId, contractId: input.contractId,
+      meteringPointId: input.meteringPointId, occurredOn: input.today, details: { source: "customer_declaration" }, actorUserId: null,
+    });
+  } catch (cause) {
+    // The same declaration for the same contract and day is already stored (retry).
+    if (!uniqueViolation(cause)) throw cause;
+  }
+  return "customer_declared";
+}
+
+// ---------------------------------------------------------------------------
+// AVT-087 (Ops part): one contract reference for Ops and the website. The
+// customer portal API lists contracts and facilities by their stored
+// references (customer_contracts.customer_contract_reference,
+// customer_sites.facility_reference) and accepts them as input (move-out). The
+// application answer's contract_reference and facility_reference are derived
+// references that no other endpoint knows; they stay unchanged, and the stored
+// references are added as portal_references.
+// ---------------------------------------------------------------------------
+export async function readWebsitePortalReferences(input: {
+  companyId: string;
+  customerId: string;
+  contractId: string | null;
+  siteId: string | null;
+}): Promise<{ contract_reference: string | null; facility_reference: string | null }> {
+  const read = async (table: string, column: string, id: string | null) => {
+    if (!id) return null;
+    const { data, error } = await tenantSelect(input.companyId, table, `id,customer_id,${column}`)
+      .eq("id", id).eq("customer_id", input.customerId).maybeSingle();
+    if (error) throw error;
+    const row = data as Record<string, unknown> | null;
+    return row && row.id === id && row.customer_id === input.customerId ? clean(row[column]) ?? null : null;
+  };
+  const [contractReference, facilityReference] = await Promise.all([
+    read("customer_contracts", "customer_contract_reference", input.contractId),
+    read("customer_sites", "facility_reference", input.siteId),
+  ]);
+  return { contract_reference: contractReference, facility_reference: facilityReference };
+}
+
+/**
+ * The additive answer fields of AVT-087, AVT-091 and AVT-094, from the stored
+ * application answer. Absent on answers stored before these fields existed.
+ */
+export function publicWebsiteApplicationAdditions(value: unknown): Record<string, unknown> {
+  const input = isObject(value) ? value : {};
+  const output: Record<string, unknown> = {};
+  const references = isObject(input.portal_references) ? input.portal_references : null;
+  if (references) {
+    output.portal_references = {
+      contract_reference: clean(references.contract_reference) ?? null,
+      facility_reference: clean(references.facility_reference) ?? null,
+    };
+  }
+  const grid = clean(input.grid_agreement_status);
+  if (grid === "customer_declared" || grid === "not_declared") output.grid_agreement = { status: grid };
+  const consent = clean(input.dynamic_price_consent_status);
+  if (consent === "recorded" || consent === "not_required") {
+    output.dynamic_price_consent = {
+      status: consent,
+      risk_information_version: consent === "recorded" ? clean(input.dynamic_price_risk_information_version) ?? null : null,
+    };
+  }
+  return output;
 }
