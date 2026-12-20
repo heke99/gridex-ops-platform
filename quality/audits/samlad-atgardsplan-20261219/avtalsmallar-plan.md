@@ -144,3 +144,21 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
   - Information om möjligheter, kostnader och risker tas med som god sed (23 §).
   - Ändrade villkor meddelas två månader i förväg med rätt att säga upp avtalet. Distansavtalslagen och avtalsvillkorslagen gäller också.
 - **Texten är nyskriven** och markeras för ägarens granskning i `DIFFERENCES.md`. Läggs till i redigeraren och vid utskick automatiskt när den nya nyckeln är sammanfogad.
+
+## 9. Ägarkrav 2026-12-20: påminnelser och automatisk förlängning
+
+- **Vad som finns:** notisen för tidsbestämda avtal utan förlängning (`contract.end_information`, 12 kap. 11 §) skickas 60–90 dagar före slutdatum av ett befintligt jobb. Jobbet ligger i Codex röda zon och ändras inte här.
+  - Avtal som förlängs automatiskt efter bindningstiden får i dag ingen notis.
+  - Notisen skickar bara kundnamn och datum, inte vad som händer sedan.
+- **Vad som byggs** (backend först; UI för kundkort och portal kommer efter, eftersom de filerna är låsta):
+  - **Notis 60–90 dagar före bindningstidens slut för avtal som förlängs.** Den visar slutdatum, vad som händer sedan och priset eller hänvisning till prislistan. Den visar också hur kunden säger upp eller väljer en annan produkt, att bytet är kostnadsfritt (7 §) och var sammanfattningen av villkoren finns (15 §).
+  - **Påminnelse** ett valbart antal dagar före slutet (standard 30, kan stängas av av ägaren).
+  - **Bekräftelse** när avtalet har förlängts eller övergått till andra villkor.
+  - **Avsändare:** notiserna skickas bara från bolagets verifierade domän och avsändaradress, aldrig från plattformens reservavsändare.
+    - Är domänen inte verifierad hålls notisen och personalen får en uppgift.
+    - Är domänen fortfarande overifierad nära lagens sista dag blir det ett pappersbrev, så att fristen aldrig missas.
+  - **Adminsida** med avtal som löper ut eller förlängs de närmaste 120 dagarna och status per notis. Den har också knappen "Skicka nu", en varning om domänen inte är verifierad och inställningar för påminnelser.
+  - **E-postmallar** som bolaget kan redigera. Standardtexten för den befintliga slutnotisen kompletteras med konsekvenserna.
+- **Kontrolleras:**
+  - att det befintliga jobbet inte registrerar en notis som skickad när den stoppats;
+  - vad som faktiskt händer med priset när en fastprisbindning löper ut. Faktureringskoden ändras inte utan ett verifierat fel.
