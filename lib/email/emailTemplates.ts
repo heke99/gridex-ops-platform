@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { quarterHourPriceConsentSummary, type QuarterHourPriceConsentDocument } from '@/lib/customer-contracts/contractDocumentTerms'
 import { EMAIL_TEMPLATE_VARIABLES } from './eventVariableContracts'
+import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES } from './contractRenewalEmails'
 import { validateEmailTemplateVariableContract } from './templateRenderer'
 
 export { EMAIL_TEMPLATE_VARIABLES }
@@ -140,14 +141,9 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_html: '<p>Hej {{customer_name}},</p><p>Du saknade ett eget elavtal och har därför fått ett <strong>anvisat elavtal</strong> hos {{company_name}}. Leveransen avses börja {{start_date}}.</p><p>Ett anvisat avtal har ofta ett högre pris än ett avtal du väljer själv. Du kan när som helst teckna ett annat avtal hos oss eller hos en annan elleverantör. Villkoren för det anvisade avtalet finns i kundportalen: {{portal_url}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
     body_text: 'Hej {{customer_name}}, du saknade ett eget elavtal och har därför fått ett anvisat elavtal hos {{company_name}}. Leveransen avses börja {{start_date}}. Ett anvisat avtal har ofta ett högre pris än ett avtal du väljer själv, och du kan när som helst teckna ett annat avtal. Villkoren finns i kundportalen: {{portal_url}}. Frågor: {{support_email}}.',
   },
-  {
-    // G2-AVTALSSLUT-INFO (SFS 2026:1281 12 kap. 11 §): tidpunkt och följder, 90-60 dagar före slut.
-    template_key: 'contract.end_information',
-    name: 'Information inför avtalets slut',
-    subject: 'Ditt elavtal hos {{company_name}} upphör {{contract_end_date}}',
-    body_html: '<p>Hej {{customer_name}},</p><p>Ditt tidsbestämda elavtal hos {{company_name}} upphör <strong>{{contract_end_date}}</strong>.</p><p>Om du inte tecknar ett nytt avtal fortsätter leveransen enligt villkoren för avtalets upphörande, vanligtvis till ett tillsvidarepris som kan vara högre. Du kan välja ett nytt avtal hos oss i kundportalen: {{portal_url}}, eller hos en annan elleverantör.</p><p>Har du frågor når du oss på {{support_email}}.</p>',
-    body_text: 'Hej {{customer_name}}, ditt tidsbestämda elavtal hos {{company_name}} upphör {{contract_end_date}}. Om du inte tecknar ett nytt avtal fortsätter leveransen enligt villkoren för avtalets upphörande, vanligtvis till ett tillsvidarepris som kan vara högre. Välj nytt avtal i kundportalen: {{portal_url}}, eller hos en annan elleverantör. Frågor: {{support_email}}.',
-  },
+  // G2-AVTALSSLUT-INFO (SFS 2026:1281 12 kap. 11 §): tidpunkt och följder, 90-60 dagar före slut.
+  // QB23: med avtalsform, bindningstid, uppsägningstid och pris efter slutet.
+  CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE,
   {
     // G2-ANVISAD-INFO: minst en gång per kvartal om eget utbud och om oberoende jämförelse.
     template_key: 'supply.assigned_quarterly_information',
@@ -222,6 +218,8 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_html: '<p>Hej {{first_name}},</p><p>Välkommen som aktiv kund hos {{company_name}}.</p><p>Ditt kundnummer är {{customer_number}}.</p><p>Du hittar dina uppgifter i kundportalen: {{portal_url}}</p><p>Du kan nå oss på {{support_email}}.</p>',
     body_text: 'Hej {{first_name}}, välkommen som aktiv kund hos {{company_name}}. Ditt kundnummer är {{customer_number}}. Kundportal: {{portal_url}}.',
   },
+  // QB23: information inför bindningstidens slut, påminnelse och bekräftelse (12 kap. 11 och 15 §§).
+  ...CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES,
 ]
 
 /** AVT-021: the three deliveries of a signed contract, in sending order. */
