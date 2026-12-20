@@ -3,12 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ receipt: vi.fn(), poa: vi.fn(), state: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: io.poa,
   loadOnlineSignaturePoaValidity: vi.fn(async () => null),
   frozenPriceSummary: vi.fn(() => 'pris'),
+  // No quarter-hour price consent is required or recorded for these receipts.
+  loadOnlineSignaturePriceConsent: vi.fn(async () => ({ required: false, consent: null })),
+  ONLINE_POA_SCOPES: ['supplier_switch', 'facility_information_lookup'],
   ONLINE_POA_TERMS_VERSION: 'unit',
+}))
+// The page reads the customer's masked personal number in its own module; these receipts have none to show.
+vi.mock('@/lib/customer-contracts/signingIdentity', () => ({
+  loadSigningIdentityView: vi.fn(async () => ({ maskedPersonalNumber: null, canDispute: false })),
 }))
 vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractConfirmationState: io.state }))
 vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
