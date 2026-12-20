@@ -17,13 +17,41 @@ import {
 // site are refused. The address goes through the existing address commit and is only
 // filled when the site has none: a changed address invalidates grid owner and open
 // requests, so it is changed on the customer card, never from the send form.
+//
+// Owner decisions 2026-12-20 (migration 20261219811000): a grid-owner verified value and a
+// value on a signed contract are no longer refused; they are conflicts with `protections`
+// and are overwritten only after staff confirm the exact stored value (audited with the
+// reason). The facility id is also copied into the metering point's empty meter_point_id
+// when it is a valid Swedish GSRN; a different meter_point_id follows the same confirm flow.
 
-export type WriteBackDbField = 'facility_id' | 'grid_area_code' | 'price_area_code'
+/** Values staff enter or confirm; the database derives meter_point_id from facility_id. */
+export type WriteBackInputField = 'facility_id' | 'grid_area_code' | 'price_area_code'
+export type WriteBackDbField = WriteBackInputField | 'meter_point_id'
 
-export type WriteBackChange = { field: WriteBackDbField; target: 'site' | 'metering_point'; from: string | null; to: string; confirmed?: boolean }
-export type WriteBackConflict = { field: WriteBackDbField; stored: string; entered: string }
+/** Why a stored value is protected: overwritten only with an explicit confirmation. */
+export type WriteBackProtection = 'grid_owner_verified' | 'contract_signed'
+
+export type WriteBackChange = {
+  field: WriteBackDbField
+  target: 'site' | 'metering_point'
+  from: string | null
+  to: string
+  confirmed?: boolean
+  /** Audit reason of a confirmed overwrite of a protected value. */
+  reason?: string
+}
+export type WriteBackConflict = {
+  field: WriteBackDbField
+  /** The site's stored value; null when only the verified metering point has one. */
+  stored: string | null
+  entered: string
+  /** The verified metering point's different value, when there is one. */
+  pointStored?: string | null
+  protections: WriteBackProtection[]
+}
 export type WriteBackRefusalReason =
   | 'grid_owner_verified' | 'contract_signed' | 'metering_point_verified' | 'facility_id_used_by_other_site' | 'invalid_value'
+  | 'meter_point_id_used_by_other_point' | 'not_swedish_facility_id'
 export type WriteBackRefusal = { field: WriteBackDbField; stored?: string | null; entered: string; reason: WriteBackRefusalReason }
 
 export type WriteBackAddressOutcome = 'unchanged' | 'filled' | 'needs_site_edit' | 'verified_address' | 'not_saved'
@@ -46,7 +74,7 @@ type RpcResult = {
   code?: string
   site_id?: string
   changed?: WriteBackChange[]
-  conflicts?: WriteBackConflict[]
+  conflicts?: unknown[]
   refused?: WriteBackRefusal[]
   issue_id?: string | null
 }
@@ -54,11 +82,21 @@ type RpcResult = {
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 
 const ADDRESS_FIELDS: readonly ContractSendFacilityField[] = ['street', 'postalCode', 'city']
+const DB_FIELDS: readonly WriteBackDbField[] = ['facility_id', 'grid_area_code', 'price_area_code', 'meter_point_id']
+/** The fields staff enter; meter_point_id is derived from facility_id in the database. */
+export const WRITE_BACK_INPUT_FIELDS: readonly WriteBackInputField[] = ['facility_id', 'grid_area_code', 'price_area_code']
 
 export const WRITE_BACK_FIELD_LABELS: Readonly<Record<WriteBackDbField, string>> = Object.freeze({
   facility_id: CONTRACT_SEND_FACILITY_LABELS.facilityId,
   grid_area_code: CONTRACT_SEND_FACILITY_LABELS.gridAreaId,
   price_area_code: CONTRACT_SEND_FACILITY_LABELS.priceArea,
+  meter_point_id: 'Mätpunkts-ID',
+})
+
+/** Staff text for a protected stored value on the confirm page. */
+export const WRITE_BACK_PROTECTION_TEXT: Readonly<Record<WriteBackProtection, string>> = Object.freeze({
+  grid_owner_verified: 'Verifierat av nätägaren',
+  contract_signed: 'Avtalet är signerat',
 })
 
 export const WRITE_BACK_REFUSAL_TEXT: Readonly<Record<WriteBackRefusalReason, string>> = Object.freeze({
@@ -67,7 +105,29 @@ export const WRITE_BACK_REFUSAL_TEXT: Readonly<Record<WriteBackRefusalReason, st
   metering_point_verified: 'mätpunkten har ett verifierat värde',
   facility_id_used_by_other_site: 'anläggnings-ID:t används redan av en annan anläggning hos bolaget',
   invalid_value: 'värdet är inte giltigt',
+  meter_point_id_used_by_other_point: 'mätpunkts-ID:t används redan av en annan mätpunkt hos bolaget',
+  not_swedish_facility_id: 'anläggnings-ID:t är inte ett giltigt svenskt mätpunkts-ID (18 siffror som börjar med 735999, med kontrollsiffra)',
 })
+
+const PROTECTIONS: readonly WriteBackProtection[] = ['grid_owner_verified', 'contract_signed']
+
+/** Reads conflict entries from the database (RPC result or conflict row); drops malformed ones. */
+export function parseWriteBackConflicts(raw: unknown): WriteBackConflict[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry): WriteBackConflict[] => {
+    const value = (entry ?? {}) as Record<string, unknown>
+    const field = value.field as WriteBackDbField
+    if (!DB_FIELDS.includes(field) || typeof value.entered !== 'string') return []
+    if (value.stored !== null && value.stored !== undefined && typeof value.stored !== 'string') return []
+    const stored = typeof value.stored === 'string' ? value.stored : null
+    const pointStored = typeof value.point_stored === 'string' ? value.point_stored : null
+    if (stored === null && pointStored === null) return []
+    const protections = Array.isArray(value.protections)
+      ? value.protections.filter((item): item is WriteBackProtection => PROTECTIONS.includes(item as WriteBackProtection))
+      : []
+    return [{ field, stored, entered: value.entered, ...(pointStored !== null ? { pointStored } : {}), protections }]
+  })
+}
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -117,7 +177,7 @@ export async function registerContractSendFacility(
     /** The open conflict row staff confirmed (facility-values page). */
     confirmIssueId?: string | null
     /** Values to confirm; default the facility's printed values. */
-    values?: Partial<Record<WriteBackDbField, string | null>>
+    values?: Partial<Record<WriteBackInputField, string | null>>
   },
   deps: { rpc?: Rpc } = {},
 ): Promise<ContractFacilityWriteBack> {
@@ -158,7 +218,7 @@ export async function registerContractSendFacility(
       status: 'done',
       siteId: result.site_id ?? siteId ?? '',
       changed: result.changed ?? [],
-      conflicts: result.conflicts ?? [],
+      conflicts: parseWriteBackConflicts(result.conflicts),
       refused: result.refused ?? [],
       issueId: result.issue_id ?? null,
       address,
@@ -193,8 +253,13 @@ export function contractFacilityWriteBackNotice(result: ContractFacilityWriteBac
   for (const refusal of result.refused) {
     parts.push(`${WRITE_BACK_FIELD_LABELS[refusal.field]} sparades inte: ${WRITE_BACK_REFUSAL_TEXT[refusal.reason] ?? 'värdet kunde inte sparas'}.`)
   }
+  if (result.changed.some((change) => change.reason)) {
+    parts.push('Skyddade värden skrevs över efter bekräftelse och ändringen är loggad.')
+  }
   if (result.conflicts.length) {
-    parts.push('Några uppgifter skiljer sig från det som redan är sparat och behöver bekräftas innan de sparas.')
+    parts.push(result.conflicts.some((conflict) => conflict.protections.length)
+      ? 'Några uppgifter skiljer sig från det som redan är sparat, bland dem värden som nätägaren har verifierat eller som gäller ett signerat avtal. De behöver bekräftas innan de sparas.'
+      : 'Några uppgifter skiljer sig från det som redan är sparat och behöver bekräftas innan de sparas.')
   }
   return parts.length ? parts.join(' ') : null
 }
@@ -222,7 +287,21 @@ export type ContractFacilityConflictRow = {
   conflicts: WriteBackConflict[]
 }
 
-const DB_FIELDS: readonly WriteBackDbField[] = ['facility_id', 'grid_area_code', 'price_area_code']
+
+/**
+ * The values a confirmation sends back: the entered value of each conflicting input field.
+ * meter_point_id is derived from facility_id in the database, so a meter_point_id conflict
+ * alone confirms with its entered value as the facility id (the site already has it).
+ */
+export function confirmedFacilityValues(conflicts: readonly WriteBackConflict[]): Partial<Record<WriteBackInputField, string>> {
+  const values: Partial<Record<WriteBackInputField, string>> = {}
+  for (const entry of conflicts) {
+    if (entry.field !== 'meter_point_id') values[entry.field] = entry.entered
+  }
+  const meterPoint = conflicts.find((entry) => entry.field === 'meter_point_id')
+  if (meterPoint && !values.facility_id) values.facility_id = meterPoint.entered
+  return values
+}
 
 /** The contract's open conflict row, read company- and customer-bound; null when none is open. */
 export async function readOpenContractFacilityConflict(input: {
@@ -240,12 +319,6 @@ export async function readOpenContractFacilityConflict(input: {
   if (error) throw error
   const row = data as { id?: string; customer_site_id?: string | null; metadata?: Record<string, unknown> | null } | null
   if (!row?.id || row.metadata?.contract_id !== input.contractId) return null
-  const raw = Array.isArray(row.metadata?.conflicts) ? row.metadata.conflicts as unknown[] : []
-  const conflicts = raw.flatMap((entry): WriteBackConflict[] => {
-    const value = (entry ?? {}) as Record<string, unknown>
-    const field = value.field as WriteBackDbField
-    if (!DB_FIELDS.includes(field) || typeof value.stored !== 'string' || typeof value.entered !== 'string') return []
-    return [{ field, stored: value.stored, entered: value.entered }]
-  })
+  const conflicts = parseWriteBackConflicts(row.metadata?.conflicts)
   return { issueId: row.id, siteId: row.customer_site_id ?? null, conflicts }
 }

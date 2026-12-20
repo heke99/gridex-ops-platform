@@ -8,6 +8,9 @@
 // (values from the database conflict row, company and permission binding). Two
 // companies, synthetic ids; the SQL itself is proved in
 // contract-send-facility-write-back-sql.test.ts.
+// Owner decisions 2026-12-20 (811000, SQL in contract-facility-confirmed-overwrite-sql.test.ts):
+// protected conflicts (grid-owner verified, signed) and meter_point_id conflicts are read
+// from the database row and confirmed with the derived facility id.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContractSendFacility } from '@/lib/customer-contracts/contractSendFacility'
 
@@ -64,7 +67,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (t: string) 
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (companyId: string, table: string) => query(table, companyId) }))
 
 import {
+  confirmedFacilityValues,
   contractFacilityWriteBackNotice,
+  parseWriteBackConflicts,
   registerContractSendFacility,
 } from '@/lib/customer-contracts/contractFacilityWriteBack'
 import { sendContractSignatureLinkAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signature/actions'
@@ -262,5 +267,56 @@ describe('facility-values decisions', () => {
   it('a stored value that changed meanwhile asks again on the new values', async () => {
     io.rpc.mockResolvedValue(done({ conflicts: [{ field: 'facility_id', stored: 'MID-444444', entered: 'NEW-222222' }], issue_id: issueA }))
     await expect(confirmContractFacilityValuesAction(decisionForm(custA, contractA, issueA))).rejects.toThrow(new RegExp(`REDIRECT:.*facility-values\\?issue=${issueA}`))
+  })
+})
+
+describe('owner decisions 2026-12-20: protected values and meter_point_id', () => {
+  const G1 = '735999000000000013'
+  const G2 = '735999000000000020'
+
+  it('reads protections and the verified metering point value; drops malformed entries', () => {
+    expect(parseWriteBackConflicts([
+      { field: 'facility_id', stored: null, entered: G2, point_stored: G1, protections: ['grid_owner_verified', 'bogus'] },
+      { field: 'meter_point_id', stored: G1, entered: G2, protections: ['contract_signed'] },
+      { field: 'price_area_code', stored: 'SE1', entered: 'SE2' },
+      { field: 'street', stored: 'x', entered: 'y' },
+      { field: 'facility_id', stored: null, entered: G2 },
+    ])).toEqual([
+      { field: 'facility_id', stored: null, entered: G2, pointStored: G1, protections: ['grid_owner_verified'] },
+      { field: 'meter_point_id', stored: G1, entered: G2, protections: ['contract_signed'] },
+      { field: 'price_area_code', stored: 'SE1', entered: 'SE2', protections: [] },
+    ])
+  })
+
+  it('a meter_point_id conflict alone is confirmed with its value as the facility id; never sent as input', () => {
+    expect(confirmedFacilityValues([{ field: 'meter_point_id', stored: G1, entered: G2, protections: [] }])).toEqual({ facility_id: G2 })
+    expect(confirmedFacilityValues([
+      { field: 'facility_id', stored: G1, entered: G2, protections: ['grid_owner_verified'] },
+      { field: 'meter_point_id', stored: G1, entered: G2, protections: [] },
+      { field: 'grid_area_code', stored: 'STH', entered: 'MMO', protections: ['contract_signed'] },
+    ])).toEqual({ facility_id: G2, grid_area_code: 'MMO' })
+  })
+
+  it('confirm sends the derived values of the company A row with the confirmation', async () => {
+    io.tables.facility_data_quality_issues[0].metadata = { contract_id: contractA, conflicts: [
+      { field: 'meter_point_id', stored: G1, entered: G2, protections: ['grid_owner_verified'] },
+    ] }
+    io.rpc.mockResolvedValue(done({ changed: [{ field: 'meter_point_id', target: 'metering_point', from: G1, to: G2, confirmed: true, reason: 'confirmed overwrite of verified value' }] }))
+    await expect(confirmContractFacilityValuesAction(decisionForm(custA, contractA, issueA))).rejects.toThrow(/REDIRECT:.*\/signature\?notice=/)
+    expect(io.rpc).toHaveBeenCalledWith('gridex_register_contract_facility_values_v1', expect.objectContaining({
+      p_company_id: A, p_values: { facility_id: G2 }, p_confirm_issue_id: issueA,
+    }))
+  })
+
+  it('the notice says when protected values were overwritten or still need confirmation', () => {
+    const overwritten = contractFacilityWriteBackNotice({ status: 'done', siteId: siteA, issueId: null, address: 'unchanged', conflicts: [], refused: [],
+      changed: [{ field: 'facility_id', target: 'site', from: G1, to: G2, confirmed: true, reason: 'after signing' }] })
+    expect(overwritten).toMatch(/Skyddade värden skrevs över efter bekräftelse/)
+    const pending = contractFacilityWriteBackNotice({ status: 'done', siteId: siteA, issueId: issueA, address: 'unchanged', changed: [], refused: [],
+      conflicts: [{ field: 'facility_id', stored: G1, entered: G2, protections: ['grid_owner_verified'] }] })
+    expect(pending).toMatch(/verifierat/)
+    const refused = contractFacilityWriteBackNotice({ status: 'done', siteId: siteA, issueId: null, address: 'unchanged', changed: [], conflicts: [],
+      refused: [{ field: 'meter_point_id', stored: null, entered: G1, reason: 'meter_point_id_used_by_other_point' }] })
+    expect(refused).toMatch(/Mätpunkts-ID sparades inte: mätpunkts-ID:t används redan/)
   })
 })
