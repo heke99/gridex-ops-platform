@@ -147,6 +147,35 @@ function sellerExtraFields(seller: CapwaySeller) {
   ]
 }
 
+/**
+ * FK-02 / QB21: the Capway request shape of deducted credit notes, on the direct and the sale (purchase) path
+ * alike: one negative debt row per credit note and VAT rate, ex. VAT, in the same debt as the invoice's own
+ * rows, so the debt's originalPrincipal + originalVat is the amount to pay. The reservations (v3 and
+ * gridex_reserve_purchase_capway_invoice_v1) check exactly rowReference, itemNetAmount, rowPrincipalAmount,
+ * vatAmount and includingVAT of the rows whose rowReference starts with KR-; everything else here (texts,
+ * itemReference, extra fields) can be adjusted to what Capway asks for without a database change.
+ */
+export function capwayCreditDebtRows(deductions: CapwayCreditDeduction[]): CapwayInvoiceDebtRow[] {
+  return deductions.flatMap(note => note.rows.map(row => {
+    const amountExVat = amountInOre(row.amountExVat) / 100
+    return {
+      rowReference: row.rowReference,
+      itemReference: 'credit_note',
+      description: `Avdrag kreditnota ${note.creditNumber} för faktura ${note.originalInvoiceNumber}`,
+      itemCount: 1,
+      itemNetAmount: amountExVat,
+      rowPrincipalAmount: amountExVat,
+      includingVAT: false,
+      vatAmount: amountInOre(row.vatAmount) / 100,
+      vatCode: vatCodeForRate(row.vatRate, amountInOre(row.vatAmount), `kreditnota ${note.creditNumber}`),
+      extraFields: [
+        { name: 'gridex_line_type', value: ['credit_note'] },
+        { name: 'gridex_credit_note_id', value: [note.creditNoteId] },
+      ],
+    }
+  }))
+}
+
 export function buildCapwayInvoicePayload(input: {
   config: CapwayConnectionConfig
   /** FK-11: the validated issuing legal entity (capwaySeller); the company UUID is never a reference. */
@@ -214,26 +243,7 @@ export function buildCapwayInvoicePayload(input: {
 
   assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: describedLines })
 
-  // FK-02: one negative row per credit note and VAT rate. The reservation checks these rows
-  // against the database's own list and settles the notes against this invoice.
-  const creditRows: CapwayInvoiceDebtRow[] = (input.creditDeductions ?? []).flatMap(note => note.rows.map(row => {
-    const amountExVat = amountInOre(row.amountExVat) / 100
-    return {
-      rowReference: row.rowReference,
-      itemReference: 'credit_note',
-      description: `Avdrag kreditnota ${note.creditNumber} för faktura ${note.originalInvoiceNumber}`,
-      itemCount: 1,
-      itemNetAmount: amountExVat,
-      rowPrincipalAmount: amountExVat,
-      includingVAT: false,
-      vatAmount: amountInOre(row.vatAmount) / 100,
-      vatCode: vatCodeForRate(row.vatRate, amountInOre(row.vatAmount), `kreditnota ${note.creditNumber}`),
-      extraFields: [
-        { name: 'gridex_line_type', value: ['credit_note'] },
-        { name: 'gridex_credit_note_id', value: [note.creditNoteId] },
-      ],
-    }
-  }))
+  const creditRows = capwayCreditDebtRows(input.creditDeductions ?? [])
   const creditOre = creditRows.reduce((sum, row) => checkedOre(sum + amountInOre(row.rowPrincipalAmount) + amountInOre(row.vatAmount)), 0)
 
   const invoiceTotals = rowLines.reduce((sum, row) => ({

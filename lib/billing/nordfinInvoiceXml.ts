@@ -10,6 +10,14 @@ import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDec
  */
 export const NORDFIN_VAT_PERCENT = 25
 
+/** QB21: line type of a deducted credit note row in InvoiceSpecification. */
+export const NORDFIN_CREDIT_LINE_TYPE = 'CREDIT_NOTE'
+
+/** "Avdrag kreditnota KR-000001 för faktura F-1001", the same wording as the Capway credit row. */
+export function nordfinCreditRowDescription(note: { creditNumber: string; originalInvoiceNumber: string }) {
+  return `Avdrag kreditnota ${note.creditNumber} för faktura ${note.originalInvoiceNumber}`
+}
+
 /** True for code points in the XML 1.0 Char production; lone surrogates, U+FFFE/U+FFFF and C0 controls are not. */
 function isXml10Char(cp: number) {
   return cp === 0x9 || cp === 0xa || cp === 0xd || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff)
@@ -37,11 +45,25 @@ function el(name: string, value: unknown, indent: string) {
   return text === '' ? `${indent}<${name} />` : `${indent}<${name}>${text}</${name}>`
 }
 
-/** Stored decimal → two decimals, exact and half away from zero (OPS-1811C-08). */
-function exactAmount(value: number) {
-  const minor = invoiceMinorUnits(invoiceDecimal(value))
+function minorAmount(minor: bigint) {
   const absolute = (minor < BigInt(0) ? -minor : minor).toString().padStart(3, '0')
   return `${minor < BigInt(0) ? '-' : ''}${absolute.slice(0, -2)}.${absolute.slice(-2)}`
+}
+
+/** Stored decimal (number, or the database's decimal string) → two decimals, exact and half away from zero (OPS-1811C-08). */
+function exactAmount(value: number | string) {
+  return minorAmount(invoiceMinorUnits(invoiceDecimal(value)))
+}
+
+/**
+ * QB21: a number written as a plain decimal, never in exponent form (1e-7 → 0.0000001), like FK-10 N6 for the
+ * neutral file. A legacy replay keeps the historical String() form so already exported files stay byte-identical.
+ */
+function plainDecimal(value: number, legacyReplay: boolean) {
+  const raw = String(value)
+  return !legacyReplay && /e/i.test(raw) && Number.isFinite(value)
+    ? new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 20 }).format(value)
+    : raw
 }
 
 /** Historical binary-float formatter, kept only to replay already exported files byte for byte. */
@@ -62,8 +84,8 @@ function digits(value: string | null) {
   return value ? value.replace(/\D/g, '') : null
 }
 
-function num(value: number | null | undefined) {
-  return value === null || value === undefined ? null : String(value)
+function num(value: number | null | undefined, legacyReplay = false) {
+  return value === null || value === undefined ? null : plainDecimal(value, legacyReplay)
 }
 
 const CONSUMPTION_BASIS = { measured: 'MEASURED', estimated: 'ESTIMATED', measured_with_estimate: 'MEASURED_WITH_ESTIMATE', reconciliation: 'RECONCILIATION' } as const
@@ -74,6 +96,7 @@ function period(start: string | null, end: string | null) {
 
 export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: NordfinRenderOptions = {}) {
   const amount = options.legacyReplay ? legacyAmount : exactAmount
+  const legacy = options.legacyReplay === true
   const out: string[] = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<Invoices xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">',
@@ -96,7 +119,9 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
     out.push('    </Customer>')
     out.push('    <Invoice>')
     out.push(el('InvoiceAmount', amount(row.amount_inc_vat), '      '))
-    out.push(el('RemainingAmount', amount(row.amount_inc_vat), '      '))
+    // QB21: InvoiceAmount and the totals stay the invoice's own; RemainingAmount is what the customer is asked to
+    // pay after the credit notes deducted on this invoice (the rows are listed in InvoiceSpecification).
+    out.push(el('RemainingAmount', amount(row.amount_to_pay_inc_vat ?? row.amount_inc_vat), '      '))
     out.push(el('AmountExclVat', amount(row.amount_ex_vat), '      '))
     out.push(el('InvoiceVATAmount', amount(row.vat_amount), '      '))
     out.push(el('BillDate', row.invoice_date, '      '))
@@ -149,13 +174,13 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push(el('ContractNumber', c.number, '        '))
       out.push(el('ContractType', c.type, '        '))
       out.push(el('StartDate', c.start_date, '        '))
-      out.push(el('BindingMonths', num(c.binding_months), '        '))
+      out.push(el('BindingMonths', num(c.binding_months, legacy), '        '))
       out.push(el('BindingEndDate', c.binding_end_date, '        '))
-      out.push(el('BindingMonthsRemaining', num(c.binding_months_remaining), '        '))
-      out.push(el('NoticeMonths', num(c.notice_months), '        '))
+      out.push(el('BindingMonthsRemaining', num(c.binding_months_remaining, legacy), '        '))
+      out.push(el('NoticeMonths', num(c.notice_months, legacy), '        '))
       out.push(el('AutoRenew', c.auto_renew === null ? null : c.auto_renew ? 'true' : 'false', '        '))
-      out.push(el('FixedPriceOrePerKwh', num(c.fixed_price_ore_per_kwh), '        '))
-      out.push(el('SpotMarkupOrePerKwh', num(c.spot_markup_ore_per_kwh), '        '))
+      out.push(el('FixedPriceOrePerKwh', num(c.fixed_price_ore_per_kwh, legacy), '        '))
+      out.push(el('SpotMarkupOrePerKwh', num(c.spot_markup_ore_per_kwh, legacy), '        '))
       out.push(el('MonthlyFeeSek', c.monthly_fee_sek === null ? null : amount(c.monthly_fee_sek), '        '))
       out.push('      </Contract>')
     }
@@ -174,13 +199,31 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push(el('Period', period(row.period_start, row.period_end), '        '))
       out.push(el('Description', line.description, '        '))
       out.push(el('LineType', line.line_type ?? null, '        '))
-      out.push(el('Quantity', line.quantity === null ? null : String(line.quantity), '        '))
+      out.push(el('Quantity', num(line.quantity, legacy), '        '))
       out.push(el('Unit', line.unit, '        '))
-      out.push(el('UnitPrice', line.unit_price_ex_vat === null ? null : String(line.unit_price_ex_vat), '        '))
+      out.push(el('UnitPrice', num(line.unit_price_ex_vat, legacy), '        '))
       out.push(el('Amount', amount(line.amount_ex_vat), '        '))
       out.push(el('Vat', vatPercent.toFixed(6), '        '))
       out.push(el('Total', amount(total), '        '))
       out.push('      </InvoiceRowsSpecification>')
+    }
+    // QB21: one row per deducted credit note and VAT rate, negative, as the database derived and allocated it.
+    for (const note of row.credit_deductions ?? []) {
+      for (const credit of note.rows) {
+        const vatPercent = Number(credit.vatRate) * 100
+        out.push('      <InvoiceRowsSpecification>')
+        out.push(el('Period', period(row.period_start, row.period_end), '        '))
+        out.push(el('Description', nordfinCreditRowDescription(note), '        '))
+        out.push(el('LineType', NORDFIN_CREDIT_LINE_TYPE, '        '))
+        out.push(el('Quantity', null, '        '))
+        out.push(el('Unit', null, '        '))
+        out.push(el('UnitPrice', null, '        '))
+        out.push(el('Amount', exactAmount(credit.amountExVat), '        '))
+        out.push(el('Vat', vatPercent.toFixed(6), '        '))
+        out.push(el('Total', minorAmount(invoiceMinorUnits(invoiceDecimal(credit.amountExVat))
+          + invoiceMinorUnits(invoiceDecimal(credit.vatAmount))), '        '))
+        out.push('      </InvoiceRowsSpecification>')
+      }
     }
     out.push('    </InvoiceSpecification>')
     out.push('  </Inv>')

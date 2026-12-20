@@ -1,3 +1,4 @@
+import type { CreditReleaseReason } from '@/lib/billing/creditDisplay'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 // QB8-2 (owner decision 2026-12-19): the customer's credit notes still to be deducted on the next invoice,
@@ -10,8 +11,10 @@ export type CustomerCreditAllocation = {
   /** Deducted on the target invoice, inc. VAT, positive. */
   amountIncVat: number
   allocatedAt: string
-  /** Set when the target invoice was cancelled and the part became available again. */
+  /** Set when the target invoice was cancelled (or Capway rejected the sale) and the part became available again. */
   releasedAt: string | null
+  /** Why it was released; null while active or when an older read function gives no reason. */
+  releaseReason: CreditReleaseReason | null
 }
 
 export type CustomerCreditNoteBalance = {
@@ -24,7 +27,10 @@ export type CustomerCreditNoteBalance = {
   noteAmountIncVat: number
   deductedIncVat: number
   remainingIncVat: number
-  /** True when the note is deducted automatically on the customer's next Capway invoice. */
+  /**
+   * True when the note is deducted automatically on the customer's next invoice, on every delivery path (QB21):
+   * its original invoice has a confirmed send. False only when it has none, or the provider credited it.
+   */
   deductible: boolean
   allocations: CustomerCreditAllocation[]
 }
@@ -48,6 +54,8 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+const RELEASE_REASONS: readonly CreditReleaseReason[] = ['target_invoice_cancelled', 'target_item_cancelled', 'capway_create_rejected']
+
 function instant(value: unknown): string | null {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null
 }
@@ -61,10 +69,12 @@ function parseAllocations(value: unknown): CustomerCreditAllocation[] | null {
     const amount = money(entry.amountIncVat)
     const allocatedAt = instant(entry.allocatedAt)
     const releasedAt = entry.releasedAt === null ? null : instant(entry.releasedAt)
+    const reason = entry.releaseReason ?? null
     if (typeof entry.targetInvoiceId !== 'string' || !UUID.test(entry.targetInvoiceId) || amount === null || !(amount > 0)
-      || !allocatedAt || (entry.releasedAt !== null && !releasedAt)) return null
+      || !allocatedAt || (entry.releasedAt !== null && !releasedAt)
+      || (reason !== null && !(RELEASE_REASONS as readonly unknown[]).includes(reason))) return null
     parsed.push({ targetInvoiceId: entry.targetInvoiceId, targetInvoiceNumber: text(entry.targetInvoiceNumber),
-      amountIncVat: amount, allocatedAt, releasedAt })
+      amountIncVat: amount, allocatedAt, releasedAt, releaseReason: reason as CreditReleaseReason | null })
   }
   return parsed
 }

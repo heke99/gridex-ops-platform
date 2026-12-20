@@ -30,7 +30,10 @@ const state = vi.hoisted(() => ({
         args: FileRpcArgs;
     }>,
     updates: [] as FixtureUpdate[],
-    queries: [] as FixtureQueryRead[]
+    queries: [] as FixtureQueryRead[],
+    // QB21: what gridex_invoice_file_credit_deductions_v2 derives per invoice, and the calls made.
+    creditDeductions: {} as Record<string, unknown[]>,
+    creditReads: [] as Array<Record<string, unknown>>
 }));
 const declaredColumns: Record<string, string> = {
     pricing_preview_lines: 'company_id,pricing_run_id,sort_order',
@@ -167,8 +170,13 @@ vi.mock('@/lib/supabase/service', () => ({
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: FileRpcArgs) {
             if (name === 'gridex_read_invoice_file_intent_v2') return { data: state.storedReceipt, error: null };
-            // Row 4v: no credit notes to deduct in these fixtures.
-            if (name === 'gridex_invoice_file_credit_deductions_v1') return { data: [], error: null };
+            // Row 4v / QB21: the deduction the database derives for the invoice on the file's path.
+            if (name === 'gridex_invoice_file_credit_deductions_v2') {
+                const read = args as unknown as Record<string, unknown>;
+                state.creditReads.push(structuredClone(read));
+                return { data: state.creditDeductions[String(read.p_invoice)] ?? [], error: null };
+            }
+            if (name === 'gridex_issue_nordfin_invoice_numbers_v1') return { data: null, error: null };
             if (name !== 'gridex_write_invoice_file_intent_v2')
                 throw new Error('Unexpected RPC ' + name);
             state.calls.push({
@@ -178,14 +186,14 @@ vi.mock('@/lib/supabase/service', () => ({
             if (state.commitThenLoseResponse) {
                 // The archive commits, then the response is lost before the caller sees it.
                 state.storedReceipt = { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256,
-                    replayed: true, provider: 'file_export', environment: args.p_environment, createdAt: args.p_created_at,
+                    replayed: true, provider: (args as unknown as { p_provider: string }).p_provider, environment: args.p_environment, createdAt: args.p_created_at,
                     artifacts: args.p_artifacts.map(({ bodyBase64: _storedBody, ...manifest }) => manifest) };
                 return { data: null, error: { code: '08006', message: 'connection_lost_after_commit' } };
             }
             if (state.writeError) return { data: null, error: state.writeError };
             return {
                 data: { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256, replayed: false,
-                    provider: 'file_export', environment: args.p_environment, createdAt: args.p_created_at,
+                    provider: (args as unknown as { p_provider: string }).p_provider, environment: args.p_environment, createdAt: args.p_created_at,
                     artifacts: args.p_artifacts.map(({ bodyBase64: _storedBody, ...manifest }) => manifest) },
                 error: null
             };
@@ -246,6 +254,8 @@ beforeEach(() => {
     state.writeError = null;
     state.commitThenLoseResponse = false;
     state.updates = [];
+    state.creditDeductions = {};
+    state.creditReads = [];
     state.tables = {
         companies: [{
             id: 'company-A',
@@ -427,5 +437,63 @@ describe('scenario 5: shared facts are read once per file command', () => {
         await runMany(ids);
         const rows = state.calls[0].args.p_rows;
         expect(rows.map(row => row.street)).toEqual(['Frozen approved street', 'Frozen approved street', 'Third frozen street']);
+    });
+});
+
+// masterplan: QB21 (owner decision 2026-12-20). Credit notes are deducted in the neutral file and in Nordfin files;
+// one invoice per customer and contract in a file carries the deduction (the database allocates per row).
+const deduction = (creditNumber: string, amount: string) => [{ creditNoteId: '33000000-0000-4000-8000-0000000000c1', creditNumber,
+    originalInvoiceId: '33000000-0000-4000-8000-0000000000c2', originalInvoiceNumber: 'F-1001', amountExVat: amount, vatAmount: '0.00',
+    amountIncVat: amount, rows: [{ rowReference: `${creditNumber}-1`, vatRate: '0', amountExVat: amount, vatAmount: '0.00' }] }];
+
+function useContracts(contracts: string[]) {
+    state.tables.customer_invoices.forEach((invoice, i) => Object.assign(invoice, {
+        customer_id: 'customer-A', customer_contract_id: contracts[i], invoice_number: `F-20${i}` }));
+}
+
+function useNordfin() {
+    state.tables.companies[0].invoice_export_target_system = 'nordfin';
+    state.tables.invoice_export_runs[0].provider = 'nordfin';
+    state.tables.billing_provider_connections = [{ company_id: 'company-A', provider: 'nordfin', environment: 'test', settings: { client_id: '48' } }];
+}
+
+const runOn = (provider: 'file_export' | 'nordfin', ids: string[]) => createInvoiceFile({
+    companyId: 'company-A', billingMonth: '2026-11', actorUserId: approverId,
+    exportIntentId: '33000000-0000-4000-8000-000000000003',
+    exportIntentScope: { provider, environment: 'test', selection: ids.map(id => ({ itemId: id, approvedBy: approverId, approvedAt, reviewHash })) },
+    now: new Date('2026-11-01T12:00:00Z'),
+});
+
+describe('QB21: credit notes are deducted in every file', () => {
+    it('deducts in a Nordfin file: the row and the Nordfin XML carry the deduction and the amount to pay', async () => {
+        useNordfin();
+        const ids = multiply(1);
+        useContracts(['contract-A']);
+        state.creditDeductions['invoice-0'] = deduction('KR-000001', '-25.00');
+        await runOn('nordfin', ids);
+        expect(state.creditReads).toEqual([{ p_company: 'company-A', p_invoice: 'invoice-0', p_provider: 'nordfin' }]);
+        const [row] = state.calls[0].args.p_rows;
+        expect(row).toMatchObject({ credit_deducted_inc_vat: 25, amount_to_pay_inc_vat: 100,
+            credit_deductions: [{ creditNumber: 'KR-000001', amountIncVat: '-25.00' }] });
+        // The archived Nordfin XML is rendered from exactly these rows.
+        const xml = Buffer.from(state.calls[0].args.p_artifacts.find(artifact => artifact.format === 'nordfin_xml')!.bodyBase64, 'base64').toString('utf8');
+        expect(xml).toBe(renderNordfinInvoiceXml(state.calls[0].args.p_rows));
+        expect(xml).toContain('<RemainingAmount>100.00</RemainingAmount>');
+        expect(xml).toContain('<LineType>CREDIT_NOTE</LineType>');
+    });
+
+    it('gives the deduction to one invoice per customer and contract; another contract gets its own', async () => {
+        const ids = multiply(3);
+        useContracts(['contract-A', 'contract-A', 'contract-B']);
+        state.creditDeductions['invoice-0'] = deduction('KR-000001', '-25.00');
+        state.creditDeductions['invoice-1'] = deduction('KR-000001', '-25.00');
+        state.creditDeductions['invoice-2'] = deduction('KR-000002', '-10.00');
+        await runOn('file_export', ids);
+        expect(state.creditReads.map(read => [read.p_invoice, read.p_provider])).toEqual([['invoice-0', 'file_export'], ['invoice-2', 'file_export']]);
+        const rows = state.calls[0].args.p_rows;
+        expect(rows[0]).toMatchObject({ credit_deducted_inc_vat: 25, amount_to_pay_inc_vat: 100 });
+        // No deduction section at all: the database allocates nothing for it, so the file is not stopped.
+        expect(Object.hasOwn(rows[1], 'credit_deductions')).toBe(false);
+        expect(rows[2]).toMatchObject({ credit_deducted_inc_vat: 10, amount_to_pay_inc_vat: 115 });
     });
 });

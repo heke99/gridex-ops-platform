@@ -82,7 +82,7 @@ export function CustomerPendingCreditView({ state }: { state: ViewState }) {
                                 {pendingCreditAllocationText({
                                   targetInvoiceNumber: allocation.targetInvoiceNumber, amountIncVat: allocation.amountIncVat,
                                   date: stockholmDateForInstant(allocation.releasedAt ?? allocation.allocatedAt),
-                                  released: allocation.releasedAt !== null,
+                                  released: allocation.releasedAt !== null, releaseReason: allocation.releaseReason,
                                 })}
                               </li>
                             ))}
