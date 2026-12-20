@@ -209,6 +209,17 @@ export function stepIssues(
   return issues;
 }
 
+export function matchesProdatReceipt(
+  receipt: EdielMessageRow,
+  original: EdielMessageRow | null | undefined,
+): boolean {
+  if (!original?.id || original.message_family !== "PRODAT" ||
+      receipt.related_message_id !== original.id || receipt.direction === original.direction) return false;
+  if (receipt.original_message_code && normalizeCode(receipt.original_message_code) !== normalizeCode(original.message_code)) return false;
+  return !!receipt.sender_ediel_id?.trim() && !!receipt.receiver_ediel_id?.trim() &&
+    receipt.sender_ediel_id === original.receiver_ediel_id && receipt.receiver_ediel_id === original.sender_ediel_id;
+}
+
 export function evaluateEdielTgtRun(
   testRun: EdielTestRunRow,
   messages: EdielMessageRow[],
@@ -260,12 +271,20 @@ export function evaluateEdielTgtRun(
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const usedIds = new Set<string>();
+  let prodatOriginal: EdielMessageRow | null = null;
   const matches = definition.expectedSteps.map((step) => {
-    const exact = pickBestStepCandidate(
-      candidates,
-      (message) => !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
-        matchesExpectedStep(message, step),
-    );
+    const isReceipt = definition.suite === "PRODAT" && (step.family === "CONTRL" || step.family === "APERAK");
+    const available = (message: EdielMessageRow) =>
+      !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
+      (!isReceipt || matchesProdatReceipt(message, prodatOriginal));
+    // With run-specific evidence, never borrow another run's business message.
+    const linkedOriginal = step.family === "PRODAT" ? candidates.filter((message) =>
+      explicitMessageIds.has(message.id) && available(message) &&
+      message.direction === step.direction && message.message_family === step.family &&
+      normalizeCode(message.message_code) === normalizeCode(step.code)) : [];
+    const scope = step.family === "PRODAT" && options.explicitMessageIds != null ? linkedOriginal : candidates;
+    const exact = pickBestStepCandidate(scope, (message) => available(message) && matchesExpectedStep(message, step));
+    if (step.family === "PRODAT") prodatOriginal = exact;
     if (exact) {
       usedIds.add(exact.id);
       return {
@@ -277,9 +296,9 @@ export function evaluateEdielTgtRun(
     }
 
     const close = pickBestStepCandidate(
-      candidates,
+      scope,
       (message) =>
-        !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
+        available(message) &&
         message.direction === step.direction &&
         (normalizeCode(message.message_family) === step.family ||
           normalizeCode(String(message.message_code)) ===
