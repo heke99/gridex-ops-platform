@@ -45527,6 +45527,7 @@ END $$;
 CREATE FUNCTION gridex_received_sources.supply_period_source_basis_v1(p_company_id uuid, p_period_id uuid, p_start timestamp with time zone, p_end timestamp with time zone) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE p public.customer_supply_periods%rowtype;proof gridex_received_sources.normal_switch_confirmations%rowtype;
  tr gridex_received_sources.supply_source_transitions%rowtype;activation gridex_received_sources.normal_supply_activations%rowtype;
@@ -54698,6 +54699,7 @@ END = 0) AND (verified_at IS NOT NULL) AND (NULLIF(btrim(source_checksum), ''::t
 CREATE FUNCTION public.activate_customer_supply_v1(p_company_id uuid, p_supplier_switch_request_id uuid, p_source_message_id uuid, p_actual_start_date date DEFAULT NULL::date, p_actor_user_id uuid DEFAULT NULL::uuid, p_idempotency_key text DEFAULT NULL::text) RETURNS TABLE(supplier_switch_request_id uuid, supply_period_id uuid, contract_id uuid, customer_application_id uuid, workflow_id uuid, domain_event_id uuid, notification_job_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE proof gridex_received_sources.normal_switch_confirmations%rowtype;prior gridex_received_sources.normal_supply_activations%rowtype;
  p public.customer_supply_periods%rowtype;s public.supplier_switch_requests%rowtype;m public.ediel_messages%rowtype;origin public.ediel_messages%rowtype;c public.customer_contracts%rowtype;result jsonb;
@@ -82119,14 +82121,88 @@ CREATE FUNCTION public.gridex_close_preliminary_billing_watch_v1() RETURNS trigg
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
+DECLARE
+ u public.billing_underlays%ROWTYPE;
+ binding gridex_billing_source.underlay_bindings%ROWTYPE;
+ b jsonb;
+ s timestamptz;
+ e timestamptz;
+ safe boolean;
+ ids uuid[];
 BEGIN
-  UPDATE public.customer_legal_records r SET closed_at = statement_timestamp()
-    FROM (SELECT DISTINCT i.company_id, i.metering_point_id FROM inserted_rows i
-           WHERE i.company_id IS NOT NULL AND i.metering_point_id IS NOT NULL
-             AND lower(coalesce(i.quality_status, '')) NOT IN ('estimated', 'preliminary', 'temp', 'temporary', 'calculated')) v
-   WHERE r.company_id = v.company_id AND r.metering_point_id = v.metering_point_id
-     AND r.kind = 'preliminary_billing_watch' AND r.closed_at IS NULL;
-  RETURN NULL;
+ IF TG_TABLE_SCHEMA='gridex_billing_source' AND TG_TABLE_NAME='underlay_bindings' THEN
+   ids:=ARRAY[NEW.underlay_id];
+ ELSIF TG_TABLE_SCHEMA='public' AND TG_TABLE_NAME='customer_legal_records' THEN
+   IF NEW.kind<>'preliminary_billing_watch' OR NEW.contract_id IS NULL OR NEW.closed_at IS NOT NULL
+      OR NOT NEW.details ?& ARRAY['watchEnd','watchStart','supplyPeriodId'] THEN RETURN NULL; END IF;
+   SELECT ARRAY(SELECT h.id FROM public.billing_underlays h
+       WHERE h.company_id=NEW.company_id AND h.customer_id=NEW.customer_id AND h.contract_id=NEW.contract_id
+         AND h.metering_point_id=NEW.metering_point_id AND h.billing_period_start=NEW.occurred_on
+         AND h.supply_period_id::text=NEW.details->>'supplyPeriodId') INTO ids;
+ ELSE RETURN NULL;
+ END IF;
+ FOR binding IN SELECT x.* FROM gridex_billing_source.underlay_bindings x
+                  WHERE x.company_id=NEW.company_id AND x.underlay_id=ANY(ids)
+ LOOP
+ b:=binding.source_basis;
+ SELECT * INTO u FROM public.billing_underlays
+ WHERE (company_id,id)=(binding.company_id,binding.underlay_id);
+ IF NOT FOUND THEN CONTINUE; END IF;
+ IF u.energy_direction IS DISTINCT FROM 'consumption'
+    OR u.status IS DISTINCT FROM 'validated' OR u.readiness_status IS DISTINCT FROM 'ready'
+    OR u.missing_values_count IS DISTINCT FROM 0 OR u.supply_period_id IS NULL
+    OR NOT EXISTS (SELECT FROM public.customer_legal_records r
+      WHERE (r.company_id,r.customer_id,r.metering_point_id)=(u.company_id,u.customer_id,u.metering_point_id)
+        AND r.kind='preliminary_billing_watch' AND r.closed_at IS NULL AND r.occurred_on=u.billing_period_start)
+ THEN CONTINUE; END IF;
+ IF EXISTS (SELECT FROM gridex_billing_source.correction_journal j
+            WHERE j.company_id=u.company_id AND j.underlay_id=u.id)
+    OR b ? 'invoiceReviewHold' OR b->>'energyDirection' IS DISTINCT FROM 'consumption'
+    OR u.contract_id IS NULL OR b->>'contractId' IS DISTINCT FROM u.contract_id::text
+    OR b#>'{supply,qualified}' IS DISTINCT FROM 'true'::jsonb
+    OR jsonb_typeof(b->'values') IS DISTINCT FROM 'array'
+    OR binding.source_basis_hash IS DISTINCT FROM encode(sha256(convert_to(b::text,'UTF8')),'hex')
+    OR u.total_kwh IS DISTINCT FROM binding.exact_total_kwh
+ THEN CONTINUE; END IF;
+ s := (b->>'start')::timestamptz;
+ e := (b->>'end')::timestamptz;
+ IF (s<e AND (s AT TIME ZONE 'Europe/Stockholm')::date=u.billing_period_start
+     AND (e AT TIME ZONE 'Europe/Stockholm')::date=u.billing_period_end) IS NOT TRUE THEN CONTINUE; END IF;
+ IF NOT EXISTS (
+   SELECT FROM public.customer_supply_periods sp
+   WHERE (sp.company_id,sp.customer_id,sp.contract_id,sp.metering_point_id,sp.id)
+        =(u.company_id,u.customer_id,u.contract_id,u.metering_point_id,u.supply_period_id)
+        AND s >= (coalesce(sp.actual_start_date,sp.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm')
+        AND (coalesce(sp.actual_end_date,sp.end_date) IS NULL OR e <= ((coalesce(sp.actual_end_date,sp.end_date)+1)::timestamp AT TIME ZONE 'Europe/Stockholm'))
+        AND (sp.market_start_at IS NULL OR s >= sp.market_start_at)
+        AND (sp.market_end_at IS NULL OR e <= sp.market_end_at)
+ ) THEN CONTINUE; END IF;
+ SELECT count(*)=jsonb_array_length(b->'values')
+   AND count(*)>0 AND min(n.period_start)=s AND max(n.period_end)=e
+   AND range_agg(tstzrange(n.period_start,n.period_end,'[)'))=tstzmultirange(tstzrange(s,e,'[)'))
+   AND sum(n.period_end-n.period_start)=e-s AND sum(n.quantity_kwh)=binding.exact_total_kwh
+ INTO safe
+ FROM jsonb_array_elements(b->'values') v
+ JOIN public.normalized_metering_values n ON n.company_id=u.company_id AND n.id=(v->>'normalizedValueId')::uuid
+ WHERE (n.customer_id,n.metering_point_id,n.supply_period_id)=(u.customer_id,u.metering_point_id,u.supply_period_id)
+   AND v->>'supplyPeriodId'=u.supply_period_id::text AND v->>'sourceMessageId'=n.source_message_id::text
+   AND v->>'revisionNumber'=n.revision_number::text AND n.source_metering_value_id IS NOT NULL
+   AND n.revision_status='current' AND n.status='stored' AND n.billing_status='billable' AND n.billing_gate_status='eligible'
+   AND n.direction IN ('consumption','net_consumption') AND n.quantity_kwh>=0 AND n.unit='kWh'
+   AND n.quality_status IS NULL AND v->'quality'='null'::jsonb AND v->'qualityEstablished'='true'::jsonb
+   AND v->'qualified'='true'::jsonb;
+ IF safe THEN
+   UPDATE public.customer_legal_records r SET closed_at=clock_timestamp()
+   WHERE (r.company_id,r.customer_id,r.metering_point_id)=(u.company_id,u.customer_id,u.metering_point_id)
+     AND r.contract_id=u.contract_id AND r.occurred_on=u.billing_period_start
+     AND r.details->>'supplyPeriodId'=u.supply_period_id::text
+     AND r.details->>'watchStart'=to_char(s AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+     AND r.details->>'watchEnd'=to_char(e AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+     AND r.details->>'firstPreliminaryPeriodStart'=to_char(r.occurred_on,'YYYY-MM-DD')
+     AND r.kind='preliminary_billing_watch' AND r.closed_at IS NULL;
+ END IF;
+ END LOOP;
+ RETURN NULL;
 END;
 $$;
 
@@ -90964,7 +91040,7 @@ CREATE FUNCTION public.gridex_customer_legal_allowed_keys_v1(p_kind text) RETURN
     WHEN 'dynamic_price_consent' THEN ARRAY['riskInformationVersion','channel']
     WHEN 'terms_change_notice' THEN ARRAY['effectiveOn','consumer','noticeReference','channel']
     WHEN 'final_invoice_watch' THEN ARRAY['supplyEndedOn','invoiceReference']
-    WHEN 'preliminary_billing_watch' THEN ARRAY['firstPreliminaryPeriodStart','reductionPercent']
+    WHEN 'preliminary_billing_watch' THEN ARRAY['firstPreliminaryPeriodStart','reductionPercent','watchStart','watchEnd','supplyPeriodId']
     WHEN 'grid_agreement_evidence' THEN ARRAY['source']
     WHEN 'social_services_notice' THEN ARRAY['municipalityCode','paymentDemandReference','paymentDemandSentOn','protectedCustomer','chosenMeasure']
     WHEN 'estate_case' THEN ARRAY['estateKind','representativeRole','representativeVerified','contractDecision','documentReference']
@@ -100400,6 +100476,7 @@ $_$;
 CREATE FUNCTION public.gridex_finalize_supplier_switch_activation(p_company_id uuid, p_request_id uuid, p_actor_user_id uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
+    SET "TimeZone" TO 'UTC'
     AS $$
 declare
   v_request public.supplier_switch_requests%rowtype;
@@ -100653,6 +100730,7 @@ $$;
 CREATE FUNCTION public.gridex_finalize_supplier_switch_v1(p_company_id uuid, p_request_id uuid, p_actor_user_id uuid, p_event jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'extensions', 'pg_catalog', 'pg_temp'
+    SET "TimeZone" TO 'UTC'
     AS $$
 declare
   v_request public.supplier_switch_requests%rowtype;
@@ -128585,6 +128663,34 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'customer_legal_customer_not_in_company' USING ERRCODE = '23503'; END IF;
   IF p_kind = 'social_services_notice' AND coalesce(v_details->>'municipalityCode','') !~ '^[0-9]{4}$' THEN
     RAISE EXCEPTION 'customer_legal_municipality_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF p_kind = 'preliminary_billing_watch' AND (v_details ?| ARRAY['watchStart','watchEnd','supplyPeriodId']) THEN
+    -- Same serialization as gridex_store_billing_underlay, before taking row locks.
+    PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':billing-underlay-batch',0));
+    IF NOT EXISTS (
+      SELECT FROM public.customer_supply_periods sp
+      WHERE sp.company_id=p_company_id AND sp.id=(v_details->>'supplyPeriodId')::uuid
+        AND sp.customer_id=v_customer AND sp.metering_point_id=(p_record->>'meteringPointId')::uuid
+        AND sp.contract_id=(p_record->>'contractId')::uuid
+        AND (v_details->>'watchEnd')::timestamptz > (v_details->>'watchStart')::timestamptz
+        AND (v_details->>'watchStart')::timestamptz >= (coalesce(sp.actual_start_date,sp.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm')
+        AND (coalesce(sp.actual_end_date,sp.end_date) IS NULL OR (v_details->>'watchEnd')::timestamptz <= ((coalesce(sp.actual_end_date,sp.end_date)+1)::timestamp AT TIME ZONE 'Europe/Stockholm'))
+        AND (sp.market_start_at IS NULL OR (v_details->>'watchStart')::timestamptz >= sp.market_start_at)
+        AND (sp.market_end_at IS NULL OR (v_details->>'watchEnd')::timestamptz <= sp.market_end_at)
+        AND (p_record->>'occurredOn')::date=((v_details->>'watchStart')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date
+        AND v_details->>'firstPreliminaryPeriodStart'=p_record->>'occurredOn'
+        AND v_details->>'supplyPeriodId'=sp.id::text
+        AND v_details->>'watchStart'=to_char((v_details->>'watchStart')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        AND v_details->>'watchEnd'=to_char((v_details->>'watchEnd')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+    ) THEN RAISE EXCEPTION 'customer_legal_invalid_input' USING ERRCODE='22023'; END IF;
+    SELECT r.id INTO v_id FROM public.customer_legal_records r
+    WHERE r.company_id=p_company_id AND r.customer_id=v_customer AND r.kind=p_kind
+      AND r.contract_id=(p_record->>'contractId')::uuid AND r.metering_point_id=(p_record->>'meteringPointId')::uuid
+      AND r.details->>'supplyPeriodId'=v_details->>'supplyPeriodId'
+      AND r.occurred_on=(p_record->>'occurredOn')::date
+      AND r.details->>'watchStart'=v_details->>'watchStart'
+      AND r.details->>'watchEnd'=v_details->>'watchEnd';
+    IF FOUND THEN RETURN v_id; END IF;
   END IF;
   INSERT INTO public.customer_legal_records (company_id, customer_id, contract_id, metering_point_id, kind, occurred_on, due_by, details, legal_basis, created_by)
   VALUES (p_company_id, v_customer, nullif(p_record->>'contractId','')::uuid, nullif(p_record->>'meteringPointId','')::uuid, p_kind,
@@ -192093,7 +192199,19 @@ CREATE INDEX customer_legal_records_company_open_idx ON public.customer_legal_re
 -- Name: customer_legal_records_identity_uidx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX customer_legal_records_identity_uidx ON public.customer_legal_records USING btree (company_id, kind, customer_id, COALESCE(contract_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(metering_point_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on);
+CREATE UNIQUE INDEX customer_legal_records_identity_uidx ON public.customer_legal_records USING btree (company_id, kind, customer_id, COALESCE(contract_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(metering_point_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on, (
+CASE
+    WHEN (kind = 'preliminary_billing_watch'::text) THEN COALESCE((details ->> 'supplyPeriodId'::text), ''::text)
+    ELSE ''::text
+END), (
+CASE
+    WHEN (kind = 'preliminary_billing_watch'::text) THEN COALESCE((details ->> 'watchStart'::text), ''::text)
+    ELSE ''::text
+END), (
+CASE
+    WHEN (kind = 'preliminary_billing_watch'::text) THEN COALESCE((details ->> 'watchEnd'::text), ''::text)
+    ELSE ''::text
+END));
 
 --
 -- Name: customer_lifecycle_decisions_company_customer_idx; Type: INDEX; Schema: public; Owner: -
@@ -202329,6 +202447,12 @@ CREATE TRIGGER reviews_immutable BEFORE DELETE OR UPDATE ON gridex_bilateral_pro
 CREATE TRIGGER reviews_no_truncate BEFORE TRUNCATE ON gridex_bilateral_prodat.reviews FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.permission_transition_immutable_v1();
 
 --
+-- Name: underlay_bindings billing_binding_close_preliminary_watch_tg; Type: TRIGGER; Schema: gridex_billing_source; Owner: -
+--
+
+CREATE TRIGGER billing_binding_close_preliminary_watch_tg AFTER INSERT ON gridex_billing_source.underlay_bindings FOR EACH ROW EXECUTE FUNCTION public.gridex_close_preliminary_billing_watch_v1();
+
+--
 -- Name: correction_journal immutable_truncate; Type: TRIGGER; Schema: gridex_billing_source; Owner: -
 --
 
@@ -208401,6 +208525,12 @@ CREATE TRIGGER customer_legal_acceptances_immutable_update BEFORE DELETE OR UPDA
 CREATE TRIGGER customer_legal_records_audit AFTER INSERT OR UPDATE ON public.customer_legal_records FOR EACH ROW EXECUTE FUNCTION public.gridex_audit_customer_legal_record_v1();
 
 --
+-- Name: customer_legal_records customer_legal_records_reconcile_watch; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER customer_legal_records_reconcile_watch AFTER INSERT ON public.customer_legal_records FOR EACH ROW WHEN ((new.kind = 'preliminary_billing_watch'::text)) EXECUTE FUNCTION public.gridex_close_preliminary_billing_watch_v1();
+
+--
 -- Name: customer_match_review_cases customer_match_review_cases_validate_tg; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -212247,12 +212377,6 @@ CREATE TRIGGER mixed_e66_billing_projection_delete_guard BEFORE DELETE ON public
 --
 
 CREATE TRIGGER mixed_e66_billing_projection_readiness_guard BEFORE UPDATE OF status, readiness_status, billing_block_reason, pricing_snapshot_id, contract_price_snapshot_id, pricing_snapshot, contract_id ON public.billing_underlays FOR EACH ROW EXECUTE FUNCTION gridex_e66_intake.guard_mixed_billing_projection_readiness_v1();
-
---
--- Name: normalized_metering_values normalized_metering_values_close_preliminary_watch_tg; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER normalized_metering_values_close_preliminary_watch_tg AFTER INSERT ON public.normalized_metering_values REFERENCING NEW TABLE AS inserted_rows FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_close_preliminary_billing_watch_v1();
 
 --
 -- Name: normalized_metering_values normalized_metering_values_period_anomalies_tg; Type: TRIGGER; Schema: public; Owner: -
