@@ -2,7 +2,7 @@
 // verified sender. Migration 20261219801000 makes both readiness views say so and, through
 // can_send, the online-signature guard. PGlite with company_email_settings DDL from
 // supabase/schema.sql, minimal companies/rules/templates/signature-request tables, the previous
-// view migrations (20261219370000 for the guard function, 20261219761000 for the dispatch view,
+// view migrations (20261219370000 for the guard function, 20261219792000 for the dispatch view (761000 plus the renewal notices),
 // the event view as 20260616205000 left it) and the new one. "Gridex El AB" (A) is verified,
 // "gridex el 2" (B) is not and still allows the platform sender. Fixture data only.
 import { readFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const guard = readFileSync('supabase/migrations/20261219370000_legal_mail_platform_sender_readiness.sql', 'utf8')
-const previous = readFileSync('supabase/migrations/20261219761000_email_readiness_contract_copy_mail.sql', 'utf8')
+const previous = readFileSync('supabase/migrations/20261219792000_email_readiness_contract_renewal_mails.sql', 'utf8')
 const dispatcher = readFileSync('supabase/migrations/20260616205000_tenant_email_outbox_dispatcher.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20261219801000_verified_sender_customer_mail_readiness_views.sql', 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
@@ -100,7 +100,7 @@ beforeEach(async () => {
       ('${A}', 'Kundtjänst Gridex El', 'kundtjanst@gridex-el.example', 'gridex-el.example', 'verified', 'verified_domain', true, true),
       ('${B}', 'Kundtjänst gridex el 2', 'kundtjanst@gridexel2.example', 'gridexel2.example', 'pending_dns', 'fallback_platform_sender', true, true);`)
   for (const company of [A, B]) {
-    for (const key of ['contract.confirmation_sent', 'contract.copy_sent', 'contract.application_received']) {
+    for (const key of ['contract.confirmation_sent', 'contract.copy_sent', 'contract.application_received', 'contract.renewal_information', 'contract.renewal_confirmation']) {
       await db.query(`insert into public.company_email_templates(company_id, template_key, language, name, subject, body_html, body_text, is_active)
         values ($1, $2, 'sv', $2, 'Ämne', '<p>Hej {{customer_name}}</p>', 'Hej {{customer_name}}', true)`, [company, key])
       await db.query(`insert into public.email_event_rules(company_id, event_key, template_key, enabled, is_active) values ($1, $2, $2, true, true)`, [company, key])
@@ -116,6 +116,21 @@ describe('gridex_tenant_email_dispatch_readiness_v kräver verifierad avsändare
       expect(row.issues).toContain(ISSUE)
       expect(row.issues.join(' ')).not.toMatch(/plattformens avsändare/)
     }
+  })
+
+  it('förlängningsmejlen (792000) finns kvar som juridiska och kräver verifierad avsändare', async () => {
+    for (const key of ['contract.renewal_information', 'contract.renewal_confirmation']) {
+      expect(await dispatch(B, key)).toMatchObject({ can_send: false, requires_platform_fallback: false })
+      expect((await dispatch(B, key)).issues).toContain(ISSUE)
+      expect(await dispatch(A, key)).toMatchObject({ can_send: true, requires_platform_fallback: false })
+    }
+    const { rows } = await db.query<{ event_key: string; legal_or_critical: boolean }>(
+      `select distinct event_key, legal_or_critical from public.gridex_tenant_email_dispatch_readiness_v where event_key like 'contract.renewal_%' or event_key = 'contract.term_end_reminder' order by event_key`)
+    expect(rows).toEqual([
+      { event_key: 'contract.renewal_confirmation', legal_or_critical: true },
+      { event_key: 'contract.renewal_information', legal_or_critical: true },
+      { event_key: 'contract.term_end_reminder', legal_or_critical: false },
+    ])
   })
 
   it('det verifierade bolaget kan skicka, utan problemrad om avsändaren', async () => {
@@ -135,6 +150,7 @@ describe('gridex_tenant_email_dispatch_readiness_v kräver verifierad avsändare
     const after = (await db.query<{ event_key: string }>(`select event_key from public.gridex_tenant_email_dispatch_readiness_v where company_id = '${A}' order by event_key`)).rows.map((r) => r.event_key)
     expect(after).toEqual(eventsBefore)
     expect(after).toContain('contract.copy_sent')
+    for (const key of ['contract.renewal_information', 'contract.term_end_reminder', 'contract.renewal_confirmation']) expect(after).toContain(key)
     expect(await columns('gridex_tenant_email_dispatch_readiness_v')).toEqual(dispatchColumnsBefore)
     const { rows } = await db.query<{ reloptions: string[] | null }>(`select reloptions from pg_class where oid = 'public.gridex_tenant_email_dispatch_readiness_v'::regclass`)
     expect(rows[0].reloptions).toContain('security_invoker=true')

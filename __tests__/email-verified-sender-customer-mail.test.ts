@@ -382,3 +382,13 @@ describe('när domänen verifieras', () => {
     expect(tasks(B, VERIFIED_SENDER_TASK_TYPE)).toHaveLength(1)
   })
 })
+
+describe('legal/critical classification used by the held-mail post tasks', () => {
+  it('lists the renewal information and confirmation and the end information, not the optional reminder', async () => {
+    const { isLegalOrCritical } = await import('@/lib/email/legalCriticalEmail')
+    for (const eventKey of ['contract.renewal_information', 'contract.renewal_confirmation', 'contract.end_information', 'contract.copy_sent']) {
+      expect(isLegalOrCritical({ eventKey })).toBe(true)
+    }
+    expect(isLegalOrCritical({ eventKey: 'contract.term_end_reminder' })).toBe(false)
+  })
+})

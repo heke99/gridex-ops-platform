@@ -17,6 +17,9 @@ export const LEGAL_OR_CRITICAL_EMAIL_KEYS: readonly string[] = [
   'supply.assigned_information',
   'supply.assigned_quarterly_information',
   'contract.end_information',
+  // 12 kap. 11 § information before the term ends and the 12 kap. 15 § confirmation (QB23 renewal notices).
+  'contract.renewal_information',
+  'contract.renewal_confirmation',
   'withdrawal.portal_late_notice',
 ]
 

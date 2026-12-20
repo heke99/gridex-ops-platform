@@ -3,8 +3,10 @@
 -- from the platform sender. The two readiness views now say so:
 --
 --   1. public.gridex_tenant_email_dispatch_readiness_v, recreated from its latest
---      definition (20261219761000, which added contract.copy_sent; that row and
---      every other event are kept unchanged): can_send requires the company's
+--      definition (20261219792000, which copied 20261219761000 and added
+--      contract.renewal_information, contract.term_end_reminder and
+--      contract.renewal_confirmation; those rows, contract.copy_sent and every
+--      other event are kept unchanged): can_send requires the company's
 --      own verified sender; the platform-fallback issue lines are replaced by
 --      one issue "Kundmejl kräver verifierad avsändare: utskicket väntar tills
 --      bolagets domän är verifierad"; requires_platform_fallback stays as a
@@ -38,6 +40,9 @@ with canonical_rules(event_key, template_key, event_label, legal_or_critical, av
     ('contract.summary_sent','contract.summary_sent','Avtalssammanfattning',true,array['customer_name','first_name','last_name','customer_number','company_name','contract_name','contract_number','signed_at','start_date','price_summary','legal_versions_summary','offer_reference','support_email','portal_url']::text[]),
     ('contract.package_sent','contract.package_sent','Fullständigt avtal och villkor',true,array['customer_name','first_name','last_name','customer_number','company_name','contract_name','contract_number','signed_at','start_date','price_summary','legal_versions_summary','offer_reference','agreement_pdf_note','support_email','portal_url']::text[]),
     ('contract.copy_sent','contract.copy_sent','Kopia av signerat avtal',true,array['customer_name','first_name','last_name','customer_number','company_name','contract_name','contract_number','signed_at','agreement_pdf_note','support_email','portal_url']::text[]),
+    ('contract.renewal_information','contract.renewal_information','Information inför bindningstidens slut',true,array['customer_name','company_name','contract_name','contract_number','term_end_date','contract_form_text','binding_text','notice_period_text','price_after_term','after_term_text','termination_text','terms_summary_text','customer_service_contact','first_name','customer_number','term_end_text','support_email','support_phone','support_url','portal_url']::text[]),
+    ('contract.term_end_reminder','contract.term_end_reminder','Påminnelse inför avtalets slut',false,array['customer_name','company_name','contract_name','contract_number','term_end_date','term_end_text','contract_form_text','binding_text','notice_period_text','price_after_term','after_term_text','termination_text','terms_summary_text','customer_service_contact','first_name','customer_number','support_email','support_phone','support_url','portal_url']::text[]),
+    ('contract.renewal_confirmation','contract.renewal_confirmation','Avtalet fortsätter efter bindningstiden',true,array['customer_name','company_name','contract_name','contract_number','term_end_date','contract_form_text','binding_text','notice_period_text','price_after_term','after_term_text','termination_text','terms_summary_text','customer_service_contact','first_name','customer_number','term_end_text','support_email','support_phone','support_url','portal_url']::text[]),
     ('contract.cooling_off_sent','contract.cooling_off_sent','Ångerrätt',true,array['customer_name','first_name','customer_number','company_name','contract_name','contract_number','cancellation_deadline','support_email','portal_url']::text[]),
     ('contract.power_of_attorney_required','contract.power_of_attorney_required','Begäran om fullmakt',true,array['customer_name','first_name','customer_number','company_name','contract_name','contract_number','power_of_attorney_url','support_email','portal_url']::text[]),
     ('contract.facility_id_required','contract.facility_id_required','Begäran om anläggnings-ID',true,array['customer_name','first_name','customer_number','company_name','contract_name','contract_number','facility_id','metering_point_id','support_email','portal_url']::text[]),
