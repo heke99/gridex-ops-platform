@@ -1,3 +1,4 @@
+import { isProdatCalendarDate } from '@/lib/ediel/prodat/render/dates'
 import {copyProdatEndUserAddressObjects,type ProdatEndUserAddressObject} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import type { CustomerLifeEventExportProjection } from '@/lib/ediel/production/customerLifeEventExport'
 import type { SourceQualifiedCustomerMasterdataProjection } from '@/lib/ediel/production/customerMasterdataSource'
@@ -21,13 +22,29 @@ export type SwedishProdatCustomerIdentity = {
  */
 function protectedIdentity(customer: CustomerIdentitySource): { id: string; qualifier: '1' | null; agency: '260' | '89' } | null {
   const source = customer?.protected_identity
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return null
+  // The ordinary export uses the same three absence markers. A malformed
+  // protection record must never fall back to the ordinary legal identifier.
+  if (source == null || source === false) return null
+  const invalid = () => new Error('prodat_protected_identity_source_required')
+  if (typeof source !== 'object' || Array.isArray(source)) throw invalid()
   const row = source as Record<string, unknown>
-  const gridId = sanitize(row.grid_owner_customer_id)
-  if (gridId) return { id: gridId, qualifier: null, agency: '89' }
-  const birth = sanitize(row.birth_date)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(Date.parse(`${birth}T00:00:00Z`))) return { id: birth.replaceAll('-', ''), qualifier: '1', agency: '260' }
-  throw new Error('prodat_protected_identity_source_required')
+  // The scoped database projection omits these IDs. When supplied in a
+  // fuller record they must agree with the customer being exported.
+  if (row.revoked_at != null
+    || ('company_id' in row && (!sanitize(row.company_id) || row.company_id !== customer?.company_id))
+    || ('customer_id' in row && (!sanitize(row.customer_id) || row.customer_id !== customer?.id))) throw invalid()
+
+  const gridId = row.grid_owner_customer_id
+  if (gridId != null) {
+    if (typeof gridId !== 'string' || !gridId || gridId.trim() !== gridId || gridId.length > 35
+      || /[\x00-\x1f\x7f-\x9f]/.test(gridId)) throw invalid()
+    return { id: gridId, qualifier: null, agency: '89' }
+  }
+  const birth = row.birth_date
+  if (typeof birth !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) throw invalid()
+  const id = birth.replaceAll('-', '')
+  if (!isProdatCalendarDate(id)) throw invalid()
+  return { id, qualifier: '1', agency: '260' }
 }
 
 type CustomerIdentitySource = Record<string, unknown> | null | undefined
