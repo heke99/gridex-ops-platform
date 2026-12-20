@@ -252,7 +252,11 @@ export function buildAiListDetailFromSite(params: {
   identityAgency?: '9' | '89'
 }): AiListDetailRow {
   const customer=resolveSwedishProdatCustomerIdentity(params.customer)
-  if(!customer.id||!customer.qualifier||!customer.name)throw new Error('ai_list_verified_customer_identity_required')
+  // As in the dated history export, this format carries no qualifier for
+  // a protected birth date or an identifier scoped to a particular network.
+  if (!customer.id || !customer.name || (customer.qualifier !== 'SE1' && customer.qualifier !== 'SE2')) {
+    throw new Error('ai_list_verified_customer_identity_required')
+  }
   const objectId=params.meteringPoint?.meter_point_id ?? params.site.facility_id
   if(!objectId||(!params.identityAgency&&!/^\d{18}$/.test(objectId)))throw new Error('ai_list_verified_object_identity_required')
   return {
