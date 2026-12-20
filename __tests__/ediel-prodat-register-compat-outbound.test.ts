@@ -1,3 +1,5 @@
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { readProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence'
 // masterplan: P-06, AT-P-06
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +16,7 @@ vi.mock('@/lib/ediel/production/contractRequestedMethodSource',async importOrigi
 vi.mock('@/lib/ediel/production/brpFieldSource',()=>({prepareQualifiedBrpSource:io.prepareQualifiedBrpSource}))
 vi.mock('@/lib/ediel/services/authorization',()=>({assertEdielTenantActor:io.assertEdielTenantActor}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from,rpc:io.rpc}}))
+vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<typeof import('@/lib/ediel/tenant/tenantEdielIdentity')>(),resolveCanonicalTenantEdielIdentity:async()=>({legalEdielId:'12345',transportEdielId:'12345'})}))
 type Input=Parameters<typeof buildProdatZ04FromSwitch>[0]
 const id='735999888000000017'
 const facts={market:'electricity',registerObjects:[{meteringPointId:id,identityAgency:'9',expectedRegisterCount:2,meterReadingsSentInUtilts:false}]}
@@ -81,15 +84,32 @@ describe('saved switch compatibility respects operational direction',()=>{
  })
  it('does not request unrelated customer address authority for a source-forbidden Z09F end-user group',async()=>{
   const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),reasonForTransaction:'E64',registers:[]}}
-  const context=await io.getCustomerExportContext();io.getCustomerExportContext.mockResolvedValue({...context,customer:{id:'customer',company_id:'company'},customerLifeEvent:null})
-  // The actual legacy path may still hold missing independent structural/event
-  // authority; it must not turn a forbidden UD group into a new legal-ID need.
-  const outcome=await buildProdatZ09FromSwitch(p).then(()=>null,(error:Error)=>error)
-  expect(outcome?.message).not.toContain('prodat_customer_legal_identity_required')
+  const context=await io.getCustomerExportContext()
+  for(const protection of [undefined,{grid_owner_customer_id:'PRIVATE-A'}]){
+   const customer={id:'customer',company_id:'company',protected_identity:protection}
+   io.getCustomerExportContext.mockResolvedValue({...context,customer,customerLifeEvent:null})
+   const draft=await buildProdatZ09FromSwitch(p)
+   const raw=draft.rawPayload!
+   expect(raw).not.toContain('NAD+UD+')
+   expect(raw).not.toContain('PRIVATE-A')
+   expect(raw).toContain("CCI++Z04'CAV+Z04'")
+   const verify=(body:string)=>{
+    const wire=tokenizeEdifact(body)
+    return readProdatRegisterEvidence({code:'Z09',companyId:'company',rawSegments:wire.segments.map(s=>s.raw),una:wire.una,parsedPayload:draft.parsedPayload})
+   }
+   expect(verify(raw)).toBeDefined()
+   expect(()=>verify(raw.replace("CCI++Z04'CAV+Z04'","CCI++Z04'CAV+Z03'"))).toThrow('prodat_register_evidence_invalid')
+  }
   expect(io.getCustomerExportContext).toHaveBeenLastCalledWith(expect.objectContaining({requireCustomerMasterdata:false}))
  })
- it('passes the selected protected registered customer context into the real ordinary draft',async()=>{
+ it.each(['54321','54322'])('uses ordinary Z03L masterdata only until protection is activated for the customer (network %s)',async receiver=>{
   const p=input(),invoicee=selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'SE2','12345','Town','SE')
+  const owner='owner-'+receiver
+  p.receiverEdielId=receiver
+  Object.assign(p.gridOwner!,{id:owner,ediel_id:receiver})
+  for(const row of [p.switchRequest,p.site,p.meteringPoint])Object.assign(row,{grid_owner_id:owner})
+  io.readContractRequestedMethodSource.mockResolvedValue({...await io.readContractRequestedMethodSource(),legalReceiverId:receiver})
+  io.prepareQualifiedBrpSource.mockResolvedValue({...await io.prepareQualifiedBrpSource(),legalReceiverId:receiver})
   p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeObjects:[invoicee]}}}
   io.rpc.mockResolvedValueOnce({error:null,data:{status:'authorized',companyId:'company',customerId:'customer',environment:'test',asOf:'2026-10-01T00:00:00Z',sourceKind:'registered_customer_address',sourceReference:'source',sourceDigest:'d'.repeat(64),sourceContextId:'00000000-0000-4000-8000-000000000111',customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Registered','Own name'],streetParts:['Street'],postalCode:'12345',city:'Town',country:'SE'}}})
   io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'MUTABLE',full_name:'Mutable name'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null,
@@ -98,6 +118,15 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Registered:Own name+Street+Town++12345+SE')
   expect(draft.rawPayload).not.toContain('MUTABLE')
   expect(draft.parsedPayload?.customerMasterdataSourceContextId).toBe('00000000-0000-4000-8000-000000000111')
+  expect(draft.rawPayload).toContain('NAD+DO+'+receiver+':160:SVK')
+  // An ordinary source can predate protection. Neither it nor a network id
+  // lacking recipient evidence may enter the ordinary draft.
+  const context=await io.getCustomerExportContext()
+  for(const customerMasterdata of [context.customerMasterdata,undefined]){
+   const customer={...context.customer,protected_identity:{grid_owner_customer_id:'PRIVATE-A',birth_date:null}}
+   io.getCustomerExportContext.mockResolvedValue({...context,customer,customerMasterdata})
+   await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow(/^prodat_protected_identity_source_required$/)
+  }
  })
  it('holds missing new-agreement declaration even when portal and prior DSO method look usable',async()=>{
   io.readContractRequestedMethodSource.mockResolvedValue({status:'held',missing:['unique_authentic_new_agreement_requested_method_declaration']})
