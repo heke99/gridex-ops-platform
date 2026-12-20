@@ -108,6 +108,16 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
 ## 5. Ägarbeslut 2026-12-20
 
 1. **Mallredigering:** bara bolagets ägare ändrar och publicerar bolagets mallar. Varje publicering loggas och blir en ny, låst version.
-2. **B2B-fullmakt:** samma fullmaktsavsnitt (information och byte) som i privatavtalen läggs in i företagsavtalen. Företrädaren signerar med BankID. Personnumret från BankID måste stämma med den frysta företrädaren.
+2. **B2B-fullmakt:** samma fullmaktsavsnitt (information och byte) som i privatavtalen läggs in i företagsavtalen. Företrädaren signerar avtalet. Kravet på BankID och matchat personnummer ändrades i avsnitt 6.
 3. **Enskild firma:** får B2B-mallen plus ångerrättsavsnittet och kryssrutan för tidig start. Texten säger uttryckligen att ångerrätten bara gäller kund som är enskild firma (enskild näringsidkare). För aktiebolag och andra juridiska personer tas avsnittet inte med.
 4. **Bolagets sida:** avtalet utfärdas automatiskt i bolagets namn (t.ex. "Gridex El AB") med tidpunkt, utan firmatecknarens namn eller underskrift. Lagen kräver ingen sådan för elhandelsavtal; det räcker att avtalet och bekräftelsen lämnas på ett varaktigt medium. Avtalet ingås när kunden signerar.
+
+## 6. Ägarbeslut 2026-12-20, andra omgången
+
+1. **Felen i dokumenten rättas** enligt avsnitt 3. Varje rättelse listas i `lib/contract-documents/starter-templates/DIFFERENCES.md`.
+2. **Fastpris och timpris får egna mallar** (`fastpris`, `timpris`) för privat och företag. De har samma struktur och villkor som bolagets övriga avtal, skrivs tydligt, och alla priser, avgifter, tider och datum är fält.
+   - **Fastpris** får risk- och kostnadsinformation (12 kap. 23 §), meddelande 60–90 dagar före slutdatum (11 §), övergång till rörligt månadspris utan ny bindning och en brytavgift begränsad till direkt förlust för den fastprissatta elen (8 §).
+   - **Timpris** får särskilt samtycke till dynamiskt elpris på samma sätt som kvartspris.
+   - Den nyskrivna texten granskas av ägaren.
+3. **Företrädaren** behöver inte signera med BankID, och ingen ID-kontroll krävs. Företrädarens namn anges vid utskick. Personnumret är frivilligt.
+4. **Bolagets telefonnummer** saknas tills vidare. Fältet är frivilligt och telefonraden visas bara när ett nummer finns. Det gäller generellt: frivilliga fält används bara inom sitt villkor.
