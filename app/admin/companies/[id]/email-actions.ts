@@ -86,7 +86,7 @@ export async function saveCompanyEmailSettingsAction(formData: FormData) {
     revalidatePath(`/admin/companies/${companyId}`)
     revalidatePath(SENDER_SETTINGS_PATH)
     redirectBack(companyId, { success: verificationReset
-      ? 'Avsändaren sparades. Verifiera domänen; tills dess skickas e-post från plattformens avsändare med bolagets svarsadress.'
+      ? 'Avsändaren sparades. Verifiera domänen; tills dess väntar kundmejlen och skickas när domänen är verifierad.'
       : 'Avsändaren sparades. Domänen är fortsatt verifierad.' })
   } catch (error) {
     if (isRedirectError(error)) throw error
