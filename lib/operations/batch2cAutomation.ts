@@ -2,6 +2,7 @@ import { scanMeteringPeriodPoints } from '@/lib/operations/meteringPeriodScan'
 import { ensureBillingExportBlockerTask } from '@/lib/billing/exportBlockerTasks'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { updatePartnerExportStatus } from '@/lib/cis/db-data'
 
 type MaybeDbError = { code?: string; message?: string }
@@ -92,9 +93,9 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-function defaultPeriodRange(): { startMonth: string; endMonth: string } {
-  const now = new Date()
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+/** The current Stockholm month and the eleven before it (plan 13 row 19v). */
+export function defaultPeriodRange(now: Date = new Date()): { startMonth: string; endMonth: string } {
+  const end = monthStart(currentStockholmCalendarDate(now).slice(0, 7))
   const start = addMonths(end, -11)
   return { startMonth: monthKey(start), endMonth: monthKey(end) }
 }

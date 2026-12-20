@@ -3,6 +3,7 @@ import { createBillingExportBlockerTasks, type BillingBlockerTaskBatchResult } f
 import { createCustomerInfoRequestWithReceipt } from '@/lib/onboarding/infoRequests'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import { previousStockholmBillingMonth } from '@/lib/time/stockholm'
 
 export type Batch2BRunResult = {
   companyId: string
@@ -75,9 +76,9 @@ function isMissingRelationError(error: unknown): boolean {
   )
 }
 
-function previousMonthStart(): string {
-  const now = new Date()
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10)
+/** First day of the month before the current Stockholm month (plan 13 row 19v). */
+export function previousMonthStart(now: Date = new Date()): string {
+  return `${previousStockholmBillingMonth(now)}-01`
 }
 
 async function recordAutomationRun(input: Batch2BRunResult & { actorUserId: string; status?: string; runType?: string; metadata?: Record<string, unknown> }) {
