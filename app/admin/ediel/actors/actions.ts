@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import {diffRegistryRecord,readRegistryPreviewSnapshot,type RegistrySnapshot} from '@/lib/actor-registry/registrySnapshotDiff'
 import {parseActorRegistryTxt} from '@/lib/actor-registry/parseActorRegistryTxt'
 import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
-import { applyActorRegistryRecords, carryForwardTxtRegistryFacts, decodeRegistryUpload, readActorRegistryPriorResult } from '@/lib/actor-registry/importActorRegistry'
+import { xmlRegistryOrgNumber, applyActorRegistryRecords, carryForwardTxtRegistryFacts, decodeRegistryUpload, readActorRegistryPriorResult } from '@/lib/actor-registry/importActorRegistry'
 import { applyGridOwnerReconciliation, planGridOwnerReconciliation, type GridOwnerApplyResult, type GridOwnerReconciliationPlan } from '@/lib/actor-registry/gridOwnerReconciliation'
 import { createSupabaseGridOwnerPort } from '@/lib/actor-registry/gridOwnerSupabasePort'
 import type { ParsedActorRegistryActor } from '@/lib/actor-registry/types'
@@ -271,7 +271,19 @@ async function buildActorImportPreview(records: ActorImportRecord[],actorUserId:
     if(matchedIds.length>1){summary.conflicts+=1;summary.issues.push({recordName:record.name,issueType:'identifier_conflict',severity:'blocking',message:'Ediel-ID matchar flera juridiska aktörer. Hela tillämpningen hålls för granskning.',metadata:{edielId:record.edielId,actorIds:matchedIds}})}
     if(matchedIds.length===1){
       summary.existingActors+=1
-      const fields=diffRegistryRecord(record,matches[0])
+      const declared = record.sourceRecord?.declaredOrgNumber
+      const org = typeof declared === 'string' && record.market && record.countryCode
+        ? xmlRegistryOrgNumber(record.orgNumber, declared, matches[0].orgNumber)
+        : null
+      if (org?.conflict) {
+        summary.conflicts += 1
+        summary.issues.push({
+          recordName: record.name, issueType: 'identifier_conflict', severity: 'blocking',
+          message: 'Organisationsnumret i XML-filen skiljer sig från registrerad juridisk part. Granska före import.',
+          metadata: { edielId: record.edielId },
+        })
+      }
+      const fields=diffRegistryRecord(org ? { ...record, orgNumber: org.value } : record, matches[0])
       if(fields.length){summary.changedActors+=1;summary.changes.push({edielId:record.edielId!,actorId:matchedIds[0],fields})}
       else summary.unchangedActors+=1
     }else if(matchedIds.length===0)summary.newActors+=1
@@ -479,7 +491,7 @@ export async function importPlatformActorsAction(formData: FormData) {
     throw new Error('Importen stoppades eftersom förhandsgranskningen hittade konflikt i Ediel-ID/aktörsmatchning. Lös granskningspunkterna innan importen godkänns.')
   }
 
-  const applied = await applyActorRegistryRecords({ sourceBytes, sourceKind: importType as 'companies_xml' | 'companies_txt' | 'csv', sourceFilename: fileName, actorUserId: context.userId,
+  const applied = await applyActorRegistryRecords({ xmlSnapshot: snapshot, sourceBytes, sourceKind: importType as 'companies_xml' | 'companies_txt' | 'csv', sourceFilename: fileName, actorUserId: context.userId,
     actors: txtActors?carryForwardTxtRegistryFacts(txtActors,snapshot.actors):(importType === 'companies_xml' ? parseActorRegistryXml(textContent) : parsed.map(record => ({ name: record.name, legalName: record.name, market: record.market, countryCode: record.countryCode, orgNumber: record.orgNumber, edielId: record.edielId, svkId: record.svkId, eic: record.eic,
       roles: record.roles as ParsedActorRegistryActor['roles'], routes: record.routes.map(route => ({ ...route, market: record.market, environment: 'production' as const })), certificates: [], raw: record.sourceRecord ?? { ...record, sourceKind: 'csv' } }))) })
   const gridSource = syncGridOwners ? await gridOwnerSourceFor(importType, textContent, context.userId) : null

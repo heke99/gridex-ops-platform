@@ -2,6 +2,7 @@ import { createHash, X509Certificate } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type { ActorRegistryImportSummary, ParsedActorRegistryActor, ActorRegistryCertificate } from '@/lib/actor-registry/types'
 import { cleanString, normalizeEdielId, normalizeEic, normalizeOrgNumber } from '@/lib/actor-registry/normalizeActor'
+import { readRegistryPreviewSnapshot, type RegistrySnapshot } from '@/lib/actor-registry/registrySnapshotDiff'
 import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
 
 function certificateSource(certificate: ActorRegistryCertificate) {
@@ -96,7 +97,7 @@ export function holdAmbiguousSecondaryIdentifiers(actors: ParsedActorRegistryAct
  * parsing has no external certificate I/O and does not activate any capability. */
 type RegistryApplyInput = {
   sourceBytes: string | Buffer; sourceKind: 'companies_xml' | 'companies_txt' | 'csv'; sourceFilename?: string | null;
-  actorUserId: string; actors: ParsedActorRegistryActor[]
+  actorUserId: string; actors: ParsedActorRegistryActor[]; xmlSnapshot?: RegistrySnapshot
 }
 type RegistryApplyResult = ActorRegistryImportSummary & { uiRunId: string; routeIds: string[]; activation: string }
 function checkedApplyResult(data: RegistryApplyResult | null): RegistryApplyResult {
@@ -119,10 +120,44 @@ export async function readActorRegistryPriorResult(input: Pick<RegistryApplyInpu
   return checkedApplyResult(data)
 }
 
+// The SQL owner compares legal numbers literally under lock. Keep an existing
+// spelling only when the original XML declares that exact value for this Ediel ID.
+export function xmlRegistryOrgNumber(
+  normalized: string | null, declared: unknown, current: string | null | undefined,
+): { value: string | null; conflict: boolean } {
+  if (current && typeof declared === 'string' && declared === current && normalizeOrgNumber(declared) === normalized) {
+    return { value: current, conflict: false }
+  }
+  return { value: normalized, conflict: Boolean(current && normalized && current !== normalized) }
+}
+
+async function xmlOrgSnapshot(input: RegistryApplyInput): Promise<RegistrySnapshot['actors']> {
+  if (input.sourceKind !== 'companies_xml') return []
+  const ids = input.actors.flatMap(actor =>
+    actor.countryCode && actor.market && actor.edielId && actor.orgNumber ? [actor.edielId] : [])
+  if (!ids.length) return []
+  return (input.xmlSnapshot ?? await readRegistryPreviewSnapshot(input.actorUserId, ids)).actors
+}
+
 async function applyNewActorRegistryRecords(input: RegistryApplyInput): Promise<RegistryApplyResult> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.actorUserId)) throw new Error('ediel_registry_authenticated_platform_actor_required')
   const bytes=typeof input.sourceBytes==='string'?Buffer.from(input.sourceBytes,'utf8'):Buffer.from(input.sourceBytes)
-  const records = holdAmbiguousSecondaryIdentifiers(input.actors).map(actor => ({ ...actor, edielId: normalizeEdielId(actor.edielId), orgNumber: normalizeOrgNumber(actor.orgNumber), eic: normalizeEic(actor.eic), certificates: actor.certificates.flatMap(certificate => certificate.purpose==='both'?[certificateSource({...certificate,purpose:'encryption'}),certificateSource({...certificate,purpose:'signing'})]:[certificateSource(certificate)]) }))
+  const current = await xmlOrgSnapshot(input)
+  const records = holdAmbiguousSecondaryIdentifiers(input.actors).map(actor => {
+    const edielId = normalizeEdielId(actor.edielId)
+    let orgNumber = normalizeOrgNumber(actor.orgNumber)
+    if (input.sourceKind === 'companies_xml' && actor.countryCode && actor.market && edielId && orgNumber) {
+      const matches = current.filter(row => row.edielId === edielId)
+      if (new Set(matches.map(row => row.actorId)).size > 1) throw new Error('ediel_registry_legal_identity_ambiguous')
+      const resolved = xmlRegistryOrgNumber(orgNumber, actor.raw.declaredOrgNumber, matches[0]?.orgNumber)
+      if (resolved.conflict) throw new Error('ediel_registry_legal_org_conflict')
+      orgNumber = resolved.value
+    }
+    const certificates = actor.certificates.flatMap(certificate => certificate.purpose === 'both'
+      ? [certificateSource({ ...certificate, purpose: 'encryption' }), certificateSource({ ...certificate, purpose: 'signing' })]
+      : [certificateSource(certificate)])
+    return { ...actor, edielId, orgNumber, eic: normalizeEic(actor.eic), certificates }
+  })
   const { data, error } = await supabaseService.rpc('ediel_apply_actor_registry_v1', {
     p_actor_user_id: input.actorUserId, p_source_base64: bytes.toString('base64'),
     p_source_sha256: createHash('sha256').update(bytes).digest('hex'),
