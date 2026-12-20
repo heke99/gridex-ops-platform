@@ -5,7 +5,7 @@
 // provisioned with, and must never add partner scopes to it.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_CLIENT_PROFILES } from '@/lib/integrations/apiClientProfiles'
-import { INTEGRATION_API_PERMISSION_GROUPS } from '@/lib/integrations/apiClientScopes'
+import { ALLOWED_INTEGRATION_API_SCOPE_VALUES, INTEGRATION_API_PERMISSION_GROUPS } from '@/lib/integrations/apiClientScopes'
 
 const io = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -79,5 +79,34 @@ describe('saving API client permissions without changes', () => {
     const scopes = ['partner_customers.write', 'partner_customers.read', 'partner_invoices.read']
     const saved = await saveUnchanged(scopes)
     expect(saved).toEqual(expect.arrayContaining(scopes))
+  })
+
+  it('adds no partner read scope to a website key that also has a partner write scope', async () => {
+    const scopes = ['website_events.write', 'partner_contracts.write', 'customer_profile.read']
+    const saved = await saveUnchanged(scopes)
+    expect(saved).toEqual(expect.arrayContaining(scopes))
+    expect(saved.filter((scope) => /^partner_.*\.read$/.test(scope))).toEqual([])
+  })
+
+  it('keeps every partner read scope on a partner key that has them', async () => {
+    const reads = [
+      'partner_contracts.read', 'partner_customers.read', 'partner_sites.read',
+      'partner_power_of_attorney.read', 'partner_invoices.read', 'partner_metering.read',
+    ]
+    const savedReadOnly = await saveUnchanged([...reads])
+    expect([...savedReadOnly].sort()).toEqual([...reads].sort())
+
+    io.updates = []
+    const withWrites = ['partner_contracts.write', 'partner_webhooks.manage', ...reads]
+    const savedWithWrites = await saveUnchanged(withWrites)
+    expect(savedWithWrites).toEqual(expect.arrayContaining(withWrites))
+  })
+
+  it('keeps every partner scope in the allowed scope list', () => {
+    for (const scope of [
+      'partner_contracts.write', 'partner_customers.write', 'partner_sites.write', 'partner_power_of_attorney.write',
+      'partner_webhooks.manage', 'partner_contracts.read', 'partner_customers.read', 'partner_sites.read',
+      'partner_power_of_attorney.read', 'partner_invoices.read', 'partner_metering.read',
+    ]) expect(ALLOWED_INTEGRATION_API_SCOPE_VALUES.has(scope)).toBe(true)
   })
 })

@@ -138,7 +138,7 @@ export const INTEGRATION_API_PERMISSION_GROUPS: ApiPermissionGroup[] = [
   {
     groupKey: 'partner_api',
     label: 'Partner API',
-    description: 'Backendintegrationer får registrera och läsa sina kund-, anläggnings-, avtals-, fullmakts-, faktura- och mätdata samt hantera egna webhook-prenumerationer. Bolagskontext väljs alltid av API-nyckeln.',
+    description: 'Backendintegrationer får registrera kunder, anläggningar, avtal och fullmakter samt hantera egna webhook-prenumerationer. Bolagskontext väljs alltid av API-nyckeln.',
     category: 'events',
     scopes: [
       'partner_contracts.write',
@@ -146,6 +146,22 @@ export const INTEGRATION_API_PERMISSION_GROUPS: ApiPermissionGroup[] = [
       'partner_sites.write',
       'partner_power_of_attorney.write',
       'partner_webhooks.manage',
+    ],
+    recommendedDefault: false,
+    riskLevel: 'high',
+    sortOrder: 25,
+  },
+  {
+    // Partner reads reach every customer in the company, so they live in their
+    // own group. The admin form checks a group when the key has any of its
+    // scopes and re-saves whole groups; sharing a group with the partner write
+    // scopes would hand company-wide reads to any website key that carries a
+    // partner write scope on its next "Spara avancerat".
+    groupKey: 'partner_read',
+    label: 'Partner API: läsa bolagets data',
+    description: 'Backendintegrationer får läsa bolagets kund-, anläggnings-, avtals-, fullmakts-, faktura- och mätdata. Ger åtkomst till alla kunder i bolaget; ge aldrig till hemsidans eller Mina sidors nycklar.',
+    category: 'events',
+    scopes: [
       'partner_contracts.read',
       'partner_customers.read',
       'partner_sites.read',
@@ -155,7 +171,7 @@ export const INTEGRATION_API_PERMISSION_GROUPS: ApiPermissionGroup[] = [
     ],
     recommendedDefault: false,
     riskLevel: 'high',
-    sortOrder: 25,
+    sortOrder: 26,
   },
   {
     groupKey: 'customer_portal',
