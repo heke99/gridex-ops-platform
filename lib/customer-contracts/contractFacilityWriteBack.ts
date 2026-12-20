@@ -3,6 +3,7 @@ import 'server-only'
 import { applyCustomerSiteAddressCandidate } from '@/lib/customer-sites/addressIntake'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import type { ReverificationDeps, ReverificationOutcome } from '@/lib/customer-contracts/contractFacilityReverification'
 import {
   CONTRACT_SEND_FACILITY_LABELS,
   type ContractSendFacility,
@@ -23,6 +24,12 @@ import {
 // and are overwritten only after staff confirm the exact stored value (audited with the
 // reason). The facility id is also copied into the metering point's empty meter_point_id
 // when it is a valid Swedish GSRN; a different meter_point_id follows the same confirm flow.
+//
+// Owner decision 2026-12-20 (migration 20261219812000): a confirmed overwrite of a grid-owner
+// verified value resets the site's / metering point's verification and opens one grid-owner
+// follow-up, unless the grid owner already confirmed the new value for this site (then it
+// stays verified). The result carries `verification`; on a reset the grid owner is asked
+// through the facility lookup when a valid fullmakt exists (contractFacilityReverification.ts).
 
 /** Values staff enter or confirm; the database derives meter_point_id from facility_id. */
 export type WriteBackInputField = 'facility_id' | 'grid_area_code' | 'price_area_code'
@@ -56,6 +63,16 @@ export type WriteBackRefusal = { field: WriteBackDbField; stored?: string | null
 
 export type WriteBackAddressOutcome = 'unchanged' | 'filled' | 'needs_site_edit' | 'verified_address' | 'not_saved'
 
+/** 812000: what a confirmed overwrite of a verified value did to the verification. */
+export type WriteBackVerification = {
+  site: 'reset' | 'kept' | null
+  meteringPoint: 'reset' | 'kept' | null
+  followupIssueId: string | null
+}
+
+/** How the grid owner is asked after a reset (null when nothing was reset). */
+export type WriteBackReverification = ReverificationOutcome | null
+
 export type ContractFacilityWriteBack =
   | { status: 'skipped'; reason: 'no_facility' | 'no_site' | 'contract_site_required' }
   | {
@@ -66,6 +83,8 @@ export type ContractFacilityWriteBack =
       refused: WriteBackRefusal[]
       issueId: string | null
       address: WriteBackAddressOutcome
+      verification?: WriteBackVerification | null
+      reverification?: WriteBackReverification
     }
   | { status: 'failed'; code: string }
 
@@ -77,6 +96,7 @@ type RpcResult = {
   conflicts?: unknown[]
   refused?: WriteBackRefusal[]
   issue_id?: string | null
+  verification?: { site?: string | null; metering_point?: string | null; followup_issue_id?: string | null } | null
 }
 
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -110,6 +130,21 @@ export const WRITE_BACK_REFUSAL_TEXT: Readonly<Record<WriteBackRefusalReason, st
 })
 
 const PROTECTIONS: readonly WriteBackProtection[] = ['grid_owner_verified', 'contract_signed']
+
+function verificationOutcome(value: unknown): 'reset' | 'kept' | null {
+  return value === 'reset' || value === 'kept' ? value : null
+}
+
+/** Reads the RPC's verification object (812000); null when no verified value was replaced. */
+export function parseWriteBackVerification(raw: unknown): WriteBackVerification | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const site = verificationOutcome(value.site)
+  const meteringPoint = verificationOutcome(value.metering_point)
+  if (!site && !meteringPoint) return null
+  const followupIssueId = typeof value.followup_issue_id === 'string' && value.followup_issue_id ? value.followup_issue_id : null
+  return { site, meteringPoint, followupIssueId }
+}
 
 /** Reads conflict entries from the database (RPC result or conflict row); drops malformed ones. */
 export function parseWriteBackConflicts(raw: unknown): WriteBackConflict[] {
@@ -179,7 +214,11 @@ export async function registerContractSendFacility(
     /** Values to confirm; default the facility's printed values. */
     values?: Partial<Record<WriteBackInputField, string | null>>
   },
-  deps: { rpc?: Rpc } = {},
+  deps: {
+    rpc?: Rpc
+    /** Asks the grid owner after a verification reset (default: requestGridOwnerReverification). */
+    reverify?: (input: { companyId: string; customerId: string; siteId: string; actorUserId: string; followupIssueId: string | null }, deps?: ReverificationDeps) => Promise<ReverificationOutcome>
+  } = {},
 ): Promise<ContractFacilityWriteBack> {
   if (!input.facility && !input.values) return { status: 'skipped', reason: 'no_facility' }
   const siteId = input.facility?.siteId ?? null
@@ -214,14 +253,31 @@ export async function registerContractSendFacility(
       if (result.code === 'contract_site_required') return { status: 'skipped', reason: 'contract_site_required' }
       return { status: 'failed', code: result.code ?? 'write_back_failed' }
     }
+    const resultSiteId = result.site_id ?? siteId ?? ''
+    const verification = parseWriteBackVerification(result.verification)
+    let reverification: WriteBackReverification = null
+    if (verification && (verification.site === 'reset' || verification.meteringPoint === 'reset') && resultSiteId) {
+      // Loaded on demand: only a reset reaches the grid-owner request path.
+      const reverify = deps.reverify
+        ?? (await import('@/lib/customer-contracts/contractFacilityReverification')).requestGridOwnerReverification
+      reverification = await reverify({
+        companyId: input.companyId,
+        customerId: input.customerId,
+        siteId: resultSiteId,
+        actorUserId: input.actorUserId,
+        followupIssueId: verification.followupIssueId,
+      })
+    }
     return {
       status: 'done',
-      siteId: result.site_id ?? siteId ?? '',
+      siteId: resultSiteId,
       changed: result.changed ?? [],
       conflicts: parseWriteBackConflicts(result.conflicts),
       refused: result.refused ?? [],
       issueId: result.issue_id ?? null,
       address,
+      verification,
+      reverification,
     }
   } catch (error) {
     console.error('[contracts] facility write-back failed', {
@@ -255,6 +311,15 @@ export function contractFacilityWriteBackNotice(result: ContractFacilityWriteBac
   }
   if (result.changed.some((change) => change.reason)) {
     parts.push('Skyddade värden skrevs över efter bekräftelse och ändringen är loggad.')
+  }
+  const verification = result.verification ?? null
+  if (verification && (verification.site === 'reset' || verification.meteringPoint === 'reset')) {
+    parts.push('Nätägarens verifiering togs bort för de ändrade uppgifterna eftersom nätägaren inte har bekräftat de nya värdena.')
+    parts.push(result.reverification?.status === 'requested'
+      ? 'En begäran till nätägaren om att bekräfta uppgifterna är skapad.'
+      : 'En uppgift att be nätägaren bekräfta uppgifterna finns bland anläggningens ärenden.')
+  } else if (verification && (verification.site === 'kept' || verification.meteringPoint === 'kept')) {
+    parts.push('De nya värdena stämmer med det nätägaren redan har bekräftat, så de förblir verifierade.')
   }
   if (result.conflicts.length) {
     parts.push(result.conflicts.some((conflict) => conflict.protections.length)
@@ -321,4 +386,30 @@ export async function readOpenContractFacilityConflict(input: {
   if (!row?.id || row.metadata?.contract_id !== input.contractId) return null
   const conflicts = parseWriteBackConflicts(row.metadata?.conflicts)
   return { issueId: row.id, siteId: row.customer_site_id ?? null, conflicts }
+}
+
+/**
+ * 812000: the conflicting fields whose entered value the grid owner already confirmed for this
+ * site (gridex_contract_facility_value_grid_owner_confirmed_v1, company- and site-bound). Only
+ * rows protected as grid-owner verified are checked; the confirm page shows that the others
+ * will need the grid owner's confirmation again. A failed check reads as "not confirmed".
+ */
+export async function readGridOwnerConfirmedConflictFields(
+  input: { companyId: string; siteId: string | null; conflicts: readonly WriteBackConflict[] },
+  deps: { rpc?: Rpc } = {},
+): Promise<Set<WriteBackDbField>> {
+  const confirmed = new Set<WriteBackDbField>()
+  if (!input.siteId) return confirmed
+  const rpc: Rpc = deps.rpc ?? ((fn, args) => supabaseService.rpc(fn, args))
+  const verified = input.conflicts.filter((entry) => entry.protections.includes('grid_owner_verified'))
+  await Promise.all(verified.map(async (entry) => {
+    const { data, error } = await rpc('gridex_contract_facility_value_grid_owner_confirmed_v1', {
+      p_company_id: input.companyId,
+      p_site_id: input.siteId,
+      p_field: entry.field,
+      p_value: entry.entered,
+    })
+    if (!error && data === true) confirmed.add(entry.field)
+  }))
+  return confirmed
 }

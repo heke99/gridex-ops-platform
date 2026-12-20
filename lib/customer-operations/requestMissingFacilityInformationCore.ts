@@ -260,7 +260,7 @@ function readManualPoaCursor(row: JsonRecord) {
   return { id: id.toLowerCase(), createdAt, instant }
 }
 
-async function findValidPowerOfAttorney(input: {
+export async function findValidPowerOfAttorney(input: {
   companyId: string
   customerId: string
   siteId: string

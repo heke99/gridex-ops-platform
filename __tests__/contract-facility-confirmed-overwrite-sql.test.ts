@@ -8,6 +8,8 @@
 //   * decision 2: the facility id is copied into an empty meter_point_id only when it is a
 //     valid Swedish GSRN; a meter_point_id of another metering point is refused; a different
 //     meter_point_id follows the confirm flow; idempotent; company-bound.
+// 812000 (verification reset) is applied on top; its own effects are proved in
+// contract-facility-overwrite-resets-verification-sql.test.ts.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -15,6 +17,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 const MIGRATIONS = [
   'supabase/migrations/20261219810000_contract_send_facility_write_back.sql',
   'supabase/migrations/20261219811000_contract_facility_confirmed_overwrite.sql',
+  // 812000 replaces the function again (verification reset); the 811000 behaviour below is unchanged.
+  'supabase/migrations/20261219812000_contract_facility_overwrite_resets_verification.sql',
 ]
 const A = 'a4000000-0000-4000-8000-00000000000a'
 const B = 'b4000000-0000-4000-8000-00000000000b'
@@ -52,12 +56,12 @@ const base = `
     signed_at timestamptz, site_id uuid, customer_site_id uuid, metering_point_id uuid);
   create table public.customer_sites(id uuid primary key, company_id uuid, customer_id uuid, facility_id text,
     normalized_facility_id text generated always as (public.gridex_normalize_facility_id(facility_id)) stored,
-    grid_area_code text, price_area_code text, facility_data_status text not null default 'unverified',
+    grid_owner_id uuid, grid_area_code text, price_area_code text, facility_data_status text not null default 'unverified',
     facility_data_verified_at timestamptz, metadata jsonb not null default '{}', updated_at timestamptz, updated_by uuid);
   create table public.metering_points(id uuid primary key, company_id uuid, site_id uuid, customer_site_id uuid,
     meter_point_id text, site_facility_id text, grid_area_code text, price_area_code text,
-    verification_status text not null default 'pending', facility_data_verified_at timestamptz,
-    updated_at timestamptz, updated_by uuid);
+    verification_status text not null default 'pending', facility_data_status text not null default 'unverified',
+    facility_data_verified_at timestamptz, metadata jsonb not null default '{}', updated_at timestamptz, updated_by uuid);
   create unique index metering_points_company_meter_point_uk on public.metering_points (company_id, meter_point_id)
     where company_id is not null and meter_point_id is not null;
   create table public.facility_data_quality_issues(id uuid primary key default gen_random_uuid(), company_id uuid not null,
@@ -72,6 +76,13 @@ const base = `
     actor_type text not null, system_actor text, entity_type text not null, entity_id text not null, action text not null,
     old_values jsonb, new_values jsonb, metadata jsonb, request_id text not null, correlation_id text not null,
     resource_type text not null, resource_id text, previous_status text, new_status text);
+  create table public.grid_owner_information_requests(id uuid primary key default gen_random_uuid(), company_id uuid not null,
+    customer_site_id uuid, status text, facility_verification_status text, facility_id text, metering_point_id text,
+    grid_area_code text, price_area text);
+  create table public.customer_site_resolution(id uuid primary key default gen_random_uuid(), company_id uuid not null,
+    customer_site_id uuid, resolution_status text, grid_area_code text, price_area text, result_snapshot jsonb not null default '{}');
+  create table public.customer_info_requests(id uuid primary key default gen_random_uuid(), company_id uuid not null,
+    site_id uuid, verified_payload jsonb not null default '{}');
 `
 
 let db: PGlite
