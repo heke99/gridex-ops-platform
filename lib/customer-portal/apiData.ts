@@ -12,6 +12,9 @@ import {
   PortalCursorError,
   portalPageLimit,
 } from '@/lib/customer-portal/keysetPagination'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { publicReference } from '@/lib/integrations/publicReferences'
+import { portalReferenceLinksFromRows, type PortalReferenceLinks } from '@/lib/customer-portal/publicDto'
 
 const PORTAL_BUNDLE_ROUTE = '/api/v1/customer/portal-bundle'
 const bundleRetentionCheck = Symbol('bundleRetentionCheck')
@@ -210,6 +213,8 @@ async function portalTablePage(input: {
   orderColumnNotNull?: boolean
   page: PortalDatabasePageInput
   statuses?: readonly string[]
+  /** Only these ids (a filtered history, AVT-100); the cursor is bound to the filter through resource. */
+  ids?: readonly string[]
 }) {
   const limit = portalPageLimit(input.page.limit)
   let cursor: ReturnType<typeof decodePortalCursor>
@@ -231,6 +236,7 @@ async function portalTablePage(input: {
       .eq('company_id', input.context.companyId)
       .eq('customer_id', input.context.customerId)
     if (input.statuses) query = query.in('status', input.statuses)
+    if (input.ids) query = query.in('id', input.ids)
     if (cursor) {
       // The redundant upper bound lets Postgres start the index range at the cursor.
       query = query.lte(input.orderColumn, cursor.orderValue).or(
@@ -298,12 +304,55 @@ export async function listPortalContractsPage(
   context: PortalCustomerContext,
   page: PortalDatabasePageInput,
   route = '/api/v1/customer/contracts',
+  links?: PortalReferenceLinks,
+  facilityReference?: string | null,
 ) {
   await logPortalAccess({ context, route, action: 'read_contracts_page' })
+  // AVT-100: one facility's contract history, paged like the whole list.
+  // The facility is named by its stored reference (GET /sites) or by the
+  // derived reference of the website application answer.
+  let ids: string[] | undefined
+  let resource = 'contracts'
+  if (facilityReference) {
+    if (!links) throw new Error('portal_reference_links_required')
+    const site = resolvePortalFacility(links, facilityReference)
+    if (!site) throw new ApiInputError('Anläggningen saknas.', 'facility_not_found', 404, 'facility_reference')
+    ids = links.contracts.filter((contract) => contract.siteId === site.id).map((contract) => contract.id)
+    resource = `contracts:facility:${site.id}`
+  }
   return portalTablePage({
-    context, page, resource: 'contracts', table: 'customer_contracts',
-    selects: CONTRACT_SELECTS, orderColumn: 'created_at',
+    context, page, resource, table: 'customer_contracts',
+    selects: CONTRACT_SELECTS, orderColumn: 'created_at', ids,
   })
+}
+
+/** A facility of the links by its stored or its derived public reference. */
+export function resolvePortalFacility(links: PortalReferenceLinks, reference: string): { id: string } | null {
+  const wanted = reference.trim()
+  return links.sites.find((site) => site.reference === wanted
+    || publicReference('facility', links.companyId, site.id) === wanted) ?? null
+}
+
+const REFERENCE_LINK_LIMIT = 1000
+
+/**
+ * AVT-087 / AVT-090: the stored references of the customer's contracts and
+ * facilities in the company. Two bounded reads through tenantSelect; a schema
+ * without the reference columns falls back to the derived references, the same
+ * as GET /contracts and GET /sites.
+ */
+export async function loadPortalReferenceLinks(context: PortalCustomerContext): Promise<PortalReferenceLinks> {
+  const read = async (table: string, selects: string[]) => listWithSchemaFallback(selects.map((select) => async () =>
+    await tenantSelect(context.companyId, table, select)
+      .eq('customer_id', context.customerId)
+      .order('created_at', { ascending: false })
+      .limit(REFERENCE_LINK_LIMIT) as ListResult))
+  const [contracts, sites] = await Promise.all([
+    read('customer_contracts', ['id,customer_id,customer_contract_reference,customer_site_id,site_id', 'id,customer_id,site_id']),
+    read('customer_sites', ['id,customer_id,facility_reference', 'id,customer_id']),
+  ])
+  const own = (row: Record<string, unknown>) => row.customer_id === context.customerId
+  return portalReferenceLinksFromRows(context.companyId, context.customerId, contracts.filter(own), sites.filter(own))
 }
 
 const SITE_SELECT = 'id,facility_reference,customer_id,status,site_name,facility_id,normalized_facility_id,site_type,street,postal_code,city,country,price_area_code,grid_area_code,grid_owner_id,resolution_status,move_in_date,move_out_date,annual_consumption_kwh,metadata,created_at'

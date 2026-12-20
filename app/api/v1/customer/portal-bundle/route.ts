@@ -257,6 +257,9 @@ async function buildBundleResponse(input: {
       notifications,
       events,
       applications: websiteApplications,
+      // AVT-087/AVT-090: link the stored references only when both lists were read in full.
+      customerId: warnings.some((warning) => warning.section === 'contracts' || warning.section === 'sites')
+        ? null : portalContext.customerId,
     }, includeStartDates, separateVariableFee)
     const publicCustomer = publicPortalCustomer(input.identity.customer, {
       external_customer_id: input.identity.external_customer_id,

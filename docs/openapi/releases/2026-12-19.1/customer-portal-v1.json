@@ -502,6 +502,16 @@
           },
           {
             "$ref": "#/components/parameters/PortalPageCursor"
+          },
+          {
+            "name": "facility_reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+            },
+            "description": "AVT-100: only the contracts of this facility, paged the same way: data[].facility_reference of GET /api/v1/customer/sites, or the facility_reference of the website application answer. An unknown facility returns 404 facility_not_found. Send the same filter with the cursor."
           }
         ],
         "responses": {
@@ -608,6 +618,36 @@
           },
           "403": {
             "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed).",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "facility_not_found: facility_reference does not name a facility of the verified customer.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5003,7 +5043,7 @@
             }
           }
         },
-        "description": "Retrieve the combined customer portal read model for a verified customer identity.",
+        "description": "Retrieve the combined customer portal read model for a verified customer identity. Contracts carry start_date_basis and facility_reference, powers of attorney assignment, heading, portal_references and covered_facility_references, and applications portal_references, as in the list endpoints (2026-12-19.1). The references are linked only when contracts and sites were both read.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -14981,6 +15021,24 @@
               "null"
             ]
           },
+          "start_date_basis": {
+            "type": "string",
+            "enum": [
+              "actual",
+              "confirmed",
+              "planned",
+              "requested"
+            ],
+            "description": "AVT-100: which date start_date is: actual (supply started), confirmed (start confirmed), planned (agreed start) or requested (only requested, not yet confirmed). Absent when start_date is null."
+          },
+          "facility_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$",
+            "description": "AVT-090: data[].facility_reference of GET /api/v1/customer/sites for the facility the contract is for; null when the contract names no facility of the customer."
+          },
           "end_date": {
             "type": [
               "string",
@@ -17694,6 +17752,52 @@
               "string",
               "null"
             ]
+          },
+          "assignment": {
+            "type": "string",
+            "enum": [
+              "supplier_switch",
+              "move_out",
+              "information_only"
+            ],
+            "description": "AVT-089: what the fullmakt is for, from the signed scopes (the scope before signing): a supplier switch, a move-out, or only getting information. Absent when the scopes name no purpose."
+          },
+          "heading": {
+            "type": "string",
+            "description": "AVT-089: the heading to show for the assignment, in Swedish: Fullmakt för leverantörsbyte, Fullmakt för utflyttning or Fullmakt för inhämtning av uppgifter. Present with assignment."
+          },
+          "portal_references": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contract_reference",
+              "facility_reference"
+            ],
+            "description": "AVT-087: the stored references the customer portal API uses for the same contract and facility: contract_reference equals data[].contract_reference of GET /api/v1/customer/contracts and customer_contract_reference of POST /api/v1/customer/move-out; facility_reference equals data[].facility_reference of GET /api/v1/customer/sites. Null when the resource is not linked.",
+            "properties": {
+              "contract_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+              },
+              "facility_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+              }
+            }
+          },
+          "covered_facility_references": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+            },
+            "description": "AVT-090: the customer's facilities (data[].facility_reference of GET /api/v1/customer/sites) the fullmakt applies to: its own facility when bound to one, otherwise all of the customer's facilities in the organization. Every use is still bound to one facility."
           }
         }
       },

@@ -86,7 +86,9 @@ describe('documentation release 2026-12-19.1', () => {
     for (const field of ['"early_start_requested"', '"earliest_start"', '"discount_period"']) {
       expect(required.filter(list => list.includes(field) && !list.includes('"withdrawal_applies"'))).toEqual([])
     }
-    expect(required.length - previousRequired.length).toBe(2) // WebsiteQuoteEarliestStart and discount_period's own
+    // WebsiteQuoteEarliestStart and discount_period's own, and (AVT-087/091/094) the new optional objects'
+    // own: dynamic_price_consent (request and answer), portal_references and grid_agreement.
+    expect(required.length - previousRequired.length).toBe(6)
   })
 })
 
@@ -126,6 +128,13 @@ describe('Customer Portal invoice amount to pay (2026-12-19.1)', () => {
       expect(normalized.paths[path].post.responses['409'].description.startsWith(previous.paths[path].post.responses['409'].description)).toBe(true)
       normalized.paths[path].post.responses['409'].description = previous.paths[path].post.responses['409'].description
     }
+    // AVT-087/089/090/100 of the same release (asserted in their own describe below).
+    for (const field of ['start_date_basis', 'facility_reference']) delete normalized.components.schemas.CustomerContract.properties[field]
+    const contracts = normalized.paths['/api/v1/customer/contracts'].get
+    contracts.parameters = contracts.parameters.filter((parameter: Json) => parameter.name !== 'facility_reference')
+    delete contracts.responses['404']
+    normalized.paths['/api/v1/customer/portal-bundle'].get.description = previous.paths['/api/v1/customer/portal-bundle'].get.description
+    if (normalized.paths['/api/v1/customer/portal-bundle'].get.description === undefined) delete normalized.paths['/api/v1/customer/portal-bundle'].get.description
     const list = '/api/v1/customer/powers-of-attorney'
     if (previous.paths[list].get.description === undefined) delete normalized.paths[list].get.description
     else normalized.paths[list].get.description = previous.paths[list].get.description
@@ -324,5 +333,78 @@ describe('ended fullmakt period (2026-12-19.1)', () => {
     for (const text of [website.components.schemas.PowerOfAttorneyValidityInput.description, portal.components.schemas.CustomerSyncPowerOfAttorneyValidityInput.description] as string[]) {
       expect(text).toContain('The default period is refused the same way when it has already ended.')
     }
+  })
+})
+
+// AVT-087, 089, 090, 091, 094 and 100 (Ops part, combined plan section 4): the same release documents
+// the shared portal references, the fullmakt assignment headings and facilities, the contract start
+// date basis and facility filter, the grid-agreement declaration and the separate dynamic-price consent.
+// Every field is optional; no required list changes.
+describe('shared references, assignment headings, facility history and website legal inputs (2026-12-19.1)', () => {
+  const website = release(VERSION, 'website-integration-v1')
+  const portal = release(VERSION, 'customer-portal-v1')
+  const previousWebsite = release(PREVIOUS, 'website-integration-v1')
+  const previousPortal = release(PREVIOUS, 'customer-portal-v1')
+  const COMPANY = '00000000-0000-4000-8000-000000000001'
+  const CUSTOMER = '00000000-0000-4000-8000-000000000002'
+  const CONTRACT = '00000000-0000-4000-8000-000000000006'
+  const SITE = '00000000-0000-4000-8000-000000000007'
+  const OTHER_SITE = '00000000-0000-4000-8000-000000000008'
+  const STORED_CONTRACT = 'contract_0123456789abcdef0123456789abcdef'
+  const STORED_SITE = 'facility_0123456789abcdef0123456789abcdef'
+  const STORED_OTHER_SITE = 'facility_fedcba9876543210fedcba9876543210'
+
+  it('documents the optional website inputs and refusals, absent from the previous release', () => {
+    const request = website.components.schemas.CustomerApplicationRequest as Json
+    for (const field of ['dynamic_price_consent', 'grid_agreement_holder']) {
+      expect(request.required).not.toContain(field)
+      expect(previousWebsite.components.schemas.CustomerApplicationRequest.properties[field]).toBeUndefined()
+    }
+    const consent = request.properties.dynamic_price_consent
+    expect(validateSchema(website, { accepted: true, risk_information_version: 'dynpris-risk-2026-12+sha256:ab' }, consent)).toEqual([])
+    expect(validateSchema(website, { accepted: false, risk_information_version: 'x' }, consent)).not.toEqual([])
+    expect(validateSchema(website, true, consent)).not.toEqual([])
+    const unprocessable = website.paths['/api/v1/website/customer-applications'].post.responses['422'].description as string
+    for (const code of ['dynamic_price_consent_required', 'dynamic_price_consent_outdated']) expect(unprocessable.split(`${code}:`)).toHaveLength(2)
+    expect(JSON.stringify(website)).not.toContain('"consents"')
+  })
+
+  it('validates the website answer with the additions from a stored answer, and without them', async () => {
+    const { publicWebsiteCustomerApplicationData } = await import('@/lib/website/publicCustomerApplication')
+    const { publicWebsiteApplicationAdditions } = await import('@/lib/website/customerApplicationLegal')
+    const stored = { application_id: 'a', status: 'accepted', application_number: 'A-1', contract_id: CONTRACT, customer_site_id: SITE,
+      portal_references: { contract_reference: STORED_CONTRACT, facility_reference: STORED_SITE },
+      grid_agreement_status: 'customer_declared', dynamic_price_consent_status: 'recorded', dynamic_price_risk_information_version: 'v1' }
+    const data = { ...publicWebsiteCustomerApplicationData(stored, COMPANY), ...publicWebsiteApplicationAdditions(stored) }
+    expect(data).toMatchObject({ portal_references: { contract_reference: STORED_CONTRACT, facility_reference: STORED_SITE },
+      grid_agreement: { status: 'customer_declared' }, dynamic_price_consent: { status: 'recorded', risk_information_version: 'v1' } })
+    const schema = { $ref: '#/components/schemas/WebsiteCustomerApplicationData' }
+    expect(validateSchema(website, data, schema)).toEqual([])
+    const legacy = { application_id: 'a', status: 'accepted', application_number: 'A-1' }
+    expect(publicWebsiteApplicationAdditions(legacy)).toEqual({})
+    expect(validateSchema(website, publicWebsiteCustomerApplicationData(legacy, COMPANY), schema)).toEqual([])
+  })
+
+  it('documents and validates the portal contract and fullmakt additions', async () => {
+    const { publicPortalContract, publicPortalPowerOfAttorney } = await import('@/lib/customer-portal/publicDto')
+    const links = { companyId: COMPANY, customerId: CUSTOMER, contracts: [{ id: CONTRACT, reference: STORED_CONTRACT, siteId: SITE }],
+      sites: [{ id: SITE, reference: STORED_SITE }, { id: OTHER_SITE, reference: STORED_OTHER_SITE }] }
+    const contract = publicPortalContract(COMPANY, { id: CONTRACT, customer_contract_reference: STORED_CONTRACT, status: 'signed',
+      customer_site_id: SITE, requested_start_date: '2027-02-01' }, false, false, links)
+    expect(contract).toMatchObject({ start_date: '2027-02-01', start_date_basis: 'requested', facility_reference: STORED_SITE })
+    expect(validateSchema(portal, contract, { $ref: '#/components/schemas/CustomerContract' })).toEqual([])
+    const poa = publicPortalPowerOfAttorney(COMPANY, { id: '00000000-0000-4000-8000-000000000005', reference: 'POA-1', status: 'signed',
+      signed_at: '2026-12-01T10:00:00Z', accepted_at: '2026-12-01T10:00:00Z', signed_scope_snapshot: ['grid_owner_data'],
+      contract_id: CONTRACT, customer_site_id: null, site_id: null, metering_point_id: null, created_at: '2026-12-01T10:00:00Z' }, links)
+    expect(poa).toMatchObject({ assignment: 'information_only', heading: 'Fullmakt för inhämtning av uppgifter',
+      portal_references: { contract_reference: STORED_CONTRACT, facility_reference: null },
+      covered_facility_references: [STORED_SITE, STORED_OTHER_SITE] })
+    expect(validateSchema(portal, poa, { $ref: '#/components/schemas/CustomerPowerOfAttorney' })).toEqual([])
+    const list = portal.paths['/api/v1/customer/contracts'].get as Json
+    expect(list.parameters.find((parameter: Json) => parameter.name === 'facility_reference')).toMatchObject({ in: 'query', required: false })
+    expect(list.responses['404'].description).toContain('facility_not_found')
+    expect(previousPortal.paths['/api/v1/customer/contracts'].get.responses['404']).toBeUndefined()
+    expect(previousPortal.components.schemas.CustomerContract.properties.start_date_basis).toBeUndefined()
+    expect(portal.components.schemas.CustomerContract.required).toEqual(previousPortal.components.schemas.CustomerContract.required)
   })
 })

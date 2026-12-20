@@ -152,6 +152,33 @@ describe('documentation releases preserve the business wire revision', () => {
             delete poa.properties[field]
           }
         }
+        // AVT-094 and AVT-091 (documentation 2026-12-19.1): the optional separate dynamic-price consent and
+        // the customer's grid-agreement declaration; not required, so a request without them keeps its meaning.
+        if (name === 'website-integration-v1' && schema === 'CustomerApplicationRequest') {
+          const request = actual as { properties: Record<string, { type?: unknown; required?: string[] }>; required?: string[] }
+          expect(request.properties.dynamic_price_consent.required).toEqual(['accepted', 'risk_information_version'])
+          expect(withoutDescriptions(request.properties.grid_agreement_holder)).toEqual({ type: 'boolean' })
+          for (const field of ['dynamic_price_consent', 'grid_agreement_holder']) {
+            expect(request.required ?? []).not.toContain(field)
+            delete request.properties[field]
+          }
+        }
+        // AVT-087, AVT-091, AVT-094 (documentation 2026-12-19.1): optional answer fields.
+        if (name === 'website-integration-v1' && schema === 'WebsiteCustomerApplicationData') {
+          for (const field of ['portal_references', 'grid_agreement', 'dynamic_price_consent']) {
+            expect(actual.properties).toHaveProperty(field)
+            expect((actual as { required?: string[] }).required ?? []).not.toContain(field)
+            delete actual.properties![field]
+          }
+        }
+        // AVT-100 and AVT-090 (documentation 2026-12-19.1): optional contract fields.
+        if (name === 'customer-portal-v1' && schema === 'CustomerContract') {
+          expect((actual.properties!.start_date_basis as { enum: string[] }).enum).toEqual(['actual', 'confirmed', 'planned', 'requested'])
+          for (const field of ['start_date_basis', 'facility_reference']) {
+            expect((actual as { required?: string[] }).required ?? []).not.toContain(field)
+            delete actual.properties![field]
+          }
+        }
         // Same release: the optional earliest_start result and the discount period on a quote's discount line.
         if (name === 'website-integration-v1' && schema === 'WebsiteQuoteData') {
           expect(actual.properties!.earliest_start).toEqual({ $ref: '#/components/schemas/WebsiteQuoteEarliestStart' })

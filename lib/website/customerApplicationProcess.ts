@@ -18,7 +18,9 @@ import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pric
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
-import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, ensureWebsitePoaPdfArchive, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
+import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, ensureWebsitePoaPdfArchive, persistCustomerLegalAcceptances, readWebsitePortalReferences, recordWebsiteGridAgreementDeclaration, websiteApplicationLegalInputs, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
+import { WEBSITE_DYNAMIC_PRICE_CONSENT_FIELD, checkWebsiteDynamicPriceConsent, recordWebsiteDynamicPriceConsent, websiteDynamicPriceRiskInformation } from "@/lib/pricing/dynamicPriceConsent";
+import { stockholmDateForInstant } from "@/lib/time/stockholm";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboarding";
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
@@ -741,6 +743,29 @@ export async function processWebsiteCustomerApplication(input: {
       });
     }
 
+    // AVT-094: an offer with a dynamic price (quarter-hour or hourly) needs the
+    // customer's separate consent after the risk information, also when bought
+    // on the website. Checked before anything is created; stored before the
+    // signature (recordWebsiteDynamicPriceConsent).
+    const avtLegalInputs = websiteApplicationLegalInputs(input.rawBody);
+    const dynamicPriceConsentCheck = checkWebsiteDynamicPriceConsent({
+      contractType: publicOffer?.contract_type ?? clean(body.contract?.contract_type) ?? null,
+      consent: avtLegalInputs.dynamicPriceConsent,
+    });
+    if (dynamicPriceConsentCheck.required && !dynamicPriceConsentCheck.ok) {
+      throw new WebsiteApplicationError({
+        message: dynamicPriceConsentCheck.code === "dynamic_price_consent_outdated"
+          ? "Samtycket till dynamiskt pris gäller en annan risktext än den som gäller nu. Visa den aktuella risktexten och be om samtycke igen."
+          : "Avtalet har dynamiskt elpris (kvarts- eller timpris). Kunden måste särskilt samtycka efter information om riskerna.",
+        status: 422,
+        code: dynamicPriceConsentCheck.code,
+        field: WEBSITE_DYNAMIC_PRICE_CONSENT_FIELD,
+        stage: "legal_acceptance",
+        hint: "Visa risktexten i details.risk_information och skicka dynamic_price_consent = { accepted: true, risk_information_version } med versionen i details.",
+        details: websiteDynamicPriceRiskInformation(),
+      });
+    }
+
     applicationNumber = await stage("application_record_create", () =>
       reserveApplicationNumber(input.client.company_id),
     );
@@ -1253,6 +1278,35 @@ export async function processWebsiteCustomerApplication(input: {
     let legalAcceptanceIds: Record<string, string> = {};
 
     if (contract && publicOffer && selectedOfferReference) {
+      // AVT-094 and AVT-091: the separate dynamic-price consent and the
+      // customer's grid-agreement declaration are stored before the binding
+      // signature, bound to this company, customer, contract and application.
+      const signingContractId = contract.id;
+      const legalDay = stockholmDateForInstant(new Date(agreementAcceptedAt));
+      const dynamicPriceConsentOutcome = await stage("legal_acceptance", () =>
+        recordWebsiteDynamicPriceConsent({
+          companyId: input.client.company_id,
+          customerId: resolvedCustomerResult.customer.id,
+          contractId: signingContractId,
+          applicationId: application.id,
+          consent: websiteApplicationLegalInputs(input.rawBody).dynamicPriceConsent,
+          today: legalDay,
+        }),
+      );
+      responsePayload.dynamic_price_consent_status = dynamicPriceConsentOutcome === "not_required" ? "not_required" : "recorded";
+      if (dynamicPriceConsentOutcome !== "not_required") {
+        responsePayload.dynamic_price_risk_information_version = websiteDynamicPriceRiskInformation().risk_information_version;
+      }
+      responsePayload.grid_agreement_status = await stage("legal_acceptance", () =>
+        recordWebsiteGridAgreementDeclaration({
+          companyId: input.client.company_id,
+          customerId: resolvedCustomerResult.customer.id,
+          contractId: signingContractId,
+          meteringPointId: meteringPoint?.id ?? null,
+          declared: websiteApplicationLegalInputs(input.rawBody).gridAgreementHolder,
+          today: legalDay,
+        }),
+      );
       const signatureResult = await stage("legal_acceptance", () =>
         finalizeWebsiteContractSignature({
           companyId: input.client.company_id,
@@ -1278,6 +1332,15 @@ export async function processWebsiteCustomerApplication(input: {
         contract.signature_snapshot_sha256 ?? null;
       responsePayload.public_contract_offer_id = publicOffer.id;
       responsePayload.offer_reference = selectedOfferReference;
+      // AVT-087: the stored references the customer portal API uses for this contract and facility.
+      responsePayload.portal_references = await stage("legal_acceptance", () =>
+        readWebsitePortalReferences({
+          companyId: input.client.company_id,
+          customerId: resolvedCustomerResult.customer.id,
+          contractId: contract?.id ?? null,
+          siteId: site?.id ?? null,
+        }),
+      );
     } else {
       legalAcceptanceIds = await stage("legal_acceptance", () =>
         persistCustomerLegalAcceptances({

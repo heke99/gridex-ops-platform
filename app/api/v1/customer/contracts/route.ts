@@ -6,7 +6,7 @@ import {
   logCustomerPortalSuccess,
   requireCustomerPortalApiContext,
 } from '@/lib/customer-portal/externalApi'
-import { listPortalContractsPage, portalContextFromResolved } from '@/lib/customer-portal/apiData'
+import { listPortalContractsPage, loadPortalReferenceLinks, portalContextFromResolved } from '@/lib/customer-portal/apiData'
 import {
   contractResponseOptions,
   publicPageInput,
@@ -28,11 +28,18 @@ export const dynamic = 'force-dynamic'
       customerNumber: context.identity.customer_number,
       provider: context.identity.provider,
     })
-    const page = await listPortalContractsPage(portalContext, publicPageInput(request.nextUrl.searchParams))
+    // AVT-087/AVT-090/AVT-100 (2026-12-19.1): the stored references link each
+    // contract to its facility, and ?facility_reference= pages one facility's history.
+    // Without a facility the page (and its cursor check) comes before any other read.
+    const facilityReference = request.nextUrl.searchParams.get('facility_reference')?.trim() || null
+    const pageInput = publicPageInput(request.nextUrl.searchParams)
+    let links = facilityReference ? await loadPortalReferenceLinks(portalContext) : null
+    const page = await listPortalContractsPage(portalContext, pageInput, undefined, links ?? undefined, facilityReference)
+    links ??= await loadPortalReferenceLinks(portalContext)
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: page.items.length })
     const { includeStartDates, separateVariableFee, headers } = contractResponseOptions(request)
     return customerPortalJson({
-      data: page.items.map((row) => publicPortalContract(context.client.company_id, row, includeStartDates, separateVariableFee)),
+      data: page.items.map((row) => publicPortalContract(context.client.company_id, row, includeStartDates, separateVariableFee, links)),
       page: page.page,
     }, { headers })
   } catch (error) {

@@ -269,9 +269,134 @@ function documentSyncPoaValidity(spec) {
   appendDescription(sync.responses?.['422'], SYNC_VALIDITY_422, '/api/v1/customer/sync 422', SYNC_VALIDITY_422_BEFORE)
 }
 
+// ------------------------------------------------- AVT-087, 089, 090, 091, 094, 100 (Ops part, 2026-12-19)
+// lib/website/customerApplicationLegal.ts, lib/pricing/dynamicPriceConsent.ts and the application route
+// (website); lib/customer-portal/publicDto.ts, apiData.ts and the contracts, powers-of-attorney and
+// portal-bundle routes (customer portal). Every field is optional and additive.
+const REFERENCE = { type: 'string', pattern: '^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$' }
+const NULLABLE_REFERENCE = { ...REFERENCE, type: ['string', 'null'] }
+const PORTAL_REFERENCES = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['contract_reference', 'facility_reference'],
+  description: 'AVT-087: the stored references the customer portal API uses for the same contract and facility: contract_reference equals data[].contract_reference of GET /api/v1/customer/contracts and customer_contract_reference of POST /api/v1/customer/move-out; facility_reference equals data[].facility_reference of GET /api/v1/customer/sites. Null when the resource is not linked.',
+  properties: {
+    contract_reference: NULLABLE_REFERENCE,
+    facility_reference: NULLABLE_REFERENCE,
+  },
+}
+const DYNAMIC_PRICE_RISK_DETAILS = 'details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order).'
+const WEBSITE_DYNAMIC_PRICE_422 = `dynamic_price_consent_required: the offer has a dynamic price (quarter-hour or hourly) and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; ${DYNAMIC_PRICE_RISK_DETAILS} Nothing is signed.`
+const WEBSITE_LEGAL_INPUTS = {
+  dynamic_price_consent: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['accepted', 'risk_information_version'],
+    description: 'AVT-094: optional. The separate consent to a dynamic price (quarter-hour or hourly), given after the risk information. Required for an offer with a dynamic price, ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application.',
+    properties: {
+      accepted: { type: 'boolean', const: true },
+      risk_information_version: { type: 'string', description: 'The version of the risk text shown, as in details.risk_information_version.' },
+      risk_text_sha256: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Optional. SHA-256 of the risk text shown; must equal the current text when sent.' },
+    },
+  },
+  grid_agreement_holder: {
+    type: 'boolean',
+    description: 'AVT-091: optional. True when the customer declares that they hold, or at the same time get, the grid agreement for the facility. Stored as evidence (customer declaration) before the signature. The grid owner\'s review of the switch remains the authority; nothing is blocked without it.',
+  },
+}
+const WEBSITE_APPLICATION_ADDITIONS = {
+  portal_references: PORTAL_REFERENCES,
+  grid_agreement: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['status'],
+    description: 'AVT-091: whether the customer declared holding the grid agreement for the facility with this purchase.',
+    properties: { status: { type: 'string', enum: ['customer_declared', 'not_declared'] } },
+  },
+  dynamic_price_consent: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['status', 'risk_information_version'],
+    description: 'AVT-094: recorded when the offer has a dynamic price and the separate consent was stored; not_required otherwise.',
+    properties: {
+      status: { type: 'string', enum: ['recorded', 'not_required'] },
+      risk_information_version: { type: ['string', 'null'] },
+    },
+  },
+}
+
+function documentWebsiteApplicationAdditions(spec) {
+  const data = spec.components?.schemas?.WebsiteCustomerApplicationData
+  if (!data?.properties?.contract_reference) throw new Error('WebsiteCustomerApplicationData missing')
+  for (const [key, schema] of Object.entries(WEBSITE_APPLICATION_ADDITIONS)) data.properties[key] = structuredClone(schema)
+  for (const key of ['contract_reference', 'facility_reference']) {
+    const note = 'A derived reference of this answer; the customer portal API uses portal_references.' + (key === 'contract_reference' ? 'contract_reference.' : 'facility_reference (GET /api/v1/customer/contracts also accepts this one as facility_reference).')
+    data.properties[key].description = note
+  }
+  const request = spec.components?.schemas?.CustomerApplicationRequest
+  if (!request?.properties || request.additionalProperties !== false) throw new Error('CustomerApplicationRequest missing')
+  for (const [key, schema] of Object.entries(WEBSITE_LEGAL_INPUTS)) request.properties[key] = structuredClone(schema)
+  const application = spec.paths['/api/v1/website/customer-applications']?.post
+  appendDescription(application?.responses?.['422'], WEBSITE_DYNAMIC_PRICE_422, 'customer-applications 422')
+}
+
+const START_DATE_BASIS = {
+  type: 'string',
+  enum: ['actual', 'confirmed', 'planned', 'requested'],
+  description: 'AVT-100: which date start_date is: actual (supply started), confirmed (start confirmed), planned (agreed start) or requested (only requested, not yet confirmed). Absent when start_date is null.',
+}
+const CONTRACT_FACILITY = { ...NULLABLE_REFERENCE, description: 'AVT-090: data[].facility_reference of GET /api/v1/customer/sites for the facility the contract is for; null when the contract names no facility of the customer.' }
+const ASSIGNMENTS = ['supplier_switch', 'move_out', 'information_only']
+const POA_ADDITIONS = {
+  assignment: { type: 'string', enum: ASSIGNMENTS, description: 'AVT-089: what the fullmakt is for, from the signed scopes (the scope before signing): a supplier switch, a move-out, or only getting information. Absent when the scopes name no purpose.' },
+  heading: { type: 'string', description: 'AVT-089: the heading to show for the assignment, in Swedish: Fullmakt för leverantörsbyte, Fullmakt för utflyttning or Fullmakt för inhämtning av uppgifter. Present with assignment.' },
+  portal_references: PORTAL_REFERENCES,
+  covered_facility_references: { type: 'array', items: REFERENCE, description: 'AVT-090: the customer\'s facilities (data[].facility_reference of GET /api/v1/customer/sites) the fullmakt applies to: its own facility when bound to one, otherwise all of the customer\'s facilities in the organization. Every use is still bound to one facility.' },
+}
+const FACILITY_FILTER = {
+  name: 'facility_reference',
+  in: 'query',
+  required: false,
+  schema: REFERENCE,
+  description: 'AVT-100: only the contracts of this facility, paged the same way: data[].facility_reference of GET /api/v1/customer/sites, or the facility_reference of the website application answer. An unknown facility returns 404 facility_not_found. Send the same filter with the cursor.',
+}
+const CONTRACTS_404 = 'facility_not_found: facility_reference does not name a facility of the verified customer.'
+const BUNDLE_NOTE = 'Contracts carry start_date_basis and facility_reference, powers of attorney assignment, heading, portal_references and covered_facility_references, and applications portal_references, as in the list endpoints (2026-12-19.1). The references are linked only when contracts and sites were both read.'
+
+function documentPortalReferences(spec) {
+  const contract = spec.components?.schemas?.CustomerContract
+  if (!contract?.properties?.start_date || contract.additionalProperties !== false) throw new Error('CustomerContract missing')
+  const properties = {}
+  for (const [key, value] of Object.entries(contract.properties)) {
+    if (key === 'start_date_basis' || key === 'facility_reference') continue
+    properties[key] = value
+    if (key === 'start_date') {
+      properties.start_date_basis = structuredClone(START_DATE_BASIS)
+      properties.facility_reference = structuredClone(CONTRACT_FACILITY)
+    }
+  }
+  contract.properties = properties
+  const poa = spec.components?.schemas?.CustomerPowerOfAttorney
+  if (!poa?.properties) throw new Error('CustomerPowerOfAttorney missing')
+  for (const [key, schema] of Object.entries(POA_ADDITIONS)) poa.properties[key] = structuredClone(schema)
+  const list = spec.paths['/api/v1/customer/contracts']?.get
+  if (!list?.parameters) throw new Error('contracts list missing')
+  list.parameters = list.parameters.filter((parameter) => parameter.name !== 'facility_reference')
+  list.parameters.push(structuredClone(FACILITY_FILTER))
+  if (!list.responses['404']) {
+    const template = spec.paths['/api/v1/customer/invoices/{id}']?.get?.responses?.['404']
+    if (!template) throw new Error('404 template missing')
+    list.responses['404'] = { ...structuredClone(template), description: CONTRACTS_404 }
+  }
+  const bundle = spec.paths['/api/v1/customer/portal-bundle']?.get
+  if (!bundle) throw new Error('portal-bundle missing')
+  bundle.description = typeof bundle.description === 'string' && bundle.description.includes(BUNDLE_NOTE) ? bundle.description
+    : [bundle.description, BUNDLE_NOTE].filter(Boolean).join(' ')
+}
+
 const documenters = {
-  'website-integration-v1': [documentWebsitePoaValidity],
-  'customer-portal-v1': [documentInvoiceAmountToPay, documentPortalPoaValidity, documentSyncPoaValidity],
+  'website-integration-v1': [documentWebsitePoaValidity, documentWebsiteApplicationAdditions],
+  'customer-portal-v1': [documentInvoiceAmountToPay, documentPortalPoaValidity, documentSyncPoaValidity, documentPortalReferences],
   'staff-v1': [],
   'poa-archive-v1': [],
 }
