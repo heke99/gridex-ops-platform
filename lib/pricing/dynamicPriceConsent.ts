@@ -13,13 +13,20 @@
 // dynamic_price_consent legal record with channel website_checkout, bound to the
 // contract's offer version and to the application (attemptId), so the trigger
 // accepts the signature and the evidence names the purchase it belongs to.
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+//
+// Owner decision 2026-12-20: the consent is required for every offer whose
+// price or settlement uses quarter-hour (or hourly) values, not only a dynamic
+// contract_type: one rule for all channels, quarterHourPriceConsentRequirement
+// (lib/pricing/quarterHourPriceConsent.ts), checked here against the offer's
+// published price snapshots and repeated by the database trigger.
 import {
   DYNAMIC_PRICE_RISK_INFORMATION,
   DYNAMIC_PRICE_RISK_TEXT_SHA256,
   DYNAMIC_PRICE_RISK_VERSION,
   classifyDynamicPriceConsentEvidence,
+  contractQuarterHourPriceConsentRequirement,
 } from '@/lib/customer-legal/dynamicPriceConsent'
+import { quarterHourPriceConsentRequirement } from '@/lib/pricing/quarterHourPriceConsent'
 import { closeCustomerLegalRecord, recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
@@ -44,26 +51,34 @@ function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 }
 
-/**
- * Checks the separate consent against the offer before anything is stored.
- * Not required for an offer without a dynamic price; then any consent sent is
- * ignored. Required: an object with accepted true and the current risk
- * version (and, when sent, the current text checksum).
- */
-export function checkWebsiteDynamicPriceConsent(input: {
-  contractType: string | null | undefined
-  /** The request's dynamic_price_consent, as sent. */
-  consent: unknown
-}): WebsiteDynamicPriceConsentCheck {
-  if (!isDynamicPriceContract(input.contractType)) return { required: false }
-  const consent = record(input.consent)
-  if (!consent || consent.accepted !== true) return { required: true, ok: false, code: 'dynamic_price_consent_required' }
-  const version = typeof consent.risk_information_version === 'string' ? consent.risk_information_version.trim() : ''
-  const checksum = consent.risk_text_sha256
+function consentCheck(consent: unknown): WebsiteDynamicPriceConsentCheck {
+  const value = record(consent)
+  if (!value || value.accepted !== true) return { required: true, ok: false, code: 'dynamic_price_consent_required' }
+  const version = typeof value.risk_information_version === 'string' ? value.risk_information_version.trim() : ''
+  const checksum = value.risk_text_sha256
   if (version !== DYNAMIC_PRICE_RISK_VERSION || (checksum !== undefined && checksum !== DYNAMIC_PRICE_RISK_TEXT_SHA256)) {
     return { required: true, ok: false, code: version ? 'dynamic_price_consent_outdated' : 'dynamic_price_consent_required' }
   }
   return { required: true, ok: true, riskInformationVersion: version }
+}
+
+/**
+ * Checks the separate consent against the offer before anything is stored.
+ * Not required for an offer priced and settled per month or fixed; then any
+ * consent sent is ignored. Required (quarter-hour or hourly price or
+ * settlement in the type or any published price snapshot): an object with
+ * accepted true and the current risk version (and, when sent, the current
+ * text checksum).
+ */
+export function checkWebsiteDynamicPriceConsent(input: {
+  contractType: string | null | undefined
+  /** The offer's published price snapshots (pricing_snapshot, canonical_pricing_snapshot). */
+  pricingSnapshots?: readonly unknown[]
+  /** The request's dynamic_price_consent, as sent. */
+  consent: unknown
+}): WebsiteDynamicPriceConsentCheck {
+  if (!quarterHourPriceConsentRequirement({ contractType: input.contractType, pricingSnapshots: input.pricingSnapshots }).required) return { required: false }
+  return consentCheck(input.consent)
 }
 
 type ConsentRow = { id: string; customer_id?: string | null; details?: Record<string, unknown> | null; closed_at?: string | null }
@@ -92,15 +107,24 @@ export async function recordWebsiteDynamicPriceConsent(input: {
   applicationId: string
   consent: unknown
   today: string
+  /** The offer's published price snapshots the purchase was checked against. */
+  pricingSnapshots?: readonly unknown[]
 }): Promise<'not_required' | 'recorded' | 'existing'> {
-  const { data, error } = await tenantSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type,contract_publication_version_id')
+  const { data, error } = await tenantSelect(input.companyId, 'customer_contracts',
+    'id,customer_id,contract_type,contract_publication_version_id,price_snapshot,price_plan_version_id,contract_price_snapshot_id')
     .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
   if (error) throw error
-  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null; contract_publication_version_id?: string | null } | null
+  const contract = data as {
+    id?: string; customer_id?: string; contract_type?: string | null; contract_publication_version_id?: string | null
+    price_snapshot?: unknown; price_plan_version_id?: string | null; contract_price_snapshot_id?: string | null
+  } | null
   if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) {
     throw new Error('dynamic_price_consent_contract_not_in_company')
   }
-  const check = checkWebsiteDynamicPriceConsent({ contractType: contract.contract_type, consent: input.consent })
+  // The stored contract decides, read in the company like the database trigger.
+  const requirement = await contractQuarterHourPriceConsentRequirement(input.companyId, contract, input.pricingSnapshots ?? [])
+  if (!requirement.required) return 'not_required'
+  const check = consentCheck(input.consent)
   if (!check.required) return 'not_required'
   if (!check.ok) throw new Error(check.code)
   const offerVersion = typeof contract.contract_publication_version_id === 'string' && contract.contract_publication_version_id

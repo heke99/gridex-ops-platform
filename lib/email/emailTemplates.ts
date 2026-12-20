@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { quarterHourPriceConsentSummary, type QuarterHourPriceConsentDocument } from '@/lib/customer-contracts/contractDocumentTerms'
 import { EMAIL_TEMPLATE_VARIABLES } from './eventVariableContracts'
 import { validateEmailTemplateVariableContract } from './templateRenderer'
 
@@ -226,6 +227,22 @@ export const SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS = {
  */
 export const SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE =
   'Det fullständiga avtalet med villkor finns som PDF i ett separat mejl med rubriken "Ditt avtal och dina villkor". Spara det mejlet.'
+
+/**
+ * Owner decision 2026-12-20: the summary, package and confirmation mails always
+ * name the consent to quarter-hour pricing (risk information version and time).
+ * Every default template of the three deliveries uses {{legal_versions_summary}},
+ * so the consent is added to that value: a saved company template that kept the
+ * variable shows it without its text being changed. No trailing period; the
+ * templates add their own.
+ */
+export function legalVersionsSummaryWithPriceConsent(
+  summary: string | null | undefined,
+  consent: QuarterHourPriceConsentDocument | null | undefined,
+): string {
+  const consentText = quarterHourPriceConsentSummary(consent)
+  return [summary?.trim() || null, consentText].filter(Boolean).join('. ')
+}
 
 const DEFAULT_BY_KEY = new Map(DEFAULT_EMAIL_TEMPLATES.map((template) => [template.template_key, template]))
 

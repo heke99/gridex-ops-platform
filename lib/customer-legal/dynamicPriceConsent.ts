@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { closeCustomerLegalRecord, recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { quarterHourPriceConsentRequirement, type QuarterHourPriceConsentRequirement } from '@/lib/pricing/quarterHourPriceConsent'
 
 export const DYNAMIC_PRICE_RISK_LABEL = 'dynpris-risk-2026-12'
 
@@ -46,7 +47,7 @@ export const DYNAMIC_PRICE_RISK_VERSION = dynamicPriceRiskVersion(DYNAMIC_PRICE_
 
 export type DynamicPriceConsentChannel = 'online_signing' | 'staff_confirmed_signed_agreement'
 
-export const STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE = 'Avtal med tim- eller kvartspris: bekräfta att kunden har samtyckt till dynamiskt pris i det signerade avtalet.'
+export const STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE = 'Avtal med kvartspris eller timpris (pris eller avräkning per kvart eller timme): bekräfta att kunden har samtyckt till kvartspris i det signerade avtalet.'
 
 export class DynamicPriceConsentRequiredError extends Error {
   constructor() { super('dynamic_price_consent_required') }
@@ -93,9 +94,82 @@ async function readContractInCompany(companyId: string, contractId: string, cust
   const { data, error } = await scopedSelect(companyId, 'customer_contracts', '*')
     .eq('id', contractId).eq('customer_id', customerId).maybeSingle()
   if (error) throw error
-  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null; contract_publication_version_id?: string | null } | null
+  const contract = data as ConsentContract | null
   if (!contract || contract.id !== contractId || contract.customer_id !== customerId) throw new Error('dynamic_price_consent_contract_not_in_company')
   return contract
+}
+
+type ConsentContract = {
+  id?: string
+  customer_id?: string
+  contract_type?: string | null
+  contract_publication_version_id?: string | null
+  price_snapshot?: unknown
+  price_plan_version_id?: string | null
+  contract_price_snapshot_id?: string | null
+}
+
+async function snapshotJson(companyId: string, table: 'price_plan_versions' | 'contract_price_snapshots', id: string | null | undefined): Promise<unknown> {
+  if (typeof id !== 'string' || !id) return null
+  const { data, error } = await scopedSelect(companyId, table, 'id,snapshot_json').eq('id', id).maybeSingle()
+  if (error) throw error
+  return (data as { snapshot_json?: unknown } | null)?.snapshot_json ?? null
+}
+
+/**
+ * The owner's rule (2026-12-20) for one stored contract, read in its company:
+ * its type, its own price_snapshot, its price plan version's snapshot and its
+ * frozen price snapshot, the same sources as the database trigger
+ * gridex_require_dynamic_price_consent_v1 (20261219700000).
+ */
+export async function contractQuarterHourPriceConsentRequirement(
+  companyId: string,
+  contract: ConsentContract,
+  extraSnapshots: readonly unknown[] = [],
+): Promise<QuarterHourPriceConsentRequirement> {
+  const [plan, frozen] = await Promise.all([
+    snapshotJson(companyId, 'price_plan_versions', contract.price_plan_version_id),
+    snapshotJson(companyId, 'contract_price_snapshots', contract.contract_price_snapshot_id),
+  ])
+  return quarterHourPriceConsentRequirement({
+    contractType: contract.contract_type ?? null,
+    pricingSnapshots: [contract.price_snapshot ?? null, plan, frozen, ...extraSnapshots],
+  })
+}
+
+export type QuarterHourPriceConsentEvidence = {
+  riskInformationVersion: string
+  /** When the consent was recorded (ISO); the consent is stored right before the signature. */
+  consentedAt: string
+  channel: string | null
+}
+
+/**
+ * The stored consent the contract documents show (version and time). Only an
+ * open record for this company, customer and contract with a checksummed risk
+ * version counts; null when the contract has none (for example an older
+ * contract signed before the rule, or one that does not need it).
+ */
+export async function readQuarterHourPriceConsentEvidence(input: {
+  companyId: string
+  customerId: string
+  contractId: string
+}): Promise<QuarterHourPriceConsentEvidence | null> {
+  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,customer_id,details,closed_at,created_at')
+    .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null)
+  if (error) throw error
+  const rows = ((data ?? []) as unknown as Array<ConsentRecord & { created_at?: string | null }>)
+    .filter((row) => row.customer_id === input.customerId)
+    .map((row) => ({ details: (row.details ?? {}) as Record<string, unknown>, createdAt: typeof row.created_at === 'string' ? row.created_at : null }))
+    .filter((row) => typeof row.details.riskInformationVersion === 'string' && String(row.details.riskInformationVersion).includes('+sha256:') && row.createdAt)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  const latest = rows[0]
+  if (!latest) return null
+  return {
+    riskInformationVersion: String(latest.details.riskInformationVersion),
+    consentedAt: latest.createdAt as string,
+    channel: typeof latest.details.channel === 'string' ? latest.details.channel : null,
+  }
 }
 
 async function openConsents(companyId: string, contractId: string): Promise<ConsentRecord[]> {
@@ -126,13 +200,23 @@ export async function ensureDynamicPriceConsentForSigning(input: {
   /** Who recorded the consent (audit actor); null for the customer's own online signing. */
   actorUserId?: string | null
   channel?: DynamicPriceConsentChannel
+  /** Price snapshots the signing shows besides the stored ones (e.g. the signing receipt's frozen snapshot). */
+  pricingSnapshots?: readonly unknown[]
 }): Promise<'not_required' | 'recorded' | 'existing'> {
-  if (!isDynamicPriceContract(input.contractType)) return 'not_required'
-  if (!input.accepted || input.riskInformationVersion !== DYNAMIC_PRICE_RISK_VERSION
-    || (input.riskTextSha256 != null && input.riskTextSha256 !== DYNAMIC_PRICE_RISK_TEXT_SHA256)) {
-    throw new DynamicPriceConsentRequiredError()
-  }
+  const consentValid = input.accepted && input.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION
+    && (input.riskTextSha256 == null || input.riskTextSha256 === DYNAMIC_PRICE_RISK_TEXT_SHA256)
+  // A dynamic contract type needs the consent whatever its snapshots say.
+  if (isDynamicPriceContract(input.contractType) && !consentValid) throw new DynamicPriceConsentRequiredError()
   const contract = await readContractInCompany(input.companyId, input.contractId, input.customerId)
+  // Owner decision 2026-12-20: also every contract priced or settled per quarter-hour (or hour).
+  // The caller's contract type stays the type of the signing (as before); the stored price
+  // snapshots add the per-interval rule. The database trigger checks the stored row itself.
+  const signing = { ...contract, contract_type: input.contractType ?? contract.contract_type ?? null }
+  if (!isDynamicPriceContract(input.contractType)
+    && !(await contractQuarterHourPriceConsentRequirement(input.companyId, signing, input.pricingSnapshots ?? [])).required) {
+    return 'not_required'
+  }
+  if (!consentValid) throw new DynamicPriceConsentRequiredError()
   const channel = input.channel ?? 'online_signing'
   const offerVersion = typeof contract.contract_publication_version_id === 'string' && contract.contract_publication_version_id
     ? contract.contract_publication_version_id : null
@@ -187,11 +271,7 @@ export async function confirmStaffDynamicPriceConsentForImport(input: {
   today: string
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!input.actorUserId) throw new Error('dynamic_price_consent_actor_required')
-  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type')
-    .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
-  if (error) throw error
-  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null } | null
-  if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) throw new Error('dynamic_price_consent_contract_not_in_company')
+  const contract = await readContractInCompany(input.companyId, input.contractId, input.customerId)
   return ensureDynamicPriceConsentForSigning({
     companyId: input.companyId, customerId: input.customerId, contractId: input.contractId, contractType: contract.contract_type ?? null,
     accepted: input.confirmed === true, riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: input.today,

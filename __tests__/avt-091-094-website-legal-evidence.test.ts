@@ -83,7 +83,8 @@ beforeAll(async () => {
       metadata jsonb NOT NULL DEFAULT '{}');
     CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid NOT NULL, status text,
       withdrawal_deadline_at timestamptz, actual_start_at timestamptz, contract_type text NOT NULL DEFAULT 'variable_monthly', ends_at timestamptz,
-      contract_publication_version_id uuid, metadata jsonb NOT NULL DEFAULT '{}');
+      contract_publication_version_id uuid, metadata jsonb NOT NULL DEFAULT '{}',
+      price_snapshot jsonb, price_plan_version_id uuid, contract_price_snapshot_id uuid);
     CREATE TABLE public.customer_operation_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, customer_site_id uuid,
       metering_point_id uuid, job_type text NOT NULL, status text, payload jsonb NOT NULL DEFAULT '{}');
     CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, quality_status text);

@@ -3,11 +3,13 @@
 // G2-DYNPRIS-SAMTYCKE (ägarbeslut): vid import av ett redan signerat avtal med
 // tim- eller kvartspris bekräftar personalen att det signerade avtalet innehåller
 // kundens samtycke. Rutan visas bara för sådana avtal; servern validerar den.
+// Ägarbeslut 2026-12-20: samma regel som alla kanaler (requiresQuarterHourPriceConsent),
+// alltså även ett erbjudande vars pris eller avräkning är per kvart enligt prisunderlaget.
 import { useEffect, useRef, useState } from "react";
-import { isDynamicPriceContract } from "@/lib/customer-legal/obligations";
+import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
 
 export const STAFF_DYNAMIC_PRICE_CONSENT_LABEL =
-  "Kunden har samtyckt till dynamiskt pris i det signerade avtalet";
+  "Kunden har samtyckt till kvartspris (dynamiskt elpris) i det signerade avtalet";
 
 export function DynamicPriceConsentField(props: {
   name: string;
@@ -19,11 +21,13 @@ export function DynamicPriceConsentField(props: {
   /** Offer select and the contract type of each offer id. */
   offerFieldName?: string;
   offerTypes?: Record<string, string>;
+  /** Offer id -> whether its published price snapshots need the consent (server-side rule). */
+  offerPriceConsent?: Record<string, boolean>;
   error?: string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [dynamic, setDynamic] = useState(isDynamicPriceContract(props.contractType ?? null));
-  const { contractType, typeFieldNames, offerFieldName, offerTypes } = props;
+  const [dynamic, setDynamic] = useState(requiresQuarterHourPriceConsent({ contractType: props.contractType ?? null }));
+  const { contractType, typeFieldNames, offerFieldName, offerTypes, offerPriceConsent } = props;
 
   useEffect(() => {
     const form = ref.current?.closest("form");
@@ -35,16 +39,15 @@ export function DynamicPriceConsentField(props: {
         const value = data.get(name);
         if (typeof value === "string" && value) { type = value; break; }
       }
-      if (!type && offerFieldName) {
-        const offer = data.get(offerFieldName);
-        if (typeof offer === "string" && offer) type = offerTypes?.[offer] ?? null;
-      }
-      setDynamic(isDynamicPriceContract(type));
+      const offer = offerFieldName ? data.get(offerFieldName) : null;
+      const offerId = typeof offer === "string" && offer ? offer : null;
+      if (!type && offerId) type = offerTypes?.[offerId] ?? null;
+      setDynamic(requiresQuarterHourPriceConsent({ contractType: type }) || (offerId ? offerPriceConsent?.[offerId] === true : false));
     };
     read();
     form.addEventListener("change", read);
     return () => form.removeEventListener("change", read);
-  }, [contractType, typeFieldNames, offerFieldName, offerTypes]);
+  }, [contractType, typeFieldNames, offerFieldName, offerTypes, offerPriceConsent]);
 
   return (
     <div ref={ref} className="md:col-span-2">

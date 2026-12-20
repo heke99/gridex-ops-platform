@@ -51,7 +51,8 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
     '/contract': {
       post: {
         summary: 'Create contract',
-        description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included; it covers the same as an uploaded power of attorney (see power_of_attorney.purposes in the response). The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable.',
+        description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included; it covers the same as an uploaded power of attorney (see power_of_attorney.purposes in the response). The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable. '
+          + 'The contract is created unsigned. When the offer\'s price or settlement uses quarter-hour (or hourly) values, whatever its contract type, the customer gives the separate consent to quarter-hour pricing after the risk information when signing; a signed contract without it is refused (422 dynamic_price_consent_required). The signed contract and its confirmation show the consent with the risk information version and the time it was given.',
         parameters: [idempotencyHeader],
         requestBody: {
           required: true,

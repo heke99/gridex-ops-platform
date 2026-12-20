@@ -145,3 +145,51 @@ export function contractConfirmationPdfNote(poaScopes: readonly string[] | null 
   const purposes = poaPurposeSentence(poaScopes)
   return `Din avtalsbekräftelse och din fullmakt bifogas som PDF-filer.${purposes ? ` ${purposes}` : ''}`
 }
+
+/**
+ * Owner decision 2026-12-20: the consent to quarter-hour pricing is always in
+ * the contract documents (PDF, signing page, summary and confirmation mails),
+ * with the version of the risk information and the time of consent.
+ */
+export type QuarterHourPriceConsentDocument = {
+  /** The risk information version the customer consented to (label + text checksum). */
+  riskInformationVersion: string
+  /** When the consent was given (ISO instant). */
+  consentedAt: string
+}
+
+/** An instant as Swedish date and time in Europe/Stockholm, e.g. "20 december 2026 kl. 10:15"; null when unreadable. */
+export function swedishDateTime(value: string | null | undefined): string | null {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) return null
+  const instant = new Date(text)
+  if (Number.isNaN(instant.getTime())) return null
+  const day = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeZone: 'Europe/Stockholm' }).format(instant)
+  const time = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm' }).format(instant)
+  return `${day} kl. ${time}`
+}
+
+export const QUARTER_HOUR_PRICE_CONSENT_DOCUMENT_HEADING = 'SAMTYCKE TILL KVARTSPRIS'
+
+export const QUARTER_HOUR_PRICE_CONSENT_GIVEN_TEXT =
+  'Du samtyckte särskilt till avtalet med kvartspris (dynamiskt elpris) efter att ha fått information om riskerna: priset följer elbörsens pris för varje kvart eller timme och kan ändras kraftigt.'
+
+/** The consent paragraph of the agreement PDF; null when no consent is recorded. */
+export function quarterHourPriceConsentText(consent: QuarterHourPriceConsentDocument | null | undefined): string[] | null {
+  const version = consent?.riskInformationVersion?.trim()
+  const at = swedishDateTime(consent?.consentedAt)
+  if (!version || !at) return null
+  return [
+    QUARTER_HOUR_PRICE_CONSENT_GIVEN_TEXT,
+    `Samtycket lämnades ${at} (svensk tid).`,
+    `Riskinformationens version: ${version}`,
+  ]
+}
+
+/** One sentence for the summary and confirmation mails ({{legal_versions_summary}}); null when no consent is recorded. */
+export function quarterHourPriceConsentSummary(consent: QuarterHourPriceConsentDocument | null | undefined): string | null {
+  const version = consent?.riskInformationVersion?.trim()
+  const at = swedishDateTime(consent?.consentedAt)
+  if (!version || !at) return null
+  return `Samtycke till kvartspris (dynamiskt elpris): lämnat ${at} efter riskinformation version ${version}`
+}

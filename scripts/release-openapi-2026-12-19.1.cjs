@@ -19,6 +19,10 @@
 //   sync also for the older valid_to, and the default 12-month period when no validity is sent.
 //   A retry with the same idempotency key replays its original answer. Earlier wordings are
 //   replaced in place, not appended.
+// - Quarter-hour price consent (owner decision 2026-12-20): the website's dynamic_price_consent is
+//   required for every offer whose price or settlement uses quarter-hour (or hourly) values, whatever
+//   its contract type, and is shown in the signed contract and its confirmation. The earlier 422
+//   wording is replaced in place.
 // - Staff and POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
 // immutable artifact is preserved byte for byte. Idempotent: running it again on the prepared
@@ -286,13 +290,17 @@ const PORTAL_REFERENCES = {
   },
 }
 const DYNAMIC_PRICE_RISK_DETAILS = 'details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order).'
-const WEBSITE_DYNAMIC_PRICE_422 = `dynamic_price_consent_required: the offer has a dynamic price (quarter-hour or hourly) and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; ${DYNAMIC_PRICE_RISK_DETAILS} Nothing is signed.`
+// Owner decision 2026-12-20: the consent is required for every offer whose price or settlement uses
+// quarter-hour (or hourly) values, whatever its contract type; it is printed in the contract and the
+// confirmation. The earlier wording (dynamic price only) is replaced in place.
+const WEBSITE_DYNAMIC_PRICE_422_BEFORE = [`dynamic_price_consent_required: the offer has a dynamic price (quarter-hour or hourly) and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; ${DYNAMIC_PRICE_RISK_DETAILS} Nothing is signed.`]
+const WEBSITE_DYNAMIC_PRICE_422 = `dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; ${DYNAMIC_PRICE_RISK_DETAILS} Nothing is signed.`
 const WEBSITE_LEGAL_INPUTS = {
   dynamic_price_consent: {
     type: 'object',
     additionalProperties: false,
     required: ['accepted', 'risk_information_version'],
-    description: 'AVT-094: optional. The separate consent to a dynamic price (quarter-hour or hourly), given after the risk information. Required for an offer with a dynamic price, ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application.',
+    description: 'AVT-094: the separate consent to quarter-hour pricing, given after the risk information. Required for every offer whose price or settlement uses quarter-hour (or hourly) values, whatever its contract type (owner decision 2026-12-20); ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application; the signed contract and its confirmation show the consent with the risk information version and the time it was given.',
     properties: {
       accepted: { type: 'boolean', const: true },
       risk_information_version: { type: 'string', description: 'The version of the risk text shown, as in details.risk_information_version.' },
@@ -317,7 +325,7 @@ const WEBSITE_APPLICATION_ADDITIONS = {
     type: 'object',
     additionalProperties: false,
     required: ['status', 'risk_information_version'],
-    description: 'AVT-094: recorded when the offer has a dynamic price and the separate consent was stored; not_required otherwise.',
+    description: 'AVT-094: recorded when the offer\'s price or settlement uses quarter-hour (or hourly) values and the separate consent was stored; not_required otherwise.',
     properties: {
       status: { type: 'string', enum: ['recorded', 'not_required'] },
       risk_information_version: { type: ['string', 'null'] },
@@ -337,7 +345,7 @@ function documentWebsiteApplicationAdditions(spec) {
   if (!request?.properties || request.additionalProperties !== false) throw new Error('CustomerApplicationRequest missing')
   for (const [key, schema] of Object.entries(WEBSITE_LEGAL_INPUTS)) request.properties[key] = structuredClone(schema)
   const application = spec.paths['/api/v1/website/customer-applications']?.post
-  appendDescription(application?.responses?.['422'], WEBSITE_DYNAMIC_PRICE_422, 'customer-applications 422')
+  appendDescription(application?.responses?.['422'], WEBSITE_DYNAMIC_PRICE_422, 'customer-applications 422', WEBSITE_DYNAMIC_PRICE_422_BEFORE)
 }
 
 const START_DATE_BASIS = {

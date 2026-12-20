@@ -1,4 +1,4 @@
-import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
+import { contractQuarterHourPriceConsentRequirement, ensureDynamicPriceConsentForSigning, readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
@@ -9,13 +9,13 @@ import { attemptContractConfirmationDelivery, listDueContractConfirmations, reco
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
 import { agreementLegalSections, renderAgreementPdfAttachment, type AgreementPdfLegalVersion, type PowerOfAttorneyChoice } from "@/lib/customer-contracts/agreementPdf";
-import { contractBillingEndText, contractConfirmationPdfNote, withdrawalRightText, type ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
+import { contractBillingEndText, contractConfirmationPdfNote, withdrawalRightText, type ContractWithdrawalRight, type QuarterHourPriceConsentDocument } from "@/lib/customer-contracts/contractDocumentTerms";
 import { storedPoaScopes } from "@/lib/customers/poaPurposes";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import type { EmailAttachment } from "@/lib/email/providers/types";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
-import { getCompanyEmailTemplate, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE, SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS } from "@/lib/email/emailTemplates";
+import { getCompanyEmailTemplate, legalVersionsSummaryWithPriceConsent, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE, SIGNED_CONTRACT_DELIVERY_TEMPLATE_KEYS } from "@/lib/email/emailTemplates";
 import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
@@ -1001,6 +1001,8 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     ? await readEarlyStartChoice({ companyId: receipt.company_id, contractId: receipt.contract_id, signatureRequestId: receipt.request_id, signedAt: receipt.signed_at })
     : null;
   const earlyStartRequested = lastDay ? earlyStart?.requested === true : null;
+  // Owner decision 2026-12-20: the documents name the recorded consent to quarter-hour pricing.
+  const priceConsent = await signedContractPriceConsent(receipt);
   // An archived original is never rebuilt; it is read back below.
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
@@ -1049,6 +1051,7 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     powerOfAttorney: legalChoices.powerOfAttorney,
     powerOfAttorneyValidity: archivedPoa?.validity ?? null,
     powerOfAttorneyScopes: archivedPoa?.scopes ?? null,
+    quarterHourPriceConsent: priceConsent,
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,
   });
   let pdfBuffer: Buffer;
@@ -1125,11 +1128,56 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
   return {
     documentSha256,
     attachments: [attachment, ...(poaAttachment ? [poaAttachment] : [])],
-    legalVersionsSummary: legalVersionsSummary(legalChoices),
+    legalVersionsSummary: legalVersionsSummaryWithPriceConsent(legalVersionsSummary(legalChoices), priceConsent),
     // Names exactly the attached files; the customer PDF holds no evidence data.
     packageNote: contractConfirmationPdfNote(poaAttachment ? archivedPoa?.scopes ?? [] : null),
     powerOfAttorney: legalChoices.powerOfAttorney,
   };
+}
+
+/**
+ * The recorded consent to quarter-hour pricing for a signed contract, as the
+ * documents print it; null when the contract has none (it did not need one,
+ * or it was signed before consents were recorded).
+ */
+async function signedContractPriceConsent(receipt: OnlineSignatureReceipt): Promise<QuarterHourPriceConsentDocument | null> {
+  const evidence = await readQuarterHourPriceConsentEvidence({
+    companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id,
+  });
+  return evidence ? { riskInformationVersion: evidence.riskInformationVersion, consentedAt: evidence.consentedAt } : null;
+}
+
+/**
+ * Owner decision 2026-12-20, for the signing page: whether this signing needs
+ * the separate consent to quarter-hour pricing. Same rule and sources as
+ * finalizeOnlineContractSignature and the database trigger: the contract type,
+ * the contract's stored price snapshots (read in its company) and the frozen
+ * snapshot the page shows.
+ */
+export async function onlineSignatureRequiresPriceConsent(receipt: OnlineSignatureReceipt): Promise<boolean> {
+  const { data, error } = await tenantSelect(receipt.company_id, "customer_contracts",
+    "id,customer_id,contract_type,price_snapshot,price_plan_version_id,contract_price_snapshot_id")
+    .eq("id", receipt.contract_id).eq("customer_id", receipt.customer_id).maybeSingle();
+  if (error) throw error;
+  const contract = (data ?? { contract_type: receipt.contract_type }) as Parameters<typeof contractQuarterHourPriceConsentRequirement>[1];
+  const requirement = await contractQuarterHourPriceConsentRequirement(receipt.company_id,
+    { ...contract, contract_type: contract.contract_type ?? receipt.contract_type }, [receipt.pricing_snapshot]);
+  return requirement.required;
+}
+
+/**
+ * The signing page's consent block: before signing whether the checkbox is
+ * required; after signing the recorded consent (version and time) it shows.
+ */
+export async function loadOnlineSignaturePriceConsent(receipt: OnlineSignatureReceipt): Promise<{
+  required: boolean;
+  consent: QuarterHourPriceConsentDocument | null;
+}> {
+  if (receipt.signed_at) {
+    const consent = await signedContractPriceConsent(receipt);
+    return { required: consent !== null, consent };
+  }
+  return { required: await onlineSignatureRequiresPriceConsent(receipt), consent: null };
 }
 
 export async function finalizeOnlineContractSignature(input: {
@@ -1158,6 +1206,8 @@ export async function finalizeOnlineContractSignature(input: {
       riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
       signatureRequestId: pending.request_id,
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+      // Owner decision 2026-12-20: also a contract priced or settled per quarter-hour by its snapshot.
+      pricingSnapshots: [pending.pricing_snapshot],
     });
     // Tidig start: the explicit choice is stored before the signature, bound to
     // this attempt. Without a stored request supply waits for the period to end.

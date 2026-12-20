@@ -2633,7 +2633,7 @@
             }
           },
           "422": {
-            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer has a dynamic price (quarter-hour or hourly) and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed.",
+            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12012,7 +12012,7 @@
               "accepted",
               "risk_information_version"
             ],
-            "description": "AVT-094: optional. The separate consent to a dynamic price (quarter-hour or hourly), given after the risk information. Required for an offer with a dynamic price, ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application.",
+            "description": "AVT-094: the separate consent to quarter-hour pricing, given after the risk information. Required for every offer whose price or settlement uses quarter-hour (or hourly) values, whatever its contract type (owner decision 2026-12-20); ignored otherwise. Show the risk text of the version first; the 422 dynamic_price_consent_required carries it in details. Stored before the signature, bound to the contract, its offer version and this application; the signed contract and its confirmation show the consent with the risk information version and the time it was given.",
             "properties": {
               "accepted": {
                 "type": "boolean",
@@ -12654,7 +12654,7 @@
               "status",
               "risk_information_version"
             ],
-            "description": "AVT-094: recorded when the offer has a dynamic price and the separate consent was stored; not_required otherwise.",
+            "description": "AVT-094: recorded when the offer's price or settlement uses quarter-hour (or hourly) values and the separate consent was stored; not_required otherwise.",
             "properties": {
               "status": {
                 "type": "string",
