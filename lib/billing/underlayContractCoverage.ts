@@ -1,6 +1,6 @@
 // Contract coverage and fixed-price binding rules for billing underlays (split from underlayEngine.ts).
 import { hasContractStartDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
-import { addMonthsIso } from "@/lib/customer-contracts/commitment";
+import { contractBindingEndsOn } from "@/lib/customer-contracts/contractTerm";
 import { addDays, instantMicros, localDateBoundary, object, text, type JsonRecord } from "./underlayIntervals";
 
 export function lastIncludedBillingDate(exclusiveEnd: string): string {
@@ -78,9 +78,9 @@ export function fixedPriceBindingEndedReview(
   if (text(contract.ends_at) ?? text(contract.end_date)) return null;
   const bindingMonths = Number(contract.binding_months ?? 0);
   if (!Number.isInteger(bindingMonths) || bindingMonths <= 0) return null;
-  const start = resolveContractStartDate(contract, "confirmed") ?? resolveContractStartDate(contract, "planning");
-  if (!start) return null;
-  const bindingEnd = addMonthsIso(start, bindingMonths);
+  // QB22: the shared binding end; an existing contract keeps its confirmed-then-planned start.
+  const bindingEnd = contractBindingEndsOn(contract, "confirmed_then_planning");
+  if (!bindingEnd) return null;
   const priceFrom = text(snapshot?.valid_from);
   if (priceFrom && priceFrom >= bindingEnd) return null;
   if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;

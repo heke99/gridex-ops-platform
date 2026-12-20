@@ -14,7 +14,7 @@
  * - Notice period: notice_months > 0, or a registered termination whose end date has not passed.
  */
 
-import { resolveContractStartDate } from './operationalDates'
+import { contractBindingEndsOn, contractBindingStartOn } from './contractTerm'
 
 export type CommitmentContract = {
   id: string
@@ -30,6 +30,11 @@ export type CommitmentContract = {
   confirmed_start_date?: string | null
   starts_at?: string | null
   expected_start_at?: string | null
+  grid_owner_confirmed_start_at?: string | null
+  ediel_confirmed_start_at?: string | null
+  requested_start_date?: string | null
+  /** QB22: 'supply_start' for a contract created under the supply-start binding rule. */
+  binding_start_basis?: string | null
 }
 
 export type ContractCommitment = {
@@ -71,12 +76,14 @@ export function todayInStockholm(now = new Date()): string {
 
 export function contractCommitment(contract: CommitmentContract, today = todayInStockholm()): ContractCommitment {
   const committing = COMMITTING_STATUSES.has(String(contract.status ?? ''))
-  const start = resolveContractStartDate(contract, 'planning')
+  // QB22: the shared binding end (a supply-start contract binds from its supply start; an
+  // existing contract keeps the planning start it used before).
+  const start = contractBindingStartOn(contract, 'planning')
   const bindingMonths = Number(contract.binding_months ?? 0)
   const endsOn = isoDay(contract.ends_at)
 
   let bindingEndsOn: string | null = null
-  if (bindingMonths > 0) bindingEndsOn = start ? addMonthsIso(start, bindingMonths) : null
+  if (bindingMonths > 0) bindingEndsOn = contractBindingEndsOn(contract, 'planning')
   const fixedTerm = !isVariableOrSpotContractType(contract.contract_type) && endsOn !== null
   if (fixedTerm && (bindingEndsOn === null || endsOn! > bindingEndsOn)) bindingEndsOn = endsOn
 
