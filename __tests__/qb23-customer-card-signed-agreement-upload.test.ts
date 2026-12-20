@@ -1,0 +1,384 @@
+// Plan §11 (phase 1, avtalsmallar-plan): a manually registered customer's
+// existing unsigned contract gets its signed PDF from the customer card.
+// The real server action and the real canonical import run; the database,
+// storage, consent and copy collaborators are recorded fakes. Checked:
+//  - the contract is read in the customer's company and customer only (two
+//    companies), and a foreign or signed contract is refused before any bytes;
+//  - the bytes go to the company-bound key companies/<company>/customers/
+//    <customer>/<scope>/complete_agreement/<file>, with their sha256, as the
+//    complete_agreement document that fires the import trigger;
+//  - PDF, date and quarter-hour consent are checked; DB refusals are mapped;
+//  - every outcome is audited and the customer copy status is reported;
+//  - the contract-create channel keeps its earlier key and return value.
+import { createHash } from 'node:crypto'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const COMPANY_A = '11111111-1111-4111-8111-111111111111'
+const COMPANY_B = '22222222-2222-4222-8222-222222222222'
+const CUSTOMER_A = '33333333-3333-4333-8333-333333333333'
+const CUSTOMER_B = '44444444-4444-4444-8444-444444444444'
+const SITE_A = '55555555-5555-4555-8555-555555555555'
+const METER_A = '66666666-6666-4666-8666-666666666666'
+const CONTRACT_A = '77777777-7777-4777-8777-777777777777'
+const CONTRACT_B = '88888888-8888-4888-8888-888888888888'
+const CONTRACT_A_SIGNED = '99999999-9999-4999-8999-999999999999'
+
+type Contract = Record<string, unknown> & { id: string; company_id: string; customer_id: string }
+
+const io = vi.hoisted(() => ({
+  contracts: [] as Array<Record<string, unknown>>,
+  customerCompany: {} as Record<string, string>,
+  staffCompanies: [] as string[],
+  uploads: [] as Array<{ bucket: string; path: string; sha256: string; contentType: unknown }>,
+  saved: [] as Array<Record<string, unknown>>,
+  saveError: null as Error | null,
+  audits: [] as Array<Record<string, unknown>>,
+  copies: [] as Array<Record<string, unknown>>,
+  copyResult: { ok: true, status: 'queued', recipient: 'kund@example.test', documentSha256: 'x', communicationLogId: 'log-1' } as Record<string, unknown>,
+  consentRequired: false,
+  consentCalls: [] as Array<Record<string, unknown>>,
+  revalidated: [] as string[],
+  contractReads: [] as Array<Record<string, unknown>>,
+}))
+
+vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidated.push(path) } }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminActionAccess: async () => ({ userId: 'staff-a' }),
+  requireCompanyOperationalActionAccess: async (companyId: string) => {
+    if (!io.staffCompanies.includes(companyId)) throw new Error('Unauthorized')
+    return { userId: 'staff-a' }
+  },
+}))
+vi.mock('@/lib/tenant/entityGuards', () => ({
+  loadCustomerTenantContext: async (customerId: string) => {
+    const companyId = io.customerCompany[customerId]
+    if (!companyId) throw new Error('Kunden hittades inte.')
+    return { companyId, customer: { id: customerId, company_id: companyId } }
+  },
+}))
+vi.mock('@/lib/supabase/server', () => ({
+  createSupabaseServerClient: async () => ({
+    from(table: string) {
+      const filters: Record<string, unknown> = {}
+      const builder = {
+        select: () => builder,
+        eq: (key: string, value: unknown) => { filters[key] = value; return builder },
+        maybeSingle: async () => {
+          if (table !== 'customer_contracts') return { data: null, error: null }
+          io.contractReads.push({ ...filters })
+          const row = io.contracts.find((contract) => Object.entries(filters).every(([key, value]) => contract[key] === value))
+          return { data: row ?? null, error: null }
+        },
+      }
+      return builder
+    },
+  }),
+}))
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    storage: {
+      from: (bucket: string) => ({
+        upload: async (path: string, body: Buffer, options: Record<string, unknown>) => {
+          io.uploads.push({ bucket, path, sha256: createHash('sha256').update(body).digest('hex'), contentType: options.contentType })
+          return { error: null }
+        },
+      }),
+    },
+  },
+}))
+vi.mock('@/lib/operations/db', () => ({
+  saveCustomerAuthorizationDocument: async (_client: unknown, input: Record<string, unknown>) => {
+    if (io.saveError) throw io.saveError
+    io.saved.push(input)
+    return { id: `authorization-${io.saved.length}` }
+  },
+}))
+vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({
+  STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE: 'Bekräfta kundens samtycke till kvartspris.',
+  confirmStaffDynamicPriceConsentForImport: async (input: Record<string, unknown>) => {
+    io.consentCalls.push(input)
+    if (io.consentRequired && input.confirmed !== true) throw new Error('dynamic_price_consent_required')
+    return io.consentRequired ? 'recorded' : 'not_required'
+  },
+  contractQuarterHourPriceConsentRequirement: async (_companyId: string, contract: Record<string, unknown>) => ({
+    required: contract.contract_type === 'variable_quarterly',
+  }),
+}))
+vi.mock('@/lib/customer-contracts/signedContractCopy', () => ({
+  sendSignedContractCopy: async (input: Record<string, unknown>) => {
+    io.copies.push(input)
+    return io.copyResult
+  },
+}))
+vi.mock('@/lib/audit/actionLogger', () => ({
+  logAdminActionAndUsage: async (input: Record<string, unknown>) => { io.audits.push(input) },
+}))
+vi.mock('@/lib/customer-contracts/db', () => ({
+  listCustomerContractsByCustomerId: async (customerId: string, options: { companyId?: string | null }) =>
+    io.contracts.filter((contract) => contract.customer_id === customerId && (!options.companyId || contract.company_id === options.companyId)),
+}))
+
+import { uploadSignedAgreementForContractAction } from '@/app/admin/customers/[id]/contracts/[contractId]/signed-upload-actions'
+import {
+  importSignedAgreementForContract,
+  signedAgreementObjectPath,
+} from '@/lib/customer-contracts/importSignedAgreement'
+import SignedAgreementUploadPanel, { unsignedContractsForUpload } from '@/components/admin/customers/contracts/SignedAgreementUploadPanel'
+import type { CustomerContractRow } from '@/lib/customer-contracts/types'
+
+const PDF_BYTES = '%PDF-1.4\n% synthetic signed agreement, no customer data\n%%EOF'
+const PDF_SHA = createHash('sha256').update(PDF_BYTES).digest('hex')
+
+function contract(overrides: Partial<Contract> & { id: string }): Contract {
+  return {
+    company_id: COMPANY_A, customer_id: CUSTOMER_A, status: 'pending_signature', signed_at: null,
+    site_id: SITE_A, customer_site_id: SITE_A, metering_point_id: METER_A,
+    contract_name: 'Elavtal Rörligt', contract_type: 'variable_monthly', created_at: '2026-12-01T09:00:00Z',
+    ...overrides,
+  }
+}
+
+function form(input: {
+  customerId?: string
+  contractId?: string
+  file?: File | null
+  signedDate?: string
+  consent?: boolean
+} = {}) {
+  const data = new FormData()
+  data.set('customer_id', input.customerId ?? CUSTOMER_A)
+  data.set('customer_contract_id', input.contractId ?? CONTRACT_A)
+  const file = input.file === undefined ? new File([PDF_BYTES], 'Signerat avtal.pdf', { type: 'application/pdf' }) : input.file
+  if (file) data.set('signed_agreement_file', file)
+  data.set('signed_date', input.signedDate ?? '2026-12-18')
+  if (input.consent) data.set('dynamic_price_consent', 'yes')
+  return data
+}
+
+const upload = (data: FormData) => uploadSignedAgreementForContractAction({ status: 'idle' }, data)
+
+beforeEach(() => {
+  io.contracts = [
+    contract({ id: CONTRACT_A }),
+    contract({ id: CONTRACT_A_SIGNED, status: 'signed', signed_at: '2026-11-01T10:00:00Z' }),
+    contract({ id: CONTRACT_B, company_id: COMPANY_B, customer_id: CUSTOMER_B, site_id: null, customer_site_id: null, metering_point_id: null }),
+  ]
+  io.customerCompany = { [CUSTOMER_A]: COMPANY_A, [CUSTOMER_B]: COMPANY_B }
+  io.staffCompanies = [COMPANY_A]
+  io.uploads = []; io.saved = []; io.saveError = null; io.audits = []; io.copies = []
+  io.copyResult = { ok: true, status: 'queued', recipient: 'kund@example.test', documentSha256: PDF_SHA, communicationLogId: 'log-1' }
+  io.consentRequired = false; io.consentCalls = []; io.revalidated = []; io.contractReads = []
+})
+
+describe('customer card: signed PDF for an existing unsigned contract (plan §11 phase 1)', () => {
+  it('imports the PDF under the company-bound key with its sha256, audits it and reports the customer copy', async () => {
+    const state = await upload(form())
+
+    expect(state).toEqual({
+      status: 'imported',
+      copy: 'queued',
+      message: 'Det signerade avtalet är registrerat och avtalet är signerat. En kopia av det signerade avtalet har köats till kund@example.test.',
+    })
+    expect(io.contractReads).toEqual([{ id: CONTRACT_A, company_id: COMPANY_A, customer_id: CUSTOMER_A }])
+    expect(io.uploads).toHaveLength(1)
+    const [stored] = io.uploads
+    expect(stored.bucket).toBe('customer-documents')
+    expect(stored.sha256).toBe(PDF_SHA)
+    expect(stored.contentType).toBe('application/pdf')
+    expect(stored.path).toMatch(new RegExp(
+      `^companies/${COMPANY_A}/customers/${CUSTOMER_A}/site-${SITE_A}/complete_agreement/\\d{4}-\\d{2}-\\d{2}T[0-9-]+Z_Signerat_avtal\\.pdf$`,
+    ))
+    expect(io.saved).toHaveLength(1)
+    expect(io.saved[0]).toMatchObject({
+      companyId: COMPANY_A,
+      customer_id: CUSTOMER_A,
+      customer_contract_id: CONTRACT_A,
+      site_id: SITE_A,
+      metering_point_id: METER_A,
+      document_type: 'complete_agreement',
+      status: 'active',
+      mime_type: 'application/pdf',
+      storage_bucket: 'customer-documents',
+      file_path: stored.path,
+      file_checksum: PDF_SHA,
+      metadata: {
+        source: 'customer_intake',
+        documentRole: 'signed_agreement',
+        channel: 'customer_card_signed_upload',
+        declaredSignedDate: '2026-12-18',
+      },
+    })
+    expect(io.copies).toEqual([{ companyId: COMPANY_A, contractId: CONTRACT_A, customerId: CUSTOMER_A, source: 'signed_upload', actorUserId: 'staff-a' }])
+    expect(io.audits).toHaveLength(1)
+    expect(io.audits[0]).toMatchObject({
+      companyId: COMPANY_A,
+      actorUserId: 'staff-a',
+      customerId: CUSTOMER_A,
+      entityType: 'customer_contract',
+      entityId: CONTRACT_A,
+      action: 'customer_contract.signed_agreement_uploaded',
+      metadata: {
+        customerId: CUSTOMER_A, contractId: CONTRACT_A, siteId: SITE_A, meteringPointId: METER_A,
+        previousStatus: 'pending_signature', channel: 'customer_card_signed_upload', declaredSignedDate: '2026-12-18',
+        authorizationDocumentId: 'authorization-1', documentSha256: PDF_SHA,
+        storageBucket: 'customer-documents', storagePath: stored.path, customerCopy: 'queued',
+      },
+    })
+    expect(io.revalidated).toEqual([
+      `/admin/customers/${CUSTOMER_A}`,
+      `/admin/customers/${CUSTOMER_A}/contracts/${CONTRACT_A}/signature`,
+    ])
+  })
+
+  it('a contract of another company or customer is never read, written or audited (two companies)', async () => {
+    // Company A staff posting company B's contract under their own customer.
+    expect(await upload(form({ contractId: CONTRACT_B }))).toEqual({ status: 'refused', message: 'Avtalet hittades inte för den här kunden.' })
+    expect(io.contractReads).toEqual([{ id: CONTRACT_B, company_id: COMPANY_A, customer_id: CUSTOMER_A }])
+
+    // Company A staff posting company B's customer: refused at the company permission.
+    expect(await upload(form({ customerId: CUSTOMER_B, contractId: CONTRACT_B }))).toEqual({
+      status: 'refused', message: 'Du saknar behörighet att registrera ett signerat avtal för den här kunden.',
+    })
+    expect(io.contractReads).toHaveLength(1)
+    expect(io.uploads).toEqual([])
+    expect(io.saved).toEqual([])
+    expect(io.audits).toEqual([])
+    expect(io.copies).toEqual([])
+
+    // Company B staff upload company B's own contract into company B only.
+    io.staffCompanies = [COMPANY_B]
+    const state = await upload(form({ customerId: CUSTOMER_B, contractId: CONTRACT_B }))
+    expect(state.status).toBe('imported')
+    expect(io.uploads.map((row) => row.path.split('/').slice(0, 5).join('/'))).toEqual([
+      `companies/${COMPANY_B}/customers/${CUSTOMER_B}/customer`,
+    ])
+    expect(io.saved.map((row) => [row.companyId, row.customer_id, row.customer_contract_id, row.site_id])).toEqual([
+      [COMPANY_B, CUSTOMER_B, CONTRACT_B, null],
+    ])
+    expect(io.audits.map((row) => row.companyId)).toEqual([COMPANY_B])
+  })
+
+  it('refuses a signed contract and invalid ids before any bytes are written', async () => {
+    expect(await upload(form({ contractId: CONTRACT_A_SIGNED }))).toEqual({
+      status: 'refused', message: 'Avtalet är redan signerat. Ett annat signerat avtal kan inte registreras på det.',
+    })
+    expect((await upload(form({ contractId: 'not-a-uuid' }))).status).toBe('refused')
+    io.contracts.push(contract({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'cancelled' }))
+    expect(await upload(form({ contractId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }))).toEqual({
+      status: 'refused', message: 'Ett signerat avtal kan bara registreras på ett utkast eller ett avtal som väntar på signering.',
+    })
+    expect(io.uploads).toEqual([])
+    expect(io.saved).toEqual([])
+  })
+
+  it('checks the file, its PDF header and the signing date', async () => {
+    const notPdf = await upload(form({ file: new File(['hej'], 'avtal.txt', { type: 'text/plain' }) }))
+    expect(notPdf).toEqual({ status: 'refused', message: 'Det signerade avtalet måste vara en PDF-fil.', field: 'signed_agreement_file' })
+    const fakePdf = await upload(form({ file: new File(['<html>'], 'avtal.pdf', { type: 'application/pdf' }) }))
+    expect(fakePdf).toMatchObject({ status: 'refused', field: 'signed_agreement_file' })
+    const missing = await upload(form({ file: null }))
+    expect(missing).toMatchObject({ status: 'refused', field: 'signed_agreement_file' })
+    const future = await upload(form({ signedDate: '2999-01-01' }))
+    expect(future).toEqual({ status: 'refused', message: 'Signeringsdatum kan inte vara i framtiden.', field: 'signed_date' })
+    expect(io.uploads).toEqual([])
+    expect(io.saved).toEqual([])
+  })
+
+  it('a quarter-hour contract needs the staff consent confirmation; it is passed to the import', async () => {
+    io.consentRequired = true
+    const refused = await upload(form())
+    expect(refused).toEqual({ status: 'refused', message: 'Bekräfta kundens samtycke till kvartspris.', field: 'dynamic_price_consent' })
+    expect(io.uploads).toEqual([])
+    expect(io.saved).toEqual([])
+    expect(io.audits).toMatchObject([{ action: 'customer_contract.signed_agreement_upload_refused', companyId: COMPANY_A, metadata: { refusalCode: 'dynamic_price_consent_required' } }])
+
+    const accepted = await upload(form({ consent: true }))
+    expect(accepted.status).toBe('imported')
+    expect(io.consentCalls.at(-1)).toMatchObject({ companyId: COMPANY_A, customerId: CUSTOMER_A, contractId: CONTRACT_A, confirmed: true, actorUserId: 'staff-a' })
+  })
+
+  it('maps the import trigger refusal for an already finalized contract and audits it', async () => {
+    io.saveError = new Error('admin_signed_contract_import_contract_already_finalized')
+    const state = await upload(form())
+    expect(state).toEqual({ status: 'refused', message: 'Avtalet är redan signerat. Ett annat signerat avtal kan inte registreras på det.' })
+    expect(io.audits).toMatchObject([{ action: 'customer_contract.signed_agreement_upload_refused', entityId: CONTRACT_A, metadata: { refusalCode: 'already_finalized' } }])
+    expect(io.copies).toEqual([])
+
+    io.saveError = new Error('connection reset')
+    expect(await upload(form())).toEqual({
+      status: 'refused',
+      message: 'Det signerade avtalet kunde inte registreras. Kontrollera avtalets status på kundkortet innan du försöker igen.',
+    })
+  })
+
+  it('a held customer copy (unverified sender) is shown as waiting, never as sent', async () => {
+    io.copyResult = { ok: false, code: 'sender_unverified', message: 'Kopian väntar tills bolagets avsändardomän är verifierad.' }
+    const state = await upload(form())
+    expect(state).toEqual({
+      status: 'imported',
+      copy: 'held',
+      message: 'Det signerade avtalet är registrerat och avtalet är signerat. Kopian väntar tills bolagets avsändardomän är verifierad.',
+    })
+    expect(io.audits[0]).toMatchObject({ metadata: { customerCopy: 'held' } })
+  })
+})
+
+describe('object keys of the signed-agreement import', () => {
+  it('the contract-create channel keeps its earlier key and return value', async () => {
+    const result = await importSignedAgreementForContract({
+      companyId: COMPANY_A, customerId: CUSTOMER_A, contractId: CONTRACT_A, siteId: SITE_A, meteringPointId: null,
+      file: new File([PDF_BYTES], 'avtal.pdf', { type: 'application/pdf' }),
+      declaredSignedDate: null, dynamicPriceConsentConfirmed: false, actorUserId: 'staff-a',
+    })
+    expect(result).toEqual({ documentId: 'authorization-1' })
+    expect(io.uploads[0].path).toMatch(new RegExp(`^${CUSTOMER_A}/site-${SITE_A}/complete_agreement/[0-9TZ-]+_avtal\\.pdf$`))
+    expect(io.saved[0]).toMatchObject({ metadata: { channel: 'admin_contract_create' }, notes: 'Signerat avtal uppladdat när avtalet skapades.' })
+  })
+
+  it('the customer-card key is company-bound, refuses non-UUID scope and keeps .pdf within 255 characters', () => {
+    const base = { channel: 'customer_card_signed_upload' as const, companyId: COMPANY_A, customerId: CUSTOMER_A, stamp: '2026-12-20T10-00-00-000Z' }
+    expect(signedAgreementObjectPath({ ...base, siteId: null, fileName: 'Kund åäö avtal.pdf' }))
+      .toBe(`companies/${COMPANY_A}/customers/${CUSTOMER_A}/customer/complete_agreement/2026-12-20T10-00-00-000Z_Kund_a_a_o_avtal.pdf`)
+    expect(() => signedAgreementObjectPath({ ...base, companyId: 'company-a', siteId: null, fileName: 'a.pdf' })).toThrow('signed_agreement_object_scope_invalid')
+    expect(() => signedAgreementObjectPath({ ...base, siteId: '../x', fileName: 'a.pdf' })).toThrow('signed_agreement_object_scope_invalid')
+    const long = signedAgreementObjectPath({ ...base, siteId: SITE_A, fileName: `${'x'.repeat(400)}.pdf` })
+    const segments = long.split('/')
+    expect(segments).toHaveLength(7)
+    expect(segments[6].length).toBeLessThanOrEqual(255)
+    expect(segments[6]).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*\.pdf$/)
+  })
+})
+
+describe('the customer card panel lists only the customer\'s own unsigned contracts', () => {
+  it('filters by company, customer, status and signing time', () => {
+    const rows = [
+      ...io.contracts,
+      contract({ id: 'c-draft', status: 'draft' }),
+      contract({ id: 'c-failed', status: 'signature_failed' }),
+      contract({ id: 'c-active', status: 'active', signed_at: '2026-10-01T00:00:00Z' }),
+      contract({ id: 'c-other-customer', customer_id: CUSTOMER_B }),
+    ] as unknown as CustomerContractRow[]
+    expect(unsignedContractsForUpload(rows, { companyId: COMPANY_A, customerId: CUSTOMER_A }).map((row) => row.id))
+      .toEqual([CONTRACT_A, 'c-draft', 'c-failed'])
+  })
+
+  it('renders the upload form for company A\'s unsigned contract and the consent box only where needed', async () => {
+    io.contracts.push(contract({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', contract_name: 'Kvartsavtal', contract_type: 'variable_quarterly', status: 'draft' }))
+    const html = renderToStaticMarkup(await SignedAgreementUploadPanel({ customerId: CUSTOMER_A, companyId: COMPANY_A }))
+    expect(html).toContain('Registrera signerat avtal')
+    expect(html).toContain(`value="${CONTRACT_A}"`)
+    expect(html).toContain('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+    expect(html).not.toContain(CONTRACT_A_SIGNED)
+    expect(html).not.toContain(CONTRACT_B)
+    expect(html).toContain('name="signed_agreement_file"')
+    // Two contracts: nothing is preselected, so no consent box until one is chosen.
+    expect(html).not.toContain('name="dynamic_price_consent"')
+
+    io.contracts = [contract({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', contract_type: 'variable_quarterly', status: 'draft' })]
+    const single = renderToStaticMarkup(await SignedAgreementUploadPanel({ customerId: CUSTOMER_A, companyId: COMPANY_A }))
+    expect(single).toContain('name="dynamic_price_consent"')
+  })
+})
