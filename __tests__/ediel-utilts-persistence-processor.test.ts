@@ -1747,6 +1747,7 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       ...(mixed ? { commitDurableE66MixedQualification: commit } : {}),
     })
     expect(result.internalReviewRequired).toBe(true)
+    expect(result.separatePeakReview).toBe('held')
     expect(hold).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'GRIDEX2607E66001', 'GRIDEX2607E66002', [
       expect.objectContaining({ transactionId: 'GRIDEX2607E66002', consumptionContract: expect.objectContaining({
         metering: expect.objectContaining({ capability: 'write' }),
@@ -1801,10 +1802,30 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
     },
   )
 
+  it('R04 shows AV10 to the operator after storing only the separate energy', async () => {
+    const message = declaredTestSource(peakMessage(true, false), { request_scope: 'meter_values' })
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const rpc = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name, args) => name === 'gridex_sync_current_e66_request_v1'
+      ? Promise.resolve({ data: { status: 'received' }, error: null }) : rpc(name, args))
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result).toMatchObject({ processed: false, summary: expect.stringContaining('maxeffekt') })
+    const decisions = io.from.mock.calls.flatMap(([table],index)=>table === 'ediel_inbound_business_decisions'
+      ? [io.from.mock.results[index].value] : [])
+    expect(decisions).toHaveLength(1)
+    expect(decisions[0].update).toHaveBeenCalledWith(expect.objectContaining({ decision_status: 'pending_review' }))
+    expect(Object.fromEntries(decisions[0].eq.mock.calls)).toEqual({ company_id: message.company_id,
+      ediel_message_id: message.id, message_family: 'UTILTS', message_code: 'E66', decision_status: 'ready_to_answer' })
+    expect(io.meter).toHaveBeenCalledTimes(1)
+    expect(io.bill).not.toHaveBeenCalled()
+  })
+
   for (const timed of [false, true]) for (const first of [false, true]) {
-    it(`keeps the separate energy and holds billing, timed=${timed} first=${first}`, async () => {
+    for (const scope of ['meter_values', 'billing_underlay'] as const) it(`keeps the separate energy and holds billing, request=${scope} timed=${timed} first=${first}`, async () => {
       const message = peakMessage(timed, first)
-      io.get.mockResolvedValue(declaredTestSource(message))
+      io.get.mockResolvedValue(declaredTestSource(message, { request_scope: scope }))
       results = undefined
       const rpc = io.rpc.getMockImplementation()!
       io.rpc.mockImplementation((name, args) => {
@@ -1813,7 +1834,7 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
           p_company_id: message.company_id, p_source_message_id: message.id,
           p_meter_value_ids: ['meter-value'], p_response_patch: {
             billingUnderlayId: null,
-            billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
+            billingUnderlayCandidate: scope === 'meter_values' ? null : { status: 'not_created', reason: 'separate_peak_billing_review' },
           },
         })
         return Promise.resolve({ data: { status: 'received' }, error: null })
@@ -1832,7 +1853,17 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       ])
       expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.separatePeakBillingReview).toBe(true)
       expect(io.bill).not.toHaveBeenCalled()
-      expect(outcome).toMatchObject({ internalReviewRequired: true, billingUnderlayId: null })
+      expect(outcome).toMatchObject({ internalReviewRequired: true, separatePeakReview: 'energy_recorded', billingUnderlayId: null })
+      const { applyInboundBusinessStateMachine } = await import('@/lib/ediel/flows/inboundBusinessStateMachine')
+      const state = await applyInboundBusinessStateMachine({
+        actorUserId: UTILTS_FIXTURE_ACTOR, message, utiltsInternalReviewRequired: outcome.internalReviewRequired,
+        separatePeakReview: outcome.separatePeakReview,
+      })
+      expect(state).toMatchObject({
+        outcome: 'manual_review_required', reviewRequired: true,
+        metadata: { reason: 'AV10', billingConsumptionAllowed: false, energyRecorded: true },
+      })
+      expect(state.metadata).not.toHaveProperty('sideEffectsApplied', false)
       expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
         eventStatus: 'warning', payload: expect.objectContaining({ separatePeakBillingReview: true }),
       }))

@@ -25,6 +25,7 @@ export type InboundBusinessStateInput = {
   message: EdielMessageRow
   matchedSwitchRequestId?: string | null
   customerInfoRequestId?: string | null
+  separatePeakReview?: 'energy_recorded' | 'held'
   permissionSourceResult?: { applied: boolean; targetId: string | null; reason?: string | null }
   source?: string
   onSourceSwitchCommitted?: SourceSwitchCommitObserver
@@ -207,6 +208,11 @@ export async function applyInboundBusinessStateMachine(
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.',
       metadata: { reason: 'E16', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
+    if (input.utiltsInternalReviewRequired && input.message.message_code === 'E66' && input.separatePeakReview) return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: 'Kontrollera tilläggsavtalet för separat maxeffekt innan uppgiften används.',
+      metadata: { reason: 'AV10', energyRecorded: input.separatePeakReview === 'energy_recorded', billingConsumptionAllowed: false },
     }
     if (input.utiltsInternalReviewRequired && input.message.message_code !== 'S07') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
