@@ -1,7 +1,8 @@
-diff -ru a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.part-2.ts
---- a/app/admin/customers/actions.part-2.ts	2026-12-19 19:37:12.729863906 +0000
-+++ b/app/admin/customers/actions.part-2.ts	2026-12-19 19:37:12.764769058 +0000
-@@ -1104,6 +1104,7 @@
+diff --git a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.part-2.ts
+index cbfc46c4ea..d50c879a21 100644
+--- a/app/admin/customers/actions.part-2.ts
++++ b/app/admin/customers/actions.part-2.ts
+@@ -1104,6 +1104,7 @@ export async function createCustomerGraph(
      companyId: params.companyId,
      customerId: result.customer_id,
      siteId: result.site_id,
@@ -9,10 +10,11 @@ diff -ru a/app/admin/customers/actions.part-2.ts b/app/admin/customers/actions.p
      actorUserId: params.actorUserId,
    });
  
-diff -ru a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-applications/[id]/page.tsx
---- a/app/admin/website-applications/[id]/page.tsx	2026-12-19 19:37:12.737765469 +0000
-+++ b/app/admin/website-applications/[id]/page.tsx	2026-12-19 19:37:12.765037550 +0000
-@@ -26,6 +26,7 @@
+diff --git a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-applications/[id]/page.tsx
+index 53a9f1701e..a77ba97665 100644
+--- a/app/admin/website-applications/[id]/page.tsx
++++ b/app/admin/website-applications/[id]/page.tsx
+@@ -26,6 +26,7 @@ import {
    energyResolutionStatusLabel,
  } from '@/lib/customers/statusLabels'
  import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -20,7 +22,7 @@ diff -ru a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-appl
  import { listGridOwners } from '@/lib/masterdata/db'
  import { formatStatusLabel } from '@/lib/ui/format'
  import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
-@@ -327,6 +328,14 @@
+@@ -327,6 +328,14 @@ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: Web
      return (
        <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
          Den här ansökan kan inte ändras här. Fortsätt granskningen på kundkortet om en kund är kopplad, eller kontakta supporten.
@@ -35,7 +37,7 @@ diff -ru a/app/admin/website-applications/[id]/page.tsx b/app/admin/website-appl
        </div>
      )
    }
-@@ -566,7 +575,7 @@
+@@ -566,7 +575,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
          {item.customer_info_request_id ? <ChainCard title="Kopplad uppgiftsbegäran" row={chain.customerInfoRequest} fields={[
            ['Status', 'status'], ['Typ', 'request_type'], ['Behöver kompletteras', 'blocker_reason'],
          ]} /> : null}
