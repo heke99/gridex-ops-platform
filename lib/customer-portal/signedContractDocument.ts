@@ -12,7 +12,9 @@ import type { CustomerPortalContext } from './types'
 
 export type PortalSignedContractPdf =
   | { kind: 'ready'; bytes: Buffer; filename: string; sha256: string }
-  | { kind: 'not_found' | 'integrity_failed' | 'unavailable' }
+  | { kind: 'not_found' }
+  | { kind: 'integrity_failed' }
+  | { kind: 'unavailable' }
 
 function ownCustomerIds(context: CustomerPortalContext): string[] {
   return (context.customerIds ?? []).filter((id) => isUuid(id))
