@@ -14,30 +14,46 @@ vi.mock('@/lib/email/manualOperationsMailbox', async (orig) => ({
   resolveManualOperationsMailbox: async () => ({ id: 'mbx', mailboxType: 'facility_information_request', fromEmail: 'ops@gridex.example', replyToEmail: null }),
 }))
 
+import { createHash } from 'node:crypto'
+import { minimalPdf } from './helpers/minimalPdf'
 import { followUpDueAt, runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 
 const CO = '11111111-1111-4111-8111-111111111111'
 const REQ = '22222222-2222-4222-8222-222222222222'
 const GO = '44444444-4444-4444-8444-444444444444'
 
+// Owner decision 2026-12-20: a grid-owner reminder re-attaches the first send's archived fullmakt.
+const PDF = minimalPdf('fullmakt cu-1')
+const PDF_SHA = createHash('sha256').update(PDF).digest('hex')
+const ARCHIVE = `companies/${CO}/customers/cu-1/powers-of-attorney/poa-1/fullmakt-${PDF_SHA}.pdf`
+
 function seed(input: { poa?: Record<string, unknown>; request?: Record<string, unknown>; calendar?: Array<Record<string, unknown>> } = {}): FakeDb {
-  return createFakeDb({
+  const db = createFakeDb({
     grid_owner_information_requests: [{
       id: REQ, company_id: CO, customer_id: 'cu-1', customer_site_id: 'site-1', grid_owner_id: GO, poa_id: 'poa-1',
       status: 'waiting_manual_response', channel: 'manual_email', case_reference: 'GX-FIR-ABC',
       sent_at: '2026-10-01T10:00:00Z', follow_up_count: 0, next_follow_up_at: null,
       metadata: { channel_type: 'facility_information_request' }, ...input.request,
     }],
-    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01', ...input.poa }],
+    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01',
+      document_path: ARCHIVE, metadata: { document_archive: { storage_bucket: 'customer-documents', path: ARCHIVE, sha256: PDF_SHA } }, ...input.poa }],
     grid_owner_contact_channels: [{ id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: 'anlaggning@owner.example', source: 'platform_default', is_enabled: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     customers: [{ id: 'cu-1', company_id: CO, full_name: 'Anna Kund' }],
     customer_sites: [{ id: 'site-1', company_id: CO, street: 'Gatan 1', postal_code: '11122', city: 'Stockholm' }],
     companies: [{ id: CO, legal_name: 'Elbolaget AB', org_number: '559999-9984' }],
     ediel_market_calendar_entries: input.calendar ?? [],
-    manual_email_outbox: [],
+    // The first send, as the worker leaves it (content purged, hash kept).
+    manual_email_outbox: [{ id: 'first-send', company_id: CO, request_id: REQ, status: 'sent', sent_at: '2026-10-01T10:00:00Z',
+      idempotency_key: 'manual-facility-request:first', recipient_resolution: { resolution_mode: 'real_grid_owner_contact' },
+      attachments: [{ kind: 'power_of_attorney_archived_pdf', poa_id: 'poa-1', poa_document_path: ARCHIVE, expected_sha256: PDF_SHA, sha256: PDF_SHA }] }],
+    power_of_attorney_events: [],
     ediel_mailboxes: [],
   })
+  db.storageFiles.set(`customer-documents/${ARCHIVE}`, PDF)
+  return db
 }
+
+const followUps = (db: FakeDb) => db.tables.manual_email_outbox.filter((row) => (row.recipient_resolution as Record<string, unknown> | undefined)?.follow_up_kind)
 
 const request = (db: FakeDb) => db.tables.grid_owner_information_requests[0]
 
@@ -88,8 +104,8 @@ describe('#7 reminder and escalation', () => {
     port.db = db
     const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
     expect(result).toMatchObject({ reminders: 1, needsReview: 0, errors: [] })
-    expect(db.tables.manual_email_outbox).toHaveLength(1)
-    const reminder = db.tables.manual_email_outbox[0]
+    expect(followUps(db)).toHaveLength(1)
+    const reminder = followUps(db)[0]
     expect(reminder.to_email).toBe('fullmakt@supplier.example')
     expect(reminder.subject).toContain('[GX-FIR-ABC] Påminnelse: Handelsuppgifter')
     expect(reminder.body_text).toContain('tidigaste start hos ny leverantör')
@@ -101,7 +117,7 @@ describe('#7 reminder and escalation', () => {
     for (const status of ['needs_review', 'completed', 'cancelled']) {
       const db = seed({ request: { status } }); port.db = db
       await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-20T10:00:00Z') })
-      expect(db.tables.manual_email_outbox).toHaveLength(0)
+      expect(followUps(db)).toHaveLength(0)
     }
   })
   it('only schedules before the reminder is due', async () => {
@@ -109,30 +125,33 @@ describe('#7 reminder and escalation', () => {
     port.db = db
     const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-07T12:00:00Z') })
     expect(result.scheduled).toBe(1)
-    expect(db.tables.manual_email_outbox).toHaveLength(0)
+    expect(followUps(db)).toHaveLength(0)
     expect(request(db)).toMatchObject({ follow_up_count: 0, next_follow_up_at: '2026-10-08T06:00:00.000Z' })
   })
 
-  it('queues one reminder, then one escalation, each with its own idempotency key', async () => {
+  it('queues one reminder, then one escalation, each with its own idempotency key and the first send\'s whole fullmakt', async () => {
     const db = seed()
     port.db = db
     const first = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
     expect(first.reminders).toBe(1)
-    expect(db.tables.manual_email_outbox).toHaveLength(1)
-    expect(db.tables.manual_email_outbox[0]).toMatchObject({
+    expect(followUps(db)).toHaveLength(1)
+    expect(followUps(db)[0]).toMatchObject({
       idempotency_key: `manual-facility-follow-up:${REQ}:reminder:1`, to_email: 'anlaggning@owner.example', status: 'queued', request_id: REQ,
     })
-    expect(String(db.tables.manual_email_outbox[0].subject)).toContain('Påminnelse')
+    expect(String(followUps(db)[0].subject)).toContain('Påminnelse')
+    // AVT-077: exactly one attachment, the archived fullmakt of the first send.
+    expect((followUps(db)[0].attachments as Array<Record<string, unknown>>).map((entry) => [entry.kind, entry.expected_sha256]))
+      .toEqual([['power_of_attorney_archived_pdf', PDF_SHA]])
     expect(request(db)).toMatchObject({ follow_up_count: 1, next_follow_up_at: '2026-10-15T06:00:00.000Z' })
 
     const again = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T11:00:00Z') })
     expect(again.reminders + again.escalations).toBe(0)
-    expect(db.tables.manual_email_outbox).toHaveLength(1)
+    expect(followUps(db)).toHaveLength(1)
 
     const escalation = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-15T07:00:00Z') })
     expect(escalation.escalations).toBe(1)
-    expect(db.tables.manual_email_outbox[1]).toMatchObject({ idempotency_key: `manual-facility-follow-up:${REQ}:escalation:2` })
-    expect(String(db.tables.manual_email_outbox[1].subject)).toContain('Eskalering')
+    expect(followUps(db)[1]).toMatchObject({ idempotency_key: `manual-facility-follow-up:${REQ}:escalation:2` })
+    expect(String(followUps(db)[1].subject)).toContain('Eskalering')
     expect(request(db)).toMatchObject({ follow_up_count: 2, next_follow_up_at: null })
 
     const done = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-11-30T07:00:00Z') })
@@ -144,8 +163,9 @@ describe('#7 reminder and escalation', () => {
     port.db = db
     const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
     expect(result.needsReview).toBe(1)
-    expect(db.tables.manual_email_outbox).toHaveLength(0)
-    expect(request(db)).toMatchObject({ status: 'needs_review', last_error_code: 'poa_not_valid' })
+    expect(followUps(db)).toHaveLength(0)
+    expect(request(db)).toMatchObject({ status: 'needs_review', last_error_code: 'poa_revoked' })
+    expect(String(request(db).last_error_message)).toContain('har återkallats')
   })
 
   it('does not remind without a verified contact', async () => {
@@ -153,7 +173,7 @@ describe('#7 reminder and escalation', () => {
     db.tables.grid_owner_contact_channels = []
     port.db = db
     await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
-    expect(db.tables.manual_email_outbox).toHaveLength(0)
+    expect(followUps(db)).toHaveLength(0)
     expect(request(db)).toMatchObject({ status: 'needs_review', last_error_code: 'grid_owner_contact_missing' })
   })
 

@@ -236,7 +236,7 @@ describe('AVT-076 positive case state per letter type before handover', () => {
   })
 })
 
-describe('AVT-077 a first request carries exactly one authorised extract, reminders none', () => {
+describe('AVT-077 a first request and every reminder to the grid owner each carry exactly one attachment: the fullmakt', () => {
   it('stops a first request with zero attachments', async () => {
     await expectStopped(seed({ attachments: [] }), 'poa_attachment_count_invalid')
   })
@@ -251,15 +251,21 @@ describe('AVT-077 a first request carries exactly one authorised extract, remind
       await expectStopped(seed({ attachments: [poaAttachment(poa, overrides)] }), 'poa_attachment_mismatch')
     }
   })
-  it('stops a reminder that carries an attachment and sends one without', async () => {
+  it('stops a grid-owner reminder without the fullmakt and sends one with exactly the archived fullmakt (owner decision 2026-12-20)', async () => {
     const reminder = { recipient_resolution: { resolution_mode: 'real_grid_owner_contact', follow_up_kind: 'reminder',
       sender_binding: { mailbox_id: 'mbx-1', channel_type: 'facility_information_request', from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example', environment: 'production', agent_company_id: CO, agent_organization_number: '559999-9984' } } }
-    await expectStopped(seed({ outbox: reminder, request: { status: 'waiting_manual_response' } }), 'follow_up_attachment_not_allowed', 'needs_review')
+    await expectStopped(seed({ outbox: reminder, request: { status: 'waiting_manual_response' }, attachments: [] }), 'poa_attachment_count_invalid', 'needs_review')
     port.sends = []
-    const db = seed({ outbox: reminder, request: { status: 'waiting_manual_response', sent_at: '2026-10-01T00:00:00Z' }, attachments: [] })
+    const poa = basePoa()
+    await expectStopped(seed({ outbox: reminder, request: { status: 'waiting_manual_response' },
+      attachments: [poaAttachment(poa), { filename: 'kundlista.csv', content: Buffer.from('a;b').toString('base64'), contentType: 'text/csv' }] }), 'poa_attachment_count_invalid', 'needs_review')
+    port.sends = []
+    const db = seed({ outbox: reminder, request: { status: 'waiting_manual_response', sent_at: '2026-10-01T00:00:00Z' } })
     port.db = db
     expect((await processManualEmailOutbox({ companyId: CO })).sent).toBe(1)
-    expect(port.sends[0].attachments).toEqual([])
+    const attachments = port.sends[0].attachments as Row[]
+    expect(attachments).toHaveLength(1)
+    expect(Buffer.from(String(attachments[0].content), 'base64').equals(PDF_BYTES)).toBe(true)
   })
 })
 

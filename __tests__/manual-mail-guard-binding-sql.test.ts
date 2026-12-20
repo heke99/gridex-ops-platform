@@ -1,7 +1,10 @@
 // Contract review 2026-12-17: AVT-075, AVT-077, AVT-078 (database preflight)
-// Runs the real forward migration in PGlite on the real table DDL from
+// Runs the real forward migrations in PGlite on the real table DDL from
 // supabase/schema.sql and proves that a manual e-mail can only be reserved
 // ('sending') with the case's own fullmakt and exactly its archived extract.
+// AVT-077 (owner decision 2026-12-20): a first request and every reminder to
+// the grid owner each carry exactly one attachment, the fullmakt; a reminder
+// to the current supplier carries none.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,22 +35,25 @@ beforeAll(async () => {
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
   db = new PGlite()
   for (const name of ['grid_owner_information_requests', 'powers_of_attorney', 'manual_email_outbox']) await db.exec(tableDdl(schema, name))
-  await db.exec(fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261219150000_manual_outbox_fullmakt_binding_guard.sql'), 'utf8'))
+  for (const name of ['20261219150000_manual_outbox_fullmakt_binding_guard.sql', '20261219210000_manual_outbox_customer_wide_fullmakt.sql',
+    '20261219720000_manual_outbox_grid_owner_follow_up_fullmakt.sql']) {
+    await db.exec(fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8'))
+  }
 }, 60_000)
 afterAll(async () => { await db?.close() })
 
 const extract = (overrides: Record<string, unknown> = {}) => JSON.stringify([{ filename: 'fullmakt.pdf', kind: 'power_of_attorney_archived_pdf',
   poa_id: POA1, expected_sha256: SHA, poa_document_path: PATH, content: 'JVBERi0=', contentType: 'application/pdf', ...overrides }])
 
-async function reset(input: { poa?: Record<string, unknown>; requestPoa?: string | null; attachments?: string; followUp?: boolean; requestCompany?: string } = {}) {
+async function reset(input: { poa?: Record<string, unknown>; requestPoa?: string | null; attachments?: string; followUp?: boolean; requestCompany?: string; requestType?: string } = {}) {
   await db.exec('delete from public.manual_email_outbox; delete from public.grid_owner_information_requests; delete from public.powers_of_attorney;')
   const poa = { site_id: S1, customer_site_id: S1, customer_id: CU, company_id: CO, ...input.poa }
   await db.query(`insert into public.powers_of_attorney(id,company_id,customer_id,site_id,customer_site_id,status,metadata)
     values ($1,$2,$3,$4,$5,'signed',$6::jsonb), ($7,$2,$3,$8,$8,'signed','{}'::jsonb)`,
   [POA1, poa.company_id, poa.customer_id, poa.site_id, poa.customer_site_id, JSON.stringify({ document_archive: { path: PATH, sha256: SHA } }), POA2, S2])
   await db.query(`insert into public.grid_owner_information_requests(id,company_id,customer_id,customer_site_id,request_type,channel,status,poa_id)
-    values ($1,$2,$3,$4,'facility_identifier_lookup','manual_email','manual_email_queued',$5)`,
-  [REQ, input.requestCompany ?? CO, CU, S1, input.requestPoa === undefined ? POA1 : input.requestPoa])
+    values ($1,$2,$3,$4,$6,'manual_email','manual_email_queued',$5)`,
+  [REQ, input.requestCompany ?? CO, CU, S1, input.requestPoa === undefined ? POA1 : input.requestPoa, input.requestType ?? 'facility_identifier_lookup'])
   await db.query(`insert into public.manual_email_outbox(id,company_id,request_id,to_email,actual_recipient_email,subject,attachments,status,idempotency_key,external_delivery,recipient_resolution)
     values ($1,$2,$3,'go@owner.example','go@owner.example','S',$4::jsonb,'queued','k-1',true,$5::jsonb)`,
   [OUT, CO, REQ, input.attachments ?? extract(), JSON.stringify(input.followUp ? { follow_up_kind: 'reminder' } : {})])
@@ -103,10 +109,33 @@ describe('database preflight on reservation', () => {
     await reset({ attachments: extract({ poa_document_path: 'companies/x/old.pdf' }) })
     expect(await reserve()).toBe('manual_outbox_requires_one_authorised_fullmakt_extract')
   })
-  it('reserves a reminder only without attachments (AVT-077)', async () => {
+  it('reserves a reminder to the grid owner only with exactly the fullmakt (AVT-077, owner decision 2026-12-20)', async () => {
     await reset({ followUp: true })
-    expect(await reserve()).toBe('manual_outbox_follow_up_must_not_attach_files')
+    expect(await reserve()).toBeNull()
     await reset({ followUp: true, attachments: '[]' })
+    expect(await reserve()).toBe('manual_outbox_requires_one_authorised_fullmakt_extract')
+    const two = JSON.stringify([...JSON.parse(extract()), ...JSON.parse(extract())])
+    await reset({ followUp: true, attachments: two })
+    expect(await reserve()).toBe('manual_outbox_requires_one_authorised_fullmakt_extract')
+    await reset({ followUp: true, attachments: extract({ expected_sha256: 'b'.repeat(64) }) })
+    expect(await reserve()).toBe('manual_outbox_requires_one_authorised_fullmakt_extract')
+  })
+  it('never reserves a grid-owner reminder carrying another company\'s fullmakt (tenant isolation)', async () => {
+    const foreignPoa = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc9'
+    await reset({ followUp: true, attachments: extract({ poa_id: foreignPoa }) })
+    await db.query(`insert into public.powers_of_attorney(id,company_id,customer_id,site_id,customer_site_id,status,metadata) values ($1,$2,$3,$4,$4,'signed',$5::jsonb)`,
+      [foreignPoa, OTHER_CO, CU, S1, JSON.stringify({ document_archive: { path: PATH, sha256: SHA } })])
+    expect(await reserve()).toBe('manual_outbox_requires_one_authorised_fullmakt_extract')
+    // A case of company A cannot be bound to company B's fullmakt either.
+    await reset({ followUp: true, requestPoa: foreignPoa, attachments: extract({ poa_id: foreignPoa }) })
+    await db.query(`insert into public.powers_of_attorney(id,company_id,customer_id,site_id,customer_site_id,status,metadata) values ($1,$2,$3,$4,$4,'signed',$5::jsonb)`,
+      [foreignPoa, OTHER_CO, CU, S1, JSON.stringify({ document_archive: { path: PATH, sha256: SHA } })])
+    expect(await reserve()).toBe('manual_outbox_requires_fullmakt_for_case_facility')
+  })
+  it('reserves a reminder to the current supplier only without attachments', async () => {
+    await reset({ followUp: true, requestType: 'current_supplier_contract_information_request' })
+    expect(await reserve()).toBe('manual_outbox_follow_up_must_not_attach_files')
+    await reset({ followUp: true, attachments: '[]', requestType: 'current_supplier_contract_information_request' })
     expect(await reserve()).toBeNull()
   })
   it('does not interfere with terminal transitions of an unbound row', async () => {

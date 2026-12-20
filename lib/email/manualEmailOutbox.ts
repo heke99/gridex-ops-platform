@@ -878,16 +878,19 @@ export async function processManualEmailOutbox(input?: {
 
       const evidenceIssues = poaMailEvidenceIssues(validatedPoa)
       if (evidenceIssues.length) throw new PermanentManualSendError(evidenceIssues[0].code, evidenceIssues[0].message)
+      const toGridOwner = !isManualSupplierInformationRequest(request)
       const verifiedAttachments = verifyManualAttachments({
         attachments: row.attachments,
         followUpKind,
         poa: validatedPoa,
         expectedEvidenceFingerprint: poaMailEvidenceFingerprint(validatedPoa),
+        followUpCarriesFullPoa: toGridOwner,
       })
       if (!verifiedAttachments.ok) throw permanentFromIssue(verifiedAttachments.issue)
-      // Owner decision 2026-12-20: a first send to the grid owner carries the
-      // whole archived fullmakt, byte for byte, and its signing evidence.
-      if (!followUpKind && !isManualSupplierInformationRequest(request)) {
+      // Owner decision 2026-12-20: every send to the grid owner (first send,
+      // reminder and escalation) carries the whole archived fullmakt, byte for
+      // byte, and its signing evidence.
+      if (toGridOwner) {
         const gridOwnerIssue = await manualGridOwnerFullPoaIssue({ companyId, poa: validatedPoa, row, resolution: recipientResolution,
           attachment: verifiedAttachments.attachments[0] ?? null })
         if (gridOwnerIssue) throw permanentFromIssue(gridOwnerIssue)
@@ -898,7 +901,7 @@ export async function processManualEmailOutbox(input?: {
           document_sha256: verifiedAttachments.attachments[0]?.sha256 ?? null,
           raw_ip_disclosed: Boolean(clean(jsonObject(jsonObject(recipientResolution.poa_signing_evidence)?.ip_evidence)?.address)),
           masked_identity_disclosed: Boolean(clean(jsonObject(recipientResolution.poa_signing_evidence)?.signer_identity_masked)),
-          checked_at: new Date().toISOString() } }
+          follow_up_kind: followUpKind, checked_at: new Date().toISOString() } }
       }
       // AVT-070/074: which extract of the signed original this recipient is
       // entitled to, bound to the original's checksum. Recorded with the send;
