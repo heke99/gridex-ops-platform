@@ -3,6 +3,7 @@
 
 
 
+import { postgrestEq } from "@/lib/ediel/matching/postgrestFilter"
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
 import { watchBrpLossDeadlines } from "@/lib/ediel/brpLoss"
 import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminationGridNotice"
@@ -387,10 +388,12 @@ export async function syncCompanyEdielMailbox(input: {
           const pending = new Set(uids);
           for (let offset = 0; offset < uids.length; offset += 100) {
             const page = uids.slice(offset, offset + 100);
-            const { data, error }: { data: ManualSource[] | null; error: unknown } = await supabaseService.from("inbound_email_messages")
+            const originalQuery = supabaseService.from("inbound_email_messages")
               .select("id,company_id,mailbox_id,environment,imap_account_scope,imap_folder,imap_uid_validity,imap_uid")
               .eq("environment", environment).eq("mailbox_id", mailbox.id).eq("imap_account_scope", accountScope)
-              .eq("imap_folder", folder).eq("imap_uid_validity", validity).in("imap_uid", page);
+              .eq("imap_folder", folder).eq("imap_uid_validity", validity).in("imap_uid", page)
+              .or(`company_id.is.null,${postgrestEq("company_id", companyId)}`);
+            const { data, error }: { data: ManualSource[] | null; error: unknown } = await (sharedOnly ? originalQuery : originalQuery.eq("company_id", companyId));
             if (error) throw new Error("Kunde inte verifiera väntande original.");
             const sources = new Map<string, number>();
             const seen = new Set<number>();
@@ -401,7 +404,7 @@ export async function syncCompanyEdielMailbox(input: {
                   row.imap_uid_validity !== validity) throw new Error("Motstridig transportidentitet.");
               seen.add(row.imap_uid);
               if (owned(row)) sources.set(row.id, row.imap_uid);
-              else pending.delete(row.imap_uid);
+              else incomplete = true;
             }
             const assigned = await readAssigned(new Set(sources.keys()));
             // Keep each physical original until a later read proves the
@@ -442,9 +445,11 @@ export async function syncCompanyEdielMailbox(input: {
 
       const originals = [...new Set([...result.inboundEmailMessageIds, ...result.dedupedInboundEmailMessageIds])];
       if (!originals.length) return [];
-      const { data, error } = await supabaseService.from("inbound_email_messages")
+      const originalQuery = supabaseService.from("inbound_email_messages")
         .select("id,company_id,mailbox_id,environment").eq("environment", environment)
-        .eq("mailbox_id", mailbox.id).in("id", originals);
+        .eq("mailbox_id", mailbox.id).in("id", originals)
+        .or(`company_id.is.null,${postgrestEq("company_id", companyId)}`);
+      const { data, error } = await (sharedOnly ? originalQuery : originalQuery.eq("company_id", companyId));
       if (error) throw new Error("Kunde inte verifiera brevlådans original.");
       return readAssigned(new Set((data ?? []).filter(row => originals.includes(row.id) && owned(row)).map(row => row.id)));
     });

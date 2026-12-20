@@ -44,7 +44,7 @@ beforeEach(() => {
   port.ids.mockResolvedValue(["one", "two"]);
   port.diagnostic.mockResolvedValue([]);
   port.list.mockResolvedValue([good, { ...good, id: "two", company_id: "B" }]);
-  const query = { select: () => query, in: () => query, eq: () => query,
+  const query = { select: () => query, or: () => query, in: () => query, eq: () => query,
     then: (resolve: (v: unknown) => void) => resolve({ data: [
       { id: "old", company_id: null, environment: "test", mailbox_id: box.id },
       { id: "foreign", company_id: "B", environment: "test", mailbox_id: box.id },
@@ -114,10 +114,57 @@ it("never authorizes live mail through a test permission", async () => {
   expect(await pollAndIngestEdielMailbox({ ...input, environment: "production" })).toHaveLength(0);
   expect(port.actor).toHaveBeenCalledWith({ companyId: "A", actorUserId: "user", permission: "communication.write" });
 });
+it.each([true, false])("filters originals before reading both pickup paths, shared=%s", async sharedOnly => {
+  const request = { ...input, sharedOnly, continueUnreadRun: true, unreadProgressScope: JSON.stringify(["agt", "A", "run-A", null]) };
+  port.boxes.mockResolvedValue([sharedOnly ? box : { ...box, company_id: "A", is_shared_platform_mailbox: false }]);
+  const originals = [
+    { id: "foreign", company_id: "B", imap_uid: 1 },
+    { id: "fresh", company_id: null, imap_uid: 2 },
+    { id: "old", company_id: "A", imap_uid: 3 },
+  ].map(row => ({ ...row, mailbox_id: box.id, environment: "test", imap_account_scope: "account", imap_folder: "INBOX", imap_uid_validity: 4 }));
+  const reads: string[][] = [];
+  port.from.mockImplementation(() => {
+    let rows = originals;
+    return {
+      select() { return this; },
+      in() { return this; },
+      eq(column: string, value: string) {
+        if (column === "company_id") rows = rows.filter(row => row.company_id === value);
+        return this;
+      },
+      or(filter: string) {
+        expect(filter).toBe('company_id.is.null,company_id.eq."A"');
+        rows = rows.filter(row => row.company_id == null || row.company_id === "A");
+        return this;
+      },
+      then(resolve: (result: unknown) => void) {
+        reads.push(rows.map(row => row.id));
+        resolve({ data: rows, error: null });
+      },
+    };
+  });
+  const expected = sharedOnly ? ["fresh", "old"] : ["old"];
+  expect([...(await pollAndIngestEdielMailbox({ ...input, sharedOnly }))]).toEqual([good]);
+  expect(reads).toEqual([expected]);
+  let pending: number[] = [];
+  port.poll.mockImplementation(async options => {
+    pending = await options.resolveManualUids({ accountScope: "account", folder: "INBOX", validity: 4, uids: [1, 2, 3] });
+    return batch;
+  });
+  expect([...(await pollAndIngestEdielMailbox(request))]).toEqual([good]);
+  expect(reads).toEqual([expected, expected]);
+  // An absent row never proves attachment. A later visible UID must still progress.
+  expect(pending).toEqual([1, 2, 3]);
+  port.links.mockResolvedValue([{ company_id: "A", test_run_id: "run-A", ediel_message_id: "one", expected_direction: "inbound" }]);
+  expect(await pollAndIngestEdielMailbox(request)).toHaveLength(0);
+  expect(pending).toEqual([1, 2]);
+  expect(port.ids).toHaveBeenLastCalledWith(expected);
+});
+
 it("retires an original only after durable attachment for this run after the platform assigns it between two polls", async () => {
   const request = { ...input, continueUnreadRun: true, unreadProgressScope: JSON.stringify(["agt", "A", "run-A", null]) };
   let uids = [1];
-  const query = { select: () => query, in: () => query, eq: () => query,
+  const query = { select: () => query, or: () => query, in: () => query, eq: () => query,
     then: (resolve: (v: unknown) => void) => resolve({ data: [
       { id: "old", company_id: null, environment: "test", mailbox_id: box.id, imap_uid: 1,
         imap_account_scope: "account", imap_folder: "INBOX", imap_uid_validity: 4 },
