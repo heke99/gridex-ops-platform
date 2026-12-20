@@ -304,7 +304,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const denied = new Error('utilts_e73_agreement_required')
   const { assertEdielTenantActor } = await import('@/lib/ediel/services/authorization')
   await assertEdielTenantActor({ companyId, actorUserId, permission: 'communication.write' })
-  const { isEvidenceUuid } = await import('./durableSourceDiscovery')
+  const { isEvidenceRecord, isEvidenceUuid } = await import('./durableSourceDiscovery')
   if (![companyId, requestId, actorUserId].every(isEvidenceUuid) || !['test','production'].includes(environment)) throw denied
   const { supabaseService: db } = await import('@/lib/supabase/service')
   const { resolveE73AgreementRequest } = await import('@/lib/ediel/flows/utiltsSupplierRequest')
@@ -450,10 +450,26 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     // V48-UTILTS-F02 and F20. The qualified Z14 decoder admits only 15 or 60 minutes.
     if (app !== '23-DGI-E66-T') throw denied
     if (input.dgiSource !== undefined && !isDeepStrictEqual(input.dgiSource,dgi.source)) throw denied
-    if (sealed && (!isDeepStrictEqual(m.parsed_payload?.structuralSource,dgi.source) ||
-      m.parsed_payload?.resolution !== dgi.resolution || m.parsed_payload?.measurementMethod !== dgi.fields.measurementMethod ||
-      m.parsed_payload?.timeSeriesProduct !== dgi.fields.productCode ||
-      m.parsed_payload?.readingFrequency !== dgi.fields.reportingFrequency)) throw denied
+  }
+  if (sealed) {
+    const saved = m.parsed_payload
+    if (!saved || saved.resolution !== structure.resolution ||
+      saved.measurementMethod !== structure.fields.measurementMethod ||
+      saved.timeSeriesProduct !== structure.fields.productCode ||
+      saved.readingFrequency !== structure.fields.reportingFrequency) throw denied
+    const receipt = saved.structuralSource
+    if (dgi) {
+      if (!isDeepStrictEqual(receipt, dgi.source)) throw denied
+    } else {
+      // Fresh reads get new snapshot IDs and hashes. The selected supply,
+      // assessments and inherited field sources must still be identical.
+      if (!('selection' in structure) || !isEvidenceRecord(receipt) ||
+        !isEvidenceUuid(receipt.snapshotId) || typeof receipt.readsetHash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(receipt.readsetHash) ||
+        !isDeepStrictEqual(receipt, { snapshotId: receipt.snapshotId,
+          readsetHash: receipt.readsetHash, selection: structure.selection })) throw denied
+    }
+    if (stage === 'send' && !isDeepStrictEqual(input.sending?.parsed_payload, saved)) throw denied
   }
   if (structure.fields.productCode !== '8716867000030' ||
     (meter.ediel_metering_point_id && meter.ediel_metering_point_id !== objectId) ||

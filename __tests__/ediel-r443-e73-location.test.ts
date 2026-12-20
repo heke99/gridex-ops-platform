@@ -356,6 +356,12 @@ describe('AV07 live source selection with synthetic database ports', () => {
     } }
   const identity = { companyId, environment, legalActorId: id(15), legalEdielId: '12345', transportActorId: id(15),
     transportEdielId: '12345', roleCodes: ['electricity_supplier'], representedByTransportAgent: false, transportRelationId: null }
+  const resolution='60', method='Z02'
+  const selection = { status:'selected', coverage:{supplyPeriodId:id(71), baselineSourceMessageId:id(72)},
+    states:[{sourceMessageId:id(73), assessmentId:id(74), meterSourceMessageId:id(75), registerSourceMessageId:id(76),
+      measurements:{measurementMethod:{value:method, sourceMessageId:id(77)}}}] }
+  const parsed = { measurementMethod:method, resolution, readingFrequency:'D', timeSeriesProduct:'8716867000030',
+    structuralSource:{snapshotId:id(78), readsetHash:'a'.repeat(64), selection} }
   const common = { id: id(16), ...subject, environment, direction: 'outbound', message_standard: 'edifact',
     message_family: 'UTILTS', message_code: 'E73', grid_owner_data_request_id: requestId, communication_route_id: routeId,
     sender_ediel_id: '12345', receiver_ediel_id: '54321', route_profile_id: id(10), transaction_reference: transactionId,
@@ -371,7 +377,9 @@ describe('AV07 live source selection with synthetic database ports', () => {
     ports.assignment.mockReset()
     ports.identity.mockReset().mockImplementation(async ({asOf}) => ({ identity, evidence: { evaluatedAt: asOf, completeness: 'exact_count' } }))
     ports.structure.mockReset().mockResolvedValue({ legalSupplier: '12345', legalNetwork: '54321', objectId: source.objectId,
-      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, fields: { productCode: '8716867000030' } })
+      identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, snapshotId:id(79), readsetHash:'b'.repeat(64),
+      selection:structuredClone(selection), resolution,
+      fields: { productCode: '8716867000030', measurementMethod:method, reportingFrequency:'D' } })
     ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}] })
     raw = (await buildUtiltsOutboundDraft({
       code: 'E73', environment, senderEdielId: '12345', receiverEdielId: '54321',
@@ -381,7 +389,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
     })).rawPayload!
     rows = structuredClone({
       grid_owner_data_requests: [request],
-      ediel_messages: [{ ...common, raw_payload: raw }],
+      ediel_messages: [{ ...common, raw_payload: raw, parsed_payload:parsed }],
       tenant_message_capabilities: [{ ...active, id: id(11), message_family: 'UTILTS', message_code: 'E73', direction: 'outbound', bilateral: true }],
       platform_actor_identifiers: [{ actor_id:id(13), identifier_type:'EdielId', identifier_value:'54321', is_verified:true, valid_from:null,valid_to:null }],
       grid_owners: [{ ...tenant, id: id(7), platform_market_actor_id: id(13), ediel_id: '54321', is_active: true }],
@@ -421,6 +429,39 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  for (const stage of ['queue','recovery','send'] as const) {
+    it.each(['missing','snapshot','hash','supply','source','meter','register','inherited','method','frequency','resolution','product'] as const)(
+      'checks saved DDQ structure at '+stage+' (%s)',async change=>{
+        const row=rows.ediel_messages[0]
+        const verify=()=>assertE73RequestAgreement({...input,stage,raw,messageId:common.id,
+          sending:structuredClone(row) as unknown as import('@/lib/ediel/types').EdielMessageRow})
+        // A new protected read has a different receipt even for the same selected sources.
+        await verify()
+        const data=structuredClone(parsed)
+        const state=data.structuralSource.selection.states[0]
+        if(change==='snapshot') data.structuralSource.snapshotId='invalid'
+        if(change==='hash') data.structuralSource.readsetHash='invalid'
+        if(change==='supply') data.structuralSource.selection.coverage.supplyPeriodId=id(87)
+        if(change==='source') state.sourceMessageId=id(87)
+        if(change==='meter') state.meterSourceMessageId=id(87)
+        if(change==='register') state.registerSourceMessageId=id(87)
+        if(change==='inherited') state.measurements.measurementMethod.sourceMessageId=id(87)
+        if(change==='method') data.measurementMethod='Z04'
+        if(change==='frequency') data.readingFrequency='M'
+        if(change==='resolution') data.resolution='15'
+        if(change==='product') data.timeSeriesProduct='other'
+        row.parsed_payload=change==='missing'?null:data
+        ports.certificate.mockClear()
+        await expect(verify()).rejects.toThrow('utilts_e73_agreement_required')
+        expect(ports.certificate).not.toHaveBeenCalled()
+      })
+  }
+  it('rejects DDQ when only the sending copy uses a different structural receipt',async()=>{
+    const sending=structuredClone(rows.ediel_messages[0]) as unknown as import('@/lib/ediel/types').EdielMessageRow
+    sending.parsed_payload={...parsed,structuralSource:{...parsed.structuralSource,snapshotId:id(98)}}
+    await expect(assertE73RequestAgreement({...input,stage:'send',raw,messageId:common.id,sending}))
+      .rejects.toThrow('utilts_e73_agreement_required')
+  })
   it.each(['valid','revoked','changed','ambiguous'])('staff document batch %s',async mode=>{
     const {queueStaffBulkMeteringRequests,bulkMeteringPeriod}=await import('@/lib/cis/bulkMeteringCoverage')
     const period=bulkMeteringPeriod('2026-11')
