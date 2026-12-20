@@ -1282,6 +1282,26 @@ function requireCompleteDiagnostics(rows: unknown[] | null, count: number | null
   }
 }
 
+// Shared mailbox diagnostics run before company resolution. Only use original
+// IDs screened by readDiagnosticInboundEnvironments, including all siblings.
+async function readDiagnosticParses(originals: string[], projection: 'hold' | 'create') {
+  const ids = new Set(originals)
+  if (!ids.size) return []
+  const columns = projection === 'hold' ? 'inbound_email_message_id,raw_payload' : '*'
+  const { data, error, count } = await supabaseService.from('inbound_ediel_parse_results')
+    .select(columns, { count: 'exact' })
+    .in('inbound_email_message_id', [...ids])
+  if (error) throw error
+  requireCompleteDiagnostics(data, count)
+  const rows: unknown[] = data ?? []
+  if (!rows.every((row): row is Record<string, unknown> =>
+    typeof row === 'object' && row !== null && 'inbound_email_message_id' in row &&
+    typeof row.inbound_email_message_id === 'string' && ids.has(row.inbound_email_message_id))) {
+    throw new Error('Diagnostikens tolkningsresultat tillhör ett annat original.')
+  }
+  return rows
+}
+
 async function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): Promise<string[]> {
   const held = heldOriginalIds(rows)
   const scoped = rows.flatMap(row => row.id && row.inbound_email_message_id && !held.has(row.inbound_email_message_id) &&
@@ -1290,12 +1310,7 @@ async function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessa
   if (!scoped.length) return []
 
   // A single-message projection may have lost the original multi-UNH envelope.
-  const { data, error, count } = await supabaseService.from('inbound_ediel_parse_results')
-    .select('inbound_email_message_id,raw_payload', { count: 'exact' })
-    .in('inbound_email_message_id', [...new Set(scoped.map(row => row.original))])
-  if (error) throw error
-  requireCompleteDiagnostics(data, count)
-  const heldParses = heldOriginalIds(data ?? [])
+  const heldParses = heldOriginalIds(await readDiagnosticParses(scoped.map(row => row.original), 'hold'))
   return scoped.filter(row => !heldParses.has(row.original)).map(row => row.id)
 }
 
@@ -1360,15 +1375,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   const missingIds = ids.filter((id) => !existingInboundIds.has(id));
   if (missingIds.length === 0) return existingIds;
 
-  const { data: parseRows, error: parseError, count: parseCount } = await supabaseService
-    .from("inbound_ediel_parse_results")
-    .select("*", { count: 'exact' })
-    .in("inbound_email_message_id", missingIds);
-
-  if (parseError) throw parseError;
-  requireCompleteDiagnostics(parseRows, parseCount);
-
-  const parsedSources = (parseRows ?? []) as Array<Record<string, unknown>>;
+  const parsedSources = await readDiagnosticParses(missingIds, 'create')
   const ackSourceIds = [...new Set(parsedSources.flatMap((row) =>
     (row.message_family === "CONTRL" || row.message_family === "APERAK") && typeof row.inbound_email_message_id === "string"
       ? [row.inbound_email_message_id] : []))];
@@ -1434,7 +1441,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   })
 
   const parseInboundIds = new Set(
-    ((parseRows ?? []) as Array<Record<string, unknown>>)
+    parsedSources
       .map((row) => row.inbound_email_message_id)
       .filter((value): value is string => typeof value === "string" && value.length > 0),
   );

@@ -105,6 +105,18 @@ describe('DSN classification before EDIFACT extraction', () => {
     expect(await ensureDiagnosticEdielMessagesForInboundEmails(['mail1'])).toEqual([])
     expect(insert).not.toHaveBeenCalled()
   })
+  it.each([[null], ['bad'], [{inbound_email_message_id: 'foreign'}], [{inbound_email_message_id: null}]] as const)('rejects malformed or foreign parse %#', async (parse) => {
+    mocks.from.mockImplementation((table: string) => {
+      const data = table === 'inbound_email_messages' ? [{ id: 'legacy', environment: 'test' }]
+        : table === 'inbound_ediel_parse_results' ? [parse]
+        : [{ id: 'single', inbound_email_message_id: 'legacy', direction: 'inbound', environment: 'test', raw_payload: edi }]
+      return {
+        select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, count: 1, error: null }).then(resolve),
+      }
+    })
+    await expect(listEdielMessageIdsForInboundEmails(['legacy'])).rejects.toThrow('annat original')
+  })
   it.each([
     ['ediel_messages', 2], ['inbound_ediel_parse_results', 2],
     ['ediel_messages', null], ['inbound_ediel_parse_results', null],
