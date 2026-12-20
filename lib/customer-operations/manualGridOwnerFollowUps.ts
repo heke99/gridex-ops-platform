@@ -7,6 +7,15 @@
 // idempotency key (request id + kind + count) and is only queued while the
 // power of attorney is still valid and a verified grid-owner contact exists.
 // The outbox worker re-checks POA and recipient again right before sending.
+//
+// Owner decision 2026-12-20: a reminder or escalation to the grid owner carries
+// exactly what the first send carried: the whole archived fullmakt of the first
+// send (same fullmakt, same archived bytes, hash-checked), its signing evidence
+// in the text and HTML body, and an attachment event. When that fullmakt has
+// since been revoked, replaced or has expired, or its archive no longer matches
+// the first send, the reminder is not queued and the case goes to needs_review
+// with the reason for staff. Reminders to the current supplier stay without
+// attachment.
 
 import { supabaseService } from '@/lib/supabase/service'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
@@ -21,6 +30,7 @@ import {
 } from '@/lib/email/manualOperationsMailbox'
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
+  MANUAL_POA_ATTACHMENT_KIND,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   readPowerOfAttorneyForSend,
@@ -28,7 +38,18 @@ import {
   readManualSupplierSendContext,
   isPartialManualSupplierReply,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
-import { resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import {
+  archivedPoaAttachment,
+  gridOwnerMailBody,
+  gridOwnerSigningEvidence,
+  recordPoaAttachedToEmail,
+  resolveManualRecipient,
+  type ManualEmailAttachment,
+} from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
+import { readPoaOriginal } from '@/lib/customers/poaDocuments'
+import { PoaSigningEvidenceError, type PoaSigningEvidence } from '@/lib/customers/poaSigningEvidence'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 
 type JsonRecord = Record<string, unknown>
 
@@ -144,6 +165,72 @@ async function tenantCompanyIdentity(companyId: string): Promise<{ name: string;
 
 type FollowUpOutcome = 'scheduled' | 'reminder' | 'escalation' | 'needs_review' | 'skipped'
 
+type Refusal = { code: string; message: string }
+
+const ENDED_POA_MESSAGES: Record<string, string> = {
+  revoked: 'Fullmakten från första utskicket har återkallats. Påminnelse till nätägaren skickades inte; en ny fullmakt krävs.',
+  expired: 'Fullmakten från första utskicket har gått ut. Påminnelse till nätägaren skickades inte; en ny fullmakt krävs.',
+  replaced: 'Fullmakten från första utskicket har ersatts. Påminnelse till nätägaren skickades inte; granska ärendet och skicka med den nya fullmakten.',
+  rejected: 'Fullmakten från första utskicket har avvisats. Påminnelse till nätägaren skickades inte.',
+}
+
+/** Why the fullmakt may not be used for a follow-up now, in words for staff. */
+function poaFollowUpRefusal(poa: JsonRecord | null, now: Date): Refusal | null {
+  if (poa && manualPoaIsCurrentlyValid(poa, now)) return null
+  const ended = poa ? powerOfAttorneyEndedState(poa, { now }) : null
+  if (ended) return { code: `poa_${ended}`, message: ENDED_POA_MESSAGES[ended] }
+  return { code: 'poa_not_valid', message: 'Fullmakten är inte längre giltig. Påminnelse till nätägaren skickades inte.' }
+}
+
+/** The fullmakt attachment of the latest sent first send of the case (content purged, hash kept). */
+async function readFirstSendFullmakt(companyId: string, requestId: string): Promise<JsonRecord | null> {
+  const { data, error } = await tenantSelect(companyId, 'manual_email_outbox', 'id,status,sent_at,attachments,recipient_resolution')
+    .eq('request_id', requestId)
+    .eq('status', 'sent')
+  if (error) throw error
+  const firstSends = ((data ?? []) as JsonRecord[])
+    .filter((row) => !clean(jsonObject(row.recipient_resolution).follow_up_kind))
+    .sort((a, b) => String(b.sent_at ?? '').localeCompare(String(a.sent_at ?? '')))
+  const attachments = Array.isArray(firstSends[0]?.attachments) ? firstSends[0].attachments as unknown[] : []
+  const archived = attachments.map(jsonObject).filter((entry) => entry.kind === MANUAL_POA_ATTACHMENT_KIND)
+  return archived.length === 1 ? archived[0] : null
+}
+
+/**
+ * The same whole fullmakt the first send attached, read back from the archive
+ * now and required to be the first send's file (same fullmakt, path and
+ * checksum), with its signing evidence rebuilt from the stored records.
+ */
+async function gridOwnerFollowUpFullmakt(input: { companyId: string; request: JsonRecord; poaId: string }):
+  Promise<{ ok: true; poa: JsonRecord; attachment: ManualEmailAttachment; evidence: PoaSigningEvidence } | ({ ok: false } & Refusal)> {
+  const first = await readFirstSendFullmakt(input.companyId, String(input.request.id))
+  const firstSha = clean(first?.expected_sha256) ?? clean(first?.sha256)
+  if (!first || !clean(first.poa_id) || !firstSha) {
+    return { ok: false, code: 'first_send_fullmakt_unknown', message: 'Det går inte att fastställa vilken fullmakt första utskicket bifogade. Påminnelse till nätägaren skickades inte; granska ärendet.' }
+  }
+  if (clean(first.poa_id) !== input.poaId) {
+    return { ok: false, code: 'poa_changed_since_first_send', message: 'Ärendets fullmakt är inte samma fullmakt som första utskicket bifogade. Påminnelse till nätägaren skickades inte; granska ärendet.' }
+  }
+  const poa = await readPowerOfAttorneyForSend({ companyId: input.companyId, poaId: input.poaId })
+  if (!poa || clean(poa.customer_id) !== clean(input.request.customer_id)) {
+    return { ok: false, code: 'poa_not_valid', message: 'Fullmakten från första utskicket kunde inte läsas för ärendets kund. Påminnelse till nätägaren skickades inte.' }
+  }
+  const original = await readPoaOriginal({ companyId: input.companyId, customerId: String(poa.customer_id), powerOfAttorneyId: input.poaId })
+  if (original.status !== 'verified') {
+    return { ok: false, code: 'poa_archive_bytes_mismatch', message: 'Fullmaktens arkiverade original kunde inte läsas eller matchar inte sin kontrollsumma. Påminnelse till nätägaren skickades inte; kontrollera fullmaktens arkiv.' }
+  }
+  if (original.sha256 !== firstSha || original.path !== clean(first.poa_document_path)) {
+    return { ok: false, code: 'poa_archive_bytes_mismatch', message: 'Fullmaktens arkiverade fil är inte samma fil som första utskicket bifogade. Påminnelse till nätägaren skickades inte; granska fullmaktens arkiv.' }
+  }
+  const attachment = archivedPoaAttachment(poa, clean(input.request.case_reference) ?? String(input.request.id), { path: original.path, pdf: original.pdf })
+  try {
+    return { ok: true, poa, attachment, evidence: gridOwnerSigningEvidence(poa, attachment) }
+  } catch (error) {
+    if (!(error instanceof PoaSigningEvidenceError)) throw error
+    return { ok: false, code: error.code, message: 'Fullmaktens signeringsbevis kunde inte läsas ur arkivet eller matchar inte den arkiverade filen. Påminnelse till nätägaren skickades inte.' }
+  }
+}
+
 async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpOutcome> {
   const companyId = String(request.company_id)
   const requestId = String(request.id)
@@ -180,8 +267,10 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
 
   const poaId = clean(request.poa_id)
   let poa = poaId ? await readPowerOfAttorneyForSend({ companyId, poaId }) : null
-  if (!poa || !manualPoaIsCurrentlyValid(poa, now)) {
-    await markNeedsReview(request, 'poa_not_valid', 'Fullmakten är inte längre giltig. Påminnelse till nätägaren skickades inte.')
+  const poaRefusal = poaFollowUpRefusal(poa, now)
+  if (!poa || poaRefusal) {
+    const refusal = poaRefusal ?? { code: 'poa_not_valid', message: 'Fullmakten saknas. Påminnelse till nätägaren skickades inte.' }
+    await markNeedsReview(request, refusal.code, refusal.message)
     return 'needs_review'
   }
 
@@ -226,6 +315,17 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     return 'needs_review'
   }
   poa = await ensurePoaVerificationReference({ companyId, customerId: String(request.customer_id), powerOfAttorneyId: String(poa.id) })
+  // Owner decision 2026-12-20: the grid owner gets the first send's whole fullmakt again.
+  let fullmakt: { attachment: ManualEmailAttachment; evidence: PoaSigningEvidence } | null = null
+  if (!supplierInformation) {
+    const prepared = await gridOwnerFollowUpFullmakt({ companyId, request, poaId: String(poa.id) })
+    if (!prepared.ok) {
+      await markNeedsReview(request, prepared.code, prepared.message)
+      return 'needs_review'
+    }
+    poa = prepared.poa
+    fullmakt = prepared
+  }
   const parsed = jsonObject(request.parsed_payload)
   const knownTerms = jsonObject(parsed.terms)
   const allowedMissing = new Set(['earliest_supplier_start_date', 'termination_fee', 'notice_period', 'binding_period', 'cancellation_registered', 'cancellation_deadline'])
@@ -262,9 +362,9 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
       from_email: mailbox.fromEmail,
       reply_to: mailbox.replyToEmail ?? mailbox.fromEmail,
       subject: rendered.subject,
-      body_html: rendered.bodyHtml,
-      body_text: rendered.bodyText,
-      attachments: [],
+      ...(fullmakt ? gridOwnerMailBody(rendered.bodyText, fullmakt.evidence) : { body_html: rendered.bodyHtml, body_text: rendered.bodyText }),
+      // AVT-077: exactly one attachment to the grid owner (the fullmakt); none to the current supplier.
+      attachments: fullmakt ? [fullmakt.attachment] : [],
       status: 'queued',
       provider: 'resend',
       idempotency_key: idempotencyKey,
@@ -284,6 +384,8 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
         ...(partialReply ? { follow_up_reply_source_hash: parsed.sourceHash } : {}),
         template_key: rendered.templateKey,
         template_version: rendered.templateVersion,
+        // Owner decision 2026-12-20: the worker rebuilds and compares this evidence.
+        ...(fullmakt ? { poa_signing_evidence: fullmakt.evidence } : {}),
         // AVT-081: the worker re-checks this exact sender identity at handover.
         sender_binding: manualSenderBinding({ mailbox, channelType, environment: resolveManualMailboxEnvironment(), companyId, organizationNumber: company.organizationNumber }),
       },
@@ -299,6 +401,28 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     // 23505: this exact follow-up was already queued by an earlier run.
     if (code !== '23505') throw inserted.error
   }
+  const outboxId = clean(inserted.data?.id)
+  // AVT-083: the attachment is recorded on the fullmakt like the first send's.
+  // Without a verified event the fresh row is stopped before any send.
+  if (fullmakt && outboxId) {
+    const recorded = await recordPoaAttachedToEmail({ companyId, poaId: String(poa.id), payload: {
+      case_reference: clean(request.case_reference), request_id: requestId, channel: 'manual_email', to_email: recipient.selected_to_email,
+      email_outbox_id: outboxId, follow_up_kind: kind, follow_up_number: followUpNumber,
+      attachment_kind: fullmakt.attachment.kind, attachment_sha256: fullmakt.attachment.expected_sha256, attachment_path: fullmakt.attachment.poa_document_path ?? null,
+      signing_evidence_sha256: fullmakt.evidence.evidence_sha256,
+    } })
+    if (!recorded) {
+      const stopped = await tenantUpdate(companyId, 'manual_email_outbox', {
+        status: 'failed', last_error_code: 'poa_attachment_event_not_recorded', next_attempt_at: null,
+        last_error: 'Fullmaktens bilagehändelse kunde inte sparas. Påminnelsen stoppades.',
+        attachments: [(({ content: _content, ...audit }) => { void _content; return audit })(fullmakt.attachment)],
+        updated_at: new Date().toISOString(),
+      }).eq('request_id', requestId).eq('id', outboxId).eq('status', 'queued').select('id').maybeSingle()
+      if (stopped.error) throw stopped.error
+      await markNeedsReview(request, 'poa_attachment_event_not_recorded', 'Fullmaktens bilagehändelse kunde inte sparas och verifieras. Påminnelse till nätägaren stoppades.')
+      return 'needs_review'
+    }
+  }
 
   const escalationAt = kind === 'reminder' ? await followUpDueAt(sentAt, ESCALATION_AFTER_BUSINESS_DAYS) : null
   const advanced = await supabaseService
@@ -308,7 +432,7 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
       next_follow_up_at: escalationAt ? escalationAt.toISOString() : null,
       metadata: {
         ...metadata,
-        last_follow_up: { kind, number: followUpNumber, queued_at: nowIso, outbox_id: clean(inserted.data?.id), idempotency_key: idempotencyKey },
+        last_follow_up: { kind, number: followUpNumber, queued_at: nowIso, outbox_id: outboxId, idempotency_key: idempotencyKey },
       },
       updated_at: nowIso,
     })

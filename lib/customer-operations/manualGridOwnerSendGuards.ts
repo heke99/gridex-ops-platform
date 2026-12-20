@@ -504,27 +504,32 @@ export const MANUAL_POA_ATTACHMENT_CONTENT_TYPE = 'application/pdf'
 
 export type VerifiedManualAttachment = { filename: string; content: string; contentType: string; sha256: string; sizeBytes: number }
 
-// AVT-077 + AVT-078: a first request says "Fullmakt bifogas" and therefore
-// carries exactly one attachment: the authorised archived extract of the
-// case's fullmakt. Its bytes must hash to the value locked at queueing AND to
-// the fullmakt's current archive record. A reminder/escalation refers to the
-// earlier send and carries no attachment at all.
+// AVT-077 + AVT-078 (owner decision 2026-12-20): a first request to the grid
+// owner and every reminder/escalation to the grid owner each carry exactly one
+// attachment: the archived fullmakt of the case. Its bytes must hash to the
+// value locked at queueing AND to the fullmakt's current archive record. A
+// reminder to the current supplier (followUpCarriesFullPoa false) refers to
+// the earlier send and carries no attachment.
 export function verifyManualAttachments(input: {
   attachments: unknown
   followUpKind: string | null
   poa: JsonRecord | null
   expectedEvidenceFingerprint?: string | null
+  /** A follow-up to the grid owner carries the fullmakt like the first send. */
+  followUpCarriesFullPoa?: boolean
 }): { ok: true; attachments: VerifiedManualAttachment[] } | { ok: false; issue: ManualSendIssue } {
   const list = Array.isArray(input.attachments) ? input.attachments : []
   if (!Array.isArray(input.attachments) && input.attachments != null) {
     return { ok: false, issue: { code: 'attachment_list_invalid', message: 'Utskickets bilagelista är ogiltig. Utskicket stoppades.' } }
   }
-  if (input.followUpKind) {
+  if (input.followUpKind && !input.followUpCarriesFullPoa) {
     return list.length === 0 ? { ok: true, attachments: [] }
-      : { ok: false, issue: { code: 'follow_up_attachment_not_allowed', message: 'En påminnelse hänvisar till det tidigare utskicket och får inte ha bilagor. Utskicket stoppades.', detail: { attachment_count: list.length } } }
+      : { ok: false, issue: { code: 'follow_up_attachment_not_allowed', message: 'En påminnelse till elhandlaren hänvisar till det tidigare utskicket och får inte ha bilagor. Utskicket stoppades.', detail: { attachment_count: list.length } } }
   }
   if (list.length !== 1) {
-    return { ok: false, issue: { code: 'poa_attachment_count_invalid', message: 'En första begäran ska ha exakt en bilaga: fullmaktens arkiverade utdrag. Utskicket stoppades.', detail: { attachment_count: list.length } } }
+    return { ok: false, issue: { code: 'poa_attachment_count_invalid', message: input.followUpKind
+      ? 'En påminnelse till nätägaren ska ha exakt en bilaga: hela fullmakten, som i första utskicket. Utskicket stoppades.'
+      : 'En första begäran ska ha exakt en bilaga: fullmaktens arkiverade utdrag. Utskicket stoppades.', detail: { attachment_count: list.length } } }
   }
   const poa = input.poa
   const attachment = record(list[0])

@@ -459,7 +459,7 @@ async function findOpenEdielFacilityLookup(input: { companyId: string; siteId: s
   return (data as JsonRecord | null) ?? null
 }
 
-type ManualEmailAttachment = {
+export type ManualEmailAttachment = {
   filename: string
   content: string
   contentType: string
@@ -491,22 +491,71 @@ async function buildPoaAttachment(
 ): Promise<ManualEmailAttachment[]> {
   if (!poa) return []
   const archived = await ensurePoaPdfArchive({ companyId: context.companyId, customerId: String(poa.customer_id), powerOfAttorneyId: String(poa.id) })
+  return [archivedPoaAttachment(poa, caseReference, archived)]
+}
 
-  return [
-    {
-      filename: `fullmakt-${caseReference}.pdf`,
-      content: archived.pdf.toString('base64'),
-      contentType: 'application/pdf',
-      kind: 'power_of_attorney_archived_pdf',
-      poa_id: clean(poa.id),
-      poa_document_path: archived.path,
-      poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
-      // AVT-078: lock the exact archive bytes at queueing; the worker verifies
-      // them against this hash and the fullmakt's archive record at handover.
-      expected_sha256: createHash('sha256').update(archived.pdf).digest('hex'),
-      size_bytes: archived.pdf.length,
-    },
-  ]
+/**
+ * The one attachment of every grid-owner mail (first send, reminder and
+ * escalation; owner decision 2026-12-20): the archived fullmakt, byte for byte.
+ */
+export function archivedPoaAttachment(poa: JsonRecord, caseReference: string, archived: { path: string; pdf: Buffer }): ManualEmailAttachment {
+  return {
+    filename: `fullmakt-${caseReference}.pdf`,
+    content: archived.pdf.toString('base64'),
+    contentType: 'application/pdf',
+    kind: 'power_of_attorney_archived_pdf',
+    poa_id: clean(poa.id),
+    poa_document_path: archived.path,
+    poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+    // AVT-078: lock the exact archive bytes at queueing; the worker verifies
+    // them against this hash and the fullmakt's archive record at handover.
+    expected_sha256: createHash('sha256').update(archived.pdf).digest('hex'),
+    size_bytes: archived.pdf.length,
+  }
+}
+
+/**
+ * Owner decision 2026-12-20: the signing evidence of the attached fullmakt,
+ * read from the stored signing and archive records. It must name the attached
+ * bytes and archive path; otherwise PoaSigningEvidenceError is thrown.
+ */
+export function gridOwnerSigningEvidence(storedPoa: JsonRecord, attachment: ManualEmailAttachment | undefined): PoaSigningEvidence {
+  const evidence = buildPoaSigningEvidence(storedPoa)
+  if (!attachment || evidence.document_sha256 !== attachment.expected_sha256
+    || clean(storedPoa.document_path) !== clean(attachment.poa_document_path)) {
+    throw new PoaSigningEvidenceError('poa_signing_evidence_archive_missing')
+  }
+  return evidence
+}
+
+/** The text and HTML parts of a grid-owner mail: the request text followed by the signing evidence. */
+export function gridOwnerMailBody(bodyText: string, evidence: PoaSigningEvidence): { body_text: string; body_html: string } {
+  const text = appendPoaSigningEvidence(bodyText, evidence)
+  return { body_text: text, body_html: manualEmailHtmlFromText(text) }
+}
+
+/**
+ * AVT-083: records that a fullmakt was attached to a queued mail and reads the
+ * event back. Returns false when it could not be written and verified; the
+ * caller then stops its fresh queue row.
+ */
+export async function recordPoaAttachedToEmail(input: { companyId: string; poaId: string; payload: JsonRecord; actorUserId?: string | null }): Promise<boolean> {
+  try {
+    const event = await tenantInsert(input.companyId, 'power_of_attorney_events', {
+      company_id: input.companyId,
+      power_of_attorney_id: input.poaId,
+      event_type: 'attached_to_email',
+      payload: input.payload,
+      created_by: clean(input.actorUserId),
+    }).select('id').maybeSingle()
+    if (event.error || !clean(event.data?.id)) return false
+    const readback = await tenantSelect(input.companyId, 'power_of_attorney_events', 'id,company_id,power_of_attorney_id,event_type')
+      .eq('id', String(event.data?.id)).maybeSingle()
+    const readbackRow = readback.data as JsonRecord | null
+    return !readback.error && readbackRow?.power_of_attorney_id === input.poaId && readbackRow?.event_type === 'attached_to_email'
+  } catch {
+    return false
+  }
 }
 
 function poaMissingFields(poa: JsonRecord | null, customerIdentity: string | null): string[] {
@@ -1088,11 +1137,7 @@ export async function requestMissingFacilityInformation(
     const stored = await tenantSelect(input.companyId, 'powers_of_attorney')
       .eq('customer_id', String(poa.customer_id ?? input.customerId)).eq('id', String(poa.id)).maybeSingle()
     if (stored.error) throw stored.error
-    signingEvidence = buildPoaSigningEvidence((stored.data as JsonRecord | null) ?? {})
-    if (signingEvidence.document_sha256 !== attachments[0]?.expected_sha256
-      || clean((stored.data as JsonRecord).document_path) !== clean(attachments[0]?.poa_document_path)) {
-      throw new PoaSigningEvidenceError('poa_signing_evidence_archive_missing')
-    }
+    signingEvidence = gridOwnerSigningEvidence((stored.data as JsonRecord | null) ?? {}, attachments[0])
   } catch (error) {
     if (!(error instanceof PoaSigningEvidenceError)) throw error
     const issue = { code: error.code, message: 'Fullmaktens signeringsbevis kunde inte läsas ur arkivet eller matchar inte den arkiverade filen. Kontrollera fullmaktens arkiv före utskick.' }
@@ -1101,7 +1146,7 @@ export async function requestMissingFacilityInformation(
     return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId: null,
       poaId: clean(poa.id), nextAction: issue, blockers: [issue] }
   }
-  const bodyText = appendPoaSigningEvidence(rendered.bodyText, signingEvidence)
+  const mailBody = gridOwnerMailBody(rendered.bodyText, signingEvidence)
 
   let emailOutboxId: string | null = null
   let alreadyQueued = false
@@ -1196,8 +1241,7 @@ export async function requestMissingFacilityInformation(
       from_email: senderFromEmail,
       reply_to: senderReplyTo,
       subject: rendered.subject,
-      body_html: manualEmailHtmlFromText(bodyText),
-      body_text: bodyText,
+      ...mailBody,
       attachments,
       status: 'queued',
       provider: 'resend',
@@ -1322,24 +1366,7 @@ export async function requestMissingFacilityInformation(
       signing_evidence_sha256: signingEvidence.evidence_sha256,
       poa_facility_use: poaFacilityUse,
     }
-    let recorded = false
-    try {
-      const event = await tenantInsert(input.companyId, 'power_of_attorney_events', {
-        company_id: input.companyId,
-        power_of_attorney_id: poa.id,
-        event_type: 'attached_to_email',
-        payload: eventPayload,
-        created_by: clean(input.actorUserId),
-      }).select('id').maybeSingle()
-      if (!event.error && clean(event.data?.id)) {
-        const readback = await tenantSelect(input.companyId, 'power_of_attorney_events', 'id,company_id,power_of_attorney_id,event_type')
-          .eq('id', String(event.data?.id)).maybeSingle()
-        const readbackRow = readback.data as JsonRecord | null
-        recorded = !readback.error && readbackRow?.power_of_attorney_id === poa.id && readbackRow?.event_type === 'attached_to_email'
-      }
-    } catch {
-      recorded = false
-    }
+    const recorded = await recordPoaAttachedToEmail({ companyId: input.companyId, poaId: String(poa.id), payload: eventPayload, actorUserId: input.actorUserId })
     if (!recorded) {
       const stopped = emailOutboxId ? await tenantUpdate(input.companyId, 'manual_email_outbox', {
         status: 'failed', last_error_code: 'poa_attachment_event_not_recorded', next_attempt_at: null,
