@@ -151,7 +151,7 @@ describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå',
 })
 
 const multiUtilts = "UNA:+.? 'UNB+UNOC:3+7350000000001:14+21660:ZZ:SUB1+261210:1000+ICREF1++23-DDQ-UTILTS'" +
-    [1,2].map(n => `UNH+M${n}+UTILTS:D:99A:UN:E2SE6A'BGM+E66+DOC${n}+9'UNT+3+M${n}'`).join('') + "UNZ+2+ICREF1'"
+    [1,2].map(n => `UNH+M${n}+UTILTS:D:02B:UN:E5SE5A'BGM+E66+DOC${n}+9'DTM+137:202612101000:203'IDE+24+TX${n}'SEQ+Z01+1'QTY+136:1:KWH'UNT+7+M${n}'`).join('') + "UNZ+2+ICREF1'"
 it('PROV.A14 keeps one technical plan and holds a multi-UTILTS exchange before attribution', async () => {
   vi.clearAllMocks()
   io.raw = multiUtilts
@@ -200,11 +200,11 @@ describe('B.Q3 packaging before routing', () => {
     expect(requiresUtiltsPackagingReview(prodat(1).replace('UNH+M2+UTILTS', 'UNH+M2+PRODAT'))).toBe(false)
   })
   it('does not hold a single UTILTS for packaging', () => {
-    const single = multiUtilts.replace(/UNH\+M2.*?UNT\+3\+M2'/, '').replace('UNZ+2', 'UNZ+1')
+    const single = multiUtilts.replace(/UNH\+M2.*?UNT\+7\+M2'/, '').replace('UNZ+2', 'UNZ+1')
     expect(requiresUtiltsPackagingReview(single)).toBe(false)
   })
 })
-it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtilts.replace('UNT+3+M2','UNT+4+M2'),'4']])('A14 validates complete interchange %s',async (payload,code)=>{
+it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtilts.replace('UNT+7+M2','UNT+8+M2'),'4']])('A14 validates complete interchange %s',async (payload,code)=>{
   vi.clearAllMocks()
   io.raw=payload
   expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({status:'manual_review',companyId:null})
@@ -217,4 +217,70 @@ it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtil
   expect(segments.filter(s=>s.startsWith('UNZ+1+'))).toHaveLength(1)
   expect(mocks.tenant).not.toHaveBeenCalled()
   expect(mocks.link).not.toHaveBeenCalled()
+})
+
+it('PROV.A14 preserves the first technical plan on a later pass of the same original', async () => {
+  vi.clearAllMocks()
+  vi.useFakeTimers()
+  try {
+    io.raw = multiUtilts
+    vi.setSystemTime(new Date('2026-12-10T09:00:10Z'))
+    await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
+    const first = JSON.parse(JSON.stringify(io.write.mock.calls[0][0]))
+    expect(first.match_payload.interchangeService.ombudContrl).toMatchObject({ status: 'planned', sent: false })
+    io.extra = first
+    vi.setSystemTime(new Date('2026-12-10T09:07:10Z'))
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+    expect(io.write).toHaveBeenCalledOnce()
+    expect(io.write.mock.calls.at(-1)?.[0].match_payload.interchangeService.ombudContrl)
+      .toEqual(first.match_payload.interchangeService.ombudContrl)
+    expect(mocks.tenant).not.toHaveBeenCalled()
+  } finally {
+    io.extra = {}
+    vi.useRealTimers()
+  }
+})
+
+it.each(['source', 'sent', 'bytes', 'scope', 'single', 'mailbox', 'timestamp', 'old', 'missing', 'environment', 'imap', 'multiple'])('PROV.A14 refuses to replace a retained plan after %s changes', async change => {
+  vi.clearAllMocks()
+  io.raw = multiUtilts
+  try {
+    await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
+    const first = JSON.parse(JSON.stringify(io.write.mock.calls[0][0]))
+    const plan = first.match_payload.interchangeService.ombudContrl
+    if (change === 'source') io.raw = multiUtilts.replace('DOC2', 'DOC3')
+    if (change === 'single') {
+      io.raw = multiUtilts.replace(/UNH\+M2.*?UNT\+7\+M2'/, '').replace('UNZ+2', 'UNZ+1')
+      expect(io.raw.match(/UNH\+/g)).toHaveLength(1)
+    }
+    if (change === 'mailbox') {
+      first.mailbox_id = 'another'
+      first.ediel_mailboxes = { id: 'another', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } }
+    }
+    if (change === 'sent') plan.sent = true
+    if (change === 'bytes') plan.rawPayload += ' '
+    if (change === 'scope') {
+      first.environment = 'production'
+      first.ediel_mailboxes = { id: 'mb-shared', company_id: null, environment: 'production', metadata: { scope: 'platform_shared' } }
+    }
+    if (change === 'timestamp') plan.plannedAt = 'invalid'
+    if (change === 'old') delete plan.plannedAt
+    if (change === 'missing') { first.raw_edifact_payload = null; first.body_text = null }
+    if (change === 'environment') first.environment = 'invalid'
+    if (change === 'imap') first.imap_uid = 10
+    if (change === 'multiple') first.raw_email = ['Content-Type: multipart/mixed; boundary="m"', '',
+      ...[1, 2].flatMap(() => ['--m', 'Content-Type: application/edifact', '', multiUtilts]), '--m--', ''].join('\r\n')
+    io.extra = first
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toEqual({
+      status: 'manual_review', companyId: null, parseResultId: null,
+    })
+    expect(mocks.status).not.toHaveBeenCalled()
+    expect(mocks.task).not.toHaveBeenCalled()
+    expect(mocks.parse).not.toHaveBeenCalled()
+    expect(mocks.link).not.toHaveBeenCalled()
+    expect(io.write).toHaveBeenCalledOnce()
+    expect(mocks.tenant).not.toHaveBeenCalled()
+  } finally {
+    io.extra = {}
+  }
 })
