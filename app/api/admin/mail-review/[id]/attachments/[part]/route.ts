@@ -8,7 +8,8 @@ export const runtime = 'nodejs'
 export async function GET(_request: Request, context: { params: Promise<{ id: string; part: string }> }) {
   const access = await requireAdminApiAccess()
   if (access.response) return access.response
-  if (!access.guard.isPlatformAdmin || !access.guard.userId?.trim()) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
+  if (!access.guard.isPlatformAdmin) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
+  if (!access.guard.userId?.trim()) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
   const { id, part } = await context.params
   if (!/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id) || !/^\d{1,5}$/.test(part)) return jsonError('Ogiltig bilagereferens.', 400)
   const { data, error } = await supabaseService.from('manual_inbound_messages').select('id,attachments').eq('id', id).maybeSingle()
