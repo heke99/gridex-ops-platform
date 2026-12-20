@@ -233,3 +233,30 @@ export function mixSharesSnapshot(shares: ContractMixShares | null): Record<stri
     },
   }
 }
+
+export type ManualContractFormOptions = {
+  /** private or business (business and association); null when unknown. */
+  customerKind: 'private' | 'business' | null
+  /** Active portfolios of the company, for the mixed/portfolio select. */
+  portfolioOptions: Array<{ id: string; label: string }>
+}
+
+/** What the staff manual contract form needs to show the template fields, within one company. */
+export async function loadManualContractFormOptions(input: { companyId: string | null | undefined; customerId: string }): Promise<ManualContractFormOptions> {
+  if (!input.companyId) return { customerKind: null, portfolioOptions: [] }
+  const [customerType, portfolios] = await Promise.all([
+    companyCustomerType(input.companyId, input.customerId),
+    tenantSelect(input.companyId, 'portfolios', 'id,company_id,code,name,status').eq('status', 'active').order('name', { ascending: true }),
+  ])
+  if (portfolios.error) throw portfolios.error
+  const rows = (Array.isArray(portfolios.data) ? portfolios.data : []) as Array<{ id?: unknown; company_id?: unknown; code?: unknown; name?: unknown }>
+  return {
+    customerKind: customerType === 'private' ? 'private' : isBusinessCustomerType(customerType) ? 'business' : null,
+    portfolioOptions: rows
+      .filter((row) => row.company_id === input.companyId && typeof row.id === 'string')
+      .map((row) => ({
+        id: row.id as string,
+        label: [typeof row.name === 'string' ? row.name : null, typeof row.code === 'string' ? `(${row.code})` : null].filter(Boolean).join(' ') || (row.id as string),
+      })),
+  }
+}

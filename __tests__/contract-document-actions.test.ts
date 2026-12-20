@@ -247,3 +247,20 @@ describe('createContractAction: template fields', () => {
     }
   })
 })
+
+describe('loadManualContractFormOptions', () => {
+  it('returns the customer kind and only the company’s active portfolios', async () => {
+    const { loadManualContractFormOptions } = await import('@/lib/customer-contracts/documentFields')
+    io.tables.portfolios.push({ id: 'c7430000-0000-4000-8000-0000000000a2', company_id: A, status: 'active', name: 'Alfa Bas', code: 'BAS' })
+    expect(await loadManualContractFormOptions({ companyId: A, customerId: 'cust-ab' })).toEqual({
+      customerKind: 'business',
+      portfolioOptions: [
+        { id: PORTFOLIO_A, label: PORTFOLIO_A },
+        { id: 'c7430000-0000-4000-8000-0000000000a2', label: 'Alfa Bas (BAS)' },
+      ],
+    })
+    expect(await loadManualContractFormOptions({ companyId: A, customerId: 'cust-private' })).toMatchObject({ customerKind: 'private' })
+    expect(await loadManualContractFormOptions({ companyId: A, customerId: 'cust-b' })).toMatchObject({ customerKind: null })
+    expect(await loadManualContractFormOptions({ companyId: null, customerId: 'cust-ab' })).toEqual({ customerKind: null, portfolioOptions: [] })
+  })
+})
