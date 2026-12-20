@@ -29,7 +29,7 @@ const profiles = [
 ] as const
 type Profile = typeof profiles[number]
 type Row = Record<string, unknown>
-type Filter = { kind: 'eq' | 'in' | 'notNull'; column: string; value: unknown }
+type Filter = { kind: 'eq' | 'is' | 'in' | 'notNull'; column: string; value: unknown }
 type Order = { column: string; ascending: boolean; nullsFirst: boolean }
 type Operation = 'select' | 'insert' | 'upsert' | 'update'
 type Trace = { table: string; operation: Operation; columns: string; filters: Filter[]; orders: Order[]; limit: number | null; values: Row[]; rows: Row[] }
@@ -350,6 +350,7 @@ class FiniteQuery {
   constructor(readonly boundary: FiniteBoundary, readonly table: string) {}
   select(columns = '*') { this.columns = columns.split(',').map(column => column.trim()).join(','); return this }
   eq(column: string, value: unknown) { this.filters.push({ kind: 'eq', column, value }); return this }
+  is(column: string, value: null) { this.filters.push({ kind: 'is', column, value }); return this }
   in(column: string, value: unknown[]) { this.filters.push({ kind: 'in', column, value }); return this }
   not(column: string, operator: string, value: unknown) {
     if (operator !== 'is' || value !== null) this.boundary.deny(`not:${column}:${operator}`)
@@ -378,7 +379,7 @@ class FiniteQuery {
       metering_points: [shape([eq('id', n.point)]), shape([eq('id', n.point), eq('company_id', n.company)])],
       customers: [shape([eq('id', n.customer), eq('company_id', n.company)])],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
-      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer)], [], null, 'grid_owner_customer_id,birth_date,revoked_at')],
+      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer), { kind: 'is', column: 'revoked_at', value: null }], [], 2, 'grid_owner_customer_id,birth_date,revoked_at')],
       customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1),
         shape([eq('company_id', n.company), eq('id', n.contract), eq('customer_id', n.customer)], [], null,
           'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date')],
@@ -446,7 +447,7 @@ class FiniteQuery {
     if (this.operation === 'select') this.assertSelector()
     else this.assertWrite()
     let selected = b.rows[this.table].filter(row => this.filters.every(filter =>
-      filter.kind === 'eq' ? row[filter.column] === filter.value : filter.kind === 'notNull'
+      filter.kind === 'eq' || filter.kind === 'is' ? row[filter.column] === filter.value : filter.kind === 'notNull'
         ? row[filter.column] != null : (filter.value as unknown[]).includes(row[filter.column])))
     if (this.operation === 'update') {
       if (selected.length !== 1 || selected[0].company_id !== n.company) b.deny('intent_update_scope')
@@ -476,6 +477,8 @@ class FiniteQuery {
       }
       return 0
     })
+    // Simulate a server page cap after filtering, even without an explicit limit.
+    if (this.table === 'customer_protected_identities') selected = selected.slice(0, 2)
     if (this.maximum !== null) selected = selected.slice(0, this.maximum)
     if (this.columns !== '*') selected = selected.map(row => Object.fromEntries(this.columns.split(',').map(column => [column, row[column] ?? null])))
     b.trace.push({ table: this.table, operation: this.operation, columns: this.columns, filters: copy(this.filters),
@@ -558,6 +561,22 @@ describe.each(profiles)('ordinary supplier Z03$variant staged finite consumer', 
     await expect(run()).rejects.toThrow(/avtal|startdatum/i)
     expect(ports.context).not.toHaveBeenCalled()
     expect(boundary.trace.filter(call => call.operation !== 'select')).toEqual([])
+  })
+
+  it('holds the original when revoked history would hide active protection beyond the first page', async () => {
+    setup(profile)
+    const subject = { company_id: boundary.own.company, customer_id: boundary.own.customer }
+    boundary.rows.customer_protected_identities.push(
+      { ...subject, revoked_at: '2026-01-01T00:00:00Z' },
+      { ...subject, revoked_at: '2026-02-01T00:00:00Z' },
+      { ...subject, revoked_at: null, grid_owner_customer_id: 'PROTECTED' },
+    )
+    boundary.snapshot()
+    await expect(run()).rejects.toThrow('prodat_protected_identity_source_required')
+    expect(boundary.rows.ediel_messages.some(row => row.id === boundary.own.message)).toBe(false)
+    expect(boundary.witnessRaw).toBeNull()
+    expect(boundary.originalBindInput).toBeNull()
+    boundary.assertNonEffects()
   })
 
   it('holds a switch with conflicting site references', async () => {
