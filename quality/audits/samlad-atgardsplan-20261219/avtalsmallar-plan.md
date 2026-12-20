@@ -198,3 +198,14 @@ Steg A görs först. B–E görs parallellt med åtskilda filer. Låsta filer le
   - Kundintaget har fält för anläggnings-ID och uppladdning av signerat avtal och fullmakt.
   - Att uppladdade avtal mejlas till kunden ligger i patch 30.
   - Det som ska byggas och kontrolleras: tillbakaskrivningen till kunden vid utskick, kopplingen till leverantörsbytet, att uppgifterna följer med till nätägaren, och uppladdning från kundkortet för befintliga manuella kunder.
+
+### 11.1 Ägarbeslut 2026-12-20: anläggnings-ID, områdes-ID och elområde är inte obligatoriska
+
+- **Inte obligatoriska:** anläggnings-ID, områdes-ID och elområde behöver inte finnas när avtalet skickas eller signeras. Saknas de hämtas uppgifterna från nätägaren med stöd av fullmakten. Systemet gör det automatiskt.
+- **Obligatoriska:** anläggningsadress, postnummer och ort. Systemet behöver dem för att hitta rätt nätägare och sedan sköta resten automatiskt.
+- **Ändringar när arbetet återupptas:**
+  - `anlaggning.id`, `anlaggning.omrades_id` och `anlaggning.elomrade` ändras från obligatoriska (`requiredIn: ALL` i `lib/contract-documents/fields.ts`) till frivilliga.
+  - Mallarna skriver ut värdet när det finns, annars en text om att uppgiften hämtas från nätägaren med stöd av fullmakten.
+  - Utskicket stoppas inte av att de saknas: `documentFacts` och signeringsflödet i steg C.
+  - Anläggningsadress, postnummer och ort är kvar som obligatoriska.
+- **Flöde efter signering:** adressen ger nätägaren, via den befintliga adressmatchningen (`lib/energy/pendingExactAddressResolution.ts`, `gridOwnerRequests.ts`). Därefter begärs saknade anläggningsuppgifter med fullmakten (`lib/customer-operations/facilityLookupAutomation.ts`). Svaret registreras på kunden och används i leverantörsbytet. Det kontrolleras att kedjan går hela vägen automatiskt, och luckor byggs.
