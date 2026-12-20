@@ -56,6 +56,26 @@ vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
 }))
 vi.mock('@/lib/inbound-mail/canonicalInboundAckStatusUpdater', () => ({applyCanonicalInboundAckStatusUpdate: io.ack}))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({createInboundMailTask: io.review}))
+// A first reception has no stored CONTRL plan. Require the scoped lookup
+// before returning an empty history, including in the test environment.
+vi.mock('@/lib/supabase/tenantQuery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/supabase/tenantQuery')>(),
+  tenantSelect(companyId: string, table: string) {
+    expect(companyId).toBe('tenant')
+    expect(table).toBe('inbound_ediel_parse_results')
+    return {
+      eq(column: string, value: string) {
+        expect([column, value]).toEqual(['inbound_email_message_id', 'mail'])
+        return this
+      },
+      order() { return this },
+      async limit(n: number) {
+        expect(n).toBe(1)
+        return { data: [], error: null }
+      },
+    }
+  },
+}))
 vi.mock('@/lib/supabase/tenantDb', () => ({tenantDb: () => ({unscoped: () => ({from: () => ({
   update: () => ({eq: () => ({is: async () => ({error: null})})}),
   select: () => ({eq: () => ({maybeSingle: async () => ({data: {company_id: 'tenant'}, error: null})})}),
