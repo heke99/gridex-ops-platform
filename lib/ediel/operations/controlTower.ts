@@ -2,6 +2,8 @@
 
 import { REPORT_START_ACTION, REPORT_START_ISSUE, REPORT_START_TITLE } from '../permissions/reportStartReview'
 import { createHash } from 'node:crypto'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   listCanonicalAckConflictEvents,
@@ -304,6 +306,17 @@ type ReportStarts = {
   incomplete: boolean
 }
 
+function isReportRow(row: unknown): row is {
+  id: string; company_id: string; ediel_message_id: string; created_at: string; payload: unknown
+} {
+  return !!row && typeof row === 'object'
+    && 'id' in row && typeof row.id === 'string'
+    && 'company_id' in row && typeof row.company_id === 'string'
+    && 'ediel_message_id' in row && typeof row.ediel_message_id === 'string'
+    && 'created_at' in row && typeof row.created_at === 'string'
+    && 'payload' in row
+}
+
 async function listReportStarts(companyId: string | null, requestedPage = 1): Promise<ReportStarts> {
   const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 999999 ? requestedPage : 1
   const size = 4
@@ -319,14 +332,19 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
       const [directory, total] = await Promise.all([listPlatformCompanies(), safeCount('companies', null)])
       companies = directory.map(company => company.id)
       // A capped directory must never produce a plausible partial platform total.
-      if (new Set(companies).size !== total) throw Error('review_directory_incomplete')
+      if (companies.length !== total || new Set(companies).size !== total) throw Error('review_directory_incomplete')
     } else {
       companies = [companyId]
     }
     if (!companies.length || companies.some(id => !id?.trim())) throw Error('review_scope_unavailable')
-    const queue = supabaseService.from('ediel_manual_review_items')
-      .select('id,company_id,ediel_message_id,created_at,payload', { count:'exact' })
-      .in('company_id', companies).eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
+    const selectReportRows = (table: 'ediel_manual_review_items' | 'ediel_messages', fields: string, count?: 'exact') => {
+      if (companyId !== null) return tenantSelect(companyId, table, fields, { count })
+      // Platform access and the complete directory were verified above. Keep
+      // the directory filter on both queries, before counting or pagination.
+      return tenantDb(companies[0]).unscoped().from(table).select(fields, { count }).in('company_id', companies)
+    }
+    const queue = selectReportRows('ediel_manual_review_items', 'id,company_id,ediel_message_id,created_at,payload', 'exact')
+      .eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
       .order('created_at', { ascending:true }).order('id', { ascending:true }).range(start, start + size - 1)
     const { data, error, count } = await queue
     if (error || !data || count == null) throw Error('review_count_unavailable')
@@ -334,18 +352,23 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
     if (!data.length) return result
     // The review store has no composite message FK. Verify the actual source
     // before showing a link, including in the all-companies platform view.
-    const ids = data.flatMap(row => row.ediel_message_id ? [row.ediel_message_id] : [])
+    const rawRows: unknown[] = data
+    const rows = rawRows.filter(isReportRow)
+    if (rows.length !== data.length) result.incomplete = true
+    const ids = rows.map(row => row.ediel_message_id)
     if (!ids.length) return { ...result, incomplete:true }
-    const sources = supabaseService.from('ediel_messages').select('id,company_id,environment')
-      .in('company_id', companies).in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
+    const sources = selectReportRows('ediel_messages', 'id,company_id,environment')
+      .in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
     const messages = await sources
     if (messages.error || !messages.data) return { ...result, incomplete:true }
-    for (const row of data) {
+    for (const row of rows) {
       const payload = row.payload
-      const environment = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.environment : null
+      const environment = payload && typeof payload === 'object' && !Array.isArray(payload) && 'environment' in payload ? payload.environment : null
       if (!row.company_id || !companies.includes(row.company_id)
         || (environment !== 'test' && environment !== 'production')
-        || !messages.data.some(source => source.id === row.ediel_message_id
+        || !messages.data.some(source => source && typeof source === 'object'
+          && 'id' in source && 'company_id' in source && 'environment' in source
+          && source.id === row.ediel_message_id
           && source.company_id === row.company_id && source.environment === environment)) {
         result.incomplete = true
         continue

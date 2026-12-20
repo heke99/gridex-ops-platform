@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalContext'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { REPORT_START_ACTION, REPORT_START_ISSUE, REPORT_START_TITLE, reportStartScopes } from './reportStartReview'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { SourceObjectScope } from '@/lib/ediel/sources/sourceOwnerWire'
@@ -97,17 +99,19 @@ async function projectReportStartReview(companyId: string, partition: Partial<Pe
     // processing time or task creation. Never restart KQ7 on replay.
     deadlineRule: 'KQ7', k02: null, dueAt: null,
   }
-  const { error } = await supabaseService.from('ediel_manual_review_items').upsert({
-    company_id: companyId, ediel_message_id: sourceMessageId, issue_type: REPORT_START_ISSUE,
+  const created = tenantDb(companyId).from('ediel_manual_review_items').upsert({
+    ediel_message_id: sourceMessageId, issue_type: REPORT_START_ISSUE,
     title: REPORT_START_TITLE, description: REPORT_START_ACTION, status: 'open', payload,
   }, { onConflict: 'ediel_message_id,issue_type', ignoreDuplicates: true })
+  const { error } = await (created as ReturnType<ReturnType<typeof supabaseService.from>['upsert']>)
   if (error) throw Error('ediel_report_start_review_persistence_failed')
   // An existing resolved item stays resolved. Check that a uniqueness conflict
   // actually belongs to this exact company, receipt and physical scope set.
-  const saved = await supabaseService.from('ediel_manual_review_items').select('payload')
-    .eq('company_id', companyId).eq('ediel_message_id', sourceMessageId)
+  const saved = await tenantSelect(companyId, 'ediel_manual_review_items', 'payload')
+    .eq('ediel_message_id', sourceMessageId)
     .eq('issue_type', REPORT_START_ISSUE).maybeSingle()
-  if (saved.error || !isDeepStrictEqual(saved.data?.payload, payload)) {
+  if (saved.error || !saved.data || typeof saved.data !== 'object'
+    || !('payload' in saved.data) || !isDeepStrictEqual(saved.data.payload, payload)) {
     throw Error('ediel_report_start_review_persistence_failed')
   }
 }
