@@ -19,6 +19,7 @@ import {
   RESTRICTION_STATUS_LABELS,
 } from '@/lib/gdpr/restriction'
 import { listRestrictionHandlers, listRestrictions } from '@/lib/gdpr/restrictionView'
+import { gdprStaffDates } from '@/lib/gdpr/staffDates'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { applyRestrictionAction, importErasureLedgerAction, reapplyErasureAction, registerErasureCaseAction } from './actions'
 
@@ -29,12 +30,6 @@ type Reactivated = { customerId: string; customerNumber: string | null; violatio
 const OK_MESSAGES: Record<string, string> = {
   reapplied: 'Raderingen återapplicerades.',
   ledger_imported: 'Raderingsloggen importerades.',
-}
-
-function isoDateInDays(days: number): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
 }
 
 function single(value: string | string[] | undefined): string | undefined {
@@ -75,9 +70,7 @@ export default async function GdprErasurePage({
       }).catch(() => null)
       : Promise.resolve([] as Reactivated[]),
   ])
-  const today = new Date().toISOString().slice(0, 10)
-  const defaultReassessment = isoDateInDays(30)
-  const maxReassessment = isoDateInDays(730)
+  const { today, defaultReassessment, maxReassessment } = gdprStaffDates()
 
   return (
     <>

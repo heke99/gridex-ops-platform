@@ -70,7 +70,7 @@ function realCivilDate(year: number, month: number, dayRaw: number): Date | null
  * Canonical 12-digit form (YYYYMMDDNNNC) of a Swedish personnummer or
  * samordningsnummer, so 10- and 12-digit inputs for the same person collapse
  * to one value. For 10-digit input the century is the latest one that does not
- * put the birth date in the future; a '+' separator (Skatteverket notation for
+ * put the birth date after today's Europe/Stockholm date; a '+' separator (Skatteverket notation for
  * age 100+) moves it back another 100 years. Returns null for invalid input.
  */
 export function canonicalSwedishPersonalNumber(
@@ -86,11 +86,12 @@ export function canonicalSwedishPersonalNumber(
     return realCivilDate(Number(digits.slice(0, 4)), month, day) ? digits : null
   }
   const yy = Number(digits.slice(0, 2))
-  const currentYear = today.getUTCFullYear()
-  let year = currentYear - (currentYear % 100) + yy
-  const todayUtc = Date.UTC(currentYear, today.getUTCMonth(), today.getUTCDate())
+  // The Stockholm calendar date, as for customers.legal_identity_key
+  // (gridex_swedish_legal_identity_v1) and normalizeSwedishIdentityNumber.
+  const civil = civilToday(today)
+  let year = civil.year - (civil.year % 100) + yy
   const birth = realCivilDate(year, month, day)
-  if (!birth || birth.getTime() > todayUtc) year -= 100
+  if (!birth || birth.getTime() > civil.time) year -= 100
   if (raw.includes('+')) year -= 100
   if (!realCivilDate(year, month, day)) return null
   return `${year}${digits.slice(2)}`

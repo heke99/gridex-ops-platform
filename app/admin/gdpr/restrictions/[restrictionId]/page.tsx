@@ -13,6 +13,7 @@ import {
   RESTRICTION_STATUS_LABELS,
 } from '@/lib/gdpr/restriction'
 import { listRestrictionHandlers, readRestriction } from '@/lib/gdpr/restrictionView'
+import { gdprStaffDates } from '@/lib/gdpr/staffDates'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
 import {
@@ -50,12 +51,6 @@ const CHANNEL_LABELS: Record<string, string> = {
   letter: 'Brev', email: 'E-post', portal: 'Kundportal', phone: 'Telefon', in_person: 'Personligen', other: 'Annat',
 }
 
-function isoDateInDays(days: number): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-
 function single(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
@@ -77,8 +72,7 @@ export default async function GdprRestrictionPage({
   const error = erasureErrorMessage(single(query.error))
   const ok = OK_MESSAGES[single(query.ok) ?? '']
   const inForce = restriction.status !== 'lifted'
-  const today = new Date().toISOString().slice(0, 10)
-  const maxReassessment = isoDateInDays(730)
+  const { today, maxReassessment } = gdprStaffDates()
   const activeExceptions = exceptions.filter((item) => !item.revoked_at)
 
   return (
