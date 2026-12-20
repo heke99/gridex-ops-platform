@@ -123,3 +123,19 @@ export async function holdS02Decision(message: EdielMessageRow, dateReview: bool
     .eq('message_family', 'UTILTS').eq('message_code', 'S02').eq('decision_status', 'ready_to_answer')
   if (error) throw error
 }
+
+// A previous attempt can already have matched the point. Keep terminal decisions intact.
+export async function holdE66PeakDecision(message: EdielMessageRow) {
+  if (!message.company_id || !message.id || message.direction !== 'inbound' ||
+      message.message_family !== 'UTILTS' || message.message_code !== 'E66') {
+    throw new Error('e66_peak_review_scope_required')
+  }
+  const { error } = await tenantUpdate(message.company_id, 'ediel_inbound_business_decisions', {
+    decision_status: 'pending_review',
+    recommended_action: 'Kontrollera tilläggsavtalet för separat maxeffekt innan uppgiften används.',
+    updated_at: new Date().toISOString(),
+  })
+    .eq('ediel_message_id', message.id)
+    .eq('message_family', 'UTILTS').eq('message_code', 'E66').eq('decision_status', 'ready_to_answer')
+  if (error) throw error
+}
