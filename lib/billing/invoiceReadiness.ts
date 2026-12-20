@@ -381,7 +381,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   const pageSize = 1_000
   for (let from = 0; ; from += pageSize) {
     const query = supabaseService.from('billing_underlays')
-      .select('id,status,readiness_status,total_kwh,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
+      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
       .eq('company_id', input.companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
@@ -835,7 +835,12 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
         expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
-        underlayId: String(row.id),
+        billingScope: {
+          underlayId: String(row.id),
+          customerId: String(row.customer_id ?? ''),
+          supplyPeriodId: String(row.supply_period_id ?? ''),
+          direction: String(row.energy_direction ?? ''),
+        },
         expectedPeriod: underlayIntervalPeriod(row, monthWindow),
       }
     })
