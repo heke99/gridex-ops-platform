@@ -115,12 +115,22 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<Custo
  // G2-SKYDDAD-ID: skyddad folkbokföring läses ur sin egen källa (samma bolag och kund);
  // PRODAT-identiteten väljs i resolveSwedishProdatCustomerIdentity.
  const row=data as CustomerRow&{company_id:string}
- const skydd=await (tenantDb(row.company_id).from('customer_protected_identities').select('grid_owner_customer_id,birth_date,revoked_at') as unknown as {eq:(k:string,v:string)=>PromiseLike<{data:unknown;error:unknown}>})
-  .eq('customer_id',row.id)
- if(skydd.error)throw skydd.error
- const gallande=((skydd.data??[]) as {grid_owner_customer_id:string|null;birth_date:string|null;revoked_at:string|null}[]).filter(r=>r.revoked_at===null)
- if(gallande.length>1)throw new Error('customer_protected_identity_ambiguous')
- return (gallande.length?{...row,protected_identity:gallande[0]}:row) as CustomerRow
+ // Filter before PostgREST paginates. Revoked history must never hide active protection.
+ type ProtectionQuery = {
+   eq(column: 'customer_id', id: string): ProtectionQuery
+   is(column: 'revoked_at', value: null): ProtectionQuery
+   limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
+ }
+ const query = tenantDb(row.company_id).from('customer_protected_identities')
+   .select('grid_owner_customer_id,birth_date,revoked_at') as ProtectionQuery
+ const protection = await query.eq('customer_id', row.id).is('revoked_at', null).limit(2)
+ if (protection.error) throw protection.error
+ const active = protection.data
+ if (!Array.isArray(active) || active.some(entry => entry?.revoked_at !== null)) {
+   throw new Error('customer_protected_identity_read_invalid')
+ }
+ if (active.length > 1) throw new Error('customer_protected_identity_ambiguous')
+ return active.length ? { ...row, protected_identity: active[0] } as CustomerRow : row
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)

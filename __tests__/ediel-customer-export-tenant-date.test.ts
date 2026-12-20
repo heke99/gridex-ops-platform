@@ -6,9 +6,11 @@ vi.mock('@/lib/ediel/services/authorization', () => ({ assertEdielTenantActor: i
 vi.mock('@/lib/ediel/production/customerLifeEventExport', () => ({ readCustomerLifeEventExportProjection: io.life }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: io.structure }))
 import { getCustomerExportContext } from '@/lib/cis/db-shared'
+let protection: unknown
 const company = 'company-A', actor = 'actor-A'
 const input = { companyId: company, actorUserId: actor, customerId: 'customer-A', siteId: 'site-A', meteringPointId: 'point-A',requireCustomerMasterdata:true }
 beforeEach(() => {
+  protection = []
   vi.clearAllMocks(); io.queries.length = 0; io.actor.mockResolvedValue(undefined); io.life.mockResolvedValue(null);io.masterdata.mockResolvedValue(null); io.structure.mockResolvedValue({ qualified: true })
   io.from.mockImplementation((table: string) => {
     // Scoped reads begin only after the actual tenant actor was authorized.
@@ -17,8 +19,8 @@ beforeEach(() => {
     const row = table === 'customers' ? { id: input.customerId, company_id: company }
       : table === 'customer_sites' ? { id: input.siteId, company_id: company, customer_id: input.customerId }
         : table === 'metering_points' ? { id: input.meteringPointId, company_id: company, customer_id: input.customerId, site_id: input.siteId }
-          : table === 'customer_contacts' ? [] : null
-    const chain = { select: vi.fn(() => chain), eq: vi.fn((key: string, value: unknown) => { query.filters.push([key, value]); return chain }), order: vi.fn(() => chain), limit: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: row, error: null })), then: (resolve: (value: unknown) => void) => resolve({ data: row, error: null }) }
+          : table === 'customer_contacts' ? [] : table === 'customer_protected_identities' ? protection : null
+    const chain = { select: vi.fn(() => chain), eq: vi.fn((key: string, value: unknown) => { query.filters.push([key, value]); return chain }), is: vi.fn((key: string, value: null) => { query.filters.push([key, value]); return chain }), order: vi.fn(() => chain), limit: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: row, error: null })), then: (resolve: (value: unknown) => void) => resolve({ data: row, error: null }) }
     return chain
   })
 })
@@ -28,7 +30,7 @@ it('reads the first agreement within its authenticated tenant without requiring 
   expect(io.actor).toHaveBeenCalledWith({ companyId: company, actorUserId: actor, permissionAnyOf: ['communication.write', 'ediel_testing.write'] })
   // G2-SKYDDAD-ID: the seventh read is the protected identity of the same customer via tenantDb.
   expect(io.queries).toHaveLength(7)
-  expect(io.queries.find(q => q.table === 'customer_protected_identities')?.filters).toEqual([['company_id', company], ['customer_id', input.customerId]])
+  expect(io.queries.find(q => q.table === 'customer_protected_identities')?.filters).toEqual([['company_id', company], ['customer_id', input.customerId], ['revoked_at', null]])
   for (const query of io.queries) expect(query.filters).toContainEqual(['company_id', company])
   expect(io.structure).not.toHaveBeenCalled()
   expect(io.life).toHaveBeenCalledWith({ companyId: company, customerId: input.customerId, actorUserId: actor, asOf: undefined })
@@ -55,3 +57,16 @@ it('holds explicit tenant lookup without an actor and preserves an authorization
 })
 
 it('does not require UD source for scoped consumers that do not request end-user masterdata',async()=>{await getCustomerExportContext({...input,requireCustomerMasterdata:false});expect(io.masterdata).not.toHaveBeenCalled()})
+
+it.each([null, {}, [null], [{}], [{ revoked_at: '2026-01-01' }]])(
+  'stops before preparing ordinary customer data on an invalid protection response %j', async response => {
+    protection = response
+    await expect(getCustomerExportContext(input)).rejects.toThrow('customer_protected_identity_read_invalid')
+    expect(io.masterdata).not.toHaveBeenCalled()
+  },
+)
+it('rejects two active records even if the underlying uniqueness guarantee fails', async () => {
+  protection = [{ revoked_at: null }, { revoked_at: null }]
+  await expect(getCustomerExportContext(input)).rejects.toThrow('customer_protected_identity_ambiguous')
+  expect(io.masterdata).not.toHaveBeenCalled()
+})
