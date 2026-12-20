@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The real mounted event handlers and shared support/event/idempotency writes run; only
 // database transport, verified identity, authentication and secondary telemetry are replaced.
@@ -151,6 +151,12 @@ beforeEach(() => {
 
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => ({ id: '10000000-0000-4000-8000-000000000001' }), attemptWebhookFanoutFastPath: async () => undefined, listDomainEventsForCompany: async () => [] }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: async () => undefined }))
+
+// Load both route modules once, with their own timeout, so the first case does
+// not pay the cold module graph import inside its 5 s test timeout under load.
+beforeAll(async () => {
+  await Promise.all([import('@/app/api/v1/events/route'), import('@/app/api/v1/website/customer-events/route')])
+}, 60_000)
 
 describe('mounted customer event merge conflicts', () => {
   it.each([
