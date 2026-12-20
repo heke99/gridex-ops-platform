@@ -895,6 +895,11 @@ export async function sendEdielMessageViaSmtp(
         throw error
       })
       if (!isDeepStrictEqual(selectionKey(current), encryptedFor)) throw hold()
+      // Prescribed replies are exempt from the CRL deadline only. Bound replies
+      // already revalidate their own profile and certificate set in recheckAck.
+      if (isPrescribedEdielResponse(original)) return async () => {
+        if (!isDeepStrictEqual(transportIdentity(), original)) throw hold()
+      }
       const decision = await assertCrlAllowsEncryptedSend({
         ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
       })
@@ -969,7 +974,7 @@ export async function sendEdielMessageViaSmtp(
       to: recipient,
       envelopeFrom: from,
       raw: rawMime,
-    }, transportException || isPrescribedEdielResponse(original) ? undefined : verifyEncryptedRecipient)
+    }, transportException || boundAck ? undefined : verifyEncryptedRecipient)
   } else if (mimeMode === 'ediel-multipart-validation-base64') {
     if (!isEdifactMessage(message)) {
       throw new Error('Multipart-diagnostikläget är endast avsett för EDIFACT/PRODAT-test.')
