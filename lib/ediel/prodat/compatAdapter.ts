@@ -508,9 +508,11 @@ function renderProdatSegments(params: {
   const savedPortalData = portalSnapshot(params.switchRequest)
   const sourceContext=params.sourceContext
   const companyId=requireContextCompanyId(sourceContext,'Bygg PRODAT från vald kund/anläggning')
-  const endUser=resolveSwedishProdatEndUserExport({customer:sourceContext.customer as unknown as Record<string,unknown>|null,customerLifeEvent:sourceContext.customerLifeEvent,customerMasterdata:sourceContext.customerMasterdata})
-  const customer=endUser.identity
   const endUserParentRequirement=resolveProdatEndUserGroupRequirement(params.code,canonicalProdatSubtypeAlias(portalString(savedPortalData,'reasonForTransaction'),params.code))
+  const endUser=resolveSwedishProdatEndUserExport(endUserParentRequirement==='forbidden'
+    ? {customer:null}
+    : {customer:sourceContext.customer as unknown as Record<string,unknown>|null,customerLifeEvent:sourceContext.customerLifeEvent,customerMasterdata:sourceContext.customerMasterdata})
+  const customer=endUser.identity
   if(endUserParentRequirement!=='forbidden'&&(!customer.id||(!customer.qualifier&&customer.agency!=='89')||!customer.name))throw new Error('prodat_customer_legal_identity_required')
   const meterPointId=params.requestedMethodSource?.pointId??inferMeterPointIdentifier(sourceContext.meteringPoint!)
   if(!/^\d{18}$/.test(meterPointId))throw new Error('prodat_source_object_identity_required')

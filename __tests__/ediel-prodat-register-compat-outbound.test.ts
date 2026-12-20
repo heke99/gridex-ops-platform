@@ -14,6 +14,7 @@ vi.mock('@/lib/ediel/production/contractRequestedMethodSource',async importOrigi
 vi.mock('@/lib/ediel/production/brpFieldSource',()=>({prepareQualifiedBrpSource:io.prepareQualifiedBrpSource}))
 vi.mock('@/lib/ediel/services/authorization',()=>({assertEdielTenantActor:io.assertEdielTenantActor}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from,rpc:io.rpc}}))
+vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<typeof import('@/lib/ediel/tenant/tenantEdielIdentity')>(),resolveCanonicalTenantEdielIdentity:async()=>({legalEdielId:'12345',transportEdielId:'12345'})}))
 type Input=Parameters<typeof buildProdatZ04FromSwitch>[0]
 const id='735999888000000017'
 const facts={market:'electricity',registerObjects:[{meteringPointId:id,identityAgency:'9',expectedRegisterCount:2,meterReadingsSentInUtilts:false}]}
@@ -85,7 +86,14 @@ describe('saved switch compatibility respects operational direction',()=>{
   // The actual legacy path may still hold missing independent structural/event
   // authority; it must not turn a forbidden UD group into a new legal-ID need.
   const outcome=await buildProdatZ09FromSwitch(p).then(()=>null,(error:Error)=>error)
-  expect(outcome?.message).not.toContain('prodat_customer_legal_identity_required')
+  if(outcome)expect(outcome.message).toContain('PRODAT_REGISTER_EVIDENCE_INVALID')
+  io.getCustomerExportContext.mockResolvedValue({...context,customer:{...context.customer,protected_identity:{grid_owner_customer_id:'PRIVATE-A'}},customerLifeEvent:null})
+  const protectedOutcome=await buildProdatZ09FromSwitch(p).then(draft=>{
+   expect(draft.rawPayload).not.toContain('NAD+UD+')
+   expect(draft.rawPayload).not.toContain('PRIVATE-A')
+   return null
+  },(error:Error)=>error)
+  expect(protectedOutcome?.message).toBe(outcome?.message)
   expect(io.getCustomerExportContext).toHaveBeenLastCalledWith(expect.objectContaining({requireCustomerMasterdata:false}))
  })
  it.each(['54321','54322'])('uses ordinary Z03L masterdata only until protection is activated for the customer (network %s)',async receiver=>{
