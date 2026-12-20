@@ -1,0 +1,130 @@
+diff --git a/__tests__/billing-ready-underlay-stores-contract-snapshot-json.test.ts b/__tests__/billing-ready-underlay-stores-contract-snapshot-json.test.ts
+index 7b15685b0d..31ad602d2b 100644
+--- a/__tests__/billing-ready-underlay-stores-contract-snapshot-json.test.ts
++++ b/__tests__/billing-ready-underlay-stores-contract-snapshot-json.test.ts
+@@ -599,6 +599,72 @@ describe('signed addendum effective price periods in ordinary underlay generatio
+     expect(rpcCalls.some(({ fn }) => fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+   })
+ 
++  // QB23 renewal pricing (patch 36): the audited renewal successor ends the open fixed price at
++  // the binding end; an energy-only month is split there, a period fee goes to review.
++  function seedRenewalSuccessor(successorFees: Row[]) {
++    seedEngine(true)
++    tables.customer_contracts = tables.customer_contracts.map(contract => ({
++      ...contract, contract_type: 'fixed', starts_at: '2025-09-15', confirmed_start_date: '2025-09-15', binding_months: 12,
++    }))
++    tables.customer_supply_periods = tables.customer_supply_periods.map(period => ({ ...period, start_date: '2025-09-15' }))
++    const original = {
++      ...tables.contract_price_snapshots[0], customer_id: CU, pricing_model: 'fixed', valid_from: '2025-09-15', valid_to: null,
++      source: 'signature_prepare', snapshot_json: originalPricing, base_price_components_snapshot: [], price_components_snapshot: [],
++    }
++    const successor = {
++      ...original, id: laterPriceId, source: 'contract_renewal_price_v1', snapshot_schema_version: 'gridex_contract_renewal_price_v1',
++      valid_from: '2026-09-15', valid_to: null,
++      snapshot_json: { ...originalPricing, fixed_price_ore_per_kwh: 99.5, renewal_decision_id: uuid(34), previous_price_snapshot_id: SNAP },
++      base_price_components_snapshot: [{ source_type: 'fixed', label: 'Fast pris', weight_percent: 100, fixed_price_sek_per_kwh: 0.995, price_area: 'SE3' }],
++    }
++    putFee(successor, successorFees)
++    tables.contract_price_snapshots = [original, successor]
++    tables.normalized_metering_values = [
++      { ...meteringValue, period_end: cutover, quantity_kwh: '336' },
++      { ...meteringValue, id: uuid(33), period_start: cutover, quantity_kwh: '384' },
++    ]
++    return { original, successor }
++  }
++
++  it('QB23: splits an energy-only month at the binding end onto the renewal successor, original row unchanged', async () => {
++    const { original } = seedRenewalSuccessor([zeroInvoiceFee])
++    const frozen = structuredClone(original)
++    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
++    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
++    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
++    expect(result.results.flatMap(entry => entry.warnings).some(warning => warning.startsWith('fixed_price_binding_ended:'))).toBe(false)
++    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
++    const commands = store?.args.p_commands as Array<{ underlay: Row; items: Row[] }>
++    expect(commands.map(command => [command.underlay.contract_price_snapshot_id, command.underlay.billing_period_start,
++      command.underlay.billing_period_end, command.underlay.total_kwh, command.underlay.readiness_status])).toEqual([
++      [SNAP, meteringValue.period_start, cutover, '336', 'ready'],
++      [laterPriceId, cutover, meteringValue.period_end, '384', 'ready'],
++    ])
++    for (const command of commands) {
++      expect(command.underlay).toMatchObject({ billing_block_reason: 'price_timeline_invoice_review_required',
++        payload: { contract_price_timeline: { snapshotIds: [SNAP, laterPriceId] } } })
++    }
++    expect(original).toStrictEqual(frozen)
++  })
++
++  it('QB23: a renewal successor with a monthly fee keeps the straddling month under review', async () => {
++    seedRenewalSuccessor([{ ...zeroInvoiceFee, component_code: 'fixed_monthly_fee', component_type: 'fixed_monthly',
++      calculation_type: 'monthly', unit: 'sek_month', amount: 39, metadata: { lifecycle: 'monthly' } }])
++    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
++    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
++    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
++    expect(result.results[0].warnings).toContainEqual(expect.stringMatching(/^billing_price_version_period_charges_require_review:/))
++  })
++
++  it('QB23: a forged successor without the renewal decision is not split', async () => {
++    const { successor } = seedRenewalSuccessor([zeroInvoiceFee])
++    successor.snapshot_json = { ...successor.snapshot_json, renewal_decision_id: '' }
++    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
++    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
++    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
++    expect(result.results[0].warnings).toContainEqual(expect.stringMatching(/^billing_price_snapshot_segment_incomplete:/))
++  })
++
+   function seedSignedFixedBaseOnly() {
+     const { original, later } = seedEffectiveTimeline()
+     const snapshot = original as Row
+diff --git a/lib/billing/underlayEngine.ts b/lib/billing/underlayEngine.ts
+index 4d2f2df17d..fdc52809df 100644
+--- a/lib/billing/underlayEngine.ts
++++ b/lib/billing/underlayEngine.ts
+@@ -42,6 +42,7 @@ import {
+ } from "./underlayIntervals";
+ 
+ import { loadSupplyEndCaps } from "./supplyEndCaps";
++import { hasRenewalSuccessor, renewalEffectivePriceVersions } from "@/lib/contract-renewals/renewalPrice";
+ import {
+   contractCoversSegment,
+   fixedPriceBindingEndedReview,
+@@ -1269,6 +1270,9 @@ async function generateBillingUnderlaysOnce(
+       let windows: PriceWindow[] | null = null;
+       let priceTimeline: PriceTimeline | null = null;
+       let authorityHeld = authority.kind === "held";
++      // QB23 renewal pricing: a renewal successor (written only by the audited lock function,
++      // insert-guarded) ends the earlier open version at the binding end for this segment.
++      let renewalSuccessor = false;
+       if (authority.kind === "legacy") {
+         const { snapshots, controlledRevision } = await loadSnapshotTimeline(
+           input.companyId, contractId, entry.start, entry.end, contract, customerId,
+@@ -1276,7 +1280,12 @@ async function generateBillingUnderlaysOnce(
+         // A later raw row might appear between the authority read and this
+         // legacy query. Only the effective native receipt may apply it.
+         authorityHeld = snapshots.some(({ source }) => source === SIGNED_PRICE_ADDENDUM_SOURCE);
+-        if (!authorityHeld) windows = planPriceWindows(entry, snapshots);
++        renewalSuccessor = !authorityHeld && !controlledRevision && hasRenewalSuccessor(snapshots);
++        if (!authorityHeld) {
++          windows = planPriceWindows(entry, renewalSuccessor
++            ? renewalEffectivePriceVersions(snapshots, stockholmCivilDate(entry.start))
++            : snapshots);
++        }
+         if (!authorityHeld && !controlledRevision && snapshots.length) {
+           priceTimeline = { from: entry.start, until: entry.end, snapshotIds: snapshots.map((snapshot) => String(snapshot.id)) };
+         }
+@@ -1301,7 +1310,7 @@ async function generateBillingUnderlaysOnce(
+       } else if (windows === null) {
+         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
+       } else if (windows.length > 1) {
+-        const verifiedTimeline = authority.kind === "ready";
++        const verifiedTimeline = authority.kind === "ready" || renewalSuccessor;
+         if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
+             text(contract?.energy_direction) !== "consumption") {
+           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
+diff --git a/lib/admin/adminPathAccess.ts b/lib/admin/adminPathAccess.ts
+index 6c3054c5d6..0f4e605a89 100644
+--- a/lib/admin/adminPathAccess.ts
++++ b/lib/admin/adminPathAccess.ts
+@@ -71,2 +71,3 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
+   '/admin/contracts': anyOf('contracts.read'),
++  '/admin/contracts/forlangningar/priser': key('contracts.catalog'),
+   '/admin/contracts/villkorsandring': key('contracts.catalog'),
