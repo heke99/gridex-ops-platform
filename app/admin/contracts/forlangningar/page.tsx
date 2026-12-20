@@ -176,9 +176,11 @@ export default async function ContractRenewalsPage({ searchParams }: { searchPar
       )}
       {!settings.followOnProductName && (
         <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          Produkt och pris efter slutet är inte angivna. Avtal med fast pris och tidsbestämda avtal kan inte informeras automatiskt förrän de finns under <a href="#installningar" className="underline">Inställningar</a>.
+          Produkt och pris efter slutet är inte angivna. Tidsbestämda avtal kan inte informeras automatiskt förrän de finns under <a href="#installningar" className="underline">Inställningar</a>.
         </div>
       )}
+
+      <p className="text-sm">Avtal med fast pris får ett nytt pris efter bindningstiden: <Link href={`/admin/contracts/forlangningar/priser?company=${companyId}`} className="underline">Priser efter bindningstiden</Link>.</p>
 
       <nav className="flex flex-wrap items-center gap-3 text-sm" aria-label="Urval">
         {(Object.keys(VIEWS) as View[]).map((key) => (

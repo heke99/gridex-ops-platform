@@ -23,7 +23,17 @@ const TODAY = '2026-12-16'
 
 type Recorded = Parameters<ContractRenewalRunnerDeps['recordNotice']>[0]
 
-function deps(rows: DueContractNotice[], options: { verified?: Record<string, boolean>; send?: ContractRenewalRunnerDeps['sendNotice'] } = {}) {
+type Decision = NonNullable<Awaited<ReturnType<NonNullable<ContractRenewalRunnerDeps['loadRenewalPrice']>>>>
+
+function lockedDecision(overrides: Partial<Decision> = {}): Decision {
+  return { id: 'decision-1', company_id: dueRow().company_id, customer_id: dueRow().customer_id, contract_id: dueRow().contract_id,
+    effective_on: '2027-03-01', price_area: 'SE3', status: 'locked', choice: 'new_prices', decided_by: 'company',
+    fixed_price_ore_per_kwh: '99.5000', monthly_fee_sek: '39.00', price_option_id: null, product_name: null, choice_due_by: '2026-12-15',
+    lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null, successor_snapshot_id: 'snapshot-2', locked_on: '2026-12-16', ...overrides }
+}
+
+function deps(rows: DueContractNotice[], options: { verified?: Record<string, boolean>; send?: ContractRenewalRunnerDeps['sendNotice'];
+  decision?: Decision | null } = {}) {
   const recorded: Recorded[] = []
   const tasks: Array<Parameters<ContractRenewalRunnerDeps['ensureTask']>[0]> = []
   const closed: Array<[string, string]> = []
@@ -49,6 +59,7 @@ function deps(rows: DueContractNotice[], options: { verified?: Record<string, bo
     ensureTask: vi.fn(async (input) => { tasks.push(input); return `task-${input.kind}` }),
     closeTask: vi.fn(async (companyId: string, taskId: string) => { closed.push([companyId, taskId]) }),
     recordLegalEvent: vi.fn(async () => 'legal-1'),
+    loadRenewalPrice: vi.fn(async () => options.decision ?? null),
   }
   return { d, recorded, tasks, closed, sent }
 }
@@ -79,13 +90,41 @@ describe('runner: send, hold, task or skip', () => {
     expect(recorded[0]).toMatchObject({ status: 'manual_post_required', operatorTaskId: 'task-binding_end_notice', heldReason: 'email_channel_not_agreed' })
   })
 
-  it('unknown follow-on terms: review task without facts, nothing sent', async () => {
-    const { d, recorded, tasks, sent } = deps([dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89 })])
-    await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
-    expect(sent).toHaveLength(0)
-    expect(tasks[0]).toMatchObject({ status: 'manual_review_required', variables: null })
-    expect(tasks[0].reasons).toEqual(expect.arrayContaining(['follow_on_terms_unknown']))
-    expect(recorded[0]).toMatchObject({ status: 'manual_review_required' })
+  it('renewing fixed price without a locked price: review task without facts, never sent with an unknown price', async () => {
+    for (const decision of [null, lockedDecision({ status: 'decided', locked_on: null, successor_snapshot_id: null }),
+      lockedDecision({ status: 'blocked', blocked_reason: 'no_default_price' }), lockedDecision({ effective_on: '2028-03-01' }),
+      lockedDecision({ company_id: COMPANY_B })]) {
+      const { d, recorded, tasks, sent } = deps([dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision })
+      await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
+      expect(sent).toHaveLength(0)
+      expect(tasks[0]).toMatchObject({ status: 'manual_review_required', variables: null, reasons: ['renewal_price_unresolved'] })
+      expect(recorded[0]).toMatchObject({ status: 'manual_review_required', heldReason: 'renewal_price_unresolved' })
+    }
+  })
+
+  it('renewing fixed price: the notice states the locked new price, not the old fixed price or the follow-on text', async () => {
+    const { d, sent, recorded } = deps([dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision: lockedDecision() })
+    expect(await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)).toMatchObject({ sent: 1 })
+    expect(d.loadRenewalPrice).toHaveBeenCalledWith(dueRow().company_id, dueRow().contract_id)
+    expect(sent[0].variables.price_after_term).toBe('Fast elpris: fast elpris 99,5 öre/kWh; månadsavgift 39 kr/mån. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+    expect(sent[0].variables.after_term_text).toContain('Det tidigare fasta priset gäller inte efter bindningstiden')
+    expect(sent[0].variables.after_term_text).not.toContain('Rörligt månadspris')
+    expect(sent[0].variables.terms_summary_text).toContain('Pris efter bindningstiden: Fast elpris: fast elpris 99,5 öre/kWh')
+    expect(recorded[0]).toMatchObject({ status: 'sent', details: expect.objectContaining({ price_model: 'renewal_price' }) })
+  })
+
+  it('runs the price step before the notices and counts its failures', async () => {
+    const order: string[] = []
+    const { d } = deps([dueRow()])
+    d.runPriceStep = vi.fn(async () => { order.push('prices'); return { scanned: 2, reminded: 1, locked: 0, blocked: 0, cancelled: 0, failed: 1 } })
+    d.listDue = vi.fn(async () => { order.push('notices'); return [dueRow()] })
+    const result = await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
+    expect(order).toEqual(['prices', 'notices'])
+    expect(result).toMatchObject({ sent: 1, failed: 1, prices: { scanned: 2, reminded: 1, failed: 1 } })
+    // A failing price step never stops the notices.
+    const broken = deps([dueRow()])
+    broken.d.runPriceStep = vi.fn(async () => { throw new Error('down') })
+    expect(await runContractRenewalNotices({ today: TODAY, limit: 50 }, broken.d)).toMatchObject({ sent: 1, failed: 1 })
   })
 
   it('unverified sender: held and retried, never sent; five days before the deadline a manual-post task', async () => {
@@ -125,10 +164,13 @@ describe('runner: send, hold, task or skip', () => {
     expect(recorded[0]).toMatchObject({ kind: 'term_end_reminder', status: 'cancelled', heldReason: 'email_channel_not_agreed' })
   })
 
-  it('a renewing fixed-price contract renews as the follow-on product once the company has set it', async () => {
-    const { d, sent } = deps([dueRow({ kind: 'renewal_confirmation', due_by: '2027-03-31', contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })])
+  it('the renewal confirmation of a fixed-price contract states the locked area product and its price', async () => {
+    const decision = lockedDecision({ choice: 'area_product', decided_by: 'default_area_product', fixed_price_ore_per_kwh: '95', monthly_fee_sek: null,
+      product_name: 'Fast pris tills vidare', price_option_id: 'option-1' })
+    const { d, sent } = deps([dueRow({ kind: 'renewal_confirmation', due_by: '2027-03-31', contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision })
     expect(await runContractRenewalNotices({ today: '2027-03-01', limit: 50 }, d)).toMatchObject({ sent: 1 })
-    expect(sent[0].variables.after_term_text).toContain('tills vidare som Rörligt månadspris')
+    expect(sent[0].variables.after_term_text).toBe('Avtalet gäller nu tills vidare som Fast pris tills vidare med det nya priset, utan ny bindningstid.')
+    expect(sent[0].variables.price_after_term).toContain('Fast pris tills vidare: fast elpris 95 öre/kWh.')
   })
 
   it('isolates companies and failures: each company gets its own contact and sender, one failure does not stop the rest', async () => {

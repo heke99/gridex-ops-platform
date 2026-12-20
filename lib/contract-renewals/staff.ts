@@ -10,6 +10,9 @@
 //   end date already have a sent notice here, nor an 11 § record of a dispatch by e-mail or post.
 //   Never before the legal window (90 days before the end); a late send is recorded as late.
 // - registerContractNoticeSentByPost: staff sent the notice by letter.
+// QB23 renewal pricing: a renewing fixed-price contract's notice states the price locked for its
+// binding end. A company choice not yet locked is locked when staff send the notice early (from
+// 90 days before the end); without a choice the notice cannot be sent (no unknown price).
 // Every call is scoped to one company: the contract, the task and the customer are read with
 // the company and checked against each other.
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
@@ -18,6 +21,8 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { getContractNoticeSource, listDueContractNotices, recordContractNotice } from './db'
 import { buildContractNoticeFacts } from './facts'
+import { loadLockedRenewalPrice, usesRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
+import { getRenewalPriceDecision, lockRenewalPrice } from './renewalPriceDb'
 import { CONTRACT_END_NOTICE_TASK_TYPE, closeContractNoticeTask } from './operatorTask'
 import { companySenderVerified, loadNoticeTemplate, sendContractNoticeEmail } from './send'
 import { RENEWING_NOTICE_KINDS, type ContractNoticeKind, type ContractNoticeSourceWithHistory, type NoticeCompanyContact } from './types'
@@ -34,6 +39,9 @@ export type ContractNoticeStaffDeps = {
   closeTask: typeof closeContractNoticeTask
   recordLegalEvent: typeof recordCustomerLegalEvent
   loadTask: (companyId: string, taskId: string) => Promise<StaffTaskRow | null>
+  /** QB23 renewal pricing: the decision a fixed-price notice states, and the early lock of a company choice. */
+  loadRenewalPrice?: (companyId: string, contractId: string) => Promise<RenewalPriceDecision | null>
+  lockRenewalPrice?: typeof lockRenewalPrice
 }
 
 export type StaffTaskRow = { id: string; customer_id: string | null; task_type: string; status: string; metadata: Record<string, unknown> | null }
@@ -58,6 +66,18 @@ export const defaultContractNoticeStaffDeps: ContractNoticeStaffDeps = {
   closeTask: closeContractNoticeTask,
   recordLegalEvent: recordCustomerLegalEvent,
   loadTask,
+  loadRenewalPrice: getRenewalPriceDecision,
+  lockRenewalPrice,
+}
+
+/** Locks a company choice that is not locked yet (staff send the notice before the lock day). */
+async function lockChosenRenewalPrice(deps: ContractNoticeStaffDeps, row: { company_id: string; contract_id: string; term_end_on: string;
+  source: string; contract_type: string | null }, today: string, actorUserId: string): Promise<void> {
+  if (!usesRenewalPrice(row) || !deps.loadRenewalPrice || !deps.lockRenewalPrice) return
+  const decision = await deps.loadRenewalPrice(row.company_id, row.contract_id)
+  if (!decision || decision.effective_on !== row.term_end_on || decision.status !== 'decided') return
+  await deps.lockRenewalPrice({ companyId: row.company_id, contractId: row.contract_id, effectiveOn: row.term_end_on, today,
+    blockingTaskId: null, actorUserId })
 }
 
 /** A refusal staff can act on; the message is Swedish and safe to show. */
@@ -110,7 +130,9 @@ export async function sendContractNoticeNow(input: {
   if (!row) refuse('not_due', 'Beskedet kan inte skickas nu: det är redan skickat, avbrutet eller utanför tidsfönstret.')
   const due = row as NonNullable<typeof row>
   const contact = await deps.readContact(input.companyId)
-  const facts = buildContractNoticeFacts({ row: due, kind: due.kind, contact, renewalTermConfirmed: input.renewalTermConfirmed === true })
+  await lockChosenRenewalPrice(deps, due, today, input.actorUserId)
+  const renewalPrice = await loadLockedRenewalPrice(deps.loadRenewalPrice, due)
+  const facts = buildContractNoticeFacts({ row: due, kind: due.kind, contact, renewalTermConfirmed: input.renewalTermConfirmed === true, renewalPrice })
   if (!facts.ok) refuse('facts_missing', `Beskedet kan inte skickas: ${noticeReasonText(facts.reasons)}.`)
   const ready = facts as Extract<typeof facts, { ok: true }>
   const to = recipient(due, input.channelConfirmed === true)

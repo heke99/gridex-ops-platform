@@ -13,8 +13,11 @@
 // med N månader bindningstid"):
 // - a renewing contract with a variable price runs on tills vidare with the same product and the
 //   same price terms, without a new binding;
-// - a renewing fixed-price contract runs on tills vidare as the company's follow-on product
-//   (company_contract_renewal_settings), without a new binding;
+// - a renewing fixed-price contract runs on tills vidare without a new binding at the new price
+//   locked for its binding end (QB23 renewal pricing, owner decision 2026-12-20: the company's
+//   new prices or its fixed-price product for the area, lib/contract-renewals/renewalPrice.ts);
+//   without a locked price the notice is not written ('renewal_price_unresolved'), so it is
+//   never sent with an unknown price;
 // - a fixed-term contract's supply continues after its last day as the follow-on product.
 // A stored auto_renew_term_months other than the binding (the store's default) would contradict
 // those documents (no new binding period is applied anywhere), so it goes to an operator.
@@ -24,6 +27,7 @@
 import { contractNoticePeriod, noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
 import { frozenPriceLines } from '@/lib/customer-contracts/customerPriceText'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
+import type { LockedRenewalPrice } from './renewalPrice'
 import type { ContractNoticeKind, ContractNoticeSource, NoticeCompanyContact } from './types'
 
 export type NoticeFactsReason =
@@ -36,11 +40,12 @@ export type NoticeFactsReason =
   | 'follow_on_terms_unknown'
   | 'price_unknown'
   | 'notice_period_unknown'
+  | 'renewal_price_unresolved'
 
 export type NoticeFacts = {
   termEndOn: string
   termEndDate: string
-  priceModel: 'same_terms' | 'follow_on'
+  priceModel: 'same_terms' | 'follow_on' | 'renewal_price'
   followOnProduct: string | null
   variables: Record<string, string>
 }
@@ -163,6 +168,8 @@ export function buildContractNoticeFacts(input: {
   contact: NoticeCompanyContact
   /** Staff confirmed that the contract runs on tills vidare without a new binding (renewal_term_conflict). */
   renewalTermConfirmed?: boolean
+  /** The price locked for a renewing fixed-price contract's binding end (null: not locked yet). */
+  renewalPrice?: LockedRenewalPrice | null
 }): NoticeFactsResult {
   const { row, kind, contact } = input
   const reasons = new Set<NoticeFactsReason>()
@@ -189,14 +196,24 @@ export function buildContractNoticeFacts(input: {
     reasons.add('renewal_term_conflict')
   }
 
-  // What follows: the same terms (renewing, variable price) or the company's follow-on product.
-  const priceModel: NoticeFacts['priceModel'] = !fixedTerm && !fixedPrice ? 'same_terms' : 'follow_on'
+  // What follows: the same terms (renewing, variable price), the price locked for the binding end
+  // (renewing, fixed price) or the company's follow-on product (fixed term).
+  const priceModel: NoticeFacts['priceModel'] = fixedTerm ? 'follow_on' : fixedPrice ? 'renewal_price' : 'same_terms'
+  const renewalPrice = priceModel === 'renewal_price' ? input.renewalPrice ?? null : null
   const followOnProduct = text(row.follow_on_product_name)
   const followOnPrice = text(row.follow_on_price_reference)
   const followOnDescription = text(row.follow_on_description)
   let priceAfterTerm: string | null = null
   let noticeLabel: string | null = null
-  if (priceModel === 'same_terms') {
+  if (priceModel === 'renewal_price') {
+    if (!renewalPrice) reasons.add('renewal_price_unresolved')
+    else priceAfterTerm = `${renewalPrice.priceText}. ${vatText(row)}`
+    // The contract runs on with its own notice period; the follow-on setting only when it has none.
+    const period = contractNoticePeriod({ noticeDays: row.notice_days, noticeMonths: row.notice_months })
+    if (period) noticeLabel = noticePeriodLabel(period)
+    else if (row.follow_on_notice_months !== null && row.follow_on_notice_months !== undefined) noticeLabel = monthsLabel(row.follow_on_notice_months)
+    else reasons.add('notice_period_unknown')
+  } else if (priceModel === 'same_terms') {
     const lines = currentPriceLines(row)
     if (lines.length === 0) reasons.add('price_unknown')
     else priceAfterTerm = `Samma prisvillkor som i dag: ${lines.join('; ')}. ${vatText(row)}`
@@ -227,6 +244,19 @@ export function buildContractNoticeFacts(input: {
     afterTermText = `Om du inte väljer ett nytt elavtal fortsätter vi att leverera el till dig från och med ${swedishLongDate(nextDay(termEndOn))} enligt ${followOnProduct}, tills vidare och utan bindningstid.${description}`
     noticePeriodText = `${noticeLabel} för ${followOnProduct}.`
     termEndText = `ditt tidsbestämda elavtal ${reference} gäller till och med ${termEndDate}.`
+  } else if (priceModel === 'renewal_price') {
+    const product = (renewalPrice as LockedRenewalPrice).productLabel
+    contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ett nytt fast pris.`
+    bindingText = afterEnd
+      ? `${bindingMonths} månader. Bindningstiden löpte ut ${termEndDate}; avtalet har ingen ny bindningstid.`
+      : `${bindingMonths} månader. Bindningstiden löper ut ${termEndDate}.`
+    afterTermText = afterEnd
+      ? `Avtalet gäller nu tills vidare som ${product} med det nya priset, utan ny bindningstid.`
+      : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset nedan, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden.`
+    noticePeriodText = afterEnd
+      ? `${noticeLabel}. Du kan säga upp avtalet när som helst; det upphör när uppsägningstiden har gått.`
+      : `${noticeLabel}. Säger du upp avtalet upphör det när uppsägningstiden har gått, tidigast när bindningstiden löper ut.`
+    termEndText = `bindningstiden för ditt elavtal ${reference} löper ut ${termEndDate}.`
   } else {
     const after = priceModel === 'same_terms' ? 'tills vidare' : `tills vidare som ${followOnProduct}`
     contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet ${after}.`
