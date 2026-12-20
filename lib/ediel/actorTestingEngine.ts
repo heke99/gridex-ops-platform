@@ -6,7 +6,6 @@ import {
   attachEdielMessageToTestRun,
   createEdielMessageEvent,
   createEdielTestRun,
-  getEdielMessageById,
   listEdielTestRunMessages,
   listEdielMessagesByIds,
 } from '@/lib/ediel/db'
@@ -100,15 +99,6 @@ function upper(value: MaybeString): string {
 
 function nowIso(): string {
   return new Date().toISOString()
-}
-
-function isTerminalStatus(status: ActorTestStatus): boolean {
-  return status === 'passed' || status === 'manual_verified' || status === 'failed' || status === 'blocked'
-}
-
-function asActorTestStatus(status: string | null | undefined): ActorTestStatus {
-  if (status === 'running' || status === 'passed' || status === 'failed' || status === 'blocked' || status === 'manual_verified') return status
-  return 'not_started'
 }
 
 function isSentLike(message: EdielMessageRow | null | undefined): boolean {
@@ -401,6 +391,7 @@ async function buildEvidenceFromMessages(params: {
 function isCurrentTestEvidence(message: EdielMessageRow, companyId: string, run: EdielTestRunRow): boolean {
   if (run.company_id !== companyId || run.environment !== 'test' || run.is_stale) return false
   if (message.company_id !== companyId || message.environment !== 'test' || message.test_flag !== 1) return false
+  if (message.direction === 'inbound' && !['received', 'parsed', 'validated', 'acknowledged'].includes(message.status)) return false
   const startedAt = instantMicros(run.started_at ?? run.created_at)
   const createdAt = instantMicros(message.created_at)
   return startedAt !== null && createdAt !== null && createdAt >= startedAt

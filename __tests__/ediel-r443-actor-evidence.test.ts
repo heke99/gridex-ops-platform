@@ -125,6 +125,8 @@ it.each([
   ['duplicate', [original, c, a, { ...a, id: 'a2' }]],
   ['missing flag', [original, c, { ...a, test_flag: 0 }]],
   ['wrong recipient', [original, c, { ...a, receiver_ediel_id: 'elsewhere' }]],
+  ['cancelled original', [{ ...original, status: 'cancelled' }, c, a]],
+  ['failed original', [{ ...original, status: 'failed' }, c, a]],
   ['invalid time', [original, c, { ...a, created_at: 'invalid' }]],
   ['ambiguous original', [original, { ...original, id: 'o2' }, c, a]],
 ] as const)('keeps L2 pending for %s', async (_, rows) => {
@@ -166,6 +168,8 @@ const inbound = {
 }
 it.each([
   ['complete', {}, 'passed'],
+  ['cancelled receipt', { status: 'cancelled' }, 'running'],
+  ['failed receipt', { status: 'failed' }, 'running'],
   ['guessed negative', { ack_outcome: null, raw_payload: "ERC+40'" }, 'running'],
   ['unrelated', { related_message_id: 'other', external_reference: 'source' }, 'running'],
   ['wrong direction', { direction: 'outbound' }, 'running'],
