@@ -1,0 +1,230 @@
+# Startmallar: skillnader mot källdokumenten
+
+Startmallarna i den här mappen är bolagets utgångspunkt när ägaren skapar sina
+avtalsmallar (steg E i `quality/audits/samlad-atgardsplan-20261219/avtalsmallar-plan.md`).
+Åtta mallar är konverterade från bolagets åtta avtalsdokument. Fyra mallar är
+nyskrivna (Fastpris och Timpris, privat och företag).
+
+| Mall | Källa |
+|---|---|
+| `kvartspris.private.md` | Kvartspris, privat (`gridex_kvart_b2c`) |
+| `kvartspris.business.md` | Kvartspris, företag (`Gridex_kvart_b2b`) |
+| `rorligt_manadspris.private.md` | Rörligt månadspris, privat (`gridex_ma_nad_b2c`) |
+| `rorligt_manadspris.business.md` | Rörligt månadspris, företag (`Gridex_Ma_nad_b2b`) |
+| `mixpris_fast.private.md` | Mixpris Fast, privat (`gridex_mix_fast_b2c`) |
+| `mixpris_fast.business.md` | Mixpris Fast, företag (`gridex_mix_fast_b2b`) |
+| `mixpris_forvaltat.private.md` | Mixpris Förvaltat, privat (`gridex_mix_portfo_l_b2c`) |
+| `mixpris_forvaltat.business.md` | Mixpris Förvaltat, företag (`gridex_mix_portf_b2b`) |
+| `fastpris.private.md` | **Nyskriven text – granskas av ägaren** |
+| `fastpris.business.md` | **Nyskriven text – granskas av ägaren** |
+| `timpris.private.md` | **Nyskriven text – granskas av ägaren** (bygger på Kvartspris, privat) |
+| `timpris.business.md` | **Nyskriven text – granskas av ägaren** (bygger på Kvartspris, företag) |
+
+Ägarbeslut som nämns nedan är från 2026-12-20:
+
+1. Bara bolagets ägare ändrar och publicerar mallar.
+2. Företagsmallar får samma fullmaktsavsnitt (information och byte). Företrädaren
+   signerar utan BankID och utan id-kontroll; företrädarens personnummer är frivilligt.
+3. Enskild firma får företagsmallen plus ångerrätt och kryssruta för tidig start.
+   Ångerrätten gäller uttryckligen bara enskild firma.
+4. Avtalet utfärdas automatiskt i bolagets namn med tidpunkt, utan namn eller
+   underskrift för bolaget, och ingås när kunden signerar.
+
+Bolagets telefon är frivillig och får aldrig stoppa ett avtal (samordnarens
+tillägg 2026-12-20).
+
+## 1. Ren fältersättning (alla åtta konverterade mallar)
+
+Det här räknas inte som innehållsändringar men listas för fullständighet:
+
+- Källbolagets namn, organisationsnummer, adress, e-post och webbplats blev
+  `{{bolag.namn}}`, `{{bolag.orgnr}}`, `{{bolag.adress}}`, `{{bolag.postnummer_ort}}`,
+  `{{bolag.epost}}` och `{{bolag.webb}}`. Kortnamnet i löptexten blev `{{bolag.kortnamn}}`.
+  Webbadressen för ångerrätt blev `{{bolag.angerratt_webb}}`.
+- Varje `XXX` blev ett fält (`{{kund.*}}`, `{{anlaggning.*}}`, `{{avtal.*}}`, `{{pris.*}}`).
+- Uppsägningstiden 14 dagar blev `{{avtal.uppsagningstid}}`. Betalningsvillkoret 20 dagar
+  blev `{{avtal.betalningsvillkor}}`.
+- I företagsmallarna blev "Linköpings tingsrätt" `{{bolag.tingsratt}}`, reklamationsadressen
+  `{{bolag.epost}}` och "Faktura via bankgiro" `{{avtal.betalningssatt}}`.
+- Kryssrutor `☐` blev namngivna kryssrutor `[ ] nyckel: text`. Punktlistor `●` blev `- `.
+- Tabeller blev mallens tabellformat (`|| rubrikrad ||`, `| cell | cell |`).
+
+## 2. Ändringar i alla konverterade mallar
+
+1. **Telefon är villkorad.** Varje nämnande av bolagets telefon står i
+   `{{#om bolag_telefon}}` med en motsvarande text utan telefon i
+   `{{#om bolag_utan_telefon}}`. Utan telefon visas ingen tom rad "Telefon:".
+   Texter som räknar upp kontaktvägar saknar då ordet telefon:
+   - Uppsägning (privat): "Uppsägning kan lämnas skriftligen via e-post eller brev."
+     I Kvartspris privat och Timpris privat står hela meningen om uppsägningstid i paret.
+   - Uppsägning (företag): "Uppsägning kan lämnas via e-post eller brev." (Rörligt månadspris
+     företag: "… via e-post eller brev till {{bolag.kortnamn}} kundservice.")
+   - Ångerrätt: "Meddelandet kan lämnas via e-post, brev eller den elektroniska ångerfunktion …"
+   - Bolagsblocket i början (och i Rörligt månadspris företag även avsnitt 9.4) finns i två
+     versioner, med och utan telefonraden.
+2. **Bolagets underskrift är borttagen (ägarbeslut 4).** Raderna "För Gridex El AB",
+   organisationsnummer, "Företrädare", "Ort och datum" och "Underskrift" för bolaget ersattes
+   av `[[underskrift:bolag]]`. Det visas som "För {bolagets namn} – Utfärdat elektroniskt
+   {datum och tid}", utan namn och utan underskrift.
+3. **Avtalet ingås när Kunden signerar.** "Avtalet ingås när den sista behöriga parten
+   (företrädaren) har undertecknat" blev "Avtalet ingås när Kunden signerar." (i Rörligt
+   månadspris företag: "när Kunden har undertecknat avtalet").
+4. **Kundens underskrift.** Underskriftslinjerna ("Underskrift: ____", "Ort och datum")
+   ersattes av `[[underskrift:kund]]`. Det visar namn, tidpunkt och signeringsmetod, och ett
+   maskerat personnummer bara när ett sådant finns. Före signering visas en tom ruta.
+5. **Godkännandet av villkoren är en obligatorisk kryssruta** `villkor.accept`. I privat-
+   mallarna var det redan en kryssruta. I företagsmallarna var det en mening ("Genom
+   undertecknande bekräftar Kunden …"); den blev kryssrutan "Kunden bekräftar genom sin
+   företrädare att …".
+6. **Fullmaktens giltighet.** "Fullmakten gäller från undertecknandet till dess att uppdraget
+   slutförts, dock längst 90 dagar" blev `{{fullmakt.giltighet}}`. Giltigheten väljs när
+   fullmakten skapas (lib/customers/poaValidity.ts) och en fast text om 90 dagar kunde
+   strida mot den valda giltigheten.
+7. **Kampanj är villkorad.** Raderna "Kampanj och rabatt" och "Kampanjperiod" och avsnittet
+   om kampanjvillkor (2.1) står i `{{#om kampanj}}`. Utan kampanj visas inga tomma rader.
+   Företagskällorna saknar kampanjrader; där finns ingen kampanj, och renderingen nekar ett
+   avtal med kampanj om mallen saknar `{{#om kampanj}}`.
+8. **Avtalstid är villkorad.** Där källan hade "Avtalstid XXX" visar mallen "Tills vidare"
+   (`{{#om tillsvidare}}`) eller "{{avtal.bindning_manader}} månader" och avtalets slutdatum
+   (`{{#om tidsbestamt}}`). Raden "Avtalets slutdatum" visas bara för tidsbestämda avtal.
+9. **Frivilliga kunduppgifter är villkorade.** Kundens telefon (`kund_telefon`), avvikande
+   fakturaadress (`faktura_avvikande`) och beräknad årsförbrukning (`arsforbrukning`) visas
+   bara när de finns. Validering kräver att frivilliga fält står inom sitt villkor.
+10. **Ångerrätt är villkorad** (`{{#om angerratt}}`). I privatmallarna gäller villkoret alltid;
+    i företagsmallarna bara för enskild firma (se avsnitt 3).
+11. **Tidig leveransstart** är kryssrutan `anger.tidig_start` inom `{{#om angerratt}}`.
+    Den är frivillig.
+12. **Rubrikrad i pristabellen.** "Avtalsvillkor | Överenskommet pris och villkor" är tabellens
+    rubrikrad. I textutdraget låg rubriken efter tabellen; ingen text ändrades.
+13. **Fel från PDF-utdraget rättade:** "Leveransuppgifte r" blev "Leveransuppgifter", "1– 9"
+    blev "1–9", nollbreddstecken togs bort, och meningar som var delade av fetstil slogs ihop.
+14. **Avsnittsnumreringen** är kontrollerad. Alla mallar har sammanhängande avsnitt utan
+    luckor. Luckor som syntes i textutdraget (till exempel 3.2 i Mixpris Fast privat och 6.2
+    i Kvartspris företag) fanns i originalen och berodde på sidbrytningar; inga nummer ändrades
+    i de konverterade mallarna utöver nya underavsnitt som anges nedan.
+
+## 3. Ändringar i företagsmallarna
+
+Gäller `kvartspris.business.md`, `rorligt_manadspris.business.md`,
+`mixpris_fast.business.md` och `mixpris_forvaltat.business.md` (och de nya
+företagsmallarna).
+
+1. **Fullmakt tillagd (ägarbeslut 2).** "1. Avtalsparter" blev "1. Avtalsparter och fullmakt"
+   med 1.1 Informationsfullmakt (`fullmakt.information`), 1.2 Fullmakt för uppsägning och
+   leverantörsbyte (`fullmakt.byte`) och 1.3 Giltighet och återkallelse
+   (`{{fullmakt.giltighet}}`), följt av "Separat godkännande av fullmakt" med
+   `[[underskrift:kund]]` och meningen "Datum och tid framgår vid elektronisk signering av
+   tillhörande signeringsintyg." Texten är privatmallarnas fullmakt anpassad till företag:
+   "Kunden ger genom sin företrädare …", nätavtalet står i Kundens namn, och företrädaren
+   bekräftar sin behörighet. Meningen om att fullmakten upphör vid utövad ångerrätt står
+   inom `{{#om angerratt}}`.
+2. **Ångerrätt för enskild firma (ägarbeslut 3).** Ett avsnitt "Ångerrätt för enskild firma"
+   inom `{{#om angerratt}}` i avsnitt 9. Det säger uttryckligen att avsnittet gäller endast
+   när Kunden är en enskild firma (enskild näringsidkare) och inte aktiebolag, handelsbolag,
+   ekonomiska föreningar eller andra juridiska personer. Innehållet följer privatmallarnas
+   ångerrätt (14 dagar, tidig start med proportionell betalning, återbetalning inom 14 dagar,
+   ingen brytavgift). Kryssrutan `anger.tidig_start` står under UNDERSKRIFTER inom samma
+   villkor. Villkoret `angerratt` sätts av renderingen när kundens organisationsnummer är ett
+   personnummer (enskild firma), aldrig av mallen.
+3. **Företrädaren (ägarbeslut 2).** Raden "Företrädare" är obligatorisk (`{{kund.foretradare}}`).
+   Raden "Personnummer" visas bara när företrädarens personnummer finns
+   (`{{#om foretradare_personnummer}}`). Ingen kontroll mot personnummer görs.
+4. **Kundens underskriftsblock.** "För Kunden" behåller företagsnamn, organisationsnummer och
+   företrädare; "Ort och datum" och underskriftslinjen ersattes av `[[underskrift:kund]]`.
+5. **Rubrik.** "GRIDEX EL AB" blev `{{bolag.namn}}` (inte versaler, eftersom namnet kommer från
+   bolagets inställningar).
+6. **Kvartspris företag (och Timpris företag), särskilt samtycke.** "Namn: … Datum och tid: … Underskrift: …" blev
+   `[[underskrift:kund]]` och meningen "Datum och tid framgår vid elektronisk signering av
+   tillhörande signeringsintyg." Avslutningen blev "Genom Kundens underskrift och
+   {{bolag.kortnamn}} elektroniska utfärdande accepterar parterna avsnitt 1–9 …".
+7. **Rubriken UNDERSKRIFTER** står före kryssrutorna i Mixpris-mallarna, så att godkännandet
+   och kryssrutorna hör till underskriftsavsnittet.
+
+## 4. Rättade fel i Rörligt månadspris företag
+
+Källan (`Gridex_Ma_nad_b2b`) var ett ifyllt avtal, inte en mall. Rättat:
+
+1. **Kundens företagsnamn** i "Mellan … och …, nedan benämnt Kunden" var hårdkodat. Det blev
+   `{{kund.namn}}`. Namnet återges inte någonstans i mallarna eller i den här filen.
+2. **Datumet** var hårdkodat på två ställen (rubriken och "Avtalsdatum"). Det blev
+   `{{avtal.avtalsdatum}}`.
+3. **Beloppen** var hårdkodade: påslaget i 3.3 blev `{{pris.paslag}}` och månadsavgiften i 3.4
+   blev `{{pris.manadsavgift}}`. I pristabellen saknade raderna "Fast påslag" och
+   "Fast månadsavgift" värden; de fick samma fält.
+4. **Årsförbrukningen** var hårdkodad. Den blev `{{anlaggning.arsforbrukning}}` och meningen
+   står inom `{{#om arsforbrukning}}`.
+5. **Leveransstart** "Snarast möjligt" blev `{{avtal.leveransstart}}`.
+6. **Kundtabellen** hade bara rubriker. Den fick fält, och raderna "Postnummer och ort",
+   "Anläggningsadress", "Områdes-ID" och "Elområde" lades till (de behövs för
+   leverantörsbytet och finns i de andra mallarna).
+7. **Namngivna företrädare** för kunden och för bolaget (med namnförtydligande) togs bort.
+   Kundens företrädare är `{{kund.foretradare}}`; bolaget har inget namn (ägarbeslut 4).
+8. **Telefon** saknades i källan. Bolagsblocket i början och i 9.4 har nu telefonraden inom
+   `{{#om bolag_telefon}}`, som i de andra mallarna. Uppsägningstexten har ett par med och
+   utan telefon.
+9. **Avsnitt 9.3:s numrerade lista** står som numrerade rader (utdraget hade nollbreddstecken efter
+   siffrorna).
+10. **Sidfoten** sist i dokumentet (bolagets namn, adress, organisationsnummer, e-post och webbplats)
+    togs bort; uppgifterna finns i bolagsblocket och i 9.4.
+11. **Avtalets ingående (9.5).** Meningen "Genom undertecknande … bekräftar Kunden …" blev
+    kryssrutan `villkor.accept`.
+
+## 5. Ändringar i enskilda privatmallar
+
+- **Mixpris Fast och Mixpris Förvaltat:** "Rörlig andel: Återstående" visar nu den beräknade
+  andelen: "{{pris.rorlig_andel}} %, återstående …". Andelen räknas som 100 minus den fasta
+  eller förvaltade andelen och kan inte anges separat. Rubriken "Fast påslag på rörlig andel"
+  stod på två rader i utdraget och är en rad.
+- **Mixpris Fast:** de avslutande kryssrutorna är `villkor.accept`, `bekraftelse.fast_andel`
+  och `anger.tidig_start`.
+- **Mixpris Förvaltat:** de avslutande kryssrutorna är `villkor.accept`,
+  `bekraftelse.forvaltning` och `anger.tidig_start`.
+- **Kvartspris:** samtycket är `samtycke.kvartspris` med `[[underskrift:kund]]`.
+
+## 6. Nyskrivna mallar – granskas av ägaren
+
+Texterna nedan är nyskrivna, inte konverterade. Juridiska hänvisningar avser
+elmarknadslagen (2026:1281). Mallarna citerar inte paragraferna; listan visar vilka
+punkter varje avsnitt ska täcka så att ägaren kan granska dem.
+
+### `fastpris.private.md` – nyskriven text – granskas av ägaren
+
+Bygger på Mixpris Fast privat (avsnitt 1, 6–10) med nya avsnitt 2–5 och 11.
+
+| Avsnitt | Innehåll | Juridisk punkt |
+|---|---|---|
+| 2. Beställning och pris | Fast elpris, månadsavgift, avtalstid och slutdatum (`tidsbestamt`), kampanjrader och 2.1 Kampanjvillkor (`kampanj`). | Avtalstid och pris anges tydligt före avtalet. |
+| 3. Pris, möjligheter, kostnader och risker | 3.1 vad det fasta priset omfattar, 3.2 månadsavgift, 3.3 möjligheter (förutsägbarhet), kostnader och risker (följer inte marknadspriset, ingen kostnadsgräns, brytavgift, ingen garanti). | 12 kap. 23 §: information om möjligheter, kostnader och risker. |
+| 4. Pris- och villkorsändringar | Priset ligger fast under avtalstiden; villkorsändring meddelas senast två månader i förväg med rätt att säga upp. | Ändringsmeddelande och uppsägningsrätt. |
+| 5. Leverans, avtalstid och förtida upphörande | Avtalstid 12, 24 eller 36 månader eller annan överenskommen tid. 5.1 uppsägning; 5.2 meddelande tidigast 90 och senast 60 dagar före avtalstidens slut, övergång till Rörligt Månadspris tills vidare utan ny bindningstid; 5.3 flytt; 5.4 brytavgift. | 12 kap. 11 §: meddelande 60–90 dagar före avtalstidens slut. 12 kap. 8 §: brytavgiften får bara motsvara den direkta ekonomiska förlusten; ingen avgift vid ångerrätt eller utan förlust; redovisning på begäran. |
+| 8. Ångerrätt | Som i övriga privatmallar, med återbetalning och prissäkring. | Distansavtal: 14 dagars ångerrätt, tidig start med proportionell betalning. |
+| 11. Avtalets ingående och underskrift | `villkor.accept`, `bekraftelse.fast_pris` ("Kunden bekräftar att Kunden tagit del av avtalstiden, det fasta priset och villkoren för förtida upphörande"), `anger.tidig_start`. | Inget samtycke till dynamiskt pris (produkten är inte dynamisk). |
+
+### `fastpris.business.md` – nyskriven text – granskas av ägaren
+
+Avsnitt 1 är företagsmallarnas avsnitt 1 med fullmakt. Avsnitt 2–5 är nya och motsvarar
+privatmallen (5.1 leveransstart, 5.2 avtalstid och avtalstidens slut med meddelande 60–90 dagar
+före och övergång till Rörligt Månadspris tills vidare utan ny bindningstid, 5.3 uppsägning,
+5.4 ersättning vid förtida upphörande begränsad till den direkta ekonomiska förlust bolaget kan
+styrka, 5.5 betalningsansvar). Avsnitt 6–9 följer Mixpris Fast företag. Ångerrätt för enskild
+firma inom `{{#om angerratt}}`. Under UNDERSKRIFTER: `villkor.accept`, `bekraftelse.fast_pris`
+och `anger.tidig_start`. Juridiska punkter: 12 kap. 23 § (avsnitt 3), 12 kap. 11 § (5.2),
+12 kap. 8 § (5.4); ångerrätt bara för enskild firma (ägarbeslut 3).
+
+### `timpris.private.md` – nyskriven text – granskas av ägaren
+
+Kvartspris privat med timpris i stället för kvartspris:
+
+| Avsnitt | Ändring mot Kvartspris privat | Juridisk punkt |
+|---|---|---|
+| 1.1 Informationsfullmakt | "förutsättningar för timmätning". | |
+| 2–3 Pris | Priset gäller per leveranstimme från dagen före-marknaden i Kundens elområde. "När spotpriset fastställs per kvart är timpriset medelvärdet av timmens kvartspriser." | Dagen före-marknaden fastställer priser per kvart; meningen anger hur timpriset bildas. |
+| 3.4 Dynamisk prissättning och marknadsrisk | Risker med timpris (priset kan variera kraftigt mellan timmar). | 12 kap. 23 §: möjligheter, kostnader och risker med dynamiskt elpris. |
+| 5. Leverans | Leveransen förutsätter timmätning; annars informeras Kunden och kan avstå utan kostnad. | Timpris förutsätter mätning per timme (ägarens krav 2026-12-20). |
+| 11. Särskilt samtycke | `samtycke.timpris` (bevis `dynamic_price_consent`) med `[[underskrift:kund]]`. | Uttryckligt samtycke till dynamiskt elpris. |
+
+### `timpris.business.md` – nyskriven text – granskas av ägaren
+
+Kvartspris företag med samma ändringar som privatmallen (timpris per leveranstimme,
+medelvärde av kvartspriser, timmätning, samtycke `samtycke.timpris`), plus fullmakt
+(ägarbeslut 2) och ångerrätt för enskild firma (ägarbeslut 3).
