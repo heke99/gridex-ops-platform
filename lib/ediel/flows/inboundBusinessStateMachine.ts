@@ -29,7 +29,7 @@ export type InboundBusinessStateInput = {
   source?: string
   onSourceSwitchCommitted?: SourceSwitchCommitObserver
   utiltsInternalReviewRequired?: boolean
-  utiltsManualReviewReason?: 'E16' | 'E33' | 'E31_BPI'
+  utiltsManualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE'
   /** The native supply apply already committed earlier in this reception. */
   committedSupplyResult?: SupplyMarketResult
 }
@@ -188,6 +188,11 @@ export async function applyInboundBusinessStateMachine(
   input: InboundBusinessStateInput,
 ): Promise<InboundBusinessStateResult> {
   if (String(input.message.message_family ?? '').toUpperCase() === 'UTILTS') {
+    if (input.utiltsInternalReviewRequired && input.message.message_code === 'S02' && input.utiltsManualReviewReason === 'S02_SWITCH_DATE') return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: 'Mätvärdesansvarig behöver granska bytesdatum omgående. Ursprunglig tidsfrist gäller.',
+      metadata: { reason: 'S02_SWITCH_DATE', owner: 'metering', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
     if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_BPI') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Kontrollera processkoden för E31 i fält 311 och bevaka kvittensfristen.',
