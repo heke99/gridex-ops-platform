@@ -448,7 +448,7 @@ export async function resolveAuthorizationForOperation(input: {
 
   // Filter before choosing: no row cap may hide an older relevant fullmakt
   // behind newer rows for other contracts or purposes. Every status is read
-  // so a newer revoked/replaced/expired version governs the chain.
+  // so a newer revoked/replaced/expired version governs a contract-bound chain.
   // The contract link is decided below in code (both contract fields, conflict
   // detection), so the query only narrows to company, customer and site; the
   // row cap with an explicit stop still prevents choosing from a partial list.
@@ -524,11 +524,15 @@ export async function resolveAuthorizationForOperation(input: {
   relevant = [...relevant].sort(newestFirst)
 
   // Contract-bound: the newest relevant row governs whatever its status, as in
-  // the Z03 gate. Without a contract, rows still waiting for signature do not
-  // end the chain, but a newer revoked/replaced/expired version still does.
+  // the Z03 gate. Without a contract the newest usable row governs, as in the
+  // readiness view (sitePoaReadiness.server.ts, plan row 3v): a revoked,
+  // expired or unsigned version never decides. When no row is usable, the
+  // newest signed-or-later row is kept only to record why the chain stops.
+  const afterSignature = (row: JsonRecord) => !PRE_SIGNATURE_POA_STATUSES.has(String(row.status ?? '').trim().toLowerCase())
   const governing = (contractBound
     ? relevant[0]
-    : relevant.find((row) => !PRE_SIGNATURE_POA_STATUSES.has(String(row.status ?? '').trim().toLowerCase()))) ?? null
+    : relevant.find((row) => afterSignature(row) && governingRejection(row, now, false) === null)
+      ?? relevant.find(afterSignature)) ?? null
   const governingId = clean(governing?.id)
   const rejection = governing ? governingRejection(governing, now, contractBound) : 'no_relevant_power_of_attorney'
   if (!governing || !governingId || rejection) {

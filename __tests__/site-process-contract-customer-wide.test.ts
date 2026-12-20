@@ -192,11 +192,20 @@ describe('customer-wide fullmakt without a contract-bound operation', () => {
     }
   })
 
-  it('a newer revoked customer-wide version still governs the chain', async () => {
+  // Plan row 3v: as the readiness view, the newest usable fullmakt decides; a
+  // newer revoked version no longer ends the chain without a contract.
+  it('a newer revoked customer-wide version does not decide; the older valid one does', async () => {
     seed({ poas: [poa(1), wide(2, { revoked_at: '2026-06-01T00:00:00Z', status: 'revoked' })], docs: [doc(1, 1)], scopes: [scope(1)] })
     const result = await resolveFor(null)
+    expect(result.allowed).toBe(true)
+    expect(result.evidence.governing_power_of_attorney_id).toBe(poaId(1))
+  })
+
+  it('with only a revoked customer-wide version, that version records why the chain stops', async () => {
+    seed({ poas: [wide(2, { revoked_at: '2026-06-01T00:00:00Z', status: 'revoked' })], docs: [doc(2, 2, { site_id: null })], scopes: [scope(2)] })
+    const result = await resolveFor(null)
     expect(result.allowed).toBe(false)
-    expect(result.evidence.governing_power_of_attorney_id).toBe(poaId(2))
+    expect(result.evidence).toMatchObject({ governing_power_of_attorney_id: poaId(2), governing_rejection: 'revoked' })
   })
 })
 
