@@ -30,6 +30,9 @@ function run() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  io.attach.mockImplementation(link => ({ company_id: link.companyId, test_run_id: link.testRunId,
+    ediel_message_id: link.edielMessageId, step_no: link.stepNo,
+    expected_direction: link.expectedDirection, expected_family: link.expectedFamily }));
   io.runtime.mockResolvedValue({ prodat: {}, utilts: {} });
   io.runs.mockResolvedValue([matching]);
   io.poll.mockResolvedValue(Object.assign([], { pollResult: { debug: { configurationError: "private details" } } }));
@@ -65,6 +68,38 @@ it("recovers a partial L2 draft sequence without recreating CONTRL", async () =>
   expect(io.event.mock.calls.some(([ev]) => ev.payload?.createdMessageIds)).toBe(false);
   await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("/admin/ediel/agt/L2?companyId=A");
   expect(io.ack.mock.calls.map(([arg]) => arg.ackFamily)).toEqual(["CONTRL", "APERAK", "APERAK"]);
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: "in",
+    payload: expect.objectContaining({ agt: true, testRunId: "run", createdMessageIds: ["ack1", "ack2"] }) }));
+});
+it("restores a missing outbound link before acknowledging a completed AGT draft plan", async () => {
+  io.runs.mockResolvedValue([{ ...matching, test_case_code: "L2" }]);
+  const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
+    message_family: "PRODAT", message_code: "Z04" };
+  io.source.mockResolvedValue(source);
+  io.poll.mockResolvedValue([source]);
+  io.existing.mockResolvedValue([{ id: "ack1", message_family: "CONTRL", status: "draft" },
+    { id: "ack2", message_family: "APERAK", status: "draft" }]);
+  let interrupted = true;
+  let other = false;
+  io.attach.mockImplementation(async link => {
+    if (interrupted && link.edielMessageId === "ack2") throw new Error("link interrupted");
+    return { company_id: link.companyId, test_run_id: link.testRunId, ediel_message_id: other ? "wrong" : link.edielMessageId,
+      step_no: link.stepNo, expected_direction: link.expectedDirection, expected_family: link.expectedFamily };
+  });
+  const form = new FormData();
+  form.set("test_case_code", "L2");
+  form.set("test_run_id", "run");
+  await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("link interrupted");
+  expect(io.event.mock.calls.some(([ev]) => ev.payload?.createdMessageIds)).toBe(false);
+  interrupted = false;
+  other = true;
+  await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("AGT-steget");
+  expect(io.event.mock.calls.some(([ev]) => ev.payload?.createdMessageIds)).toBe(false);
+  other = false;
+  await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("/admin/ediel/agt/L2?companyId=A");
+  expect(io.attach).toHaveBeenCalledWith(expect.objectContaining({ companyId: "A", testRunId: "run",
+    edielMessageId: "ack2", expectedDirection: "outbound", stepNo: 3 }));
+  expect(io.ack).not.toHaveBeenCalled();
   expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: "in",
     payload: expect.objectContaining({ agt: true, testRunId: "run", createdMessageIds: ["ack1", "ack2"] }) }));
 });
