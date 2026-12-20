@@ -15,8 +15,9 @@ vi.mock('@/lib/supabase/service', async () => {
 
 import {
   contractCampaignPeriod,
+  contractVatRatePercent,
   loadContractDocumentFacts,
-  normalizeVatRatePercent,
+  sameContractDocumentAddress,
 } from '@/lib/customer-contracts/documentFacts'
 import { poaPurposeLabels } from '@/lib/customers/poaPurposes'
 import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
@@ -55,7 +56,11 @@ beforeEach(() => {
   io.log.length = 0
   io.tables = {
     companies: [
-      { id: A, name: 'Alfa El', legal_name: 'Alfa Elhandel AB', org_number: '559111-1111', address_line_1: 'Alfagatan 1', postal_code: '111 11', city: 'Stockholm', support_email: 'kund@alfa.test', website: 'https://alfa.test', phone: null, branding: {}, billing_settings: { payment_terms: { due_days: 30 } } },
+      {
+        id: A, name: 'Alfa El', legal_name: 'Alfa Elhandel AB', org_number: '559111-1111', address_line_1: 'Alfagatan 1', postal_code: '111 11', city: 'Stockholm',
+        support_email: 'kund@alfa.test', website: 'https://alfa.test', phone: null, branding: {}, billing_settings: { payment_terms: { due_days: 30 } },
+        contract_withdrawal_info_url: 'https://alfa.test/angerratt', contract_district_court: 'Stockholms tingsrätt', contract_payment_method: 'Faktura via bankgiro',
+      },
       { id: B, name: 'Beta Energi', legal_name: 'Beta Energi AB', org_number: '559222-2222', support_email: 'kund@beta.test', website: 'https://beta.test', phone: '0811111', branding: {}, billing_settings: { payment_terms: { due_days: 20 } } },
     ],
     customers: [
@@ -178,8 +183,10 @@ describe('loadContractDocumentFacts: B2C fixed price from the bound snapshot', (
   it('returns the company, customer, site, term and fullmakt facts', async () => {
     const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
     expect(facts?.company).toEqual({
-      legalName: 'Alfa Elhandel AB', brandName: 'Alfa El', organizationNumber: '559111-1111', postalAddress: 'Alfagatan 1, 111 11 Stockholm',
-      supportEmail: 'kund@alfa.test', website: 'https://alfa.test', phone: null, paymentTermsDays: 30, paymentMethodLabel: 'E-faktura',
+      legalName: 'Alfa Elhandel AB', brandName: 'Alfa El', kortnamn: 'Alfa El', organizationNumber: '559111-1111',
+      postalAddress: 'Alfagatan 1, 111 11 Stockholm', address: { street: 'Alfagatan 1', postalCode: '111 11', city: 'Stockholm', country: 'SE' },
+      supportEmail: 'kund@alfa.test', website: 'https://alfa.test', phone: null, paymentTermsDays: 30,
+      angerrattWebb: 'https://alfa.test/angerratt', tingsratt: 'Stockholms tingsrätt', betalningssatt: 'Faktura via bankgiro',
     })
     expect(facts?.missing['company.phone']).toContain('valfritt')
     expect(facts?.customer).toMatchObject({
@@ -188,10 +195,10 @@ describe('loadContractDocumentFacts: B2C fixed price from the bound snapshot', (
       invoiceAddress: { street: 'Fakturavägen 9', postalCode: '22233', city: 'Lund', country: 'SE' }, invoiceAddressDiffers: true,
     })
     expect(facts?.representative).toEqual({ required: false, name: null, personalNumber: null })
-    expect(facts?.site).toMatchObject({ facilityId: expect.any(String), gridAreaId: 'STH', priceArea: 'SE3', annualConsumptionKwh: 12000, annualConsumptionSource: 'site' })
+    expect(facts?.site).toMatchObject({ facilityId: expect.any(String), gridAreaId: 'STH', priceArea: 'SE3', annualConsumptionKwh: 12000, annualConsumptionSource: 'site', hasEstimatedAnnualConsumption: true })
     expect(facts?.contract).toMatchObject({
       contractNumber: 'ct-private-no', product: { key: 'fastpris', reason: null }, termKind: 'tills_vidare', bindingMonths: 12,
-      plannedStartOn: '2026-03-29', endsOn: null, notice: { unit: 'months', months: 1 }, vatRatePercent: 25, vatRateSource: 'contract_price_snapshot',
+      plannedStartOn: '2026-03-29', endsOn: null, notice: { unit: 'months', months: 1 }, vatRatePercent: '25', vatRateSource: 'contract_price_snapshot',
       quarterHourPriceConsent: { required: false },
     })
     expect(facts?.powerOfAttorney).toEqual({
@@ -226,7 +233,7 @@ describe('loadContractDocumentFacts: business customers', () => {
     expect(facts?.representative).toEqual({ required: true, name: 'Erik Ek', personalNumber: '198112189876' })
     expect(facts?.contract.product).toEqual({ key: 'kvartspris', reason: null })
     expect(facts?.contract.quarterHourPriceConsent.required).toBe(true)
-    expect(facts?.contract).toMatchObject({ vatRatePercent: 25, vatRateSource: 'contract' })
+    expect(facts?.contract).toMatchObject({ vatRatePercent: '25', vatRateSource: 'contract' })
   })
 
   it('association: business, juridisk person (no withdrawal right); mixpris fast', async () => {
@@ -256,12 +263,112 @@ describe('loadContractDocumentFacts: product key per contract type', () => {
   })
 })
 
-describe('normalizeVatRatePercent', () => {
+describe('loadContractDocumentFacts: company settings for the templates', () => {
+  it('reads a company without the template settings as null with a reason, never another company’s values', async () => {
+    io.tables.customer_contracts.push(contract('ct-b-private', B, 'cust-b', { contract_type: 'fixed', fixed_price_ore_per_kwh: 55 }))
+    const facts = await loadContractDocumentFacts({ companyId: B, contractId: 'ct-b-private' })
+    expect(facts?.company).toMatchObject({ kortnamn: 'Beta Energi', angerrattWebb: null, tingsratt: null, betalningssatt: null, address: null })
+    expect(facts?.missing['company.angerrattWebb']).toBe('Bolaget har ingen webbadress till information om ångerrätt.')
+    expect(facts?.missing['company.tingsratt']).toBe('Bolaget har ingen tingsrätt för tvister med företagskunder.')
+    expect(facts?.missing['company.betalningssatt']).toBe('Bolaget har inget betalningssätt för avtalen.')
+    expect(facts?.missing['company.address']).toBe('Bolagets gatuadress, postnummer och ort saknas.')
+    expectOnlyCompanyReads(B)
+  })
+
+  it('kortnamn falls back to the legal name when the company has no brand name', async () => {
+    io.tables.companies[0] = { ...io.tables.companies[0], name: ' ', branding: {} }
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(facts?.company).toMatchObject({ brandName: null, kortnamn: 'Alfa Elhandel AB' })
+  })
+
+  it('prints Autogiro when the contract is paid by direct debit, whatever the company default', async () => {
+    io.tables.contract_price_snapshots[0] = { ...io.tables.contract_price_snapshots[0], invoice_delivery_method: 'direct_debit' }
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(facts?.company.betalningssatt).toBe('Autogiro')
+  })
+
+  it('takes the company address from the snapshot frozen on the contract before the live company row', async () => {
+    io.tables.customer_contracts[0] = {
+      ...io.tables.customer_contracts[0],
+      tenant_legal_party_snapshot: { postal_address: { address_line_1: 'Låstgatan 2', postal_code: '222 22', city: 'Lund', country_code: 'SE', formatted: 'Låstgatan 2, 222 22 Lund, SE' } },
+    }
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(facts?.company.address).toEqual({ street: 'Låstgatan 2', postalCode: '222 22', city: 'Lund', country: 'SE' })
+  })
+})
+
+describe('loadContractDocumentFacts: invoice address and annual consumption conditions', () => {
+  it('invoiceAddressDiffers is false when the invoice address is the customer address written differently', async () => {
+    io.tables.customer_contracts[0] = {
+      ...io.tables.customer_contracts[0],
+      billing_street: '  ELGATAN  1 ', billing_postal_code: '111 22', billing_city: 'stockholm', billing_country: 'se',
+    }
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(facts?.customer.invoiceAddress?.street).toBe('ELGATAN  1')
+    expect(facts?.customer.invoiceAddressDiffers).toBe(false)
+  })
+
+  it('invoiceAddressDiffers is false without a separate invoice address, and false when the customer address is unknown', async () => {
+    io.tables.customers[0] = { ...io.tables.customers[0], billing_street: null, billing_postal_code: null, billing_city: null }
+    const same = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(same?.customer).toMatchObject({ invoiceAddress: { street: 'Elgatan 1' }, invoiceAddressDiffers: false })
+
+    io.tables.customer_addresses = io.tables.customer_addresses.filter((row) => row.company_id !== A)
+    io.tables.customer_contracts[0] = { ...io.tables.customer_contracts[0], billing_street: 'Annan väg 3', billing_postal_code: '33344', billing_city: 'Umeå' }
+    const unknown = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(unknown?.customer).toMatchObject({ address: null, invoiceAddress: { street: 'Annan väg 3' }, invoiceAddressDiffers: false })
+  })
+
+  it('hasEstimatedAnnualConsumption is false when neither the site nor the metering point has one', async () => {
+    io.tables.customer_sites = io.tables.customer_sites.map((row) => (row.customer_id === 'cust-ef' ? { ...row, annual_consumption_kwh: null } : row))
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-ef' })
+    expect(facts?.site).toMatchObject({ annualConsumptionKwh: null, annualConsumptionSource: null, hasEstimatedAnnualConsumption: false })
+  })
+})
+
+describe('sameContractDocumentAddress', () => {
+  const base = { street: 'Storgatan 1 A', postalCode: '111 22', city: 'Stockholm', country: 'SE' }
   it.each([
-    [0.25, 25], [0.12, 12], [0.06, 6], [25, 25], [12, 12], [0, 0], ['0,25', 25], ['25', 25],
-    [1, null], [-0.25, null], [250, null], [null, null], ['moms', null],
-  ])('%j → %j', (value, expected) => {
-    expect(normalizeVatRatePercent(value)).toBe(expected)
+    [{ street: 'storgatan 1a', postalCode: '11122', city: 'STOCKHOLM', country: 'se' }, true],
+    [{ street: 'Storgatan 1 A.', postalCode: '111 22', city: 'Stockholm', country: 'Sverige' }, true],
+    [{ ...base, street: 'Storgatan 1 B' }, false],
+    [{ ...base, postalCode: '111 23' }, false],
+    [{ ...base, city: 'Solna' }, false],
+    [{ ...base, country: 'NO' }, false],
+  ])('%j → %s', (other, expected) => {
+    expect(sameContractDocumentAddress(base, other)).toBe(expected)
+  })
+})
+
+describe('contractVatRatePercent (validated by the template step’s normaliseVatRatePercent)', () => {
+  it.each([
+    [{ vat_rate: 0.25 }, '25'], [{ vat_rate: 0.12 }, '12'], [{ vat_rate: 0.065 }, '6.5'], [{ vat_rate: '0.06' }, '6'],
+    [{ vat_rate: 25 }, '25'], [{ vat_rate: '25,0' }, '25'], [{ vat_rate: 0 }, '0'],
+    [{ vat_rate: 0.25, vat_rate_percent: 25 }, '25'], [{ vat_rate_percent: '12.5' }, '12.5'],
+  ])('%j → %s', (row, expected) => {
+    expect(contractVatRatePercent(row)).toEqual({ present: true, percent: expected, reason: null })
+  })
+
+  it.each([
+    [{ vat_rate: 1 }, 'Momssatsen 1 kan vara 1 % eller 100 %; ange den i procent.'],
+    [{ vat_rate: 250 }, 'Momssatsen måste ligga mellan 0 och 100 procent.'],
+    [{ vat_rate: -0.25 }, 'Momssatsen måste ligga mellan 0 och 100 procent.'],
+    [{ vat_rate_percent: 0.25 }, 'Momssatsen ska anges i procent (till exempel 25), inte som andel (0,25).'],
+    [{ vat_rate: 'moms' }, 'Momssatsen moms är inget tal.'],
+  ])('%j is refused', (row, reason) => {
+    expect(contractVatRatePercent(row)).toEqual({ present: true, percent: null, reason })
+  })
+
+  it('reports an absent rate', () => {
+    expect(contractVatRatePercent({})).toEqual({ present: false, percent: null, reason: null })
+    expect(contractVatRatePercent({ vat_rate: null, vat_rate_percent: '' })).toEqual({ present: false, percent: null, reason: null })
+  })
+
+  it('the loader never falls back past a refused rate to a less authoritative layer', async () => {
+    io.tables.contract_price_snapshots[0] = { ...io.tables.contract_price_snapshots[0], snapshot_json: { fixed_price_ore_per_kwh: 89.5, vat_rate: 1 } }
+    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    expect(facts?.contract).toMatchObject({ vatRatePercent: null, vatRateSource: 'contract_price_snapshot' })
+    expect(facts?.missing['contract.vatRatePercent']).toBe('Momssatsen 1 kan vara 1 % eller 100 %; ange den i procent.')
   })
 })
 

@@ -11,18 +11,13 @@
  *   - spot + fixed + portfolio, or any mix without a spot share → no template.
  * A contract without a template returns `key: null` and a Swedish reason that the
  * sending step shows instead of sending.
+ *
+ * The product keys are the template registry's (lib/contract-documents/registry.ts), so the
+ * key decided here is always one the template catalogue and its CHECK constraint accept.
  */
+import type { ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 
-export const CONTRACT_DOCUMENT_PRODUCT_KEYS = [
-  'fastpris',
-  'timpris',
-  'kvartspris',
-  'rorligt_manadspris',
-  'mixpris_fast',
-  'mixpris_forvaltat',
-] as const
-
-export type ContractDocumentProductKey = (typeof CONTRACT_DOCUMENT_PRODUCT_KEYS)[number]
+export { CONTRACT_DOCUMENT_PRODUCT_KEYS, type ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 
 export type ContractDocumentProduct =
   | { key: ContractDocumentProductKey; reason: null }

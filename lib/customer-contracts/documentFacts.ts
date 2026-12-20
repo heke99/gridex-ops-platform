@@ -10,6 +10,9 @@
  * Price facts come from what was agreed: the contract's bound price snapshot
  * (contract_price_snapshot_id) first, then the snapshot frozen on the contract row, then the
  * contract's own columns, and only then the live offer.
+ *
+ * Product keys, customer kinds and the VAT check are the template step's own
+ * (lib/contract-documents/registry.ts and fields.ts), so the facts always fit its fields.
  */
 import { contractCalendarDate, resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import {
@@ -30,11 +33,13 @@ import { DELIVERY_METHOD_LABELS } from '@/lib/pricing/commercialComponentLabels'
 import { quarterHourPriceConsentRequirement, type QuarterHourPriceConsentRequirement } from '@/lib/pricing/quarterHourPriceConsent'
 import { poaValidityCustomerText, poaValidityPeriodText, storedPoaValidityChoice, type PoaValidityChoice } from '@/lib/customers/poaValidity'
 import { poaPurposeLabels, storedPoaScopes } from '@/lib/customers/poaPurposes'
+import { normaliseVatRatePercent } from '@/lib/contract-documents/fields'
+import type { ContractDocumentCustomerKind } from '@/lib/contract-documents/registry'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
 
-export type ContractDocumentCustomerKind = 'private' | 'business'
+export type { ContractDocumentCustomerKind }
 export type ContractDocumentBusinessKind = 'enskild_firma' | 'juridisk_person'
 export type ContractDocumentAddress = { street: string; postalCode: string; city: string; country: string }
 export type ContractDocumentPriceSource = 'contract_price_snapshot' | 'contract_snapshot' | 'contract' | 'offer'
@@ -45,17 +50,27 @@ export type ContractDocumentFacts = {
   contractId: string
   company: {
     legalName: string | null
+    /** The brand: the contract's frozen communication snapshot, else branding, else companies.name. */
     brandName: string | null
+    /** bolag.kortnamn: the brand name, else the legal name. */
+    kortnamn: string | null
     organizationNumber: string | null
+    /** One line, as the existing contract e-mails print it. */
     postalAddress: string | null
+    /** bolag.adress and bolag.postnummer_ort: the contract's frozen legal party snapshot, else the legal profile, else the company row. */
+    address: ContractDocumentAddress | null
     supportEmail: string | null
     website: string | null
     /** Optional template field (owner decision); null for a company without a phone number. */
     phone: string | null
     /** billing_configuration payment_terms.due_days (20..90). */
     paymentTermsDays: number | null
-    /** The invoice delivery/payment method agreed in the price snapshot (E-post, E-faktura, Pappersfaktura, Autogiro). */
-    paymentMethodLabel: string | null
+    /** bolag.angerratt_webb: companies.contract_withdrawal_info_url. */
+    angerrattWebb: string | null
+    /** bolag.tingsratt: companies.contract_district_court. */
+    tingsratt: string | null
+    /** avtal.betalningssatt: Autogiro for a contract paid by direct debit, else companies.contract_payment_method. */
+    betalningssatt: string | null
   }
   customer: {
     customerId: string
@@ -74,8 +89,8 @@ export type ContractDocumentFacts = {
     phone: string | null
     email: string | null
     invoiceAddress: ContractDocumentAddress | null
-    /** True when the invoice address is another address than the customer address. */
-    invoiceAddressDiffers: boolean | null
+    /** The faktura_avvikande condition: true only when both addresses are known and differ after normalisation. */
+    invoiceAddressDiffers: boolean
     invoiceEmail: string | null
   }
   /** The person signing a business contract (no BankID or ID check: owner decision). */
@@ -92,6 +107,8 @@ export type ContractDocumentFacts = {
     priceArea: string | null
     annualConsumptionKwh: number | null
     annualConsumptionSource: 'site' | 'metering_point' | null
+    /** The arsforbrukning condition: the templates print the annual consumption only when it is known. */
+    hasEstimatedAnnualConsumption: boolean
   }
   contract: {
     contractNumber: string | null
@@ -106,8 +123,8 @@ export type ContractDocumentFacts = {
     actualStartOn: string | null
     endsOn: string | null
     notice: NoticePeriod | null
-    /** VAT in percent (25), whether stored as a fraction (0.25) or as percent. */
-    vatRatePercent: number | null
+    /** VAT in percent as exact decimal text ("25", "6.5"), checked with normaliseVatRatePercent. */
+    vatRatePercent: string | null
     vatRateSource: ContractDocumentPriceSource | null
     /** The quarter-hour/hour price consent rule for this contract (lib/pricing/quarterHourPriceConsent). */
     quarterHourPriceConsent: QuarterHourPriceConsentRequirement
@@ -178,15 +195,59 @@ function round(value: number): number {
   return Math.round(value * 1e6) / 1e6
 }
 
+const DECIMAL = /^(\d+)(?:\.(\d+))?$/
+
+function decimalText(value: unknown): string | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null
+  return typeof value === 'string' && value.trim() ? value.trim().replace(',', '.') : null
+}
+
+/** "025.50" → "25.5". */
+function canonicalDecimal(whole: string, fraction: string): string {
+  const trimmedFraction = fraction.replace(/0+$/, '')
+  const trimmedWhole = whole.replace(/^0+(?=\d)/, '')
+  return trimmedFraction ? `${trimmedWhole}.${trimmedFraction}` : trimmedWhole
+}
+
+/** "0.065" → "6.5": the decimal point moved two places, without floating-point arithmetic. */
+function fractionToPercent(whole: string, fraction: string): string {
+  const padded = fraction.padEnd(2, '0')
+  return canonicalDecimal(`${whole}${padded.slice(0, 2)}`, padded.slice(2))
+}
+
+export type ContractVatRate = { present: boolean; percent: string | null; reason: string | null }
+
 /**
- * VAT as percent. The DB stores a fraction (customer_contracts.vat_rate default 0.25), the
- * staff form and the manual binding snapshot store percent (25). A value below 1 is a
- * fraction, a value above 1 up to 100 is percent; exactly 1 is ambiguous and refused.
+ * The VAT rate stored on one price layer, as percent text for the template step. A catalog
+ * snapshot stores both `vat_rate` (0.25) and `vat_rate_percent` (25); the percent is used.
+ * customer_contracts.vat_rate defaults to a fraction (0.25) while the staff form and the
+ * manual snapshot store percent (25), so a stored `vat_rate` between 0 and 1 is a fraction
+ * and is converted explicitly; exactly 1 could be either and is refused. The result is then
+ * checked with the template step's normaliseVatRatePercent; its refusal becomes the reason.
  */
-export function normalizeVatRatePercent(value: unknown): number | null {
-  const number = finite(value)
-  if (number === null || number < 0 || number > 100 || number === 1) return null
-  return number < 1 ? round(number * 100) : round(number)
+export function contractVatRatePercent(row: Record<string, unknown> | null): ContractVatRate {
+  const explicit = decimalText(row?.vat_rate_percent)
+  const stored = explicit ?? decimalText(row?.vat_rate)
+  if (stored === null) return { present: false, percent: null, reason: null }
+  const negative = stored.startsWith('-')
+  const match = DECIMAL.exec(negative ? stored.slice(1) : stored)
+  if (!match) return { present: true, percent: null, reason: `Momssatsen ${stored} är inget tal.` }
+  const [, whole, fraction = ''] = match
+  const asStored = canonicalDecimal(whole, fraction)
+  let percent: string
+  if (explicit !== null || negative) {
+    percent = `${negative ? '-' : ''}${asStored}`
+  } else if (asStored === '1') {
+    return { present: true, percent: null, reason: 'Momssatsen 1 kan vara 1 % eller 100 %; ange den i procent.' }
+  } else {
+    percent = whole.replace(/^0+(?=\d)/, '') === '0' && /[1-9]/.test(fraction) ? fractionToPercent(whole, fraction) : asStored
+  }
+  try {
+    normaliseVatRatePercent(percent)
+  } catch (error) {
+    return { present: true, percent: null, reason: error instanceof Error ? error.message : 'Momssatsen är ogiltig.' }
+  }
+  return { present: true, percent, reason: null }
 }
 
 function lastDayOfMonth(year: number, month: number): string {
@@ -230,10 +291,36 @@ function address(street: unknown, postalCode: unknown, city: unknown, country: u
   return s && p && c ? { street: s, postalCode: p, city: c, country: text(country) ?? 'SE' } : null
 }
 
-function sameAddress(a: ContractDocumentAddress, b: ContractDocumentAddress): boolean {
-  const key = (value: ContractDocumentAddress) =>
-    [value.street, value.postalCode.replace(/\s+/g, ''), value.city, value.country].map((part) => part.toLowerCase().replace(/\s+/g, ' ')).join('|')
-  return key(a) === key(b)
+const COUNTRY_ALIASES: Readonly<Record<string, string>> = { se: 'se', sverige: 'se', sweden: 'se' }
+
+function addressKey(part: string): string {
+  return part.normalize('NFKC').toLocaleLowerCase('sv-SE').replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/**
+ * The same address written differently: case, spacing, punctuation and Unicode form are
+ * ignored ("Storgatan 1 A, 111 22 Stockholm" equals "storgatan 1a, 11122 STOCKHOLM"), and
+ * the country defaults to Sweden.
+ */
+export function sameContractDocumentAddress(a: ContractDocumentAddress, b: ContractDocumentAddress): boolean {
+  const country = (value: string) => {
+    const key = addressKey(value || 'SE')
+    return COUNTRY_ALIASES[key] ?? key
+  }
+  return addressKey(a.street) === addressKey(b.street)
+    && addressKey(a.postalCode) === addressKey(b.postalCode)
+    && addressKey(a.city) === addressKey(b.city)
+    && country(a.country) === country(b.country)
+}
+
+/** A canonical company address (gridex_build_canonical_address) or the company row's columns. */
+function companyAddress(value: Row): ContractDocumentAddress | null {
+  const street = [text(value.address_line_1) ?? text(value.address), text(value.address_line_2)].filter(Boolean).join(', ')
+  return address(street, value.postal_code, value.city, value.country_code)
+}
+
+function hasCompanyAddress(value: unknown): value is Row {
+  return isObject(value) && ['address_line_1', 'address', 'postal_code', 'city', 'formatted', 'text'].some((key) => text(value[key]) !== null)
 }
 
 async function one(query: PromiseLike<{ data: unknown; error: unknown }>): Promise<Row | null> {
@@ -276,7 +363,7 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   const siteId = siteIds[0] ?? null
   const siteAmbiguous = new Set(siteIds).size > 1
 
-  const [customer, registeredAddress, site, meteringPoint, snapshotRow, offer, signatureRequest, poa, productVersion, companyContext, billingSettings] = await Promise.all([
+  const [customer, registeredAddress, site, meteringPoint, snapshotRow, offer, signatureRequest, poa, productVersion, companyContext, billingSettings, companyRow, legalProfile] = await Promise.all([
     customerId
       ? one(tenantSelect(companyId, 'customers', 'id,customer_type,first_name,last_name,full_name,company_name,personal_number,org_number,email,phone,invoice_email,billing_street,billing_postal_code,billing_city,billing_country')
         .eq('id', customerId).maybeSingle())
@@ -311,6 +398,9 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
       : Promise.resolve(null),
     companyEmailContext(companyId, contractId),
     loadCompanyBillingSettings(companyId).catch(() => null),
+    // The company row itself (no company_id column): its template settings, brand and address.
+    one(tenantDb(companyId).unscoped().from('companies').select('*').eq('id', companyId).maybeSingle()),
+    one(tenantSelect(companyId, 'tenant_legal_profiles', 'company_id,postal_address').maybeSingle()),
   ])
 
   // Price layers, most authoritative first.
@@ -338,6 +428,15 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   // Company.
   const legalName = companyContext.legalName === 'din elhandlare' ? null : companyContext.legalName
   if (!legalName) missing['company.legalName'] = 'Bolagets juridiska namn saknas.'
+  const communication = isObject(contract.tenant_communication_snapshot) ? contract.tenant_communication_snapshot : {}
+  const branding = isObject(companyRow?.branding) ? companyRow.branding : {}
+  const brandName = text(communication.brand_name) ?? text(branding.brand_name) ?? text(branding.display_name) ?? text(companyRow?.name)
+  const kortnamn = brandName ?? legalName
+  if (!kortnamn) missing['company.kortnamn'] = 'Bolaget saknar både varumärkesnamn och juridiskt namn.'
+  const legalParty = isObject(contract.tenant_legal_party_snapshot) ? contract.tenant_legal_party_snapshot : {}
+  const addressSource = [legalParty.postal_address, legalProfile?.postal_address, companyRow].find(hasCompanyAddress) ?? null
+  const companyPostalAddress = addressSource ? companyAddress(addressSource) : null
+  if (!companyPostalAddress) missing['company.address'] = 'Bolagets gatuadress, postnummer och ort saknas.'
   if (!companyContext.organizationNumber) missing['company.organizationNumber'] = 'Bolagets organisationsnummer saknas.'
   if (!companyContext.postalAddress) missing['company.postalAddress'] = 'Bolagets adress saknas.'
   if (!companyContext.supportEmail) missing['company.supportEmail'] = 'Bolagets kundtjänstadress saknas.'
@@ -345,11 +444,14 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   if (!companyContext.phone) missing['company.phone'] = 'Bolaget har inget telefonnummer (valfritt fält).'
   const paymentTermsDays = billingSettings?.values?.paymentTermsDueDays ?? null
   if (paymentTermsDays === null) missing['company.paymentTermsDays'] = 'Betalvillkor saknas i bolagets fakturainställningar.'
-  const deliveryMethod = text(snapshotRow?.invoice_delivery_method) ?? text(bound?.invoice_delivery_method) ?? text(frozen?.invoice_delivery_method)
-  const paymentMethodLabel = deliveryMethod && deliveryMethod in DELIVERY_METHOD_LABELS
-    ? DELIVERY_METHOD_LABELS[deliveryMethod as keyof typeof DELIVERY_METHOD_LABELS]
-    : null
-  if (!paymentMethodLabel) missing['company.paymentMethodLabel'] = 'Prissnapshoten anger inget betal- eller leveranssätt för fakturan.'
+  const angerrattWebb = text(companyRow?.contract_withdrawal_info_url)
+  if (!angerrattWebb) missing['company.angerrattWebb'] = 'Bolaget har ingen webbadress till information om ångerrätt.'
+  const tingsratt = text(companyRow?.contract_district_court)
+  if (!tingsratt) missing['company.tingsratt'] = 'Bolaget har ingen tingsrätt för tvister med företagskunder.'
+  const deliveryMethod = text(snapshotRow?.invoice_delivery_method) ?? text(bound?.invoice_delivery_method)
+    ?? text(frozen?.invoice_delivery_method) ?? text(contract.invoice_delivery_method)
+  const betalningssatt = deliveryMethod === 'direct_debit' ? DELIVERY_METHOD_LABELS.direct_debit : text(companyRow?.contract_payment_method)
+  if (!betalningssatt) missing['company.betalningssatt'] = 'Bolaget har inget betalningssätt för avtalen.'
 
   // Customer.
   const customerType = text(customer?.customer_type)
@@ -381,7 +483,7 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   })
   const invoiceAddress = invoice.postalAddress ?? customerAddress
   if (!invoiceAddress) missing['customer.invoiceAddress'] = 'Fakturaadress saknas.'
-  const invoiceAddressDiffers = invoiceAddress && customerAddress ? !sameAddress(invoiceAddress, customerAddress) : null
+  const invoiceAddressDiffers = Boolean(invoiceAddress && customerAddress && !sameContractDocumentAddress(invoiceAddress, customerAddress))
   if (customer && !text(customer.phone)) missing['customer.phone'] = 'Kundens telefonnummer saknas.'
   if (customer && !text(customer.email)) missing['customer.email'] = 'Kundens e-postadress saknas.'
 
@@ -421,8 +523,16 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   if (!plannedStartOn) missing['contract.plannedStartOn'] = 'Planerat startdatum saknas.'
   if (!notice) missing['contract.notice'] = 'Uppsägningstid saknas.'
   if (!text(contract.contract_number)) missing['contract.contractNumber'] = 'Avtalsnummer saknas.'
-  const vat = pick('vat_rate', normalizeVatRatePercent)
-  if (vat.value === null) missing['contract.vatRatePercent'] = 'Momssats saknas eller är tvetydig.'
+  // The most authoritative layer that states a rate decides; a refused rate is never replaced by an older one.
+  let vat: { value: string | null; source: ContractDocumentPriceSource | null } = { value: null, source: null }
+  for (const [source, layer] of layers) {
+    const rate = contractVatRatePercent(layer)
+    if (!rate.present) continue
+    vat = { value: rate.percent, source }
+    if (rate.reason) missing['contract.vatRatePercent'] = rate.reason
+    break
+  }
+  if (!vat.source) missing['contract.vatRatePercent'] = 'Momssats saknas.'
   const product = contractDocumentProductKey({ contract_type: contractType }, snapshotForShares)
   if (!product.key) missing['contract.product'] = product.reason
   const signed = ['signed', 'active', 'terminated', 'cancelled', 'expired'].includes(text(contract.status) ?? '') || Boolean(contract.signed_at) || Boolean(contract.locked_at)
@@ -508,14 +618,18 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
     contractId,
     company: {
       legalName,
-      brandName: text(companyContext.name),
+      brandName,
+      kortnamn,
       organizationNumber: companyContext.organizationNumber,
       postalAddress: companyContext.postalAddress,
+      address: companyPostalAddress,
       supportEmail: companyContext.supportEmail,
       website: companyContext.website,
       phone: companyContext.phone,
       paymentTermsDays,
-      paymentMethodLabel,
+      angerrattWebb,
+      tingsratt,
+      betalningssatt,
     },
     customer: {
       customerId,
@@ -546,6 +660,7 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
       priceArea,
       annualConsumptionKwh,
       annualConsumptionSource: annualConsumptionKwh === null ? null : annualConsumptionKwh === siteConsumption ? 'site' : 'metering_point',
+      hasEstimatedAnnualConsumption: annualConsumptionKwh !== null,
     },
     contract: {
       contractNumber: text(contract.contract_number),

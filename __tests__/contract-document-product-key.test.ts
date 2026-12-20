@@ -5,6 +5,7 @@ import {
   contractDocumentMixShares,
   contractDocumentProductKey,
 } from '@/lib/customer-contracts/documentProduct'
+import { CONTRACT_DOCUMENT_PRODUCT_KEYS as TEMPLATE_PRODUCT_KEYS } from '@/lib/contract-documents/registry'
 
 const mix = (spot: number, portfolio: number, fixed: number) => ({
   snapshot_json: {
@@ -29,8 +30,9 @@ describe('contractDocumentProductKey: single-type contracts', () => {
     expect(contractDocumentProductKey({ contract_type: contractType }, mix(50, 0, 50))).toEqual({ key, reason: null })
   })
 
-  it('every key in the table is a known template product', () => {
-    expect(CONTRACT_DOCUMENT_PRODUCT_KEYS).toEqual(['fastpris', 'timpris', 'kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat'])
+  it('uses the template registry’s product keys (one source, step A)', () => {
+    expect(CONTRACT_DOCUMENT_PRODUCT_KEYS).toBe(TEMPLATE_PRODUCT_KEYS)
+    expect([...CONTRACT_DOCUMENT_PRODUCT_KEYS].sort()).toEqual(['fastpris', 'kvartspris', 'mixpris_fast', 'mixpris_forvaltat', 'rorligt_manadspris', 'timpris'])
   })
 
   it.each([
