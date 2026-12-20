@@ -142,6 +142,7 @@ export function evaluateMeteringResolutionRequirement(input: {
 }
 
 type ContractRow = {
+  customer_id: string | null
   id: string
   metering_point_id: string | null
   contract_type: string | null
@@ -172,6 +173,7 @@ function preferContract(a: ContractRow, b: ContractRow): ContractRow {
 export async function loadMeteringResolutionRequirements(input: {
   companyId: string
   meteringPointIds: string[]
+  customerByPoint?: ReadonlyMap<string, string | null>
   onDate?: string | null
 }): Promise<Map<string, MeteringResolutionRequirement>> {
   const ids = Array.from(new Set(input.meteringPointIds.filter(Boolean)))
@@ -186,7 +188,7 @@ export async function loadMeteringResolutionRequirements(input: {
       .in('id', ids),
     supabaseService
       .from('customer_contracts')
-      .select('id, metering_point_id, contract_type, price_snapshot, status, starts_at, ends_at, created_at')
+      .select('id, customer_id, metering_point_id, contract_type, price_snapshot, status, starts_at, ends_at, created_at')
       .eq('company_id', input.companyId)
       .in('metering_point_id', ids)
       .in('status', CURRENT_CONTRACT_STATUSES),
@@ -201,6 +203,7 @@ export async function loadMeteringResolutionRequirements(input: {
   const contractByPoint = new Map<string, ContractRow>()
   for (const row of (contractsResult.data ?? []) as ContractRow[]) {
     if (!row.metering_point_id || !contractCoversDate(row, input.onDate ?? null)) continue
+    if (input.customerByPoint && (!row.customer_id || input.customerByPoint.get(row.metering_point_id) !== row.customer_id)) continue
     const current = contractByPoint.get(row.metering_point_id)
     contractByPoint.set(row.metering_point_id, current ? preferContract(current, row) : row)
   }
