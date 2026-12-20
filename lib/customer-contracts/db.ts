@@ -1,4 +1,4 @@
-import { contractCalendarDate, resolveContractStartDate } from "./operationalDates";
+import { contractCalendarDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
@@ -18,6 +18,8 @@ import type {
   ContractEnergyDirection,
 } from "./types";
 import {
+  BINDING_START_BASIS_SUPPLY_START,
+  contractBindingStartOn,
   effectiveAutomaticRenewal,
   MAX_NOTICE_DAYS,
   plannedEndAfterNotice,
@@ -1135,8 +1137,16 @@ export async function createCustomerContract(input: {
       billing_level: input.billingLevel ?? "customer",
       consolidated_invoice: input.consolidatedInvoice ?? false,
       // AVT-016: the binding end is the last day only for a fixed term.
+      // QB22: a new contract binds from its supply start (the database trigger stamps
+      // binding_start_basis = 'supply_start' on every insert).
       ends_at: storedContractEndsAt({
-        startsAt: input.startsAt ?? null,
+        startsAt: contractBindingStartOn({
+          binding_start_basis: BINDING_START_BASIS_SUPPLY_START,
+          starts_at: input.startsAt ?? null,
+          expected_start_at: input.expectedStartAt ?? null,
+          confirmed_start_at: input.confirmedStartAt ?? null,
+          actual_start_at: input.actualStartAt ?? null,
+        }, "commercial"),
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
         noticeDays: notice.notice_days ?? null,
@@ -1218,7 +1228,9 @@ export async function updateCustomerContract(input: {
   const autoRenewEnabled = effectiveAutomaticRenewal(input);
   const { data: existing, error: existingError } = await supabaseService
     .from("customer_contracts")
-    .select("contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek")
+    .select(
+      "contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek,binding_start_basis,actual_start_date,confirmed_start_date,grid_owner_confirmed_start_at,ediel_confirmed_start_at,requested_start_date",
+    )
     .eq("id", input.id)
     .eq("customer_id", input.customerId)
     .eq("company_id", input.companyId ?? null)
@@ -1362,8 +1374,15 @@ export async function updateCustomerContract(input: {
       actual_start_at: input.actualStartAt ?? null,
       start_date_source: input.startDateSource ?? null,
       // AVT-016: the binding end is the last day only for a fixed term.
+      // QB22: a supply-start contract binds from its supply start; an existing one keeps starts_at.
       ends_at: storedContractEndsAt({
-        startsAt: input.startsAt ?? null,
+        startsAt: contractBindingStartOn({
+          ...existing,
+          starts_at: input.startsAt ?? null,
+          expected_start_at: input.expectedStartAt ?? null,
+          confirmed_start_at: input.confirmedStartAt ?? null,
+          actual_start_at: input.actualStartAt ?? null,
+        }, "commercial"),
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
         noticeDays: notice.notice_days ?? null,
@@ -1486,7 +1505,7 @@ export async function addCustomerContractEvent(input: {
     const { data: current, error: currentError } = await supabaseService
       .from("customer_contracts")
       .select(
-        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, notice_days, status, auto_renew_enabled, auto_renew_term_months, termination_reason",
+        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, notice_days, status, auto_renew_enabled, auto_renew_term_months, termination_reason, binding_start_basis, confirmed_start_date, confirmed_start_at, grid_owner_confirmed_start_at, ediel_confirmed_start_at, starts_at, expected_start_at, requested_start_date",
       )
       .eq("id", input.customerContractId)
       .eq("company_id", input.companyId)
@@ -1495,8 +1514,10 @@ export async function addCustomerContractEvent(input: {
     if (currentError) throw currentError;
     if (!current) throw new Error("Kundavtalet hittades inte för valt bolag.");
     // AVT-015/AVT-037: the notice-period end in days or months, from contractTerm.
+    // QB22: a supply-start contract's binding runs from its supply start (confirmed, else
+    // planned); an existing contract keeps the delivered start it used before.
     derivedEndsAt = plannedEndAfterNotice({
-      startsOn: resolveContractStartDate(current, "delivered"),
+      startsOn: contractBindingStartOn(current, "delivered"),
       endsAt: current.ends_at ?? null,
       bindingMonths: current.binding_months ?? null,
       noticeDays: current.notice_days ?? null,
