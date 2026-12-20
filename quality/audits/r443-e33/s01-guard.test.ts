@@ -102,7 +102,7 @@ async function boot() {
       if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
-    create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select '{"actorRole":"balance_responsible"}'::jsonb$$;
+    create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select jsonb_build_object('actorRole',coalesce(nullif(current_setting('fixture.role',true),''),'balance_responsible'))$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
@@ -115,7 +115,7 @@ async function boot() {
     await db.exec(`revoke all on function gridex_utilts_binding.${name}${signature} from public`)
   }
 }
-describe('actual SQL source-only L359 area persistence', () => {
+describe('actual SQL S01 and E31 storage', () => {
   beforeAll(boot, 30_000)
   afterAll(async () => { await db?.close() })
   afterEach(async () => { await db.exec('rollback') })
@@ -139,4 +139,87 @@ describe('actual SQL source-only L359 area persistence', () => {
       expect(await effects()).toEqual({receipts:1,acks:1,series:1,values:1,contracts:1})
     }
   })
+
+  function e31(role = 'DDQ', period = 'S') {
+    // Synthetic identity for stored_contract_v1. No market-guide approval implied.
+    return wire()
+      .replace('UNH+M', `UNB+UNOC:3+1+2+261219:1430+X++23-${role}-E31-${period}'UNH+M`)
+      .replace('BGM+S01', 'BGM+E31')
+      .replace('NAD+DDK', 'NAD+' + role)
+      .replace('LOC+239+TES:SVK:260', 'LOC+172+735999260731000007::9') + "UNZ+1+X'"
+  }
+  function e31Item() {
+    const transaction = item()
+    transaction.consumptionContract.messageCode = 'E31'
+    return transaction
+  }
+
+  for (const env of ['test', 'production'] as const) {
+    it.each([['DDK','S'], ['DDQ','T']])(`E31 ${env} holds %s/%s without partial writes`, async (role, period) => {
+      environment = env
+      await db.exec('begin')
+      if (role === 'DDQ') await db.exec("set local fixture.role = 'electricity_supplier'")
+      const raw = e31(role, period)
+      await seed(raw, source, 'E31')
+      const persist = () => publicPersist(raw, [e31Item()], source, 'E31')
+      await db.exec('savepoint baseline')
+      expect((await persist())[0]).toMatchObject({ persistenceStatus: 'persisted' })
+      await db.exec('rollback to baseline')
+      await db.exec(readFileSync('quality/audits/r443-e33/guard.sql', 'utf8'))
+      await denied(persist, 'utilts_settlement_recipient_review')
+      expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
+    })
+
+    it(`E31 ${env} reuses a series only with intact storage evidence`, async () => {
+      environment = env
+      await db.exec('begin')
+      await db.exec(readFileSync('quality/audits/r443-e33/guard.sql', 'utf8'))
+      await db.exec(table('gridex_ediel_inbound_context.receipts'))
+      await db.exec(`create schema gridex_ediel_ack_replay;
+        create function gridex_ediel_ack_replay.lock_current_graph_v2() returns void language sql as $$select$$;
+        create function gridex_e66_intake.request_upgrade_state_v1(uuid) returns text language plpgsql
+          as $$begin raise exception 'unexpected E66';end$$;
+        create function gridex_e66_intake.has_mixed_positive_create_context_v1(uuid,text,uuid,text,text,uuid)
+          returns boolean language plpgsql as $$begin raise exception 'unexpected E66';end$$;`)
+      await db.exec(definition('gridex_utilts_binding.require_positive_storage_authority_v1'))
+      await db.exec("set local fixture.role = 'electricity_supplier'")
+      const raw = e31()
+      const replay = '20000000-0000-4000-8000-000000000002'
+      const persist = (sid: string) => publicPersist(raw, [e31Item()], sid, 'E31')
+      const authority = async (sid: string) => (await db.query(
+        "select gridex_utilts_binding.require_positive_storage_authority_v1($1,$2,$3,'L359-A') v",
+        [company, environment, sid],
+      )).rows[0]
+      for (const sid of [source, replay]) {
+        await seed(raw, sid, 'E31')
+        expect((await persist(sid))[0]).toMatchObject({ persistenceStatus: 'persisted' })
+        expect((await persist(sid))[0]).toMatchObject({ idempotentReplay: true })
+        expect(await authority(sid)).toMatchObject({ v: { sourceMessageId: sid, companyId: company, environment } })
+      }
+      const stored = await db.query("select gridex_utilts_binding.stored_contract_v1($1,$2,'L359-A') v", [company, source])
+      expect(stored.rows[0]).toEqual({ v: e31Item().consumptionContract })
+      expect(await effects()).toEqual({ receipts: 2, acks: 2, series: 1, values: 1, contracts: 1 })
+
+      // Inject one fault as fixture owner, then prove the ordinary authority recovers.
+      const faults = [
+        "update gridex_utilts_binding.contracts set contract_hash=repeat('0',64)",
+        'update gridex_utilts_binding.contracts set company_id=gen_random_uuid()',
+        'update gridex_utilts_binding.contracts set source_message_id=gen_random_uuid()',
+        "update gridex_utilts_binding.contracts set transaction_id='Y'",
+        "update gridex_utilts_binding.contracts set environment=case environment when 'test' then 'production' else 'test' end",
+        'delete from gridex_utilts_binding.contracts',
+        `delete from gridex_utilts_binding.receipts where source_message_id='${source}'`,
+        `update gridex_utilts_binding.receipts set company_id=gen_random_uuid() where source_message_id='${source}'`,
+        `update gridex_utilts_binding.receipts set raw_hash=repeat('0',64) where source_message_id='${replay}'`,
+        `update public.ediel_ack_transaction_results set persisted_series_id=gen_random_uuid() where source_message_id='${replay}'`,
+      ]
+      for (const sql of faults) {
+        await db.exec('savepoint fault')
+        await db.exec(sql)
+        await denied(() => authority(replay), 'utilts_positive_ack_storage_unavailable')
+        await db.exec('rollback to fault; release fault')
+        expect(await authority(replay)).toMatchObject({ v: { sourceMessageId: replay } })
+      }
+    })
+  }
 })

@@ -8,6 +8,8 @@ Med en syntetisk S01 för egen balansansvarig i produktionsläge skapade den bef
 
 Direktprovet använder förenklade tabeller. Rollen service_role har INSERT på kvittensresultat men saknar UPDATE. Direkt UPDATE ska nekas. En separat simulerad ägarfunktion provar ändringen med högre rättighet. Inget av proven visar att en otillåten skrivning har skett i produktion.
 
+E31-provet använder syntetiska mottagarroller och en teknisk mätpunktsidentitet. Det kontrollerar DDK/S och DDQ/T i båda miljöerna före och efter den föreslagna spärren. DDQ/S kontrolleras med två källmeddelanden, samma mätserie och idempotent omtag. Den befintliga funktionen för positiv lagringskontroll ska neka tio avvikelser per miljö och godta återställt underlag. Detta verifierar lagringsvillkoren i en isolerad databas. Guidens produktkrav, låsning mellan sessioner och verkliga behörigheter återstår.
+
 ## Reproduktion från repots rot
 
 Kör med projektets installerade beroenden i egen arbetskatalog. Båda proven använder PGlite i minnet.
