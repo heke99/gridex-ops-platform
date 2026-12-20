@@ -219,6 +219,30 @@ it.each(['mode', 'git_blob_oid', 'sha256'] as const)('refuses a changed kernel %
   identities[kernel].root[field] = field === 'mode' ? '100755' : 'f'.repeat(field === 'sha256' ? 64 : 40)
   await expect(load('current')).rejects.toThrow('db01_native_exact_kernel_basis_required')
 })
+it('pins the exact inbound successor and unchanged outbound producer bytes', () => {
+  const revision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
+  expect(git('merge-base', '--is-ancestor', revision, 'HEAD')).toBe('')
+  expect(input(revision, producer)).toEqual(input('HEAD', producer))
+  expect(input(revision + '^', producer).git_blob_oid).toBe('eaf3f28312e2d90131c4edaae5ed2cb70823194e')
+  for (const rev of [revision + '^', revision]) {
+    const outbound = git('show', rev + ':' + producer).split('\n').slice(0, 910).join('\n') + '\n'
+    expect(createHash('sha256').update(outbound).digest('hex')).toBe('38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51')
+  }
+})
+
+it.each([
+  {mode:'100755'},
+  {git_blob_oid:'eaf3f28312e2d90131c4edaae5ed2cb70823194e'},
+  {sha256:'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'},
+  {git_blob_oid:'eaf3f28312e2d90131c4edaae5ed2cb70823194e',sha256:'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'},
+  {source:'BASE56'},
+  {revision:baseRevision},
+])('refuses mixed, pre-repair or unbound AGT producer evidence %j', async patch => {
+  const basis = receipt.historical_source_basis as {module_overrides: Input[]}
+  Object.assign(basis.module_overrides[0], patch)
+  await expect(load('historical')).rejects.toThrow('db01_native_reconstructed_birth_basis_required')
+})
+
 it('refuses a different adopted revision and a changed non-kernel dependency', async () => {
   const basis = receipt.historical_source_basis as {kernel_basis: {source_revision: string}}
   basis.kernel_basis.source_revision = baseRevision

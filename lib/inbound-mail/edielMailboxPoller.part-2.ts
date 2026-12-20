@@ -3,6 +3,7 @@ import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios1
 import type { InboundJobSyncResult } from "@/lib/inbound-mail/reprocessFeedback";
 import type { Database, Json } from "@/supabase/database.types"
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, readHeldTechnicalE66ImapUids } from "./edielImapScan"
+import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
 import { rawSourceToText } from "./mimeCharset"
@@ -407,10 +408,18 @@ export async function pollEdielMailbox(input: {
   includeSeenRecent?: boolean;
   trackUids?: boolean;
   resumeUid?: { scope: string; uid: number };
+  manualCompanyPickup?: boolean;
+  resolveManualUids?: (batch: {
+    accountScope: string; folder: string; validity: number; uids: number[];
+  }) => Promise<number[]>;
   continueUnreadRun?: boolean;
   unreadProgressScope?: string;
   recentDays?: number;
 }): Promise<PollMailboxResult> {
+  if (input.manualCompanyPickup && (input.markSeen !== false || input.forceLock || input.trackUids ||
+      input.resumeUid || (input.continueUnreadRun && (!input.unreadProgressScope || !input.resolveManualUids)))) {
+    throw new Error("Ogiltig manuell brevlådesynk.");
+  }
   const workerId = input.workerId ?? "inbound-mail-engine";
   const result: PollMailboxResult = {
     outcome: "failed",
@@ -435,7 +444,7 @@ export async function pollEdielMailbox(input: {
     input.mailbox.id,
     workerId,
     input.resumeUid ? false : input.forceLock ?? false,
-    Boolean(input.resumeUid),
+    Boolean(input.resumeUid || input.manualCompanyPickup),
     input.mailbox,
   );
   if (!locked) {
@@ -838,7 +847,18 @@ export async function pollEdielMailbox(input: {
         }
         if (completed===candidates.length) nextUid=scan.upperUid;
         requireSelectedEpoch();
-        if (nextUid!==boundary) await scan.advance(nextUid);
+        if (input.manualCompanyPickup && input.resolveManualUids) {
+          const uids = [...scan.manualPending, ...candidates.slice(0, completed).filter(uid => seenUids.has(uid))];
+          // Save before classifying. A lost read/lease cannot consume a stored
+          // source, even if the worker has already archived its IMAP message.
+          if (nextUid !== boundary) await scan.advance(nextUid, scan.retries, uids);
+          if (uids.length && !transportHold) {
+            const remaining = await input.resolveManualUids({ ...transport, validity, uids });
+            if (remaining.some(uid => !uids.includes(uid))) throw new Error("imap_scan_checkpoint_invalid");
+            requireSelectedEpoch();
+            if (remaining.length !== uids.length) await scan.advance(nextUid, scan.retries, remaining);
+          }
+        } else if (nextUid!==boundary) await scan.advance(nextUid);
       } else {
         await pollUids({ seen: false }, "unseen");
       }
@@ -865,8 +885,8 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: complete,
       errorMessage: partial ? retryHold ?? MAILBOX_POLL_PARTIAL : transportHold ?? retryHold,
-      ...(input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
-      ...(complete && (input.continueUnreadRun || input.includeSeenRecent) ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
+      ...(input.manualCompanyPickup || (complete && (input.continueUnreadRun || input.includeSeenRecent)) ? { preserveLastError: true } : {}),
     });
     if (committed) result.outcome = complete ? "complete" : partial ? "partial" : "failed";
     else result.errors.push("mailbox_poll_claim_lost");
@@ -880,7 +900,7 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: false,
       errorMessage: message,
-      ...(input.resumeUid ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid ? { preserveLastError: true } : {}),
     });
     return result;
   }
@@ -1253,7 +1273,9 @@ function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
       heldInterchange(original.mime.rawEdifactPayload)))
 }
 
-async function readDiagnosticInboundEnvironments(ids: string[]) {
+type DiagnosticHistory = ReadonlyMap<string, { mailboxId: string; environment: EdielEnvironment }>
+
+async function readDiagnosticInboundEnvironments(ids: string[], history?: DiagnosticHistory) {
   const environments = new Map<string, EdielEnvironment>()
   const receipts = new Map<string, string>()
   if (!ids.length) return { environments, receipts }
@@ -1265,6 +1287,10 @@ async function readDiagnosticInboundEnvironments(ids: string[]) {
     const row = rows.get(id)
     if (!row || holdInboundDiagnostic(row)) continue
     const environment = readRetainedInboundEnvironment(row)
+    const expected = history?.get(id)
+    if (expected && (row.mailbox_id !== expected.mailboxId || row.environment !== expected.environment || environment !== expected.environment)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
     if (!environment) continue
     environments.set(id, environment)
     // Existing messages remain visible. New diagnostics require the physical
@@ -1347,29 +1373,45 @@ export async function listEdielMessageIdsForInboundEmails(
   return listScopedExistingEdielMessageIds(messages, environments)
 }
 
-export async function listRecentParsedInboundEmailIds(limit = 50): Promise<string[]> {
+const historyResult = z.object({
+  inbound_email_message_id: z.string().min(1),
+  inbound_email_messages: z.object({
+    id: z.string().min(1), mailbox_id: z.string().min(1), environment: z.enum(['test', 'production']),
+  }),
+})
+
+// History belongs to a completed platform poll, never to a company test.
+export async function listRecentParsedInboundEmailIds(
+  mailboxIds: string[], environment: EdielEnvironment, limit: number,
+): Promise<DiagnosticHistory> {
+  const history = new Map<string, { mailboxId: string; environment: EdielEnvironment }>()
+  if (!mailboxIds.length) return history
   const { data, error } = await supabaseService
-    .from("inbound_ediel_parse_results")
-    .select("inbound_email_message_id")
-    .not("inbound_email_message_id", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-
-  return Array.from(
-    new Set(
-      ((data ?? []) as Array<{ inbound_email_message_id?: string | null }>)
-        .map((row) => row.inbound_email_message_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
+    .from('inbound_ediel_parse_results')
+    .select('inbound_email_message_id,inbound_email_messages!inner(id,mailbox_id,environment)')
+    .in('inbound_email_messages.mailbox_id', mailboxIds)
+    .eq('inbound_email_messages.environment', environment)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  for (const row of data ?? []) {
+    const result = historyResult.safeParse(row)
+    if (!result.success) throw new Error('inbound_diagnostic_history_scope_mismatch')
+    const { inbound_email_message_id: id, inbound_email_messages: original } = result.data
+    if (original.id !== id ||
+        !mailboxIds.includes(original.mailbox_id) || original.environment !== environment ||
+        (history.has(id) && history.get(id)?.mailboxId !== original.mailbox_id)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
+    history.set(id, { mailboxId: original.mailbox_id, environment })
+  }
+  return history
 }
 
 export async function ensureDiagnosticEdielMessagesForInboundEmails(
-  inboundEmailMessageIds: string[],
+  inboundEmailMessageIds: string[], history?: DiagnosticHistory,
 ): Promise<string[]> {
-  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))], history)
   const ids = [...environments.keys()]
   if (!ids.length) return []
 

@@ -986,25 +986,24 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
       ack.status !== 'cancelled' &&
       ack.status !== 'failed'
     )
-    if (alreadyExists) {
-      created.push(alreadyExists)
-      continue
-    }
-
-    const prepared=item.ackFamily==='UTILTS_ERR'?await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage,ackFamily:'UTILTS_ERR',messageText:item.messageText??'E14'}) :null
-    if(prepared?.kind==='existing'){created.push(prepared.message);continue}
-    const draft=prepared?.kind==='draft'?prepared.draft:buildAckDraftForAgtPlan({actorUserId:params.actorUserId,sourceMessage,plan:item})
-
-    const ackMessage = await createCanonicalAckMessage({
+    const prepared = item.ackFamily === 'UTILTS_ERR'
+      ? await prepareSourceAckDraft({ actorUserId: params.actorUserId, sourceMessage, ackFamily: 'UTILTS_ERR',
+          messageText: item.messageText ?? 'E14' })
+      : null
+    const existing = alreadyExists ?? (prepared?.kind === 'existing' ? prepared.message : null)
+    const ackMessage = existing ?? await createCanonicalAckMessage({
       actorUserId: params.actorUserId,
       sourceMessage,
       ackFamily: item.ackFamily,
       outcome: item.ackFamily === 'UTILTS_ERR' ? undefined : item.outcome,
-      draft,
+      draft: prepared?.kind === 'draft' ? prepared.draft
+        : buildAckDraftForAgtPlan({ actorUserId: params.actorUserId, sourceMessage, plan: item }),
     })
 
+    // A previous attempt can have saved the draft but lost its test-run link.
+    // Reconcile both paths before recording completion of the response plan.
     if (activeRun && item.stepNo) {
-      await attachEdielMessageToTestRun({
+      const link = await attachEdielMessageToTestRun({
         companyId: params.companyId,
         testRunId: activeRun.id,
         edielMessageId: ackMessage.id,
@@ -1013,6 +1012,16 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
         expectedFamily: item.ackFamily,
         expectedCode: item.ackFamily,
       })
+      if (link.company_id !== params.companyId || link.test_run_id !== activeRun.id ||
+          link.ediel_message_id !== ackMessage.id || link.step_no !== item.stepNo ||
+          link.expected_direction !== 'outbound' || link.expected_family !== item.ackFamily) {
+        throw new Error('AGT-steget är inte kopplat till det aktuella kvittensutkastet.')
+      }
+    }
+
+    if (existing) {
+      created.push(ackMessage)
+      continue
     }
 
     await createEdielMessageEvent({

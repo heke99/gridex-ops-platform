@@ -1,15 +1,14 @@
 "use server";
 
+import { instantMicros } from "@/lib/time/instantMicros";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   isPlatformAdminContext,
-  requireAdminActionAccess,
 } from "@/lib/admin/guards";
 import { requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseService } from "@/lib/supabase/service";
 import { getOperationalCompanyScope } from "@/lib/tenant/scope";
 import {
@@ -38,13 +37,13 @@ import {
   EDIEL_AGT_TGT_SYSTEM_SUPPLIER_ID,
   getEdielAgtRouteName,
   getEdielAgtSupplier2026ACase,
-  isEdielAgtRunApprovalVersion,
   type EdielAgtExpectedStep,
   type EdielAgtTestCaseDefinition,
 } from "@/lib/ediel/testing/agtRegistry";
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator";
 import { registerEdielFile } from "@/lib/ediel/fileEngine";
 import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
+import { agtImportProfile, mailboxProfile } from "./importProfile";
 import { saveEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
@@ -162,6 +161,50 @@ function messageTime(message: EdielMessageRow): number {
   return Number.isFinite(time) ? time : 0;
 }
 
+// Match the exact machine identity written by createEdielTestRun. The
+// approval label alone is shared with historical and non-AGT test runs.
+function adminCaseRuns(
+  runs: EdielTestRunRow[],
+  companyId: string,
+  testCase: EdielAgtTestCaseDefinition,
+) {
+  return runs.filter((run) =>
+    run.company_id === companyId &&
+    run.approval_version === testCase.approvalVersion &&
+    run.rulebook_version === `rulebook-${testCase.approvalVersion}` &&
+    run.environment === "test" &&
+    "environment_type" in run && run.environment_type === "agt_test" &&
+    run.role_code === testCase.roleCode && run.actor_role === testCase.roleCode &&
+    run.test_suite === testCase.suite && run.test_case_code === testCase.testCaseCode &&
+    run.message_family === testCase.messageFamily && run.business_code === testCase.messageCode &&
+    run.message_variant === testCase.messageVariant &&
+    run.configuration_snapshot_id?.trim() && run.configuration_hash?.trim()
+  );
+}
+
+function activeAdminRun(run: EdielTestRunRow): run is EdielTestRunRow & {
+  status: "running" | "draft"; configuration_snapshot_id: string
+} {
+  return !!run.configuration_snapshot_id?.trim() && run.is_stale === false && !run.completed_at &&
+    (run.status === "running" || run.status === "draft");
+}
+
+function currentAdminRun(runs: EdielTestRunRow[], requestedId?: string | null) {
+  // listEdielTestRuns is newest first. A completed successor must not
+  // silently reactivate its predecessor, even when a stale form posts its id.
+  const newest = runs[0];
+  const time = newest ? instantMicros(newest.created_at) : null;
+  if (newest && (time === null || runs.slice(1).some(run => {
+    const earlier = instantMicros(run.created_at);
+    return earlier === null || earlier >= time;
+  }))) throw new Error("AGT-körningen kan inte tidsbestämmas entydigt.");
+  const current = newest && activeAdminRun(newest) ? newest : null;
+  if (requestedId && current?.id !== requestedId) {
+    throw new Error("AGT-körningen är inte aktiv för valt bolag och testfall.");
+  }
+  return current;
+}
+
 async function ensureAgtRunForCase(params: {
   actorUserId: string;
   testCase: EdielAgtTestCaseDefinition;
@@ -169,26 +212,7 @@ async function ensureAgtRunForCase(params: {
   testRunId?: string | null;
 }): Promise<EdielTestRunRow> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId: params.companyId });
-  const explicitRun = params.testRunId
-    ? runs.find((run) => run.id === params.testRunId)
-    : null;
-
-  if (
-    explicitRun &&
-    (explicitRun.status === "draft" || explicitRun.status === "running")
-  ) {
-    return explicitRun;
-  }
-
-  const activeRun = runs.find(
-    (run) =>
-      isEdielAgtRunApprovalVersion(run.approval_version) &&
-      (run.status === "draft" || run.status === "running") &&
-      run.role_code === params.testCase.roleCode &&
-      run.test_suite === params.testCase.suite &&
-      run.test_case_code === params.testCase.testCaseCode,
-  );
-
+  const activeRun = currentAdminRun(adminCaseRuns(runs, params.companyId, params.testCase), params.testRunId);
   if (activeRun) return activeRun;
 
   return createEdielTestRun({
@@ -212,6 +236,15 @@ async function attachExpectedAgtMessage(params: {
   testCase: EdielAgtTestCaseDefinition;
   message: EdielMessageRow;
 }): Promise<EdielAgtExpectedStep | null> {
+  const run = currentAdminRun(adminCaseRuns(
+    await listEdielTestRuns({ scope: "tenant", companyId: params.companyId }), params.companyId, params.testCase,
+  ), params.testRunId);
+  const started = run && instantMicros(run.started_at ?? run.created_at);
+  const received = instantMicros(params.message.created_at);
+  if (!run || started == null || received === null || received < started ||
+      params.message.company_id !== params.companyId || params.message.environment !== "test" ||
+      params.message.test_flag !== 1 ||
+      !["received", "parsed", "validated", "acknowledged"].includes(params.message.status)) return null;
   const step = expectedInboundStepForMessage(params.testCase, params.message);
   if (!step) return null;
 
@@ -291,16 +324,6 @@ function revalidateAgt() {
   revalidatePath("/admin/ediel/settings");
 }
 
-async function getCurrentUserId(): Promise<string> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) throw new Error("Unauthorized");
-  return user.id;
-}
-
 async function resolveAgtCompanyIdForAction(
   context: { userId: string; roles: string[]; permissions: string[] },
   formData: FormData,
@@ -319,9 +342,11 @@ async function resolveAgtCompanyIdForAction(
 function agtCaseRedirect(
   testCaseCode: string,
   companyId?: string | null,
+  pending = false,
 ): string {
   const params = new URLSearchParams();
   if (companyId) params.set("companyId", companyId);
+  if (pending) params.set("mailboxSync", "pending");
   const suffix = params.toString();
   return `/admin/ediel/agt/${testCaseCode}${suffix ? `?${suffix}` : ""}`;
 }
@@ -696,18 +721,13 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
   }
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  for (const run of runs) {
-    if (
-      run.role_code === testCase.roleCode &&
-      run.test_suite === testCase.suite &&
-      run.test_case_code === testCase.testCaseCode &&
-      run.approval_version === testCase.approvalVersion &&
-      (run.status === "draft" || run.status === "running")
-    ) {
+  for (const run of adminCaseRuns(runs, companyId, testCase)) {
+    if (activeAdminRun(run)) {
       await updateEdielTestRunStatus({
         actorUserId,
         companyId,
         testRunId: run.id,
+        agtCancellation: { expectedStatus: run.status, snapshotId: run.configuration_snapshot_id },
         status: "cancelled",
         failureReason:
           "Ny AGT-körning startades för samma testfall. En aktiv körning åt gången hålls i GridCore för att inte blanda portalens testlogg med gamla payloads.",
@@ -752,10 +772,15 @@ export async function createAgtSupplierOutboundCommandAction(
 
   if (!testCaseCode) throw new Error("test_case_code saknas");
 
+  const testCase = await getAgtCaseOrThrow(testCaseCode);
+  const runs = await listEdielTestRuns({ scope: "tenant", companyId });
+  const current = currentAdminRun(adminCaseRuns(runs, companyId, testCase), testRunId);
+  if (!current) throw new Error("AGT-körningen måste startas innan ett utkast kan skapas.");
+
   const message = await createEdielSupplierAgtOutboundCommand({
     actorUserId,
     companyId,
-    testRunId,
+    testRunId: current.id,
     testCaseCode,
   });
 
@@ -842,9 +867,14 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
   });
 
   let matched = 0;
-  const sortedImported = [...imported].sort(
-    (a, b) => messageTime(b) - messageTime(a),
-  );
+  const started = instantMicros(testRun.started_at ?? testRun.created_at);
+  const local = imported.filter(message => message.company_id === companyId &&
+    message.environment === "test" && message.test_flag === 1 && message.direction === "inbound");
+  const matches = local.length ? await mailboxProfile(companyId, testCase) : null;
+  const sortedImported = local.filter(message => {
+    const received = instantMicros(message.created_at);
+    return started !== null && received !== null && received >= started && matches?.(message);
+  }).sort((a,b) => messageTime(b) - messageTime(a));
   const messagesToAttach =
     testCase.direction === "portal_to_actor"
       ? sortedImported
@@ -877,25 +907,44 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
     });
   }
 
-  if (matched === 0 && imported[0]) {
+  if (matched === 0 && local[0]) {
     await createEdielMessageEvent({
       actorUserId,
-      edielMessageId: imported[0].id,
+      edielMessageId: local[0].id,
+      eventCompanyId: companyId,
       eventType: "manual_note",
       eventStatus: "warning",
-      message: `AGT ${testCase.testCaseCode}: IMAP importerade ${imported.length} meddelanden, men inget matchade förväntat steg.`,
+      message: `AGT ${testCase.testCaseCode}: IMAP importerade ${local.length} meddelanden, men inget matchade förväntat steg.`,
       payload: {
         agt: true,
         testRunId: testRun.id,
         testCaseCode: testCase.testCaseCode,
-        importedCount: imported.length,
+        importedCount: local.length,
         matchedCount: matched,
       },
     });
   }
 
   revalidateAgt();
-  redirect(agtCaseRedirect(testCase.testCaseCode, companyId));
+  const pending = Boolean(imported.pollResult?.debug?.configurationError);
+  redirect(agtCaseRedirect(testCase.testCaseCode, companyId, pending));
+}
+
+async function syncAttachedOriginal(actorUserId: string, companyId: string, testRunId: string,
+  testCaseCode: string, message: EdielMessageRow) {
+  const synced = await syncActorTestingForMessage({
+    actorUserId, edielMessage: message, explicitTestRunId: testRunId, explicitTestCaseCode: testCaseCode,
+    autoRespond: false, autoSend: false,
+  }).catch(() => null);
+  if (!synced || synced.companyId !== companyId || synced.testKey !== testCaseCode) {
+    await createEdielMessageEvent({
+      actorUserId, eventCompanyId: companyId, edielMessageId: message.id,
+      eventType: "manual_note", eventStatus: "warning",
+      message: "Kopplingen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
+      payload: { agt: true, testRunId, testCaseCode },
+    });
+    throw Error("AGT-kopplingen är sparad men synkningen uteblev.");
+  }
 }
 
 export async function importAgtRawInboundForCaseAction(formData: FormData) {
@@ -918,7 +967,14 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
       "Ladda upp EDIFACT-fil eller klistra in inbound-payload från Edielportalen.",
     );
 
+  const profile = await agtImportProfile(companyId, "inbound", rawPayload, testCase.testCaseCode, uploaded.fileName);
+  const { runtime } = profile;
   const result = await registerEdielFile({
+    ownActorEdielId: runtime.actorEdielId,
+    ownActorName: runtime.actorName,
+    testPortalEdielId: runtime.testPortalEdielId,
+    testPortalName: runtime.testPortalName,
+    testPortalEmail: runtime.testPortalEmail,
     actorUserId,
     companyId,
     direction: "inbound",
@@ -933,10 +989,8 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
   });
 
   const message = await getEdielMessageById(result.id, { companyId });
-  if (!message)
-    throw new Error(
-      "Det importerade meddelandet kunde inte läsas efter import.",
-    );
+  if (!message || !profile.matches(message, result.id))
+    throw new Error("Det sparade AGT-meddelandet matchar inte importen.");
 
   const step = await attachExpectedAgtMessage({
     actorUserId,
@@ -960,13 +1014,7 @@ export async function importAgtRawInboundForCaseAction(formData: FormData) {
     message,
   });
 
-  await syncActorTestingForMessage({
-    actorUserId,
-    edielMessage: message,
-    explicitTestCaseCode: testCase.testCaseCode,
-    autoRespond: true,
-    autoSend: false,
-  });
+  await syncAttachedOriginal(actorUserId, companyId, testRun.id, testCase.testCaseCode, message);
 
   revalidateAgt();
   redirect(agtCaseRedirect(testCase.testCaseCode, companyId));
@@ -991,6 +1039,10 @@ export async function attachAgtInboundAndCreateResponsesAction(
 
   const message = await getEdielMessageById(sourceMessageId, { companyId });
   if (!message) throw new Error("Meddelandet hittades inte.");
+  if (!message.raw_payload || message.id !== sourceMessageId || message.company_id !== companyId)
+    throw Error("Meddelandet matchar inte vald AGT-källa.");
+  const profile = await agtImportProfile(companyId, "inbound", message.raw_payload, testCase.testCaseCode, null, "stored");
+  if (!profile.matches(message, sourceMessageId)) throw Error("Meddelandet matchar inte vald AGT-källa.");
 
   const step = await attachExpectedAgtMessage({
     actorUserId,
@@ -1014,13 +1066,7 @@ export async function attachAgtInboundAndCreateResponsesAction(
     message,
   });
 
-  await syncActorTestingForMessage({
-    actorUserId,
-    edielMessage: message,
-    explicitTestCaseCode: testCase.testCaseCode,
-    autoRespond: true,
-    autoSend: false,
-  });
+  await syncAttachedOriginal(actorUserId, companyId, testRun.id, testCase.testCaseCode, message);
 
   revalidateAgt();
   redirect(agtCaseRedirect(testCase.testCaseCode, companyId));
@@ -1034,34 +1080,44 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
   const keepRunId = value(formData, "test_run_id");
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  const sameCaseRuns = runs.filter(
-    (run) =>
-      run.role_code === testCase.roleCode &&
-      run.test_suite === testCase.suite &&
-      run.test_case_code === testCase.testCaseCode &&
-      run.approval_version === testCase.approvalVersion &&
-      run.status !== "cancelled",
-  );
+  const sameCaseRuns = adminCaseRuns(runs, companyId, testCase);
+  if (!keepRunId || !currentAdminRun(sameCaseRuns, keepRunId)) {
+    throw new Error("AGT-körningen som ska behållas måste vara aktiv.");
+  }
 
   for (const run of sameCaseRuns) {
+    if (run.id === keepRunId || !activeAdminRun(run)) continue;
     const links = await listEdielTestRunMessages({ companyId, testRunId: run.id });
-    const messages = await listEdielMessagesByIds(
-      links.map((link) => link.ediel_message_id),
-      { companyId },
-    );
+    const linkedIds = new Set(links
+      .filter(link => link.company_id === companyId && link.test_run_id === run.id)
+      .map(link => link.ediel_message_id));
+    const messages = await listEdielMessagesByIds([...linkedIds], { companyId });
 
     for (const message of messages) {
+      const expectedStatus = message.status;
       const canCancel =
+        linkedIds.has(message.id) && message.company_id === companyId &&
+        message.environment === "test" && message.test_flag === 1 &&
         message.direction === "outbound" &&
-        (message.status === "draft" ||
-          message.status === "prepared" ||
-          message.status === "queued");
+        (expectedStatus === "draft" ||
+          expectedStatus === "prepared" ||
+          expectedStatus === "queued");
 
       if (!canCancel) continue;
+
+      // A message may also be evidence for the current or a historical run.
+      const table = tenantDb(companyId).from("ediel_test_run_messages") as ReturnType<typeof supabaseService.from>;
+      const { data: otherLinks, error } = await table.select("test_run_id")
+        .eq("ediel_message_id", message.id)
+        .neq("test_run_id", run.id)
+        .limit(1);
+      if (error) throw error;
+      if (!otherLinks || otherLinks.length > 0) continue;
 
       await updateEdielMessageStatus({
         actorUserId,
         edielMessageId: message.id,
+        agtCancellation: { companyId, expectedStatus },
         status: "cancelled",
         failureReason: `Rensad från AGT ${testCase.testCaseCode}. Historik behålls men meddelandet ska inte skickas.`,
       });
@@ -1069,6 +1125,7 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
       await createEdielMessageEvent({
         actorUserId,
         edielMessageId: message.id,
+        eventCompanyId: companyId,
         eventType: "manual_note",
         eventStatus: "warning",
         message: `AGT ${testCase.testCaseCode}: gammalt oskickat AGT-meddelande makulerades från testfönstret.`,
@@ -1081,20 +1138,15 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
       });
     }
 
-    if (
-      keepRunId &&
-      run.id !== keepRunId &&
-      (run.status === "draft" || run.status === "running")
-    ) {
-      await updateEdielTestRunStatus({
-        actorUserId,
-        companyId,
-        testRunId: run.id,
-        status: "cancelled",
-        failureReason: `Rensad från AGT ${testCase.testCaseCode}; aktuell run behölls: ${keepRunId}.`,
-        completedAt: new Date().toISOString(),
-      });
-    }
+    await updateEdielTestRunStatus({
+      actorUserId,
+      companyId,
+      testRunId: run.id,
+      agtCancellation: { expectedStatus: run.status, snapshotId: run.configuration_snapshot_id },
+      status: "cancelled",
+      failureReason: `Rensad från AGT ${testCase.testCaseCode}; aktuell run behölls: ${keepRunId}.`,
+      completedAt: new Date().toISOString(),
+    });
   }
 
   revalidateAgt();

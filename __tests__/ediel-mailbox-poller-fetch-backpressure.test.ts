@@ -23,7 +23,8 @@ const io = vi.hoisted(() => ({
   receipts: new Set<number>(),
   terminal: new Set<number>(),
   socketErrorOnFetch: false,
-  finishPoll: vi.fn(async (_input: unknown) => true),
+  startPoll: vi.fn(async (id: string) => ({ id, locked_by: 'w:1', locked_at: '2026-10-29T00:00:00Z' })),
+  finishPoll: vi.fn<(input: unknown) => Promise<boolean>>(async () => true),
 }))
 
 vi.mock('imapflow', async () => { const { EventEmitter } = await import('node:events'); return { ImapFlow: class extends EventEmitter {
@@ -85,7 +86,7 @@ vi.mock('@/lib/ediel/transport/smime', () => ({ unpackInboundSmimeIfNeeded: asyn
 vi.mock('@/lib/inbound-mail/edielInboundProcessor', () => ({ processInboundEmailMessage: vi.fn() }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async (orig) => ({
   ...(await orig<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-1')>()),
-  markMailboxPollStarted: async (id: string) => ({ id, locked_by: 'w:1', locked_at: '2026-10-29T00:00:00Z' }),
+  markMailboxPollStarted: io.startPoll,
   markMailboxPollFinished: io.finishPoll,
   findExistingInboundEmail: async () => null,
 }))
@@ -139,6 +140,7 @@ const mailbox = { id: 'mb-1', company_id: 'co-1', environment: 'test', mailbox_n
 
 beforeEach(() => {
   vi.stubEnv('UNIT_IMAP_PASS', 'synthetic')
+  io.startPoll.mockClear()
   io.finishPoll.mockClear()
   io.messages = [1, 2, 3].map(uid => ({ uid, seen: false }))
   io.metadata={};io.heldReads=[];io.heldTechnical.clear();io.failHeldRead=false
@@ -248,4 +250,47 @@ it('keeps business receipt and physical transport retry limits independent', () 
   expect(nextEdielImapRetry({ ...transport, attempts: 4 }, 'imap_scan_source_fetch_failed')).toMatchObject({
     attempts: 5, reviewRequired: true,
   })
+})
+
+it('retains the run-scoped UIDs for a delayed platform assignment even after Seen', async () => {
+  const receive = vi.fn().mockResolvedValueOnce([1, 2, 3]).mockResolvedValue([]);
+  const options = { mailbox, manualCompanyPickup: true, trackUids: false, markSeen: false,
+    continueUnreadRun: true, unreadProgressScope: 'run-A', resolveManualUids: receive };
+  const first = await pollEdielMailbox(options);
+  expect(first.stored).toBe(3);
+  expect(io.startPoll).toHaveBeenCalledWith(mailbox.id, expect.any(String), false, true, mailbox);
+  expect(io.finishPoll).toHaveBeenCalledWith(expect.objectContaining({ preserveLastSuccess: true, preserveLastError: true }));
+  expect(receive).toHaveBeenCalledWith(expect.objectContaining({ uids: [1, 2, 3], validity: 1, folder: 'INBOX' }));
+  io.messages.forEach(m => { m.seen = true });
+  receive.mockClear();
+  await pollEdielMailbox({ ...options, unreadProgressScope: 'run-B' });
+  expect(receive).not.toHaveBeenCalled();
+  const next = await pollEdielMailbox(options);
+  expect(next.fetched).toBe(0);
+  expect(receive).toHaveBeenCalledWith(expect.objectContaining({ uids: [1, 2, 3] }));
+  await pollEdielMailbox(options);
+  expect(receive).toHaveBeenCalledTimes(1);
+  expect(io.flagCalls).toEqual([]);
+  expect(io.archived).toEqual([]);
+});
+it('does not replace platform diagnostics on a company transport failure', async () => {
+  io.socketErrorOnFetch = true;
+  const options = { mailbox, manualCompanyPickup: true, markSeen: false };
+  await pollEdielMailbox(options);
+  expect(io.finishPoll).toHaveBeenCalledWith(expect.objectContaining({ ok: false, preserveLastError: true }));
+});
+it('retains the manual cursor across a lost release receipt until the run link exists', async () => {
+  const receive = vi.fn().mockResolvedValueOnce([1, 2, 3]).mockResolvedValue([]);
+  const options = { mailbox, manualCompanyPickup: true, trackUids: false, markSeen: false,
+    continueUnreadRun: true, unreadProgressScope: 'run-A', resolveManualUids: receive };
+  io.finishPoll.mockResolvedValueOnce(false)
+  const lost = await pollEdielMailbox(options)
+  expect(lost.errors).toContain('mailbox_poll_claim_lost')
+  io.messages.forEach(m => { m.seen = true })
+  const retry = await pollEdielMailbox(options)
+  expect(retry.fetched).toBe(0)
+  expect(receive).toHaveBeenNthCalledWith(2, expect.objectContaining({ uids: [1, 2, 3] }))
+  await pollEdielMailbox(options)
+  expect(receive).toHaveBeenCalledTimes(2)
+  expect(io.flagCalls).toEqual([])
 })

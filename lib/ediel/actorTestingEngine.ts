@@ -23,8 +23,10 @@ import {
   createEdielSupplierAgtResponsesForInbound,
 } from '@/lib/ediel/testing/agtEngine'
 import {
+  EDIEL_AGT_SUPPLIER_2026A_CASES,
   getEdielAgtSupplier2026ACase,
   inferEdielAgtCaseForInboundMessage,
+  isEdielAgtRunApprovalVersion,
   type EdielAgtExpectedStep,
 } from '@/lib/ediel/testing/agtRegistry'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
@@ -134,40 +136,74 @@ function actorIdentityForCompany(company: ActorTestingCompanyRow) {
   }
 }
 
-async function getLatestResult(companyId: string, testKey: string): Promise<ActorTestResultRow | null> {
+async function getRunResult(companyId: string, testKey: string, runId?: string | null): Promise<ActorTestResultRow | null> {
+  if (!runId) return null
   const { data, error } = await supabaseService
     .from('actor_test_results')
     .select('*')
     .eq('company_id', companyId)
     .eq('test_key', testKey)
+    .eq('ediel_test_run_id', runId)
     .maybeSingle()
 
   if (error) throw error
   return (data as unknown as ActorTestResultRow | null) ?? null
 }
 
-async function findOrCreateActorTestRun(params: {
+type ActorRunSelection = {
+  explicitTestRunId?: string
   actorUserId: string
   companyId: string
   testCase: ActorTestCaseDefinition
   status?: 'draft' | 'running'
-}): Promise<EdielTestRunRow> {
-  const { data, error } = await supabaseService
+}
+
+function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly: true): Promise<EdielTestRunRow | null>
+function findOrCreateActorTestRun(params: ActorRunSelection): Promise<EdielTestRunRow>
+async function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly = false): Promise<EdielTestRunRow | null> {
+  const definition = getEdielAgtSupplier2026ACase(params.testCase.key)
+  if (!definition || definition.suite !== params.testCase.suite ||
+      definition.messageFamily !== params.testCase.messageFamily || definition.messageCode !== params.testCase.messageCode ||
+      definition.direction !== params.testCase.direction) throw new Error('agt_run_scope_mismatch')
+  // Match createEdielTestRun and the canonical rule_version before selecting a run.
+  // The portal label alone can also belong to a historical definition.
+  const version = `rulebook-${definition.approvalVersion}`
+  const query = supabaseService
     .from('ediel_test_runs')
     .select('*')
     .eq('company_id', params.companyId)
     .eq('test_suite', params.testCase.suite)
     .eq('role_code', 'supplier')
     .eq('test_case_code', params.testCase.key)
-    .in('status', ['draft', 'running'])
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
+    .eq('environment', 'test')
+    .eq('environment_type', 'agt_test')
+    .eq('actor_role', definition.roleCode)
+    .eq('message_family', definition.messageFamily)
+    .eq('business_code', definition.messageCode)
+    .eq('rulebook_version', version)
+    .eq('is_stale', false)
+  // A manual selection belongs to the admin case, not a second run from
+  // the automation module. Keep closed successors in the query.
+  if (params.explicitTestRunId !== undefined) query.eq('approval_version', definition.approvalVersion)
+  const { data: candidates, error } = await query.order('created_at', { ascending: false }).limit(2)
   if (error) throw error
-  if (data) return data as unknown as EdielTestRunRow
-
-  return createEdielTestRun({
+  const [latest, previous] = (candidates ?? []) as unknown as EdielTestRunRow[]
+  if (latest && previous) {
+    const newer = instantMicros(latest.created_at)
+    const older = instantMicros(previous.created_at)
+    if (newer === null || older === null || newer <= older) {
+      if (existingOnly) return null
+      throw new Error('agt_run_scope_mismatch')
+    }
+  }
+  const data = latest && !latest.completed_at &&
+    (latest.status === 'draft' || latest.status === 'running') ? latest : null
+  if (params.explicitTestRunId !== undefined &&
+      (!data || data.id !== params.explicitTestRunId || data.approval_version !== definition.approvalVersion)) return null
+  // A run born after receipt cannot own that original. Only an explicit
+  // start or a user-requested result sync may create a run.
+  if (!data && existingOnly) return null
+  const run = data ?? await createEdielTestRun({
     actorUserId: params.actorUserId,
     companyId: params.companyId,
     approvalVersion: `AGT 2026A · ${params.testCase.label}`,
@@ -186,6 +222,15 @@ async function findOrCreateActorTestRun(params: {
       direction: params.testCase.direction,
     }),
   })
+  if (run.company_id !== params.companyId || run.role_code !== definition.roleCode ||
+      run.test_suite !== definition.suite || run.test_case_code !== definition.testCaseCode ||
+      run.actor_role !== definition.roleCode || run.message_family !== definition.messageFamily ||
+      run.business_code !== definition.messageCode || run.message_variant !== definition.messageVariant ||
+      run.environment !== 'test' || !('environment_type' in run) || run.environment_type !== 'agt_test' ||
+      run.rulebook_version !== version || !isEdielAgtRunApprovalVersion(run.approval_version) ||
+      run.is_stale !== false || !run.configuration_snapshot_id?.trim() || !run.configuration_hash?.trim() ||
+      (run.status !== 'draft' && run.status !== 'running')) throw new Error('agt_run_scope_mismatch')
+  return run
 }
 
 async function upsertActorResult(params: {
@@ -247,7 +292,7 @@ async function upsertActorResult(params: {
     }
     const { error } = await supabaseService.rpc('canonical_record_actor_test_evidence', { p_command: command })
     if (error) throw error
-    return getLatestResult(params.companyId, params.testCase.key)
+    return getRunResult(params.companyId, params.testCase.key, params.runId)
   }
 
   if (params.status === 'manual_verified') {
@@ -276,7 +321,7 @@ async function upsertActorResult(params: {
     idempotencyKey: `actor-test-projection:${params.companyId}:${params.runId ?? 'none'}:${params.testCase.key}:${params.status}:${timestamp}`,
   })
 
-  return getLatestResult(params.companyId, params.testCase.key)
+  return getRunResult(params.companyId, params.testCase.key, params.runId)
 }
 
 function expectedStepForMessage(params: {
@@ -428,15 +473,18 @@ function linkedReply(
 ): EdielMessageRow | null {
   if (!source?.sender_ediel_id || !source.receiver_ediel_id) return null
   const direction = source.direction === 'outbound' ? 'inbound' : 'outbound'
-  return onlyMessage(messages.filter((message) =>
+  // Resolve uniqueness before validating the outcome. A positive reply
+  // cannot hide a contradictory second reply for the same source.
+  const reply = onlyMessage(messages.filter((message) =>
     upper(message.message_family) === family &&
     message.related_message_id === source.id &&
     message.direction === direction &&
-    message.sender_ediel_id === source.receiver_ediel_id &&
-    message.receiver_ediel_id === source.sender_ediel_id &&
-    (direction === 'inbound' || isSentLike(message)) &&
-    (!outcome || message.ack_outcome === outcome)
+    (direction === 'inbound' || isSentLike(message))
   ))
+  if (!reply || reply.sender_ediel_id !== source.receiver_ediel_id ||
+      reply.receiver_ediel_id !== source.sender_ediel_id ||
+      (outcome && reply.ack_outcome !== outcome)) return null
+  return reply
 }
 
 async function resolveEvidenceStatus(params: {
@@ -640,6 +688,7 @@ export async function syncActorTestingForMessage(params: {
   actorUserId: string
   edielMessage: EdielMessageRow
   explicitTestCaseCode?: string | null
+  explicitTestRunId?: string
   autoRespond?: boolean
   autoSend?: boolean
 }): Promise<{ companyId: string; testKey: string; status: ActorTestStatus; createdAckMessages: EdielMessageRow[] } | null> {
@@ -655,6 +704,10 @@ export async function syncActorTestingForMessage(params: {
   const testCase = getActorTestCase(definition.testCaseCode)
   if (!testCase) return null
 
+  // An explicit case selects a definition, never a substitute for a matching step.
+  if (params.edielMessage.direction !== 'inbound' ||
+      !expectedStepForMessage({ testCase, message: params.edielMessage, steps: definition.expectedSteps })) return null
+
   const company = await findCompanyForMessage(params.edielMessage)
   if (!company) return null
 
@@ -662,8 +715,10 @@ export async function syncActorTestingForMessage(params: {
     actorUserId: params.actorUserId,
     companyId: company.id,
     testCase,
-  })
+    explicitTestRunId: params.explicitTestRunId,
+  }, true)
 
+  if (!run || !isCurrentTestEvidence(params.edielMessage, company.id, run)) return null
   await attachMessage({
     actorUserId: params.actorUserId,
     companyId: company.id,
@@ -731,7 +786,6 @@ export async function syncActorTestResultFromExistingMessages(params: {
   const testCase = getActorTestCase(params.testKey)
   if (!testCase) throw new Error('Okänt aktörstest.')
   const run = await findOrCreateActorTestRun({ actorUserId: params.actorUserId, companyId: params.companyId, testCase })
-  const result = await getLatestResult(params.companyId, testCase.key)
   const source = actorSource(await currentRunMessages(params.companyId, run), testCase)
 
   let createdAckMessages: EdielMessageRow[] = []
@@ -763,7 +817,7 @@ export async function syncActorTestResultFromExistingMessages(params: {
     testCase,
     status: resolved.status,
     runId: run.id,
-    rawPayload: source?.raw_payload ?? result?.raw_payload ?? null,
+    rawPayload: source?.raw_payload ?? null,
     portalStatus: resolved.portalStatus,
     failureReason: resolved.failureReason,
     evidence,
@@ -949,4 +1003,24 @@ export function renderActorTestingEvidencePdf(pkg: ActorTestingEvidencePackage):
   const xrefOffset = offset
   const pdf = `%PDF-1.4\n${body}xref\n0 ${objects.length + 1}\n${xref.join('\n')}\ntrailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
   return new Uint8Array(Buffer.from(pdf, 'utf8'))
+}
+
+export function selectSupplierAgtFileCase(
+  direction: 'inbound' | 'outbound',
+  parsed: { messageFamily: string | null; messageCode: string | null },
+  original: string,
+  selectedCode?: string | null,
+) {
+  const selected = selectedCode?.trim().toUpperCase();
+  // A case supplied by an operator cannot override the actual step or a
+  // recognized E66 variant. A bare acknowledgement needs a case selection.
+  const variant = parsed.messageFamily === "UTILTS" && parsed.messageCode === "E66"
+    ? inferEdielAgtCaseForInboundMessage({ family: "UTILTS", code: "E66", rawPayload: original })
+    : null;
+  const cases = EDIEL_AGT_SUPPLIER_2026A_CASES.filter(c =>
+    (!selected || c.testCaseCode === selected) && (!variant || variant.testCaseCode === c.testCaseCode) &&
+    c.expectedSteps.some(step => step.direction === direction &&
+      step.family === parsed.messageFamily && step.code === parsed.messageCode));
+  if (cases.length !== 1) throw Error("AGT-originalet matchar inte ett entydigt testfall och steg.");
+  return cases[0];
 }

@@ -137,6 +137,13 @@ export async function openEdielImapScan(input: {
     throw new Error("imap_scan_checkpoint_outside_epoch");
   }
   if (input.requireExisting && cursor === undefined) throw new Error("imap_scan_retry_scope_not_found");
+  // Manual AGT scans retain only physical UIDs, inside the account/folder,
+  // UIDVALIDITY and run-specific scope. They are never scheduled retries.
+  const held = previous.manualPending ?? [];
+  if (!Array.isArray(held) || held.some(uid => typeof uid !== "number" ||
+      !Number.isInteger(uid) || uid < 1 || typeof cursor !== "number" || uid > cursor) ||
+      new Set(held).size !== held.length) throw new Error("imap_scan_checkpoint_invalid");
+  let manualPending = held as number[];
   let lastUid = typeof cursor === "number" ? cursor : input.startAtZero ? 0 : upperUid;
 
   const savedRetryScopes = existingState[retryStateKey];
@@ -148,9 +155,11 @@ export async function openEdielImapScan(input: {
   let retries = readRetries(existingRetryScopes[input.scope]);
   if (Object.keys(retries).some(uid => Number(uid) > upperUid)) throw new Error("imap_scan_retry_outside_epoch");
 
-  async function persist(nextUid: number, nextRetries: Retries = retries) {
+  async function persist(nextUid: number, nextRetries: Retries = retries, pending = manualPending) {
+    if (new Set(pending).size !== pending.length || pending.some(uid =>
+        !Number.isInteger(uid) || uid < 1 || uid > nextUid)) throw new Error("imap_scan_checkpoint_invalid");
     const nextState: Record<string, Json | undefined> = {
-      ...existingState, [input.scope]: { uidValidity: input.uidValidity, lastUid: nextUid },
+      ...existingState, [input.scope]: { uidValidity: input.uidValidity, lastUid: nextUid, ...(pending.length ? { manualPending: pending } : {}) },
     };
     // Older checkpoint writers replace the cursor object but preserve sibling keys.
     // Keep retries in a separate scope map within the same atomic checkpoint.
@@ -168,10 +177,11 @@ export async function openEdielImapScan(input: {
     expected={...jsonObject(expected),ediel_imap_scan_v1:nextState};
     lastUid=nextUid;
     retries=nextRetries;
+    manualPending=pending;
   }
 
   // Persist the SELECT boundary before handling any mail or changing a Seen flag.
   // Historic Seen mail stays eligible for the explicit, bounded manual reread.
   if (cursor === undefined) await persist(lastUid);
-  return { upperUid, get lastUid() { return lastUid; }, get retries() { return retries; }, advance: persist };
+  return { upperUid, get manualPending() { return manualPending; }, get lastUid() { return lastUid; }, get retries() { return retries; }, advance: persist };
 }

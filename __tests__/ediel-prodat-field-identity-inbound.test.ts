@@ -6,7 +6,7 @@ import {line,qty,common,characteristic,type Parts} from './fixtures/prodat-regis
 import {source,z10,head,own} from './fixtures/prodat-identity'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
-const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], inject:false,registryFailure:false,realRegisterConsumer:false}))
+const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], inject:false,registryFailure:false,realRegisterConsumer:false,agtResult:'absent'}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',async importOriginal=>({...await importOriginal<Record<string,unknown>>(),resolveCanonicalRulePack:async()=>{if(state.registryFailure)throw Error('Injected registry failure');return (await import('./helpers/prodatInboundSourceFixture')).prodatFixtureRegistryResolution}}))
 vi.mock('@/lib/ediel/rulebook/canonicalPolicyFieldValidator',async importOriginal=>{
  const actual=await importOriginal<typeof import('@/lib/ediel/rulebook/canonicalPolicyFieldValidator')>()
@@ -17,7 +17,11 @@ vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./hel
 vi.mock('@/lib/ediel/db',()=>({getEdielMessageById:async()=>state.message,createEdielMessageEvent:async(p:Record<string,unknown>)=>{state.events.push(p)},updateEdielMessageStatus:async(p:{status:string;parsedPayload?:Record<string,unknown>;validationReport?:Record<string,unknown>})=>{state.message={...state.message,status:p.status,parsed_payload:p.parsedPayload??state.message.parsed_payload,validation_report:p.validationReport??state.message.validation_report} as EdielMessageRow;return state.message},linkEdielMessage:async()=>{state.effects.push('link')},listAckMessagesForSource:async()=>[],getEdielRouteProfileByCommunicationRouteId:async()=>null,listEdielMessagesByIds:async()=>[]}))
 vi.mock('@/lib/ediel/core/tenantResolver',()=>({resolveInboundTenantForMessage:async()=>({status:'tenant_resolved',companyId:state.message.company_id,message:state.message,evidence:{companyId:state.message.company_id}})}))
 vi.mock('@/lib/ediel/core/kernel',()=>({createCanonicalAckMessage:async(p:{ackFamily:string;sourceMessage:EdielMessageRow;draft:Record<string,unknown>})=>{state.drafts.push(p.draft);return (await import('./helpers/prodatInboundSourceFixture')).prodatFixtureAckResult(p)}}))
-vi.mock('@/lib/ediel/actorTestingEngine',()=>({syncActorTestingForMessage:async()=>{state.effects.push('actor-auto');return null}}))
+vi.mock('@/lib/ediel/actorTestingEngine',()=>({syncActorTestingForMessage:async()=>{
+ state.effects.push('actor-auto')
+ if(state.agtResult==='failed')throw Error('AGT lookup failed')
+ return state.agtResult==='linked'?{companyId:state.message.company_id,testKey:'L5',status:'running',createdAckMessages:[{id:'previously-linked'}]}:null
+}}))
 vi.mock('@/lib/ediel/inbound/inboundFacilityRecognition',()=>({recognizeInboundFacilityData:async()=>{state.effects.push('facility');return null}}))
 vi.mock('@/lib/ediel/matching',()=>({matchMeteringPointForEdielMessage:async()=>null,matchSiteAndCustomerForMeteringPoint:async()=>null,findMatchingSupplierSwitchRequest:async()=>null}))
 vi.mock('@/lib/ediel/inboundCases',async importOriginal=>{
@@ -35,7 +39,7 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller',()=>({runInboundEdielMailEngine:
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
 import {withProdatFixtureInsertContext} from './helpers/prodatInboundSourceFixture'
 import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
-beforeEach(()=>{state.message={...source(raw(z10(),'Z10'),'Z10'),status:'received',company_id:'tenant',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow;state.effects=[];state.drafts=[];state.events=[];state.inject=false;state.registryFailure=false;state.realRegisterConsumer=false})
+beforeEach(()=>{state.message={...source(raw(z10(),'Z10'),'Z10'),status:'received',company_id:'tenant',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow;state.effects=[];state.drafts=[];state.events=[];state.inject=false;state.registryFailure=false;state.realRegisterConsumer=false;state.agtResult='absent'})
 const run=()=>{state.message=withProdatFixtureInsertContext(state.message);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:state.message.id})}
 const retainedErrors=()=> (state.message.validation_report.responsePlan as {applicationErrors?:Record<string,unknown>[]}[]).flatMap(plan=>plan.applicationErrors??[])
 function expectHeldOwnField(field:string,reference:string,erc:string){
@@ -157,7 +161,8 @@ it('holds an own QTY31/213 omission before the case writer without an invented p
  expect(wire).toContain('FTX+AAO++213::260')
 })
 it('persists U and stages structural review without granting a market write or an own positive receipt',async()=>{
- await run();expect(state.message.validation_report.prodatProcessingDisposition).toMatchObject({kind:'continue'});expect(state.effects).toEqual(['actor-auto','case'])
+ state.message.parsed_payload={}
+ await run();expect(state.message.validation_report.prodatProcessingDisposition).toMatchObject({kind:'continue'});expect(state.effects).toEqual(['case'])
  expect(state.drafts.map(d=>d.rawPayload).join('')).not.toContain('ERC+100::260')
  expect(state.events.some(e=>(e.payload as Record<string,unknown>)?.reviewRequired===true)).toBe(true)
 })
@@ -188,4 +193,35 @@ it('internal review retains own special109 with both Z09D dates while full96A ho
  expectOwnReferencePair(state.drafts.filter(d=>d.messageFamily==='APERAK').map(d=>String(d.rawPayload))) // P16B resolved
  expect(state.drafts.map(d=>d.rawPayload).join('')).toContain('ERC+40::260')
  expect(state.drafts.map(d=>d.rawPayload).join('')).not.toContain('ERC+100::260')
+})
+
+it.each(['absent','failed','linked'])('keeps test Z10 outside ordinary case handling when AGT is %s',async result=>{
+ state.agtResult=result
+ await run()
+ expect(state.message.validation_report.prodatProcessingDisposition).toMatchObject({kind:'continue'})
+ expect(state.effects).toEqual(['actor-auto'])
+ expect(state.drafts.map(d=>d.messageFamily)).toEqual(['CONTRL'])
+ const hold=expect.objectContaining({edielMessageId:state.message.id,eventStatus:'warning',
+   payload:expect.objectContaining({actorTestingGlobalHook:true,phase:'pre_business_processing',
+     reviewRequired:true,authorizesBusinessEffects:false})})
+ if(result==='linked'){
+  expect(state.events).not.toContainEqual(hold)
+  expect(state.events).toContainEqual(expect.objectContaining({eventType:'linked',eventStatus:'success',
+    payload:expect.objectContaining({linkedAckMessageIds:['previously-linked']})}))
+ }else{
+  expect(state.events).toContainEqual(hold)
+  expect(state.events).not.toContainEqual(expect.objectContaining({eventType:'linked',eventStatus:'success'}))
+ }
+})
+
+it.each(['linked','absent'])('preserves the stored test environment gate when AGT is %s',async result=>{
+ state.agtResult=result
+ state.message.parsed_payload={fileEngine:{mode:'agt'},inboundEnvironmentGate:{businessEffects:'suppressed'}}
+ await run()
+ expect(state.effects).toEqual(['actor-auto'])
+ expect(state.drafts.map(d=>d.messageFamily)).toEqual(['CONTRL'])
+ const gate=state.events.filter(e=>(e.payload as Record<string,unknown>)?.inboundEnvironmentGate==='test_environment_store_and_acknowledge_only')
+ expect(gate).toHaveLength(1)
+ expect(gate[0]).toMatchObject({edielMessageId:state.message.id,eventType:'validated',eventStatus:'info',
+  payload:{authorizesBusinessEffects:false,createdAckMessageIds:['CONTRL']}})
 })
