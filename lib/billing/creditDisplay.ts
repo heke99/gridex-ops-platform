@@ -9,6 +9,8 @@ import { formatInvoiceMoney } from '@/lib/format/money'
 //   * a credit note on an invoice with deductions is capped at that invoice's amount to pay.
 // QB21 (owner decision 2026-12-20): every credit note on a sent invoice is deducted on the next invoice on every
 // delivery path (Capway direct and sale, the neutral invoice file, Nordfin), whichever path the original went.
+// QB22 (owner decision 2026-12-20): a credit note whose original the provider itself credited is deducted once
+// staff have reviewed the case and approved the deduction.
 
 export const AMOUNT_TO_PAY_LABEL = 'Att betala'
 export const INVOICE_AMOUNT_LABEL = 'Fakturabelopp'
@@ -70,14 +72,32 @@ export function creditCapExceededMessage(maxIncVat: number | null, currency?: st
 }
 
 /**
- * Status of a credit note on the customer card. Every path deducts (QB21); a note is only held when its original
- * invoice has no confirmed send, or the invoice provider itself credited it, so the customer was never charged
- * there or already got the credit.
+ * How a credit note counts for deduction (QB22): automatically on a sent or disputed original; after staff review
+ * and approval when the invoice provider itself credited the original; not at all without a confirmed send.
  */
-export function pendingCreditStatusText(note: { remainingIncVat: number; deductedIncVat: number; deductible: boolean }): string {
+export type CreditDeductionState = 'automatic' | 'approved' | 'awaiting_review' | 'not_sent'
+
+export const CREDIT_AWAITING_REVIEW_TEXT = 'Väntar på granskning'
+export const CREDIT_DEDUCTION_APPROVE_LABEL = 'Granska och godkänn avdrag'
+export const CREDIT_DEDUCTION_WITHDRAW_LABEL = 'Ångra godkännande'
+
+/**
+ * Status of a credit note on the customer card. Every path deducts (QB21); a note is only held when its original
+ * invoice has no confirmed send, or the invoice provider itself credited it and staff have not yet approved the
+ * deduction after review (QB22).
+ */
+export function pendingCreditStatusText(note: {
+  remainingIncVat: number; deductedIncVat: number; deductible: boolean; deductionState?: CreditDeductionState
+}): string {
   if (note.remainingIncVat <= 0) return 'Helt avdragen'
+  if (note.deductionState === 'awaiting_review') return CREDIT_AWAITING_REVIEW_TEXT
   if (!note.deductible) return 'Väntar: originalfakturan har inget bekräftat utskick eller krediterades hos fakturaleverantören'
   return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
+}
+
+/** "Godkänd för avdrag av Anna Andersson 2026-12-20", for a credit note staff approved after review (QB22). */
+export function creditDeductionApprovedText(approval: { approvedByLabel: string; date: string }): string {
+  return `Godkänd för avdrag av ${approval.approvedByLabel} ${approval.date}`
 }
 
 /** Why a deduction was released: the target invoice was cancelled, or Capway rejected the sale (QB21). */
