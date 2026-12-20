@@ -21,13 +21,12 @@ import { createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdiel
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator"
 
 
-import { getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
+import { eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
 import { autoAttachImportedMessageToActiveTgtRun, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
 
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestSuite } from "@/lib/ediel/types"
 
 
-import { eligibleTgtMessage, eligibleTgtRun } from "@/lib/ediel/testing/tgtRegistry.part-4"
 
 
 

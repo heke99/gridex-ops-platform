@@ -22,7 +22,8 @@ vi.mock('@/lib/ediel/db', () => ({
   })),
   updateEdielTestRunStatus: io.update,
 }))
-vi.mock('@/lib/ediel/testing/tgtRegistry', () => ({
+vi.mock('@/lib/ediel/testing/tgtRegistry', async original => ({
+  ...await original<typeof import('@/lib/ediel/testing/tgtRegistry')>(),
   getEdielTgtTestCaseByCode: () => ({ suite: 'UTILTS', roleCode: 'esco', testCaseCode: io.caseCode,
     expectedSteps: [{ actor: 'portal', direction: 'inbound', family: 'UTILTS', code: 'E66' }] }),
 }))

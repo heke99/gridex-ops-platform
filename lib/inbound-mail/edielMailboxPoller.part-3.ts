@@ -11,7 +11,7 @@ import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminatio
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
 import { decideInboundEnvironmentGate } from "@/lib/ediel/inbound/environmentGate"
-import { supabaseService } from "@/lib/supabase/service"
+import { tenantDb } from "@/lib/supabase/tenantDb"
 import { assertEdielTenantActor } from "@/lib/ediel/services/authorization"
 import type { Database } from "@/supabase/database.types"
 import { listEdielMessageEvents, listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
@@ -355,6 +355,7 @@ export async function syncCompanyEdielMailbox(input: {
   }
   const { selected } = selectDueEdielMailboxes(boxes,
     { force: input.force, leaseMs: edielMailboxLeaseMs() }, envInt("EDIEL_INBOUND_MAILBOX_POLL_LIMIT", 10));
+  const db = tenantDb(companyId);
   const readAssigned = async (verified: Set<string>) => {
     if (!verified.size) return [];
     const ids = await listEdielMessageIdsForInboundEmails([...verified]);
@@ -369,6 +370,15 @@ export async function syncCompanyEdielMailbox(input: {
   let incomplete = false;
   const batches = await mapWithConcurrency(selected, envInt("EDIEL_INBOUND_MAILBOX_CONCURRENCY", 3),
     async mailbox => {
+      const originalsForMailbox = <Columns extends string>(columns: Columns) => {
+        // Only a verified platform mailbox may also hold company-less transport originals.
+        // The logical message still has to be assigned to this company in readAssigned.
+        const shared = () => db.unscoped().from("inbound_email_messages").select(columns)
+          .or(`company_id.is.null,${postgrestEq("company_id", companyId)}`);
+        const query = sharedOnly ? shared()
+          : db.from("inbound_email_messages").select(columns) as ReturnType<typeof shared>;
+        return query.eq("environment", environment).eq("mailbox_id", mailbox.id);
+      };
       const owned = (row: { company_id: string | null; mailbox_id: string | null; environment: string | null }) =>
         row.mailbox_id === mailbox.id && row.environment === environment &&
         (row.company_id === companyId || (sharedOnly && row.company_id === null));
@@ -388,12 +398,10 @@ export async function syncCompanyEdielMailbox(input: {
           const pending = new Set(uids);
           for (let offset = 0; offset < uids.length; offset += 100) {
             const page = uids.slice(offset, offset + 100);
-            const originalQuery = supabaseService.from("inbound_email_messages")
-              .select("id,company_id,mailbox_id,environment,imap_account_scope,imap_folder,imap_uid_validity,imap_uid")
-              .eq("environment", environment).eq("mailbox_id", mailbox.id).eq("imap_account_scope", accountScope)
-              .eq("imap_folder", folder).eq("imap_uid_validity", validity).in("imap_uid", page)
-              .or(`company_id.is.null,${postgrestEq("company_id", companyId)}`);
-            const { data, error }: { data: ManualSource[] | null; error: unknown } = await (sharedOnly ? originalQuery : originalQuery.eq("company_id", companyId));
+            const { data, error }: { data: ManualSource[] | null; error: unknown } = await originalsForMailbox(
+              "id,company_id,mailbox_id,environment,imap_account_scope,imap_folder,imap_uid_validity,imap_uid",
+            ).eq("imap_account_scope", accountScope).eq("imap_folder", folder)
+              .eq("imap_uid_validity", validity).in("imap_uid", page);
             if (error) throw new Error("Kunde inte verifiera väntande original.");
             const sources = new Map<string, number>();
             const seen = new Set<number>();
@@ -445,11 +453,7 @@ export async function syncCompanyEdielMailbox(input: {
 
       const originals = [...new Set([...result.inboundEmailMessageIds, ...result.dedupedInboundEmailMessageIds])];
       if (!originals.length) return [];
-      const originalQuery = supabaseService.from("inbound_email_messages")
-        .select("id,company_id,mailbox_id,environment").eq("environment", environment)
-        .eq("mailbox_id", mailbox.id).in("id", originals)
-        .or(`company_id.is.null,${postgrestEq("company_id", companyId)}`);
-      const { data, error } = await (sharedOnly ? originalQuery : originalQuery.eq("company_id", companyId));
+      const { data, error } = await originalsForMailbox("id,company_id,mailbox_id,environment").in("id", originals);
       if (error) throw new Error("Kunde inte verifiera brevlådans original.");
       return readAssigned(new Set((data ?? []).filter(row => originals.includes(row.id) && owned(row)).map(row => row.id)));
     });

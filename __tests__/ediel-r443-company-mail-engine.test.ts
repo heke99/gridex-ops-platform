@@ -161,6 +161,36 @@ it.each([true, false])("filters originals before reading both pickup paths, shar
   expect(port.ids).toHaveBeenLastCalledWith(expected);
 });
 
+it.each([true, false])("keeps the transport scope on a failed original read without retrying more broadly, shared=%s", async sharedOnly => {
+  port.boxes.mockResolvedValue([sharedOnly ? box : { ...box, company_id: "A", is_shared_platform_mailbox: false }]);
+  const filters: unknown[][] = [];
+  port.from.mockImplementation(() => ({
+    select() { return this; },
+    eq(column: string, value: unknown) { filters.push(["eq", column, value]); return this; },
+    or(expression: string) { filters.push(["or", expression]); return this; },
+    in(column: string, values: unknown[]) { filters.push(["in", column, values]); return this; },
+    then(resolve: (result: unknown) => void) { resolve({ data: null, error: { message: "private" } }); },
+  }));
+  const common = [
+    sharedOnly ? ["or", 'company_id.is.null,company_id.eq."A"'] : ["eq", "company_id", "A"],
+    ["eq", "environment", "test"], ["eq", "mailbox_id", box.id],
+  ];
+  await expect(pollAndIngestEdielMailbox({ ...input, sharedOnly })).rejects.toThrow("Kunde inte verifiera brevlådans original.");
+  expect(filters).toEqual([...common, ["in", "id", ["fresh", "old", "foreign"]]]);
+  filters.length = 0;
+  port.poll.mockImplementation(async options => {
+    await options.resolveManualUids({ accountScope: "account", folder: "INBOX", validity: 4, uids: [3] });
+    return batch;
+  });
+  await expect(pollAndIngestEdielMailbox({ ...input, sharedOnly, continueUnreadRun: true,
+    unreadProgressScope: JSON.stringify(["agt", "A", "run-A", null]) })).rejects.toThrow("Kunde inte verifiera väntande original.");
+  expect(filters).toEqual([...common, ["eq", "imap_account_scope", "account"], ["eq", "imap_folder", "INBOX"],
+    ["eq", "imap_uid_validity", 4], ["in", "imap_uid", [3]]]);
+  expect(port.from.mock.calls).toEqual([["inbound_email_messages"], ["inbound_email_messages"]]);
+  expect(port.ids).not.toHaveBeenCalled();
+  expect(port.list).not.toHaveBeenCalled();
+});
+
 it("retires an original only after durable attachment for this run after the platform assigns it between two polls", async () => {
   const request = { ...input, continueUnreadRun: true, unreadProgressScope: JSON.stringify(["agt", "A", "run-A", null]) };
   let uids = [1];
