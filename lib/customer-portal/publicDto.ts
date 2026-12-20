@@ -1,7 +1,7 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { poaValidityStatus } from '@/lib/customers/poaValidityStatus'
-import { poaPurposeKeysFromScopes } from '@/lib/customers/poaPurposes'
+import { isPoaSignedScope, poaPurposeKeysFromScopes } from '@/lib/customers/poaPurposes'
 import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
 
 type JsonRecord = Record<string, unknown>
@@ -437,10 +437,9 @@ export function publicPortalPowerOfAttorney(
   const row = record(value)
   const assignment = powerOfAttorneyAssignment(row)
   const covered = links ? coveredFacilityReferences(row, links) : null
+  // Plan row 21v (additive): move_out is shown too; other values never are.
   const scopes = text(row.signed_at) && Array.isArray(row.signed_scope_snapshot)
-    ? [...new Set(row.signed_scope_snapshot.filter(scope =>
-        scope === 'supplier_switch' || scope === 'facility_information_lookup',
-      ))]
+    ? [...new Set(row.signed_scope_snapshot.filter(isPoaSignedScope))]
     : []
   return {
     power_of_attorney_reference:

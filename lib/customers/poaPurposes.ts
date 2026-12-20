@@ -47,6 +47,32 @@ export const POA_MOVE_OUT_CONTRACT_LABEL = 'Hämta uppgifter om ditt nuvarande e
 
 export const POA_PURPOSE_INTRO = 'Fullmakten omfattar:'
 
+/**
+ * The signed-scope values a fullmakt may carry (plan row 21v). The portal shows
+ * these and a posted scope list is checked against them; any other value is
+ * refused rather than stored or shown.
+ */
+export const POA_SIGNED_SCOPE_VALUES = ['supplier_switch', 'facility_information_lookup', 'move_out'] as const
+export type PoaSignedScope = (typeof POA_SIGNED_SCOPE_VALUES)[number]
+
+export function isPoaSignedScope(value: unknown): value is PoaSignedScope {
+  return typeof value === 'string' && (POA_SIGNED_SCOPE_VALUES as readonly string[]).includes(value)
+}
+
+/**
+ * A posted scope list (form values): trimmed, empties dropped, duplicates
+ * removed in order. Any value outside POA_SIGNED_SCOPE_VALUES makes the whole
+ * list unknown; the caller refuses it instead of storing it.
+ */
+export function checkPostedPoaScopes(values: readonly unknown[]):
+  | { ok: true; scopes: PoaSignedScope[] }
+  | { ok: false; unknown: string[] } {
+  const trimmed = values.map((value) => String(value ?? '').trim()).filter(Boolean)
+  const unknown = [...new Set(trimmed.filter((value) => !isPoaSignedScope(value)))]
+  if (unknown.length) return { ok: false, unknown }
+  return { ok: true, scopes: [...new Set(trimmed as PoaSignedScope[])] }
+}
+
 function normalizedScopes(scopes: readonly unknown[]): Set<string> {
   return new Set(scopes.filter((scope): scope is string => typeof scope === 'string')
     .map((scope) => scope.trim().toLowerCase()).filter(Boolean))
