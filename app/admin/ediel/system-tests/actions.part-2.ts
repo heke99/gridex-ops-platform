@@ -952,9 +952,9 @@ export async function softDeleteSystemTestMessageAction(formData: FormData) {
     throw new Error("Endast oskickade utgående TGT-meddelanden kan makuleras. Koppla loss övriga från testkörningen.");
   }
   const links = tenantDb(run.company_id).from("ediel_test_run_messages") as ReturnType<typeof supabaseService.from>;
-  const { data, error } = await links.select("test_run_id").eq("ediel_message_id", edielMessageId).limit(2);
+  const { data, error } = await links.select("id,test_run_id").eq("ediel_message_id", edielMessageId).limit(2);
   if (error) throw error;
-  if (data?.length !== 1 || data[0].test_run_id !== run.id) {
+  if (data?.length !== 1 || data[0].test_run_id !== run.id || !data[0].id?.trim()) {
     throw new Error("Meddelandet saknar entydig koppling till vald TGT-körning.");
   }
   // AGT and TGT share the same conditional update for unsent test messages.
@@ -966,7 +966,7 @@ export async function softDeleteSystemTestMessageAction(formData: FormData) {
     status: "cancelled",
     failureReason: reason,
   });
-  await clearTestRows(run, "ediel_test_run_messages", { messageId: edielMessageId });
+  await clearTestRows(run, "ediel_test_run_messages", { id: data[0].id, messageId: edielMessageId });
 
   await auditSystemTestMaintenance({
     companyId: run.company_id,
@@ -975,7 +975,7 @@ export async function softDeleteSystemTestMessageAction(formData: FormData) {
     testRunId,
     edielMessageId,
     reason,
-    payload: { testCaseCode: testCaseCode ?? null },
+    payload: { linkId: data[0].id, testCaseCode: testCaseCode ?? null },
   });
 
   revalidateSystemTests(testCaseCode);

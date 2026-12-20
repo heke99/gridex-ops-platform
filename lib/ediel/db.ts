@@ -1496,7 +1496,7 @@ export async function attachEdielMessageToTestRun(
       .maybeSingle(),
     supabaseService
       .from('ediel_messages')
-      .select('id,company_id,environment,test_flag,created_at')
+      .select('id,company_id,environment,test_flag,created_at,status')
       .eq('id', input.edielMessageId)
       .eq('company_id', companyId)
       .maybeSingle(),
@@ -1507,6 +1507,9 @@ export async function attachEdielMessageToTestRun(
   if (!message) throw new Error('ediel_message_not_found_in_company_scope')
   if (String(message.environment ?? '').toLowerCase() !== 'test' || Number(message.test_flag ?? 0) !== 1) {
     throw new Error('production_message_cannot_be_test_evidence')
+  }
+  if (message.status === 'cancelled' || run.status === 'cancelled') {
+    throw new Error('cancelled_test_evidence')
   }
   const runStartedAt = Date.parse(String(run.started_at ?? ''))
   const messageCreatedAt = Date.parse(String(message.created_at ?? ''))

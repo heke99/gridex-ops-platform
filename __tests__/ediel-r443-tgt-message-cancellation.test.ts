@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { updateEdielMessageStatus } from "@/lib/ediel/db";
+import { attachEdielMessageToTestRun, updateEdielMessageStatus } from "@/lib/ediel/db";
 
 const from = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from } }));
@@ -65,4 +65,26 @@ it.each(["draft", "prepared", "queued"] as const)("cancels a still-matching TGT 
   expect(events).toEqual([expect.objectContaining({
     company_id: "A", ediel_message_id: "m", event_type: "cancelled", created_by: "admin",
   })]);
+});
+
+it.each(["message", "run"])("cannot attach test evidence after %s cancellation", async target => {
+  from.mockImplementation((table: string) => {
+    const run = table === "ediel_test_runs";
+    const row = run
+      ? { id: "run", company_id: "A", status: target === "run" ? "cancelled" : "running" }
+      : { ...baseline, status: target === "message" ? "cancelled" : "draft" };
+    const q = {
+      eq: () => q,
+      select: (cols: string) => ({
+        ...q, eq: () => ({ eq: () => ({ maybeSingle: () => ({
+          data: cols.split(",").includes("status") ? row : { ...row, status: undefined }, error: null,
+        }) }) }),
+      }),
+    };
+    return q;
+  });
+  await expect(attachEdielMessageToTestRun({
+    companyId: "A", testRunId: "run", edielMessageId: "m", stepNo: 1,
+  })).rejects.toThrow("cancelled_test_evidence");
+  expect(from.mock.calls.map(([name]) => name)).toEqual(["ediel_test_runs", "ediel_messages"]);
 });

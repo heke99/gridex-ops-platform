@@ -29,7 +29,7 @@ beforeEach(() => {
   io.deletes = [];
   io.guard.mockResolvedValue({ userId: "admin" });
   io.readMessage.mockResolvedValue(message);
-  io.links.mockReturnValue([{ test_run_id: "run" }]);
+  io.links.mockReturnValue([{ id: "observed", test_run_id: "run" }]);
   io.audit.mockResolvedValue({ error: null });
   io.from.mockImplementation((table: string) => {
     const filters: Record<string, string> = {};
@@ -105,7 +105,7 @@ it.each(["draft", "prepared", "queued"])("cancels the exclusively linked TGT %s 
   await softDeleteSystemTestMessageAction(form());
   expect(io.readMessage).toHaveBeenCalledWith("msg", { companyId: "A" });
   expect(io.deletes).toEqual([{ table: "ediel_test_run_messages", filters: {
-    company_id: "A", test_run_id: "run", ediel_message_id: "msg",
+    company_id: "A", test_run_id: "run", ediel_message_id: "msg", id: "observed",
   } }]);
   expect(io.message).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     edielMessageId: "msg", status: "cancelled", agtCancellation: { companyId: "A", expectedStatus: status },
@@ -146,3 +146,9 @@ it("does not hide a missing audit column", async()=>{
   io.audit.mockResolvedValueOnce({error:{code:"42703"}})
   await expect(unlinkSystemTestMessageAction(form())).rejects.toMatchObject({code:"42703"})
 })
+
+it("cannot cancel a TGT link with no persisted identity", async () => {
+  io.links.mockReturnValue([{ test_run_id: "run" }]);
+  await expect(softDeleteSystemTestMessageAction(form())).rejects.toThrow();
+  untouched();
+});

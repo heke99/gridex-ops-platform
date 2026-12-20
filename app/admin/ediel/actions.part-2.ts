@@ -31,7 +31,8 @@ import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/se
 
 
 import { registerEdielFile } from "@/lib/ediel/fileEngine"
-import { getEdielTgtTestCaseByCode } from "@/lib/ediel/testing/tgtRegistry"
+import { instantMicros } from "@/lib/time/instantMicros"
+import { eligibleTgtMessage, belongsToTgtStep, matchesExpectedStep, getEdielTgtTestCaseByCode } from "@/lib/ediel/testing/tgtRegistry"
 
 import { buildEdielTgtDraft } from "@/lib/ediel/testing/tgtEdifact"
 import {buildEdielTgtRegisteredCustomerEventDraft} from '@/lib/ediel/testing/tgtEdifact.part-4'
@@ -57,7 +58,7 @@ import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNext
 import { processInboundEdielMessage } from "@/lib/ediel/flows/inboundProcessing"
 import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance"
 import { assertCompanyLiveEdielForOutbound } from "@/lib/tenant/liveAccess"
-import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtResponsesForInbound, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
+import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
 
 import { agtImportProfile } from "./agt/importProfile"
 import { getEdielSystemTestSettings, getEdielSystemTestRuntimeContext, requireEdielSystemTestRuntimeContext } from "@/lib/ediel/systemTestSettings"
@@ -470,18 +471,31 @@ export async function createEdielAgtResponsesForInboundAction(
   const sourceMessage = await requireScopedEdielMessageForAction(sourceMessageId, context);
   if (!sourceMessage.company_id) throw new Error("Källmeddelandet saknar tenantkoppling");
 
-  const created = await createEdielSupplierAgtResponsesForInbound({
+  if (!testRunId || !testCaseCode || !sourceMessage.raw_payload) {
+    throw new Error("Välj AGT-körning, testfall och ett sparat original.");
+  }
+  await requireCompanyOperationalForWrites(sourceMessage.company_id);
+  const profile = await agtImportProfile(sourceMessage.company_id, "inbound",
+    sourceMessage.raw_payload, testCaseCode, null, "stored");
+  if (!profile.matches(sourceMessage, sourceMessageId) || profile.testCase.direction !== "portal_to_actor" ||
+      profile.testCase.messageFamily !== sourceMessage.message_family ||
+      profile.testCase.messageCode !== sourceMessage.message_code) {
+    throw new Error("Meddelandet matchar inte vald AGT-källa.");
+  }
+  // An explicit choice must still resolve to the current run. Never create
+  // an unlinked response or dispatch mail from the manual draft action.
+  const synced = await syncActorTestingForMessage({
     actorUserId: context.userId,
-    companyId: sourceMessage.company_id,
-    sourceMessageId,
-    testRunId,
-    testCaseCode,
+    edielMessage: sourceMessage,
+    explicitTestCaseCode: profile.testCase.testCaseCode,
+    explicitTestRunId: testRunId,
+    autoRespond: true,
+    autoSend: false,
   });
+  if (!synced) throw new Error("Kontrollera vald AGT-körning och original.");
 
   await revalidateRelatedMessage(sourceMessageId);
-  await Promise.all(
-    created.map((message) => revalidateRelatedMessage(message.id)),
-  );
+  await Promise.all(synced.createdAckMessages.map((message) => revalidateRelatedMessage(message.id)));
   revalidateEdiel(sourceMessageId);
 }
 
@@ -628,14 +642,41 @@ export async function attachEdielMessageToTestRunAction(formData: FormData) {
     throw new Error("Meddelande och testkörning tillhör olika tenants");
   }
 
+  // AGT evidence must go through its original and run checks, never a
+  // submitted step description. The shared TGT registry also lists AGT cases.
+  const parsed = message.parsed_payload;
+  if (run.id !== testRunId || message.id !== edielMessageId || run.environment !== "test" ||
+      !("environment_type" in run) || run.environment_type !== "tgt_test" ||
+      run.is_stale !== false || run.completed_at || !["draft", "running"].includes(run.status) ||
+      isAgtSystemTestCase({ setupPackage: run.setup_package, roleCode: run.role_code,
+        suite: run.test_suite, testCaseCode: run.test_case_code }) ||
+      parsed?.agt === true || message.validation_report?.agt === true ||
+      (parsed?.fileEngine as { mode?: unknown } | undefined)?.mode === "agt" ||
+      message.validation_report?.fileEngineMode === "agt" ||
+      String((parsed?.systemTest as { suite?: unknown } | undefined)?.suite).toUpperCase() === "AGT") {
+    throw new Error("Manuell koppling kräver en aktiv TGT-körning och ett TGT-meddelande.");
+  }
+  // Multiple steps can use the same direction and family (e.g. 1.2.5
+  // outbound PRODAT steps 1 and 4). Validate the selected step in place.
+  const step = getEdielTgtTestCaseByCode(run.test_suite, run.role_code, run.test_case_code)
+    ?.expectedSteps.find(candidate => candidate.stepNo === stepNo);
+  const started = instantMicros(run.started_at ?? run.created_at);
+  const observed = instantMicros(message.created_at);
+  if (!step || started === null || observed === null || observed < started ||
+      !eligibleTgtMessage(message, run.company_id) || !belongsToTgtStep(message, run, step) ||
+      !matchesExpectedStep(message, step) || step.direction !== expectedDirection ||
+      step.family !== expectedFamily || step.code !== expectedCode) {
+    throw new Error("Meddelandet matchar inte valt TGT-steg.");
+  }
+  await requireCompanyOperationalForWrites(run.company_id);
   await attachEdielMessageToTestRun({
     companyId: run.company_id,
     testRunId,
     edielMessageId,
-    stepNo,
-    expectedDirection,
-    expectedFamily,
-    expectedCode,
+    stepNo: step.stepNo,
+    expectedDirection: step.direction,
+    expectedFamily: step.family,
+    expectedCode: step.code,
   });
 
   await revalidateRelatedMessage(edielMessageId);
