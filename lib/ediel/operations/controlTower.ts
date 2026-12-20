@@ -1,5 +1,6 @@
 // lib/ediel/operations/controlTower.ts
 
+import { REPORT_START_ACTION, REPORT_START_ISSUE, REPORT_START_TITLE } from '../permissions/reportStartReview'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -51,6 +52,7 @@ export type EdielControlTowerOperationsSummary = {
   metrics: EdielOpsMetric[]
   monitors: EdielOpsMonitor[]
   readiness: EdielOpsReadinessCheck[]
+  reportStarts: ReportStarts | null
   incidents: EdielOpsIncident[]
   auditTimeline: EdielOpsIncident[]
   sendLock: {
@@ -294,7 +296,61 @@ function auditIncident(row: RawAuditLog, counts: Map<string, number>): EdielOpsI
   }
 }
 
+type ReportStarts = {
+  items: EdielOpsIncident[]
+  total: number | null
+  page: number
+  hasMore: boolean
+  incomplete: boolean
+}
+
+async function listReportStarts(companyId: string | null, requestedPage = 1): Promise<ReportStarts> {
+  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 999999 ? requestedPage : 1
+  const size = 4
+  const start = (page - 1) * size
+  try {
+    let queue = supabaseService.from('ediel_manual_review_items')
+      .select('id,company_id,ediel_message_id,created_at,payload', { count:'exact' })
+      .eq('issue_type', REPORT_START_ISSUE).in('status', ['open', 'in_review'])
+      .order('created_at', { ascending:true }).order('id', { ascending:true }).range(start, start + size - 1)
+    if (companyId !== null) queue = queue.eq('company_id', companyId)
+    const { data, error, count } = await queue
+    if (error || !data || count == null) throw Error('review_count_unavailable')
+    const result: ReportStarts = { items:[], page, total:count, hasMore:start + size < count, incomplete:false }
+    if (!data.length) return result
+    // The review store has no composite message FK. Verify the actual source
+    // before showing a link, including in the all-companies platform view.
+    const ids = data.flatMap(row => row.ediel_message_id ? [row.ediel_message_id] : [])
+    if (!ids.length) return { ...result, incomplete:true }
+    let sources = supabaseService.from('ediel_messages').select('id,company_id,environment')
+      .in('id', ids).eq('direction','inbound').eq('message_family','PRODAT').eq('message_code','Z14')
+    if (companyId !== null) sources = sources.eq('company_id',companyId)
+    const messages = await sources
+    if (messages.error || !messages.data) return { ...result, incomplete:true }
+    for (const row of data) {
+      const payload = row.payload
+      const environment = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.environment : null
+      if (!row.company_id || (companyId !== null && row.company_id !== companyId)
+        || (environment !== 'test' && environment !== 'production')
+        || !messages.data.some(source => source.id === row.ediel_message_id
+          && source.company_id === row.company_id && source.environment === environment)) {
+        result.incomplete = true
+        continue
+      }
+      result.items.push({
+        id: `report-start-${row.id}`, title: `${REPORT_START_TITLE} · ${environment === 'production' ? 'Produktion' : 'Test'}`,
+        description: REPORT_START_ACTION, tone: 'warning', createdAt: row.created_at,
+        href: `/admin/ediel/messages/${row.ediel_message_id}`,
+      })
+    }
+    return result
+  } catch {
+    return { items:[], page, total:null, hasMore:false, incomplete:true }
+  }
+}
+
 export async function buildEdielControlTowerOperationsSummary(params: {
+  reportStartPage?: number
   companyId: string | null
   scope: 'platform' | 'tenant'
 }): Promise<EdielControlTowerOperationsSummary> {
@@ -327,6 +383,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     recentFailedMessages,
     recentFailedEvents,
     recentAudit,
+    reportStarts,
   ] = await Promise.all([
     safeCount('ediel_messages', companyId),
     safeCount('ediel_messages', companyId, [{ column: 'status', value: 'failed' }]),
@@ -400,6 +457,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
       filters: [{ column: 'entity_type', op: 'ilike', value: '%ediel%' }],
       limit: 8,
     }),
+    params.scope === 'platform' ? listReportStarts(companyId, params.reportStartPage) : null,
   ])
 
   const ackOverdue = overdueViewCount
@@ -611,6 +669,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     metrics,
     monitors,
     readiness,
+    reportStarts,
     incidents: [
       ...recentFailedMessages.map(messageIncident),
       ...recentFailedEvents.map(row => eventIncident(row, incidentCounts)),

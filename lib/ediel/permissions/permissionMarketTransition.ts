@@ -1,3 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
+import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalContext'
+import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import { REPORT_START_ACTION, REPORT_START_ISSUE, REPORT_START_TITLE, reportStartScopes } from './reportStartReview'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { SourceObjectScope } from '@/lib/ediel/sources/sourceOwnerWire'
@@ -70,6 +74,44 @@ function nativePartition(result: Record<string, unknown>, sourceMessageId: strin
     sourceMessageId, sourceCode: sourceCode as 'Z14' | 'Z15', canonicalAssessmentId: result.canonicalAssessmentId, sourcePayloadHash: result.sourcePayloadHash }
 }
 
+// The RPC, including its replay path, verifies company, execution authority,
+// original message and hash. Only a scoped disposition from that RPC can
+// project an internal task. The durable partition remains authoritative.
+async function projectReportStartReview(companyId: string, partition: Partial<PermissionMarketTransitionResult>) {
+  const held = reportStartScopes(partition)
+  if (!held.length) return
+  const { sourceMessageId, sourcePayloadHash, canonicalAssessmentId } = partition
+  if (!sourceMessageId || !canonicalAssessmentId || !sourcePayloadHash || held.some(item => !uuid(item.permissionId))) {
+    throw Error('ediel_report_start_review_scope_invalid')
+  }
+  const legal = await requireEdielInboundLegalContext(companyId, sourceMessageId)
+  if (legal.companyId !== companyId || legal.direction !== 'inbound' || legal.basisKind !== 'observed_source_persistence'
+    || legal.actorRole !== 'energy_service_company' || !['production', 'test'].includes(legal.environment)) {
+    throw Error('ediel_report_start_review_scope_invalid')
+  }
+  await requireCompanyOperationalForWrites(companyId)
+  const payload = {
+    version: 1, rule: 'T.05', owner: 'Tillståndsansvarig', environment: legal.environment,
+    canonicalAssessmentId, sourcePayloadHash, held,
+    // Receipt by the legal addressee cannot be inferred from local import,
+    // processing time or task creation. Never restart KQ7 on replay.
+    deadlineRule: 'KQ7', k02: null, dueAt: null,
+  }
+  const { error } = await supabaseService.from('ediel_manual_review_items').upsert({
+    company_id: companyId, ediel_message_id: sourceMessageId, issue_type: REPORT_START_ISSUE,
+    title: REPORT_START_TITLE, description: REPORT_START_ACTION, status: 'open', payload,
+  }, { onConflict: 'ediel_message_id,issue_type', ignoreDuplicates: true })
+  if (error) throw Error('ediel_report_start_review_persistence_failed')
+  // An existing resolved item stays resolved. Check that a uniqueness conflict
+  // actually belongs to this exact company, receipt and physical scope set.
+  const saved = await supabaseService.from('ediel_manual_review_items').select('payload')
+    .eq('company_id', companyId).eq('ediel_message_id', sourceMessageId)
+    .eq('issue_type', REPORT_START_ISSUE).maybeSingle()
+  if (saved.error || !isDeepStrictEqual(saved.data?.payload, payload)) {
+    throw Error('ediel_report_start_review_persistence_failed')
+  }
+}
+
 /** All consumers, including operator-selected messages, use the same durable
  * source executor. No caller-provided status, date, actor or object is evidence. */
 export async function applyPermissionMarketSource(params: {
@@ -90,9 +132,28 @@ export async function applyPermissionMarketSource(params: {
   })
   if (error) throw error
   const result = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {}
+  const partition = nativePartition(result, params.message.id, String(params.message.message_code ?? '').toUpperCase().slice(0, 3))
+  try {
+    await projectReportStartReview(params.message.company_id, partition)
+  } catch (error) {
+    // Committed siblings retain their own ACK path. An operator can replay
+    // the same receipt to repair only the missing review projection.
+    if (!result.applied && !partition.manifest?.some(entry => entry.status === 'rejected')) throw error
+    try {
+      const { createEdielMessageEvent } = await import('@/lib/ediel/db')
+      await createEdielMessageEvent({
+        actorUserId: params.actorUserId, edielMessageId: params.message.id,
+        eventType: 'manual_note', eventStatus: 'warning',
+        message: 'Granskningsuppgiften för F302 kunde inte verifieras. Kontrollera spärrade anläggningar och läs om det sparade resultatet.',
+        payload: { rule: 'T.05', reviewProjection: 'unverified' },
+      })
+    } catch {
+      console.warn('ediel_report_start_review_warning_unavailable')
+    }
+  }
   return { applied: result.applied === true, permissionId: typeof result.permissionId === 'string' ? result.permissionId : null,
     status: typeof result.status === 'string' ? result.status : null, reason: typeof result.reason === 'string' ? result.reason : null,
-    idempotent: result.idempotent === true, ...nativePartition(result, params.message.id, String(params.message.message_code ?? '').toUpperCase().slice(0, 3)) }
+    idempotent: result.idempotent === true, ...partition }
 }
 
 /** Advance only an already source-approved end timestamp. Never fabricates a

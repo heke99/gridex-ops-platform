@@ -211,7 +211,13 @@ function IncidentList({ title, items }: { title: string; items: EdielOpsIncident
   )
 }
 
-export default async function EdielControlTowerPage() {
+function reviewPageHref(page: number) {
+  return `/admin/ediel/control-tower?reportStartPage=${page}#rapportstart`
+}
+
+export default async function EdielControlTowerPage({ searchParams }: {
+  searchParams: Promise<{ reportStartPage?: string | string[] }>
+}) {
   // Technical Ediel diagnostics (ACK chains, duplicates, route blockers) are a
   // platform surface. Tenant operators work from the business views
   // (work queue, customer card, /admin/messages) and never see raw
@@ -221,6 +227,8 @@ export default async function EdielControlTowerPage() {
   const tenantScope = await resolveAdminTenantReadScope(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const companyId = tenantScope.companyId
+  const requested = (await searchParams).reportStartPage
+  const reportStartPage = typeof requested === 'string' && /^[1-9][0-9]{0,5}$/.test(requested) ? Number(requested) : 1
 
   const [
     totalMessages,
@@ -264,11 +272,13 @@ export default async function EdielControlTowerPage() {
       'updated_at'
     ),
     buildEdielControlTowerOperationsSummary({
+      reportStartPage,
       companyId,
       scope: tenantScope.isPlatformAdmin ? 'platform' : 'tenant',
     }),
   ])
 
+  const reviews = operations.reportStarts
   const engineStatus = getEdielOperationsEngineStatus()
   const workspaceName = tenantScope.isPlatformAdmin
     ? 'Gridex Platform'
@@ -425,6 +435,23 @@ export default async function EdielControlTowerPage() {
             ) : null}
           </aside>
         </section>
+
+        {reviews && (reviews.total !== 0 || reviews.page > 1) ? (
+          <section id="rapportstart" aria-label="Granskning av rapportstart" className="scroll-mt-24 space-y-3">
+            {reviews.incomplete ? <p role="status" className="rounded-xl bg-amber-50 p-4 text-amber-950">
+              Hela granskningskön kunde inte verifieras. Kontrollera källmeddelandena innan du går vidare.
+            </p> : null}
+            {reviews.items.length ? <IncidentList title={`Rapportstart för Z14V · ${reviews.total === 1 ? '1 öppet ärende' : `${reviews.total} öppna ärenden`}`} items={reviews.items} />
+              : !reviews.incomplete ? <p>Det finns inga fler ärenden på denna sida.</p> : null}
+            {reviews.page > 1 || reviews.hasMore ? (
+              <nav aria-label="Sidor med granskningsärenden" className="flex flex-wrap items-center gap-4 text-sm">
+                {reviews.page > 1 ? <Link className="rounded p-2 underline focus-visible:ring-2" href={reviewPageHref(reviews.page - 1)}>Föregående sida</Link> : null}
+                <span aria-current="page">Sida {reviews.page}</span>
+                {reviews.hasMore ? <Link className="rounded p-2 underline focus-visible:ring-2" href={reviewPageHref(reviews.page + 1)}>Nästa sida</Link> : null}
+              </nav>
+            ) : null}
+          </section>
+        ) : null}
 
         <section className="grid gap-6 xl:grid-cols-2">
           <IncidentList title="Driftincidenter" items={operations.incidents} />

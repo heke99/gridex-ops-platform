@@ -15,3 +15,37 @@ describe('protected timing DTO verification with the actual canonical calendar; 
  it('preserves the separate Z18 termination owner',()=>expect(()=>assertCapturedServiceRequestTiming({...original,code:'Z18',requestTiming:undefined})).not.toThrow())
  it('accepts strict original DSO calendar dates, excluding guessed timestamps and impossible dates',()=>{const terms=serviceEvidenceArchiveSchema.shape.terms;expect(terms.parse({valid_from:'2000-01-01T00:00:00Z',valid_to:null,permission_network_contract_start:'2026-03-29',permission_network_contract_end:null}).permission_network_contract_start).toBe('2026-03-29');for(const value of ['2026-02-30','03/29/2026','2026-03-29T00:00:00Z'])expect(()=>terms.parse({valid_from:'2000-01-01T00:00:00Z',valid_to:null,permission_network_contract_start:value})).toThrow()})
 })
+
+describe('Z13 while the grid owner has not confirmed the network start', () => {
+  const unknownStart = { ...original.requestTiming, networkStart: null }
+  const check = (requestTiming: unknown, reportStart = '2026-03-28T23:00:00Z',
+    reportEnd: string | null = null, mode: 'V' | 'VH' = 'V') =>
+    assertCapturedServiceRequestTiming({ ...original, requestTiming, mode, objects: [{ reportStart, reportEnd }] })
+
+  it('accepts explicit null only in an otherwise complete protected timing proof', () => {
+    expect(() => check(unknownStart)).not.toThrow()
+    expect(() => check({ ...unknownStart, networkStart: undefined })).toThrow()
+    expect(() => check({ ...unknownStart, networkStart: '' })).toThrow()
+    expect(() => check({ ...unknownStart, reviewId: null })).toThrow()
+    expect(() => check({ ...unknownStart, scopeBasisVersion: 2 })).toThrow('timing_scope_mismatch')
+    expect(() => check({ ...unknownStart, networkStartFromGridConfirmation: true })).toThrow()
+  })
+
+  it('keeps the fixed UTC+1 three-year boundary and any independently known bounds', () => {
+    expect(() => check(unknownStart, '2023-03-28T23:00:00Z')).not.toThrow()
+    expect(() => check(unknownStart, '2023-03-28T22:59:00Z')).toThrow('outside_captured_bounds')
+    expect(() => check({ ...unknownStart, networkEnd: '2026-03-28' })).toThrow('outside_captured_bounds')
+    expect(() => check({ ...unknownStart, networkStart: '2026-03-30' })).toThrow('outside_captured_bounds')
+  })
+
+  it('rejects a network end without a start even when the end is in the future', () => {
+    expect(() => check({ ...unknownStart, networkEnd: '2026-04-01' })).toThrow('outside_captured_bounds')
+  })
+
+  it('still requires VH to end before the captured request day', () => {
+    const start = '2026-03-26T23:00:00Z'
+    expect(() => check(unknownStart, start, '2026-03-27T23:00:00Z', 'VH')).not.toThrow()
+    expect(() => check(unknownStart, start, '2026-03-28T23:00:00Z', 'VH')).toThrow('outside_captured_bounds')
+    expect(() => check(unknownStart, start, null, 'VH')).toThrow('outside_captured_bounds')
+  })
+})
