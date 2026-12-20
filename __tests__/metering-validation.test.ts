@@ -308,3 +308,32 @@ it('does not attribute a single quantity spanning an exact period boundary', asy
   expect(result.status).toBe('complete')
   expect(result.issues).toEqual([])
 })
+
+describe('UTILTS F520 in monthly completeness', () => {
+  it.each([false, true])('separates temporary and calculated observations, estimates allowed %s', async allowEstimatedValues => {
+    const boundary = '2026-05-15T00:00:00.000Z'
+    state.tables.normalized_metering_values = [
+      value({ source_type: 'ediel_utilts', quality_status: '21', period_end: boundary, quantity_kwh: 0 }),
+      value({ source_type: 'ediel_utilts', quality_status: '56', period_start: boundary }),
+      value({ source_type: 'ediel_utilts', quality_status: '56', revision_status: 'replaced' }),
+      value({ source_type: 'ediel_utilts', quality_status: '21', company_id: 'other' }),
+    ]
+    const result = await evaluateMeteringCompletenessForMonth({
+      companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }], allowEstimatedValues,
+    })
+    expect(result.estimatedValueCount).toBe(2)
+    expect(result.issues).toMatchObject([{
+      code: 'metering_estimated', severity: allowEstimatedValues ? 'warning' : 'blocked',
+      details: { estimated_count: 2, temporary_count: 1, calculated_count: 1 },
+    }])
+  })
+
+  it.each(['21', '56'])('leaves other importers’ code %s uninterpreted', async quality => {
+    state.tables.normalized_metering_values = [value({ source_type: 'manual', quality_status: quality })]
+    const result = await evaluateMeteringCompletenessForMonth({
+      companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }],
+    })
+    expect(result.estimatedValueCount).toBe(0)
+    expect(result.issues).toEqual([])
+  })
+})

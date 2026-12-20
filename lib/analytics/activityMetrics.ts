@@ -126,6 +126,47 @@ async function customerCounts(companyId: string, period: Period): Promise<Metric
   }
 }
 
+// Count normalized observations, not the source links. The same observation
+// can have multiple deliveries. Keep the primary contract and the linked
+// inbound source in the same production scope. No payload leaves PostgREST.
+async function countE66Quality(companyId: string, period: Period, code: '21' | '56'): Promise<number | null> {
+  if (!/^[a-zA-Z0-9-]+$/.test(companyId)) return null
+  try {
+    const { error, count } = await tenantSelect(
+      companyId,
+      'normalized_metering_values',
+      'id,links:metering_value_sources!metering_value_sources_normalized_metering_value_id_fkey!inner(' +
+        'source:ediel_messages!metering_value_sources_source_ediel_message_id_fkey!inner(id))',
+      { head: true, count: 'exact' },
+    )
+      .gte('period_start', period.start)
+      .lt('period_start', period.end)
+      .eq('revision_status', 'current')
+      .neq('status', 'quarantined')
+      .eq('quality_status', code)
+      .eq('unit', 'kWh')
+      .eq('source_type', 'ediel_utilts')
+      .eq('raw_payload->consumptionContract->>companyId', companyId)
+      .eq('raw_payload->consumptionContract->>environment', 'production')
+      .eq('raw_payload->consumptionContract->>messageCode', 'E66')
+      .eq('raw_payload->consumptionContract->>seriesKind', 'actual')
+      .eq('raw_payload->consumptionContract->metering->>capability', 'write')
+      .eq('links.company_id', companyId)
+      .eq('links.source_type', 'ediel_utilts')
+      .eq('links.source.company_id', companyId)
+      .eq('links.source.environment', 'production')
+      .eq('links.source.test_flag', 0)
+      .eq('links.source.direction', 'inbound')
+      .eq('links.source.message_family', 'UTILTS')
+      .eq('links.source.message_code', 'E66')
+      .or('resolved_company_id.is.null,resolved_company_id.eq.' + companyId, { referencedTable: 'links.source' })
+    if (!error && count !== null && Number.isSafeInteger(count) && count >= 0) return count
+  } catch {
+    return null
+  }
+  return null
+}
+
 // Server only. Pass a company from the authenticated portfolio scope, never a request parameter.
 export async function readActivityMetrics(
   companyId: string,
@@ -191,7 +232,9 @@ export async function readActivityMetrics(
     }
     return null
   }
-  const [customers, signings, points, counts] = await Promise.all([
+  const [temporary, calculated, customers, signings, points, counts] = await Promise.all([
+    countE66Quality(companyId, period, '21'),
+    countE66Quality(companyId, period, '56'),
     customerCounts(companyId, period),
     firstSignatures(companyId, period),
     pointCounts(),
@@ -205,10 +248,18 @@ export async function readActivityMetrics(
       return [key, null] as const
     }),
   ])
+  const metrics: Metric = Object.fromEntries(counts)
+  // The text statuses and the two numeric wire codes are mutually exclusive.
+  const key = 'Preliminära eller beräknade mätvärden'
+  const legacy = metrics[key]
+  const total = legacy == null || temporary === null || calculated === null ? null : legacy + temporary + calculated
+  metrics[key] = Number.isSafeInteger(total) ? total : null
   return {
     ...customers,
     'Nya kunder vid första signering': signings,
     'Unika mätpunkter med mätvärden': points,
-    ...Object.fromEntries(counts),
+    ...metrics,
+    'Varav temporära E66-värden (21)': temporary,
+    'Varav fastställda beräknade E66-värden (56)': calculated,
   }
 }

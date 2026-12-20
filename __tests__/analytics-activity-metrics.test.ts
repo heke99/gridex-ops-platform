@@ -35,6 +35,11 @@ beforeEach(() => {
       },
       or(condition: string) {
         const accepted = condition.split(',').map((part) => part.replace(/^quality_status\.ilike\./, ''))
+        if (condition.startsWith('resolved_company_id.')) {
+          expect(condition).toBe('resolved_company_id.is.null,resolved_company_id.eq.' + companyId)
+          rows = rows.filter(r => r['links.source.resolved_company_id'] == null || r['links.source.resolved_company_id'] === companyId)
+          return query
+        }
         rows = rows.filter((r) => accepted.includes(String(r.quality_status).toLowerCase()))
         return query
       },
@@ -140,6 +145,58 @@ it('counts only current non-quarantined values using the exclusive end across th
     'Bevakningsdygn per mätpunkt under perioden, öppna nu': 3,
   })
   expect(select).toHaveBeenCalledWith('A', 'normalized_metering_values', 'id', { head: true, count: 'exact' })
+})
+
+it('counts current E66 energy observations once in the total and separates temporary from calculated values', async () => {
+  const meter = {
+    company_id: 'A', revision_status: 'current', status: 'stored', period_start: period.start,
+    source_type: 'ediel_utilts', unit: 'kWh', quality_status: '21',
+    'raw_payload->consumptionContract->>companyId': 'A',
+    'raw_payload->consumptionContract->>environment': 'production',
+    'raw_payload->consumptionContract->>messageCode': 'E66',
+    'raw_payload->consumptionContract->>seriesKind': 'actual',
+    'raw_payload->consumptionContract->metering->>capability': 'write',
+    'links.company_id': 'A', 'links.source_type': 'ediel_utilts', 'links.source.company_id': 'A',
+    'links.source.environment': 'production', 'links.source.test_flag': 0, 'links.source.direction': 'inbound',
+    'links.source.message_family': 'UTILTS', 'links.source.message_code': 'E66',
+  }
+  tables.normalized_metering_values = [
+    meter,
+    { ...meter, quality_status: '56', 'links.source.resolved_company_id': 'A', revision_number: 2 },
+    { ...meter, quality_status: '56', quantity_kwh: 0 },
+    { ...meter, source_type: 'manual', quality_status: 'ESTIMATED' },
+    ...[null, '46', '113', '125'].map(quality_status => ({ ...meter, quality_status })),
+    ...Object.entries({
+      company_id: 'B', status: 'quarantined', revision_status: 'replaced', period_start: period.end,
+      source_type: 'manual', unit: 'kW', 'links.company_id': 'B', 'links.source_type': 'manual',
+      'links.source.company_id': 'B', 'links.source.resolved_company_id': 'B', 'links.source.test_flag': 1,
+      'links.source.environment': 'test', 'links.source.direction': 'outbound',
+      'links.source.message_family': 'PRODAT', 'links.source.message_code': 'S07',
+      'raw_payload->consumptionContract->>companyId': 'B',
+      'raw_payload->consumptionContract->>environment': 'test',
+      'raw_payload->consumptionContract->>seriesKind': 'forecast',
+      'raw_payload->consumptionContract->>messageCode': 'S02',
+      'raw_payload->consumptionContract->metering->>capability': 'skip',
+    }).map(([field, value]) => ({ ...meter, [field]: value })),
+  ]
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Preliminära eller beräknade mätvärden': 4,
+    'Varav temporära E66-värden (21)': 1,
+    'Varav fastställda beräknade E66-värden (56)': 2,
+  })
+  expect(select).toHaveBeenCalledWith('A', 'normalized_metering_values',
+    'id,links:metering_value_sources!metering_value_sources_normalized_metering_value_id_fkey!inner(' +
+    'source:ediel_messages!metering_value_sources_source_ediel_message_id_fkey!inner(id))',
+    { head: true, count: 'exact' })
+})
+
+it('withholds the combined metric when E66 evidence cannot be counted', async () => {
+  failure = 'normalized_metering_values'
+  expect(await readActivityMetrics('A', period)).toMatchObject({
+    'Preliminära eller beräknade mätvärden': null,
+    'Varav temporära E66-värden (21)': null,
+    'Varav fastställda beräknade E66-värden (56)': null,
+  })
 })
 
 it('separates recorded events from current statuses and excludes other companies', async () => {
