@@ -115,6 +115,11 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const jobPayload = record(job.payload)
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
   const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  // Plan §11 (phase 1): a switch request in an active status must name its
+  // exact contract (gridex_guard_supplier_switch_dispatch raises
+  // supplier_switch_exact_contract_required otherwise). The job's contract is
+  // the one that was signed (customer_contracts_signed_operation_v1), read by
+  // the same rule as above; no contract is guessed when the payload has none.
   const request = existing ?? await createSupplierSwitchRequest(supabaseService, {
     readiness,
     site,
@@ -122,6 +127,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     requestType,
     requestedStartDate,
     companyId: job.company_id,
+    contractId: payloadContractId(job.payload),
     automationOrigin: 'customer_operation_job',
     automationKey: `customer-operation:${job.customer_id}:${siteId}:${candidate.id}`,
   })
