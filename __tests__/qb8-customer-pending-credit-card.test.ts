@@ -92,7 +92,17 @@ describe('QB8-2 kredit till nästa faktura på kundkortet', () => {
     io.rows.set(`${companyA}/${customer}`, [{ ...pending, deductible: false }, done])
     const html = await render({ companyId: companyA })
     expect(html).toMatch(/customer-pending-credit-total">0,00 kr</)
-    expect(html).toContain('Dras inte av automatiskt (originalfakturan skickades varken via Capway eller i en fakturafil)')
+    // QB21: every delivery path deducts; only an original without a confirmed send (or credited by the provider) waits.
+    expect(html).toContain('Väntar: originalfakturan har inget bekräftat utskick eller krediterades hos fakturaleverantören')
+    expect(html).not.toMatch(/Capway eller i en fakturafil|Dras inte av/)
+  })
+
+  it('QB21: visar att en avräkning frigjordes för att Capway avvisade försäljningen', async () => {
+    io.rows.set(`${companyA}/${customer}`, [{ ...pending, allocations: [{ targetInvoiceId: next, targetInvoiceNumber: 'F-1002',
+      amountIncVat: '355.00', allocatedAt: '2026-12-15T09:00:00+00:00', releasedAt: '2026-12-15T10:00:00+00:00',
+      releaseReason: 'capway_create_rejected' }] }])
+    const html = await render({ companyId: companyA })
+    expect(html).toContain('Frigjord 2026-12-15: 355,00 kr från faktura F-1002 (avvisad av Capway, inte skickad)')
   })
 
   it('visar ett läsfel eller en ej driftsatt läsfunktion i kortet utan att visa ett delvis saldo', async () => {
@@ -114,6 +124,8 @@ describe('QB8-2 kredit till nästa faktura på kundkortet', () => {
     ['negativt kvar', { remaining_inc_vat: '-1.00' }],
     ['ogiltig avräkning', { allocations: [{ targetInvoiceId: 'x', amountIncVat: '1.00', allocatedAt: '2026-12-01T00:00:00Z', releasedAt: null }] }],
     ['saknad automatikflagga', { deductible: null }],
+    ['okänt skäl till frigörelse', { allocations: [{ targetInvoiceId: next, amountIncVat: '1.00', allocatedAt: '2026-12-01T00:00:00Z',
+      releasedAt: '2026-12-02T00:00:00Z', releaseReason: 'other' }] }],
   ])('läser inte en rad med %s', (_case, change) => {
     expect(parseCustomerCreditBalanceRow({ ...pending, ...change })).toBeNull()
   })

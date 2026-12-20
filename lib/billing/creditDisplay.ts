@@ -7,6 +7,8 @@ import { formatInvoiceMoney } from '@/lib/format/money'
 //   * the credit is shown on the invoice where it is deducted: one "Avdrag" line per credit note and the
 //     amount to pay ("Att betala");
 //   * a credit note on an invoice with deductions is capped at that invoice's amount to pay.
+// QB21 (owner decision 2026-12-20): every credit note on a sent invoice is deducted on the next invoice on every
+// delivery path (Capway direct and sale, the neutral invoice file, Nordfin), whichever path the original went.
 
 export const AMOUNT_TO_PAY_LABEL = 'Att betala'
 export const INVOICE_AMOUNT_LABEL = 'Fakturabelopp'
@@ -67,19 +69,27 @@ export function creditCapExceededMessage(maxIncVat: number | null, currency?: st
   return `${base} Högst ${formatInvoiceMoney(maxIncVat, currency)} kan krediteras.`
 }
 
-/** Status of a credit note on the customer card. */
+/**
+ * Status of a credit note on the customer card. Every path deducts (QB21); a note is only held when its original
+ * invoice has no confirmed send, or the invoice provider itself credited it, so the customer was never charged
+ * there or already got the credit.
+ */
 export function pendingCreditStatusText(note: { remainingIncVat: number; deductedIncVat: number; deductible: boolean }): string {
   if (note.remainingIncVat <= 0) return 'Helt avdragen'
-  if (!note.deductible) return 'Dras inte av automatiskt (originalfakturan skickades varken via Capway eller i en fakturafil)'
+  if (!note.deductible) return 'Väntar: originalfakturan har inget bekräftat utskick eller krediterades hos fakturaleverantören'
   return note.deductedIncVat > 0 ? 'Delvis avdragen, resten dras på nästa faktura' : 'Dras på nästa faktura'
 }
 
+/** Why a deduction was released: the target invoice was cancelled, or Capway rejected the sale (QB21). */
+export type CreditReleaseReason = 'target_invoice_cancelled' | 'target_item_cancelled' | 'capway_create_rejected'
+
 /** One deduction of a credit note on the customer card, with the invoice it was deducted on. */
 export function pendingCreditAllocationText(allocation: {
-  targetInvoiceNumber: string | null; amountIncVat: number; date: string; released: boolean
+  targetInvoiceNumber: string | null; amountIncVat: number; date: string; released: boolean; releaseReason?: CreditReleaseReason | null
 }, currency?: string | null): string {
   const invoice = allocation.targetInvoiceNumber ?? 'utan nummer'
+  const why = allocation.releaseReason === 'capway_create_rejected' ? 'avvisad av Capway, inte skickad' : 'makulerad'
   return allocation.released
-    ? `Frigjord ${allocation.date}: ${formatInvoiceMoney(allocation.amountIncVat, currency)} från faktura ${invoice} (makulerad)`
+    ? `Frigjord ${allocation.date}: ${formatInvoiceMoney(allocation.amountIncVat, currency)} från faktura ${invoice} (${why})`
     : `Avdragen ${allocation.date}: ${formatInvoiceMoney(allocation.amountIncVat, currency)} på faktura ${invoice}`
 }

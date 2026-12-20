@@ -31,7 +31,8 @@ const ids = vi.hoisted(() => ({
 }))
 const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), rawSettings: {} as Record<string, unknown>,
   payloads: [] as Array<{ paymentConditionDays: number; dueDate: string; invoiceDate: string; delivery?: Record<string, unknown>; creditDeductions?: unknown[] }>,
-  creditDeductions: [] as unknown[], creditDeductionReads: [] as unknown[], directReservations: [] as string[], directReservationError: null as string | null }))
+  creditDeductions: [] as unknown[], creditDeductionReads: [] as unknown[], directReservations: [] as string[], directReservationError: null as string | null,
+  purchaseReservations: [] as Record<string, unknown>[], creditReleases: [] as Record<string, unknown>[], releaseRefused: false }))
 
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -162,6 +163,24 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     expect(enteredPhases.has('direct')).toBe(false)
     enteredPhases.add('direct')
     return Response.json(entryIds.direct)
+  }
+  // QB21: the sale path with deducted credit notes reserves the create through the allocating reservation.
+  if (url.pathname === '/rest/v1/rpc/gridex_reserve_purchase_capway_invoice_v1') {
+    const body = JSON.parse(String(init?.body)) as Row
+    port.purchaseReservations.push(body)
+    expect(body).toMatchObject({ p_company: ids.company, p_item: ids.item, p_invoice: ids.invoice, p_run: ids.run,
+      p_actor: ids.actor, p_lease: lockToken, p_provider_key: providerKey,
+      p_wire_body: JSON.stringify([{ externalReferenceCode: 'invoice-dispatch-proof' }]) })
+    if (enteredPhases.has('create')) return Response.json({ code: '23514', message: 'capway_dispatch_previous_effect_unresolved' }, { status: 400 })
+    enteredPhases.add('create')
+    return Response.json(entryIds.create)
+  }
+  if (url.pathname === '/rest/v1/rpc/gridex_release_capway_purchase_credit_v1') {
+    const body = JSON.parse(String(init?.body)) as Row
+    port.creditReleases.push(body)
+    if (port.releaseRefused) return Response.json({ code: '55000', message: 'capway_purchase_credit_release_not_allowed' }, { status: 400 })
+    Object.assign(tables.invoice_export_items[0], { status: 'needs_review', error_code: 'capway_purchase_credit_rejected' })
+    return Response.json(1)
   }
   if (url.pathname === '/rest/v1/rpc/gridex_reserve_capway_dispatch_entry_v1') {
     const body = JSON.parse(String(init?.body)) as Row
@@ -322,6 +341,11 @@ beforeEach(() => {
   port.creditDeductionReads.length = 0
   port.directReservations.length = 0
   port.directReservationError = null
+  port.purchaseReservations.length = 0
+  port.creditReleases.length = 0
+  port.releaseRefused = false
+  createRejectStatus = null
+  purchaseRejectStatus = null
   for (const key of Object.keys(port.rawSettings)) delete port.rawSettings[key]
   port.fetch.mockReset().mockImplementation(databasePort)
   port.requireAccess.mockReset().mockResolvedValue({ guard: { userId: ids.actor } })
@@ -339,6 +363,8 @@ afterEach(() => {
 })
 
 let partnerAcceptedCreate: boolean
+let createRejectStatus: number | null
+let purchaseRejectStatus: number | null
 let losesPurchaseResponse: boolean
 const providerCalls: Array<{ method: string; path: string }> = []
 const observedPurchaseReceipts: Row[] = []
@@ -355,12 +381,14 @@ async function partnerPort(input: RequestInfo | URL, init?: RequestInit): Promis
   }
   if (url.pathname === '/v1/Invoices' && method === 'PUT') {
     expect(new Headers(init?.headers).get('idempotency-key')).toBe(providerKey)
+    if (createRejectStatus !== null) return Response.json({ title: 'synthetic rejection' }, { status: createRejectStatus })
     partnerAcceptedCreate = true
     return Response.json({ invoiceGuids: [ids.partner] }, { status: 201 })
   }
   if (url.pathname === `/v1/Invoices/${ids.partner}/Purchase` && method === 'POST') {
     observedPurchaseReceipts.push(structuredClone(tables.invoice_export_items[0]))
     if (losesPurchaseResponse) throw new TypeError('synthetic lost purchase response')
+    if (purchaseRejectStatus !== null) return Response.json({ title: 'synthetic purchase rejection' }, { status: purchaseRejectStatus })
     if (changesCheckpointBeforeFinalize) {
       const response = tables.invoice_export_items[0].response_payload as Row
       const checkpoint = response[checkpointField] as Row | undefined
@@ -1005,11 +1033,77 @@ it('does not send when the deductions changed before the reservation', async () 
   expect(tables.invoice_export_items[0].status).not.toBe('sent')
 })
 
-it('never reads or deducts credit notes on the purchase path', async () => {
+// masterplan: QB21 (owner decision 2026-12-20). The sale path deducts like the direct path: the credit rows go in
+// the create request, the allocating sale reservation checks them, and a rejection fails closed.
+it('deducts credit notes on the sale path and reserves the create through the allocating sale reservation', async () => {
   port.creditDeductions = [deduction]
-  await send()
-  expect(port.creditDeductionReads).toEqual([])
-  expect(port.payloads.every(payload => (payload.creditDeductions ?? []).length === 0)).toBe(true)
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.creditDeductionReads).toEqual([{ p_company: ids.company, p_invoice: ids.invoice }])
+  expect(port.payloads[0].creditDeductions).toEqual([expect.objectContaining({ creditNumber: 'KR-000001', amountIncVat: '-125.00' })])
+  expect(port.purchaseReservations).toHaveLength(1)
+  // The reserved request hash is the exact wire body's, as on the direct path.
+  const wire = JSON.stringify([{ externalReferenceCode: 'invoice-dispatch-proof' }])
+  const { createHash } = await import('node:crypto')
+  expect(port.purchaseReservations[0].p_request_hash).toBe(createHash('sha256').update(wire, 'utf8').digest('hex'))
+  expect(purchaseCommands()).toHaveLength(1)
+  expect(tables.invoice_export_items[0].status).toBe('sent')
+  expect(port.creditReleases).toEqual([])
+})
+
+it('keeps the canonical create reservation on the sale path when there is nothing to deduct', async () => {
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.purchaseReservations).toEqual([])
+  expect(port.payloads[0].creditDeductions).toEqual([])
+})
+
+it('fails closed when Capway rejects the sale with credit rows: releases the deduction and never buys', async () => {
+  port.creditDeductions = [deduction]
+  createRejectStatus = 422
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, failed: 1, results: [{
+    status: 'needs_review', errorCode: 'capway_purchase_credit_rejected',
+    error: expect.stringContaining('Avdraget är frigjort'),
+  }] } })
+  expect(port.creditReleases).toEqual([{ p_company: ids.company, p_item: ids.item, p_entry: entryIds.create, p_lease: lockToken,
+    p_http_status: 422, p_message: expect.stringContaining('inte såld') }])
+  expect(purchaseCommands()).toHaveLength(0)
+  expect(tables.invoice_export_items[0].status).toBe('needs_review')
+  expect(tables.customer_invoices[0].status).toBe('draft')
+})
+
+it('releases nothing on an uncertain create outcome or when the database refuses the release', async () => {
+  port.creditDeductions = [deduction]
+  createRejectStatus = 503
+  await expect((await send()).json()).resolves.toMatchObject({ data: { results: [{ errorCode: 'provider_create_acceptance_unconfirmed' }] } })
+  expect(port.creditReleases).toEqual([])
+  expect(purchaseCommands()).toHaveLength(0)
+
+  tables = seedRows()
+  enteredPhases.clear()
+  createRejectStatus = 400
+  port.releaseRefused = true
+  await expect((await send()).json()).resolves.toMatchObject({ data: { results: [{ errorCode: 'provider_create_acceptance_unconfirmed' }] } })
+  expect(port.creditReleases).toHaveLength(1)
+  expect(purchaseCommands()).toHaveLength(0)
+})
+
+it('keeps the deduction on the invoice Capway holds when Capway rejects the purchase itself', async () => {
+  port.creditDeductions = [deduction]
+  purchaseRejectStatus = 400
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, results: [{
+    status: 'needs_review', errorCode: 'capway_purchase_rejected_with_credit', error: expect.stringContaining('inte såld'),
+  }] } })
+  expect(port.creditReleases).toEqual([])
+  expect(tables.invoice_export_items[0].status).toBe('needs_review')
+})
+
+it('holds a sale with credit notes before any partner call when the connection does not send credit rows', async () => {
+  port.creditDeductions = [deduction]
+  port.rawSettings.purchase_credit_rows = false
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 0, results: [{
+    status: 'configuration_error', errorCode: 'capway_purchase_credit_not_supported',
+  }] } })
+  expect(providerCalls).toHaveLength(0)
+  expect(port.purchaseReservations).toEqual([])
 })
 
 it('stops the run before any partner call when the deduction list does not add up', async () => {

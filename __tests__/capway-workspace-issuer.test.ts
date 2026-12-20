@@ -170,6 +170,8 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
   })
   due.mockResolvedValue('2027-01-28')
   send.mockResolvedValue({ reconciled: true })
+  // QB21: the sale path reads the credit deductions too; nothing is due here.
+  rpc.mockImplementation(async (name: string) => name === 'gridex_capway_credit_deductions_v2' ? { data: [], error: null } : {})
   const dispatch = () => sendApprovedInvoiceExportRun({ companyId: workspace.id, exportRunId: 'run', actorUserId: 'actor' })
   eq.mockResolvedValueOnce({ data: [workspace], count: 1 })
   await expect(dispatch()).rejects.toThrow('juridisk ägare')

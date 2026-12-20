@@ -17,6 +17,17 @@ import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { loadCapwayCreditDeductions } from '@/lib/integrations/billing/capway/creditDeductions'
+import {
+  CAPWAY_PURCHASE_CREDIT_HELD,
+  CAPWAY_PURCHASE_CREDIT_HELD_MESSAGE,
+  CAPWAY_PURCHASE_CREDIT_REJECTED,
+  CAPWAY_PURCHASE_CREDIT_REJECTED_MESSAGE,
+  CAPWAY_PURCHASE_REJECTED_WITH_CREDIT,
+  CAPWAY_PURCHASE_REJECTED_WITH_CREDIT_MESSAGE,
+  capwayPurchaseSendsCreditRows,
+  definitiveCapwayRejection,
+  releaseRejectedPurchaseCredit,
+} from '@/lib/integrations/billing/capway/purchaseCreditDeductions'
 import { capwaySeller } from '@/lib/integrations/billing/capway/seller'
 import { capwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 import { frozenInvoiceDeliveryMethod, readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
@@ -494,9 +505,13 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
       // FK-04: invoice date and due date are the Swedish send day and the recorded due day, also at 00–02.
       const { invoiceDate, dueDate, paymentDays } = capwayInvoiceDates({ sendInstant, sendDate, dueDay })
-      // FK-02 (B1d): credit notes on earlier Capway invoices for this customer and contract are deducted
-      // here. Only the direct path settles them; the purchase path leaves them for a later invoice.
-      const creditDeductions = purchaseAfterCreate ? [] : await loadCapwayCreditDeductions(input.companyId, invoiceId)
+      // FK-02 (B1d) / QB21: credit notes on earlier sent invoices of this customer and contract are deducted
+      // here, on the direct path and on the sale path alike (owner decision 2026-12-20).
+      const creditDeductions = await loadCapwayCreditDeductions(input.companyId, invoiceId)
+      const creditOnPurchase = purchaseAfterCreate && creditDeductions.length > 0
+      if (creditOnPurchase && !capwayPurchaseSendsCreditRows(config.rawSettings)) {
+        throw new InvoiceProviderConfigError(CAPWAY_PURCHASE_CREDIT_HELD, CAPWAY_PURCHASE_CREDIT_HELD_MESSAGE)
+      }
       const payload = buildCapwayInvoicePayload({
         config,
         seller,
@@ -537,15 +552,20 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
           p_provider_key: providerKey,
           p_request_hash: options.requestHash,
         }
-        const requiresWireBody = options.phase === 'create' && !purchaseAfterCreate
+        const requiresWireBody = options.phase === 'create' && (!purchaseAfterCreate || creditOnPurchase)
         const wireBody = options.wireBody
         if (requiresWireBody && !wireBody) throw new CapwayEntryUnavailable('capway_direct_invoice_request_unconfirmed')
         // FK-02/QB6-5: v3 re-derives the deductions, checks the credit rows in the wire body and allocates
-        // each used (part of a) credit row to this invoice exactly once.
+        // each used (part of a) credit row to this invoice exactly once. QB21: the sale path does the same
+        // through gridex_reserve_purchase_capway_invoice_v1 (not in the generated types yet).
         const directReservation = creditDeductions.length > 0
           ? 'gridex_reserve_direct_capway_invoice_v3' as const : 'gridex_reserve_direct_capway_invoice_v1' as const
+        const purchaseReservation = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Row) =>
+          PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
         const { data, error } = requiresWireBody && wireBody
-          ? await supabaseService.rpc(directReservation, { ...required, p_wire_body: wireBody })
+          ? creditOnPurchase
+            ? await purchaseReservation('gridex_reserve_purchase_capway_invoice_v1', { ...required, p_wire_body: wireBody })
+            : await supabaseService.rpc(directReservation, { ...required, p_wire_body: wireBody })
           : await supabaseService.rpc('gridex_reserve_capway_dispatch_entry_v1', {
             ...required, p_phase: options.phase, p_target_guid: options.targetGuid ?? null,
           })
@@ -597,7 +617,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         const response = await client.createInvoices([payload], providerKey, async wireBody => {
           const wireHash = wireBody ? createHash('sha256').update(wireBody, 'utf8').digest('hex') : null
           createEntry = await getEntry({ phase: 'create', updatedAt: text(context.item.updated_at),
-            requestHash: !purchaseAfterCreate && wireHash ? wireHash : payloadHash, wireBody })
+            requestHash: (!purchaseAfterCreate || creditOnPurchase) && wireHash ? wireHash : payloadHash, wireBody })
         }, status => { directHttpStatus = status })
         // Filtered GET is an observation, not a direct acknowledgement for
         // this reserved operation. It must not begin an automatic purchase.
@@ -705,6 +725,20 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
             status: 'outbound_frozen' as const,
             errorCode: OUTBOUND_FREEZE_ERROR,
             error: 'Utgående fakturor är spärrade för bolaget.',
+          }
+        }
+        // QB21: fail closed on the sale path with deducted credit notes. A definitive rejection of the create
+        // releases the allocation and parks the unsold invoice; a rejected purchase keeps the deduction on the
+        // invoice Capway already holds. Nothing is retried or sold without the deduction.
+        const rejectedStatus = creditOnPurchase ? definitiveCapwayRejection(error) : null
+        if (rejectedStatus !== null && purchaseReserved) {
+          return { ...purchaseReview, errorCode: CAPWAY_PURCHASE_REJECTED_WITH_CREDIT, error: CAPWAY_PURCHASE_REJECTED_WITH_CREDIT_MESSAGE }
+        }
+        if (rejectedStatus !== null && createEntry) {
+          const released = await releaseRejectedPurchaseCredit({ companyId: input.companyId, itemId: input.itemId,
+            entryId: createEntry, lockToken, httpStatus: rejectedStatus }).catch(() => false)
+          if (released) {
+            return { ...createReview, errorCode: CAPWAY_PURCHASE_CREDIT_REJECTED, error: CAPWAY_PURCHASE_CREDIT_REJECTED_MESSAGE }
           }
         }
         if (purchaseReserved) return purchaseReview

@@ -71,9 +71,10 @@ export type InvoiceFileRow = {
   /** Nordfin client id, fixed when the file is created. */
   nordfin_client_id?: string | null
   /**
-   * Row 4v (owner decision 2026-12-19): credit notes deducted on this invoice in the neutral file, exactly as
-   * the database derives them (gridex_invoice_file_credit_deductions_v1). The database allocates them when the
-   * file is created and refuses the file if they differ. `lines` and the amounts above stay the invoice's own.
+   * Row 4v (owner decision 2026-12-19) / QB21 (2026-12-20): credit notes deducted on this invoice in the neutral
+   * file and in Nordfin files, exactly as the database derives them (gridex_invoice_file_credit_deductions_v2).
+   * The database allocates them when the file is created and refuses the file if they differ. `lines` and the
+   * amounts above stay the invoice's own.
    */
   credit_deductions?: InvoiceFileCreditDeduction[]
   /**
@@ -274,12 +275,27 @@ export function invoiceFileCreditSection(raw: unknown, invoiceAmountIncVat: unkn
   return { credit_deductions: notes, credit_deducted_inc_vat: deductedOre / 100, amount_to_pay_inc_vat: (totalOre - deductedOre) / 100 }
 }
 
-async function loadInvoiceFileCreditSection(companyId: string, invoiceId: string, invoiceAmountIncVat: unknown) {
-  // Company-scoped by its arguments and callable only by the service role.
-  const { data, error } = await tenantDb(companyId).unscoped()
-    .rpc('gridex_invoice_file_credit_deductions_v1', { p_company: companyId, p_invoice: invoiceId })
+async function loadInvoiceFileCreditSection(companyId: string, invoiceId: string, invoiceAmountIncVat: unknown, provider: FileProvider) {
+  // QB21: the same derivation for the neutral file and Nordfin (20261219660000). Company-scoped by its
+  // arguments and callable only by the service role. Not in the generated types yet.
+  const db = tenantDb(companyId).unscoped()
+  const rpc = db.rpc.bind(db) as unknown as (name: string, args: Row) =>
+    PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
+  const { data, error } = await rpc('gridex_invoice_file_credit_deductions_v2', { p_company: companyId, p_invoice: invoiceId, p_provider: provider })
   if (error) creditDeductionUnreadable()
   return invoiceFileCreditSection(data, invoiceAmountIncVat)
+}
+
+/**
+ * QB21: one invoice per customer and contract in a file carries the deduction. The database allocates per row
+ * when the file is created; a second row for the same customer and contract (e.g. a reconciliation leg) would
+ * re-derive against the first row's allocation and stop the whole file. Its row carries no deduction section,
+ * so nothing is allocated for it and any rest waits for the next invoice.
+ */
+export function invoiceFileCreditKey(invoice: Row): string | null {
+  const customer = text(invoice.customer_id)
+  const contract = text(invoice.customer_contract_id) ?? text(invoice.contract_id)
+  return customer && contract ? `${customer}:${contract}` : null
 }
 
 /** Format check for a frozen invoice e-mail: one @, a dotted domain, no whitespace or control characters. */
@@ -874,6 +890,7 @@ async function prepareInvoiceFileRows(
 
   const now = input.now ?? new Date()
   const rows: InvoiceFileRow[] = []
+  const deductedFor = new Set<string>()
   // FK-10 N3: one read of the issuing company for the whole neutral file.
   const seller = selected.provider === 'file_export' ? invoiceFileSeller(await loadInvoiceCopySeller(input.companyId)) : null
   // The export run and company are the same for every item of this command (scenario 5).
@@ -949,12 +966,15 @@ async function prepareInvoiceFileRows(
       now,
       paymentDays: snapshotPaymentDays(snapshot),
     })
-    // Row 4v: credit notes on earlier invoices of this customer and contract in the neutral file are deducted
-    // here. The database derives them and allocates them once when the file is created (20261219641000).
-    if (selected.provider === 'file_export') {
-      Object.assign(row, await loadInvoiceFileCreditSection(input.companyId, invoiceId, context.invoice.amount_inc_vat))
-      if (seller) row.seller = seller
+    // Row 4v / QB21: credit notes on earlier sent invoices of this customer and contract are deducted here, in
+    // the neutral file and in Nordfin files. The database derives them and allocates them once when the file is
+    // created (20261219641000, 20261219660000).
+    const creditKey = invoiceFileCreditKey(context.invoice)
+    if (creditKey && !deductedFor.has(creditKey)) {
+      deductedFor.add(creditKey)
+      Object.assign(row, await loadInvoiceFileCreditSection(input.companyId, invoiceId, context.invoice.amount_inc_vat, selected.provider))
     }
+    if (selected.provider === 'file_export' && seller) row.seller = seller
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country
     if (row.delivery_method === 'paper' && !completePostalAddress) {
@@ -1235,7 +1255,8 @@ export function renderInvoiceFile(
     : CSV_COLUMNS
   const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
     ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => row[key]]),
-    ...(neutral && file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
+    // QB21: Nordfin's review formats show the deduction too; files without one render unchanged.
+    ...(file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
     ...(neutral && file.rows.some(row => row.seller) ? SELLER_COLUMNS : []),
   ]
   if (format === 'xlsx') {

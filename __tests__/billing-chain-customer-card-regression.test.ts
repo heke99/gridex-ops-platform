@@ -58,7 +58,8 @@ describe('canonical billing chain regression', () => {
     expect(providerSend).toBeGreaterThan(readinessGate)
     expect(createReservation).toBeGreaterThan(providerSend)
     expect(reservationCallback).toContain("createHash('sha256').update(wireBody, 'utf8').digest('hex')")
-    expect(reservationCallback).toContain('requestHash: !purchaseAfterCreate && wireHash ? wireHash : payloadHash, wireBody')
+    // QB21: the sale path with deducted credit notes also reserves the exact wire body's hash.
+    expect(reservationCallback).toContain('requestHash: (!purchaseAfterCreate || creditOnPurchase) && wireHash ? wireHash : payloadHash, wireBody')
     expect(source).toContain("rpc('gridex_reserve_capway_dispatch_entry_v1'")
     expect(source).toContain(".eq('status', 'failed_retryable')")
     expect(source).toContain("approval(item.metadata).status !== 'approved'")
