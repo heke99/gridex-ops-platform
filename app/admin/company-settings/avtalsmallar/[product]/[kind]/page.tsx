@@ -269,11 +269,11 @@ export default async function ContractTemplateEditorPage({ params, searchParams 
                         const current = shown?.versionId === version.versionId
                         return (
                           <tr key={version.versionId} className="border-b border-slate-100 align-top" data-version-id={version.versionId}>
-                            <th scope="row" className="py-2 pr-3 font-semibold">{version.versionNumber}</th>
+                            <th scope="row" className="py-2 pr-3 font-semibold tabular-nums">{version.versionNumber}</th>
                             <td className="py-2 pr-3">{CONTRACT_TEMPLATE_VERSION_STATUS_LABELS[version.status]}</td>
                             <td className="py-2 pr-3">{actionOf(version)}</td>
                             <td className="py-2 pr-3">{actorOf(version, names)}</td>
-                            <td className="py-2 pr-3 font-mono text-xs" title={version.bodySha256}>{version.bodySha256.slice(0, 12)}</td>
+                            <td className="py-2 pr-3 font-mono text-xs" title={version.bodySha256} translate="no">{version.bodySha256.slice(0, 12)}</td>
                             <td className="py-2">
                               {current ? (
                                 <span className="text-xs font-semibold text-slate-600">Visas</span>

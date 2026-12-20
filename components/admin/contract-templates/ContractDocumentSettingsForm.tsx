@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { saveContractDocumentSettingsAction } from "@/app/admin/company-settings/avtalsmallar/actions";
 import {
   CONTRACT_DOCUMENT_COMPANY_SETTINGS,
@@ -46,7 +46,17 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
   const inputRefs = useRef<Partial<Record<ContractDocumentCompanySettingKey, HTMLInputElement | null>>>({});
-  const dirty = CONTRACT_DOCUMENT_COMPANY_SETTINGS.some((setting) => values[setting.key] !== saved[setting.key]);
+  const dirty = props.canEdit && CONTRACT_DOCUMENT_COMPANY_SETTINGS.some((setting) => values[setting.key] !== saved[setting.key]);
+
+  // Warn before leaving the page with unsaved settings.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,7 +88,7 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
         Uppgifter som gäller alla bolagets avtal och skrivs in i mallarna där fältet finns. Ett tomt fält visas inte i avtalen.
       </p>
       <p className="mt-1 text-sm text-slate-700" data-testid="contract-document-settings-phone">
-        Bolagets telefonnummer (fältet {"{{bolag.telefon}}"}) ändras under{" "}
+        Bolagets telefonnummer (fältet <code translate="no">{"{{bolag.telefon}}"}</code>) ändras under{" "}
         <a href={props.companySettingsHref} className="font-semibold text-emerald-800 underline">bolagsinställningarna</a>{" "}
         och visas i avtalen bara när det är ifyllt.
       </p>
@@ -107,13 +117,13 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
                   maxLength={setting.maxLength}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={`t.ex. ${setting.example}`}
+                  placeholder={`t.ex. ${setting.example}…`}
                   onChange={(event) => setValues({ ...values, [setting.key]: event.target.value })}
                   aria-describedby={describedBy}
                   aria-invalid={error ? true : undefined}
                   className="rounded-xl border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 aria-[invalid=true]:border-rose-500"
                 />
-                <p id={`${inputId}-hint`} className="text-xs text-slate-600">{setting.hint} Fält i mallen: {`{{${setting.field}}}`}.</p>
+                <p id={`${inputId}-hint`} className="text-xs text-slate-600">{setting.hint} Fält i mallen: <code translate="no">{`{{${setting.field}}}`}</code>.</p>
                 <p id={`${inputId}-uses`} className="text-xs text-slate-600">
                   Används i: {usesText(props.uses[setting.key])} Kan användas i {props.applicability[setting.key]}.
                 </p>
@@ -129,11 +139,12 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
               </p>
             ) : null}
           </div>
-          <div>
-            <button type="submit" disabled={saving || !dirty}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={saving}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
               {saving ? "Sparar…" : "Spara avtalsinställningar"}
             </button>
+            {dirty ? <span className="text-xs text-slate-600">Osparade ändringar</span> : null}
           </div>
         </form>
       ) : (
@@ -143,7 +154,7 @@ export default function ContractDocumentSettingsForm(props: ContractDocumentSett
               <dt className="font-medium text-slate-800">{setting.label}</dt>
               <dd className="text-slate-900">{props.initialValues[setting.key] ?? <span className="text-slate-600">Inte angiven</span>}</dd>
               <dd className="text-xs text-slate-600">
-                Fält i mallen: {`{{${setting.field}}}`}. Används i: {usesText(props.uses[setting.key])} Kan användas i {props.applicability[setting.key]}.
+                Fält i mallen: <code translate="no">{`{{${setting.field}}}`}</code>. Används i: {usesText(props.uses[setting.key])} Kan användas i {props.applicability[setting.key]}.
               </dd>
             </div>
           ))}

@@ -31,12 +31,12 @@ export default function ContractTemplateHelp({ productKey, customerKind, product
       <h2 id="mallhjalp-rubrik" className="text-lg font-semibold text-slate-950">Hjälp: fält, villkor och kryssrutor</h2>
       <div className="mt-2 space-y-1 text-sm text-slate-700">
         <p>
-          Rubriker skrivs med <code>#</code>, <code>##</code> och <code>###</code>. Stycken skiljs åt av en tom rad. <code>**fet text**</code> blir fet,
-          rader som börjar med <code>- </code> blir punktlistor och <code>| Etikett | värde |</code> blir tabellrader
-          (<code>|| Rubrik | Rubrik ||</code> för tabellens rubrikrad).
+          Rubriker skrivs med <code translate="no">#</code>, <code translate="no">##</code> och <code translate="no">###</code>. Stycken skiljs åt av en tom rad. <code translate="no">**fet text**</code> blir fet,
+          rader som börjar med <code translate="no">- </code> blir punktlistor och <code translate="no">| Etikett | värde |</code> blir tabellrader
+          (<code translate="no">|| Rubrik | Rubrik ||</code> för tabellens rubrikrad).
         </p>
         <p>
-          <code>[[underskrift:kund]]</code> är kundens underskriftsblock och <code>[[underskrift:bolag]]</code> bolagets utfärdande (namn och tid, ingen
+          <code translate="no">[[underskrift:kund]]</code> är kundens underskriftsblock och <code translate="no">[[underskrift:bolag]]</code> bolagets utfärdande (namn och tid, ingen
           person). Ett fält som kan sakna värde får bara stå inom sitt villkor, så att en tom uppgift aldrig skrivs ut.
         </p>
       </div>
@@ -77,7 +77,7 @@ export default function ContractTemplateHelp({ productKey, customerKind, product
       <details className="mt-3">
         <summary className={SUMMARY}>Villkor ({conditions.length})</summary>
         <p className="mt-2 text-sm text-slate-700">
-          Villkoren avgörs av avtalets uppgifter, aldrig av mallen. Skriv <code>{"{{#om villkor}}"}</code> och <code>{"{{/om}}"}</code> på egna rader;
+          Villkoren avgörs av avtalets uppgifter, aldrig av mallen. Skriv <code translate="no">{"{{#om villkor}}"}</code> och <code translate="no">{"{{/om}}"}</code> på egna rader;
           de får nästlas och stå mellan tabellrader.
         </p>
         <div className="mt-2 overflow-x-auto">
@@ -104,7 +104,7 @@ export default function ContractTemplateHelp({ productKey, customerKind, product
       <details className="mt-3">
         <summary className={SUMMARY}>Kryssrutor ({checkboxes.filter((checkbox) => checkbox.applies).length} gäller {productLabel})</summary>
         <p className="mt-2 text-sm text-slate-700">
-          En kryssruta skrivs i början av en rad, till exempel <code>[ ] villkor.accept: Jag godkänner avtalsvillkoren.</code> Den är aldrig förifylld.
+          En kryssruta skrivs i början av en rad, till exempel <code translate="no">[ ] villkor.accept: Jag godkänner avtalsvillkoren.</code> Den är aldrig förifylld.
         </p>
         <div className="mt-2 overflow-x-auto">
           <table className={TABLE}>

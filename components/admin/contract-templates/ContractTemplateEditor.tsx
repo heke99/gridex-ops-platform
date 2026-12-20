@@ -303,7 +303,7 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
 
         <label htmlFor={titleId} className="mt-4 grid gap-1 text-sm font-medium text-slate-800">
           Mallens namn
-          <input id={titleId} type="text" value={title} maxLength={200} readOnly={!props.canEdit} autoComplete="off"
+          <input id={titleId} name="title" type="text" value={title} maxLength={200} readOnly={!props.canEdit} autoComplete="off"
             onChange={(event) => setTitle(event.target.value)}
             className="rounded-xl border border-slate-300 px-3 py-2 read-only:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" />
         </label>
@@ -315,11 +315,12 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
         </p>
         <div className="mt-1 flex max-h-[70vh] min-h-[24rem] overflow-hidden rounded-xl border border-slate-300 focus-within:outline focus-within:outline-2 focus-within:outline-emerald-700">
           <pre ref={gutterRef} aria-hidden="true"
-            className="m-0 w-12 shrink-0 select-none overflow-hidden border-r border-slate-200 bg-slate-50 px-2 py-2 text-right font-mono text-xs leading-5 text-slate-500">
+            className="m-0 w-12 shrink-0 select-none overflow-hidden border-r border-slate-200 bg-slate-50 px-2 py-2 text-right font-mono text-xs leading-5 tabular-nums text-slate-500">
             {Array.from({ length: lineCount }, (_, index) => index + 1).join("\n")}
           </pre>
           <textarea
             id={textareaId}
+            name="sourceText"
             ref={textareaRef}
             value={text}
             readOnly={!props.canEdit}
@@ -379,7 +380,7 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
         {props.canEdit ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={save} disabled={busy || conflict}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
+              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
               {saving ? "Sparar utkastet…" : "Spara utkast"}
             </button>
             <button type="button" ref={publishTriggerRef} onClick={() => { setPublishError(null); setPublishOpen(true); }} disabled={!canPublish || busy}
@@ -406,7 +407,7 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
               event.preventDefault();
               if (!publishing) setPublishOpen(false);
             }}
-            className="fixed inset-0 z-50 m-auto w-[calc(100%-2rem)] max-w-lg overflow-visible border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
+            className="fixed inset-0 z-50 m-auto w-[calc(100%-2rem)] max-w-lg overflow-visible overscroll-contain border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
           >
             <div className="rounded-3xl bg-white p-6 shadow-2xl">
               <h3 id={dialogTitleId} className="text-lg font-semibold text-slate-950">
