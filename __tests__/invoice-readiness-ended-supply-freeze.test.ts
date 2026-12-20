@@ -15,6 +15,7 @@ const store = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   updates: [] as Array<{ ids: unknown[]; patch: Row }>,
   basis: {} as Row,
+  basisById: {} as Record<string, Row>,
   companyFilters: [] as Array<{ table: string; companyId: unknown }>,
 }))
 
@@ -60,7 +61,7 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: async (name: string, args: { p_company_id: string; p_underlay_ids: string[] }) => {
       expect(name).toBe('gridex_read_billing_underlay_source_basis_v1')
       expect(args.p_company_id).toBe(companyId)
-      return { data: args.p_underlay_ids.map(id => ({ id, totalKwh: '360', sourceBasisHash: 'b'.repeat(64), ...store.basis })), error: null }
+      return { data: args.p_underlay_ids.map(id => ({ id, totalKwh: '360', sourceBasisHash: 'b'.repeat(64), ...(store.basisById[id] ?? store.basis) })), error: null }
     },
   },
 }))
@@ -83,6 +84,7 @@ beforeEach(() => {
   store.updates.length = 0
   store.companyFilters.length = 0
   store.basis = qualifiedEndedSupplyBasis()
+  store.basisById = {}
   store.tables = {
     billing_underlays: [{
       id: underlayId, company_id: companyId, underlay_year: 2026, underlay_month: 11, status: 'validated', readiness_status: 'ready',
@@ -222,6 +224,7 @@ it.each([
   const result = await evaluate()
   expect(result.status).toBe(status)
   expect(result.readyUnderlayIds).toEqual(status === 'ready' ? [underlayId] : [])
+  expect(store.updates.filter(change => 'billing_configuration_snapshot_sha256' in change.patch)).toHaveLength(status === 'ready' ? 1 : 0)
   if (status === 'ready') expect(result.issues).toEqual([])
 })
 
@@ -239,4 +242,48 @@ it('retains the last microsecond of a quarter-hour delivery obligation', async (
     }],
   })
   expect(result.issues.map(issue => issue.code)).toEqual(['metering_gap'])
+})
+
+it.each(['point-a', 'point-b'])('keeps correction and metering issues on the affected underlay with sibling on %s', async point => {
+  const [a] = store.tables.billing_underlays
+  const b: Row = { ...a, id: 'underlay-b', customer_id: 'customer-b', contract_id: 'contract-b',
+    supply_period_id: 'supply-b', metering_point_id: point, missing_values_count: 1 }
+  const foreign: Row = { ...b, id: 'foreign', company_id: 'another-company' }
+  store.tables.billing_underlays.push(b, foreign)
+  store.basisById[underlayId] = { qualified: false, correctionRequired: true }
+  store.basisById['underlay-b'] = { qualified: false, correctionRequired: false }
+  completeness.mockResolvedValueOnce({
+    billingMonth, status: 'incomplete', meteringPointCount: 2, valueCount: 360, estimatedValueCount: 1,
+    issues: [
+      { code: 'metering_estimated', severity: 'warning', underlayId, meteringPointId: 'point-a', message: 'A' },
+      { code: 'metering_gap', severity: 'blocked', underlayId: 'underlay-b', meteringPointId: point, message: 'B' },
+    ],
+  })
+  const result = await evaluate()
+  const correction = 'billing_source_correction_required'
+  const unavailable = 'billing_source_basis_unavailable'
+  const relevant = [correction, unavailable, 'incomplete_metering_coverage', 'metering_estimated', 'metering_gap']
+  const codes = (issues: unknown) => (issues as Array<{ code: string }>).map(issue => issue.code)
+    .filter(code => relevant.includes(code)).sort()
+  expect(result.readyUnderlayIds).toEqual([])
+  expect(codes(result.issues)).toEqual([...relevant].sort())
+  expect(codes(a.invoice_readiness_issues)).toEqual([correction, 'metering_estimated'])
+  expect(codes(b.invoice_readiness_issues)).toEqual([unavailable, 'incomplete_metering_coverage', 'metering_gap'])
+  expect(JSON.stringify(a.invoice_readiness_issues)).not.toContain('underlay-b')
+  expect(JSON.stringify(b.invoice_readiness_issues)).not.toContain(underlayId)
+  expect(foreign.invoice_readiness_issues).toBeUndefined()
+  expect(store.updates.some(change => 'billing_configuration_snapshot_sha256' in change.patch)).toBe(false)
+})
+
+it('retains the shared period lock and batches identical reasons without freezing either debit', async () => {
+  const [a] = store.tables.billing_underlays
+  const b: Row = { ...a, id: 'underlay-b' }
+  store.tables.billing_underlays.push(b)
+  store.tables.billing_period_locks = [{ company_id: companyId, billing_year: 2026, billing_month: 11, status: 'locked' }]
+  const result = await evaluate()
+  expect(result.readyUnderlayIds).toEqual([])
+  expect(result.issues.map(issue => issue.code)).toEqual(['period_locked'])
+  expect(a.invoice_readiness_issues).toEqual(result.issues)
+  expect(b.invoice_readiness_issues).toEqual(result.issues)
+  expect(store.updates.map(change => change.ids)).toEqual([[underlayId, 'underlay-b']])
 })
