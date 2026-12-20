@@ -10,7 +10,7 @@ import { toInternalContractCreateError } from '@/lib/customer-contracts/internal
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -281,8 +281,10 @@ type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
 
 // G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
 // requires the staff confirmation; validated before the contract is created.
-function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreateSigningChoice, contractType: string | null) {
-  if (!choice.importSignedAgreement || !isDynamicPriceContract(contractType) || formData.get('dynamic_price_consent') === 'yes') return null
+// Owner decision 2026-12-20: the same rule as every channel, so also an offer
+// whose price snapshot prices or settles per quarter-hour (e.g. mixed).
+function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreateSigningChoice, contractType: string | null, pricingSnapshots: readonly unknown[] = []) {
+  if (!choice.importSignedAgreement || !requiresQuarterHourPriceConsent({ contractType, pricingSnapshots }) || formData.get('dynamic_price_consent') === 'yes') return null
   return { status: 'invalid' as const, message: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE, field: 'dynamic_price_consent' }
 }
 
@@ -435,7 +437,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type,
+    [offer.commercial_snapshot ?? null, offer.version_snapshot?.pricing_snapshot ?? null])
   if (consentError) return consentError
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))

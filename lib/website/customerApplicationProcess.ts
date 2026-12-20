@@ -29,6 +29,12 @@ import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKey
 import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, calculatedEarliestStartDate, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
 
+/** The offer's published price snapshots, for the quarter-hour price consent rule (owner 2026-12-20). */
+function websiteOfferPricingSnapshots(offer: PublicContractOffer | null): unknown[] {
+  if (!offer) return [];
+  return [offer.pricing_snapshot ?? null, (offer as unknown as Record<string, unknown>).canonical_pricing_snapshot ?? null];
+}
+
 function canonicalQuoteSettlement(
   quote: WebsiteQuoteRecord,
   offer: PublicContractOffer,
@@ -746,17 +752,21 @@ export async function processWebsiteCustomerApplication(input: {
     // AVT-094: an offer with a dynamic price (quarter-hour or hourly) needs the
     // customer's separate consent after the risk information, also when bought
     // on the website. Checked before anything is created; stored before the
-    // signature (recordWebsiteDynamicPriceConsent).
+    // signature (recordWebsiteDynamicPriceConsent). Owner decision 2026-12-20:
+    // every offer whose price or settlement uses quarter-hour (or hourly)
+    // values, also when only its price snapshot says so (e.g. a mixed offer).
     const avtLegalInputs = websiteApplicationLegalInputs(input.rawBody);
+    const offerPricingSnapshots = websiteOfferPricingSnapshots(publicOffer);
     const dynamicPriceConsentCheck = checkWebsiteDynamicPriceConsent({
       contractType: publicOffer?.contract_type ?? clean(body.contract?.contract_type) ?? null,
+      pricingSnapshots: offerPricingSnapshots,
       consent: avtLegalInputs.dynamicPriceConsent,
     });
     if (dynamicPriceConsentCheck.required && !dynamicPriceConsentCheck.ok) {
       throw new WebsiteApplicationError({
         message: dynamicPriceConsentCheck.code === "dynamic_price_consent_outdated"
-          ? "Samtycket till dynamiskt pris gäller en annan risktext än den som gäller nu. Visa den aktuella risktexten och be om samtycke igen."
-          : "Avtalet har dynamiskt elpris (kvarts- eller timpris). Kunden måste särskilt samtycka efter information om riskerna.",
+          ? "Samtycket till kvartspris gäller en annan risktext än den som gäller nu. Visa den aktuella risktexten och be om samtycke igen."
+          : "Avtalet har kvartspris eller timpris (pris eller avräkning per kvart eller timme). Kunden måste särskilt samtycka efter information om riskerna.",
         status: 422,
         code: dynamicPriceConsentCheck.code,
         field: WEBSITE_DYNAMIC_PRICE_CONSENT_FIELD,
@@ -1291,6 +1301,7 @@ export async function processWebsiteCustomerApplication(input: {
           applicationId: application.id,
           consent: websiteApplicationLegalInputs(input.rawBody).dynamicPriceConsent,
           today: legalDay,
+          pricingSnapshots: websiteOfferPricingSnapshots(publicOffer),
         }),
       );
       responsePayload.dynamic_price_consent_status = dynamicPriceConsentOutcome === "not_required" ? "not_required" : "recorded";

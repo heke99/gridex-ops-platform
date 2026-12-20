@@ -7,7 +7,8 @@ import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
-import { SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE } from "@/lib/email/emailTemplates";
+import { legalVersionsSummaryWithPriceConsent, SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE } from "@/lib/email/emailTemplates";
+import { readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { renderAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import type { ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
@@ -428,9 +429,17 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const acceptedPrice = input.contract?.signed_at
     ? await acceptedContractPricing({ companyId: input.companyId, customerId: input.customer.id, contractId: input.contract.id })
     : null;
-  const legalVersionsSummary = input.legalVersions
+  // Owner decision 2026-12-20: the PDF and the mails name the recorded consent
+  // to quarter-hour pricing (risk information version and time).
+  const priceConsentEvidence = input.contract?.signed_at
+    ? await readQuarterHourPriceConsentEvidence({ companyId: input.companyId, customerId: input.customer.id, contractId: input.contract.id })
+    : null;
+  const priceConsent = priceConsentEvidence
+    ? { riskInformationVersion: priceConsentEvidence.riskInformationVersion, consentedAt: priceConsentEvidence.consentedAt }
+    : null;
+  const legalVersionsSummary = legalVersionsSummaryWithPriceConsent(input.legalVersions
     .map((version) => `${version.title} v${version.version}`)
-    .join(", ");
+    .join(", "), priceConsent);
   // Owner decision 2026-12-19: consumers and sole traders have the 14-day right;
   // the signing function stores a deadline for consumers only.
   const withdrawalRight = websiteWithdrawalRight(input.rawCustomer);
@@ -513,6 +522,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             version: version.version,
             body: version.body,
           })),
+          quarterHourPriceConsent: priceConsent,
           signatureSnapshotSha256:
             input.contract.signature_snapshot_sha256 ?? null,
         })

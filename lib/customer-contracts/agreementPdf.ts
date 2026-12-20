@@ -8,8 +8,11 @@ import { POA_PURPOSE_INTRO, poaPurposeLabels } from '@/lib/customers/poaPurposes
 import {
   contractBillingEndText,
   powerOfAttorneyValidityText,
+  QUARTER_HOUR_PRICE_CONSENT_DOCUMENT_HEADING,
+  quarterHourPriceConsentText,
   withdrawalRightText,
   type ContractWithdrawalRight,
+  type QuarterHourPriceConsentDocument,
 } from './contractDocumentTerms'
 import { contractNoticePeriod, noticePeriodLabel } from './contractTerm'
 import { customerFacingLegalParty, legalPartyLines, legalPartySentence } from '@/lib/tenant/customerFacingSupport'
@@ -143,6 +146,13 @@ export type AgreementPdfInput = {
   powerOfAttorneyScopes?: readonly string[] | null
   /** Print how the contract runs and how billing ends (all current callers pass true). */
   includeBillingEnd?: boolean
+  /**
+   * Owner decision 2026-12-20: the recorded consent to quarter-hour pricing
+   * (risk information version and time). Printed after the price; omitted when
+   * the contract has none. Archived PDFs are never rebuilt, so an earlier
+   * original keeps its bytes and its stored hash.
+   */
+  quarterHourPriceConsent?: QuarterHourPriceConsentDocument | null
   signatureSnapshotSha256?: string | null
 }
 
@@ -356,6 +366,13 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     for (const price of priceLines) addWrapped(lines, price)
   } else {
     addWrapped(lines, 'Pris enligt det publicerade erbjudande som accepterades när avtalet tecknades.')
+  }
+
+  const consent = quarterHourPriceConsentText(input.quarterHourPriceConsent)
+  if (consent) {
+    lines.push({ text: '' })
+    lines.push({ text: QUARTER_HOUR_PRICE_CONSENT_DOCUMENT_HEADING, style: 'heading' })
+    consent.forEach((text, index) => addWrapped(lines, text, index === consent.length - 1 ? 'small' : 'body', index === consent.length - 1 ? 96 : 82))
   }
 
   lines.push({ text: '' })

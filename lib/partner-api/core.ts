@@ -29,6 +29,7 @@ import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import { partnerMeasurementAfterFilter, partnerMeasurementsWithinSupply, readCompletePartnerMeasurements, readPartnerSupplyWindows } from './measurementRead'
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePartnerOfferDirection } from './offerDirection'
+import { DYNAMIC_PRICE_RISK_TEXT_SHA256, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
 
 const POA_BUCKET = 'customer-documents'
@@ -102,6 +103,9 @@ function safeError(error: unknown): { status: number; code: string; message: str
     [/partner_api_customer_organization_number_required/i, 422, 'organization_number_required', 'Business customers require organization_number.'],
     [/partner_api_site_address_required/i, 422, 'site_address_required', 'site street, postal_code and city are required.'],
     [/partner_api_agreement_evidence_required/i, 422, 'agreement_evidence_required', 'A signed agreement requires signer_name and evidence_reference.'],
+    // Owner decision 2026-12-20: the database refuses a signed contract priced or settled per quarter-hour (or hour) without consent.
+    [/dynamic_price_consent_outdated/i, 422, 'dynamic_price_consent_outdated', `agreement.dynamic_price_consent names another risk information version than the current one (${DYNAMIC_PRICE_RISK_VERSION}). Show the current risk information and ask for the consent again.`],
+    [/dynamic_price_consent_required/i, 422, 'dynamic_price_consent_required', `The offer has a quarter-hour or hourly price or settlement. A signed agreement requires agreement.dynamic_price_consent = { accepted: true, risk_information_version: "${DYNAMIC_PRICE_RISK_VERSION}" }, given after the risk information. Without it, create the contract unsigned; the customer then consents when signing.`],
     [/partner_api_customer_type_invalid/i, 422, 'customer_type_invalid', 'customer.type must be private, business or association.'],
     [/partner_api_site_electricity_type_invalid/i, 422, 'site_electricity_type_invalid', 'site.electricity_type must be consumption or production.'],
     [/duplicate key|23505/i, 409, 'resource_conflict', 'A resource with the same external reference already exists.'],
@@ -755,6 +759,33 @@ async function createPowerOfAttorney(request: NextRequest) {
   }
 }
 
+/**
+ * agreement.dynamic_price_consent of a signed partner contract: null when not
+ * sent (the database then refuses an offer that needs it); otherwise accepted
+ * true and the current risk information version (and text checksum when sent).
+ */
+function partnerPriceConsent(value: unknown, acceptedAt: unknown): Json | null {
+  if (value === undefined || value === null) return null
+  const consent = record(value)
+  if (!Object.keys(consent).length || consent.accepted !== true) {
+    throw new PartnerApiError('agreement.dynamic_price_consent.accepted must be true.', 'dynamic_price_consent_required', 422, 'agreement.dynamic_price_consent')
+  }
+  const version = text(consent.risk_information_version)
+  if (!version) {
+    throw new PartnerApiError('agreement.dynamic_price_consent.risk_information_version is required.', 'dynamic_price_consent_required', 422, 'agreement.dynamic_price_consent')
+  }
+  if (version !== DYNAMIC_PRICE_RISK_VERSION || (consent.risk_text_sha256 !== undefined && consent.risk_text_sha256 !== DYNAMIC_PRICE_RISK_TEXT_SHA256)) {
+    throw new PartnerApiError(`agreement.dynamic_price_consent names another risk information version than the current one (${DYNAMIC_PRICE_RISK_VERSION}).`,
+      'dynamic_price_consent_outdated', 422, 'agreement.dynamic_price_consent')
+  }
+  const at = new Date(String(consent.consented_at ?? acceptedAt))
+  if (Number.isNaN(at.getTime())) {
+    throw new PartnerApiError('agreement.dynamic_price_consent.consented_at is invalid.', 'dynamic_price_consent_required', 422, 'agreement.dynamic_price_consent')
+  }
+  const consentedOn = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(at)
+  return { accepted: true, risk_information_version: version, consented_on: consentedOn }
+}
+
 async function createContract(request: NextRequest) {
   const context = await auth(request, ['partner_contracts.write'])
   if (!context.ok) return context.response
@@ -811,6 +842,11 @@ async function createContract(request: NextRequest) {
         throw new PartnerApiError('agreement.distance_agreement must be boolean.', 'agreement_distance_invalid', 422)
       }
     }
+    // Owner decision 2026-12-20: a contract created already signed needs the
+    // customer's consent to quarter-hour pricing when its offer is priced or
+    // settled per quarter-hour (or hour). The database decides whether it is
+    // needed and records it for the new contract in the same transaction.
+    const priceConsent = agreement.accepted_at ? partnerPriceConsent(agreement.dynamic_price_consent, agreement.accepted_at) : null
     let poaFile: PreparedPoaPdf | null = null
     let poaValidity: PoaApiValidity | null = null
     let poaFacilityLookup = false
@@ -868,7 +904,13 @@ async function createContract(request: NextRequest) {
         // Bind the native mutation to exactly the direction validated above.
         // Keep the historical request hash unchanged for completed retries.
         const payload = { ...body, site: { ...record(body.site), electricity_type: siteType } }
-        const result = await withStoredPoaPdf(poaFile, () => poaFacilityLookup
+        const result = await withStoredPoaPdf(poaFile, () => priceConsent
+          // The consent is checked and recorded for the new contract by the database (20261219700000).
+          ? supabaseService.rpc('gridex_create_partner_contract_with_price_consent_v1', {
+            p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,
+            p_poa_validity: poaValidity?.choice ?? null, p_poa_facility_lookup: poaFacilityLookup, p_price_consent: priceConsent,
+          })
+          : poaFacilityLookup
           // The declared facility lookup is frozen with the fullmakt and read back (20261219570000).
           ? supabaseService.rpc('gridex_create_partner_contract_with_poa_scope_v1', {
             p_company_id: context.client.company_id, p_api_client_id: context.client.id, p_payload: payload,

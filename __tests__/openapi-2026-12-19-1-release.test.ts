@@ -366,6 +366,10 @@ describe('shared references, assignment headings, facility history and website l
     expect(validateSchema(website, true, consent)).not.toEqual([])
     const unprocessable = website.paths['/api/v1/website/customer-applications'].post.responses['422'].description as string
     for (const code of ['dynamic_price_consent_required', 'dynamic_price_consent_outdated']) expect(unprocessable.split(`${code}:`)).toHaveLength(2)
+    // Owner decision 2026-12-20: every offer priced or settled per quarter-hour (or hour), whatever its type.
+    expect(unprocessable).toContain("the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type")
+    expect(unprocessable).not.toContain('the offer has a dynamic price')
+    expect(consent.description).toContain('the signed contract and its confirmation show the consent with the risk information version and the time it was given')
     expect(JSON.stringify(website)).not.toContain('"consents"')
   })
 
