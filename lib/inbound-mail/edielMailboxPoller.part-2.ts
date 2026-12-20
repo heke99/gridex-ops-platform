@@ -1,4 +1,5 @@
 // Extracted from edielMailboxPoller.ts; keep public imports on the facade module.
+import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import type { InboundJobSyncResult } from "@/lib/inbound-mail/reprocessFeedback";
 import type { Database, Json } from "@/supabase/database.types"
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, readHeldTechnicalE66ImapUids } from "./edielImapScan"
@@ -1222,22 +1223,40 @@ export async function processQueuedInboundProcessingJobs(
 
 const MIME_CUSTODY_FIELDS = 'mailbox_id,imap_account_scope,imap_folder,imap_uid_validity,imap_uid,raw_mailbox_bytes_sha256'
 
+function heldInterchange(value: unknown): boolean {
+  return typeof value === 'string' && /^\s*(?:UNA|UNB)/i.test(value) && requiresUtiltsPackagingReview(value)
+}
+
+// A legacy original may have several projections. Hold all siblings together.
+function heldOriginalIds(rows: Array<{ inbound_email_message_id?: unknown; raw_payload?: unknown }>): Set<string> {
+  const held = new Set<string>()
+  for (const row of rows) {
+    if (typeof row.inbound_email_message_id === 'string' && heldInterchange(row.raw_payload)) {
+      held.add(row.inbound_email_message_id)
+    }
+  }
+  return held
+}
+
 function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
-  if (row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
+  if (row.match_status === 'utilts_packaging_review' || row.match_status === 'interchange_reuse_review' ||
+      row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
       row.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED || row.match_status === INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED ||
       isDeliveryStatusNotification(stringOrNull(row.raw_email)) ||
       isDeliveryStatusNotification(stringOrNull(row.body_text))) return true
 
   const original = readRetainedImapMime(row)
-  return original.kind === 'unverified' ||
-    (original.kind === 'verified' && original.mime.physicalEdifactCandidateCount > 1)
+  return original.kind === 'unverified' || heldInterchange(row.raw_edifact_payload) ||
+    heldInterchange(row.body_text) || heldInterchange(row.raw_email) ||
+    (original.kind === 'verified' && (original.mime.physicalEdifactCandidateCount > 1 ||
+      heldInterchange(original.mime.rawEdifactPayload)))
 }
 
 async function readDiagnosticInboundEnvironments(ids: string[]): Promise<Map<string, EdielEnvironment>> {
   const environments = new Map<string, EdielEnvironment>()
   if (!ids.length) return environments
   const { data, error } = await supabaseService.from('inbound_email_messages')
-    .select(`id,environment,ediel_mailboxes(environment),match_status,raw_email,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
+    .select(`id,environment,ediel_mailboxes(environment),match_status,raw_email,raw_edifact_payload,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
   if (error) throw error
   const rows = new Map(((data ?? []) as Array<Record<string, unknown>>).map(row => [row.id, row]))
   for (const id of ids) {
@@ -1250,15 +1269,34 @@ async function readDiagnosticInboundEnvironments(ids: string[]): Promise<Map<str
 }
 
 type ExistingInboundEdielMessage = {
+  raw_payload?: string | null
   id?: string | null
   inbound_email_message_id?: string | null
   environment?: string | null
   direction?: string | null
 }
 
-function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): string[] {
-  return rows.flatMap(row => row.id && row.inbound_email_message_id && row.direction === 'inbound' &&
-      environments.get(row.inbound_email_message_id) === row.environment ? [row.id] : [])
+function requireCompleteDiagnostics(rows: unknown[] | null, count: number | null): void {
+  if (!rows || count !== rows.length) {
+    throw new Error('Ofullständigt underlag för diagnostik av inkommande Ediel-meddelanden.')
+  }
+}
+
+async function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): Promise<string[]> {
+  const held = heldOriginalIds(rows)
+  const scoped = rows.flatMap(row => row.id && row.inbound_email_message_id && !held.has(row.inbound_email_message_id) &&
+    row.direction === 'inbound' && environments.get(row.inbound_email_message_id) === row.environment
+    ? [{ id: row.id, original: row.inbound_email_message_id }] : [])
+  if (!scoped.length) return []
+
+  // A single-message projection may have lost the original multi-UNH envelope.
+  const { data, error, count } = await supabaseService.from('inbound_ediel_parse_results')
+    .select('inbound_email_message_id,raw_payload', { count: 'exact' })
+    .in('inbound_email_message_id', [...new Set(scoped.map(row => row.original))])
+  if (error) throw error
+  requireCompleteDiagnostics(data, count)
+  const heldParses = heldOriginalIds(data ?? [])
+  return scoped.filter(row => !heldParses.has(row.original)).map(row => row.id)
 }
 
 // Internal callers must screen these IDs through readDiagnosticInboundEnvironments.
@@ -1267,13 +1305,14 @@ async function listEdielMessagesForNonDsnInboundEmails(
 ): Promise<ExistingInboundEdielMessage[]> {
   if (ids.length === 0) return [];
 
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from("ediel_messages")
-    .select("id,inbound_email_message_id,environment,direction")
+    .select("id,inbound_email_message_id,environment,direction,raw_payload", { count: 'exact' })
     .in("inbound_email_message_id", ids)
     .order("created_at", { ascending: false });
 
   if (error) throw error;
+  requireCompleteDiagnostics(data, count)
   return (data ?? []) as ExistingInboundEdielMessage[];
 }
 
@@ -1312,7 +1351,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   if (!ids.length) return []
 
   const existingMessages = await listEdielMessagesForNonDsnInboundEmails(ids)
-  const existingIds = listScopedExistingEdielMessageIds(existingMessages, environments)
+  const existingIds = await listScopedExistingEdielMessageIds(existingMessages, environments)
   const existingInboundIds = new Set(
     existingMessages
       .map((row) => row.inbound_email_message_id)
@@ -1321,12 +1360,13 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   const missingIds = ids.filter((id) => !existingInboundIds.has(id));
   if (missingIds.length === 0) return existingIds;
 
-  const { data: parseRows, error: parseError } = await supabaseService
+  const { data: parseRows, error: parseError, count: parseCount } = await supabaseService
     .from("inbound_ediel_parse_results")
-    .select("*")
+    .select("*", { count: 'exact' })
     .in("inbound_email_message_id", missingIds);
 
   if (parseError) throw parseError;
+  requireCompleteDiagnostics(parseRows, parseCount);
 
   const parsedSources = (parseRows ?? []) as Array<Record<string, unknown>>;
   const ackSourceIds = [...new Set(parsedSources.flatMap((row) =>
@@ -1342,11 +1382,12 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       if (typeof job.inbound_email_message_id === "string") pendingAckSourceIds.add(job.inbound_email_message_id);
     }
   }
+  const held = heldOriginalIds(parsedSources)
   const parseInserts = parsedSources.flatMap(row => {
     const inboundId = String(row.inbound_email_message_id)
     const environment = environments.get(inboundId)
     const payload = row.parsed_payload as { retainedSmimeRecovery?: unknown } | null
-    if (!environment || payload?.retainedSmimeRecovery === true || pendingAckSourceIds.has(inboundId)) return []
+    if (!environment || held.has(inboundId) || payload?.retainedSmimeRecovery === true || pendingAckSourceIds.has(inboundId)) return []
     return [{
       company_id: row.company_id ?? null,
       direction: "inbound",

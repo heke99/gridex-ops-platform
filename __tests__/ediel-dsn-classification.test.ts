@@ -88,7 +88,7 @@ describe('DSN classification before EDIFACT extraction', () => {
     mocks.from.mockImplementation((table) => {
       const rows = table === 'inbound_email_messages' ? [{ id: 'mail1', match_status: 'dsn_transport_review', raw_email: report(), body_text: report() }] : []
       const query = { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), insert,
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve) }
       return query
     })
     expect(await ensureDiagnosticEdielMessagesForInboundEmails(['mail1'])).toEqual([])
@@ -100,16 +100,88 @@ describe('DSN classification before EDIFACT extraction', () => {
       const rows = table === 'inbound_email_messages' ? [{ id: 'mail1', match_status: 'dsn_transport_review', raw_email: report() }] :
         table === 'inbound_ediel_parse_results' ? [{ id: 'parse1', inbound_email_message_id: 'mail1', raw_payload: edi, message_family: 'PRODAT' }] : []
       return { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), insert,
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve) }
     })
     expect(await ensureDiagnosticEdielMessagesForInboundEmails(['mail1'])).toEqual([])
     expect(insert).not.toHaveBeenCalled()
   })
+  it.each([
+    ['ediel_messages', 2], ['inbound_ediel_parse_results', 2],
+    ['ediel_messages', null], ['inbound_ediel_parse_results', null],
+  ] as const)('rejects incomplete sibling results from %s with count %s', async (truncated, count) => {
+    mocks.from.mockImplementation((table: string) => {
+      const data = table === 'inbound_email_messages' ? [{ id: 'legacy', environment: 'test' }]
+        : [{ id: 'single', inbound_email_message_id: 'legacy', direction: 'inbound', environment: 'test', raw_payload: edi }]
+      return {
+        select: vi.fn(function (this: unknown, _fields: string, options?: { count: string }) {
+          if (table === truncated) expect(options?.count).toBe('exact')
+          return this
+        }),
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve({ data, count: table === truncated ? count : 1, error: null }).then(resolve),
+      }
+    })
+    await expect(listEdielMessageIdsForInboundEmails(['legacy'])).rejects.toThrow('Ofullständigt underlag')
+  })
+  it('does not synthesize a diagnostic from a held parse or a sibling of the same original', async () => {
+    const multi = "UNB+UNOC:3+ONE+TWO+261210:1010+R'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66'UNT+3+1'UNH+2+PRODAT:D:97A:UN:E2SE6A'BGM+Z03'UNT+3+2'UNZ+2+R'"
+    const insert = vi.fn()
+    mocks.from.mockImplementation((table: string) => {
+      const data = table === 'inbound_email_messages' ? [{ id: 'legacy', environment: 'test' }]
+        : table === 'ediel_messages' ? [] : table === 'inbound_ediel_parse_results' ? [
+          { id: 'sibling', inbound_email_message_id: 'legacy', raw_payload: edi },
+          { id: 'held', inbound_email_message_id: 'legacy', raw_payload: multi },
+        ] : null
+      if (!data) throw new Error('Unexpected fallback')
+      return {
+        select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), insert,
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, count: data.length, error: null }).then(resolve),
+      }
+    })
+    await expect(ensureDiagnosticEdielMessagesForInboundEmails(['legacy'])).resolves.toEqual([])
+    expect(insert).not.toHaveBeenCalled()
+  })
+  it.each([listEdielMessageIdsForInboundEmails, ensureDiagnosticEdielMessagesForInboundEmails])(
+    'keeps held interchanges out of diagnostic replay even with a legacy message (%#)', async (lookup) => {
+      const multi = "UNB+UNOC:3+ONE+TWO+261210:1010+R'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66'UNT+3+1'UNH+2+UTILTS:D:02B:UN:E5SE5A'BGM+E66'UNT+3+2'UNZ+2+R'"
+      const mail = [
+        { id: 'packaging', match_status: 'utilts_packaging_review' },
+        { id: 'reference', match_status: 'interchange_reuse_review' },
+        { id: 'attributed', raw_edifact_payload: multi },
+        { id: 'legacy' }, { id: 'parse-only' }, { id: 'safe' },
+      ]
+      const consulted: string[][] = []
+      mocks.from.mockImplementation((table: string) => {
+        if (!['inbound_email_messages', 'ediel_messages', 'inbound_ediel_parse_results'].includes(table)) throw new Error('Unexpected diagnostic write path')
+        let ids: string[] = []
+        let columns: string[] = []
+        const query = {
+          select: vi.fn((fields: string) => { columns = fields.split(','); return query }),
+          in: vi.fn((_key: string, values: string[]) => { ids = values; consulted.push(ids); return query }),
+          order: vi.fn().mockReturnThis(),
+          then: (resolve: (value: unknown) => unknown) => {
+            const rows = table === 'inbound_ediel_parse_results'
+              ? [{ inbound_email_message_id: 'parse-only', raw_payload: multi }].filter(row => ids.includes(row.inbound_email_message_id))
+              : mail.filter(row => ids.includes(row.id)).map(row => table === 'inbound_email_messages'
+              ? { ...row, environment: 'test' }
+              : { id: 'message-' + row.id, direction: 'inbound', environment: 'test', inbound_email_message_id: row.id,
+                raw_payload: row.id === 'legacy' ? multi : edi })
+            const data = rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => columns.includes(key))))
+            return Promise.resolve({ data, count: data.length, error: null }).then(resolve)
+          },
+        }
+        return query
+      })
+      expect(await lookup(mail.map(row => row.id))).toEqual(['message-safe'])
+      expect(consulted[1]).toEqual(['legacy', 'parse-only', 'safe'])
+    },
+  )
   it.each([listEdielMessageIdsForInboundEmails, ensureDiagnosticEdielMessagesForInboundEmails])(
     'filters DSNs once and reads existing business messages once in newest-first order (%#)', async (lookup) => {
       const calls: Array<{ table: string; ids: string[]; order?: unknown }> = []
       mocks.from.mockImplementation((table: string) => {
-        if (!['inbound_email_messages', 'ediel_messages'].includes(table)) throw new Error(`Unexpected query: ${table}`)
+        if (!['inbound_email_messages', 'ediel_messages', 'inbound_ediel_parse_results'].includes(table)) throw new Error(`Unexpected query: ${table}`)
         const call: typeof calls[number] = { table, ids: [] }
         calls.push(call)
         let columns = ''
@@ -118,7 +190,7 @@ describe('DSN classification before EDIFACT extraction', () => {
           in: vi.fn((_column: string, ids: string[]) => { call.ids = ids; return query }),
           order: vi.fn((column: string, options: unknown) => { call.order = [column, options]; return query }),
           then: (resolve: (value: unknown) => unknown) => {
-            const rows = table === 'inbound_email_messages' ? [
+            const rows = table === 'inbound_ediel_parse_results' ? [] : table === 'inbound_email_messages' ? [
               { id: 'safe', environment: 'test', raw_email: edi },
               { id: 'dsn', match_status: 'dsn_transport_review' },
               { id: 'raw-dsn', raw_email: report() },
@@ -129,7 +201,7 @@ describe('DSN classification before EDIFACT extraction', () => {
               { id: null, inbound_email_message_id: 'safe' },
             ]
             const data = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => columns.split(',').includes(key))))
-            return Promise.resolve({ data, error: null }).then(resolve)
+            return Promise.resolve({ data, count: data.length, error: null }).then(resolve)
           },
         }
         return query
@@ -138,6 +210,7 @@ describe('DSN classification before EDIFACT extraction', () => {
       expect(calls).toEqual([
         { table: 'inbound_email_messages', ids: ['safe', 'dsn', 'raw-dsn', 'body-dsn', 'missing'] },
         { table: 'ediel_messages', ids: ['safe'], order: ['created_at', { ascending: false }] },
+        { table: 'inbound_ediel_parse_results', ids: ['safe'] },
       ])
     },
   )
@@ -170,7 +243,7 @@ describe('DSN classification before EDIFACT extraction', () => {
             { id: 'older-existing', inbound_email_message_id: 'existing', environment: 'test', direction: 'inbound' },
           ]
           else throw new Error(`Unexpected query: ${table}`)
-          return Promise.resolve({ data, error: null }).then(resolve)
+          return Promise.resolve({ data, count: data.length, error: null }).then(resolve)
         },
       }
       return query
@@ -179,6 +252,7 @@ describe('DSN classification before EDIFACT extraction', () => {
     expect(selections).toEqual([
       ['inbound_email_messages', ['existing', 'new', 'dsn']],
       ['ediel_messages', ['existing', 'new']],
+      ['inbound_ediel_parse_results', ['existing']],
       ['inbound_ediel_parse_results', ['new']],
     ])
     expect(inserted).toHaveLength(1)
@@ -203,7 +277,7 @@ describe('DSN classification before EDIFACT extraction', () => {
       if (!rows) throw new Error(`Unexpected diagnostic query: ${table}`)
       return {
         select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({data: rows, error: null}).then(resolve),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({data: rows, count: rows.length, error: null}).then(resolve),
       }
     })
     await expect(listEdielMessageIdsForInboundEmails(['parent'])).resolves.toEqual([])
