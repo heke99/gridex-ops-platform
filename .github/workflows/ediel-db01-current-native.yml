@@ -148,8 +148,8 @@ jobs:
           repair_unit = '__tests__/ediel-test-configuration-route-source.test.ts'
           producer = 'lib/ediel/testing/agtEngine.ts'
           producer_unit = '__tests__/ediel-db-01-current-authority-parity.test.ts'
-          producer_hash = '3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'
-          producer_oid = 'eaf3f28312e2d90131c4edaae5ed2cb70823194e'
+          producer_hash = 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'
+          producer_oid = '0877d54985f0c06a8461e63c252a4658fb18174e'
           canonical_dependencies = ['lib/ediel/core/kernel.ts','lib/ediel/core/kernelLegacy.ts','lib/ediel/core/outboundOwnerWitness.ts',
             'lib/ediel/rulebook/canonicalEdielFacade.ts','lib/ediel/testing/tgtCanonicalDraftRoute.ts',
             'lib/ediel/testing/agtRuntime.ts','lib/ediel/testing/agtRegistry.ts',
@@ -416,6 +416,18 @@ jobs:
                   raise RuntimeError('exact delivered reader guard SQL changed: '+expected['path'])
           if current['blobs'][producer] != {'mode':'100644','git_blob_oid':producer_oid,'sha256':producer_hash}:
               raise RuntimeError('committed canonical AGT producer identity changed')
+          # Only the inbound response changed. Preserve the complete outbound L7
+          # producer and require the exact committed predecessor and successor.
+          agt_revision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
+          subprocess.run(['git','merge-base','--is-ancestor',agt_revision,head],check=True)
+          for rev,oid,digest in [(agt_revision+'^','eaf3f28312e2d90131c4edaae5ed2cb70823194e','3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'),
+                                 (agt_revision,producer_oid,producer_hash)]:
+              entry = subprocess.check_output(['git','ls-tree',rev,'--',producer],text=True).split()
+              content = subprocess.check_output(['git','show',rev+':'+producer])
+              if entry != ['100644','blob',oid,producer] or hashlib.sha256(content).hexdigest()!=digest:
+                  raise RuntimeError('db01_agt_producer_lineage_mismatch')
+              if hashlib.sha256(b''.join(content.splitlines(keepends=True)[:910])).hexdigest()!='38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51':
+                  raise RuntimeError('db01_agt_outbound_source_changed')
           kernel_path = 'lib/ediel/core/kernel.ts'
           kernel_revision = '231b9ef84e5a9c5e737c44dc9d72dd33edb0b56c'
           expected_base_kernel = {'mode':'100644','git_blob_oid':'e768195621f24838e59274ea09b50031d00a978f',
@@ -2137,8 +2149,8 @@ jobs:
           basis=receipt.get('historical_source_basis',{})
           producer='lib/ediel/testing/agtEngine.ts'
           expected_overlay={'specifier':'@/lib/ediel/testing/agtEngine','path':producer,'source':'ROOT','revision':receipt['checkout_sha'],
-            'mode':'100644','git_blob_oid':'eaf3f28312e2d90131c4edaae5ed2cb70823194e',
-            'sha256':'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'}
+            'mode':'100644','git_blob_oid':'0877d54985f0c06a8461e63c252a4658fb18174e',
+            'sha256':'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'}
           expected_input={'source':'BASE56','port':'createEdielMessage','field':'partyAddressId','when':'historical_AGT_Z09_L7_before_INSERT',
             'value_origin':'existing_prospective_legacy_fixture_UUID','mutation':'ONLY_partyAddressId',
             'scope':'one_exact_company_actor_profile_route_birth','restore':'finally','authority':'NO_authority_or_accepted_fact'}

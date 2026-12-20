@@ -48,8 +48,8 @@ if (receipt.root_path !== root || receipt.checkout_sha !== head || receipt.base_
   throw new Error('db01_native_source_identity_mismatch')
 }
 const producerPath = 'lib/ediel/testing/agtEngine.ts'
-const producerHash = '3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'
-const producerOid = 'eaf3f28312e2d90131c4edaae5ed2cb70823194e'
+const producerHash = 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'
+const producerOid = '0877d54985f0c06a8461e63c252a4658fb18174e'
 const dependencies = ['lib/ediel/core/kernel.ts', 'lib/ediel/core/kernelLegacy.ts', 'lib/ediel/core/outboundOwnerWitness.ts',
   'lib/ediel/rulebook/canonicalEdielFacade.ts', 'lib/ediel/testing/tgtCanonicalDraftRoute.ts',
   'lib/ediel/testing/agtRuntime.ts', 'lib/ediel/testing/agtRegistry.ts',
@@ -73,6 +73,20 @@ if (receipt.required_input_paths?.length !== 59 || new Set(receipt.required_inpu
     Object.entries(declaredInput).some(([key, value]) => basis.public_creator_input?.[key] !== value) ||
     Object.keys(basis.canonical_dependency_identity ?? {}).length !== dependencies.length) {
   throw new Error('db01_native_reconstructed_birth_basis_required')
+}
+// The replay repair changed only inbound responses. Keep the prior producer
+// auditable and reject a matching file copied onto an unrelated revision.
+const agtRevision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
+execFileSync('git', ['merge-base', '--is-ancestor', agtRevision, head], {cwd: root})
+for (const [revision, oid, digest] of [
+  [agtRevision + '^', 'eaf3f28312e2d90131c4edaae5ed2cb70823194e', '3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'],
+  [agtRevision, producerOid, producerHash],
+]) {
+  const entry = execFileSync('git', ['ls-tree', revision, '--', producerPath], {cwd: root, encoding: 'utf8'}).trim()
+  const bytes = execFileSync('git', ['show', revision + ':' + producerPath], {cwd: root})
+  if (entry !== '100644 blob ' + oid + '\t' + producerPath || createHash('sha256').update(bytes).digest('hex') !== digest) {
+    throw Error('db01_agt_producer_lineage_mismatch')
+  }
 }
 const kernelPath = 'lib/ediel/core/kernel.ts'
 const kernelRevision = '231b9ef84e5a9c5e737c44dc9d72dd33edb0b56c'
