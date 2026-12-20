@@ -151,7 +151,7 @@ describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå',
 })
 
 const multiUtilts = "UNA:+.? 'UNB+UNOC:3+7350000000001:14+21660:ZZ:SUB1+261210:1000+ICREF1++23-DDQ-UTILTS'" +
-    [1,2].map(n => `UNH+M${n}+UTILTS:D:99A:UN:E2SE6A'BGM+E66+DOC${n}+9'UNT+3+M${n}'`).join('') + "UNZ+2+ICREF1'"
+    [1,2].map(n => `UNH+M${n}+UTILTS:D:02B:UN:E5SE5A'BGM+E66+DOC${n}+9'DTM+137:202612101000:203'IDE+24+TX${n}'SEQ+Z01+1'QTY+136:1:KWH'UNT+7+M${n}'`).join('') + "UNZ+2+ICREF1'"
 it('PROV.A14 keeps one technical plan and holds a multi-UTILTS exchange before attribution', async () => {
   vi.clearAllMocks()
   io.raw = multiUtilts
@@ -200,11 +200,11 @@ describe('B.Q3 packaging before routing', () => {
     expect(requiresUtiltsPackagingReview(prodat(1).replace('UNH+M2+UTILTS', 'UNH+M2+PRODAT'))).toBe(false)
   })
   it('does not hold a single UTILTS for packaging', () => {
-    const single = multiUtilts.replace(/UNH\+M2.*?UNT\+3\+M2'/, '').replace('UNZ+2', 'UNZ+1')
+    const single = multiUtilts.replace(/UNH\+M2.*?UNT\+7\+M2'/, '').replace('UNZ+2', 'UNZ+1')
     expect(requiresUtiltsPackagingReview(single)).toBe(false)
   })
 })
-it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtilts.replace('UNT+3+M2','UNT+4+M2'),'4']])('A14 validates complete interchange %s',async (payload,code)=>{
+it.each([[multiUtilts,'1'],[multiUtilts.replace('UNZ+2','UNZ+1'),'4'],[multiUtilts.replace('UNT+7+M2','UNT+8+M2'),'4']])('A14 validates complete interchange %s',async (payload,code)=>{
   vi.clearAllMocks()
   io.raw=payload
   expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({status:'manual_review',companyId:null})

@@ -37,8 +37,8 @@ const payload = {
 const envelope = (families = ['UTILTS']) => [
   "UNA:+.? '", "UNB+UNOC:3+91100:ZZ+21660:ZZ+260831:1811+REF1++23-DDQ-E66-S++1'",
   ...families.map((family, i) => family === 'UTILTS'
-    ? "UNH+" + (i + 1) + "+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC" + i + "+9+AB'IDE+24+ITEM" + i +
-      "'DTM+324:202607010000202608010000:719'QTY+136:1000'UNT+6+" + (i + 1) + "'"
+    ? "UNH+" + (i + 1) + "+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC" + i + "+9+AB'DTM+137:202608311811:203'IDE+24+ITEM" + i +
+      "'SEQ+Z01+1'QTY+136:1000:KWH'UNT+7+" + (i + 1) + "'"
     : "UNH+" + (i + 1) + "+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC+9'UNT+3+" + (i + 1) + "'"),
   "UNZ+" + families.length + "+REF1'",
 ].join('')
@@ -85,7 +85,7 @@ function setup(mode: string, stored?: Record<string, unknown>, attachments: unkn
 it.each([['2','1','positive'],['1','4','negative']] as const)('A14 two physical UTILTS with UNZ %s keep one CONTRL plan and no business routing', async (count, action, outcome) => {
   const payload = raw.replace('UNZ+2+', 'UNZ+' + count + '+')
   expect(payload.match(/UNH\+/g)).toHaveLength(2)
-  expect(payload.match(/UNT\+6\+/g)).toHaveLength(2)
+  expect(payload.match(/UNT\+7\+/g)).toHaveLength(2)
   const {writes, guards, lookups} = setup('first', {raw_edifact_payload:payload, sender_ediel_id:'91100',interchange_reference:'REF1'})
   expect(await run()).toMatchObject({status:'manual_review',companyId:null,parseResultId:null})
   expect(lookups).toEqual([{environment:'test',sender_ediel_id:'91100',interchange_reference:'REF1'}])

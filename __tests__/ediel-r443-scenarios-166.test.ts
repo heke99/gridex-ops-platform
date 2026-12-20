@@ -43,8 +43,8 @@ it('A05 keeps both mandates central and returns only the selected MIME part to a
 const envelope = (families = ['UTILTS']) => [
   "UNA:+.? '", "UNB+UNOC:3+91100:ZZ+21660:ZZ+260831:1811+REF1++23-DDQ-E66-S++1'",
   ...families.map((family, i) => family === 'UTILTS'
-    ? "UNH+" + (i + 1) + "+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC" + i + "+9+AB'IDE+24+ITEM" + i +
-      "'DTM+324:202607010000202608010000:719'QTY+136:1000'UNT+6+" + (i + 1) + "'"
+    ? "UNH+" + (i + 1) + "+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+DOC" + i + "+9+AB'DTM+137:202608311811:203'IDE+24+ITEM" + i +
+      "'SEQ+Z01+1'QTY+136:1000:KWH'UNT+7+" + (i + 1) + "'"
     : "UNH+" + (i + 1) + "+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC+9'UNT+3+" + (i + 1) + "'"),
   "UNZ+" + families.length + "+REF1'",
 ].join('')
@@ -99,7 +99,25 @@ it('A14 separates UTILTS packaging review from one technical UCI for the whole e
   expect(requiresUtiltsPackagingReview(envelope(['PRODAT', 'PRODAT']))).toBe(false)
   expect(requiresUtiltsPackagingReview(envelope())).toBe(false)
   assertUci(raw, '1')
+  assertUci(raw.replace("++1'", "'"), '1')
+  // Balanced service counts cannot hide a missing mandatory header DTM.
+  assertUci(raw.replace("DTM+137:202608311811:203'", '').replace('UNT+7+1', 'UNT+6+1'), '4')
+  assertUci(raw.replace("DTM+137:202608311811:203'IDE+24+ITEM1", 'IDE+24+ITEM1').replace('UNT+7+2', 'UNT+6+2'), '4')
   assertUci(raw.replace('UNZ+2+', 'UNZ+1+'), '4')
+  for (const unknown of [
+    raw.replace('UNH+2+UTILTS:D:02B', 'UNH+2+UTILTS:D:99A'),
+    raw.replace('UNH+2+UTILTS', 'UNH+2+INVOIC'),
+    raw.replace('UNH+1+UTILTS', 'UNH+1+INVOIC'),
+  ]) {
+    expect(planOmbudContrl({
+      rawPayload: unknown, interchangeReference: 'REPLY', messageReference: 'M1',
+      serviceChecks: applyInboundServiceCheckModes(checkInboundInterchangeService(unknown)),
+    })).toEqual({ status: 'held', reason: 'ediel_unsm_directory_source_unavailable' })
+  }
+  expect(planOmbudContrl({
+    rawPayload: raw + '?', interchangeReference: 'REPLY', messageReference: 'M1',
+    serviceChecks: applyInboundServiceCheckModes([]),
+  })).toMatchObject({ status: 'planned', outcome: 'negative' })
 })
 
 it('A26 holds a changed E66 quantity for the same identity and retains both hashes', async () => {
