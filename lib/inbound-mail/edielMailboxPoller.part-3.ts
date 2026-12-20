@@ -13,7 +13,7 @@ import { decideInboundEnvironmentGate } from "@/lib/ediel/inbound/environmentGat
 import { supabaseService } from "@/lib/supabase/service"
 import { assertEdielTenantActor } from "@/lib/ediel/services/authorization"
 import type { Database } from "@/supabase/database.types"
-import { listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
+import { listEdielMessageEvents, listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
 import { isPlatformSharedMailbox, NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
@@ -406,6 +406,20 @@ export async function syncCompanyEdielMailbox(input: {
             const assigned = await readAssigned(new Set(sources.keys()));
             // Keep each physical original until a later read proves the
             // attachment. Losing the lease or failing after return is retryable.
+            // The AGT engine records its source event only after the entire
+            // response plan. A saved inbound link can precede a failed draft.
+            for (const source of assigned) {
+              if (!linked.has(source.id) ||
+                  (source.message_family !== "PRODAT" && source.message_family !== "UTILTS")) continue;
+              const events = await listEdielMessageEvents(source.id, companyId);
+              const completed = events.some(event => event.company_id === companyId &&
+                event.ediel_message_id === source.id && event.event_type === "manual_note" &&
+                event.event_status === "success" && event.payload?.agt === true &&
+                event.payload.testRunId === runId && Array.isArray(event.payload.createdMessageIds) &&
+                event.payload.createdMessageIds.length > 0 &&
+                event.payload.createdMessageIds.every(id => typeof id === "string" && id.trim()));
+              if (!completed) linked.delete(source.id);
+            }
             const remaining = assigned.filter(row => !linked.has(row.id));
             const delivered = new Set(assigned.filter(row => linked.has(row.id)).map(row => row.inbound_email_message_id));
             const waiting = new Set(remaining.map(row => row.inbound_email_message_id));

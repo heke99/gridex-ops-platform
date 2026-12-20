@@ -1,14 +1,18 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getEdielAgtSupplier2026ACase } from "@/lib/ediel/testing/agtRegistry";
 
-const io = vi.hoisted(() => ({ runs: vi.fn(), create: vi.fn(), poll: vi.fn(), runtime: vi.fn() }));
+const io = vi.hoisted(() => ({ ack: vi.fn(), existing: vi.fn(), source: vi.fn(), attach: vi.fn(), event: vi.fn(), runs: vi.fn(), create: vi.fn(), poll: vi.fn(), runtime: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(url); } }));
 vi.mock("@/lib/admin/guards", () => ({ isPlatformAdminContext: () => false }));
 vi.mock("@/lib/ediel/actionAccess", () => ({ requireEdielSendActionAccess: async () => ({ userId: "operator" }) }));
 vi.mock("@/lib/tenant/scope", () => ({ getOperationalCompanyScope: async () => ({ companyId: "A" }) }));
-vi.mock("@/lib/ediel/db", () => ({ listEdielTestRuns: io.runs, createEdielTestRun: io.create }));
+vi.mock("@/lib/ediel/ack", () => ({ buildContrlDraft: () => ({}), buildAperakDraft: () => ({}) }));
+vi.mock("@/lib/ediel/core/kernel", () => ({ createCanonicalAckMessage: io.ack }));
+vi.mock("@/lib/ediel/inbound/businessAckMessages", () => ({ listBusinessAckMessagesForSource: io.existing }));
+vi.mock("@/lib/ediel/db", () => ({ getEdielMessageById: io.source, attachEdielMessageToTestRun: io.attach,
+  createEdielMessageEvent: io.event, listEdielTestRuns: io.runs, createEdielTestRun: io.create }));
 vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: io.runtime }));
 vi.mock("@/lib/ediel/orchestrator", () => ({ pollAndIngestEdielMailbox: io.poll }));
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: {} }));
@@ -42,4 +46,25 @@ it("passes only a fixed pending signal and pins the run to the active company", 
   await expect(run()).rejects.toThrow(/^\/admin\/ediel\/agt\/L1\?companyId=A&mailboxSync=pending$/);
   expect(io.poll).toHaveBeenCalledWith(expect.objectContaining({ companyId: "A", environment: "test",
     unreadProgressScope: JSON.stringify(["agt", "A", "run", null]) }));
+});
+it("recovers a partial L2 draft sequence without recreating CONTRL", async () => {
+  const fixture = getEdielAgtSupplier2026ACase("L2")!;
+  io.runs.mockResolvedValue([{ ...matching, test_case_code: fixture.testCaseCode }]);
+  const source = { id: "in", company_id: "A", test_flag: 1, environment: "test", direction: "inbound",
+    message_family: fixture.messageFamily, message_code: fixture.messageCode };
+  io.source.mockResolvedValue(source);
+  io.poll.mockResolvedValue([source]);
+  const contrl = { id: "ack1", message_family: "CONTRL", status: "draft" };
+  const aperak = { id: "ack2", message_family: "APERAK", status: "draft" };
+  io.existing.mockResolvedValueOnce([]).mockResolvedValueOnce([contrl]);
+  io.ack.mockResolvedValueOnce(contrl).mockRejectedValueOnce(new Error("draft interrupted")).mockResolvedValueOnce(aperak);
+  const form = new FormData();
+  form.set("test_case_code", "L2");
+  form.set("test_run_id", "run");
+  await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("draft interrupted");
+  expect(io.event.mock.calls.some(([ev]) => ev.payload?.createdMessageIds)).toBe(false);
+  await expect(pollAgtMailboxForCaseAction(form)).rejects.toThrow("/admin/ediel/agt/L2?companyId=A");
+  expect(io.ack.mock.calls.map(([arg]) => arg.ackFamily)).toEqual(["CONTRL", "APERAK", "APERAK"]);
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: "in",
+    payload: expect.objectContaining({ agt: true, testRunId: "run", createdMessageIds: ["ack1", "ack2"] }) }));
 });

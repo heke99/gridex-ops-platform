@@ -1,13 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const port = vi.hoisted(() => ({
-  links: vi.fn(), actor: vi.fn(), boxes: vi.fn(), poll: vi.fn(), queue: vi.fn(), list: vi.fn(), ids: vi.fn(),
+  events: vi.fn(), links: vi.fn(), actor: vi.fn(), boxes: vi.fn(), poll: vi.fn(), queue: vi.fn(), list: vi.fn(), ids: vi.fn(),
   from: vi.fn(), original: vi.fn(), profile: vi.fn(), diagnostic: vi.fn(), jobs: vi.fn(),
 }));
 vi.mock("@/lib/ediel/services/authorization", () => ({ assertEdielTenantActor: port.actor }));
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from: port.from } }));
 vi.mock("@/lib/ediel/db", () => ({
-  listEdielTestRunMessages: port.links, listEdielMessagesByIds: port.list, getEdielMessageById: port.original,
+  listEdielMessageEvents: port.events, listEdielTestRunMessages: port.links, listEdielMessagesByIds: port.list, getEdielMessageById: port.original,
   getEdielRouteProfileByCommunicationRouteId: port.profile,
 }));
 vi.mock("@/lib/inbound-mail/edielMailboxPoller.part-1", async original => ({
@@ -140,6 +140,17 @@ it("retires an original only after durable attachment for this run after the pla
   port.links.mockResolvedValue([{ ...link, company_id: "B" }, { ...link, test_run_id: "other" }]);
   expect([...(await pollAndIngestEdielMailbox(request))]).toEqual([good]);
   port.links.mockResolvedValue([link]);
+  const source = { ...good, message_family: "PRODAT", message_code: "Z04" };
+  port.list.mockResolvedValue([source]);
+  // The link alone does not mean that the draft sequence completed.
+  const event = { company_id: "A", ediel_message_id: source.id, event_type: "manual_note",
+    event_status: "success", payload: { agt: true, testRunId: "run-A", createdMessageIds: ["ack-1", "ack-2"] } };
+  port.events.mockResolvedValue([{ ...event, company_id: "B" }, { ...event, ediel_message_id: "other" },
+    { ...event, payload: { ...event.payload, testRunId: "another" } },
+    { ...event, payload: { ...event.payload, createdMessageIds: [] } }]);
+  expect([...(await pollAndIngestEdielMailbox(request))]).toEqual([source]);
+  expect(uids).toEqual([1]);
+  port.events.mockResolvedValue([event]);
   expect(await pollAndIngestEdielMailbox(request)).toHaveLength(0);
   expect(port.links).toHaveBeenLastCalledWith({ companyId: "A", testRunId: "run-A" });
   expect(uids).toEqual([]);
