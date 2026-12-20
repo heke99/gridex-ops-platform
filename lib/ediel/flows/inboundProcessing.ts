@@ -90,11 +90,16 @@ import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDG
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
 
+class InterchangeLookupError extends Error {
+  constructor() { super("interchange_reception_unproven"); }
+}
+
 async function findInboundInterchangeReuseForMessage(message: EdielMessageRow): Promise<InboundServiceFinding[]> {
   if (message.direction !== "inbound" || message.message_standard !== "edifact" || message.message_family === "CONTRL") return [];
   if (!message.inbound_email_message_id || (message.environment !== "test" && message.environment !== "production")) return [];
   return findInterchangeReferenceReuse({ inboundEmailMessageId: message.inbound_email_message_id, environment: message.environment,
-    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference }).catch(() => []);
+    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference, requireSuccessfulRead: true })
+    .catch(() => { throw new InterchangeLookupError(); });
 }
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
@@ -1544,12 +1549,21 @@ export async function pollAndIngestEdielMailbox(params: {
     companyId,
   });
 
+  // A failed lookup holds only its own original. Keep the batch failure visible
+  // to the caller, and preserve immediate stops for all other errors.
+  let lookupFailure: InterchangeLookupError | undefined;
   for (const message of incoming) {
-    await processInboundEdielMessage({
-      actorUserId,
-      edielMessageId: message.id,
-    });
+    try {
+      await processInboundEdielMessage({
+        actorUserId,
+        edielMessageId: message.id,
+      });
+    } catch (error) {
+      if (!(error instanceof InterchangeLookupError)) throw error;
+      lookupFailure ??= error;
+    }
   }
+  if (lookupFailure) throw lookupFailure;
 
   return Object.assign(incoming, { pollResult: result });
 }
