@@ -220,6 +220,9 @@ export async function runMeteringMarketDataAutopilot(input: {
       customerSiteId: siteId,
       meteringPointId: point.id,
       taskType: 'invoice_review_required',
+      // An open review of a different month must not hide this period.
+      matchDescription: true,
+      requirePersisted: true,
       priority: 'high',
       description: `Mätvärden för ${input.billingMonth} kräver granskning innan fakturering: ${issueCodes.join(', ')}.`,
       actorUserId: input.actorUserId,

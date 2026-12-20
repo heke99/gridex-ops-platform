@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { estimateMissingConsumption } from '@/lib/billing/consumptionEstimate'
 
 const fixture = vi.hoisted(() => ({
-  readings: [] as Array<{ id: string; period_start: string; period_end: string; quantity_kwh: number; quality_status: string; direction: string }>,
+  readings: [] as Array<{ id: string; period_start: string; period_end: string; quantity_kwh: number; quality_status: string; source_type?: string; status?: string; direction: string }>,
   requests: [] as Array<Record<string, string>>,
   cap: 1000,
   cursorFailure: "none" as "none" | "repeat" | "backwards",
@@ -215,4 +215,24 @@ it('uses all four weeks for both sides of a reference-week boundary', async () =
   const result = await estimateMissingConsumption({ ...input, windows, stepMs: hour })
   expect(result?.method).toBe('recent_four_weeks')
   expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 1])
+})
+
+it.each(['21', '56'])('excludes UTILTS %s from subsequent estimates across page boundaries', async quality => {
+  fixture.cap = 750
+  fixture.readings = fixture.readings.slice(-2688).map(row => ({
+    ...row, source_type: 'ediel_utilts', quality_status: quality,
+  }))
+  await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+  expect(fixture.requests.every(query => query.select.split(',').includes('source_type'))).toBe(true)
+  fixture.readings = fixture.readings.map(row => ({ ...row, source_type: 'manual' }))
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: 0.25 })
+})
+
+
+it('does not estimate from quarantined reference intervals across later pages', async () => {
+  fixture.cap = 750
+  fixture.readings = fixture.readings.slice(-2688).map(row => ({ ...row, status: 'quarantined' }))
+  await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+  fixture.readings = fixture.readings.map(row => ({ ...row, status: 'stored' }))
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: 0.25 })
 })

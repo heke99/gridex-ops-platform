@@ -308,3 +308,81 @@ it('does not attribute a single quantity spanning an exact period boundary', asy
   expect(result.status).toBe('complete')
   expect(result.issues).toEqual([])
 })
+
+describe('UTILTS F520 in monthly completeness', () => {
+  it.each([false, true])('separates temporary and calculated observations, estimates allowed %s', async allowEstimatedValues => {
+    const boundary = '2026-05-15T00:00:00.000Z'
+    state.tables.normalized_metering_values = [
+      value({ source_type: 'ediel_utilts', quality_status: '21', period_end: boundary, quantity_kwh: 0 }),
+      value({ source_type: 'ediel_utilts', quality_status: '56', period_start: boundary }),
+      value({ source_type: 'ediel_utilts', quality_status: '56', revision_status: 'replaced' }),
+      value({ source_type: 'ediel_utilts', quality_status: '21', company_id: 'other' }),
+    ]
+    const result = await evaluateMeteringCompletenessForMonth({
+      companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }], allowEstimatedValues,
+    })
+    expect(result.estimatedValueCount).toBe(2)
+    expect(result.issues).toMatchObject([{
+      code: 'metering_estimated', severity: allowEstimatedValues ? 'warning' : 'blocked',
+      details: { estimated_count: 2, temporary_count: 1, calculated_count: 1 },
+    }])
+  })
+
+  it.each(['21', '56'])('leaves other importers’ code %s uninterpreted', async quality => {
+    state.tables.normalized_metering_values = [value({ source_type: 'manual', quality_status: quality })]
+    const result = await evaluateMeteringCompletenessForMonth({
+      companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }],
+    })
+    expect(result.estimatedValueCount).toBe(0)
+    expect(result.issues).toEqual([])
+  })
+})
+
+
+it('keeps UTILTS quality counts on the priced supply and customer across adjacent periods', async () => {
+  const edge = '2026-05-14T22:00:00.000Z'
+  const start = '2026-05-14T21:45:00.000Z'
+  const end = '2026-05-14T22:15:00.000Z'
+  const row = (customer: string, from: string, to: string, quality: string) => value({
+    customer_id: customer, supply_period_id: 'period-' + customer, source_type: 'ediel_utilts',
+    status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
+    period_start: from, period_end: to, quality_status: quality, quantity_kwh: '0',
+  })
+  state.tables.normalized_metering_values = [
+    row('a', start, edge, '21'), row('b', edge, end, '56'),
+    row('b', start, edge, '56'), row('a', edge, end, '21'),
+    { ...row('a', start, edge, '56'), supply_period_id: 'different' },
+  ]
+  const result = await evaluateMeteringCompletenessForMonth({
+    companyId: 'company-1', billingMonth: MONTH,
+    meteringPoints: ['a','b'].map(customer => ({
+      meteringPointId: 'mp-1', billingScope: { customerId: customer, supplyPeriodId: 'period-' + customer,
+        direction: 'consumption', underlayId: 'underlay-' + customer },
+      expectedPeriod: customer === 'a' ? { start, end: edge } : { start: edge, end },
+    })),
+  })
+  expect(result.estimatedValueCount).toBe(2)
+  expect(result.issues).toMatchObject([
+    { underlayId: 'underlay-a', severity: 'blocked', code: 'metering_estimated', details: { temporary_count: 1, calculated_count: 0 } },
+    { underlayId: 'underlay-b', severity: 'blocked', code: 'metering_estimated', details: { temporary_count: 0, calculated_count: 1 } },
+  ])
+})
+
+it.each(['21', '56'])('counts one UTILTS %s reading once across price windows while flagging each underlay', async quality => {
+  const edge = '2026-05-14T22:00:00.000Z'
+  state.tables.normalized_metering_values = [value({
+    source_type: 'ediel_utilts', quality_status: quality, customer_id: 'a', supply_period_id: 's',
+    status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
+  })]
+  const result = await evaluateMeteringCompletenessForMonth({
+    companyId: 'company-1', billingMonth: MONTH,
+    meteringPoints: [{ start: MONTH_START, end: edge }, { start: edge, end: MONTH_END }].map((expectedPeriod, index) => ({
+      meteringPointId: 'mp-1', expectedPeriod,
+      billingScope: { customerId: 'a', supplyPeriodId: 's', underlayId: 'bill-' + index, direction: 'consumption' },
+    })),
+  })
+  expect(result.issues).toMatchObject(['bill-0', 'bill-1'].map(underlayId => ({
+    underlayId, code: 'metering_estimated', severity: 'blocked', details: { estimated_count: 1 },
+  })))
+  expect(result).toMatchObject({ status: 'estimated_only', valueCount: 1, estimatedValueCount: 1 })
+})

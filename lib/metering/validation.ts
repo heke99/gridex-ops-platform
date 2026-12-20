@@ -1,3 +1,4 @@
+import { normalizedEstimateKind } from '@/lib/metering/normalizedQuality'
 import { instantMicros } from '@/lib/billing/underlayIntervals'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
@@ -30,7 +31,6 @@ export type MeteringCompletenessResult = {
 }
 
 const RESOLUTION_LABEL: Record<MeteringResolution, string> = { month: 'månadsvärden', day: 'dygnsvärden', hour: 'timvärden', quarter_hour: 'kvartsvärden' }
-const ESTIMATED_QUALITY_STATUSES = new Set(['estimated', 'preliminary', 'temp', 'temporary', 'calculated'])
 const COVERAGE_BLOCK_THRESHOLD = 0.999
 const TOTAL_MISMATCH_TOLERANCE = 0.01
 
@@ -46,6 +46,7 @@ type NormalizedValueRow = {
   period_start: string
   period_end: string
   quantity_kwh: number | string | null
+  source_type: string | null
   quality_status: string | null
   customer_id: string | null
   supply_period_id: string | null
@@ -85,7 +86,7 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
     for (;;) {
       const query = supabaseService
         .from('normalized_metering_values')
-        .select('id,metering_point_id,period_start,period_end,quantity_kwh,quality_status,customer_id,supply_period_id,direction,status,billing_status,billing_gate_status')
+        .select('id,metering_point_id,period_start,period_end,quantity_kwh,source_type,quality_status,customer_id,supply_period_id,direction,status,billing_status,billing_gate_status')
         .eq('company_id', input.companyId)
         .in('metering_point_id', ids)
         .eq('revision_status', 'current')
@@ -158,7 +159,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     byMeteringPoint.set(row.metering_point_id, list)
   }
 
-  let estimatedValueCount = 0
+  const estimatedValueIds = new Set<string>()
   for (const window of periods) {
     const { entry } = window
     const report = (issue: MeteringCompletenessIssue) => {
@@ -170,6 +171,10 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     const pointRows = (byMeteringPoint.get(entry.meteringPointId) ?? [])
       .filter(row => !entry.billingScope || eligibleForUnderlay(row, entry.billingScope))
       .filter(row => toMicros(row.period_start) < window.endMicros && toMicros(row.period_end) > window.startMicros)
+    if (pointRows.some(row => row.status === 'quarantined')) {
+      report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller mätvärden i karantän.', severity: 'blocked', meteringPointId: entry.meteringPointId })
+      continue
+    }
     if (entry.expectedCustomerId !== undefined && pointRows.some(row => row.customer_id !== entry.expectedCustomerId)) {
       report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller värden utan säker koppling till aktuell kund.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
@@ -179,10 +184,11 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       continue
     }
     const intervals = pointRows.map((row) => ({
+      id: row.id,
       originalMicros: toMicros(row.period_end) - toMicros(row.period_start),
       start: Math.max(toMicros(row.period_start), window.startMicros),
       end: Math.min(toMicros(row.period_end), window.endMicros),
-      estimated: ESTIMATED_QUALITY_STATUSES.has(String(row.quality_status ?? '').toLowerCase()),
+      estimateKind: normalizedEstimateKind(row),
       quantity: typeof row.quantity_kwh === 'string' ? Number(row.quantity_kwh) : row.quantity_kwh,
     })).filter((interval) => Number.isFinite(interval.start) && Number.isFinite(interval.end) && interval.end > interval.start).sort((a, b) => a.start - b.start)
 
@@ -190,7 +196,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     let overlapMicros = 0
     let cursor = window.startMicros
     for (const interval of intervals) {
-      if (interval.estimated) estimatedValueCount += 1
+      if (interval.estimateKind !== null) estimatedValueIds.add(interval.id)
       if (interval.start < cursor) overlapMicros += Math.min(cursor, interval.end) - interval.start
       const effectiveStart = Math.max(interval.start, cursor)
       if (interval.end > effectiveStart) { coveredMicros += interval.end - effectiveStart; cursor = interval.end }
@@ -222,8 +228,16 @@ export async function evaluateMeteringCompletenessForMonth(input: {
         report({ code: 'metering_resolution_insufficient', message: `Avtalet kräver ${RESOLUTION_LABEL[entry.requiredResolution]} men mätvärdena är grövre (${Math.round(coarsest / 60_000_000)} min per värde). Begär mätvärden med rätt upplösning.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { required_resolution: entry.requiredResolution, coarsest_interval_minutes: coarsest / 60_000_000 } })
       }
     }
-    const estimatedForPoint = intervals.filter((interval) => interval.estimated).length
-    if (estimatedForPoint > 0) report({ code: 'metering_estimated', message: `${estimatedForPoint} mätvärde(n) är preliminära/estimerade. Slutfaktura kräver slutliga värden.`, severity: input.allowEstimatedValues ? 'warning' : 'blocked', meteringPointId: entry.meteringPointId, details: { estimated_count: estimatedForPoint } })
+    const temporary = intervals.filter(interval => interval.estimateKind === 'temporary').length
+    const calculated = intervals.filter(interval => interval.estimateKind === 'calculated').length
+    const estimatedForPoint = temporary + calculated
+    if (estimatedForPoint > 0) report({
+      code: 'metering_estimated',
+      message: `${temporary} preliminära och ${calculated} beräknade mätvärden kräver kontroll före slutfakturering.`,
+      severity: input.allowEstimatedValues ? 'warning' : 'blocked',
+      meteringPointId: entry.meteringPointId,
+      details: { estimated_count: estimatedForPoint, temporary_count: temporary, calculated_count: calculated },
+    })
     const expectedKwh = typeof entry.expectedKwh === 'number' && Number.isFinite(entry.expectedKwh) ? entry.expectedKwh : null
     if (expectedKwh !== null && expectedKwh > 0) {
       // Never allocate an entire reading across a split-period boundary.
@@ -237,7 +251,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
 
   const hasBlockingIssues = issues.some((issue) => issue.severity === 'blocked')
   const status: MeteringCompletenessResult['status'] = rows.length === 0 ? 'no_data' : hasBlockingIssues ? (issues.every((issue) => issue.code === 'metering_estimated') ? 'estimated_only' : 'incomplete') : 'complete'
-  return { billingMonth: input.billingMonth, status, meteringPointCount: meteringPointIds.length, valueCount: rows.length, estimatedValueCount, issues }
+  return { billingMonth: input.billingMonth, status, meteringPointCount: meteringPointIds.length, valueCount: rows.length, estimatedValueCount: estimatedValueIds.size, issues }
 }
 
 export async function companyAllowsEstimatedMeteringValues(companyId: string): Promise<boolean> {
