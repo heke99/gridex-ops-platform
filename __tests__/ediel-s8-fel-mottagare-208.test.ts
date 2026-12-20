@@ -231,6 +231,7 @@ it('PROV.A14 preserves the first technical plan on a later pass of the same orig
     io.extra = first
     vi.setSystemTime(new Date('2026-12-10T09:07:10Z'))
     expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+    expect(io.write).toHaveBeenCalledOnce()
     expect(io.write.mock.calls.at(-1)?.[0].match_payload.interchangeService.ombudContrl)
       .toEqual(first.match_payload.interchangeService.ombudContrl)
     expect(mocks.tenant).not.toHaveBeenCalled()
@@ -240,7 +241,7 @@ it('PROV.A14 preserves the first technical plan on a later pass of the same orig
   }
 })
 
-it.each(['source', 'sent', 'bytes', 'scope', 'single', 'mailbox', 'timestamp', 'old'])('PROV.A14 refuses to replace a retained plan after %s changes', async change => {
+it.each(['source', 'sent', 'bytes', 'scope', 'single', 'mailbox', 'timestamp', 'old', 'missing', 'environment', 'imap', 'multiple'])('PROV.A14 refuses to replace a retained plan after %s changes', async change => {
   vi.clearAllMocks()
   io.raw = multiUtilts
   try {
@@ -261,8 +262,19 @@ it.each(['source', 'sent', 'bytes', 'scope', 'single', 'mailbox', 'timestamp', '
     }
     if (change === 'timestamp') plan.plannedAt = 'invalid'
     if (change === 'old') delete plan.plannedAt
+    if (change === 'missing') { first.raw_edifact_payload = null; first.body_text = null }
+    if (change === 'environment') first.environment = 'invalid'
+    if (change === 'imap') first.imap_uid = 10
+    if (change === 'multiple') first.raw_email = ['Content-Type: multipart/mixed; boundary="m"', '',
+      ...[1, 2].flatMap(() => ['--m', 'Content-Type: application/edifact', '', multiUtilts]), '--m--', ''].join('\r\n')
     io.extra = first
-    await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).rejects.toThrow('inbound_packaging_source_changed')
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toEqual({
+      status: 'manual_review', companyId: null, parseResultId: null,
+    })
+    expect(mocks.status).not.toHaveBeenCalled()
+    expect(mocks.task).not.toHaveBeenCalled()
+    expect(mocks.parse).not.toHaveBeenCalled()
+    expect(mocks.link).not.toHaveBeenCalled()
     expect(io.write).toHaveBeenCalledOnce()
     expect(mocks.tenant).not.toHaveBeenCalled()
   } finally {
