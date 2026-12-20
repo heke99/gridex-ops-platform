@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createEdielTestRun } from '@/lib/ediel/db'
 import type { CreateEdielTestRunInput } from '@/lib/ediel/types'
-import { findRulebookTestCase } from '@/lib/ediel/rulebook/testCaseMatcher'
+import { EDIEL_AGT_SUPPLIER_2026A_CASES } from '@/lib/ediel/testing/agtRegistry'
+import { findRulebookTestCase, listRulebookTestCases } from '@/lib/ediel/rulebook/testCaseMatcher'
 
 const calls = vi.hoisted(() => ({ rpc: vi.fn(), run: vi.fn(), step: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -70,4 +71,24 @@ it('keeps the existing non-AGT edition and environment', async () => {
   await createEdielTestRun({ ...input, testCaseCode: 'other', environmentType: 'tgt_test' })
   expect(calls.run.mock.calls[0][0]).toMatchObject({ rulebook_version: input.approvalVersion, environment_type: 'tgt_test' })
   expect(calls.step).not.toHaveBeenCalled()
+})
+
+it('keeps every supplier run and expected step aligned with the portal edition', async () => {
+  const registered = listRulebookTestCases().filter(c => c.role === 'supplier')
+  expect(registered.map(c => c.testCaseCode)).toEqual(EDIEL_AGT_SUPPLIER_2026A_CASES.map(c => c.testCaseCode))
+  for (const [index, original] of EDIEL_AGT_SUPPLIER_2026A_CASES.entries()) {
+    await createEdielTestRun({ ...input, testSuite: original.suite, testCaseCode: original.testCaseCode })
+    expect(calls.run.mock.calls[index][0]).toMatchObject({
+      rulebook_version: `rulebook-${original.approvalVersion}`, role_code: original.roleCode,
+      message_family: original.messageFamily, business_code: original.messageCode,
+      message_variant: original.messageVariant,
+    })
+    expect(calls.run.mock.calls[index][0].expected_flow).toEqual(original.expectedSteps)
+    expect(calls.step.mock.calls[index][0].name).toBe(original.title)
+    expect(JSON.parse(calls.step.mock.calls[index][0].expected_ack)).toEqual({
+      contrl: original.expectedResponses.includes('positive_contrl') ? 'positive' : 'not_expected',
+      aperak: original.expectedResponses.includes('negative_aperak') ? 'negative' : 'not_expected',
+      utiltsErr: original.expectedResponses.includes('negative_utilts') ? 'negative' : 'not_expected',
+    })
+  }
 })

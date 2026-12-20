@@ -1,4 +1,4 @@
-import { EDIEL_AGT_SUPPLIER_2026A_CASES } from "@/lib/ediel/testing/agtRegistry";
+import { EDIEL_BATCH4_CERTIFICATION_CASES, type EdielCertificationCase } from "./testCaseRuleRegistry";
 import {
   activeRulebookRules,
   processGroupForMessage,
@@ -113,22 +113,60 @@ const TGT_ESCO: RulebookTestCase[] = [
   mandatory: false,
 }));
 
+// Project the existing certification rules into the supplier run format. The
+// registry's historic approval flags never authorize a run or a transmission.
+function supplierRun(rule: EdielCertificationCase) {
+  const { testCaseCode, messageFamily, messageCode, variant, expectedBusinessResponseFamily: response } = rule;
+  const outbound = rule.direction === "actor_to_portal";
+  const err = response === "UTILTS_ERR";
+  if (rule.role !== "supplier" || rule.expectedBusinessOutcome !== "negative" ||
+      outbound !== (response === "INCOMING_APERAK") || err !== (messageFamily === "UTILTS")) {
+    throw new Error("agt_supplier_case_identity_mismatch");
+  }
+  const approvalVersion = "2026A";
+  // L7 is the G variant in this edition, not the unversioned Z09 family.
+  const l7 = testCaseCode === "L7";
+  const display = variant ? `${messageCode} ${variant}` : messageCode;
+  const step = (stepNo: number, sent: boolean, family: string, code: string, title: string) => ({
+    stepNo, actor: sent ? "actor" : "portal", direction: sent ? "outbound" : "inbound", family, code, title,
+  });
+  const expectedSteps = [
+    step(1, outbound, messageFamily, messageCode, outbound
+      ? `Leverantören skickar ${l7 ? "Z09F/Z09G" : display}` : `Edielportalen skickar ${display}`),
+    step(2, !outbound, "CONTRL", "CONTRL", outbound
+      ? "Edielportalen skickar positiv CONTRL om begärd" : "Positiv CONTRL till Edielportalen"),
+    err ? step(3, true, "UTILTS_ERR", "UTILTS_ERR", "Negativ UTILTS/UTILTS_ERR till Edielportalen")
+      : step(3, !outbound, "APERAK", "APERAK", outbound
+        ? "Edielportalen skickar negativ APERAK" : "Negativ APERAK till Edielportalen"),
+  ];
+  if (err) expectedSteps.push(step(4, false, "APERAK", "APERAK", "Edielportalen skickar APERAK på negativ UTILTS"));
+  return {
+    testCaseCode, approvalVersion, roleCode: rule.role, suite: messageFamily, messageFamily, messageCode,
+    messageVariant: l7 ? `${approvalVersion} G` : variant,
+    title: `${messageFamily} ${testCaseCode} · ${display}`,
+    expectedSteps, expectedContrl: rule.expectedContrl,
+    expectedAperak: err ? "not_expected" : rule.expectedBusinessOutcome,
+    expectedUtiltsErr: err ? rule.expectedBusinessOutcome : "not_expected",
+  };
+}
+
+function supplierRuns() {
+  return EDIEL_BATCH4_CERTIFICATION_CASES.filter(rule => rule.role === "supplier").map(supplierRun);
+}
+
+export function findSupplierAgtRun(testCaseCode: string) {
+  const code = String(testCaseCode ?? "").trim().toUpperCase();
+  return supplierRuns().find(run => run.testCaseCode === code) ?? null;
+}
+
 export function listRulebookTestCases(): RulebookTestCase[] {
-  // The final inbound APERAK for UTILTS acknowledges the ERR reply, not the initial message.
-  const supplierCases: RulebookTestCase[] = EDIEL_AGT_SUPPLIER_2026A_CASES.map(
-    (definition) => ({
-      testCaseCode: definition.testCaseCode,
-      suite: `AGT_${definition.suite}_SUPPLIER`,
-      title: definition.title,
-      role: definition.roleCode,
-      family: definition.messageFamily,
-      code: definition.messageCode,
-      subtype: definition.messageVariant,
-      processGroup: processGroupForMessage(definition.messageFamily, definition.messageCode),
-      expectedContrl: "positive",
-      expectedAperak: definition.expectedResponses.includes("negative_aperak") ? "negative" : "not_expected",
-      expectedUtiltsErr: definition.expectedResponses.includes("negative_utilts") ? "negative" : "not_expected",
-      mandatory: true,
+  const supplierCases: RulebookTestCase[] = supplierRuns().map(
+    ({ testCaseCode, suite, title, roleCode, messageFamily, messageCode, messageVariant,
+       expectedContrl, expectedAperak, expectedUtiltsErr }) => ({
+      testCaseCode, suite: `AGT_${suite}_SUPPLIER`, title, role: roleCode,
+      family: messageFamily, code: messageCode, subtype: messageVariant,
+      processGroup: processGroupForMessage(messageFamily, messageCode),
+      expectedContrl, expectedAperak, expectedUtiltsErr, mandatory: true,
     }),
   );
 
