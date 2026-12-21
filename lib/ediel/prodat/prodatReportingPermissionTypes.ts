@@ -124,7 +124,8 @@ export type ObjectBase = {
     anj: string;
     customer: Party;
     legalRequester: Party;
-    expectedReason: 'S17' | 'S18';
+    /** S19: energidelning (P 27.A, Z13S); samma rapporteringsfält 321/323 som S17 enligt registret. */
+    expectedReason: 'S17' | 'S18' | 'S19';
     term: Term;
     classification: Classification;
     purpose: Purpose;

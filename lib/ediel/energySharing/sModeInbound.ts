@@ -12,7 +12,7 @@ export type SModeInboundProfile = 'Z14S' | 'Z14N' | 'Z15S' | 'Z18S'
 export type SModeInboundTransaction = { lineNo: number, profile: SModeInboundProfile, fields: Record<string, string> }
 
 /** Fältnummer → den befintliga PRODAT-parserns registerdefinierade värde (prodatFaltPlacering). */
-function lineFields(parsed: ReturnType<typeof parseProdatMessage>, line: ReturnType<typeof parseProdatMessage>['lineItems'][number]) {
+export function sModeLineFields(parsed: ReturnType<typeof parseProdatMessage>, line: ReturnType<typeof parseProdatMessage>['lineItems'][number]) {
   const observation = line.observationLength && line.observationLengthFormat ? `${line.observationLength}:${line.observationLengthFormat}` : null
   const values: Record<string, string | null | undefined> = {
     207: parsed.legalSenderId, 208: parsed.legalReceiverId, 209: line.meteringPointId, 217: line.measuringMethod,
@@ -36,7 +36,7 @@ export function sModeInboundTransactions(message: EdielMessageRow): SModeInbound
   for (const [lineNo, line] of parsed.lineItems.entries()) {
     const reason = line.reasonForTransaction
     const profile = reason === 'S19' ? `${code}S` as SModeInboundProfile : code === 'Z14' && reason === 'Z96' ? 'Z14N' : null
-    if (profile) out.push({ lineNo, profile, fields: lineFields(parsed, line) })
+    if (profile) out.push({ lineNo, profile, fields: sModeLineFields(parsed, line) })
   }
   return out
 }
