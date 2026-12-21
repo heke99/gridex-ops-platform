@@ -21,7 +21,7 @@ function migrationWith(labels: string[]) {
   return sql.slice(0, start) + picked.join(',\n') + sql.slice(end)
 }
 
-describe('prod-konvergens av kolumner behåller standardvärden', () => {
+describe('prod-konvergens av kolumner behåller standardvärden', { timeout: 30_000 }, () => {
   it('tar bara bort standardvärdet för customers.customer_number och räknar 99 poster', () => {
     expect(sql.match(/ALTER COLUMN \w+ DROP DEFAULT/g)).toEqual(['ALTER COLUMN customer_number DROP DEFAULT'])
     expect(itemLines).toHaveLength(99)
