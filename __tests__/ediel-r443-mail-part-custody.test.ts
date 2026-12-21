@@ -239,7 +239,12 @@ it.each([false, true])(
     access.mockResolvedValue({ guard: { isPlatformAdmin: true, userId: id } })
     for (const i of [0, 1]) expect(await (await get(i + 2)).text()).toEqual(docs[i])
     expect((await get(4)).status).toBe(404)
-    expect(io.db.tables.audit_logs.map((r) => r.metadata)).toEqual([2, 3].map((mimePart) => ({ mimePart })))
+    const logged = (action: string) => io.db.tables.audit_logs.filter((r) => r.action === action)
+    expect(logged('mail_review_attachment_access_authorized').map((r) => r.metadata)).toEqual([2, 3].map((mimePart) => ({ mimePart })))
+    // IN.16: bolagens fyra nekanden loggas med det egna bolaget och objektet, utan innehåll.
+    expect(logged('access_denied').map((r) => [r.company_id, r.entity_id, r.metadata])).toEqual(
+      Array.from({ length: 4 }, () => [null, id, { operation: 'read', reason: 'platform_admin_required' }]))
+    expect(io.db.tables.audit_logs).toHaveLength(6)
   },
 )
 const access = vi.hoisted(() => vi.fn())
