@@ -71,3 +71,19 @@ it('an intake without any review case keeps a null case and needs no extra looku
   expect(await getWebsiteApplicationAdminRow('e', { companyId: 'company', sourceTable: 'external_contract_intakes' }))
     .toMatchObject({ customer_operation_task_id: 'task', customer_match_review_case_id: null })
 })
+
+it('attaches the case of a website application through its own channel, within its company', async () => {
+  const website = (operationCompany: string, channel = 'website') => {
+    io.tables.website_customer_applications = [{ id: 'w', company_id: 'company', status: 'manual_review', payload: {}, response_payload: {} }]
+    io.tables.gridex_website_application_work_items_v = [{ ...work('w'), source_table: 'website_customer_applications', linked_external_intake_id: null }]
+    io.tables.customer_onboarding_operations = [{ id: 'operation', company_id: operationCompany, channel, idempotency_key: 'website:w' }]
+    io.tables.customer_match_review_cases = [{ id: 'review-case', company_id: 'company', onboarding_operation_id: 'operation' }]
+  }
+  const load = async () => (await getWebsiteApplicationAdminRow('w', { companyId: 'company', sourceTable: 'website_customer_applications' }))?.customer_match_review_case_id
+  website('company')
+  expect(await load()).toBe('review-case')
+  website('foreign-company')
+  expect(await load() ?? null).toBeNull()
+  website('company', 'admin')
+  expect(await load() ?? null).toBeNull()
+})

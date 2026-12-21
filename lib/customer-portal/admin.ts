@@ -20,7 +20,7 @@ export type AdminCustomerPortalAccountRow = {
 
 export type AdminCustomerPortalClaimRow = {
   id: string
-  user_id: string
+  user_id: string | null
   user_email: string | null
   customer_id: string | null
   status: string

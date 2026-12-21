@@ -20,6 +20,7 @@ import {
   recordFacilityDataIssue,
   type FacilityBusinessErrorCode,
 } from '@/lib/energy/facilityDataErrors'
+import { hasOpenWebsiteMatchReviewCase } from '@/lib/customers/matchReviewCases'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
@@ -1189,6 +1190,10 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
   let customerId: string
   try {
     await requireCompanyOperationalForWrites(application.company_id)
+    // The application matches several customers: that decision is made on one page only.
+    if (await hasOpenWebsiteMatchReviewCase(application.company_id, application.id)) {
+      redirect(withErrorMessage(detailPath, 'Uppgifterna matchar flera kunder. Välj kund eller skapa en ny under Kontrollera kund.'))
+    }
     const params = await buildCustomerParamsFromImportRow({
       actorUserId: admin.userId,
       companyId: application.company_id,

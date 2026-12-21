@@ -9,7 +9,8 @@ import { resolvePublicContractOffer, type PublicContractOffer } from "@/lib/webs
 import { evaluateAndRunNextCustomerStep } from "@/lib/customer-operations/customerProcessNextStepEngine";
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
-import { communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
+import { applicationMailRecipient, communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
+import { storedCustomerDetailsWithheld } from "./portalAccessState";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication } from "./customerApplicationCore";
 import { assertWebsiteLegalAcceptances, consentAccepted, emailTriggerSucceeded, ensureWebsitePowerOfAttorney, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
@@ -469,6 +470,7 @@ export async function continueWebsiteCustomerApplication(input: {
     : [];
   const legalAcceptanceIds = recordValue(snapshot.legal_acceptance_ids) as Record<string, string>;
   const responsePayload = recordValue(application.response_payload);
+  const storedDetailsWithheld = storedCustomerDetailsWithheld(responsePayload);
   const externalCustomerId =
     clean(snapshot.external_customer_id) ??
     clean(application.external_customer_id) ??
@@ -497,8 +499,9 @@ export async function continueWebsiteCustomerApplication(input: {
     customerNumber,
     externalCustomerId,
     siteId,
-    facilityId: clean(site.facility_id) ?? clean(body.site?.facility_id),
+    facilityId: storedDetailsWithheld ? clean(body.site?.facility_id) : clean(site.facility_id) ?? clean(body.site?.facility_id),
     meteringPointId,
+    storedDetailsWithheld,
     contract,
     publicOffer,
     offerReference,
@@ -538,7 +541,7 @@ export async function continueWebsiteCustomerApplication(input: {
       ...(applicationNumber ? { application_number: applicationNumber, status: "accepted" } : {}),
       application_id: input.applicationId,
       customer_id: customerId,
-      customer_number: customerNumber,
+      customer_number: storedDetailsWithheld ? null : customerNumber,
       site_id: siteId,
       metering_point_id: meteringPointId,
       contract_id: contractId,
@@ -606,11 +609,10 @@ export async function continueWebsiteCustomerApplication(input: {
         variables: {
           ...eventVariables({
             companyName: company.name,
-            customer,
+            ...applicationMailRecipient({ customer, customerNumber, email, storedDetailsWithheld }),
             rawCustomer: body.customer,
-            customerNumber,
             siteId,
-            facilityId: clean(site.facility_id),
+            facilityId: storedDetailsWithheld ? clean(body.site?.facility_id) : clean(site.facility_id),
             meteringPointId,
             contractName: contract?.contract_name,
             contractNumber: contract?.contract_number,

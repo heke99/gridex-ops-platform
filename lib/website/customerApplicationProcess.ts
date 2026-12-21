@@ -17,6 +17,8 @@ import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRec
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
+import { websitePortalAccess } from "./portalAccess";
+import { PORTAL_ACCESS_PENDING_WARNING } from "./portalAccessState";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
 import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, ensureWebsitePoaPdfArchive, persistCustomerLegalAcceptances, readWebsitePortalReferences, recordWebsiteGridAgreementDeclaration, websiteApplicationLegalInputs, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import { WEBSITE_DYNAMIC_PRICE_CONSENT_FIELD, checkWebsiteDynamicPriceConsent, recordWebsiteDynamicPriceConsent, websiteDynamicPriceRiskInformation } from "@/lib/pricing/dynamicPriceConsent";
@@ -59,12 +61,28 @@ function sameSettlement(left: WebsiteSettlement, right: WebsiteSettlement): bool
     && left.settlement_resolution === right.settlement_resolution
 }
 
+const CUSTOMER_REVIEW_NEXT_STEP =
+  "Öppna Kontrollera kund och välj om ansökan ska kopplas till en befintlig kund, få en ny kund eller avvisas.";
+
+export type ReviewedWebsiteApplication = {
+  applicationId: string;
+  applicationNumber: string;
+  agreementAcceptedAt: string;
+};
+
 export async function processWebsiteCustomerApplication(input: {
   client: IntegrationApiClient;
   rawBody: unknown;
   idempotencyKey?: string | null;
   requestAudit?: RequestAuditMetadata;
   portalIdentitySubmissionMode?: "pre_auth_required" | "post_auth_allowed";
+  /**
+   * Set only by customerApplicationReview.ts, after staff decided the customer
+   * match review case: the application row exists and the onboarding
+   * transaction is committed, so the stored submission is finished with its
+   * original acceptance time and application number.
+   */
+  reviewed?: ReviewedWebsiteApplication;
 }) {
   const portalIdentitySubmissionMode =
     input.portalIdentitySubmissionMode === "post_auth_allowed"
@@ -337,266 +355,270 @@ export async function processWebsiteCustomerApplication(input: {
   let applicationNumber: string | null = null;
   let existingIdentity: Awaited<ReturnType<typeof loadExistingIdentity>> = null;
   let canonicalPowerOfAttorneyId: string | null = null;
-  const agreementAcceptedAt = new Date().toISOString();
+  const agreementAcceptedAt =
+    input.reviewed?.agreementAcceptedAt ?? new Date().toISOString();
   // Once the application row exists, any later failure (e.g. power of attorney)
   // must UPDATE this row to failed/partial — never INSERT a second row, which
   // would collide on the unique (company_id, idempotency_key) index and leave a
   // misleading success row behind.
   let applicationRowId: string | null = null;
+  if (input.reviewed) applicationRowId = input.reviewed.applicationId;
   // Legal agreement confirmation eligibility is independent from facility and
   // supplier-switch readiness. It becomes true only after the server has
   // finalized the exact offer-bound legal acceptances.
   let agreementConfirmationEligible = false;
 
   try {
-    const existingIdempotent = await stage("idempotency", () =>
-      loadIdempotentApplication(input.client.company_id, idempotencyKey),
-    );
-    let releasedFailedIdempotencyForRetry = false;
-    if (existingIdempotent) {
-      const existingPayloadHash =
-        storedApplicationPayloadHash(existingIdempotent);
-      if (existingPayloadHash && existingPayloadHash !== payloadHash) {
-        return failureResponse(
-          idempotencyPayloadMismatchError(existingIdempotent, payloadHash),
-        );
-      }
-      if (isFailedIdempotentApplication(existingIdempotent, body)) {
-        applicationRowId = existingIdempotent.id;
-        const resumed = await stage("application_workflow", () =>
-          resumeCommittedIdempotentApplication({
-            client: input.client,
-            existing: existingIdempotent,
-            body,
-            externalCustomerId,
-          }),
-        );
-        if (resumed) return successResponse(resumed, existingIdempotent.warnings ?? []);
-      }
-      if (existingIdempotent.status === "processing") {
-        return failureResponse(
-          new WebsiteApplicationError({
-            message: "En ansökan med samma Idempotency-Key behandlas redan.",
-            status: 409,
-            code: "idempotency_in_progress",
-            field: "Idempotency-Key",
-            stage: "idempotency",
-            hint: "Gör retry med samma nyckel efter att den pågående requesten har slutförts.",
-            details: { application_id: existingIdempotent.id },
-          }),
-        );
-      }
-      if (isFailedIdempotentApplication(existingIdempotent, body)) {
-        if (
-          input.idempotencyKey &&
-          isRetryableFailedSiteProvisioningApplication(
-            existingIdempotent,
-            externalCustomerId,
-          )
-        ) {
-          await stage("idempotency", () =>
-            releaseRetryableFailedIdempotency({
-              companyId: input.client.company_id,
-              existing: existingIdempotent,
-              idempotencyKey: input.idempotencyKey as string,
-            }),
-          );
-          console.warn(
-            "[website-applications] released failed site_create idempotency for retry",
-            {
-              application_id: existingIdempotent.id,
-              company_id: input.client.company_id,
-            },
-          );
-          releasedFailedIdempotencyForRetry = true;
-        } else {
-          const incomplete =
-            expectsSiteOrMetering(body) &&
-            !hasCompleteSiteAndMetering(existingIdempotent);
-          return idempotentFailure(
-            existingIdempotent,
-            externalCustomerId,
-            incomplete ? "incomplete_application" : undefined,
+    if (!input.reviewed) {
+      const existingIdempotent = await stage("idempotency", () =>
+        loadIdempotentApplication(input.client.company_id, idempotencyKey),
+      );
+      let releasedFailedIdempotencyForRetry = false;
+      if (existingIdempotent) {
+        const existingPayloadHash =
+          storedApplicationPayloadHash(existingIdempotent);
+        if (existingPayloadHash && existingPayloadHash !== payloadHash) {
+          return failureResponse(
+            idempotencyPayloadMismatchError(existingIdempotent, payloadHash),
           );
         }
-      }
-
-      if (!releasedFailedIdempotencyForRetry) {
-        // The previous application for this Idempotency-Key was treated as a
-        // success, but it produced no power of attorney. If the retry now carries
-        // an accepted structured powerOfAttorney, repair the existing application
-        // inline and return success instead of forcing the website/customer into a
-        // 409 loop. Admin repair remains a fallback only when the incoming retry
-        // still lacks the legal data needed to create the POA.
-        const previousHasPoa = Boolean(
-          existingIdempotent.response_payload?.power_of_attorney_id,
-        );
-        if (!previousHasPoa && structuredPoa?.accepted === true) {
-          if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
-          const repaired = await stage("power_of_attorney", () =>
-            repairMissingPoaOnIdempotentApplication({
+        if (isFailedIdempotentApplication(existingIdempotent, body)) {
+          applicationRowId = existingIdempotent.id;
+          const resumed = await stage("application_workflow", () =>
+            resumeCommittedIdempotentApplication({
               client: input.client,
-              existingApplication: existingIdempotent,
+              existing: existingIdempotent,
               body,
-              rawBody: input.rawBody,
-              structuredPoa,
               externalCustomerId,
-              requestAudit: input.requestAudit,
             }),
           );
-          if (repaired?.ok) {
-            return successResponse(repaired.data, repaired.warnings);
-          }
+          if (resumed) return successResponse(resumed, existingIdempotent.warnings ?? []);
+        }
+        if (existingIdempotent.status === "processing") {
           return failureResponse(
             new WebsiteApplicationError({
-              message:
-                repaired?.message ??
-                "Fullmakten kunde inte skapas på den befintliga ansökan.",
+              message: "En ansökan med samma Idempotency-Key behandlas redan.",
               status: 409,
-              code: repaired?.code ?? "idempotent_application_missing_poa",
-              field: "powerOfAttorney",
-              stage: "power_of_attorney",
-              action: "retry_with_new_idempotency_key_or_repair",
-              hint: "Kontrollera att payloaden innehåller komplett powerOfAttorney med textVersionId från OPS publicerade juridik och kör sedan retry/admin-repair.",
-              details: {
-                application_id: existingIdempotent.id,
-                external_customer_id:
-                  existingIdempotent.external_customer_id ?? externalCustomerId,
-                action: "retry_with_new_idempotency_key_or_repair",
-              },
+              code: "idempotency_in_progress",
+              field: "Idempotency-Key",
+              stage: "idempotency",
+              hint: "Gör retry med samma nyckel efter att den pågående requesten har slutförts.",
+              details: { application_id: existingIdempotent.id },
             }),
           );
         }
-
-        const savedPoaId = clean(existingIdempotent.response_payload?.power_of_attorney_id);
-        const savedCustomerId = clean(existingIdempotent.customer_id) ?? clean(existingIdempotent.response_payload?.customer_id);
-        if (savedPoaId && savedCustomerId && structuredPoa?.accepted) {
-          await stage("power_of_attorney", async () => {
-            const scope = { companyId: input.client.company_id, customerId: savedCustomerId, powerOfAttorneyId: savedPoaId };
-            await completePoaCaptureEvidence(scope, { signerName: structuredPoa.signerName, signerIdentity: structuredPoa.signerIdentityNumber,
-              method: structuredPoa.method, acceptedAt: structuredPoa.acceptedAt, signerIp: structuredPoa.ipAddress });
-            await ensureWebsitePoaPdfArchive(scope);
-          });
+        if (isFailedIdempotentApplication(existingIdempotent, body)) {
+          if (
+            input.idempotencyKey &&
+            isRetryableFailedSiteProvisioningApplication(
+              existingIdempotent,
+              externalCustomerId,
+            )
+          ) {
+            await stage("idempotency", () =>
+              releaseRetryableFailedIdempotency({
+                companyId: input.client.company_id,
+                existing: existingIdempotent,
+                idempotencyKey: input.idempotencyKey as string,
+              }),
+            );
+            console.warn(
+              "[website-applications] released failed site_create idempotency for retry",
+              {
+                application_id: existingIdempotent.id,
+                company_id: input.client.company_id,
+              },
+            );
+            releasedFailedIdempotencyForRetry = true;
+          } else {
+            const incomplete =
+              expectsSiteOrMetering(body) &&
+              !hasCompleteSiteAndMetering(existingIdempotent);
+            return idempotentFailure(
+              existingIdempotent,
+              externalCustomerId,
+              incomplete ? "incomplete_application" : undefined,
+            );
+          }
         }
-        return successResponse(
-          {
-            ...(existingIdempotent.response_payload ?? {}),
-            idempotent: true,
-            application_id: existingIdempotent.id,
-            customer_id:
-              existingIdempotent.customer_id ??
-              (existingIdempotent.response_payload?.customer_id as
-                string | undefined) ??
-              null,
-            customer_number:
-              existingIdempotent.customer_number ??
-              (existingIdempotent.response_payload?.customer_number as
-                string | undefined) ??
-              null,
-            external_customer_id:
-              existingIdempotent.external_customer_id ?? externalCustomerId,
-            status: existingIdempotent.status,
-          },
-          existingIdempotent.warnings ?? [],
-        );
+
+        if (!releasedFailedIdempotencyForRetry) {
+          // The previous application for this Idempotency-Key was treated as a
+          // success, but it produced no power of attorney. If the retry now carries
+          // an accepted structured powerOfAttorney, repair the existing application
+          // inline and return success instead of forcing the website/customer into a
+          // 409 loop. Admin repair remains a fallback only when the incoming retry
+          // still lacks the legal data needed to create the POA.
+          const previousHasPoa = Boolean(
+            existingIdempotent.response_payload?.power_of_attorney_id,
+          );
+          if (!previousHasPoa && structuredPoa?.accepted === true) {
+            if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
+            const repaired = await stage("power_of_attorney", () =>
+              repairMissingPoaOnIdempotentApplication({
+                client: input.client,
+                existingApplication: existingIdempotent,
+                body,
+                rawBody: input.rawBody,
+                structuredPoa,
+                externalCustomerId,
+                requestAudit: input.requestAudit,
+              }),
+            );
+            if (repaired?.ok) {
+              return successResponse(repaired.data, repaired.warnings);
+            }
+            return failureResponse(
+              new WebsiteApplicationError({
+                message:
+                  repaired?.message ??
+                  "Fullmakten kunde inte skapas på den befintliga ansökan.",
+                status: 409,
+                code: repaired?.code ?? "idempotent_application_missing_poa",
+                field: "powerOfAttorney",
+                stage: "power_of_attorney",
+                action: "retry_with_new_idempotency_key_or_repair",
+                hint: "Kontrollera att payloaden innehåller komplett powerOfAttorney med textVersionId från OPS publicerade juridik och kör sedan retry/admin-repair.",
+                details: {
+                  application_id: existingIdempotent.id,
+                  external_customer_id:
+                    existingIdempotent.external_customer_id ?? externalCustomerId,
+                  action: "retry_with_new_idempotency_key_or_repair",
+                },
+              }),
+            );
+          }
+
+          const savedPoaId = clean(existingIdempotent.response_payload?.power_of_attorney_id);
+          const savedCustomerId = clean(existingIdempotent.customer_id) ?? clean(existingIdempotent.response_payload?.customer_id);
+          if (savedPoaId && savedCustomerId && structuredPoa?.accepted) {
+            await stage("power_of_attorney", async () => {
+              const scope = { companyId: input.client.company_id, customerId: savedCustomerId, powerOfAttorneyId: savedPoaId };
+              await completePoaCaptureEvidence(scope, { signerName: structuredPoa.signerName, signerIdentity: structuredPoa.signerIdentityNumber,
+                method: structuredPoa.method, acceptedAt: structuredPoa.acceptedAt, signerIp: structuredPoa.ipAddress });
+              await ensureWebsitePoaPdfArchive(scope);
+            });
+          }
+          return successResponse(
+            {
+              ...(existingIdempotent.response_payload ?? {}),
+              idempotent: true,
+              application_id: existingIdempotent.id,
+              customer_id:
+                existingIdempotent.customer_id ??
+                (existingIdempotent.response_payload?.customer_id as
+                  string | undefined) ??
+                null,
+              customer_number:
+                existingIdempotent.customer_number ??
+                (existingIdempotent.response_payload?.customer_number as
+                  string | undefined) ??
+                null,
+              external_customer_id:
+                existingIdempotent.external_customer_id ?? externalCustomerId,
+              status: existingIdempotent.status,
+            },
+            existingIdempotent.warnings ?? [],
+          );
+        }
       }
-    }
 
-    const equivalentCommittedApplication = await stage("idempotency", () =>
-      loadEquivalentCommittedApplication({
-        companyId: input.client.company_id,
-        externalCustomerId,
-        payloadHash,
-        idempotencyKey: idempotencyKey as string,
-      }),
-    );
-    if (equivalentCommittedApplication) {
-      return failureResponse(
-        duplicateApplicationError(equivalentCommittedApplication),
-      );
-    }
-
-    if (businessKeyHash) {
-      const conflictingBusinessApplication = await stage("idempotency", () =>
-        loadConflictingBusinessApplication({
+      const equivalentCommittedApplication = await stage("idempotency", () =>
+        loadEquivalentCommittedApplication({
           companyId: input.client.company_id,
           externalCustomerId,
-          businessKeyHash,
+          payloadHash,
           idempotencyKey: idempotencyKey as string,
         }),
       );
-      if (conflictingBusinessApplication) {
+      if (equivalentCommittedApplication) {
         return failureResponse(
-          applicationBusinessConflictError(conflictingBusinessApplication),
+          duplicateApplicationError(equivalentCommittedApplication),
         );
       }
-    }
 
-    if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
-
-    const reservation = await stage("idempotency", () =>
-      reserveWebsiteApplicationIdempotency({
-        client: input.client,
-        externalCustomerId,
-        idempotencyKey: idempotencyKey as string,
-        payloadHash,
-        businessKeyHash,
-        payload: body,
-        rawPayload: input.rawBody,
-      }),
-    );
-    if ("businessConflict" in reservation) {
-      return failureResponse(
-        applicationBusinessConflictError(reservation.businessConflict),
-      );
-    }
-    if (!reservation.acquired) {
-      const winnerPayloadHash = storedApplicationPayloadHash(
-        reservation.application,
-      );
-      if (winnerPayloadHash && winnerPayloadHash !== payloadHash) {
-        return failureResponse(
-          idempotencyPayloadMismatchError(reservation.application, payloadHash),
-        );
-      }
-      if (reservation.application.status === "processing") {
-        return failureResponse(
-          new WebsiteApplicationError({
-            message: "En ansökan med samma Idempotency-Key behandlas redan.",
-            status: 409,
-            code: "idempotency_in_progress",
-            field: "Idempotency-Key",
-            stage: "idempotency",
-            details: { application_id: reservation.application.id },
+      if (businessKeyHash) {
+        const conflictingBusinessApplication = await stage("idempotency", () =>
+          loadConflictingBusinessApplication({
+            companyId: input.client.company_id,
+            externalCustomerId,
+            businessKeyHash,
+            idempotencyKey: idempotencyKey as string,
           }),
         );
+        if (conflictingBusinessApplication) {
+          return failureResponse(
+            applicationBusinessConflictError(conflictingBusinessApplication),
+          );
+        }
       }
-      if (isFailedIdempotentApplication(reservation.application, body)) {
-        return idempotentFailure(reservation.application, externalCustomerId);
+
+      if (poaPeriodEnded) return failureResponse(poaPeriodEnded);
+
+      const reservation = await stage("idempotency", () =>
+        reserveWebsiteApplicationIdempotency({
+          client: input.client,
+          externalCustomerId,
+          idempotencyKey: idempotencyKey as string,
+          payloadHash,
+          businessKeyHash,
+          payload: body,
+          rawPayload: input.rawBody,
+        }),
+      );
+      if ("businessConflict" in reservation) {
+        return failureResponse(
+          applicationBusinessConflictError(reservation.businessConflict),
+        );
       }
-      return successResponse(
-        {
-          ...(reservation.application.response_payload ?? {}),
-          idempotent: true,
-          application_id: reservation.application.id,
-          customer_id: reservation.application.customer_id ?? null,
-          customer_number: reservation.application.customer_number ?? null,
-          external_customer_id:
-            reservation.application.external_customer_id ?? externalCustomerId,
-          status: reservation.application.status,
-        },
-        reservation.application.warnings ?? [],
+      if (!reservation.acquired) {
+        const winnerPayloadHash = storedApplicationPayloadHash(
+          reservation.application,
+        );
+        if (winnerPayloadHash && winnerPayloadHash !== payloadHash) {
+          return failureResponse(
+            idempotencyPayloadMismatchError(reservation.application, payloadHash),
+          );
+        }
+        if (reservation.application.status === "processing") {
+          return failureResponse(
+            new WebsiteApplicationError({
+              message: "En ansökan med samma Idempotency-Key behandlas redan.",
+              status: 409,
+              code: "idempotency_in_progress",
+              field: "Idempotency-Key",
+              stage: "idempotency",
+              details: { application_id: reservation.application.id },
+            }),
+          );
+        }
+        if (isFailedIdempotentApplication(reservation.application, body)) {
+          return idempotentFailure(reservation.application, externalCustomerId);
+        }
+        return successResponse(
+          {
+            ...(reservation.application.response_payload ?? {}),
+            idempotent: true,
+            application_id: reservation.application.id,
+            customer_id: reservation.application.customer_id ?? null,
+            customer_number: reservation.application.customer_number ?? null,
+            external_customer_id:
+              reservation.application.external_customer_id ?? externalCustomerId,
+            status: reservation.application.status,
+          },
+          reservation.application.warnings ?? [],
+        );
+      }
+      applicationRowId = reservation.application.id;
+
+      existingIdentity = await stage("customer_lookup", () =>
+        loadExistingIdentity(
+          input.client.company_id,
+          externalCustomerId,
+          body.customer,
+        ),
       );
     }
-    applicationRowId = reservation.application.id;
-
-    existingIdentity = await stage("customer_lookup", () =>
-      loadExistingIdentity(
-        input.client.company_id,
-        externalCustomerId,
-        body.customer,
-      ),
-    );
 
     const selectedOfferReference =
       clean(body.offer_reference) ??
@@ -776,9 +798,11 @@ export async function processWebsiteCustomerApplication(input: {
       });
     }
 
-    applicationNumber = await stage("application_record_create", () =>
-      reserveApplicationNumber(input.client.company_id),
-    );
+    applicationNumber =
+      input.reviewed?.applicationNumber ??
+      (await stage("application_record_create", () =>
+        reserveApplicationNumber(input.client.company_id),
+      ));
 
     const energyResolution = await stage("energy_resolution", () =>
       runEnergyResolution({
@@ -908,6 +932,12 @@ export async function processWebsiteCustomerApplication(input: {
     meteringPoint = canonicalGraph.meteringPoint;
     contract = canonicalGraph.contract;
     canonicalPowerOfAttorneyId = canonicalGraph.result.power_of_attorney_id;
+    // The applicant is not proven to be the existing customer, so nothing they
+    // wrote may change a customer, site or metering point that already existed.
+    // Staff see the differences as a task and on the application page.
+    const customerKept = !resolvedCustomerResult.created;
+    const siteKept = customerKept && canonicalGraph.result.existing_site_kept !== false;
+    const meteringPointKept = customerKept && canonicalGraph.result.existing_metering_point_kept !== false;
 
     if (contract?.id) {
       await recordCanonicalEnergyEvent({
@@ -958,6 +988,7 @@ export async function processWebsiteCustomerApplication(input: {
           companyId: input.client.company_id,
           meteringPointId: meteringPoint!.id,
           resolution: energyResolution.resolution,
+          readOnly: meteringPointKept,
         }),
       );
       if (contextPatch.needsReview) {
@@ -993,6 +1024,7 @@ export async function processWebsiteCustomerApplication(input: {
     const siteAddress = body.site;
     if (
       site?.id &&
+      !siteKept &&
       siteAddress?.street &&
       siteAddress.postal_code &&
       siteAddress.city
@@ -1047,40 +1079,65 @@ export async function processWebsiteCustomerApplication(input: {
       );
     }
 
-    await stage("customer_intake_update", () =>
-      updateCustomerIntakeStatus(
-        input.client.company_id,
-        resolvedCustomerResult.customer.id,
-        readiness,
-      ),
-    );
+    if (!customerKept) {
+      await stage("customer_intake_update", () =>
+        updateCustomerIntakeStatus(
+          input.client.company_id,
+          resolvedCustomerResult.customer.id,
+          readiness,
+        ),
+      );
+    }
 
-    const identity = await stage("portal_identity_create", () =>
-      upsertPortalIdentity({
-        client: input.client,
-        customerId: resolvedCustomerResult.customer.id,
-        externalCustomerId,
-        externalAccountId:
-          clean(body.external_account_id) ??
-          clean(body.customer_portal_user_id) ??
-          clean(body.auth_user_id),
-        authUserId:
-          clean(body.auth_user_id) ?? clean(body.customer_portal_user_id),
-        customerPortalUserId:
-          clean(body.customer_portal_user_id) ?? clean(body.auth_user_id),
-        customerNumber,
-        email: normalizedEmail(body.customer.email),
-        applicationId: applicationRowId,
+    // A personnummer written by the applicant is no proof of who they are: a
+    // customer that already existed keeps its portal access as it is, and an
+    // unlinked login waits for staff (one claim per application).
+    const portalAccess = await stage("portal_identity_create", () =>
+      websitePortalAccess({
+        companyId: input.client.company_id,
+        applicationId: applicationRowId as string,
       }),
     );
+    if (portalAccess.review) {
+      readiness = {
+        ...readiness,
+        warnings: Array.from(new Set([...readiness.warnings, PORTAL_ACCESS_PENDING_WARNING])),
+      };
+    }
 
     // Only the verified portal/auth UUID pair may create direct portal access.
     // external_account_id is a business reference, never authentication proof.
     const portalUserId =
       clean(body.customer_portal_user_id) ?? clean(body.auth_user_id);
 
-    const portalLink = portalUserId
-      ? await stage("portal_user_link", () =>
+    const linkedIdentityId = portalUserId
+      ? portalAccess.linked?.identityId ?? null
+      : portalAccess.linkedIdentityId;
+    const identity = portalAccess.review
+      ? null
+      : linkedIdentityId
+        ? { id: linkedIdentityId }
+        : await stage("portal_identity_create", () =>
+            upsertPortalIdentity({
+              client: input.client,
+              customerId: resolvedCustomerResult.customer.id,
+              externalCustomerId,
+              externalAccountId:
+                clean(body.external_account_id) ??
+                clean(body.customer_portal_user_id) ??
+                clean(body.auth_user_id),
+              authUserId:
+                clean(body.auth_user_id) ?? clean(body.customer_portal_user_id),
+              customerPortalUserId:
+                clean(body.customer_portal_user_id) ?? clean(body.auth_user_id),
+              customerNumber,
+              email: normalizedEmail(body.customer.email),
+              applicationId: applicationRowId,
+            }),
+          );
+
+    const portalLink = portalUserId && identity
+      ? portalAccess.linked ?? await stage("portal_user_link", () =>
           ensureCustomerPortalUserLink({
             client: input.client,
             customerId: resolvedCustomerResult.customer.id,
@@ -1094,7 +1151,7 @@ export async function processWebsiteCustomerApplication(input: {
         )
       : null;
 
-    if (portalUserId && (!portalLink?.accountId || !portalLink.identityId)) {
+    if (portalUserId && identity && (!portalLink?.accountId || !portalLink.identityId)) {
       throw new WebsiteApplicationError({
         message: "Kundens Mina sidor-koppling kunde inte verifieras efter att kundgrafen skapades.",
         status: 503,
@@ -1115,7 +1172,7 @@ export async function processWebsiteCustomerApplication(input: {
       });
     }
 
-    const effectivePortalIdentityId = portalLink?.identityId ?? identity.id;
+    const effectivePortalIdentityId = portalLink?.identityId ?? identity?.id ?? null;
 
     const applicationStatus = readiness.status;
 
@@ -1129,6 +1186,7 @@ export async function processWebsiteCustomerApplication(input: {
       portal_identity_submission_mode: portalIdentitySubmissionMode,
       customer_portal_linked: Boolean(portalLink?.accountId && portalLink.identityId),
       customer_portal_link_pending: !portalLink,
+      ...(portalAccess.review ? { customer_portal_access: portalAccess.review } : {}),
       customer_site_id: site?.id ?? null,
       site_id: site?.id ?? null,
       metering_point_id: meteringPoint?.id ?? null,
@@ -1591,6 +1649,8 @@ export async function processWebsiteCustomerApplication(input: {
 
     const safeErrorMessage = operationalErrorMessage(appError);
     const controlledBusinessError = isControlledBusinessError(appError);
+    // Several customers match: staff decide under "Kontrollera kund".
+    const customerReviewRequired = appError.code === "ambiguous_customer_match";
     const schemaStatus =
       schemaRepairStatus(error) ?? schemaRepairStatus(appError);
     // If the application row already exists, the failure happened mid-pipeline
@@ -1599,25 +1659,38 @@ export async function processWebsiteCustomerApplication(input: {
     const genericFailureStatus = applicationRowId ? "partial" : "failed";
     const businessStatus =
       schemaStatus ??
-      (controlledBusinessError
-        ? controlledBusinessStatus(appError)
-        : genericFailureStatus);
+      (customerReviewRequired
+        ? "manual_review"
+        : controlledBusinessError
+          ? controlledBusinessStatus(appError)
+          : genericFailureStatus);
     const businessNextStep = schemaStatus
       ? "Teknisk admin behöver köra senaste migration/schema-fix och sedan reparera eller retrya ansökan från admin."
-      : controlledBusinessError
-        ? controlledBusinessNextStep(appError)
-        : "Tekniskt fel kräver åtgärd innan ansökan kan fortsätta.";
+      : customerReviewRequired
+        ? CUSTOMER_REVIEW_NEXT_STEP
+        : controlledBusinessError
+          ? controlledBusinessNextStep(appError)
+          : "Tekniskt fel kräver åtgärd innan ansökan kan fortsätta.";
     const failedBlockingReasons = [
       ...readiness.blockingReasons,
-      controlledBusinessError
-        ? controlledBusinessBlockingReason(appError)
-        : technicalBlockingReason(appError),
+      customerReviewRequired
+        ? {
+            field: "customer",
+            label: "Kunduppgifterna matchar flera kunder",
+            severity: "blocking" as const,
+            message: safeErrorMessage,
+            action: CUSTOMER_REVIEW_NEXT_STEP,
+          }
+        : controlledBusinessError
+          ? controlledBusinessBlockingReason(appError)
+          : technicalBlockingReason(appError),
     ];
     const failedResponsePayload: Record<string, unknown> = {
       error: safeErrorMessage,
       code: appError.code,
       error_stage: appError.stage,
       status: businessStatus,
+      portal_identity_submission_mode: portalIdentitySubmissionMode,
       // Never leave a stale/implied power of attorney on a failed application —
       // a partial provisioning that lost the fullmakt must read as null.
       power_of_attorney_id: null,

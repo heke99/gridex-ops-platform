@@ -8,6 +8,7 @@ import {
   CustomerMatchReviewError,
   decideCustomerMatchReviewCase,
 } from '@/lib/customers/matchReviewCases'
+import { decideWebsitePortalClaim, WebsitePortalClaimError } from '@/lib/customers/websitePortalClaims'
 
 const PAGE_PATH = '/admin/customers/match-reviews'
 
@@ -51,5 +52,35 @@ export async function decideCustomerMatchReviewAction(formData: FormData) {
 
   revalidatePath(PAGE_PATH)
   revalidatePath('/admin/website-applications')
+  redirect(`${PAGE_PATH}?${notice}`)
+}
+
+/** Approves or refuses portal access for the login of a website application; same guard as above. */
+export async function decideWebsitePortalClaimAction(formData: FormData) {
+  const companyId = field(formData, 'companyId')
+  const claimId = field(formData, 'claimId')
+  if (!companyId || !claimId) throw new Error('Inloggningen saknar bolag eller ärendenummer. Ladda om sidan.')
+
+  const admin = await requireCompanyOperationalActionAccess(companyId, CUSTOMER_MATCH_REVIEW_DECISION_ACCESS)
+  if (admin.companyId !== companyId) throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
+
+  let notice: string
+  try {
+    const outcome = await decideWebsitePortalClaim({
+      companyId,
+      claimId,
+      decision: field(formData, 'decision'),
+      actorUserId: admin.userId,
+      reason: field(formData, 'reason'),
+      identityChecked: formData.get('identityChecked') === 'yes',
+    })
+    notice = `klart=portal_${outcome.decision}`
+    if (outcome.customerId) revalidatePath(`/admin/customers/${outcome.customerId}`)
+  } catch (error) {
+    if (!(error instanceof WebsitePortalClaimError)) throw error
+    notice = `fel=${error.code}`
+  }
+
+  revalidatePath(PAGE_PATH)
   redirect(`${PAGE_PATH}?${notice}`)
 }

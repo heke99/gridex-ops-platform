@@ -11,9 +11,11 @@ import {
   type MatchReviewCandidate,
   type OpenMatchReviewCase,
 } from '@/lib/customers/matchReviewCases'
+import { isWebsitePortalClaimErrorCode, listWaitingWebsitePortalClaims, websitePortalClaimErrorMessage } from '@/lib/customers/websitePortalClaims'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 import { decideCustomerMatchReviewAction } from './actions'
+import { PortalClaims } from './PortalClaims'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +27,8 @@ const DONE_MESSAGES: Record<string, string> = {
   link_customer: 'Ansökan är kopplad till den valda kunden.',
   create_separate: 'En ny kund har skapats för ansökan.',
   reject: 'Ansökan har avvisats. Ingen kund eller avtal skapades.',
+  portal_approve: 'Inloggningen är godkänd. Kunden kan nu använda Mina sidor med den.',
+  portal_reject: 'Inloggningen är nekad. Ingenting ändrades på kunden.',
 }
 
 function single(value: string | string[] | undefined): string | null {
@@ -38,7 +42,9 @@ function notice(params: Record<string, string | string[] | undefined>): { kind: 
   if (failed) {
     return {
       kind: 'error',
-      message: isCustomerMatchReviewErrorCode(failed) ? customerMatchReviewErrorMessage(failed) : 'Beslutet kunde inte sparas. Försök igen.',
+      message: isCustomerMatchReviewErrorCode(failed)
+        ? customerMatchReviewErrorMessage(failed)
+        : isWebsitePortalClaimErrorCode(failed) ? websitePortalClaimErrorMessage(failed) : 'Beslutet kunde inte sparas. Försök igen.',
     }
   }
   return null
@@ -64,7 +70,8 @@ function ApplicationDetails({ application }: { application: MatchReviewApplicati
     <dl className="mt-2 grid gap-2 sm:grid-cols-2">
       <Detail label="Namn" value={application.name} />
       <Detail label="Kundtyp" value={customerTypeLabel(application.customerType)} />
-      <Detail label={application.orgNumber ? 'Organisationsnummer' : 'Personnummer'} value={application.orgNumber ?? application.maskedPersonalNumber} />
+      {application.maskedPersonalNumber || !application.orgNumber ? <Detail label="Personnummer" value={application.maskedPersonalNumber} /> : null}
+      {application.orgNumber ? <Detail label="Organisationsnummer" value={application.orgNumber} /> : null}
       <Detail label="E-post" value={application.email} />
       <Detail label="Telefon" value={application.phone} />
       <Detail label="Adress" value={application.address} />
@@ -108,6 +115,23 @@ function ReasonField({ id }: { id: string }) {
   )
 }
 
+/** The decision is saved but the application is not finished: submits the same decision again. */
+function FinishForm({ reviewCase, companyId }: { reviewCase: OpenMatchReviewCase; companyId: string }) {
+  const { unfinished } = reviewCase
+  if (!unfinished) return null
+  return (
+    <form action={decideCustomerMatchReviewAction}>
+      <input type="hidden" name="companyId" value={companyId} />
+      <input type="hidden" name="caseId" value={reviewCase.id} />
+      <input type="hidden" name="decision" value={unfinished.decision} />
+      <input type="hidden" name="selectedCustomerId" value={unfinished.selectedCustomerId ?? ''} />
+      <input type="hidden" name="identityVerified" value={unfinished.decision === 'link_customer' ? 'yes' : ''} />
+      <input type="hidden" name="reason" value={unfinished.reason} />
+      <button className="mt-3 rounded-xl bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900">Slutför ansökan</button>
+    </form>
+  )
+}
+
 function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewCase; companyId: string }) {
   const selectable = reviewCase.candidates.filter((candidate) => !candidate.merged)
   const hidden = (decision: string) => (
@@ -119,6 +143,9 @@ function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewC
   )
   return (
     <div className="mt-4 grid gap-3 lg:grid-cols-3">
+      {reviewCase.rejectOnly ? (
+        <p className="text-sm text-slate-700 lg:col-span-2">Ansökan är redan avslutad under Webbansökningar. Avvisa den här för att stänga kontrollen.</p>
+      ) : (<>
       <details className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
         <summary className="cursor-pointer font-semibold">Koppla till befintlig kund</summary>
         {selectable.length ? (
@@ -154,6 +181,7 @@ function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewC
           <button className="mt-3 rounded-xl bg-sky-800 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-900">Skapa ny kund</button>
         </form>
       </details>
+      </>)}
       <details className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-950">
         <summary className="cursor-pointer font-semibold">Avvisa</summary>
         <form action={decideCustomerMatchReviewAction} className="mt-3">
@@ -172,7 +200,9 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const params = searchParams ? await searchParams : {}
   const companyId = scope.companyId
-  const cases = companyId ? await listOpenCustomerMatchReviewCases(companyId) : []
+  const [cases, portalClaims] = companyId
+    ? await Promise.all([listOpenCustomerMatchReviewCases(companyId), listWaitingWebsitePortalClaims(companyId)])
+    : [[], []]
   // Same company-bound check as the decision action.
   const canDecide = companyId ? await canPresentCompanyOperationalAction(CUSTOMER_MATCH_REVIEW_DECISION_ACCESS, companyId) : false
   const message = notice(params)
@@ -192,6 +222,8 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
             {message.message}
           </div>
         ) : null}
+
+        {companyId ? <PortalClaims claims={portalClaims} companyId={companyId} canDecide={canDecide} /> : null}
 
         <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Ansökningar att kontrollera</h2>
@@ -225,7 +257,12 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
                   </div>
                 </section>
               </div>
-              {!reviewCase.decidable ? (
+              {reviewCase.unfinished ? (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p>Beslutet är sparat, men ansökan är inte slutförd.{canDecide ? '' : ' Någon med behörighet behöver slutföra den.'}</p>
+                  {canDecide ? <FinishForm reviewCase={reviewCase} companyId={companyId} /> : null}
+                </div>
+              ) : !reviewCase.decidable ? (
                 <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Ansökan kan inte avgöras här. Kontrollera den under Webbansökningar.</p>
               ) : canDecide ? (
                 <DecisionForms reviewCase={reviewCase} companyId={companyId} />

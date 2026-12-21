@@ -16,6 +16,7 @@ import {
   syntheticOfferView,
   type ServiceLog,
 } from './helpers/customerMatchReviewDatabase'
+import { installPortalTables } from './helpers/portalAccessDatabase'
 
 type Row = Record<string, unknown>
 type Membership = { companyId: string; membershipRole: string; companyStatus: string }
@@ -176,6 +177,7 @@ const decisionRpcs = () => log.rpcs.filter((call) => call.name === 'gridex_decid
 
 beforeAll(async () => {
   db = await createMatchReviewDatabase()
+  await installPortalTables(db)
   const service = createServiceClient(db, syntheticOfferView(OFFER_ID))
   io.client = service.client
   log = service.log

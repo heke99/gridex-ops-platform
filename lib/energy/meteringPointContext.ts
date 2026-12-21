@@ -15,6 +15,8 @@ export async function patchMeteringPointEnergyContext(input: {
   companyId: string
   meteringPointId: string
   resolution: EnergyResolverResult
+  /** Report conflicts but leave the metering point unchanged. */
+  readOnly?: boolean
 }): Promise<{ updated: boolean; needsReview: boolean; conflicts: string[] }> {
   const { data: current, error: readError } = await supabaseService
     .from('metering_points')
@@ -44,6 +46,7 @@ export async function patchMeteringPointEnergyContext(input: {
 
   const now = new Date().toISOString()
   const needsReview = conflicts.length > 0
+  if (input.readOnly) return { updated: false, needsReview, conflicts }
   const patch = needsReview
     ? {
         resolution_status: 'needs_review',

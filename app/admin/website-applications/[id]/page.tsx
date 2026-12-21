@@ -1,3 +1,4 @@
+import { applicationCustomerDifferences, type ApplicationCustomerDifference } from '@/lib/website/applicationCustomerDifferences'
 import Link from 'next/link'
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { notFound } from 'next/navigation'
@@ -192,7 +193,7 @@ async function loadOperationalChain(item: WebsiteApplicationAdminRow) {
   const workflowId = typeof workflow?.id === 'string' ? workflow.id : null
 
   const [customer, site, meter, contract, gridOwnerRequest, customerInfoRequest, matchReviewCase, operationTask, customerInfoRequests, powerOfAttorneys, operationTasks, workflowEventsResult, workflowJobsResult] = await Promise.all([
-    maybeById('customers', item.company_id, item.customer_id, 'id,customer_number,status,full_name,company_name,email,phone,customer_type,source,intake_status,intake_missing_fields,intake_warnings,created_at,updated_at'),
+    maybeById('customers', item.company_id, item.customer_id, 'id,customer_number,status,full_name,first_name,last_name,company_name,email,phone,invoice_email,billing_street,billing_postal_code,billing_city,customer_type,source,intake_status,intake_missing_fields,intake_warnings,created_at,updated_at'),
     maybeById('customer_sites', item.company_id, item.customer_site_id, 'id,status,site_name,facility_id,street,postal_code,city,grid_owner_id,grid_area_code,price_area_code,move_in_date,created_at,updated_at'),
     maybeById('metering_points', item.company_id, item.metering_point_id, 'id,status,metering_point_id,meter_point_id,site_id,customer_site_id,site_facility_id,grid_area_code,price_area_code,verification_status,onboarding_status,created_at,updated_at'),
     maybeById('customer_contracts', item.company_id, item.contract_id, 'id,status,contract_name,contract_type,source_type,agreement_channel,starts_at,requested_start_date,confirmed_start_date,actual_start_date,created_at,updated_at'),
@@ -279,6 +280,25 @@ function JsonPanel({ title, value }: { title: string; value: unknown }) {
         {JSON.stringify(value ?? {}, null, 2)}
       </pre>
     </div>
+  )
+}
+
+function CustomerDifferences({ differences }: { differences: ApplicationCustomerDifference[] }) {
+  if (!differences.length) return null
+  return (
+    <section aria-label="Uppgifter som skiljer sig från kundkortet" className="min-w-0 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+      <h2 className="text-base font-semibold">Uppgifter som skiljer sig från kundkortet</h2>
+      <p className="mt-1 text-sm">Kundkortet har inte ändrats. Kontrollera med kunden innan du ändrar något där.</p>
+      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+        {differences.map((difference) => (
+          <div key={difference.label} className="min-w-0 rounded-xl border border-amber-200 bg-white p-3 text-sm">
+            <dt className="font-semibold">{difference.label}</dt>
+            <dd className="mt-1 break-words">I ansökan: {difference.submitted}</dd>
+            <dd className="break-words">På kundkortet: {difference.stored ?? 'saknas'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -468,6 +488,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
     canPresentCompanyOperationalAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, item.company_id),
     canPresentCompanyOperationalAction({ anyOf: ['customers.write'] }, item.company_id),
   ])
+  const reviewCaseHref = matchReviewCaseHref(chain.matchReviewCase)
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({
     source_table: item.source_table,
@@ -489,7 +510,12 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
         <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{successMessage}</div>
       ) : null}
 
-      {!item.customer_id && item.source_table !== 'external_contract_intakes' ? (
+      {reviewCaseHref && item.source_table !== 'external_contract_intakes' ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Uppgifterna i ansökan matchar flera kunder. Välj kund, skapa en ny kund eller avvisa ansökan under{' '}
+          <Link href={reviewCaseHref} className="font-semibold underline">Kontrollera kund</Link>.
+        </div>
+      ) : !item.customer_id && item.source_table !== 'external_contract_intakes' ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p>Ansökan är inte kopplad till någon kund ännu.{canCreateCustomer ? ' Skapa kunden från ansökans uppgifter för att gå vidare.' : ' En bolagsadministratör behöver skapa kunden.'}</p>
           {canCreateCustomer ? (
@@ -544,6 +570,8 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
           </div>
         </div>
       </section>
+
+      <CustomerDifferences differences={applicationCustomerDifferences(item.payload, chain.customer)} />
 
       <ReviewForm item={item} isPlatformAdmin={isPlatformAdmin} canWrite={canWrite} gridOwners={gridOwners} />
 

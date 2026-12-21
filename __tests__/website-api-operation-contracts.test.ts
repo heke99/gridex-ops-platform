@@ -152,6 +152,8 @@ vi.mock('@/lib/supabase/service', () => {
         }
         return { data: { event: structuredClone(event), replayed }, error: null }
       }
+      // The fixture's onboarding receipt above says that the application created the customer.
+      if (name === 'gridex_website_portal_access_v1') return { data: { state: 'new_customer', account_id: null, identity_id: null, claim_id: null }, error: null }
       if (name === 'gridex_retry_website_contract_signature') return { data: null, error: null }
       if (name === 'gridex_finalize_website_contract_signature') {
         const versions = args.p_legal_versions as Row[]
