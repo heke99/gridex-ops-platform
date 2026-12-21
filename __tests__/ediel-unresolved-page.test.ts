@@ -48,6 +48,8 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
     expect(url.searchParams.get('p_limit')).toBe('12')
     return Response.json([])
   }
+  // PROV.A14: plattformens lista över hållna utbyten saknar bolag och läses för sig.
+  if (url.pathname.endsWith('/rpc/gridex_read_held_packaging_originals_v1')) return Response.json([])
   // R-ALLM-X-063: original utan bolag läses för sig, oavsett valt bolag.
   if (table === 'ediel_unresolved_items' && url.searchParams.get('company_id') === 'is.null') {
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ status: 'in.(open,manual_review)', 'extracted_identifiers->>responseRisk': 'not.is.null' })

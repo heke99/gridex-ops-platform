@@ -61,7 +61,7 @@ class Query implements PromiseLike<Result> {
 
   private bind(value: unknown) { this.params.push(value); return `$${this.params.length}` }
   private left(column: string) {
-    const path = /^([a-z_]+)->>([A-Za-z_]+)$/.exec(column)
+    const path = /^([a-z_][a-z0-9_]*)->>([A-Za-z_]+)$/.exec(column)
     return path ? `${ident(path[1])} ->> '${path[2]}'` : ident(column)
   }
   private right(column: string, value: unknown) {
@@ -88,14 +88,28 @@ class Query implements PromiseLike<Result> {
     this.filters.push(`${this.left(column)} is not null`)
     return this
   }
-  or(expression: string) {
-    this.filters.push(`(${expression.split(',').map(part => {
-      const [column, operator, value] = part.split('.')
-      if (operator !== 'is' || value !== 'null') throw new Error(`unsupported or filter ${part}`)
-      return `${ident(column)} is null`
-    }).join(' or ')})`)
-    return this
+  private condition(expression: string): string {
+    const group = /^(and|or)\((.*)\)$/.exec(expression)
+    if (group) return `(${this.conditions(group[2]).join(` ${group[1]} `)})`
+    const match = /^([a-z_][a-z0-9_]*(?:->>[A-Za-z_]+)?)\.(is|eq|neq|gt|gte|lt|lte)\.(.*)$/.exec(expression)
+    if (!match) throw new Error(`unsupported filter ${expression}`)
+    const [, column, operator, value] = match
+    if (operator === 'is') return `${this.left(column)} is ${['null', 'true', 'false'].includes(value) ? value : (() => { throw new Error(`unsupported is ${value}`) })()}`
+    return `${this.left(column)} ${{ eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[operator]} ${this.right(column, value)}`
   }
+  private conditions(expression: string): string[] {
+    const parts: string[] = []
+    let depth = 0, start = 0
+    for (let index = 0; index <= expression.length; index += 1) {
+      const character = expression[index]
+      if (character === '(') depth += 1
+      else if (character === ')') depth -= 1
+      else if ((character === ',' && depth === 0) || character === undefined) { parts.push(expression.slice(start, index)); start = index + 1 }
+    }
+    return parts.map(part => this.condition(part))
+  }
+  or(expression: string) { this.filters.push(`(${this.conditions(expression).join(' or ')})`); return this }
+  ilike(column: string, pattern: string) { this.filters.push(`${this.left(column)} ilike ${this.bind(pattern)}`); return this }
   contains(column: string, value: Record<string, unknown>) { this.filters.push(`${ident(column)} @> ${this.bind(JSON.stringify(value))}::jsonb`); return this }
   order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) {
     this.orders.push(`${this.left(column)} ${options?.ascending === false ? 'desc' : 'asc'} nulls ${options?.nullsFirst ? 'first' : 'last'}`)
