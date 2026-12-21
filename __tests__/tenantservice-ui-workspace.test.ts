@@ -59,8 +59,10 @@ describe('customer card for tenant staff (P5b)', () => {
     const groups = tenantWorkspaceGroups(() => true)
     expect(groups.map((group) => group.label)).toEqual(['Översikt', 'Uppgifter', 'Avtal & anläggningar', 'Fakturor', 'Ärenden & historik'])
     expect(activeTenantGroup(groups, 'notes').label).toBe('Ärenden & historik')
-    const withoutContracts = tenantWorkspaceGroups((tab) => tab !== 'contracts')
-    expect(withoutContracts.find((group) => group.id === 'agreements')?.tabs).toEqual(['sites'])
+    const agreementTabs = (hidden: string[]) => tenantWorkspaceGroups((tab) => !hidden.includes(tab)).find((group) => group.id === 'agreements')?.tabs
+    // Owner decision 4: staff who may upload fullmakter also see the document tab.
+    expect(agreementTabs(['contracts'])).toEqual(['sites', 'authorization-documents'])
+    expect(agreementTabs(['contracts', 'authorization-documents'])).toEqual(['sites'])
   })
 
   it('header has one primary and at most two secondary actions, permission-gated and hidden when archived', () => {

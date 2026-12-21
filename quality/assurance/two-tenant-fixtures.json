@@ -777,9 +777,9 @@
    "table": "communication_logs",
    "expected": "error_page",
    "evidence": [
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:149#const access = await requireAdminPageAccess({ anyOf: ['contr",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:150#const { companyId } = await loadCustomerTenantContext(custom",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:75#.eq('company_id', scope.companyId)"
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:155#const access = await requireAdminPageAccess({ anyOf: ['contr",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:156#const { companyId } = await loadCustomerTenantContext(custom",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:81#.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

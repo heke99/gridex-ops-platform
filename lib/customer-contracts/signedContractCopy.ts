@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -187,7 +188,9 @@ export async function sendSignedContractCopy(input: {
         contract_number: contractNumber,
         signed_at: contract.signed_at,
         agreement_pdf_note: SIGNED_CONTRACT_COPY_PDF_NOTE,
-        support_email: company.supportEmail ?? company.replyTo ?? recipient,
+        support_email: customerSupportContactText(customerFacingSupportEmail({
+          companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [recipient],
+        }), company.name),
         portal_url: company.portalUrl,
       },
       attachments: [{ filename: signedContractFilename(contract), content: archive.bytes.toString('base64'), contentType: 'application/pdf' }],

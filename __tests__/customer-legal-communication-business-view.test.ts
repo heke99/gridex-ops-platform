@@ -89,7 +89,7 @@ it('uses the shared resend requirement for both customer-card presentations and 
   expect(page).toContain('isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_EMAIL_RESEND)')
   expect(action).toContain('requireAdminActionAccess(CUSTOMER_EMAIL_RESEND)')
   expect(page.match(/canResend={canResendCustomerEmail}/g)).toHaveLength(2)
-  expect(page).toContain('isPlatformAdmin={isPlatformAdmin}\n            customerIdentity=')
+  expect(page).toContain('isPlatformAdmin={isPlatformAdmin}\n            canUploadPowerOfAttorney={canUploadAuthorizationDocuments}\n            customerIdentity=')
 })
 
 it.each([

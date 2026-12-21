@@ -23,6 +23,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
+import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
@@ -498,7 +499,9 @@ export async function sendOnlineContractSignatureRequest(input: {
       contract_name: contract.contract_name,
       contract_number: contract.contract_number ?? input.contractId,
       portal_url: url,
-      support_email: company.supportEmail ?? company.replyTo ?? args.p_recipient_email,
+      support_email: customerSupportContactText(customerFacingSupportEmail({
+        companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [args.p_recipient_email],
+      }), company.name),
     }, { eventKey: SIGNATURE_EVENT_KEY });
     const branding = {
       sender_mode: sender.mode,
@@ -932,7 +935,9 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       offer_reference: receipt.offer_reference,
       price_summary: frozenPriceSummary(receipt.pricing_snapshot),
       start_date: contractStartDateForEmail(receipt.starts_at),
-      support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
+      support_email: customerSupportContactText(customerFacingSupportEmail({
+        companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [customerEmail],
+      }), company.name),
       cancellation_deadline: withdrawalLastDayValue ?? "",
       portal_url: company.portalUrl ?? getBaseAppUrl(),
     },

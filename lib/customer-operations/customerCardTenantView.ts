@@ -71,7 +71,7 @@ export function buildTenantCustomerCardView(params: {
   const facilityDone = snapshot.hasFacilityId && snapshot.hasMeteringPoint && snapshot.hasGridOwner
   const switchCompleted = params.switchCompleted === true
   const switchInProgress = params.switchInProgress === true
-  const deliveryActive = params.deliveryActive === true || switchCompleted
+  const deliveryActive = params.deliveryActive === true
   const billingReady = params.billingReady === true
   const billingInProgress = params.billingInProgress === true
 

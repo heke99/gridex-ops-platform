@@ -22,8 +22,9 @@ vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractR
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ evidenceIpHash: (ip: string | null) => (ip ? `hmac:${ip}` : null) }))
 vi.mock('@/lib/email/poaMailEvidence', async (importOriginal) => ({ ...await importOriginal<object>(), poaMailEvidenceFingerprint: () => 'e'.repeat(64) }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://sign.example.invalid' }))
+const contact = vi.hoisted(() => ({ supportEmail: 'support@alpha.example.invalid' as string | null, replyTo: null as string | null }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({
-  companyEmailContext: async () => ({ name: 'Alpha El', supportEmail: 'support@alpha.example.invalid', replyTo: null }),
+  companyEmailContext: async () => ({ name: 'Alpha El', ...contact }),
 }))
 
 import {
@@ -63,6 +64,7 @@ function created(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  contact.supportEmail = 'support@alpha.example.invalid'
   mocks.requireContractRecordsAvailable.mockResolvedValue(undefined)
 })
 
@@ -90,6 +92,15 @@ describe('starting a link', () => {
       variables: { customer_name: 'Kim Kund', company_name: 'Alpha El', contract_name: 'Rörligt', support_email: 'support@alpha.example.invalid' } })
     expect(mocks.rpc).toHaveBeenLastCalledWith('gridex_record_poa_signing_link_delivery_v1', expect.objectContaining({
       p_company_id: COMPANY, p_link_id: LINK, p_outcome: 'sent', p_communication_log_id: 'log-1' }))
+  })
+
+  it('names the company as customer service, never the recipient, when the company has no approved contact', async () => {
+    contact.supportEmail = null
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'gridex_create_poa_signing_link_v2'
+      ? { data: created(), error: null } : { data: { outcome: 'sent' }, error: null }))
+    mocks.sendCompanyEmail.mockResolvedValue({ ok: true, log: { id: 'log-1' } })
+    await createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR })
+    expect(mocks.sendCompanyEmail.mock.calls[0][0]).toMatchObject({ to: 'kund@example.invalid', variables: { support_email: 'kundservice hos Alpha El' } })
   })
 
   it('sends a business customer link to the representative given, with a normalised identity', async () => {

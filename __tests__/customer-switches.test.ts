@@ -55,3 +55,11 @@ it('renders only the persisted same-customer same-site destinations for an allow
     expect(renderToStaticMarkup(React.createElement(CustomerDeliveryCaseLinks, { ...props, ...unavailable }))).toBe('')
   }
 })
+
+it('a confirmed switch alone never reads as active delivery', () => {
+  const current = workflow([{ ...active, status: 'completed' as SupplierSwitchRequestRow['status'] }])
+  const delivery = (deliveryActive: boolean) => buildTenantCustomerCardView({ snapshot, workflow: current, switchCompleted: true, deliveryActive })
+    .processSteps.find(step => step.id === 'delivery')
+  expect(delivery(false)).toMatchObject({ status: 'current', explanation: 'Leveransstart inväntas eller behöver bekräftas.' })
+  expect(delivery(true)).toMatchObject({ status: 'done', explanation: 'Elleveransen är aktiv.' })
+})

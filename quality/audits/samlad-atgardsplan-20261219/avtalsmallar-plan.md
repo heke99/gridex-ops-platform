@@ -4,6 +4,8 @@
 
 Källa: ägarens åtta PDF:er (endast i sessionen, inte i repot). En av dem, Rörligt månadspris företag, innehåller en verklig kunds namn, ett datum och fasta belopp (1,70 öre/kWh, 32 kr/mån). Dessa förs inte in i repot; de blir fält.
 
+> **Status 2026-12-21:** steg A, B, D och E samt §7–§11 finns i koden. Före publicering av mallarna rättas R9 (uppsägning i dagar i erbjudanden), R12 (texten om vad som gäller efter bindningstiden ska följa §11.2 punkt 5) och R13 (okänt startdatum), se `README.md` avsnitt 3.
+
 ## 1. Läget i dag
 
 - **Avtals-PDF:en** är en kort "avtalsbekräftelse" vars text är hårdkodad i `lib/customer-contracts/agreementPdf.ts`. Den visar villkorens titel och version men inte själva texten, och saknar personnummer/org.nr, anläggnings-ID, områdes-ID, elområde, adresser och moms för privatkunder.

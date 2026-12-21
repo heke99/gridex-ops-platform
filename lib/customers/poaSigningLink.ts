@@ -12,6 +12,7 @@ import { poaArchiveFailureIssue, type ManualSendIssue } from '@/lib/customer-ope
 import { ensurePoaPdfArchive } from './poaDocuments'
 import { PoaValidityInputError, normalizePoaValidityChoice, type PoaValidityInput } from './poaValidity'
 import { unblockWorkWaitingForPoaSigningLink } from './poaSigningLinkUnblock'
+import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport'
 import {
   POA_SIGNING_LINK_TOKEN_PATTERN,
   PoaSigningLinkInputError,
@@ -136,7 +137,9 @@ export async function createAndSendPoaSigningLink(input: {
         contract_name: terms.contract_name ?? 'Elavtal',
         contract_number: terms.contract_number ?? input.contractId,
         power_of_attorney_url: poaSigningLinkUrl(token),
-        support_email: company.supportEmail ?? company.replyTo ?? recipientEmail,
+        support_email: customerSupportContactText(customerFacingSupportEmail({
+          companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [recipientEmail],
+        }), company.name),
       },
       metadata: { contract_id: input.contractId, poa_signing_link_id: linkId, signer_kind: created.signer_kind,
         source: 'poa_signing_link' },
@@ -408,7 +411,9 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
         facility_id: terms.facility?.facility_id ?? '',
         metering_point_id: terms.metering_point?.metering_point_id ?? '',
         agreement_pdf_note: poaConfirmationPurposeNote(poa),
-        support_email: company.supportEmail ?? company.replyTo ?? to,
+        support_email: customerSupportContactText(customerFacingSupportEmail({
+          companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [to],
+        }), company.name),
       },
       attachments: attachment ? [attachment] : [],
       metadata: { contract_id: view.contractId, poa_signing_link_id: view.linkId, power_of_attorney_id: view.powerOfAttorneyId,

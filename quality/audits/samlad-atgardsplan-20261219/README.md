@@ -3,9 +3,9 @@
 Den här planen samlar allt arbete från de fem Claude-sessionerna och granskningen av avtal, fullmakter och fakturering från 2026-12-17. Den ersätter inte de detaljerade planerna. Den talar om vad som gäller nu, vem som gör vad, i vilken ordning, och hur CI hålls nere.
 
 - **Samordnare:** sessionen på grenen `claude/quirky-bell-lr6qc0`. Samordnaren är ensam skrivare för den här filen. Andra agenter rapporterar till samordnaren.
-- **Grund:** main `f8324870`. Grenen innehåller dessutom PR #1546 (`0bd13e3b`) och granskningsrättningen `28ec4538` från `claude/tender-sagan-ew7glv-handoff`.
-- **CI:** grenen saknar PR. En push till den startar ingen körning. Arbetsflödena körs bara vid push till main och för PR:er.
-- **Fokus just nu:** ångerfunktionen, fullmakten och granskningsärendena för kundmatchning.
+- **Grund:** main `eecc320158` (2026-12-21), inslagen i `claude/qb24-sync-main`.
+- **CI:** grenen saknar PR. En push till den startar ingen körning.
+- **Börja här:** avsnitt 2 (läget), 3 (det som ska rättas först) och 6 (ordningen).
 
 ---
 
@@ -28,74 +28,121 @@ Viktiga fakta från underlagen:
 
 ---
 
-## 2. Läget i öppna PR:er
+## 2. Läget 2026-12-21 (granskat mot main `eecc320158`)
 
-| PR | Ägare | Läge | Betydelse för planen |
-|---|---|---|---|
-| #1546 Fullmakt, publikt intag, juridiska mejl, Ediel-matchning | Claude (nu samordnaren) | Godkänd av två granskare på `0bd13e3b`. 24 commits efter main | Grund för spår 1–5. `28ec4538` ligger bara på samordnarens gren |
-| #1544 Avtalsrader och rabatter | Claude (contract-plan) | Utkast, CI pausad | PR1 av avtalsplanen. Väntar på ägarens klartecken |
-| #1537 Bolagets villkor och prisrader | Codex | Utkast | Granskningen avråder från merge i nuvarande form (AVT-009, 001–002) |
-| #1529 A01 slutbesked | Codex | Utkast | Äger `records.ts` och `contractEndNotices.ts` (AVT-053–055) |
-| #1531, #1534, #1536, #1487 | Codex | Utkast/öppna | Äger `obligations.ts`, `gates.ts`, `preliminaryBilling.ts`. #1536 krävs för steg 6 |
-| #1499 DB176 | Codex | Öppen | Databaskö. Migreringar och typer efter den |
-| #1468–#1471 API | Claude (happy-albattani) | #1468 grön och godkänd | Väntar på körboken för partnernycklar (H10) |
-| #1505, #1513 | Claude (happy-albattani) | Utkast / godkänd | #1505 väntar på DB176. #1513 väntar på felloggen |
-| Övriga cirka 80 | Codex (Ediel R44.3) | Öppna och utkast | Rör inte deras filer. Codex har förtur i CI-kön |
+Hela planen är genomläst på nytt och varje rad är prövad mot koden, inte mot loggen. Avsnitten 2–8 från 2026-12-19 finns kvar som historik i `historik-20261219.md`. Statuskolumnerna där gäller inte längre.
+
+| Fråga | Läge |
+|---|---|
+| Vår gren | `claude/quirky-bell-lr6qc0` är pushad på `ec3d888670`. Den låg 493 commits efter main |
+| Synkad gren | `claude/qb24-sync-main` (lokal, inte pushad): main `eecc320158` är inslagen, migreringarna är omnumrerade, kedjan är rättad och UI-patcharna är inlagda |
+| ops-dev | Av våra migreringar är bara `20261219360000`, `20261219400000` och `20261219809000` körda. 86 väntar. 0 kunder, 0 avtal, 0 fullmakter. Mains migreringar till och med `20261221000001` är körda |
+| Öppna PR:er | 61 (113 den 20 december) |
+
+### 2.1 Öppna PR:er som påverkar oss
+
+| PR | Läge | Följd för oss |
+|---|---|---|
+| #1606 (Claude, Ediel) | Öppen och aktiv | **Går före oss.** Rör `ContractForms.tsx`, `CustomerContractsCard.tsx`, `contracts/actions.ts`, `lib/customer-contracts/{db,types}.ts` och manifestet. Provsammanslagning ger konflikt i `actions.ts` och `db.ts`. Tar in våra tre körda migreringar oförändrade i main. Vår kedja går igenom efter dess migreringar |
+| #1468 (vår API-PR, fas 1) | Öppen, två slutgranskare godkänner med anmärkningar | Synka med main, läs de två röda Ediel-kontrollerna, rätta körboken (steg 1b, utgångna och pausade nycklar), kör körboken före och efter driftsättning |
+| #1525 | Öppen, 43 gröna och 1 röd | Felet den rättar finns kvar på main (`manualIntakeDestination.ts`) |
+| #1537 | Utkast sedan 17 december | Rör `companies/[id]/page.tsx` och `frozenPriceDisplay.ts`. Provsammanslagning med våra ändringar är konfliktfri |
+| #1174 | Utkast, orört sedan november | Enda PR:en som fortfarande stoppar en patch (05) |
+| #1544 | Vår | Innehållet finns redan i grenen. Kan stängas när grenen är i main |
+| #1529, #1531, #1534, #1536, #1522 | Codex | `obligations.ts`, `records.ts` med flera. Steg 6 och AVT-020, 053–055 väntar på dem |
+| #1499, #1505, #1469–#1471, #1513 | Öppna | Databaskö och API-plan |
+
+### 2.2 Fel i planen som är rättade
+
+1. **Skenlås.** #1489, #1522 och #1565 låser inte våra UI-filer. GitHub visar filerna bara för att PR:erna har gammal bas. Alla UI-patchar utom 05 är inlagda.
+2. **Migreringarna låg före main.** Main har redan skrivit om samma index och nyckelfunktion (`20261220000300`). Våra 86 okörda har bytt nummer från `20261219…` till `20261222…`. Kommentarer inne i SQL-filerna kan ännu nämna de gamla numren. Sista delen av numret är oförändrad.
+3. **Mains nycklar för preliminär fakturering försvann.** Våra tre ångermigreringar behåller dem nu, och två bevakningar samma dag går att spara. Eget test.
+4. **Behörighetsspärren per bolag (H20) togs bort igen.** `20261222530000` byggde på signeringsfunktionen från före `461000`. Den, och `551000`, bygger nu på den bolagsbundna versionen. Eget test.
+5. **`20261222540000` hade stannat i ops-dev.** Där saknar funktionen en kommentar men är i övrigt lika. Migreringen godtar nu båda formerna.
+6. **Rader som strider mot senare beslut:** plattformens avsändare för kundmejl är ersatt av "alla kundmejl från bolagets verifierade domän" (avtalsmallar-plan §10). "En fakturaavgift per samlad faktura" är ersatt av att avgiften är borttagen. Fullmaktens 12 månader räknas enligt den senare raden i 8.1. Samtycke till timpris krävs bara för tim- och kvartspris. "Aldrig över nätägarverifierat" är ersatt av §11.2.
+7. **`/teckna-avtal` är en ansökan**, inte ett bindande köp. Knappen "Teckna elavtal" hör inte hemma där (H51).
+8. **Kontrollerat och avfärdat:** H21 (läsning mellan bolag i `company_capabilities`). Policyn med `true` finns, men en begränsande policy kräver eget bolag. Kontrollerat i ops-dev. Att ta bort den onödiga policyn är städning.
+
+Kontrollerat: alla 86 migreringar går igenom på mains schema och efter #1606:s migreringar, i en lokal Postgres 16. Undantag: #1606:s migrering `20261221400100` stannade på testdatabasens standardrättigheter, vilket troligen beror på testmiljön. Hela kedjan är inte körd på Postgres 17.
+
+Tester 2026-12-21: hela sviten utom `__tests__/ediel-*` kördes. De tre fel som UI-patcharna orsakade är rättade, och berörda tester är omkörda gröna. Båda typkontrollerna och de tre spärrarna är gröna. Ediel-testerna är **inte** körda på det sammanslagna trädet.
 
 ---
 
-## 3. Pågår nu: fem delspår i den här sessionen
+## 3. Rättas innan grenen går till main eller migreringarna körs
 
-Varje delspår körs av en egen agent i en egen arbetskopia. Inga två delspår skriver i samma fil. Allt testas lokalt. Inget pushas till någon PR.
+| Nr | Fel | Var | Åtgärd |
+|---|---|---|---|
+| **R1** | Bolagets nya fasta pris kan börja gälla utan att kunden fått besked i tid. Priset låses utan kontroll av beskedet, även efter bindningens slut och även om beskedet redan gått utan pris | `20261222820000`, `gridex_lock_contract_renewal_price_v1` | Låsning kräver att beskedet kan skickas senast 60 dagar före eller redan är skickat med priset. Annars gäller ägarfråga Ä3 |
+| **R2** | Webbansökan med någon annans personnummer skriver över den kundens namn, e-post och telefon. Finns redan på main | `lib/website/customerApplicationOnboarding.ts:218-220` | Koppla utan att skriva över. Skillnader blir ett granskningsärende |
+| **R3** | Webbansökan med flera kundträffar går inte att avgöra. Personalen skickas mellan två sidor | `lib/customers/matchReviewCases.ts:377` | Beslutsväg även för webbkanalen |
+| **R4** | Kunden signerar fullmaktslänken men inget händer om även anläggningsuppgifter saknades | `lib/customers/poaSigningLinkUnblock.ts:77` | Samma regel som vid uppladdad fullmakt |
+| **R5** | En giltig fullmakt utan koppling till avtalet nekas, och ny länk nekas för att en giltig finns | `customerSiteProcessContext.ts:489,507`, `20261222260000` | Godta den för anläggningsuppgifter (beslutat). För byte: Ä1 |
+| **R6** | Nätägarens svar stannar när anläggningen har två signerade avtal, eftersom avtalet inte följer med begäran | `customerIntakeOrchestrator.ts:422`, `requestMissingFacilityInformationCore.ts:875` | Skicka och spara avtalets id |
+| **R7** | Uppföljningen mot nätägaren stängs aldrig och visas inte på någon sida | `facility_data_quality_issues` | Stäng vid svar, visa på kundkortet |
+| **R8** | Uppladdad fullmakt med senare startdag, eller bara för anläggningsuppgifter, återupptar inte begäran | `lib/customers/uploadedPoaUnblock.ts:144,204` | Schemalägg, och pröva varje ändamål för sig |
+| **R9** | Publicerad avtalsmall stoppar avtal från erbjudanden: mallen kräver uppsägning i dagar, erbjudandet har månader | `templateDocumentValues.ts:244`, `contractTemplateStaff.ts:66` | Uppsägning i dagar även i erbjudanden (AVT-015) |
+| **R10** | Ändrad uppsägning i dagar på bundet avtal ger "sparat" utan att sparas | `lib/customer-contracts/revision.ts:36` | Spara eller neka tydligt |
+| **R11** | Ett redan fakturerat mätvärde hos en kund kan stoppa hela månadskörningen | `underlayEngine.ts:2024` och framåt | Isolera felet per kund, som FK-05. Bekräfta först med ett test |
+| **R12** | Fastpris- och mixmallarna lovar rörligt pris efter bindningstiden. Ägarens beslut är nytt fast pris eller områdets produkt | `starter-templates/fastpris.*`, `mixpris_fast.*` | Skriv om texten före publicering |
+| **R13** | Avtal utan startdatum kan inte skickas med mall | `templateDocumentValues.ts` | Gör fältet frivilligt med texten för okänt startdatum |
+| **R14** | "Skapades och publicerades" visas fast ingen ny villkorsversion sparades (AVT-001, 002) | `companies/[id]/legal-actions.ts` | Samordna med #1537 |
+| **R15** | Månaden med prisbytet hålls utan väg vidare när bindningen slutar mitt i en månad och avtalet har månadsavgift | `underlayEngine.ts:1310` | Dela avgiften eller ge personalen ett beslut |
 
-| Delspår | Punkter | Filer (en skrivare) |
+R1, R9, R12, R13 och R15 gäller nya funktioner som inte är i drift. R2 finns i den kod som redan ligger på main.
+
+---
+
+## 4. Återstår per område
+
+Allt som inte nämns här är klart i koden eller inte längre aktuellt.
+
+| Område | Klart | Återstår |
 |---|---|---|
-| **1. Ånger i portalen** | AVT-031 (portal), 035, 045, 046, 047, 051, J2 | `lib/customer-legal/portalWithdrawal.ts`, `app/portal/avtal/actions.ts`, `app/portal/avtal/page.tsx`, ny migrering `20261222100000…`, nya `__tests__/portal-withdrawal-*.test.ts` |
-| **2. Signeringskvitto** | L8, AVT-031 (PDF och mejl), 044, 023 | `lib/customer-contracts/onlineSigning.ts`, `lib/customer-contracts/agreementPdf.ts`, `lib/email/contractStartDate.ts`, nya `__tests__/signing-receipt-*.test.ts` |
-| **3. Fullmaktens slutlägen** | L1 (steg 1b), L2, steg D, F, G, AVT-063 om filen är fri | `lib/customer-portal/tenantSync.ts`, `lib/customers/poaReadiness.ts`, `lib/operations/db.part-1.ts`, `lib/customer-portal/externalApi.ts`, `app/admin/customers/[id]/document-actions.part-2.ts`, ny migrering `20261222110000…` |
-| **4. Granskningsärenden** | L3, användarens uppdrag | `lib/customers/canonicalOnboarding.ts`, `lib/admin/websiteIntegrationOps.ts`, `lib/external-contracts/intake.ts`, ny `lib/customers/matchReviewCases.ts`, ny adminsida, ny migrering `20261222120000…` |
-| **5. Fullmaktsdokument** | AVT-061, 062, 064, 068, 065 (beslut) | `lib/customers/poaDocuments.ts`, `lib/email/fullmaktPdf.ts`, `lib/email/poaMailEvidence.ts`, `lib/customer-portal/poaArchiveRead.ts`, adminvägen för dokumentläsning, ny migrering `20261222130000…` |
+| **Ånger** | AVT-031, 035, 045–047, 051, L8 | Köade marknadsmeddelanden stoppas vid ånger (Codex). Ersättning vid tidig start når ingen faktura. Ånger återkallar inte fullmakten. Webben: ruta för tidig start |
+| **Fullmakt** | F1, L1, L2, AVT-024, 026, 043, 061–070, 074–084, 093, 097, 098 | R4–R8. Giltighetsval i automatisk signeringslänk och i kundregistreringen. Gemensam spärr före varje användning (Codex). `scope` sparas alltid som leverantörsbyte |
+| **Signering och avtalsdokument** | AVT-021, 022, 032–034, 039, 094, 095, 6B kort sikt | Eget besked när valt slutdatum har passerat. Internt id skrivs ut när avtalsnummer saknas. Spärr före byte utan styrkt nätavtal (AVT-091). BankID är uppskjutet |
+| **Avtalsmallar** | Steg A, B, D, E, §7–§11 | R9, R12, R13. Webbansökan och partner-API använder inte mallen. Tredelad mix saknar mall |
+| **Villkor och bolag** | AVT-039, 041, 057 | AVT-001–008, 036, 040, 042, 050, 052. Inget är gjort. Tas efter beslut om #1537 |
+| **Pris och faktura** | FK-02–05, 09, 11, 12, 14, AVT-059, 060, F-skatt, kreditkedjan | FK-01 (kanalkoder, avvaktar), FK-06 (sparad kopia och kreditnota), **FK-07** (lagstadgad fakturainformation, ej gjord), **FK-08** (fakturor på kundkortet, ej gjord), FK-10 (rader i blandad fil, OCR), FK-13 U3 (Codex). Manuella fakturarader, enhetsspärr, brytavgift som aldrig faktureras, AVT-017, 018, 020, brutto och netto på samma mätare, portföljavgift per anläggning |
+| **Förlängningar** | Besked, sida, automatisk förlängning, prisval | R1, R15. Tidsbestämda avtal får ingen fortsättning efter slutdatum, så leverans därefter hålls ofakturerad |
+| **Granskningsärenden** | L3 för externa avtal, 4.2, 4.5 | R2, R3 |
+| **Utskick, kundkort, Mina sidor** | AVT-085–090, 099, 100 (Ops), UI-patcharna för kundkort och portal | AVT-053–055 (Codex), webbens del |
+| **Gränssnitt, roller, API** | H20, H25, H29, H36, H42 och det som låg på main | H53 (trasig länk på bolagskortet), H41, H40, H43–H50, H52, H54–H76, H23, H28, H200-serien. #1468–#1471 |
+| **Ediel (Codex eller Ediel-sessionen)** | – | TRANSPORT-5, TRANSPORT-1 och INBOUND-1 finns kvar på main. TRANSPORT-2 och UTILTS-1 är inte avgjorda. Z01 skickar inte avtalet |
 
-Samordnaren äger: den här filen, migreringsmanifestet `scripts/migration-history-manifest.additions.json`, sammanslagningen av delspåren, den centrala verifieringen och leveransen.
+---
 
-### 3.1 Vad varje delspår ska leverera
+## 5. Krockar att hålla reda på
 
-**1. Ånger i portalen**
-- Samma sista ångerdag i alla kanaler, med svensk helgförskjutning (`withdrawalLastDay`). Exempel: avtal 5 december, dag 14 är lördag 19 december, sista dag måndag 21 december. En begäran kl. 09.30 den 21:a är i tid.
-- Saknad frist i databasen tar inte bort kundens rätt. Antingen räknas fristen från signeringen, eller så går begäran till handläggning.
-- Tidig start bevisas bara av kundens uttryckliga begäran, aldrig av faktisk leveransstart.
-- Fullständigt mottagningsbevis: förifyllt namn, identifierat avtal, mottagaradress som kunden bekräftar, uttrycklig bekräftelse av frånträdet, exakt tidpunkt och ett kvitto per e-post utan dröjsmål. Ett fel vid utskicket tappar aldrig begäran.
-- Begäran blir ett operativt ångerärende i det befintliga flödet, ett öppet ärende per avtal, så att befintliga spärrar stoppar fortsatta bytesåtgärder.
-- Dubblettskydd som håller över midnatt.
+- **De fem filerna i #1606** (2.1) ändras inte mer av oss förrän #1606 är i main.
+- **`lib/customer-contracts/agreementPdf.ts`** är ändrad i vår gren och hänvisas av Ediel-arbetsflödet `ediel-z04a-assigned-supply-native.yml`. Kontrollsummor och urval gås igenom med Ediel-sessionen innan grenen går till main.
+- **`lib/customer-legal/portalWithdrawal.ts`** ändras både av oss och av öppna Codex-PR:er.
+- **Fastlåsta funktioner i audit19** och `scripts/ediel-rule-traced-routes.json` uppdateras tillsammans med Codex.
+- **`supabase/schema.sql` och typer** genereras av databasproducenten, inte av oss.
 
-**2. Signeringskvitto**
-- Ångerinformationen köas även när bekräftelsen kastar fel.
-- Avtals-PDF och mejl visar samma sista ångerdag som portalen.
-- En frivillig fullmakt som kunden avböjt listas aldrig som accepterad.
-- Internt avtalsnummer visas inte i onödan (P2, om det är billigt).
+---
 
-**3. Fullmaktens slutlägen**
-- Kundsynken återupplivar aldrig en avslutad fullmakt (patchen från `claude/dazzling-bell-18nh4w`).
-- En gemensam regel för "avslutad fullmakt" i `poaReadiness.ts`, använd av både sparande och synk.
-- Konflikten `POWER_OF_ATTORNEY_REFERENCE_CONFLICT` ger 409 med svensk text.
-- Databasspärr: inget statusbyte ut ur återkallad, ersatt, utgången eller avvisad. `revoked_at` nollas aldrig. Signeringsbevisen är oföränderliga.
-- Inventering av alla andra skrivvägar för fullmaktsstatus.
-- AVT-063 (tom omfattningslista räcker för byte) bara om ingen öppen PR rör samma SQL-funktion.
+## 6. Ordning framåt
 
-**4. Granskningsärenden**
-- Adminvy med öppna ärenden för det egna bolaget, kandidater, inskickade uppgifter och intag.
-- Tre beslut: koppla till vald kandidat efter identitetskontroll, skapa ny kund, avvisa. Varje beslut är bolagsavgränsat, behörighetsstyrt och loggat.
-- Efter beslut körs onboarding om via RPC:ns väg för löst ärende, och intaget uppdateras. Omkörningen är idempotent.
-- Ingen automatisk koppling återinförs.
+1. **#1606 går in i main** (Ediel-sessionen). Vi rör inte dess filer.
+2. **Synka vår gren** med den nya main, lös `actions.ts` och `db.ts`, kör hela verifieringen.
+3. **Rätta R1–R15.** Först R2, R1, R4–R7 och R11, sedan resten.
+4. **#1468:** synka, läs röda kontroller, rätta körboken, två slutgranskare, körbok före, driftsättning, körbok efter. **#1525** synkas och tas in.
+5. **Vår gren till main i delar**, inte som en enda PR: (a) migreringar med tillhörande serverkod, (b) signering och mallar, (c) fakturakedjan, (d) UI. Varje del med två oberoende granskare. Ägaren säger till innan någon PR skapas.
+6. **Migreringarna i ops-dev** efter ägarens godkännande, i nummerordning. Dubblettrapporten för kundnummer körs före `452000`.
+7. **Före driftsättning:** `SIGNATURE_EVIDENCE_SECRET` (minst 32 tecken) i alla miljöer, bolagens domäner verifierade, grenskydd för main.
+8. **Därefter** FK-07 och FK-08, villkorspaketet, gränssnittsplanen och Capway/Nordfin när svaren finns.
 
-**5. Fullmaktsdokument**
-- Fullmakts-PDF renderas från uppgifter som frystes vid godkännandet, aldrig från dagens bolagsprofil.
-- PDF:en visar godkänd giltighet och entydig anläggning.
-- Versionsmärkt kontrollsumma över hela godkännandeposten. Gamla kontrollsummor verifieras som förut.
-- Att visa ett original skriver inget. Att skapa eller återställa arkiv är en egen åtgärd med roll och anledning.
-- Unicode-namn: säkert stopp nu, teckensnitt efter ägarens beslut (beslut D6).
+---
 
-### 3.2 Relaterade fel och det som påverkas (gäller alla delspår)
+## 7. Verifiering
+
+Arbetet sker lokalt på en gren utan PR, så det startar ingen CI. Före varje PR körs båda typkontrollerna, hela vitest-sviten, ESLint på ändrade filer, `check-migration-versions`, serviceroll-spärren (2326 mot 2336), `ediel-normative-authority-guard`, `ediel:masterplan-v2:test-coverage -- --check` och en körning av hela migreringskedjan. Loggen läses före varje omkörning.
+
+På main är två arbetsflöden röda för att hemligheter saknas, inte för fel i koden: "Tenant isolation invariants" (databas) och "Vercel production deploy" (manuell).
+
+### 7.1 Relaterade fel och det som påverkas
 
 Ägarens krav 2026-12-19: planen ska också klara fel som dyker upp under arbetet. Ett fel som hänger ihop med det vi ändrar, eller med det som ändringen påverkar, rättas i samma arbete.
 
@@ -108,198 +155,22 @@ Samordnaren äger: den här filen, migreringsmanifestet `scripts/migration-histo
 
 ---
 
-## 4. Hela återstående arbetet per område
+## 8. Beslut som väntar på ägaren
 
-Status: **Pågår** (delspår 1–5), **Kö** (planerat, inte startat), **Codex** (Codex äger filerna), **Web** (Gridex Web), **Beslut** (väntar på ägaren), **Behåll** (befintligt skydd som ska bevaras).
+D1–D16 och B1–B8 är besvarade, se 8.1. Kvar:
 
-### 4.1 Ånger
-
-| Punkt | Innehåll | Status |
+| Nr | Fråga | Påverkar |
 |---|---|---|
-| AVT-031 | En frist i alla kanaler | Pågår (1, 2) |
-| AVT-035 | Portalens knapp och ägarkontroll | Behåll, prövas i 1 |
-| AVT-045 | Tidig start kräver uttrycklig begäran | Pågår (1) |
-| AVT-046 | Fullständigt mottagningsbevis | Pågår (1) |
-| AVT-047 | Operativt ärende | Pågår (1) |
-| AVT-051 | Dubblettskydd över midnatt | Pågår (1) |
-| L8 | Ångerinfo köas även vid kastat fel | Pågår (2) |
-| Steg 6 | Köade marknadsmeddelanden markeras ersatta vid ånger och återkallelse | Kö. Efter #1536 (Codex). Ny migrering, Claude spår A |
-| Ersättning | Skäligt belopp vid tidig start prövas först när begäran och information är styrkta | Kö. Rör `obligations.ts` (Codex) |
-| Web | Ångerfunktion i webbens köpflöde under hela fristen | Web |
-
-### 4.2 Fullmakt
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| F1 steg 1a, steg 2, `28ec4538` | Sparande och aktivering återupplivar inte | Klart i #1546 och samordnarens gren |
-| L1 / steg 1b | Databasspärr för slutlägen | Pågår (3) |
-| L2 | Kundsynken | Pågår (3). Leverans kräver beslut D1 |
-| AVT-063 | Tom lista räcker inte för byte | Pågår (3) om fri, annars Kö |
-| AVT-061, 062, 064, 068 | Dokument och bevis | Pågår (5) |
-| AVT-065, AVT-024 | Unicode-teckensnitt | Beslut D6 |
-| AVT-026 | En kryssruta ger två befogenheter. Ändamål per mall | Ägarbeslut 2026-12-19: fullmakten omfattar både byte och information (kunduppgifter, kundens avtal, begäran om anläggnings-id, när kunden kan flytta till oss); texten ska säga det uttryckligen. Agent |
-| AVT-027, 030, 066 | Bevisnivåer, originalkontroller, återläsning | Behåll |
-| AVT-028 | Giltighetsregel per fullmaktsversion | Kö, efter beslut D5 |
-| AVT-029, 071 | Återkallelse och arkivstatus prövas precis före varje användning | Kö. Steg 3, 5, 6 (gemensam SQL-grind). Efter #1536 |
-| AVT-043 | Företagets behöriga företrädare | Beslut D7, sedan Kö |
-| AVT-067 | Signerat byte ger bredare operativa rättigheter | Ägarbeslut 2026-12-19: rättigheterna mot nätägare och nuvarande leverantör behålls; dokumentet och mejlen ska ange dem. Agent |
-| AVT-069 | Uppladdat original och komplettering bedöms lika | Kö (efter 5) |
-| AVT-070 | Olika mottagare får olika mängd uppgifter | Kö (efter 5) |
-| AVT-072 | Nyare väntande post påverkar inte ett giltigt mandat | Ägarbeslut 2026-12-19: nyare väntande fullmakt blockerar fortsatt den äldre (D6-Z03-FULLMAKT behålls). Ingen ändring |
-| AVT-074 | Verifierbart utdrag mot originalet | Kö (efter 5) |
-| AVT-075–079 | Sista kontrollen i manuella mejl: anläggning, avbrutet ärende, exakt en bilaga, filhash, ändamål | Kö. Kontrollera reservationer på `manualEmailOutbox.ts`, `manualGridOwnerSendGuards.ts`, `requestMissingFacilityInformationCore.ts` först |
-| AVT-080–084 | Mottagare, avsändare, köpost, logg, återköning | Kö (samma filer som 075–079, samma skrivare) |
-| AVT-093 | Rent informationsuppdrag skiljs ut | Kö + Web (`customerDocumentPackage.ts`) |
-| AVT-097, 098 | Samma avtalsregel överallt, ingen gräns på 20 rader | Kö. En skrivare för `customerSiteProcessContext.ts` tillsammans med 096 och 102 |
-| L4 | Fullmaktsbegäran för webbansökan | Beslut D4 |
-| 6A | Standardslut 12 månader, återkallelse-RPC för personal och kund, ånger återkallar | Kö, efter D5 och steg 6 |
-
-### 4.3 Granskningsärenden och publikt intag
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| Steg 8 | Publikt intag kopplar aldrig automatiskt | Klart i #1546 |
-| L3 | Kö och beslut för granskningsärenden | Pågår (4) |
-| 4.2 | Matchning på `legal_identity_key` i TS och onboarding-RPC | Kö (efter 4) |
-| 4.5 | Unikt index på `(company_id, external_customer_id)` efter dubblettsökning | Kö |
-
-### 4.4 Signering och avtalsdokument
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| AVT-021 | Sammanfattning, fullständigt paket och bekräftelse som tre leveranser | Kö |
-| AVT-022 | Kunddata en gång, fullmakt först, ångerblankett sist | Kö |
-| AVT-023 | Internt nummer i PDF | Pågår (2) om billigt |
-| AVT-073 | Ett sammanhållet avtal med fullmakten först, en signering | Kö, efter 2 och 5 |
-| AVT-091 | Nätavtalets innehavare styrks före bindande steg | Kö + Web |
-| AVT-092 | Kryss rensas när part eller anläggning ändras | Web |
-| AVT-094 | Eget samtycke till kvartspris även vid webbköp | Kö + Web |
-| AVT-095 | Knappen "Beställ med betalningsskyldighet" | Web, beslut D8 |
-| AVT-032–034 | Samtycke knyts till rätt version och försök. Länkåterkallelse behålls | Kö (032, 033), Behåll (034) |
-| 6B kort sikt | `SIGNATURE_EVIDENCE_SECRET` obligatorisk, rå IP, personnummer i identitetssnapshot, maskerat personnummer på signeringssidan | Kö |
-| 6B lång sikt | BankID | Beslut (B6 i fullmaktsplanen) |
-
-### 4.5 Pris, avtal och faktura
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| PR1 (#1544) | Egna rader når fakturan, rabatter, 0 kr-golv | Klart lokalt, väntar på beslut D3 |
-| PR3 del 1 | Förenklat avtalsformulär, exempelfaktura | Lokalt på `claude/contract-plan-20261219` |
-| PR2 | Spårbara fakturarader, manuella rader, enhetsspärr, brytavgift, en fakturaavgift per samlad faktura, radering av oanvänt avtal | Kö, efter #1499 och #1505 |
-| AVT-009–014, 048, 049, 056 | Prisrader, moms, mix, rabattens trettonde månad, blanksteg, tom lista, startdag | Täcks delvis av #1544. Resten i PR2 och FK-12 |
-| AVT-015, 016, 037 | Uppsägning i dagar, bindning skild från slutdatum, löptid från en källa | Kö |
-| AVT-017–019, 058 | Betaltid per avtal, hel månadsavgift en gång, härledbart pris, fakturaköp | Kö (FK-12, fakturakedjan) |
-| AVT-020 | Ändringsbesked styr när ett pris får användas | Kö. Rör `obligations.ts` (Codex) |
-| AVT-059 | Spärr mot separat fakturaavgift för el | Kö, högsta prioritet i prisdelen (P0) |
-| AVT-060 | Rabattens slut syns i pristexten | Kö |
-| FK-01–FK-15 | Fakturakedjan: leveransväljare, kreditnota till Capway, sparade rader, svensk tid, kopia, lagkrav, kundkort, fakturafil, säljaruppgifter | Kö. Ordning enligt fakturakedjans plan. Beslut B1–B8 där |
-
-### 4.6 Villkor och bolag
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| AVT-001, 002, 007, 008 | Publicering återanvänder fel version. Fel besked. Logg i samma transaktion | Codex #1537 (rättas där eller ersätts) |
-| AVT-003–006, 036, 040, 042, 050, 052 | Räckvidd per produkt, original från elbolaget, aktivt val av läge, väg tillbaka till standard | Kö, efter #1537 |
-| AVT-039, 041, 057 | Juridisk part skild från varumärke. Gridex lägger in villkor. Kundens adress blir aldrig supportadress | Kö (039, 057), Behåll (041) |
-
-### 4.7 Utskick, kundkort och Mina sidor
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| AVT-053–055 (J1) | Slutbesked registreras inte som skickat utan utskick | Codex #1529 |
-| AVT-085, 086 | Kundkortets tidslinje och utlämnad kopia | Kö |
-| AVT-087–090, 099, 100 | Avtalsreferens mellan Ops och webben, rubriker per uppdrag, fullmakt per anläggning, sidindelad historik, rätt datum | Kö (Ops-delen) + Web |
-
-### 4.8 Ediel och ärendeval
-
-| Punkt | Innehåll | Status |
-|---|---|---|
-| AVT-096, 102 | Samma ärendetyp och datum för samma avtal, ingen gissning mellan ärenden | Kö. En skrivare för `customerSiteProcessContext.ts` och `customerIntakeOrchestrator.ts`. Samordnas med Codex |
-| AVT-101 | Avtalspartens Ediel-id i varje byte | Codex |
-| E1, 11, 2.3, 2.4, E3, våg 3, go-live, J1 | Inkommande och utgående Ediel | Codex (spår G i fullmaktsplanen) |
-
-### 4.9 Gränssnitt, roller och API (happy-albattani)
-
-Fortsätter enligt `quality/customer-intake-ui-20261215/atgardsplan-status-20261219.md`, avsnitt 4 och 5. Spår 1–7 där (API, säkerhet, databaskö, texter, utseende, webbläsartester, utredningar). Den planen har egen samordnare för H-punkterna. Den här planen lägger bara till två krockregler:
-- H36 F012 (fullmaktsrätt) samordnas med delspår 3 och 5 före skrivning.
-- H51 ("Teckna avtal" blir "Ansök om avtal") samordnas med AVT-095 (beslut D8).
-
----
-
-## 5. Krockkarta
-
-Filer som flera punkter rör. En skrivare åt gången. Lämna över med en avgränsad överlämning.
-
-| Fil | Punkter | Nuvarande skrivare |
-|---|---|---|
-| `lib/customer-legal/portalWithdrawal.ts` | AVT-031, 045–047, 051, steg 7 | Delspår 1 |
-| `lib/customer-contracts/onlineSigning.ts` | L8, 044, 026, 073, 6B | Delspår 2 |
-| `lib/customer-contracts/agreementPdf.ts` | 031, 044, 023, 024, 021, 022 | Delspår 2 |
-| `lib/operations/db.part-1.ts` | F1, L1 | Delspår 3 |
-| `lib/customer-portal/tenantSync.ts` | L2 | Delspår 3 lokalt. Gammal reservation (#1107) kräver beslut D1 |
-| `lib/customers/poaDocuments.ts`, `lib/email/fullmaktPdf.ts` | 061, 062, 065, 069, 070, 074 | Delspår 5 |
-| `lib/customers/canonicalOnboarding.ts`, `lib/external-contracts/intake.ts` | L3, 4.2 | Delspår 4 |
-| `lib/customer-legal/obligations.ts`, `gates.ts`, `preliminaryBilling.ts` | 045 (ersättning), 020, FK-07 | Codex (#1531, #1534, #1536, #1487) |
-| `lib/customer-legal/records.ts`, `contractEndNotices.ts` | 053–055, 046 (läsning) | Codex (#1529) |
-| `lib/time/**` | Fristregeln | Codex. Läses, ändras inte |
-| `lib/customer-operations/customerSiteProcessContext.ts` | 096, 097, 098, 102 | Ledig. En skrivare för alla fyra |
-| `lib/pricing/**`, `components/admin/contracts/**` | #1544, PR2, AVT-009–014 | Contract-plan-sessionen tills #1544 är mergad |
-| `__tests__/customer-legal-flow-wiring.test.ts`, `__tests__/portal-withdrawal-owner-only.test.ts` | 045 | Ändras av 14–18 öppna Codex-PR:er. Minsta möjliga ändring, tas vid leverans |
-| `scripts/migration-history-manifest.additions.json` | Alla nya migreringar | Samordnaren. Rörs av 28 öppna PR:er |
-
-Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`). Delspåren har egna intervall (`2026121910…`, `11…`, `12…`, `13…`, `14…`). Om en Codex-PR mergas med en senare migrering byter samordnaren tidsstämpel före PR.
-
----
-
-## 6. Ordning
-
-**Våg 0, nu (lokalt, 0 CI):** delspår 1–5 parallellt. Samordnaren slår ihop, kör hela den lokala verifieringen (avsnitt 7) och låter två oberoende granskare läsa varje delspår.
-
-**Våg 1, leverans när ägaren säger till:**
-1. #1546 mergas på godkända `0bd13e3b` (beslut D2).
-2. PR **Ånger** (delspår 1 och 2).
-3. PR **Fullmakt** (delspår 3 och 5 samt `28ec4538`). `tenantSync.ts` ingår om beslut D1 är taget, annars i en egen liten PR efteråt.
-4. PR **Granskningsärenden** (delspår 4).
-
-**Våg 2, efter Codex #1499 och #1536:** steg 3 (gemensam SQL-grind för fullmakt), 5 (Z01 kräver fullmakt), 6 (köade meddelanden ersätts vid ånger och återkallelse), AVT-029, 067, 071, 072. PR2 för avtalsplanen.
-
-**Våg 3:** AVT-075–084 (manuella mejl), AVT-096–098 och 102 (ärendeval), AVT-026, 073, 074 (ett avtal, en signering, verifierbart utdrag), 6A, 6B kort sikt, AVT-059 och resten av prisdelen, FK-paketen.
-
-**Våg 4:** kundkort och Mina sidor (AVT-085–090, 099, 100) och Web-delarna, villkor och bolag efter #1537, gränssnittsplanens våg 3.
-
----
-
-## 7. Så hålls CI nere
-
-1. **Allt arbete sker lokalt.** Delspåren arbetar i egna arbetskopior. Samordnaren pushar bara till `claude/quirky-bell-lr6qc0`, som saknar PR. Det ger 0 körningar.
-2. **CI-stegen körs lokalt före varje PR:** riktade vitest-filer och hela sviten, `npm run typecheck`, `npm run typecheck:tests`, ESLint på ändrade filer, ratchet för service-role (baslinje 2336), storleksbudget, `npm run ediel:masterplan-v2:test-coverage -- --check`, migreringsmanifestets test och SQL-proven i PGlite.
-3. **Få PR:er, en push per PR.** PR:n öppnas först när den lokala verifieringen och två granskare är klara. Den öppnas som klar för granskning, inte som utkast som pushas om.
-4. **Ingen blind omkörning.** Läs loggen först. Kör om högst en gång, och bara vid tydligt infrastrukturfel. Avbryt egna gamla körningar.
-5. **Kända röda kontroller rättas inte i våra PR:er.** `targeted-regressions` är röd på main och hanteras av Codex.
-6. **Codex har förtur.** Våra PR:er öppnas när Codex-kön är lugn, efter ägarens besked.
-
----
-
-## 8. Beslut som behövs från ägaren
-
-| Id | Fråga | Påverkar |
-|---|---|---|
-| **D1** | Uttryckligt, avgränsat adminmandat att släppa den gamla reservationen på `lib/customer-portal/tenantSync.ts` (kvitto `df8d149e`, stängda Codex-PR #1107). Gäller även andra gamla lås från mergade eller stängda PR:er på filerna i avsnitt 3 | Delspår 3 (L2) |
-| **D2** | Merga #1546 på godkända `0bd13e3b` utan ny CI, och låta `28ec4538` följa med i PR Fullmakt. Alternativet är att pusha `28ec4538` till #1546 nu (ny CI-runda och två nya granskare) | #1546 |
-| **D3** | När #1544 ska skickas (en push, en CI-körning) | Avtalsplanen |
-| **D4** | Fullmakt för kunder med redan signerat avtal: separat signeringslänk eller manuell insamling (B1 i fullmaktsplanen) | L4, steg 4, 5 |
-| **D5** | Befintliga fullmakter utan slutdatum: 12 månader från acceptans eller en övergångsperiod (B3) | AVT-028, 6A |
-| **D6** | Lägga till `@pdf-lib/fontkit` och ett inbäddat Unicode-teckensnitt (till exempel Noto Sans). Ändrar `package.json` | AVT-024, 065 |
-| **D7** | Företagskund med obligatorisk fullmakt: manuell verifierad hantering tills ett flöde för behörig företrädare finns | AVT-043 |
-| **D8** | Knapptext för bindande konsumentköp: "Beställ med betalningsskyldighet" | AVT-095, H51 (Web) |
-| **D9** | Får samordnaren posta en samlad reservation ("skrivtur utan refclaim", som ägarbeslut 7809136734) i #840 för filerna i avsnitt 3 före första PR | Samordning |
-| D10 | Körboken för partnernycklar (H10) i varje miljö före #1468 | Gränssnittsplanen |
-| D11 | Felloggen för #1513 (`clean-migration-replay`) | Gränssnittsplanen |
-| D12 | Capway-specifikation och övriga beslut B1–B8 i fakturakedjans plan | FK-paketen |
-| D13 | S/MIME från motparter (B2), SMTP-avsändare per bolag (B4), AI och OCR per bolag (B5), BankID (B6) | Fullmaktsplanens våg 2–6 |
-| D15 | Delspår 8: syften och kanaler för utlämnad kopia; ska utlämning till tredje part stoppas när fullmakten är ogiltig; väntande signeringar med dynamiskt pris måste godkänna igen efter driftsättning | Avsnitt 13 |
-| D16 | Delspår 5: ska fullmakter fångade före migrationen blockeras i stället för att visas med markerade registeruppgifter; Unicode-typsnitt (`@pdf-lib/fontkit` + Noto Sans, nytt beroende); ska personal kunna binda om när godkännandet ändrats i fält som inte syns på PDF:en | Avsnitt 13 |
-| D14 | Läsfrågor (bara antal) i produktion för efterhanteringen. Produktion saknar kunder enligt avtalsplanen, så kontrollen bör vara snabb | Avsnitt 9 |
+| **Ä1** | Gäller en fullmakt för alla kundens anläggningar även vid leverantörsbyte? Bytesspärren kräver i dag koppling till anläggning och avtal | R5 |
+| **Ä2** | Ska bolaget få prisfrågan även via mejl, inte bara som uppgift? | Förlängningar |
+| **Ä3** | Vad gäller när inget pris är valt 60 dagar före bindningens slut, eller när beskedet gått utan pris? Förslag: priset kan inte höjas utan nytt besked i tid, och personalen får en uppgift | R1 |
+| **Ä4** | Ska områdets fastprisprodukt föra med sig månadsavgiften? I dag blir den 0 kr från förlängningen | Förlängningar |
+| **Ä5** | Vad händer med ett tidsbestämt avtal när kunden fortsätter få leverans efter slutdatum? | Förlängningar |
+| **Ä6** | Får körboken i #1468 rättas på den PR:ens gren? | #1468 |
+| **Ä7** | Måste bolagets telefonnummer finnas i avtalet (12 kap. 14 §)? Mallen gör det frivilligt i dag | Mallarna |
+| **Ä8** | Ska signeringssidan säga att IP-adress och bevis kan skickas till nätägaren? | Integritetstext |
+| **Ä9** | Ska #1537 tas in, göras om eller stängas? | Villkorspaketet |
+| Senare | Svar från Capway och Nordfin (kanalkoder, OCR, kreditnota), BankID | FK-01, FK-10, 6B |
 
 ### 8.1 Ägarens svar 2026-12-19
 
@@ -383,6 +254,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 
 | Tid | Händelse |
 |---|---|
+| 2026-12-21 | Hela planen granskad mot koden och main `eecc320158`: main inslagen, 86 migreringar omnumrerade till `20261222…`, kedjan rättad (H20-spärren, nycklar för preliminär fakturering, pinnar), UI-patcharna 01–36 utom 05 inlagda. Lokalt på `claude/qb24-sync-main`, inte pushat. Före det: fast pris efter bindningstiden (`20261222820000`), ägarbeslut 1–4 (`811000`, `812000`) och två granskningsrundor av #1468 |
 | 2026-12-19 | Granskningen och alla fem grenar lästa. #1546 och `28ec4538` sammanslagna i `claude/quirky-bell-lr6qc0`. Baslinjen grön lokalt (7 testfiler, 97 tester). Delspår 1–5 startade |
 | 2026-12-19 | Avsnitt 3.2 tillagt: relaterade fel och det som påverkas rättas i samma arbete. Instruktionen skickad till alla fem delspår |
 | 2026-12-19 | Ägaren: #1546 mergad (`05604050`). Tolv gamla lås frisläppta skriftligt i #840 (proxyn nekar borttagning av taggar). Delspår 6–8 startade: manuella mejl, fullmakt och ärende per avtal, kundkort och samtycke |
@@ -465,7 +337,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 
 ## 13. Relaterade fel som hittats
 
-Fylls i av samordnaren när delspåren rapporterar.
+**Statuskolumnen är historik.** Raderna är prövade mot koden 2026-12-21. Det som fortfarande är öppet står i avsnitt 3 och 4. Övriga rader är klara, avfärdade eller hör till Codex.
 
 | Delspår | Fel | Fil | Åtgärd |
 |---|---|---|---|
