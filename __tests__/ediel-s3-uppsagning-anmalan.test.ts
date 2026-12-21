@@ -6,7 +6,8 @@
 // applikationsfunktionerna, regelregistret och SQL-migreringarna i PGlite med
 // syntetiska data; bara Supabase-transporten och den generiska avtalshändelsens
 // RPC (egen svit) är ersatta.
-// Prov: J03, PROV.A24, R10, R20.
+// Prov: J03, PROV.A24, R10, R20. Ägarbeslut 2026-12-21: Ediel är standardkanal; en
+// annan kanal godtas bara när den uttryckligen godkänts för just den systemansvariga.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +19,11 @@ vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => { throw Error('tenan
 
 import { addCustomerContractEvent } from '@/lib/customer-contracts/db'
 import {
+  approveGridOwnerTerminationNoticeChannel,
   completeGridTerminationNotice,
+  EDIEL_TERMINATION_NOTICE_CHANNEL,
+  listTerminationNoticeChannels,
+  revokeGridOwnerTerminationNoticeChannel,
   evaluateGridTerminationNotice,
   planGridTerminationNotice,
   registerSupplierTerminationWithdrawal,
@@ -30,10 +35,11 @@ const db = () => port.db as PGlite
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = uid(1), companyB = uid(2), customerA = uid(11), customerB = uid(12)
 const contractA = uid(21), contractB = uid(22), contractProduction = uid(23), contractNoPoint = uid(24), contractForeignOwner = uid(25)
-const pointA = uid(31), pointB = uid(32), pointProduction = uid(33), pointForeignOwner = uid(35)
+const contractOther = uid(26)
+const pointA = uid(31), pointB = uid(32), pointProduction = uid(33), pointForeignOwner = uid(35), pointOther = uid(36)
 const ownerA = uid(41), ownerOther = uid(42), ownerPrivateB = uid(43)
 const siteA = uid(51)
-const actor = uid(5)
+const actor = uid(5), platformAdmin = uid(6)
 const OWNER_A_EDIEL = '10001', OTHER_EDIEL = '20002', PRIVATE_B_EDIEL = '30003'
 
 async function rpc(name: string, args: Row) {
@@ -58,7 +64,7 @@ async function rpc(name: string, args: Row) {
 }
 
 function query(table: string) {
-  if (!['customer_operation_tasks', 'customer_contracts'].includes(table)) throw Error(`Unexpected table ${table}`)
+  if (!['customer_operation_tasks', 'customer_contracts', 'grid_owner_termination_notice_channels'].includes(table)) throw Error(`Unexpected table ${table}`)
   const values: unknown[] = [], where: string[] = []
   const p = (value: unknown) => { values.push(value); return `$${values.length}` }
   let selection = '*', maximum = 1000
@@ -68,6 +74,7 @@ function query(table: string) {
     select(columns: string) { selection = columns; return q },
     eq(c: string, v: unknown) { where.push(`${c}=${p(v)}`); return q },
     in(c: string, list: unknown[]) { where.push(`${c} IN (${list.map(p).join(',')})`); return q },
+    is(c: string, v: null) { expect(v).toBeNull(); where.push(`${c} IS NULL`); return q },
     lt(c: string, v: unknown) { where.push(`${c}<${p(v)}`); return q },
     or(filter: string) {
       expect(filter).toBe('metadata->>overdue.is.null,metadata->>overdue.eq.false')
@@ -91,6 +98,11 @@ beforeAll(async () => {
   await db().exec(`
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE TABLE public.grid_owners (id uuid PRIMARY KEY, company_id uuid, name text NOT NULL, ediel_id text);
+    -- Ersätter plattformens behörighetsfunktion: bara rader här är plattformsadministratörer.
+    CREATE TABLE public.test_platform_admins (user_id uuid PRIMARY KEY);
+    CREATE FUNCTION public.canonical_actor_is_platform_admin(p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE
+      AS 'SELECT EXISTS (SELECT 1 FROM public.test_platform_admins WHERE user_id = p_user_id)';
+    CREATE FUNCTION public.gridex_user_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
     CREATE TABLE public.metering_points (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid,
       grid_owner_id uuid, grid_owner_ediel_id text, grid_owner_name text, meter_point_id text, metering_point_id text, UNIQUE (company_id, id));
     CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_id uuid NOT NULL,
@@ -120,16 +132,19 @@ beforeAll(async () => {
     [ownerA, OWNER_A_EDIEL, ownerOther, OTHER_EDIEL, ownerPrivateB, companyB, PRIVATE_B_EDIEL])
   await db().query(`INSERT INTO metering_points VALUES
     ($1,$2,$3,$4,$5,NULL,NULL,'735999999999990001',NULL),($6,$7,$8,NULL,$9,NULL,NULL,NULL,NULL),
-    ($10,$2,$3,NULL,$5,NULL,NULL,NULL,NULL),($11,$2,$3,NULL,$9,NULL,NULL,NULL,NULL)`,
-  [pointA, companyA, customerA, siteA, ownerA, pointB, companyB, customerB, ownerPrivateB, pointProduction, pointForeignOwner])
+    ($10,$2,$3,NULL,$5,NULL,NULL,NULL,NULL),($11,$2,$3,NULL,$9,NULL,NULL,NULL,NULL),($12,$2,$3,NULL,$13,NULL,NULL,NULL,NULL)`,
+  [pointA, companyA, customerA, siteA, ownerA, pointB, companyB, customerB, ownerPrivateB, pointProduction, pointForeignOwner, pointOther, ownerOther])
   await db().query(`INSERT INTO customer_contracts (id, company_id, customer_id, metering_point_id, energy_direction) VALUES
-    ($1,$2,$3,$4,'consumption'),($5,$6,$7,$8,'consumption'),($9,$2,$3,$10,'production'),($11,$2,$3,NULL,'consumption'),($12,$2,$3,$13,'consumption')`,
-  [contractA, companyA, customerA, pointA, contractB, companyB, customerB, pointB, contractProduction, pointProduction, contractNoPoint, contractForeignOwner, pointForeignOwner])
+    ($1,$2,$3,$4,'consumption'),($5,$6,$7,$8,'consumption'),($9,$2,$3,$10,'production'),($11,$2,$3,NULL,'consumption'),($12,$2,$3,$13,'consumption'),
+    ($14,$2,$3,$15,'consumption')`,
+  [contractA, companyA, customerA, pointA, contractB, companyB, customerB, pointB, contractProduction, pointProduction, contractNoPoint, contractForeignOwner, pointForeignOwner,
+    contractOther, pointOther])
+  await db().query(`INSERT INTO test_platform_admins VALUES ($1)`, [platformAdmin])
 }, 60_000)
 
 afterAll(async () => { await db().close() })
 beforeEach(async () => {
-  await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events')
+  await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events; DELETE FROM grid_owner_termination_notice_channels')
   port.calls.length = 0
   port.genericEvents.length = 0
 })
@@ -142,7 +157,7 @@ const register = (input: Partial<Parameters<typeof registerSupplierTerminationWi
 const R10 = { terminatedAt: '2027-01-02T23:50:00+01:00', registeredAt: '2027-01-03T00:10:00+01:00' }
 const receiptFor = (taskId: string, overrides: Partial<Parameters<typeof completeGridTerminationNotice>[0]> = {}) => ({
   companyId: companyA, taskId, notifiedAt: '2027-01-02T23:59:00+01:00', recordedAt: '2027-01-03T00:20:00+01:00',
-  channel: 'Syntetisk kanal', receiptReference: 'R10-kvitto', recipientEdielId: OWNER_A_EDIEL, actorUserId: actor, ...overrides,
+  channel: EDIEL_TERMINATION_NOTICE_CHANNEL, receiptReference: 'R10-kvitto', recipientEdielId: OWNER_A_EDIEL, actorUserId: actor, ...overrides,
 })
 
 describe('T26-fristen ankras i den faktiska uppsägningen', () => {
@@ -227,7 +242,7 @@ describe('R10: uppsägning lördag 23.50 som registreras efter midnatt', () => {
     const { taskId } = await register(R10)
     await expect(completeGridTerminationNotice(receiptFor(taskId!))).resolves.toEqual({ taskId, contractId: contractA, onTime: true })
     const [closed] = await tasks()
-    expect(closed).toMatchObject({ status: 'completed', metadata: { onTime: true, recipientEdielId: OWNER_A_EDIEL, channel: 'Syntetisk kanal', recordedBy: actor } })
+    expect(closed).toMatchObject({ status: 'completed', metadata: { onTime: true, recipientEdielId: OWNER_A_EDIEL, channel: 'ediel', channelId: null, recordedBy: actor } })
     expect(iso((closed.metadata as Row).notifiedAt)).toBe('2027-01-02T22:59:00.000Z')
     expect(iso((closed.metadata as Row).terminatedAt)).toBe('2027-01-02T22:50:00.000Z')
   })
@@ -357,6 +372,10 @@ describe('behörighet', () => {
       for (const statement of [
         `SELECT public.gridex_record_supplier_termination_withdrawal_v1($1,$2,$1,now(),now(),NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)`,
         `SELECT public.gridex_complete_termination_grid_notice_v2($1,$2,now(),'x','y','1',NULL,now())`,
+        `SELECT public.gridex_approve_grid_owner_termination_notice_channel_v1($1,'email','natagare@example.test','bevis',$2)`,
+        `SELECT public.gridex_revoke_grid_owner_termination_notice_channel_v1($1,$2,$2)`,
+        `INSERT INTO public.grid_owner_termination_notice_channels (grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at)
+          VALUES ($1,'email','natagare@example.test','bevis',$2,now())`,
       ]) {
         await db().exec(`BEGIN;SET LOCAL ROLE ${role}`)
         await expect(db().query(statement, [companyA, contractA])).rejects.toThrow(/permission denied/)
@@ -371,5 +390,130 @@ describe('behörighet', () => {
       .rejects.toThrow(/permission denied/)
     await db().exec('ROLLBACK')
     expect(await tasks()).toEqual([])
+  })
+})
+
+describe('T26-kanal: Ediel är standard, annan kanal bara när den godkänts för nätägaren', () => {
+  const approve = (overrides: Partial<Parameters<typeof approveGridOwnerTerminationNoticeChannel>[0]> = {}) =>
+    approveGridOwnerTerminationNoticeChannel({
+      gridOwnerId: ownerA, channelType: 'email', address: 'anmalan@natagare-a.example.test',
+      evidenceReference: 'Avtal NA-2026-17 bilaga 3', actorUserId: platformAdmin, ...overrides,
+    })
+  const openTask = async () => (await tasks())[0]
+
+  it('godtar Ediel med systemansvarigs Ediel-ID och kvittoreferens', async () => {
+    const { taskId } = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: 'Ediel' }))).resolves.toMatchObject({ onTime: true })
+    expect((await openTask()).metadata).toMatchObject({ channel: 'ediel', channelId: null, channelAddress: null, receiptReference: 'R10-kvitto' })
+  })
+
+  it.each(['E-post', 'anmalan@natagare-a.example.test', 'Portal', uid(999)])('avvisar kanal %s som inte är godkänd', async (channel) => {
+    const { taskId } = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel })))
+      .rejects.toThrow(/termination_notice_channel_not_approved/)
+    expect(await openTask()).toMatchObject({ status: 'open', priority: 'urgent' })
+    expect((await openTask()).metadata).not.toHaveProperty('notifiedAt')
+  })
+
+  it('godtar en godkänd e-postkanal för nätägare A, men inte för en annan nätägare', async () => {
+    const approved = await approve()
+    expect(approved).toMatchObject({ result: 'created', channel: { grid_owner_id: ownerA, channel_type: 'email', approved_by: platformAdmin, revoked_at: null } })
+    // Godkännandets tid sätts av databasen, inte av anroparen.
+    expect(Date.parse(approved.channel.approved_at)).toBeLessThanOrEqual(Date.now() + 1000)
+    // Upprepat godkännande ger samma kanal.
+    await expect(approve()).resolves.toMatchObject({ result: 'existing', channel: { id: approved.channel.id } })
+
+    const other = await register({ ...R10, customerContractId: contractOther })
+    await expect(completeGridTerminationNotice(receiptFor(other.taskId!, { channel: approved.channel.id, recipientEdielId: OTHER_EDIEL })))
+      .rejects.toThrow(/termination_notice_channel_not_approved/)
+
+    const own = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(own.taskId!, { channel: approved.channel.id }))).resolves.toMatchObject({ onTime: true })
+    const closed = (await tasks()).find((task) => task.id === own.taskId)!
+    expect(closed).toMatchObject({ status: 'completed', metadata: {
+      channel: 'email', channelId: approved.channel.id, channelAddress: 'anmalan@natagare-a.example.test',
+      channelEvidenceReference: 'Avtal NA-2026-17 bilaga 3', channelApprovedBy: platformAdmin, recipientEdielId: OWNER_A_EDIEL,
+    } })
+    expect((await tasks()).find((task) => task.id === other.taskId)).toMatchObject({ status: 'open' })
+    // Sidan erbjuder bara nätägarens egna, gällande kanaler.
+    expect((await listTerminationNoticeChannels([ownerA, ownerOther])).map((row) => [row.grid_owner_id, row.id]))
+      .toEqual([[ownerA, approved.channel.id]])
+  })
+
+  it('godtar inte en kanal som godkändes efter anmälningstiden eller återkallades före den', async () => {
+    const { rows: [late] } = await db().query<Row>(`INSERT INTO grid_owner_termination_notice_channels
+      (grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at)
+      VALUES ($1,'portal','https://portal.natagare-a.example.test','Beslut 2027-01-03',$2,'2027-01-03T00:00:00+01:00') RETURNING id`, [ownerA, platformAdmin])
+    const { taskId } = await register(R10)
+    // Anmälan 23.59 lördag; godkännandet kom 00.00 söndag.
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: String(late.id) })))
+      .rejects.toThrow(/termination_notice_channel_not_approved/)
+    // Samma kanal godtas för en anmälan efter godkännandet (registrerad som sen).
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, {
+      channel: String(late.id), notifiedAt: '2027-01-03T00:05:00+01:00', recordedAt: '2027-01-03T00:20:00+01:00',
+    }))).resolves.toMatchObject({ onTime: false })
+
+    await db().exec('DELETE FROM customer_operation_tasks; DELETE FROM customer_contract_events')
+    const revoked = await approve({ address: 'gammal@natagare-a.example.test' })
+    // Återkallelsen är bunden till nätägaren: fel nätägare ändrar ingenting.
+    await expect(revokeGridOwnerTerminationNoticeChannel({ gridOwnerId: ownerOther, channelId: revoked.channel.id, actorUserId: platformAdmin }))
+      .rejects.toThrow(/termination_notice_channel_not_found/)
+    await expect(revokeGridOwnerTerminationNoticeChannel({ gridOwnerId: ownerA, channelId: revoked.channel.id, actorUserId: platformAdmin }))
+      .resolves.toMatchObject({ id: revoked.channel.id, revoked_by: platformAdmin })
+    const again = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(again.taskId!, { channel: revoked.channel.id })))
+      .rejects.toThrow(/termination_notice_channel_not_approved/)
+    expect(await listTerminationNoticeChannels([ownerA])).toEqual([expect.objectContaining({ id: String(late.id) })])
+  })
+
+  it('avvisar fortfarande interna köbesked, även med en godkänd kanal', async () => {
+    const approved = await approve()
+    const { taskId } = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: approved.channel.id, receiptReference: 'Anmälan köad i utkorgen' })))
+      .rejects.toThrow(/termination_notice_internal_queue/)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: 'Intern kö' })))
+      .rejects.toThrow(/termination_notice_internal_queue/)
+    // Ett internt köbesked kan inte heller godkännas som kanal.
+    await expect(approve({ channelType: 'other', address: 'Intern kö för nätanmälan' })).rejects.toThrow(/termination_notice_channel_invalid/)
+    expect(await openTask()).toMatchObject({ status: 'open' })
+  })
+
+  it('avvisar annat bolag och en kanal som godkänts för ett annat bolags nätägare', async () => {
+    const privateB = await approve({ gridOwnerId: ownerPrivateB, address: 'anmalan@natagare-b.example.test' })
+    const { taskId } = await register(R10)
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { channel: privateB.channel.id })))
+      .rejects.toThrow(/termination_notice_channel_not_approved/)
+    const ownA = await approve()
+    await expect(completeGridTerminationNotice(receiptFor(taskId!, { companyId: companyB, channel: ownA.channel.id })))
+      .rejects.toThrow(/termination_notice_task_not_in_company/)
+    expect(await openTask()).toMatchObject({ status: 'open', company_id: companyA })
+  })
+
+  it('kräver plattformsadministratör, känd nätägare, kontrollerad typ, adress och bevis för godkännande', async () => {
+    await expect(approve({ actorUserId: actor })).rejects.toThrow(/termination_notice_channel_approval_forbidden/)
+    await expect(approve({ actorUserId: null as unknown as string })).rejects.toThrow(/termination_notice_channel_approval_forbidden/)
+    await expect(approve({ gridOwnerId: uid(998) })).rejects.toThrow(/termination_notice_channel_grid_owner_unknown/)
+    await expect(approve({ channelType: 'ediel' as 'email' })).rejects.toThrow(/termination_notice_channel_invalid/)
+    await expect(approve({ address: 'inte en adress' })).rejects.toThrow(/termination_notice_channel_invalid/)
+    await expect(approve({ evidenceReference: '  ' })).rejects.toThrow(/termination_notice_channel_invalid/)
+    const approved = await approve()
+    await expect(revokeGridOwnerTerminationNoticeChannel({ gridOwnerId: ownerA, channelId: approved.channel.id, actorUserId: actor }))
+      .rejects.toThrow(/termination_notice_channel_approval_forbidden/)
+    expect((await db().query(`SELECT count(*)::int n FROM grid_owner_termination_notice_channels`)).rows).toEqual([{ n: 1 }])
+  })
+
+  it('service_role kan inte skriva eller ändra godkännanden direkt, bara via funktionerna', async () => {
+    const approved = await approve()
+    for (const statement of [
+      `INSERT INTO public.grid_owner_termination_notice_channels (grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at)
+        VALUES ($1,'email','x@natagare.example.test','bevis',$2,'2020-01-01')`,
+      `UPDATE public.grid_owner_termination_notice_channels SET approved_at = '2020-01-01' WHERE grid_owner_id = $1 AND approved_by = $2`,
+      `DELETE FROM public.grid_owner_termination_notice_channels WHERE grid_owner_id = $1 AND approved_by = $2`,
+    ]) {
+      await db().exec('BEGIN;SET LOCAL ROLE service_role')
+      await expect(db().query(statement, [ownerA, platformAdmin])).rejects.toThrow(/permission denied/)
+      await db().exec('ROLLBACK')
+    }
+    expect((await listTerminationNoticeChannels([ownerA])).map((row) => row.id)).toEqual([approved.channel.id])
   })
 })

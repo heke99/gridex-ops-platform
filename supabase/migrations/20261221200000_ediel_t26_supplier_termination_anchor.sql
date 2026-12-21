@@ -9,8 +9,11 @@
 -- - uppgiften bär mätpunkt och systemansvarig och skapas direkt brådskande och eskalerad,
 --   eftersom ingen mottagningsväg är verifierad. Ingen Z-kod väljs (inte Z08H);
 -- - kvittot kräver systemansvarigs Ediel-ID som mottagare, prövas mot uppsägningstiden och
---   avvisar uttryckliga interna köbesked. Godkända kanaler per systemansvarig är ett
---   ägarbeslut; här finns ingen lista över godkända kanaler;
+--   avvisar uttryckliga interna köbesked;
+-- - kanal (ägarbeslut 2026-12-21): Ediel är standardkanal. En annan kanal godtas för en
+--   enskild systemansvarig (nätägare) först när en plattformsadministratör uttryckligen
+--   godkänt den för just den nätägaren, med typ, adress, bevisreferens och tidpunkt, och
+--   godkännandet gällde vid anmälningstiden. Fri kanaltext godtas inte;
 -- - de gamla registrerings- och kvittovägarna stängs för service_role.
 -- Regelregistrets nya utgåva (ankare UPPSAGNING_GJORD) publiceras i 20261221200001.
 SET lock_timeout = '5s';
@@ -142,7 +145,7 @@ BEGIN
   ) VALUES (
     p_company_id, contract.customer_id, point.site_id, point.id, 'grid_termination_notice', 'open', 'urgent',
     'Anmäl leverantörens uppsägning till systemansvarig i dag – mottagningsvägen är inte verifierad',
-    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid. Registrera mottagare, faktisk kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
+    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid via Ediel eller en kanal som godkänts för nätägaren. Registrera mottagare, kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
       contract.id, to_char(p_terminated_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
       to_char(p_registered_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
       coalesce(owner_name, 'systemansvarig saknas'), coalesce(owner_ediel, 'saknas'),
@@ -165,8 +168,102 @@ BEGIN
 END;
 $body$;
 
+-- Godkända alternativa kanaler per systemansvarig (nätägare). grid_owners är gemensam
+-- masterdata som bara plattformsadministratörer ändrar; godkännanden följer samma gräns.
+-- Raderna ändras bara av funktionerna nedan: ett godkännande skrivs en gång och kan
+-- återkallas, aldrig tidigareläggas eller tas bort.
+CREATE TABLE public.grid_owner_termination_notice_channels (
+  id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
+  grid_owner_id uuid NOT NULL REFERENCES public.grid_owners(id) ON DELETE RESTRICT,
+  channel_type text NOT NULL,
+  address text NOT NULL,
+  evidence_reference text NOT NULL,
+  approved_by uuid NOT NULL,
+  approved_at timestamptz NOT NULL,
+  revoked_by uuid,
+  revoked_at timestamptz,
+  CONSTRAINT grid_owner_termination_notice_channels_type_check CHECK (channel_type IN ('email','portal','other')),
+  CONSTRAINT grid_owner_termination_notice_channels_address_check CHECK (address = btrim(address) AND length(address) BETWEEN 1 AND 320),
+  CONSTRAINT grid_owner_termination_notice_channels_email_check
+    CHECK (channel_type <> 'email' OR address ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'),
+  CONSTRAINT grid_owner_termination_notice_channels_evidence_check
+    CHECK (evidence_reference = btrim(evidence_reference) AND length(evidence_reference) BETWEEN 1 AND 500),
+  CONSTRAINT grid_owner_termination_notice_channels_revocation_check
+    CHECK ((revoked_at IS NULL) = (revoked_by IS NULL) AND (revoked_at IS NULL OR revoked_at >= approved_at))
+);
+CREATE UNIQUE INDEX grid_owner_termination_notice_channels_active_uidx
+  ON public.grid_owner_termination_notice_channels (grid_owner_id, channel_type, lower(address)) WHERE revoked_at IS NULL;
+ALTER TABLE public.grid_owner_termination_notice_channels ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.grid_owner_termination_notice_channels FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO authenticated, service_role;
+-- Inloggade användare läser bara som plattformsadministratör (nätägarsidan). Lagkravssidan
+-- läser serverside för nätägare som bolagets egna uppgifter redan pekar på.
+CREATE POLICY grid_owner_termination_notice_channels_platform_read ON public.grid_owner_termination_notice_channels
+  FOR SELECT TO authenticated USING ((SELECT public.gridex_user_is_platform_admin()));
+
+CREATE OR REPLACE FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(
+  p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $body$
+DECLARE
+  v_address text := btrim(coalesce(p_address, ''));
+  v_evidence text := btrim(coalesce(p_evidence_reference, ''));
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
+  internal_queue constant text :=
+    '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_grid_owner_id IS NULL OR p_channel_type IS NULL OR p_channel_type NOT IN ('email','portal','other')
+     OR v_address = '' OR length(v_address) > 320 OR v_evidence = '' OR length(v_evidence) > 500
+     OR (p_channel_type = 'email' AND v_address !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$')
+     OR lower(v_address) ~ internal_queue THEN
+    RAISE EXCEPTION 'termination_notice_channel_invalid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.grid_owners g WHERE g.id = p_grid_owner_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_grid_owner_unknown' USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO approved FROM public.grid_owner_termination_notice_channels c
+    WHERE c.grid_owner_id = p_grid_owner_id AND c.channel_type = p_channel_type AND lower(c.address) = lower(v_address)
+      AND c.revoked_at IS NULL;
+  IF FOUND THEN
+    RETURN jsonb_build_object('result', 'existing', 'channel', to_jsonb(approved));
+  END IF;
+  INSERT INTO public.grid_owner_termination_notice_channels (
+    grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at
+  ) VALUES (p_grid_owner_id, p_channel_type, v_address, v_evidence, p_actor_user_id, now())
+  RETURNING * INTO approved;
+  RETURN jsonb_build_object('result', 'created', 'channel', to_jsonb(approved));
+END;
+$body$;
+
+CREATE OR REPLACE FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(
+  p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $body$
+DECLARE
+  revoked public.grid_owner_termination_notice_channels%ROWTYPE;
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.grid_owner_termination_notice_channels c
+    SET revoked_at = greatest(now(), c.approved_at), revoked_by = p_actor_user_id
+    WHERE c.id = p_channel_id AND c.grid_owner_id = p_grid_owner_id AND c.revoked_at IS NULL
+    RETURNING * INTO revoked;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN to_jsonb(revoked);
+END;
+$body$;
+
 -- Kvitto: mottagare (systemansvarigs Ediel-ID), kanal, referens och tidpunkt. Anmälan
--- prövas mot uppsägningstiden; ett sent kvitto sparas men markeras som sent.
+-- prövas mot uppsägningstiden; ett sent kvitto sparas men markeras som sent. p_channel är
+-- 'ediel' eller id för en kanal som godkänts för uppgiftens systemansvariga och gällde
+-- vid anmälningstiden; allt annat avvisas med termination_notice_channel_not_approved.
 CREATE OR REPLACE FUNCTION public.gridex_complete_termination_grid_notice_v2(
   p_company_id uuid, p_task_id uuid, p_notified_at timestamptz, p_channel text, p_receipt_reference text,
   p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamptz
@@ -175,9 +272,12 @@ AS $body$
 DECLARE
   task public.customer_operation_tasks%ROWTYPE;
   recipient text := btrim(coalesce(p_recipient_ediel_id, ''));
+  channel_key text := lower(btrim(coalesce(p_channel, '')));
   expected text;
+  owner_id uuid;
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
   on_time boolean;
-  -- Bara uttryckliga interna köbesked; ingen lista över godkända kanaler (ägarbeslut).
+  -- Uttryckliga interna köbesked är aldrig ett leveransbevis.
   internal_queue constant text :=
     '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
 BEGIN
@@ -223,14 +323,39 @@ BEGIN
   IF recipient IS DISTINCT FROM expected THEN
     RAISE EXCEPTION 'termination_notice_wrong_recipient' USING ERRCODE = '22023';
   END IF;
+  IF channel_key <> 'ediel' THEN
+    IF channel_key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+    IF task.metadata->>'gridOwnerId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      owner_id := (task.metadata->>'gridOwnerId')::uuid;
+    ELSE
+      SELECT g.id INTO owner_id FROM public.metering_points mp
+        JOIN public.grid_owners g ON g.id = mp.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+        WHERE mp.company_id = p_company_id AND mp.id = task.metering_point_id;
+    END IF;
+    -- Godkänd för exakt uppgiftens systemansvariga (gemensam eller i samma bolag) och
+    -- gällande vid anmälningstiden.
+    SELECT c.* INTO approved FROM public.grid_owner_termination_notice_channels c
+      JOIN public.grid_owners g ON g.id = c.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+      WHERE c.id = channel_key::uuid AND c.grid_owner_id = owner_id
+        AND c.approved_at <= p_notified_at AND (c.revoked_at IS NULL OR c.revoked_at > p_notified_at);
+    IF owner_id IS NULL OR NOT FOUND THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+  END IF;
   on_time := date_trunc('milliseconds', p_notified_at) <= task.due_at;
   UPDATE public.customer_operation_tasks t
     SET status = 'completed', resolved_at = p_recorded_at, updated_at = p_recorded_at, updated_by = p_actor_user_id,
-        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,'channel',btrim(p_channel),
+        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,
+          'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,
+          'channelId',approved.id,'channelAddress',approved.address,'channelApprovedAt',approved.approved_at,
+          'channelApprovedBy',approved.approved_by,'channelEvidenceReference',approved.evidence_reference,
           'receiptReference',btrim(p_receipt_reference),'recipientEdielId',recipient,'onTime',on_time,
           'recordedAt',p_recorded_at,'recordedBy',p_actor_user_id)
     WHERE t.company_id = p_company_id AND t.id = task.id;
-  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time);
+  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time,
+    'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,'channelId',approved.id);
 END;
 $body$;
 
@@ -238,6 +363,10 @@ REVOKE ALL ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(u
 GRANT EXECUTE ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v2(uuid,uuid,timestamptz,text,text,text,uuid,timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_complete_termination_grid_notice_v2(uuid,uuid,timestamptz,text,text,text,uuid,timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(uuid,text,text,text,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(uuid,text,text,text,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(uuid,uuid,uuid) TO service_role;
 
 -- De gamla vägarna ankrade i registreringen och godtog kvitto utan mottagare.
 REVOKE EXECUTE ON FUNCTION public.gridex_record_termination_grid_notice_task_v1(uuid,uuid,timestamptz,timestamptz,text,text,date,text,text) FROM service_role;

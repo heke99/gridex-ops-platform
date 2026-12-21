@@ -8,12 +8,15 @@ export const NOTICE_WRONG_RECIPIENT = 'Mottagaren är inte uppgiftens systemansv
 export const NOTICE_RECIPIENT_UNKNOWN = 'Systemansvarig saknar Ediel-ID. Komplettera mätpunktens nätägare och eskalera anmälan.'
 export const NOTICE_INTERNAL_QUEUE = 'Ett internt köbesked är inget leveransbevis. Ange faktisk kanal och kvitto från systemansvarig.'
 export const NOTICE_BEFORE_TERMINATION = 'Anmälningstiden ligger före uppsägningstiden. Kontrollera tiderna.'
+export const NOTICE_CHANNEL_NOT_APPROVED = 'Kanalen är inte godkänd för den här systemansvariga vid anmälningstiden. Välj Ediel eller en kanal som plattformsadministratören har godkänt för nätägaren.'
+export const NOTICE_CHANNEL_REQUIRED = 'Välj Ediel eller en godkänd kanal för nätägaren.'
 export const NOTICE_WITHOUT_TERMINATION = 'Uppgiften saknar uppsägningstid och kan inte stängas här. Registrera leverantörens uppsägning på avtalet.'
 
 const RECEIPT_REFUSALS: ReadonlyArray<readonly [string, string]> = [
   ['termination_notice_wrong_recipient', NOTICE_WRONG_RECIPIENT],
   ['termination_notice_recipient_unknown', NOTICE_RECIPIENT_UNKNOWN],
   ['termination_notice_internal_queue', NOTICE_INTERNAL_QUEUE],
+  ['termination_notice_channel_not_approved', NOTICE_CHANNEL_NOT_APPROVED],
   ['termination_notice_before_termination', NOTICE_BEFORE_TERMINATION],
   ['termination_notice_task_without_termination_time', NOTICE_WITHOUT_TERMINATION],
 ]
@@ -25,6 +28,7 @@ const DISPLAYABLE_MESSAGES = new Set([
   'Uppgiften kan inte ändras i det här bolaget.',
   'Ange mottagare, kanal och kvittoreferens.',
   NOTICE_WRONG_RECIPIENT, NOTICE_RECIPIENT_UNKNOWN, NOTICE_INTERNAL_QUEUE, NOTICE_BEFORE_TERMINATION, NOTICE_WITHOUT_TERMINATION,
+  NOTICE_CHANNEL_NOT_APPROVED, NOTICE_CHANNEL_REQUIRED,
   'Klockslaget inträffar två gånger. Välj sommartid eller vintertid.',
   'Det angivna klockslaget finns inte i svensk tid.',
   'Vald sommartid eller vintertid gäller inte för det angivna klockslaget.',

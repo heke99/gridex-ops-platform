@@ -5,7 +5,9 @@ import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
-import { GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE, listTerminationNoticeChannels, type TerminationNoticeChannel,
+} from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
@@ -31,6 +33,8 @@ const textOf = (metadata: Record<string, unknown> | null, key: string): string |
   return typeof value === 'string' && value.trim() ? value : null
 }
 
+const CHANNEL_TYPE_LABELS: Record<string, string> = { email: 'E-post', portal: 'Portal', other: 'Annan kanal' }
+
 /** Uppgifter utan uppsägningstid skapades av den äldre vägen som ankrade i registreringen. */
 const hasTerminationTime = (task: Task) => textOf(task.metadata, 'anchor') === 'UPPSAGNING_GJORD' && !!textOf(task.metadata, 'terminatedAt')
 
@@ -55,6 +59,14 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   const tasks = (data ?? []) as Task[]
   const terminations = tasks.filter((task) => task.task_type === GRID_TERMINATION_NOTICE_TASK_TYPE)
   const assigned = tasks.filter((task) => task.task_type === ASSIGNED_SUPPLY_INFO_TASK_TYPE)
+  // Godkända alternativa kanaler läses bara för nätägare som bolagets egna uppgifter pekar på.
+  // Vid läsfel erbjuds bara Ediel; databasen prövar ändå varje kvitto.
+  const ownerIds = terminations.filter(hasTerminationTime).map((task) => textOf(task.metadata, 'gridOwnerId')).filter((id): id is string => !!id)
+  const channelRead: TerminationNoticeChannel[] | null = canWrite
+    ? await listTerminationNoticeChannels(ownerIds).catch(() => null)
+    : []
+  const channels = channelRead ?? []
+  const channelsUnavailable = channelRead === null
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -79,8 +91,9 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           <li>Spara leveransbeviset med mottagare, tid och använd kanal. Ett internt köbesked räcker inte. Pröva hävning separat.</li>
         </ol>
         <p className="text-sm text-slate-700">
-          Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. Godkända mottagningsvägar per
-          systemansvarig är ännu inte fastställda, så varje uppgift är eskalerad tills ett kvitto med rätt mottagare är registrerat.
+          Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. Ediel är standardkanal. En annan kanal
+          godtas för en systemansvarig först när plattformsadministratören uttryckligen har godkänt den för just den nätägaren,
+          och godkännandet måste ha gällt vid anmälningstiden. Varje uppgift är eskalerad tills ett kvitto med rätt mottagare är registrerat.
           Systemet skickar ingen anmälan och väljer ingen Z-kod.
         </p>
         {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar i det visade urvalet.</p>}
@@ -89,6 +102,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           const withTime = hasTerminationTime(task)
           const ownerEdielId = textOf(metadata, 'gridOwnerEdielId')
           const escalatedAt = textOf(metadata, 'escalatedAt')
+          const ownerId = textOf(metadata, 'gridOwnerId')
+          const ownerChannels = ownerId ? channels.filter((channel) => channel.grid_owner_id === ownerId) : []
           return (
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">Anmäl uppsägningen till systemansvarig{task.priority === 'urgent' ? ' · brådskande' : ''}</h3>
@@ -133,7 +148,21 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 <input required name="recipient_ediel_id" maxLength={35} autoComplete="off" className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <label className="text-sm">Använd kanal
-                <input required name="channel" maxLength={200} className="mt-1 block w-full rounded border border-slate-400 p-2" />
+                <select required name="channel" defaultValue={EDIEL_TERMINATION_NOTICE_CHANNEL} aria-describedby={`kanal-${task.id}`} className="mt-1 block w-full rounded border border-slate-400 p-2">
+                  <option value={EDIEL_TERMINATION_NOTICE_CHANNEL}>Ediel (standardkanal)</option>
+                  {ownerChannels.map((channel) => (
+                    <option key={channel.id} value={channel.id}>
+                      {`${CHANNEL_TYPE_LABELS[channel.channel_type] ?? 'Annan kanal'}: ${channel.address} (godkänd ${formatAdminDateTime(channel.approved_at, 'tid saknas')})`}
+                    </option>
+                  ))}
+                </select>
+                <span id={`kanal-${task.id}`} className="mt-1 block text-xs text-slate-600">
+                  {channelsUnavailable
+                    ? 'Godkända kanaler kunde inte läsas. Bara Ediel kan väljas just nu.'
+                    : ownerChannels.length
+                      ? 'Andra kanaler visas bara när de är godkända för den här nätägaren. Ett godkännande efter anmälningstiden godtas inte.'
+                      : 'Ingen annan kanal är godkänd för den här nätägaren. Använd Ediel eller eskalera.'}
+                </span>
               </label>
               <label className="text-sm sm:col-span-2">Kvittoreferens från systemansvarig
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />

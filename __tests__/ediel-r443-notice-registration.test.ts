@@ -5,6 +5,7 @@ const io = vi.hoisted(() => ({
   access: vi.fn(), write: vi.fn(), customer: vi.fn(), client: vi.fn(),
   from: vi.fn(), select: vi.fn(), eq: vi.fn(), in: vi.fn(), order: vi.fn(), limit: vi.fn(),
   rpc: vi.fn(), send: vi.fn(), action: vi.fn(), task: vi.fn(), writable: vi.fn(), audit: vi.fn(),
+  channelTable: vi.fn(), channelOwners: vi.fn(), channels: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
@@ -12,7 +13,17 @@ vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: io.access, req
 vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: io.write }))
 vi.mock('@/lib/admin/accessModel', () => ({ canOpenCustomerDetail: io.customer }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: io.client }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: () => ({ insert: io.audit }) } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: (table: string) => {
+  if (table === 'audit_logs') return { insert: io.audit }
+  // Godkända kanaler per nätägare (T26, ägarbeslut 2026-12-21).
+  io.channelTable(table)
+  const chain = {
+    select: () => chain,
+    in: (column: string, ids: string[]) => { io.channelOwners(column, ids); return chain },
+    is: () => chain, order: () => chain, limit: io.channels,
+  }
+  return chain
+} } }))
 vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({
   ASSIGNED_SUPPLY_INFO_TASK_TYPE: 'assigned_supply_quarterly_info', sendAssignedSupplyQuarterlyInformation: io.send,
 }))
@@ -60,6 +71,7 @@ beforeEach(() => {
   const chain = { select: io.select, eq: io.eq, in: io.in, order: io.order, limit: io.limit, maybeSingle: io.task }
   for (const stub of [io.from, io.select, io.eq, io.in, io.order]) stub.mockReturnValue(chain)
   io.limit.mockResolvedValue({ data: [notice()], error: null })
+  io.channels.mockResolvedValue({ data: [], error: null })
 })
 
 it('nekar före läsning och läser inget när bolag saknas', async () => {
@@ -139,10 +151,10 @@ it('presenterar inte tomma köer som resultat av ett läsfel', async () => {
   expect(html).not.toMatch(/Inga öppna|Ingen kvartalsinformation|private/)
 })
 
-function receipt(offset = '') {
+function receipt(offset = '', channel = 'ediel') {
   const data = new FormData()
   for (const [key, value] of Object.entries({
-    task_id: taskId, channel: 'prov', receipt_reference: 'ref', recipient_ediel_id: '10001', notified_at: '2027-10-31T02:30', offset,
+    task_id: taskId, channel, receipt_reference: 'ref', recipient_ediel_id: '10001', notified_at: '2027-10-31T02:30', offset,
   })) data.set(key, value)
   return registerGridTerminationNoticeReceiptAction(data)
 }
@@ -177,6 +189,7 @@ it.each([
   ['termination_notice_internal_queue', 'Ett internt köbesked är inget leveransbevis'],
   ['termination_notice_recipient_unknown', 'Systemansvarig saknar Ediel-ID'],
   ['termination_notice_before_termination', 'Anmälningstiden ligger före uppsägningstiden'],
+  ['termination_notice_channel_not_approved', 'Kanalen är inte godkänd för den här systemansvariga vid anmälningstiden'],
 ] as const)('R10/R20 visar databasens avslag %s och loggar inget kvitto', async (code, text) => {
   io.rpc.mockResolvedValue({ data: null, error: { message: code } })
   const redirected = await receipt('60').then(() => '', (error: Error) => error.message)
@@ -238,4 +251,52 @@ it('uppmanar inte till nytt utskick efter fel vid loggning av kvartalsinformatio
   data.set('still_assigned', 'no')
   await expect(sendAssignedSupplyQuarterlyInformationAction(data)).rejects.toThrow('Informationen är köad men loggningen kunde inte bekräftas')
   expect(io.send).toHaveBeenCalledTimes(1)
+})
+
+// Ägarbeslut 2026-12-21: Ediel är standardkanal; en annan kanal väljs bara bland de kanaler
+// som godkänts för uppgiftens nätägare. Inget fritextfält för kanal.
+const approvedForOwner = { id: '6f1d1c55-6a3b-4f0e-9a51-1b0c7d1e2f30', grid_owner_id: 'owner-1', channel_type: 'email',
+  address: 'anmalan@natagare.example.test', evidence_reference: 'Avtal 17', approved_by: 'admin', approved_at: '2026-12-20T10:00:00Z',
+  revoked_by: null, revoked_at: null }
+const approvedForOther = { ...approvedForOwner, id: '7a2e2d66-7b4c-4f1f-8b62-2c1d8e2f3a41', grid_owner_id: 'owner-2', address: 'annan@natagare.example.test' }
+
+it('erbjuder Ediel och bara kanaler som godkänts för uppgiftens nätägare, utan fritext', async () => {
+  io.write.mockResolvedValue(true)
+  io.channels.mockResolvedValue({ data: [approvedForOwner, approvedForOther], error: null })
+  const html = await page()
+  expect(io.channelTable).toHaveBeenCalledWith('grid_owner_termination_notice_channels')
+  expect(io.channelOwners).toHaveBeenCalledWith('grid_owner_id', ['owner-1'])
+  expect(html).toMatch(/<select[^>]*name="channel"/)
+  expect(html).not.toMatch(/<input[^>]*name="channel"/)
+  expect(html).toContain('<option value="ediel" selected="">Ediel (standardkanal)</option>')
+  expect(html).toContain(`value="${approvedForOwner.id}"`)
+  expect(html).toContain('E-post: anmalan@natagare.example.test')
+  expect(html).not.toContain(approvedForOther.id)
+  expect(html).toContain('Ediel är standardkanal')
+})
+
+it('erbjuder bara Ediel när inga kanaler kan läsas och läser inga kanaler utan skrivrätt', async () => {
+  io.write.mockResolvedValue(true)
+  io.channels.mockResolvedValue({ data: null, error: { message: 'private' } })
+  const html = await page()
+  expect(html).toContain('Bara Ediel kan väljas just nu')
+  expect(html).not.toContain('private')
+  expect([...html.matchAll(/<option value="[^"]*"[^>]*>(?!Automatiskt|Sommartid|Vintertid)/g)]).toHaveLength(1)
+  io.write.mockResolvedValue(false)
+  io.channelTable.mockClear()
+  await page()
+  expect(io.channelTable).not.toHaveBeenCalled()
+})
+
+it.each(['E-post', 'anmalan@natagare.example.test', 'prov'])('avvisar fri kanaltext %s före skrivning', async (channel) => {
+  await expect(receipt('60', channel)).rejects.toThrow('Välj Ediel eller en godkänd kanal för nätägaren.')
+  expect(io.rpc).not.toHaveBeenCalled()
+  expect(io.audit).not.toHaveBeenCalled()
+})
+
+it('skickar vald godkänd kanal som id och låter databasen pröva godkännandet', async () => {
+  io.rpc.mockResolvedValue({ data: { taskId, contractId: 'contract', onTime: true }, error: null })
+  await expect(receipt('120', approvedForOwner.id)).rejects.toThrow('status=ok&message=notice-within')
+  expect(io.rpc).toHaveBeenCalledWith('gridex_complete_termination_grid_notice_v2', expect.objectContaining({ p_channel: approvedForOwner.id }))
+  expect(io.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ channel: approvedForOwner.id }) }))
 })

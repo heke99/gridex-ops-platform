@@ -7,7 +7,9 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
-import { completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  completeGridTerminationNotice, EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE,
+} from '@/lib/customer-contracts/terminationGridNotice'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -17,7 +19,7 @@ import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
 import {
-  safeMessage, noticeReceiptRefusal, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
+  safeMessage, noticeReceiptRefusal, NOTICE_CHANNEL_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
 } from './feedback'
 
 const PAGE = '/admin/operations/lagkrav'
@@ -65,7 +67,10 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
     const receiptReference = text(formData, 'receipt_reference')
     const recipientEdielId = text(formData, 'recipient_ediel_id')
     if (!channel || !receiptReference || !recipientEdielId) throw new Error('Ange mottagare, kanal och kvittoreferens.')
-    // Databasen prövar mottagare, uppsägningstid och köbesked; uppgiften förblir öppen vid avslag.
+    // Kanalen är ett kontrollerat val: Ediel eller id för en godkänd kanal, aldrig fri text.
+    if (channel !== EDIEL_TERMINATION_NOTICE_CHANNEL && !isUuid(channel)) throw new Error(NOTICE_CHANNEL_REQUIRED)
+    // Databasen prövar mottagare, kanalens godkännande för nätägaren, uppsägningstid och
+    // köbesked; uppgiften förblir öppen vid avslag.
     const result = await completeGridTerminationNotice({
       companyId: task.company_id, taskId: task.id, notifiedAt, channel, receiptReference, recipientEdielId,
       actorUserId: context.userId, recordedAt: new Date().toISOString(),

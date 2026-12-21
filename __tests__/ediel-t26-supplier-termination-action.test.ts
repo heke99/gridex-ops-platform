@@ -7,12 +7,28 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ events: [] as Array<Record<string, unknown>>, error: null as unknown, tenantChecks: 0 }))
+const io = vi.hoisted(() => ({
+  events: [] as Array<Record<string, unknown>>, error: null as unknown, tenantChecks: 0,
+  platformAdmin: true, rpc: [] as Array<[string, Record<string, unknown>]>, rpcResult: null as unknown,
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('next/link', () => ({ default: 'a' }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
-vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Error('REDIRECT:' + url) } }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: 'staff-a' }) }))
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw Error('REDIRECT:' + url) },
+  unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith('REDIRECT:')) throw error },
+}))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminActionAccess: async () => ({ userId: 'staff-a' }),
+  requirePlatformAdminActionAccess: async () => {
+    if (!io.platformAdmin) throw Error('Endast platform admin kan utföra den här åtgärden.')
+    return { userId: 'platform-admin' }
+  },
+}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string, args: Record<string, unknown>) => {
+  io.rpc.push([name, args])
+  return io.rpcResult as { data: unknown; error: unknown }
+} } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'staff-a' } } }) } }) }))
 vi.mock('@/lib/tenant/entityGuards', () => ({
   loadCustomerTenantContext: async () => ({ companyId: 'company-a' }),
@@ -39,7 +55,10 @@ function form(values: Record<string, string>) {
   return data
 }
 
-beforeEach(() => { vi.stubGlobal('React', React); io.events = []; io.error = null; io.tenantChecks = 0 })
+beforeEach(() => {
+  vi.stubGlobal('React', React); io.events = []; io.error = null; io.tenantChecks = 0
+  io.platformAdmin = true; io.rpc = []; io.rpcResult = null
+})
 afterEach(() => vi.unstubAllGlobals())
 
 describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
@@ -79,5 +98,73 @@ describe('registrering av leverantörens uppsägning av uttagsavtal', () => {
     expect(html).toMatch(/<input[^>]*type="datetime-local"[^>]*name="terminated_at"/)
     expect(html).toContain('name="terminated_at_offset"')
     expect(html).toContain('name="supply_end_on"')
+  })
+})
+
+import {
+  approveTerminationNoticeChannelAction, revokeTerminationNoticeChannelAction,
+} from '@/app/admin/network-owners/[id]/contact-channels/terminationNoticeChannelActions'
+
+// Ägarbeslut 2026-12-21: Ediel är standardkanal. En annan kanal godkänns per nätägare av en
+// plattformsadministratör, med bevisreferens; godkännare och tid sätts i databasen.
+describe('godkännande av annan kanal än Ediel för en nätägare', () => {
+  const ownerA = '00000000-0000-4000-8000-000000000041'
+  const channelId = '00000000-0000-4000-8000-000000000071'
+  const approval = (values: Record<string, string> = {}) => {
+    const data = new FormData()
+    for (const [key, value] of Object.entries({ grid_owner_id: ownerA, channel_type: 'email', address: ' anmalan@natagare.example.test ',
+      evidence_reference: 'Avtal 17', confirmed: 'on', actor_user_id: 'forged', ...values })) data.set(key, value)
+    return data
+  }
+  const message = (error: Error) => new URLSearchParams(error.message.split('?')[1]).get('message')
+
+  it('plattformsadministratören godkänner för nätägaren i formuläret, med egen identitet', async () => {
+    io.rpcResult = { data: { result: 'created', channel: { id: channelId, grid_owner_id: ownerA } }, error: null }
+    const error = await approveTerminationNoticeChannelAction(approval()).catch((e: Error) => e)
+    expect(String(error)).toContain(`REDIRECT:/admin/network-owners/${ownerA}/contact-channels?status=success`)
+    expect(io.rpc).toEqual([['gridex_approve_grid_owner_termination_notice_channel_v1', {
+      p_grid_owner_id: ownerA, p_channel_type: 'email', p_address: 'anmalan@natagare.example.test',
+      p_evidence_reference: 'Avtal 17', p_actor_user_id: 'platform-admin',
+    }]])
+  })
+
+  it('nekar andra än plattformsadministratör före varje skrivning', async () => {
+    io.platformAdmin = false
+    await expect(approveTerminationNoticeChannelAction(approval())).rejects.toThrow('Endast platform admin')
+    await expect(revokeTerminationNoticeChannelAction(approval({ channel_id: channelId }))).rejects.toThrow('Endast platform admin')
+    expect(io.rpc).toEqual([])
+  })
+
+  it.each([
+    [{ channel_type: 'ediel' }, 'Välj e-post, portal eller annan kanal.'],
+    [{ channel_type: 'fritext' }, 'Välj e-post, portal eller annan kanal.'],
+    [{ evidence_reference: ' ' }, 'Ange adress eller identifierare och bevisreferens.'],
+    [{ confirmed: '' }, 'Bekräfta att nätägaren uttryckligen har godkänt kanalen.'],
+  ])('kräver kontrollerad typ, bevis och bekräftelse före skrivning (%o)', async (values, text) => {
+    const error = await approveTerminationNoticeChannelAction(approval(values)).catch((e: Error) => e)
+    expect(message(error as Error)).toBe(text)
+    expect(String(error)).toContain('status=error')
+    expect(io.rpc).toEqual([])
+  })
+
+  it('visar databasens avslag på svenska utan intern text', async () => {
+    io.rpcResult = { data: null, error: { message: 'termination_notice_channel_invalid' } }
+    const error = await approveTerminationNoticeChannelAction(approval({ channel_type: 'other', address: 'Intern kö' })).catch((e: Error) => e)
+    expect(message(error as Error)).toContain('Ett internt köbesked kan inte godkännas som kanal.')
+    io.rpcResult = { data: null, error: { message: 'termination_notice_channel_approval_forbidden' } }
+    const denied = await approveTerminationNoticeChannelAction(approval()).catch((e: Error) => e)
+    expect(message(denied as Error)).toBe('Endast plattformsadministratör kan godkänna kanaler.')
+  })
+
+  it('återkallar bara med nätägaren från sidan och visar när godkännandet inte hör dit', async () => {
+    io.rpcResult = { data: { id: channelId, grid_owner_id: ownerA, revoked_at: '2026-12-21T12:00:00Z' }, error: null }
+    const ok = await revokeTerminationNoticeChannelAction(approval({ channel_id: channelId })).catch((e: Error) => e)
+    expect(String(ok)).toContain('status=success')
+    expect(io.rpc).toEqual([['gridex_revoke_grid_owner_termination_notice_channel_v1', {
+      p_grid_owner_id: ownerA, p_channel_id: channelId, p_actor_user_id: 'platform-admin',
+    }]])
+    io.rpcResult = { data: null, error: { message: 'termination_notice_channel_not_found' } }
+    const missing = await revokeTerminationNoticeChannelAction(approval({ channel_id: channelId })).catch((e: Error) => e)
+    expect(message(missing as Error)).toBe('Godkännandet finns inte eller är redan återkallat.')
   })
 })
