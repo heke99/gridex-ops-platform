@@ -104957,6 +104957,25 @@ end;
 $$;
 
 --
+-- Name: gridex_guard_customer_contract_notice_received_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_guard_customer_contract_notice_received_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_catalog', 'pg_temp'
+    AS $$
+begin
+  if new.termination_notice_received_at is distinct from (case when tg_op = 'UPDATE' then old.termination_notice_received_at end)
+     and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on' then
+    raise exception using
+      errcode = '23514',
+      message = 'termination_notice_received_at_command_only';
+  end if;
+  return new;
+end
+$$;
+
+--
 -- Name: gridex_guard_customer_contract_termination_notice_v1(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -209705,6 +209724,12 @@ CREATE TRIGGER customer_contracts_lock_signed BEFORE DELETE OR UPDATE ON public.
 CREATE TRIGGER customer_contracts_lock_tenant_snapshot BEFORE INSERT OR UPDATE OF company_id, contract_publication_version_id, price_plan_version_id, legal_bundle_version_id, signed_at ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_lock_customer_contract_tenant_snapshot();
 
 --
+-- Name: customer_contracts customer_contracts_notice_received_command_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER customer_contracts_notice_received_command_only BEFORE INSERT OR UPDATE OF termination_notice_received_at ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_customer_contract_notice_received_v1();
+
+--
 -- Name: customer_contracts customer_contracts_open_estate_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -268669,6 +268694,13 @@ REVOKE ALL ON FUNCTION public.gridex_guard_company_hard_delete_v1() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION public.gridex_guard_company_white_label_platform() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_guard_company_white_label_platform() TO service_role;
+
+--
+-- Name: FUNCTION gridex_guard_customer_contract_notice_received_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_guard_customer_contract_notice_received_v1() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_guard_customer_contract_notice_received_v1() TO service_role;
 
 --
 -- Name: FUNCTION gridex_guard_customer_contract_termination_notice_v1(); Type: ACL; Schema: public; Owner: -
