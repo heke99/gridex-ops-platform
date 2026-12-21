@@ -197,7 +197,8 @@ function ackColumnsForParsed(parsed: ParsedEdifactEnvelope): Record<string, unkn
     const positive = classification.outcome === 'positive'
     return {
       aperak_status: positive ? 'accepted' : 'rejected',
-      functional_check_status: positive ? 'ok' : 'failed',
+      // En ogiltig APERAK är inte bedömd: 'failed' skulle läsas som ett avslag.
+      functional_check_status: classification.outcome === 'invalid' ? 'not_checked' : positive ? 'ok' : 'failed',
       ack_outcome: classification.outcome === 'invalid' ? null : classification.outcome,
       failed_at: positive ? null : nowIso(),
       acknowledged_at: positive ? nowIso() : null,

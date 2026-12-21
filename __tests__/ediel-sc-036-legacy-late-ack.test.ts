@@ -80,7 +80,7 @@ it.each([
  expect(isNegativeAperak(parsed)).toBe(outcome==='negative');expect(isPositiveAperak(parsed)).toBe(outcome==='positive')
  const business=JSON.stringify({requests:db.rows.outbound_requests,switches:db.rows.supplier_switch_requests})
  const id=await createInboundEdielMessage(input(parsed));const original=db.rows.ediel_messages.find(row=>row.id===id)!
- expect(original).toMatchObject({raw_payload:parsed.rawPayload,status:outcome==='positive'?'received':'failed',aperak_status:outcome==='positive'?'accepted':'rejected',functional_check_status:outcome==='positive'?'accepted':'rejected',ack_outcome:outcome==='invalid'?null:outcome})
+ expect(original).toMatchObject({raw_payload:parsed.rawPayload,status:outcome==='positive'?'received':'failed',aperak_status:outcome==='positive'?'accepted':'rejected',functional_check_status:outcome==='positive'?'ok':outcome==='negative'?'failed':'not_checked',ack_outcome:outcome==='invalid'?null:outcome})
  expect(original.acknowledged_at===null).toBe(outcome!=='positive')
  if(outcome==='invalid')expect(original.failure_reason).toBe(classifyCanonicalInboundAck(parsed).reason)
  expect(JSON.stringify({requests:db.rows.outbound_requests,switches:db.rows.supplier_switch_requests})).toBe(business)
