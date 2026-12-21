@@ -247,7 +247,25 @@ BEGIN
 END;
 $$;
 
+-- Öppna prövningar för schemalagd omprövning, äldst prövad först. Bara service_role.
+CREATE FUNCTION public.gridex_ediel_rule_review_open_v1(p_rule_ids text[], p_subject_types text[], p_limit integer, p_company_id uuid DEFAULT NULL)
+    RETURNS TABLE(id uuid, company_id uuid, environment text, rule_id text, subject_type text, subject_key text, metering_point_id uuid,
+      status text, input_refs jsonb, outcome jsonb, documentation jsonb, locked_facts jsonb, responsible_user_id uuid)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT r.id, r.company_id, r.environment, r.rule_id, r.subject_type, r.subject_key, r.metering_point_id, r.status, r.input_refs,
+         r.outcome, r.documentation, r.locked_facts, r.responsible_user_id
+    FROM public.ediel_rule_reviews r
+   WHERE r.rule_id = ANY (p_rule_ids) AND r.subject_type = ANY (p_subject_types) AND r.status IN ('watch', 'action_required', 'late')
+     AND (p_company_id IS NULL OR r.company_id = p_company_id)
+   ORDER BY r.last_reviewed_at, r.id
+   LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)
+$$;
+
 REVOKE ALL ON FUNCTION public.gridex_ediel_rule_review_record_v1(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_rule_review_open_v1(text[], text[], integer, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_rule_review_open_v1(text[], text[], integer, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.gridex_ediel_rule_review_act_v1(uuid, uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_rule_review_record_v1(uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_rule_review_act_v1(uuid, uuid, uuid, text, jsonb) TO service_role;

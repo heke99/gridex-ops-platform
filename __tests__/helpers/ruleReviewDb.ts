@@ -63,7 +63,8 @@ export async function callRpc(db: PGlite, name: string, args: Row, sets: readonl
   const keys = Object.keys(args)
   if (!/^[a-z0-9_]+$/.test(name) || keys.some(key => !/^p_[a-z_]+$/.test(key))) throw Error(`Unexpected RPC ${name}`)
   const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')})`
-  const values = keys.map(key => args[key] !== null && typeof args[key] === 'object' ? JSON.stringify(args[key]) : args[key])
+  // Listor går som PostgreSQL-matriser och objekt som JSON, som i PostgREST.
+  const values = keys.map(key => Array.isArray(args[key]) || args[key] === null || typeof args[key] !== 'object' ? args[key] : JSON.stringify(args[key]))
   await db.exec('SAVEPOINT port_rpc; SET LOCAL ROLE service_role')
   try {
     const result = sets.includes(name)

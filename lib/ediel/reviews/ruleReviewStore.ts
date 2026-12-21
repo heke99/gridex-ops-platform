@@ -52,3 +52,17 @@ export async function actOnRuleReview(companyId: string, actorUserId: string, re
   if (error) throw error
   return data as { result: 'assigned' | 'documented' | 'resolved' | 'unchanged', id: string, status: string }
 }
+
+export type OpenRuleReview = {
+  id: string, company_id: string, environment: 'test' | 'production', rule_id: string, subject_type: string, subject_key: string
+  metering_point_id: string | null, status: string, input_refs: Record<string, unknown>, outcome: Record<string, unknown>
+  documentation: Record<string, unknown>, locked_facts: Record<string, unknown>, responsible_user_id: string | null
+}
+
+/** Öppna prövningar för schemalagd omprövning, äldst prövad först. */
+export async function openRuleReviews(ruleIds: readonly string[], subjectTypes: readonly string[], limit: number, companyId: string | null = null): Promise<OpenRuleReview[]> {
+  const { data, error } = await reviewRpc('gridex_ediel_rule_review_open_v1', { p_rule_ids: ruleIds, p_subject_types: subjectTypes, p_limit: limit,
+    p_company_id: companyId })
+  if (error) throw error
+  return (data ?? []) as OpenRuleReview[]
+}
