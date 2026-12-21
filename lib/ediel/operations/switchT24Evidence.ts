@@ -91,3 +91,69 @@ export async function observeSwitchT24(companyId: string, processId: string) {
     steps: recorded,
   }
 }
+
+type SwitchRow = { id: string; request_type: string | null; metering_point_id: string | null; outbound_z03_message_id: string | null }
+type MessageRow = { id: string; environment: string; direction: string; message_family: string | null; message_code: string | null
+  switch_request_id: string | null; sender_ediel_id: string | null; receiver_ediel_id: string | null; intent_id: string | null }
+type IntentRow = { id: string; supplier_switch_request_id: string | null; ediel_message_id: string | null; transaction_reference: string | null
+  payload: unknown }
+
+/**
+ * J01: processen för bolagets eget utskickade Z03 i bytesärendet. Den härleds ur det sparade
+ * ärendet, originalmeddelandet och dess intent i samma bolag och skapas en gång per ärende.
+ * Ingen tid för något steg härleds: källan anger inte vilken händelse i det svenska flödet som
+ * är steg 1.13–1.19 (VD01-113, Z03-EU-MAPPING-SCOPE), så stegen registreras med egen källa.
+ * Arbetsdagen lämnas ostyrkt. Returnerar null när inget eget Z03L/Z03LK finns.
+ */
+export async function ensureSwitchT24Process(companyId: string, switchRequestId: string, actorUserId: string | null): Promise<string | null> {
+  const found = await tenantSelect(companyId, 'supplier_switch_requests', 'id,request_type,metering_point_id,outbound_z03_message_id')
+    .eq('id', switchRequestId).maybeSingle()
+  if (found.error) throw found.error
+  const request = found.data as unknown as SwitchRow | null
+  if (!request?.outbound_z03_message_id || !request.metering_point_id) return null
+  const original = await tenantSelect(companyId, 'ediel_messages',
+    'id,environment,direction,message_family,message_code,switch_request_id,sender_ediel_id,receiver_ediel_id,intent_id')
+    .eq('id', request.outbound_z03_message_id).maybeSingle()
+  if (original.error) throw original.error
+  const message = original.data as unknown as MessageRow | null
+  if (!message || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z03'
+    || message.switch_request_id !== request.id || !['test', 'production'].includes(message.environment)
+    || !message.sender_ediel_id || !message.receiver_ediel_id || !message.intent_id) return null
+  const existing = await tenantSelect(companyId, 'ediel_switch_t24_processes', 'id')
+    .eq('environment', message.environment).eq('switch_request_id', request.id).maybeSingle()
+  if (existing.error) throw existing.error
+  if (existing.data) return (existing.data as unknown as { id: string }).id
+  const intentRead = await tenantSelect(companyId, 'ediel_message_intents', 'id,supplier_switch_request_id,ediel_message_id,transaction_reference,payload')
+    .eq('id', message.intent_id).maybeSingle()
+  if (intentRead.error) throw intentRead.error
+  const intent = intentRead.data as unknown as IntentRow | null
+  const payload = intent?.payload && typeof intent.payload === 'object' ? intent.payload as Record<string, unknown> : {}
+  const request_ = payload.transactionSubtype === 'L' ? 'Z03L' : payload.transactionSubtype === 'LK' ? 'Z03LK' : null
+  if (!intent || intent.supplier_switch_request_id !== request.id || intent.ediel_message_id !== message.id
+    || !intent.transaction_reference || !request_) return null
+  try {
+    return await recordSwitchT24Process({
+      companyId, environment: message.environment as 'test' | 'production', switchRequestId: request.id, pointId: request.metering_point_id,
+      legalSenderId: message.sender_ediel_id, legalReceiverId: message.receiver_ediel_id, originalMessageId: message.id,
+      li: intent.transaction_reference, request: request_, normalProcess: request_ === 'Z03L' && request.request_type === 'switch',
+      workingDaySource: null, actorUserId,
+    })
+  } catch (error) {
+    // Samtidig registrering: den första processen gäller.
+    const again = await tenantSelect(companyId, 'ediel_switch_t24_processes', 'id')
+      .eq('environment', message.environment).eq('switch_request_id', request.id).maybeSingle()
+    if (again.data) return (again.data as unknown as { id: string }).id
+    throw error
+  }
+}
+
+/** T24-observationen för bytesärendet, eller null när bolaget inte har något eget Z03 för det. */
+export async function observeSwitchT24ForSwitch(companyId: string, switchRequestId: string) {
+  const found = await tenantSelect(companyId, 'ediel_switch_t24_processes', 'id,request,normal_process,working_day_source')
+    .eq('switch_request_id', switchRequestId).limit(2)
+  if (found.error) throw found.error
+  const rows = (found.data ?? []) as unknown as { id: string; request: string; normal_process: boolean; working_day_source: string | null }[]
+  if (rows.length !== 1) return null
+  return { processId: rows[0].id, request: rows[0].request, normalProcess: rows[0].normal_process === true,
+    workingDaySource: rows[0].working_day_source, ...await observeSwitchT24(companyId, rows[0].id) }
+}
