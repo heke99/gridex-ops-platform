@@ -580,6 +580,8 @@
     "20261223310000_ediel_response_risk_notice.sql": "dcb3977d5c98d55fc3d6d3d40fb14e0691c1f8dea001bf63a21f2aa636dbc8b5",
     "20261223320000_ediel_withdrawal_watch.sql": "07c97c1e1bbf4454a5454db893c8d057c0fcbf47138a17c086a393c006aaee94",
     "20261223330000_ediel_certificate_renewal_cases.sql": "9513401cfe6321f55be8c81d18bdb24c7f6130a407cac78f0f9d84cb2f74368d",
-    "20261223340000_ediel_held_packaging_contrl_release.sql": "d65488d2137a7073d3d2bdb1398f1ab14633b8a16471e4c60fdc03ae74370cd0"
+    "20261223340000_ediel_held_packaging_contrl_release.sql": "d65488d2137a7073d3d2bdb1398f1ab14633b8a16471e4c60fdc03ae74370cd0",
+    "20261223400000_ediel_grant_revocation_legal_time.sql": "ed79baaee211028c9e6e37eeea03ebcc640518041305cb82c95a8825a741e53e",
+    "20261223400100_manual_mail_attachment_decisions.sql": "d384b83a2e576fecb44b70df0726f8213aec39be6721238e4f0c0fa978b63e16"
   }
 }

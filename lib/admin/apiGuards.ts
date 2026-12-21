@@ -10,6 +10,7 @@ import {
 import { type GuardResult } from '@/lib/admin/guards'
 import { ADMIN_SELECTED_COMPANY_COOKIE } from '@/lib/admin/navigationPreferences'
 import { normalizeRoleKey, resolveRoleKey } from '@/lib/rbac/roleKeys'
+import { logAccessDenied, type AccessDenialResource } from '@/lib/audit/accessDenial'
 import { assertTenantUserCanReadCompany, assertUserCanOperateCompany, requireOperationalCompanyId } from '@/lib/tenant/scope'
 
 type UserRoleRpcRow = string | {
@@ -122,7 +123,7 @@ export function apiErrorResponse(error: unknown, fallbackStatus = 500) {
 
 export async function requireAdminApiAccess(
   requiredPermissions: string[] | PermissionRequirement = [],
-  options: { companyId?: string | null } = {},
+  options: { companyId?: string | null; denialAudit?: () => Promise<AccessDenialResource> } = {},
 ): Promise<ApiGuardResult> {
   const supabase = await createSupabaseServerClient()
   const {
@@ -154,15 +155,20 @@ export async function requireAdminApiAccess(
   }
 
   const context = (contextData ?? {}) as CanonicalTenantContext
+  // IN.16: routes that name the object they protect get one minimal audit row per refusal.
+  const refuse = async (message: string, reason: string) => {
+    if (options.denialAudit) await logAccessDenied({ ...await options.denialAudit(), actorUserId: user.id, companyId: context.selected_company_id ?? null, reason })
+    return { response: jsonError(message, 403) }
+  }
 
   if (!context.authorized || context.user_id !== user.id) {
-    return { response: jsonError('Ej behörig', 403) }
+    return refuse('Ej behörig', context.reason_code ?? 'access_context_invalid')
   }
 
   // An explicit target must resolve to that exact company; neither a fallback
   // selection nor permissions from the cookie company authorize its effects.
   if (requestedCompanyId && context.selected_company_id !== requestedCompanyId) {
-    return { response: jsonError('Ej behörig för valt bolag', 403) }
+    return refuse('Ej behörig för valt bolag', 'company_not_selected')
   }
 
   const permissions = (Array.isArray(context.permissions) ? context.permissions : [])
@@ -191,7 +197,7 @@ export async function requireAdminApiAccess(
   }
 
   if (!guard.isAdmin) {
-    return { response: jsonError('Ej behörig', 403) }
+    return refuse('Ej behörig', 'staff_role_required')
   }
 
   const requirement = normalizeRequirement(requiredPermissions)
@@ -200,7 +206,7 @@ export async function requireAdminApiAccess(
     return { response: jsonError('Kunde inte verifiera behörighet', 503) }
   }
   if (!hasPermissionRequirement(currentPermissions, requirement)) {
-    return { response: jsonError('Saknar behörighet', 403) }
+    return refuse('Saknar behörighet', 'permission_required')
   }
 
   apiPermissionContexts.set(guard, { supabase, requirement })

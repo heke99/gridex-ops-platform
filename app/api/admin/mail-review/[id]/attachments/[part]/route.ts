@@ -1,14 +1,20 @@
 import { createHash } from 'node:crypto'
 import { requireAdminApiAccess, jsonError } from '@/lib/admin/apiGuards'
+import { logAccessDenied } from '@/lib/audit/accessDenial'
 import { supabaseService } from '@/lib/supabase/service'
 import { object } from '@/lib/inbound-mail/manualMailReviewQueue'
+import { originalAttachmentResponse } from '@/lib/inbound-mail/originalAttachmentResponse'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 export async function GET(_request: Request, context: { params: Promise<{ id: string; part: string }> }) {
-  const access = await requireAdminApiAccess()
+  const resource = async () => ({ resourceType: 'manual_inbound_message', resourceId: (await context.params).id, operation: 'read' }) as const
+  const access = await requireAdminApiAccess([], { denialAudit: resource })
   if (access.response) return access.response
-  if (!access.guard.isPlatformAdmin) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
+  if (!access.guard.isPlatformAdmin) {
+    await logAccessDenied({ ...await resource(), actorUserId: access.guard.userId, companyId: access.guard.companyId, reason: 'platform_admin_required' })
+    return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
+  }
   if (!access.guard.userId?.trim()) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
   const { id, part } = await context.params
   if (!/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id) || !/^\d{1,5}$/.test(part)) return jsonError('Ogiltig bilagereferens.', 400)
@@ -37,6 +43,5 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   } catch {
     return jsonError('Åtkomsten kunde inte loggas. Försök igen senare.', 503)
   }
-  const filename = (typeof a.filename === 'string' ? a.filename : `bilaga-${part}`).replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120) || `bilaga-${part}`
-  return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${filename}"`, 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } })
+  return originalAttachmentResponse(bytes, typeof a.filename === 'string' ? a.filename : '', `bilaga-${part}`)
 }
