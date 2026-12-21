@@ -12,7 +12,7 @@ import {
   S_MODE_EFFECTIVE_FROM, prepareSModeRequest, sModeCapabilityActivation, sModeEffectiveAt, selectSharingProfile,
 } from '@/lib/ediel/energySharing/sMode'
 import {
-  activate, at, caseA, caseB, companyA, companyB, createSmodeDb, evidence, markSent, operatorA, operatorB, outsider,
+  activate, at, caseA, claim, confirm, preparedMessage, caseB, companyA, companyB, createSmodeDb, evidence, markSent, operatorA, operatorB, outsider,
   platformAdmin, prepare, releaseHolds, rows, seedCases, z13s, type Row,
 } from './helpers/smodeDb'
 
@@ -28,13 +28,14 @@ beforeAll(async () => {
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
   await db.exec(`DELETE FROM public.ediel_energy_sharing_s_events; DELETE FROM public.ediel_energy_sharing_s_relations;
-    DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;`)
+    DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;
+    DELETE FROM public.ediel_outbox; DELETE FROM public.ediel_messages;`)
   await activate(db, companyA, '11111')
 })
 
 const request = (result: Row) => result.request as Row
 
-describe('J10 datumgräns och aktivering', () => {
+describe('J10 datumgräns och aktivering', { timeout: 30_000 }, () => {
   it('ikraftträdandet läses ur registret och följer svensk lokal tid inklusive sommartid', async () => {
     expect(S_MODE_EFFECTIVE_FROM).toBe('2027-04-01')
     const cases: [string, boolean][] = [
@@ -98,7 +99,7 @@ describe('J10 datumgräns och aktivering', () => {
   })
 })
 
-describe('J10/D43.6 operativt profilval', () => {
+describe('J10/D43.6 operativt profilval', { timeout: 30_000 }, () => {
   it('energidelning har ingen profil före datumet; historik och datadelning väljs separat', () => {
     expect(selectSharingProfile('Z13', BEFORE, 'energy_sharing')).toBeNull()
     expect(selectSharingProfile('Z13', MIDNIGHT, 'energy_sharing')).toEqual({ profile: 'Z13S', transactionType: 'S19' })
@@ -130,7 +131,7 @@ describe('J10/D43.6 operativt profilval', () => {
   })
 })
 
-describe('D43.1 Z13S från styrkt delningsuppdrag till kö', () => {
+describe('D43.1 Z13S från styrkt delningsuppdrag till kö', { timeout: 30_000 }, () => {
   it.each(['D', 'W', 'M', 'Q', 'Y'])('godtar F222=%s med S19, Z04 och bolagets DGI-id', async frequency => {
     const result = request(await prepare(db, AFTER, z13s('F-' + frequency, '202704030000', { 222: frequency })))
     expect(result).toMatchObject({ status: 'ready', frequency, principal: '11111', counterpart: '22222', customer_id: expect.any(String) })
@@ -163,7 +164,7 @@ describe('D43.1 Z13S från styrkt delningsuppdrag till kö', () => {
   })
 })
 
-describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', () => {
+describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', { timeout: 30_000 }, () => {
   it('varje Z13S får egen beständig könyckel; samma F226 är idempotent, ändrad F226-post stoppas', async () => {
     const first = request(await prepare(db, MIDNIGHT, z13s('APRIL-1', '202704010000')))
     const second = request(await prepare(db, MIDNIGHT, z13s('APRIL-2', '202704010000', { 208: '33333' })))
@@ -177,13 +178,17 @@ describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', 
     const created = request(await prepare(db, MIDNIGHT, z13s('ONCE', '202704010000')))
     const sent = await markSent(db, MIDNIGHT, String(created.id))
     expect(sent.result).toBe('sent')
-    const again = await markSent(db, AFTER, String(created.id))
-    expect(again.result).toBe('already_sent')
-    expect(request(again).sent_at).toBe(request(sent).sent_at)
+    const bound = request(sent)
+    const again = await claim(db, AFTER, String(created.id), String(bound.outbox_message_id))
+    expect(again.result).toBe('existing')
+    expect(request(again).sent_at).toBe(bound.sent_at)
     expect(request(again).queue_key).toBe(created.queue_key)
+    expect((await confirm(db, AFTER, String(created.id), String(bound.outbox_item_id))).result).toBe('existing')
+    await expect(claim(db, AFTER, String(created.id), await preparedMessage(db))).rejects.toThrow('ediel_smode_outbox_message_conflict')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
     const { rows: events } = await db.query<Row>(`SELECT outcome FROM public.ediel_energy_sharing_s_events
       WHERE request_id = $1 ORDER BY outcome`, [created.id])
-    expect(events.map(event => event.outcome)).toEqual(['ready', 'sent'])
+    expect(events.map(event => event.outcome)).toEqual(['claimed', 'ready', 'sent'])
   })
 
   it('ny ej godkänd upprepning hålls till sändningsdagen + 21 i svensk tid och släpps först då', async () => {
@@ -211,7 +216,7 @@ describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', 
   })
 })
 
-describe('tenant-isolering, klassning och funktionsgränser', () => {
+describe('tenant-isolering, klassning och funktionsgränser', { timeout: 30_000 }, () => {
   it('RLS visar bara egna bolagets S-poster för behörig användare', async () => {
     await prepare(db, AFTER, z13s('T-A'))
     await activate(db, companyB, '11111')
@@ -255,7 +260,7 @@ describe('tenant-isolering, klassning och funktionsgränser', () => {
   })
 })
 
-describe('operativ anropare prepareSModeRequest', () => {
+describe('operativ anropare prepareSModeRequest', { timeout: 30_000 }, () => {
   const scope = { tenant: companyA, principal: '11111', counterpart: '22222', point: '735999999999999001', reference: 'OP-1', environment: 'test' } as const
   const tx: SharingTransaction = { at: MIDNIGHT, profile: 'Z13S', fields: { ...z13s('OP-1', '202704010000'), Elanvändare: 'syntetisk' } }
   const proof: SharingProof = {

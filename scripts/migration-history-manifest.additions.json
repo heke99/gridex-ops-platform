@@ -575,7 +575,8 @@
     "20261221400400_prod_schema_convergence_functions.sql": "fad95ddfcbd9d7da6a783cbfd98135ac507c1c1a7fb1ea4a615e36fbe1fae464",
     "20261221500000_ediel_t26_channel_audit.sql": "d2fce4ca2f10e9b5151384c2b558ee028958ace1bed1e05f0f3dac5e668ae0aa",
     "20261221500100_customer_contract_termination_notice_received_at.sql": "c29051fd7bc073906e03c79832bdf58a8b7414a73b53a81998369f7e175a13b1",
-    "20261222100000_ediel_smode_request_ledger.sql": "b93d3ad1cefe2a987e5d0fef6c73a956b6a3ec911e6ddebf7465eeeac4d41683",
-    "20261222100100_ediel_smode_responses.sql": "5f91bc3fbb85c831485ce95cc882b5a1a66b183c648f7f5e12a8be71998109d9"
+    "20261222100000_ediel_smode_request_ledger.sql": "b080544772a7e732b39a05c1dbec49a7dc98505b91d276212445a3caf760e49d",
+    "20261222100100_ediel_smode_responses.sql": "5f91bc3fbb85c831485ce95cc882b5a1a66b183c648f7f5e12a8be71998109d9",
+    "20261222100200_ediel_smode_outbox_handoff.sql": "a29c131c7704ecab3403999cccaf335d5813629009fa67d1725f98f6c4208722"
   }
 }

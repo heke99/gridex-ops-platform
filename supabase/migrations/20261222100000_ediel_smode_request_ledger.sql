@@ -26,7 +26,8 @@
 -- (Sak.S07) och släpps aldrig automatiskt.
 -- 21-dagarsregeln (Z13-UPPREPNING-FRIST, NEMHB s. 203): en ny Z13S för samma bolag, miljö,
 -- motpart (nätföretag) och kund efter en skickad, ej godkänd Z13S hålls till sändningsdagen + 21
--- kalenderdagar (svensk tid). Varje Z13S får egen könyckel; en skickad post köas aldrig om.
+-- kalenderdagar (svensk tid). Varje Z13S får egen könyckel; en skickad post köas aldrig om. Överlämningen till
+-- Ediel-utkorgen (status sent) sker bara i 20261222100200 efter förmågespärren.
 --
 -- Tenant: company_id NOT NULL på varje rad, RLS + FORCE, restriktivt bolagsskydd för alla
 -- kommandon, klienter har bara SELECT. Skrivning sker bara i funktionerna nedan
@@ -140,7 +141,7 @@ CREATE TABLE public.ediel_energy_sharing_s_events (
   request_id uuid,
   relation_id uuid,
   profile text NOT NULL CHECK (profile IN ('Z13S', 'Z14S', 'Z14N', 'Z15S', 'Z18S', 'activation')),
-  outcome text NOT NULL CHECK (outcome IN ('recorded', 'held', 'ready', 'sent', 'approved', 'denied', 'ended', 'monitoring', 'investigate', 'released', 'revoked')),
+  outcome text NOT NULL CHECK (outcome IN ('recorded', 'held', 'ready', 'sent', 'approved', 'denied', 'ended', 'monitoring', 'investigate', 'released', 'revoked', 'claimed')),
   reason text,
   source_reference text,
   ignored_fields text[] NOT NULL DEFAULT '{}',
@@ -418,32 +419,6 @@ BEGIN
 END;
 $$;
 
--- Kvitterar att köposten lämnats till transporten. En skickad post köas aldrig om.
-CREATE FUNCTION public.gridex_ediel_smode_mark_sent_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text, p_request_id uuid)
-    RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-DECLARE
-  v_now timestamptz := public.gridex_ediel_smode_now_v1();
-  v_row public.ediel_energy_sharing_s_requests%ROWTYPE;
-BEGIN
-  PERFORM public.gridex_ediel_smode_require_v1(p_company_id, p_actor_user_id, p_environment);
-  SELECT * INTO v_row FROM public.ediel_energy_sharing_s_requests r
-    WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.id = p_request_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ediel_smode_request_not_found' USING ERRCODE = 'P0002'; END IF;
-  IF v_row.status IN ('sent', 'approved', 'denied') THEN
-    RETURN jsonb_build_object('result', 'already_sent', 'request', to_jsonb(v_row));
-  END IF;
-  IF v_row.status <> 'ready' THEN RAISE EXCEPTION 'ediel_smode_request_not_ready' USING ERRCODE = '55000'; END IF;
-  UPDATE public.ediel_energy_sharing_s_requests r SET status = 'sent', sent_at = v_now
-    WHERE r.company_id = p_company_id AND r.id = p_request_id RETURNING * INTO v_row;
-  INSERT INTO public.ediel_energy_sharing_s_events (company_id, environment, request_id, profile, outcome, actor_user_id, decided_at)
-  VALUES (p_company_id, p_environment, v_row.id, 'Z13S', 'sent', p_actor_user_id, v_now);
-  RETURN jsonb_build_object('result', 'sent', 'request', to_jsonb(v_row));
-END;
-$$;
-
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_now_v1() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_effective_v1(timestamp with time zone) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_minute_v1(text) FROM PUBLIC, anon, authenticated;
@@ -452,7 +427,6 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_smode_record_activation_v1(uuid, uuid
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(uuid, uuid, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_release_holds_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.gridex_ediel_smode_mark_sent_v1(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_now_v1() TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_effective_v1(timestamp with time zone) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_minute_v1(text) TO service_role;
@@ -460,4 +434,3 @@ GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_record_activation_v1(uuid, u
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(uuid, uuid, text, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_release_holds_v1(uuid, uuid, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_mark_sent_v1(uuid, uuid, text, uuid) TO service_role;

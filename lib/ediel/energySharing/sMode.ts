@@ -5,19 +5,30 @@
 // datumgränsen, bolagets aktiveringsbevis, bolagstillhörighet, kö och livscykel.
 // Ingenting här ger sändningsrätt eller åtkomst: canSend/grantAccess förblir false.
 import { getRule } from '@/lib/ediel/rules/registry'
-import type { EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { EDIEL_ENERGY_SHARING_CAPABILITY, type EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
+import type { CreateEdielOutboxItemInput } from '@/lib/ediel/outbox/createOutboxItem'
+import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import type { EdielMessageRow } from '@/lib/ediel/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { reviewSharingProfile, type SharingProof, type SharingTransaction } from './profileReview'
 
 type Scope = Parameters<typeof reviewSharingProfile>[0]
 
-/** Första dag (svensk tid) då registret anger S19/Z13S–Z18S (P 27.A r1). */
-export const S_MODE_EFFECTIVE_FROM: string = (() => {
+/** Första dag (svensk tid) då registret anger S19/Z13S–Z18S på tråden (P 27.A r1,
+ * PRODAT-ENERGIDELNING-FORMAGA). */
+export const S_MODE_WIRE_EFFECTIVE_FROM: string = (() => {
   const period = getRule('PRODAT-ENERGIDELNING-FORMAGA').perioder
     .find(candidate => (candidate.params.varianter as readonly string[] | undefined)?.includes('Z13S'))
   if (!period?.giltigFran) throw new Error('ediel_smode_effective_date_unknown')
   return period.giltigFran
 })()
+
+/**
+ * Två källor styr olika saker: EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom (P 26.A §2.3
+ * s. 35, lagens energidelning) gäller förmågan som sådan; registret (P 27.A r1) gäller
+ * S-profilerna på tråden. S-läget kräver båda, alltså den senare dagen.
+ */
+export const S_MODE_EFFECTIVE_FROM: string = [S_MODE_WIRE_EFFECTIVE_FROM, EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom].sort().at(-1)!
 
 /** Sant från 00:00 svensk lokal tid den dag S-läget träder i kraft. */
 export function sModeEffectiveAt(at: string | Date): boolean {
@@ -91,7 +102,15 @@ export async function prepareSModeRequest(rpc: SModeRpc, input: Command & { case
 export async function recordSModeResponse(rpc: SModeRpc, input: Command & { sourceReference: string }) {
   guard(input, ['Z14S', 'Z14N', 'Z15S'])
   const review = reviewSharingProfile(input.scope, input.tx, input.proof)
-  if (review.status === 'investigate') return { result: 'investigate' as const, review }
+  if (review.status === 'investigate') {
+    // Utredningen sparas beständigt så att svaret inte kan försvinna.
+    const data = await call(rpc, 'gridex_ediel_smode_record_review_hold_v1', {
+      p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment,
+      p_profile: input.tx.profile, p_source_reference: input.sourceReference, p_fields: wireFields(input.tx),
+      p_review_reason: review.reason,
+    })
+    return { result: 'investigate' as const, review, data }
+  }
   const data = await call(rpc, 'gridex_ediel_smode_record_response_v1', {
     p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment,
     p_profile: input.tx.profile, p_source_reference: input.sourceReference, p_fields: wireFields(input.tx),
@@ -109,4 +128,64 @@ export async function prepareSModeEnd(rpc: SModeRpc, input: Command) {
     p_fields: wireFields(input.tx),
   })
   return { result: 'recorded' as const, review, data }
+}
+
+export type SModeOutboxDeps = {
+  rpc: SModeRpc
+  now: () => Date
+  loadMessage: (id: string, companyId: string) => Promise<EdielMessageRow | null>
+  createOutboxItem: (input: CreateEdielOutboxItemInput) => Promise<Record<string, unknown> | null>
+  /** Befintlig förmågespärr; utbytbar endast i prov. */
+  capabilityGate?: typeof resolveCanonicalEdielPolicy
+}
+
+/** Produktionsberoenden: tjänsteklient, befintlig meddelandeläsning och befintlig utkorg. */
+export async function defaultSModeOutboxDeps(): Promise<SModeOutboxDeps> {
+  const [{ supabaseService }, { getEdielMessageById }, { createOutboxItem }] = await Promise.all([
+    import('@/lib/supabase/service'), import('@/lib/ediel/db'), import('@/lib/ediel/outbox/createOutboxItem'),
+  ])
+  return {
+    rpc: async (fn, args) => {
+      const { data, error } = await supabaseService.rpc(fn, args)
+      return { data, error: error ? { message: error.message } : null }
+    },
+    now: () => new Date(),
+    loadMessage: async (id, companyId) => (await getEdielMessageById(id, { companyId })) ?? null,
+    createOutboxItem,
+  }
+}
+
+/**
+ * Köpost → befintlig Ediel-utkorg. Avvisas före 2027-04-01 00:00 Europe/Stockholm, utan
+ * bolagets aktiveringsbevis (databasen) och när förmågespärren inte godkänner. Utkorgens
+ * lock_key är köpostens queue_key, så ett omförsök skapar aldrig en andra post.
+ * Ingen sändning sker här; transporten tar över från utkorgen.
+ */
+export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: {
+  companyId: string, actorUserId: string, environment: 'test' | 'production', requestId: string, preparedMessageId: string
+}) {
+  const now = deps.now()
+  if (!sModeEffectiveAt(now)) throw new Error('ediel_smode_before_effective_date')
+  const message = await deps.loadMessage(input.preparedMessageId, input.companyId)
+  if (!message || message.company_id !== input.companyId || message.environment !== input.environment
+    || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z13') {
+    throw new Error('ediel_smode_outbox_message_invalid')
+  }
+  const base = { p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment, p_request_id: input.requestId }
+  const claimed = await call(deps.rpc, 'gridex_ediel_smode_outbox_claim_v1', { ...base, p_message_id: input.preparedMessageId })
+  const request = claimed.request as Record<string, unknown>
+  if (claimed.result === 'existing') return { result: 'existing' as const, request }
+  const activation = claimed.activation as SModeActivationRow
+  ;(deps.capabilityGate ?? resolveCanonicalEdielPolicy)({
+    family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: stockholmDateForInstant(now),
+    requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: '23-DGI-PRODAT',
+    capabilityActivation: sModeCapabilityActivation(activation, now),
+  })
+  const outbox = await deps.createOutboxItem({
+    actorUserId: input.actorUserId, message, status: 'queued', priority: 50, lockKey: String(request.queue_key),
+    payload: { sModeRequestId: request.id, sModeQueueKey: request.queue_key },
+  })
+  if (typeof outbox?.id !== 'string') throw new Error('ediel_smode_outbox_item_missing')
+  const confirmed = await call(deps.rpc, 'gridex_ediel_smode_outbox_confirm_v1', { ...base, p_outbox_id: outbox.id })
+  return { result: confirmed.result as 'sent' | 'existing', request: confirmed.request as Record<string, unknown>, outbox }
 }

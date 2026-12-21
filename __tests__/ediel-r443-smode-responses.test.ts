@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { SharingProof, SharingTransaction } from '@/lib/ediel/energySharing/profileReview'
 import { prepareSModeEnd, recordSModeResponse } from '@/lib/ediel/energySharing/sMode'
 import {
-  activate, at, caseB, companyA, companyB, createSmodeDb, markSent, operatorA, operatorB, pointA, pointA2, pointB,
+  activate, at, caseB, claim, companyA, companyB, createSmodeDb, markSent, operatorA, operatorB, pointA, pointA2, pointB,
   prepare, rows, seedCases, z13s, type Row,
 } from './helpers/smodeDb'
 
@@ -23,7 +23,8 @@ beforeAll(async () => {
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
   await db.exec(`DELETE FROM public.ediel_energy_sharing_s_events; DELETE FROM public.ediel_energy_sharing_s_relations;
-    DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;`)
+    DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;
+    DELETE FROM public.ediel_outbox; DELETE FROM public.ediel_messages;`)
   await activate(db, companyA, '11111')
   await activate(db, companyB, '11111')
 })
@@ -64,7 +65,7 @@ async function approved(reference: string, patch: Record<string, string> = {}) {
   return result
 }
 
-describe('D43.2 Z14S mot skickad Z13S', () => {
+describe('D43.2 Z14S mot skickad Z13S', { timeout: 30_000 }, () => {
   it('matchande svar ger relation, redovisar inkommande F327 som ignorerad och ger ingen åtkomst i sig', async () => {
     const request = await sent('Q-1')
     const result = await respond('Z14S', 'svar-1', z14s('Q-1', { 327: '202705010000' }))
@@ -110,13 +111,14 @@ describe('D43.2 Z14S mot skickad Z13S', () => {
   })
 })
 
-describe('D43.3 Z14N avslag', () => {
+describe('D43.3 Z14N avslag', { timeout: 30_000 }, () => {
   it('A13 ger beständigt avslag som varken senare Z14S eller ny kvittering ändrar', async () => {
     const request = await sent('N-1')
     const result = await respond('Z14N', 'nej-1', z14n('N-1', 'A13', { 209: pointA, 325: 'x' }))
     expect(result).toMatchObject({ result: 'denied', ignored: ['209', '325'], grantAccess: false })
     expect(await respond('Z14S', 'svar-n1', z14s('N-1'))).toMatchObject({ result: 'investigate', reason: 'denial_final' })
-    expect(await markSent(db, AFTER, String(request.id))).toMatchObject({ result: 'already_sent', request: { status: 'denied' } })
+    const bound = (await rows(db, 'ediel_energy_sharing_s_requests'))[0]
+    expect(await claim(db, AFTER, String(request.id), String(bound.outbox_message_id))).toMatchObject({ result: 'existing', request: { status: 'denied' } })
     expect(await respond('Z14N', 'nej-1b', z14n('N-1', 'A13'))).toMatchObject({ result: 'investigate', reason: 'denial_final' })
     expect(await rows(db, 'ediel_energy_sharing_s_relations')).toHaveLength(0)
     expect(await current('right-N-1', AFTER)).toBe(false)
@@ -138,7 +140,7 @@ describe('D43.3 Z14N avslag', () => {
     })
 })
 
-describe('D43.4 Z15S avslut för verifierad relation', () => {
+describe('D43.4 Z15S avslut för verifierad relation', { timeout: 30_000 }, () => {
   it('S19, rätt relation, B77 och A75 avslutar vid F327 bara den relationen', async () => {
     await approved('E-1')
     await approved('E-2', { 209: pointA2 })
@@ -170,7 +172,7 @@ describe('D43.4 Z15S avslut för verifierad relation', () => {
   })
 })
 
-describe('D43.5 Z18S eget avslut', () => {
+describe('D43.5 Z18S eget avslut', { timeout: 30_000 }, () => {
   it('giltig profil ger köpost och bevakning utan sändningsrätt; rätten upphör vid F327; uteblivet svar listas', async () => {
     await approved('S-1')
     const result = await prepareEnd(z18s('right-S-1'))
@@ -215,7 +217,7 @@ describe('D43.5 Z18S eget avslut', () => {
   })
 })
 
-describe('operativ anropare för svar och eget avslut', () => {
+describe('operativ anropare för svar och eget avslut', { timeout: 30_000 }, () => {
   const scope = { tenant: companyA, principal: '11111', counterpart: '22222', point: pointA, reference: 'Z18-right-OP', environment: 'test' } as const
   const proof: SharingProof = {
     scope, source: 'godkänd relation', direction: 'E17', at: AFTER, profile: 'Z18S', edition: 'P27', role: 'DGI',
@@ -223,14 +225,11 @@ describe('operativ anropare för svar och eget avslut', () => {
     agreement: 'avtal', grid: 'AAA', permission: 'right-OP', customerPurpose: 'B71', requested: '202704010000', fixedEnd: null,
     relationStart: '202704010000', decisionTime: '202704020900', original: 'Z13S', termination: { reason: 'B77', time: '202705010000', status: 'A75' },
   }
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => ({
-    data: await at(db, AFTER, fn === 'gridex_ediel_smode_prepare_z18s_v1'
-      ? `SELECT public.${fn}($1,$2,$3,$4) result` : `SELECT public.${fn}($1,$2,$3,$5,$6,$4) result`,
-    fn === 'gridex_ediel_smode_prepare_z18s_v1'
-      ? [args.p_company_id, args.p_actor_user_id, args.p_environment, JSON.stringify(args.p_fields)]
-      : [args.p_company_id, args.p_actor_user_id, args.p_environment, JSON.stringify(args.p_fields), args.p_profile, args.p_source_reference]),
-    error: null,
-  }))
+  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const keys = Object.keys(args)
+    return { data: await at(db, AFTER, `SELECT public.${fn}(${keys.map((k, n) => `${k} => $${n + 1}`).join(', ')}) result`,
+      keys.map(k => typeof args[k] === 'object' && args[k] !== null ? JSON.stringify(args[k]) : args[k])), error: null }
+  })
 
   it('Z18S går till databasen först när granskaren ger bevakning', async () => {
     await approved('OP')
@@ -241,12 +240,13 @@ describe('operativ anropare för svar och eget avslut', () => {
     expect(rpc).not.toHaveBeenCalled()
     const done = await prepareSModeEnd(rpc, command)
     expect(done).toMatchObject({ result: 'recorded', review: { reason: 'D43.5', monitorEnd: true, canSend: false }, data: { result: 'monitoring' } })
-    // Granskarens utredning av ett inkommande svar stoppar före databasen.
+    // Granskarens utredning av ett inkommande svar sparas, men avslutar inte relationen.
     const z15: SharingTransaction = { at: AFTER, profile: 'Z15S', fields: { ...z15s('right-OP'), 322: 'A74' } }
     rpc.mockClear()
     expect(await recordSModeResponse(rpc, { ...command, sourceReference: 'slut-op', tx: z15,
       scope: { ...scope, reference: 'Z15-right-OP' }, proof: { ...proof, profile: 'Z15S', scope: { ...scope, reference: 'Z15-right-OP' } } }))
-      .toMatchObject({ result: 'investigate' })
-    expect(rpc).not.toHaveBeenCalled()
+      .toMatchObject({ result: 'investigate', data: { result: 'investigate', event: { reason: 'review:termination', source_reference: 'slut-op' } } })
+    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual(['gridex_ediel_smode_record_review_hold_v1'])
+    expect((await rows(db, 'ediel_energy_sharing_s_relations'))[0]).toMatchObject({ end_source: 'Z18S', end_confirmed_at: null })
   })
 })

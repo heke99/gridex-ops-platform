@@ -1,0 +1,257 @@
+// r443: J10, D43.1, D43.2, D43.3, D43.4, R21 (R44.3 rad 128, 145–148, 298)
+// S-läge, del 3: köpost → befintlig Ediel-utkorg via befintlig createOutboxItem och
+// befintlig förmågespärr (resolveCanonicalEdielPolicy), beständig utredning av S-svar och
+// samstämmig ikraftträdandedag. PGlite med ediel_messages/ediel_outbox och
+// energidelningsregistret ur supabase/schema.sql samt S-lägets framåtmigreringar.
+// tenantDb är en tunn PGlite-adapter för just utkorgen; createOutboxItem körs oförändrad.
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  activate, at, caseB, claim, companyA, companyB, confirm, createSmodeDb, operatorA, operatorB, outboxRow, platformAdmin,
+  prepare, preparedMessage, rows, seedCases, z13s, type Row,
+} from './helpers/smodeDb'
+
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, now: '' }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: vi.fn(async () => null) }))
+vi.mock('@/lib/supabase/tenantDb', () => ({
+  tenantDb: (company: string) => ({
+    from(table: string) {
+      if (table !== 'ediel_outbox') throw Error(table)
+      const select = (filters: [string, unknown][] = []) => ({
+        eq: (key: string, value: unknown) => select([...filters, [key, value]]),
+        limit: () => select(filters),
+        maybeSingle: async () => {
+          const where = [['company_id', company] as [string, unknown], ...filters]
+          const { rows } = await io.db.query(`SELECT * FROM public.ediel_outbox WHERE ${where.map(([k], i) => `${k} = $${i + 1}`).join(' AND ')}`, where.map(([, v]) => v))
+          return { data: rows[0] ?? null, error: null }
+        },
+      })
+      return {
+        upsert: (row: Record<string, unknown>, options: { onConflict: string, ignoreDuplicates: boolean }) => ({
+          select: () => ({
+            maybeSingle: async () => {
+              expect(options).toEqual({ onConflict: 'lock_key', ignoreDuplicates: true })
+              expect(row.company_id).toBe(company)
+              const keys = Object.keys(row)
+              const { rows } = await io.db.query(`INSERT INTO public.ediel_outbox (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})
+                ON CONFLICT (lock_key) DO NOTHING RETURNING *`, keys.map(k => typeof row[k] === 'object' && row[k] !== null ? JSON.stringify(row[k]) : row[k]))
+              return { data: rows[0] ?? null, error: null }
+            },
+          }),
+        }),
+        select: () => select(),
+        update: () => { throw Error('update_not_expected') },
+      }
+    },
+  }),
+}))
+
+const { createOutboxItem } = await import('@/lib/ediel/outbox/createOutboxItem')
+const { resolveCanonicalEdielPolicy } = await import('@/lib/ediel/rulebook/canonicalEdielPolicy')
+const { EDIEL_ENERGY_SHARING_CAPABILITY, wireEdielCapability } = await import('@/lib/ediel/core/futureCapabilityPolicy')
+const { stockholmLocalToUtc } = await import('@/lib/time/stockholm')
+const sMode = await import('@/lib/ediel/energySharing/sMode')
+
+const BEFORE = '2027-03-31T21:59:59Z' // 23:59:59 CEST 31 mars
+const MIDNIGHT = '2027-03-31T22:00:00Z' // 00:00 CEST 1 april
+const AFTER = '2027-04-02T08:00:00Z'
+let db: PGlite
+
+const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+  const keys = Object.keys(args)
+  try {
+    const data = await at(db, io.now, `SELECT public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) result`,
+      keys.map(k => typeof args[k] === 'object' && args[k] !== null ? JSON.stringify(args[k]) : args[k]))
+    return { data, error: null }
+  } catch (error) {
+    return { data: null, error: { message: (error as Error).message } }
+  }
+})
+const approvingGate = vi.fn((input: Parameters<typeof resolveCanonicalEdielPolicy>[0]) => {
+  // Provets godkännande gäller bara samma indata som den riktiga spärren får.
+  expect(input).toMatchObject({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', requestedCapability: 'energy_sharing',
+    subtypeOrReasonCode: 'S19', applicationReference: '23-DGI-PRODAT', capabilityActivation: { dgiRoleVerified: true } })
+  return {} as ReturnType<typeof resolveCanonicalEdielPolicy>
+})
+const deps = (now: string, capabilityGate?: typeof resolveCanonicalEdielPolicy) => {
+  io.now = now
+  return {
+    rpc, now: () => new Date(now), createOutboxItem, capabilityGate,
+    loadMessage: async (id: string, company: string) =>
+      (await db.query<Row>(`SELECT * FROM public.ediel_messages WHERE id = $1 AND company_id = $2`, [id, company])).rows[0] as never ?? null,
+  }
+}
+const handOff = (now: string, requestId: string, messageId: string, gate?: typeof resolveCanonicalEdielPolicy, company = companyA) =>
+  sMode.handOffSModeRequestToOutbox(deps(now, gate), { companyId: company, actorUserId: company === companyA ? operatorA : operatorB,
+    environment: 'test', requestId, preparedMessageId: messageId })
+const ready = async (reference: string, company = companyA) =>
+  (await prepare(db, MIDNIGHT, z13s(reference, '202704010000'), company, company === companyA ? operatorA : operatorB,
+    company === companyA ? undefined : caseB)).request as Row
+const request = async (id: unknown) => (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [id])).rows[0]
+
+beforeAll(async () => {
+  db = await createSmodeDb()
+  io.db = db
+  await seedCases(db)
+}, 60_000)
+afterAll(async () => { await db.close() })
+beforeEach(async () => {
+  rpc.mockClear(); approvingGate.mockClear()
+  await db.exec(`DELETE FROM public.ediel_energy_sharing_s_events; DELETE FROM public.ediel_energy_sharing_s_relations;
+    DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;
+    DELETE FROM public.ediel_outbox; DELETE FROM public.ediel_messages;`)
+  await activate(db, companyA, '11111')
+})
+
+describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
+  it('avvisas före 2027-04-01 00:00 Europe/Stockholm utan anrop och utan utkorgsrad', async () => {
+    const entry = await ready('H-1')
+    const message = await preparedMessage(db)
+    await expect(handOff(BEFORE, String(entry.id), message, approvingGate)).rejects.toThrow('ediel_smode_before_effective_date')
+    expect(rpc).not.toHaveBeenCalled()
+    await expect(claim(db, BEFORE, String(entry.id), message)).rejects.toThrow('ediel_smode_before_effective_date')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
+    expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_message_id: null })
+  })
+
+  it('den befintliga förmågespärren avvisar vid och efter gränsen; ingen utkorgsrad skapas', async () => {
+    const entry = await ready('H-2')
+    const message = await preparedMessage(db)
+    const gate = vi.fn(resolveCanonicalEdielPolicy)
+    for (const now of [MIDNIGHT, AFTER]) {
+      // P 27.A-undertypen S19 finns inte i prodatSubtypeRegistry (P 26.A); spärren godkänner därför inte.
+      await expect(handOff(now, String(entry.id), message, gate)).rejects.toThrow('prodat_subtype_unknown:S19')
+    }
+    expect(gate.mock.calls[0][0].capabilityActivation).toEqual({ dgiRoleVerified: true })
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
+    expect(await request(entry.id)).toMatchObject({ status: 'ready', sent_at: null, outbox_item_id: null })
+    // Utan explicit spärr används samma riktiga spärr.
+    await expect(handOff(AFTER, String(entry.id), message)).rejects.toThrow('prodat_subtype_unknown:S19')
+    const held = vi.fn(() => { throw new Error('ediel_energy_sharing_activation_held:activation_evidence_missing') })
+    await expect(handOff(AFTER, String(entry.id), message, held as never)).rejects.toThrow('activation_held')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
+  })
+
+  it('utan bolagets aktiveringsbevis avvisar databasen före spärren', async () => {
+    await activate(db, companyB, '11111')
+    const entry = await ready('H-3', companyB)
+    await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test')) result`, [companyB, platformAdmin])
+    await expect(handOff(AFTER, String(entry.id), await preparedMessage(db, companyB), approvingGate, companyB))
+      .rejects.toThrow('ediel_smode_activation_evidence_missing')
+    expect(approvingGate).not.toHaveBeenCalled()
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
+  })
+
+  it.each([MIDNIGHT, AFTER])('godkänd spärr vid %s ger en utkorgsrad per köpost; omkörning är idempotent', async now => {
+    const entry = await ready('H-4')
+    const message = await preparedMessage(db)
+    const first = await handOff(now, String(entry.id), message, approvingGate)
+    expect(first).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
+    const [outbox] = await rows(db, 'ediel_outbox')
+    expect(outbox).toMatchObject({ company_id: companyA, ediel_message_id: message, lock_key: entry.queue_key, status: 'queued', environment: 'test' })
+    expect(first.request).toMatchObject({ outbox_item_id: outbox.id })
+    const second = await handOff(now, String(entry.id), message, approvingGate)
+    expect(second.result).toBe('existing')
+    expect(approvingGate).toHaveBeenCalledOnce()
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+  })
+
+  it('avbrott mellan utkorg och kvittens: omkörning återanvänder samma utkorgsrad', async () => {
+    const entry = await ready('H-5')
+    const message = await preparedMessage(db)
+    const broken = { ...deps(AFTER, approvingGate), rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === 'gridex_ediel_smode_outbox_confirm_v1' ? { data: null, error: { message: 'avbrott' } } : rpc(fn, args)) }
+    await expect(sMode.handOffSModeRequestToOutbox(broken, { companyId: companyA, actorUserId: operatorA, environment: 'test',
+      requestId: String(entry.id), preparedMessageId: message })).rejects.toThrow('avbrott')
+    expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_message_id: message, outbox_item_id: null })
+    expect((await handOff(AFTER, String(entry.id), message, approvingGate)).result).toBe('sent')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+  })
+
+  it('annat bolags meddelande, utkorgsrad eller aktör avvisas', async () => {
+    await activate(db, companyB, '11111')
+    const entry = await ready('H-6')
+    const foreign = await preparedMessage(db, companyB)
+    await expect(handOff(AFTER, String(entry.id), foreign, approvingGate)).rejects.toThrow('ediel_smode_outbox_message_invalid')
+    await expect(claim(db, AFTER, String(entry.id), foreign)).rejects.toThrow('ediel_smode_outbox_message_invalid')
+    for (const patch of [{ direction: 'inbound' }, { message_code: 'Z14' }, { environment: 'production' }, { status: 'sent' }]) {
+      await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db, companyA, patch))).rejects.toThrow('ediel_smode_outbox_message_invalid')
+    }
+    await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db, companyB), companyB, operatorB)).rejects.toThrow('ediel_smode_request_not_found')
+    await expect(claim(db, AFTER, String(entry.id), await preparedMessage(db), companyA, operatorB)).rejects.toThrow('ediel_smode_forbidden')
+    const own = await preparedMessage(db)
+    await claim(db, AFTER, String(entry.id), own)
+    const foreignOutbox = await outboxRow(db, companyB, foreign, String(entry.queue_key))
+    await expect(confirm(db, AFTER, String(entry.id), foreignOutbox)).rejects.toThrow('ediel_smode_outbox_item_invalid')
+    // Ett meddelande kan bara bindas till en köpost.
+    const other = await ready('H-7')
+    await expect(claim(db, AFTER, String(other.id), own)).rejects.toThrow('ediel_smode_outbox_message_conflict')
+    expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_item_id: null })
+  })
+
+  it('spärrad köpost kan inte överlämnas', async () => {
+    const held = (await prepare(db, AFTER, z13s('H-8', '202703010000'))).request as Row
+    expect(held.status).toBe('held')
+    await expect(handOff(AFTER, String(held.id), await preparedMessage(db), approvingGate)).rejects.toThrow('ediel_smode_request_not_ready')
+    expect(approvingGate).not.toHaveBeenCalled()
+  })
+})
+
+describe('utredning av S-svar sparas', { timeout: 30_000 }, () => {
+  const scope = { tenant: companyA, principal: '11111', counterpart: '22222', point: '735999999999999001', reference: 'U-1', environment: 'test' } as const
+  const tx = { at: AFTER, profile: 'Z14S' as const, fields: { 207: '22222', 208: '11111', 223: 'S19', 226: 'U-1' } }
+  const command = { companyId: companyA, actorUserId: operatorA, environment: 'test' as const, scope, proof: null, sourceReference: 'svar-U-1', tx }
+
+  it('granskarens utredning blir en beständig händelse, idempotent per källa och inom bolaget', async () => {
+    await ready('U-1')
+    io.now = AFTER
+    const first = await sMode.recordSModeResponse(rpc, command)
+    expect(first).toMatchObject({ result: 'investigate', review: { reason: 'basis', grantAccess: false }, data: { result: 'investigate' } })
+    expect(await sMode.recordSModeResponse(rpc, command)).toMatchObject({ result: 'investigate', data: { result: 'duplicate' } })
+    const events = (await rows(db, 'ediel_energy_sharing_s_events')).filter(event => event.profile === 'Z14S')
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ company_id: companyA, outcome: 'investigate', reason: 'review:basis', source_reference: 'svar-U-1',
+      request_id: (await rows(db, 'ediel_energy_sharing_s_requests'))[0].id })
+    expect(await rows(db, 'ediel_energy_sharing_s_relations')).toHaveLength(0)
+    await expect(sMode.recordSModeResponse(rpc, { ...command, tx: { ...tx, fields: { ...tx.fields, 207: '9' } } })).rejects.toThrow('ediel_smode_source_conflict')
+    // Samma källa i bolag B kopplas aldrig till A:s begäran.
+    await activate(db, companyB, '11111')
+    const other = await sMode.recordSModeResponse(rpc, { ...command, companyId: companyB, actorUserId: operatorB, scope: { ...scope, tenant: companyB } })
+    expect(other.data).toMatchObject({ result: 'investigate', event: { company_id: companyB, request_id: null } })
+  })
+
+  it('före gränsen och utan aktiveringsbevis sparas ingenting', async () => {
+    await expect(sMode.recordSModeResponse(rpc, { ...command, tx: { ...tx, at: BEFORE } })).rejects.toThrow('ediel_smode_before_effective_date')
+    io.now = AFTER
+    await expect(sMode.recordSModeResponse(rpc, { ...command, companyId: companyB, actorUserId: operatorB, scope: { ...scope, tenant: companyB } }))
+      .rejects.toThrow('ediel_smode_activation_evidence_missing')
+    expect(await rows(db, 'ediel_energy_sharing_s_events', companyB)).toHaveLength(0)
+  })
+})
+
+describe('ikraftträdandedagen', { timeout: 30_000 }, () => {
+  it('förmågekonstanten (lag) och registret (tråden) styr olika saker; S-läget följer den senare', async () => {
+    expect(EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom).toBe('2027-01-01')
+    expect(sMode.S_MODE_WIRE_EFFECTIVE_FROM).toBe('2027-04-01')
+    expect(sMode.S_MODE_EFFECTIVE_FROM).toBe('2027-04-01')
+    // Databasens gräns är samma dag, 00:00 svensk lokal tid.
+    const [year, month, day] = sMode.S_MODE_EFFECTIVE_FROM.split('-').map(Number)
+    const boundary = stockholmLocalToUtc({ year, month, day })
+    expect(boundary.toISOString()).toBe('2027-03-31T22:00:00.000Z')
+    for (const [instant, expected] of [[new Date(boundary.getTime() - 1000), false], [boundary, true]] as const) {
+      expect(await at(db, instant.toISOString(), `SELECT public.gridex_ediel_smode_effective_v1(public.gridex_ediel_smode_now_v1()) result`)).toBe(expected)
+    }
+    // P 26.A har ingen S19 på tråden; före 1 april finns alltså ingen S-profil att undanta.
+    expect(wireEdielCapability({ messageCode: 'Z14', subtypeOrReasonCode: 'S19', referenceDate: '2027-03-31' })).toBeNull()
+    expect(wireEdielCapability({ messageCode: 'Z14', subtypeOrReasonCode: 'S19', referenceDate: '2027-04-01' })).toBe('energy_sharing')
+  })
+
+  it.each([['2027-02-01T12:00:00Z', '2027-02-01'], [BEFORE, '2027-03-31']])(
+    'mellan lagens dag och trådens dag släpper S-lägets aktivering inte förmågan (%s)', (instant, referenceDate) => {
+      const row = { revoked_at: null, effective_from: '2027-04-01', dgi_ediel_id: '11111' }
+      expect(() => resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate,
+        requestedCapability: 'energy_sharing', capabilityActivation: sMode.sModeCapabilityActivation(row, instant) }))
+        .toThrow(/ediel_energy_sharing_activation_held:activation_evidence_missing/)
+    })
+})

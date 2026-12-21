@@ -9,6 +9,7 @@ export type Row = Record<string, unknown>
 export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100000_ediel_smode_request_ledger.sql',
   'supabase/migrations/20261222100100_ediel_smode_responses.sql',
+  'supabase/migrations/20261222100200_ediel_smode_outbox_handoff.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -57,6 +58,15 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
     if (!schema.includes('ADD CONSTRAINT ' + constraint)) throw Error(constraint)
     await db.exec(`ALTER TABLE public.${constraint.startsWith('energy_sharing_cases') ? 'energy_sharing_cases' : 'energy_sharing_case_points'} ADD CONSTRAINT ${constraint}`)
   }
+  await db.exec(slice('CREATE TABLE public.ediel_messages (', '\n);'))
+  await db.exec(slice('CREATE TABLE public.ediel_outbox (', '\n);'))
+  for (const [table, key] of [['ediel_messages', 'ediel_messages_pkey'], ['ediel_outbox', 'ediel_outbox_pkey']]) {
+    if (!schema.includes(`ADD CONSTRAINT ${key} PRIMARY KEY (id);`)) throw Error(key)
+    await db.exec(`ALTER TABLE public.${table} ADD CONSTRAINT ${key} PRIMARY KEY (id)`)
+  }
+  const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
+  if (!schema.includes(lockIndex)) throw Error('ediel_outbox_lock_key_uidx')
+  await db.exec(lockIndex)
   for (const path of migrations) await db.exec(readFileSync(path, 'utf8'))
   // Endast klockan byts: testerna styr serverns tid via en inställning.
   await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_ediel_smode_now_v1() RETURNS timestamptz
@@ -104,8 +114,33 @@ export const activate = (db: PGlite, company: string, dgi: string, now = '2027-0
 export const prepare = (db: PGlite, now: string, fields: Record<string, string>, company = companyA, actor = operatorA, caseId = caseA) =>
   at(db, now, `SELECT public.gridex_ediel_smode_prepare_z13s_v1($1,$2,'test',$3,$4) result`, [company, actor, caseId, JSON.stringify(fields)])
 
-export const markSent = (db: PGlite, now: string, requestId: string, company = companyA, actor = operatorA) =>
-  at(db, now, `SELECT public.gridex_ediel_smode_mark_sent_v1($1,$2,'test',$3) result`, [company, actor, requestId])
+/** Förberett utgående PRODAT Z13 (syntetiskt; inget EDIFACT renderas här). */
+export async function preparedMessage(db: PGlite, company = companyA, patch: Partial<Record<'direction' | 'message_code' | 'environment' | 'status', string>> = {}) {
+  const { rows } = await db.query<{ id: string }>(`INSERT INTO public.ediel_messages (company_id, direction, message_family, message_code, environment, status)
+    VALUES ($1,$2,'PRODAT',$3,$4,$5) RETURNING id`,
+  [company, patch.direction ?? 'outbound', patch.message_code ?? 'Z13', patch.environment ?? 'test', patch.status ?? 'prepared'])
+  return rows[0].id
+}
+
+export const claim = (db: PGlite, now: string, requestId: string, messageId: string, company = companyA, actor = operatorA) =>
+  at<Row>(db, now, `SELECT public.gridex_ediel_smode_outbox_claim_v1($1,$2,'test',$3,$4) result`, [company, actor, requestId, messageId])
+export const confirm = (db: PGlite, now: string, requestId: string, outboxId: string, company = companyA, actor = operatorA) =>
+  at<Row>(db, now, `SELECT public.gridex_ediel_smode_outbox_confirm_v1($1,$2,'test',$3,$4) result`, [company, actor, requestId, outboxId])
+
+/** Utkorgsrad som befintlig createOutboxItem skriver den (lock_key = köpostens könyckel). */
+export async function outboxRow(db: PGlite, company: string, messageId: string, lockKey: string, status = 'queued') {
+  const { rows } = await db.query<{ id: string }>(`INSERT INTO public.ediel_outbox (company_id, ediel_message_id, status, lock_key, message_family, message_code, environment)
+    VALUES ($1,$2,$3,$4,'PRODAT','Z13','test') RETURNING id`, [company, messageId, status, lockKey])
+  return rows[0].id
+}
+
+/** Databasens del av överlämningen (claim → utkorg → confirm). Förmågespärren prövas i sMode.ts. */
+export async function markSent(db: PGlite, now: string, requestId: string, company = companyA, actor = operatorA) {
+  const claimed = await claim(db, now, requestId, await preparedMessage(db, company), company, actor)
+  if (claimed.result === 'existing') return claimed
+  const request = claimed.request as Row
+  return confirm(db, now, requestId, await outboxRow(db, company, String(request.outbox_message_id), String(request.queue_key)), company, actor)
+}
 
 export const releaseHolds = (db: PGlite, now: string, company = companyA, actor = operatorA) =>
   at<number>(db, now, `SELECT public.gridex_ediel_smode_release_holds_v1($1,$2,'test') result`, [company, actor])
