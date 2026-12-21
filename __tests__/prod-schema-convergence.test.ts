@@ -41,6 +41,12 @@ async function boot(extra: string) {
     grant execute on function auth.role(), public.gridex_user_is_platform_admin() to authenticated, anon;
     ${extra}`)
 }
+// De fyra tabeller som får USING (true) måste redan ha RLS och den restriktiva tenantspärren.
+const guardTables = ['communication_log_events', 'company_capabilities', 'email_event_rules', 'user_permission_overrides']
+const guardedTables = (skip = '') => guardTables.filter((t) => t !== skip).map((t) => `
+      create table public.${t}(id int primary key);
+      alter table public.${t} enable row level security;
+      create policy tenant_lifecycle_select_guard on public.${t} as restrictive for select to authenticated using (true);`).join('')
 const one = async <T>(sql: string) => (await db.query<T>(sql)).rows[0]
 
 describe('prod schema convergence migrations', () => {
@@ -109,7 +115,7 @@ describe('prod schema convergence migrations', () => {
   })
 
   it('converges a widened production policy to main and drops a prod-only true policy for authenticated', async () => {
-    await boot(`
+    await boot(`${guardedTables()}
       create table public.billing_export_run_items(id int primary key);
       create table public.audit_logs(id int primary key);
       alter table public.billing_export_run_items enable row level security;
@@ -143,11 +149,22 @@ describe('prod schema convergence migrations', () => {
   })
 
   it('stops when a prod-only policy no longer has the analysed roles', async () => {
-    await boot(`
+    await boot(`${guardedTables()}
       create table public.audit_logs(id int primary key);
       create policy gridex_perf_authenticated_select_v1 on public.audit_logs as permissive for select to service_role using (true);`)
     await expect(db.exec(migration(files.policies, ['polw:public.audit_logs.gridex_perf_authenticated_select_v1'])))
       .rejects.toThrow(/prod_schema_convergence_unexpected_definition/)
+  })
+
+  it('stops before adding any policy when a USING (true) table lacks the restrictive tenant guard', async () => {
+    await boot(`${guardedTables('email_event_rules')}
+      create table public.email_event_rules(id int primary key);
+      alter table public.email_event_rules enable row level security;
+      create table public.audit_logs(id int primary key);
+      create policy gridex_perf_authenticated_select_v1 on public.audit_logs as permissive for select to authenticated using (true);`)
+    await expect(db.exec(migration(files.policies, ['polw:public.audit_logs.gridex_perf_authenticated_select_v1'])))
+      .rejects.toThrow(/tenant_guard_missing email_event_rules/)
+    expect(await one(`select count(*)::int as n from pg_policies where tablename = 'audit_logs'`)).toEqual({ n: 1 })
   })
 
   it('revokes the extra anon EXECUTE grant and never adds anon/PUBLIC grants', async () => {

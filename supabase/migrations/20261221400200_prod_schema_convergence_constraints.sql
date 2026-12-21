@@ -11,6 +11,9 @@
 -- annars stopp). Ingen data ändras. Efter åtgärd verifieras varje objekt mot main.
 -- Objekt per typ: col-absent=1, con-absent=20, con-exact=14, con-prefix=2, idx-absent=18, idx-prefix=3, trg-absent=6
 
+-- Prod: vänta högst 5 s på lås; vid konflikt avbryts hela filen i stället för att köa trafik.
+SET lock_timeout = '5s';
+
 CREATE OR REPLACE FUNCTION pg_temp.gridex_prod_conv_repr(p_kind text, p_sch text, p_rel text, p_obj text, p_canon boolean)
 RETURNS text
 LANGUAGE plpgsql

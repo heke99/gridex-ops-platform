@@ -11,6 +11,9 @@
 -- annars stopp). Ingen data ändras. Efter åtgärd verifieras varje objekt mot main.
 -- Objekt per typ: pol-absent=121, pol-exact=56, pol-prefix=117, polw=59
 
+-- Prod: vänta högst 5 s på lås; vid konflikt avbryts hela filen i stället för att köa trafik.
+SET lock_timeout = '5s';
+
 CREATE OR REPLACE FUNCTION pg_temp.gridex_prod_conv_repr(p_kind text, p_sch text, p_rel text, p_obj text, p_canon boolean)
 RETURNS text
 LANGUAGE plpgsql
@@ -93,6 +96,31 @@ BEGIN
   RETURN v_out;
 END
 $repr$;
+
+-- Förvillkor: de fyra tabeller som får main-policyn gridex_perf_authenticated_select_v1
+-- (USING (true)) ska redan skyddas av RLS och av den RESTRICTIVE tenant_lifecycle_select_guard
+-- för SELECT/authenticated. Saknas något stoppas hela migreringen innan någon policy läggs till.
+DO $guard$
+DECLARE
+  v_t text;
+BEGIN
+  FOREACH v_t IN ARRAY ARRAY['communication_log_events', 'company_capabilities', 'email_event_rules', 'user_permission_overrides'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = v_t AND c.relrowsecurity
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = v_t
+         AND p.policyname = 'tenant_lifecycle_select_guard'
+         AND p.permissive = 'RESTRICTIVE'
+         AND p.cmd IN ('SELECT', 'ALL')
+         AND p.roles && ARRAY['authenticated', 'public']::name[]
+    ) THEN
+      RAISE EXCEPTION 'prod_schema_convergence: tenant_guard_missing %', v_t;
+    END IF;
+  END LOOP;
+END
+$guard$;
 
 DO $conv$
 DECLARE
