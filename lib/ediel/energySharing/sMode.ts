@@ -273,3 +273,20 @@ export async function handOffSModeEndToOutbox(deps: SModeOutboxDeps, input: {
   const confirmed = await call(deps.rpc, 'gridex_ediel_smode_z18s_outbox_confirm_v1', { ...base, p_outbox_id: outbox.id })
   return { result: confirmed.result as 'sent' | 'existing', relation: confirmed.relation as Record<string, unknown>, outbox }
 }
+
+/**
+ * Handläggarens beslut om en bakåtdaterad Z13S (D43.6, Sak.S07). Källan kräver särskild
+ * utredning och ett uttryckligt besked för den berörda starten men anger ingen gräns; beslutet
+ * ändrar varken fält eller undertyp. Godkänt: posten prövas mot 21-dagarsregeln och blir
+ * 'ready' eller hålls; avslag: posten skickas aldrig ('withdrawn'). Databasen avgör.
+ */
+export async function decideSModeRetroactive(rpc: SModeRpc, input: {
+  companyId: string, actorUserId: string, environment: 'test' | 'production', requestId: string,
+  decision: 'approved' | 'rejected', decisionRef: string,
+}) {
+  if (!input.decisionRef.trim()) throw new Error('ediel_smode_invalid_command')
+  return call(rpc, 'gridex_ediel_smode_decide_retroactive_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment,
+    p_request_id: input.requestId, p_decision: input.decision, p_decision_ref: input.decisionRef,
+  })
+}
