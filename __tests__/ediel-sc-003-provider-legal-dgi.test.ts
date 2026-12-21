@@ -94,6 +94,76 @@ const noWire = () => {
   expect(ports.finalize).not.toHaveBeenCalled(); expect(ports.queue).not.toHaveBeenCalled()
 }
 
+import {getEdielMessageById} from '@/lib/ediel/db'
+const march = '2027-03-31T21:59:59Z'
+const april = '2027-03-31T22:00:00Z'
+function boundary(at:string) {
+  vi.useFakeTimers({toFake:['Date']})
+  vi.setSystemTime(new Date(at))
+  const b = basis()
+  b.requestTiming = {...b.requestTiming!,requestDay:at===march?'2027-03-31':'2027-04-01'}
+  b.objects[0].reportStart='2027-03-20T00:00:00+01:00'
+  b.objects[0].reportEnd='2027-05-01T00:00:00+01:00'
+  origin=b
+  ports.version.mockResolvedValue(at===march?'26.A':'27.A')
+  return b
+}
+it('R21 March original retains LI, period and parties and cannot be queued twice in April',async()=>{
+  try {
+    boundary(march)
+    expect(await prepareAndQueueServicePermissionZ13(command)).toMatchObject({status:'queued'})
+    const draft=ports.finalize.mock.calls[0][0].draft
+    for(const field of ['CAV+S17','RFF+LI:'+intent.transactionReference,'21660:160:SVK','54321:160:SVK','202703200000','202705010000']) expect(draft.rawPayload).toContain(field)
+    vi.setSystemTime(new Date(april))
+    const retained={id:ids.message,company_id:ids.provider,status:'sent',message_sent_at:march,raw_payload:draft.rawPayload}
+    vi.mocked(getEdielMessageById).mockResolvedValueOnce(retained as unknown as Awaited<ReturnType<typeof getEdielMessageById>>)
+    ports.createIntent.mockResolvedValueOnce(intent)
+    const query=emptyQuery()
+    query.limit=()=>Promise.resolve({data:[{id:ids.request,company_id:ids.provider}],error:null})
+    ports.from.mockReturnValueOnce(emptyQuery()).mockReturnValueOnce(query)
+    expect(await prepareAndQueueServicePermissionZ13(command)).toMatchObject({status:'existing',message:retained})
+    expect(ports.queue).toHaveBeenCalledTimes(1)
+    expect(ports.finalize).toHaveBeenCalledTimes(1)
+    expect(ports.createRequest).toHaveBeenCalledTimes(1)
+  } finally {vi.useRealTimers()}
+})
+it('R21 new April request cannot repeat unapproved March Z13 on the same DSO',async()=>{
+  try {
+    boundary(april)
+    const prior=emptyQuery(), sent=emptyQuery()
+    prior.not=()=>Promise.resolve({data:[{id:uid(38),outbound_z13_message_id:uid(39)}],error:null})
+    sent.in=()=>Promise.resolve({data:[{id:uid(39),message_sent_at:march,receiver_ediel_id:'54321'}],error:null})
+    ports.from.mockReturnValueOnce(prior).mockReturnValueOnce(sent)
+    expect(await prepareAndQueueServicePermissionZ13(command)).toEqual({status:'held',missing:['z13_repeat_within_21_days'],earliestRepeatDate:'2027-04-21'})
+    noWire()
+  } finally {vi.useRealTimers()}
+})
+import {loadServiceReportingValidationContext} from '@/lib/ediel/services/reporting'
+import type {EdielMessageRow} from '@/lib/ediel/types'
+it.each([null,undefined,'S','unexpected','vh','VH '])('R21 holds unsupported mode %s before routing and before revalidation',async mode=>{
+  const b=basis()
+  if(mode===undefined) Reflect.deleteProperty(b,'mode')
+  else Object.assign(b,{mode})
+  origin=b
+  await expect(prepareAndQueueServicePermissionZ13(command)).rejects.toThrow('ediel_permission_origin_result_invalid')
+  expect(ports.route).not.toHaveBeenCalled()
+  noWire()
+  ports.rpc.mockResolvedValueOnce({data:{basis:b,intentId:ids.intent},error:null})
+  const message={company_id:ids.provider,direction:'outbound',message_code:'Z13',intent_id:ids.intent,
+    parsed_payload:{sourcePermissionBasis:b}} as unknown as EdielMessageRow
+  await expect(loadServiceReportingValidationContext(message,ids.actor)).rejects.toThrow('ediel_permission_origin_result_invalid')
+  expect(ports.from).not.toHaveBeenCalled()
+})
+it('R21 explicitly authorized VH still renders S18',async()=>{
+  const b=basis()
+  b.mode='VH'
+  b.objects[0].reportStart='2026-06-01T00:00:00+01:00'
+  b.objects[0].reportEnd='2026-09-01T00:00:00+01:00'
+  origin=b
+  expect(await prepareAndQueueServicePermissionZ13(command)).toMatchObject({status:'queued'})
+  expect(ports.finalize.mock.calls[0][0].draft.rawPayload).toContain('CAV+S18')
+})
+
 describe('SC003 provider command through actual source gateway and DGI renderer', () => {
   it('retains the K assignment internally while P alone is the legal DGI actor on the queued wire', async () => {
     // The assignment-to-K relationship is an explicit fixture fact here; its

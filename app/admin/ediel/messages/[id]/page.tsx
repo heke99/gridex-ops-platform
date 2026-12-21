@@ -28,7 +28,6 @@ import {
  cancelEdielMessageAction,
  createAckDraftAction,
  createNegativeUtiltsResponseAction,
- deleteEdielMessageAction,
  processEdielOperationalMessageAction,
  recalculateInboundAckAction,
  sendEdielMessageAction,
@@ -573,15 +572,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </form>
  ) : null}
 
- <form action={deleteEdielMessageAction}>
- <input type="hidden" name="edielMessageId" value={message.id} />
- <button
- type="submit"
- className="rounded-2xl border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100"
- >
- Radera meddelande + svar
- </button>
- </form>
+
 
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  <form action={createNegativeUtiltsResponseAction} className="flex flex-col gap-2">

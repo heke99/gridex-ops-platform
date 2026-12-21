@@ -108,35 +108,48 @@ function isMissingRelationError(error: unknown): boolean {
 }
 
 async function findCounterparty(
-  id?: string | null,
+  companyId: string,
+  id: string | null,
+  role: "test_portal" | "brp",
 ): Promise<Record<string, unknown> | null> {
   if (!id) return null;
   const { data, error } = await supabaseService
     .from("ediel_counterparties")
-    .select("*")
+    .select("counterparty_ediel_id,ediel_id,role,name,counterparty_name,email_address,email")
+    .eq("company_id", companyId)
     .eq("id", id)
+    .eq("environment", "test")
+    .eq("counterparty_role", role)
+    .eq("is_active", true)
+    .eq("lifecycle_status", "active")
     .maybeSingle();
-  if (error) {
-    if (isMissingRelationError(error)) return null;
-    throw error;
+  if (error) throw error;
+
+  // A configured but invalid reference must not enable a fallback address.
+  // Legacy aliases are optional, but cannot contradict the scoped identity.
+  if (!data || !upper(data.counterparty_ediel_id) ||
+      (data.role != null && clean(data.role) !== role) ||
+      (data.ediel_id != null && upper(data.ediel_id) !== upper(data.counterparty_ediel_id)) ||
+      (clean(data.email) && clean(data.email_address) && clean(data.email) !== clean(data.email_address))) {
+    throw new Error("Ogiltig systemtestmotpart. Kontrollera bolag, testmiljö, roll och identitet.");
   }
-  return (data as Record<string, unknown> | null) ?? null;
+  return data;
 }
 
-async function upsertTestCounterparty(params: {
+async function prepareTestCounterparty(params: {
   companyId: string;
   actorUserId: string;
   role: "test_portal" | "brp";
   name: string;
   edielId: string;
   email?: string | null;
-}): Promise<string> {
+}) {
   const edielId = upper(params.edielId);
   if (!edielId) throw new Error("Ediel-ID saknas för systemtestmotpart.");
 
   const existing = await supabaseService
     .from("ediel_counterparties")
-    .select("id")
+    .select("id,is_active,lifecycle_status")
     .eq("company_id", params.companyId)
     .eq("environment", "test")
     .eq("counterparty_role", params.role)
@@ -144,17 +157,19 @@ async function upsertTestCounterparty(params: {
     .order("id", { ascending: true })
     .limit(2);
 
-  if (existing.error && !isMissingRelationError(existing.error)) {
-    throw existing.error;
-  }
+  if (existing.error) throw existing.error;
 
-  const existingRows = (existing.data ?? []) as Array<{ id?: string | null }>;
+  // Include blocked rows in the lookup. Filtering them out here would
+  // turn a blocked identity into a new, active counterparty on insert.
+  const existingRows = existing.data ?? [];
   if (existingRows.length > 1) {
-    throw new Error(
-      "Flera aktiva systemtestmotparter matchar samma tenantidentitet.",
-    );
+    throw new Error("Flera systemtestmotparter matchar samma tenantidentitet.");
   }
-  const existingId = clean(existingRows[0]?.id);
+  const current = existingRows[0];
+  const existingId = clean(current?.id);
+  if (current && (!existingId || current.is_active !== true || current.lifecycle_status !== "active")) {
+    throw new Error("Vald systemtestmotpart är inte aktiv.");
+  }
 
   const payload = {
     company_id: params.companyId,
@@ -175,8 +190,6 @@ async function upsertTestCounterparty(params: {
     role: params.role,
     email: clean(params.email),
     email_address: clean(params.email),
-    lifecycle_status: "active",
-    is_active: true,
     metadata: {
       managedBy: "ediel_system_test_settings",
       systemTest: true,
@@ -186,18 +199,34 @@ async function upsertTestCounterparty(params: {
     updated_at: new Date().toISOString(),
   };
 
+  return { params, edielId, existingId, payload };
+}
+
+async function saveTestCounterparty(
+  prepared: Awaited<ReturnType<typeof prepareTestCounterparty>>,
+): Promise<string> {
+  const { params, edielId, existingId, payload } = prepared;
   if (existingId) {
-    const { error } = await supabaseService
+    const { data, error } = await supabaseService
       .from("ediel_counterparties")
       .update(payload)
-      .eq("id", existingId);
+      .eq("company_id", params.companyId)
+      .eq("id", existingId)
+      .eq("environment", "test")
+      .eq("counterparty_role", params.role)
+      .eq("counterparty_ediel_id", edielId)
+      .eq("is_active", true)
+      .eq("lifecycle_status", "active")
+      .select("id")
+      .maybeSingle();
     if (error) throw error;
+    if (data?.id !== existingId) throw new Error("Vald systemtestmotpart har ändrats. Läs in profilen på nytt.");
     return existingId;
   }
 
   const { data, error } = await supabaseService
     .from("ediel_counterparties")
-    .insert({ ...payload, created_by: params.actorUserId })
+    .insert({ ...payload, lifecycle_status: "active", is_active: true, created_by: params.actorUserId })
     .select("id")
     .maybeSingle();
   if (error) throw error;
@@ -306,8 +335,8 @@ export async function getEdielSystemTestSettings(
   if (!row) return null;
 
   const [portal, brp] = await Promise.all([
-    findCounterparty(clean(row.test_portal_counterparty_id)),
-    findCounterparty(clean(row.test_brp_counterparty_id)),
+    findCounterparty(companyId, clean(row.test_portal_counterparty_id), "test_portal"),
+    findCounterparty(companyId, clean(row.test_brp_counterparty_id), "brp"),
   ]);
 
   return settingsFromRow(row, { companyId, suite, portal, brp });
@@ -471,7 +500,9 @@ export async function saveEdielSystemTestSettings(
     );
   }
 
-  const portalCounterpartyId = await upsertTestCounterparty({
+  // Inspect both identities before writing either one. Each update still
+  // checks its own tenant and status in case a block arrives later.
+  const portal = await prepareTestCounterparty({
     companyId,
     actorUserId: input.actorUserId,
     role: "test_portal",
@@ -481,8 +512,8 @@ export async function saveEdielSystemTestSettings(
   });
 
   const brpEdielId = upper(input.testBrpEdielId);
-  const brpCounterpartyId = brpEdielId
-    ? await upsertTestCounterparty({
+  const brp = brpEdielId
+    ? await prepareTestCounterparty({
         companyId,
         actorUserId: input.actorUserId,
         role: "brp",
@@ -491,6 +522,8 @@ export async function saveEdielSystemTestSettings(
       })
     : null;
 
+  const portalCounterpartyId = await saveTestCounterparty(portal);
+  const brpCounterpartyId = brp ? await saveTestCounterparty(brp) : null;
   const routeProfileId = clean(input.routeProfileId);
 
   const deactivate = await supabaseService

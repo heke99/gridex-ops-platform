@@ -210,7 +210,36 @@ for(const [year,block,remedy,service] of [['2026','C01','C02','C03'],['2027','C0
         complaintAbuseEstablished: true, resolutionAbuseEstablished: true } as const
       expect(run(review)).toMatchObject({ status: 'manual_review', actionRule: block, servedRule: service })
       await held(on, 'betalningsuppmaning_ej_styrkt')
+      // The matter stays D1. Answering the complaint does not resolve a pending dispute.
+      const recheck = (assessedOn: string, patch: Partial<ConsumerReview> = {}) => {
+        const outcome = reviewDisconnection(scope, assessedOn, {
+          ...facts, assessedOn, cause: 'payment', payment, complaint: 'answered', resolution: 'closed', ...patch,
+        })
+        expect(outcome).toMatchObject({ canDisconnect: false, canSend: false, actionRule: block })
+        return outcome
+      }
+      const lastDay = year + '-11-30'
+      const nextDay = year + '-12-01'
+      expect(recheck(lastDay)).toMatchObject({ status: 'held', reason: service, deadline: lastDay })
+      expect(recheck(nextDay)).toMatchObject({ status: 'manual_review', servedRule: service, deadline: lastDay })
+      expect(recheck(nextDay, { resolution: 'pending' })).toMatchObject({ status: 'held', reason: block })
+      expect(recheck(nextDay, { complaint: 'unanswered' })).toMatchObject({ status: 'held', reason: block })
+      expect(recheck(nextDay, { payment: { ...payment, unpaid: false } })).toMatchObject({ status: 'held', reason: service })
+      // The route still lacks independent proof, even when the separate assessment permits manual review.
+      await held(nextDay, 'betalningsuppmaning_ej_styrkt')
       const unrelated = await save('D2', year + '-11-10')
+      const other = await db().query<{ reference: string }>(
+        `SELECT details->>'paymentDemandReference' AS reference FROM customer_legal_records
+           WHERE company_id=$1 AND customer_id=$2 AND contract_id=$3 AND metering_point_id=$4 AND id=$5 AND closed_at IS NULL`,
+        [A, cust, contract, point, unrelated],
+      )
+      expect(other.rows).toEqual([{ reference: 'D2' }])
+      const otherDemand = other.rows[0].reference
+      expect(recheck(nextDay, { payment: { ...payment, servedDemand: otherDemand } }))
+        .toMatchObject({ status: 'held', reason: 'service' })
+      expect(recheck(nextDay, { payment: { ...payment, noticeFor: otherDemand } }))
+        .toMatchObject({ status: 'held', reason: year === '2026' ? 'C04' : 'C08' })
+      await held(nextDay, 'flera_oppna_underrattelser')
       expect(run({ ...review, resolutionAbuseEstablished: false })).toMatchObject({ status: 'held', reason: block })
       await held(on, 'flera_oppna_underrattelser')
       await close(unrelated)

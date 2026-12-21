@@ -84445,7 +84445,7 @@ BEGIN
   IF p_notified_at < (task.metadata->>'registeredAt')::timestamptz THEN
     RAISE EXCEPTION 'termination_notice_before_registration' USING ERRCODE = '22023';
   END IF;
-  on_time := p_notified_at <= task.due_at;
+  on_time := date_trunc('milliseconds', p_notified_at) <= task.due_at;
   UPDATE public.customer_operation_tasks t
     SET status = 'completed', resolved_at = p_recorded_at, updated_at = p_recorded_at, updated_by = p_actor_user_id,
         metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,'channel',btrim(p_channel),
@@ -110439,7 +110439,7 @@ BEGIN
         updated_at = p_checked_at,
         metadata = t.metadata || jsonb_build_object('overdue',true,'overdueCheckedAt',p_checked_at,'overdueEditionHash',p_edition_hash)
     WHERE t.company_id = p_company_id AND t.id = p_task_id AND t.task_type = 'grid_termination_notice'
-      AND t.status NOT IN ('completed','cancelled') AND t.due_at < p_checked_at
+      AND t.status NOT IN ('completed','cancelled') AND t.due_at < date_trunc('milliseconds', p_checked_at)
       AND coalesce((t.metadata->>'overdue')::boolean, false) = false;
   RETURN FOUND;
 END;
@@ -129761,7 +129761,7 @@ BEGIN
   IF p_company_id IS NULL THEN
     RAISE EXCEPTION 'termination_notice_company_required' USING ERRCODE = '22023';
   END IF;
-  IF p_customer_contract_id IS NULL OR p_registered_at IS NULL OR p_due_at IS NULL OR p_due_at < p_registered_at
+  IF p_customer_contract_id IS NULL OR p_registered_at IS NULL OR p_due_at IS NULL OR p_due_at < date_trunc('milliseconds', p_registered_at)
      OR p_rule_id IS DISTINCT FROM 'UPPSAGNING-ANMALAN-FRIST'
      OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
      OR p_period_from IS NULL OR p_period_mode IS NULL OR p_period_mode NOT IN ('logg','aktiv','manuell')

@@ -985,11 +985,16 @@ function preserveZ04ValidationAudit(f: Fixture, source: EdielMessageRow, baselin
   const priorEvent=priorEvents[0],event=events[0]
   const eventDefaults={company_id:f.companyId,ediel_message_id:source.id,message_id:source.id,created_by:f.actorUserId,
     event_type:'validated',event_status:'success',message:'Egna objekt och deras slutliga svar följer beständiga skrivkvitton.'}
-  const payload={inboundCaseId:replay.inboundCaseId,createdAckMessageIds:[replay.ackMessages.find(row=>row.message_family==='APERAK')!.id],
+  // Only the first pass creates the technical CONTRL. On replay the domain
+  // response still references the same APERAK, with no new physical reply.
+  const contrlId=replay.ackMessages.find(row=>row.message_family==='CONTRL')!.id
+  const aperakId=replay.ackMessages.find(row=>row.message_family==='APERAK')!.id
+  expect(contrlId).not.toBe(aperakId)
+  const payload={inboundCaseId:replay.inboundCaseId,createdAckMessageIds:[aperakId],
     reviewRequired:false,fullyApplied:true,sourceObjectPartition:partitionObjects,committedEffectReceiptIds:[effect.id],
     permissionResults:null,applied:true}
   expect(priorEvent).toMatchObject(eventDefaults)
-  expect(priorEvent.payload).toEqual({...payload,idempotent:false})
+  expect(priorEvent.payload).toEqual({...payload,createdAckMessageIds:[contrlId,aperakId],idempotent:false})
   expect(priorEvent.event_payload).toEqual(priorEvent.payload)
   expect(event.id).toEqual(expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/))
   expect(Object.keys(event).sort()).toEqual(Object.keys(priorEvent).sort())

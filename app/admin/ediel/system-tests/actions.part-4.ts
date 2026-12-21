@@ -77,6 +77,7 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
     });
   }
 
+  if (!message.company_id) throw new Error("Outbound-meddelandet saknar tenantkoppling");
   await markSystemTestOutboundSendIntent({
     actorUserId: context.userId,
     message,
@@ -97,6 +98,7 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
     });
 
     await auditSystemTestMaintenance({
+      companyId: message.company_id,
       actorUserId: context.userId,
       action: "ediel.system_test.outbound_sent",
       testRunId,
@@ -122,6 +124,7 @@ export async function sendSystemTestOutboundMessageAction(formData: FormData) {
     unstable_rethrow(error)
     const sendFailure = errorMessage(error);
     await auditSystemTestMaintenance({
+      companyId: message.company_id,
       actorUserId: context.userId,
       action: "ediel.system_test.outbound_send_failed",
       testRunId,
@@ -243,6 +246,7 @@ export async function createAndSendSystemTestOutboundForRunAction(formData: Form
     });
 
     await auditSystemTestMaintenance({
+      companyId: runCompanyId,
       actorUserId: context.userId,
       action: "ediel.system_test.outbound_sent_after_create",
       testRunId,
@@ -268,6 +272,7 @@ export async function createAndSendSystemTestOutboundForRunAction(formData: Form
     unstable_rethrow(error)
     const sendFailure = errorMessage(error);
     await auditSystemTestMaintenance({
+      companyId: runCompanyId,
       actorUserId: context.userId,
       action: "ediel.system_test.outbound_create_send_failed",
       testRunId,

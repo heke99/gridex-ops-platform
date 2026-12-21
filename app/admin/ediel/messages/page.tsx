@@ -9,7 +9,6 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import {
  deleteAllEdielMessagesAction,
- deleteEdielMessageAction,
  pollMailboxAction,
  processEdielOperationalMessageAction,
  sendEdielMessageAction,
@@ -278,25 +277,17 @@ export default async function AdminEdielMessagesPage({
  </section>
 
 
- {isPlatformAdmin ? (
- <section className="rounded-3xl border border-red-200 bg-red-50 p-6">
- <h2 className="text-lg font-semibold text-red-950">Rensa Ediel-testdata</h2>
- <p className="mt-2 max-w-3xl text-sm leading-6 text-red-900">
- Rensning är begränsad till test-/certifieringsmeddelanden. Produktion ska arkiveras via retention, inte hårdraderas. Kör alltid torrkörning först.
- </p>
- <form action={deleteAllEdielMessagesAction} className="mt-4 flex flex-wrap items-end gap-3">
+ {isPlatformAdmin && companyId ? (
+ <section className="rounded-3xl border border-slate-200 bg-white p-6">
+ <h2 className="text-lg font-semibold text-slate-950">Testmeddelanden för valt bolag</h2>
+ <p className="mt-2 text-sm text-slate-700">Förhandsgranskningen registrerar antalet testmeddelanden i granskningsloggen. Alla meddelanden och kvittenser sparas.</p>
+ <form action={deleteAllEdielMessagesAction} className="mt-4 flex flex-wrap items-center gap-3">
  <input type="hidden" name="cleanupScope" value="test_only" />
- <label className="grid gap-1 text-sm font-semibold text-red-950">
- Bekräftelse
- <input aria-label="Bekräftelse" name="confirmation" placeholder="RADERA TESTDATA" className="w-64 rounded-2xl border border-red-200 bg-white px-3 py-2 text-sm text-slate-900" />
- </label>
- <label className="inline-flex items-center gap-2 rounded-2xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-950">
- <input type="checkbox" name="dryRun" defaultChecked />
- Torrkörning
- </label>
- <button type="submit" className="rounded-2xl bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800">
- Rensa testdata
+ <input type="hidden" name="dryRun" value="on" />
+ <button type="submit" className="rounded-2xl bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800">
+ Registrera antal testmeddelanden
  </button>
+ <Link href="/admin/ediel/message-content-retention" className="text-sm font-semibold underline">Gallring av meddelandeinnehåll</Link>
  </form>
  </section>
  ) : null}
@@ -394,12 +385,7 @@ export default async function AdminEdielMessagesPage({
  </form>
  ) : null}
 
- <form action={deleteEdielMessageAction}>
- <input type="hidden" name="edielMessageId" value={message.id} />
- <button type="submit" className="rounded-2xl border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100">
- Radera
- </button>
- </form>
+
  </div>
  </div>
  </article>

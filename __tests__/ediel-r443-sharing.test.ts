@@ -1,3 +1,5 @@
+import { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
+import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { prodatDateState, renderProdatDateField } from '@/lib/ediel/prodat/prodatDateFields'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { describe, expect, it } from 'vitest'
@@ -161,6 +163,47 @@ describe('D43 DGI component review', () => {
     }
     for (const patch of [{ 513: 'E17' }, { 322: 'A74' }, { 217: 'Z04' }, { 508: '15:806' }, { 325: 'other' }, { 327: '202702300000' }, { 324: '' }]) {
       expect(check('Z18S', { ...closing, ...patch }).status).toBe('investigate')
+    }
+  })
+  it('D43.6 keeps a positive VH profile separate from retroactive and prospective S19 at the same point', () => {
+    const vh = { ...scope, reference: 'history-1' }
+    const historical = '202701010000'
+    const historyBasis: SharingProof = {
+      ...proof, scope: vh, source: 'history record', permission: 'history right', purpose: 'history',
+      profile: 'Z13VH', original: 'Z13VH', requested: historical, fixedEnd: start,
+      history: { method: 'Z04', period: '15:806' },
+    }
+    const interval = { 223: 'S18', 226: vh.reference, 302: historical, 321: start }
+    const noRights = { grantAccess: false, canSend: false, externalCode: null }
+    for (const profile of ['Z13VH', 'Z14VH'] as const) {
+      const fields = profile === 'Z13VH' ? { ...request, ...interval }
+        : { ...response, ...interval, 325: 'history right' }
+      expect(reviewSharingProfile(vh, { profile, at, fields }, { ...historyBasis, profile }))
+        .toMatchObject({ ...noRights, status: 'continue_checks', reason: 'D43.6' })
+    }
+    const k02 = '2027-04-04T10:00:00+02:00'
+    for (const [requested, status] of [[historical, 'investigate'], ['202704050000', 'continue_checks']] as const) {
+      const sharing = { ...scope, reference: 'share-' + requested }
+      const fields = { ...request, 226: sharing.reference, 302: requested }
+      const sentAt = '2027-04-04T09:55:00+02:00'
+      const tx: SharingTransaction = { profile: 'Z13S', at: sentAt, fields }
+      const basis: SharingProof = { ...proof, scope: sharing, source: 'record-' + sharing.reference, at: sentAt, requested }
+      expect(reviewSharingProfile(sharing, tx, historyBasis))
+        .toMatchObject({ ...noRights, status: 'investigate', reason: 'basis' })
+      expect(reviewSharingProfile(sharing, tx, { ...basis, purpose: 'history' }))
+        .toMatchObject({ ...noRights, status: 'investigate', reason: 'purpose' })
+      expect(reviewSharingProfile(sharing, tx, basis)).toMatchObject({
+        ...noRights, status, reason: status === 'investigate' ? 'Sak.S07' : 'D43.1',
+      })
+      expect(reviewApplication(sharing, { kind: 'Z13S', k02, day: '2027-04-04', f302: fields[302],
+        subtype: fields[223], edition: basis.edition, role: basis.role, quarter: basis.quarter,
+        purpose: basis.purpose, verification: basis.source })).toMatchObject({
+        rule: 'Sak.S07', status, f302: requested, deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' },
+        route: null, externalCode: null,
+      })
+      expect(() => resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound',
+        referenceDate: '2027-04-04', subtypeOrReasonCode: fields[223], applicationReference: '23-DGI-PRODAT',
+      })).toThrow(/ediel_energy_sharing_activation_held/)
     }
   })
   it('D43.6 history has separate purpose, right and interval', () => {

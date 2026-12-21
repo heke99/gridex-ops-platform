@@ -1,3 +1,4 @@
+import { servicePermissionRequestReason } from '@/lib/ediel/services/servicePermissionMode'
 import { renderProdat } from '@/lib/ediel/prodat/engine'
 import { permissionEndDayBoundary } from '@/lib/ediel/prodat/dayBoundary327'
 import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
@@ -22,6 +23,7 @@ export async function buildServicePermissionDraft(input: {
   routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string
 }): Promise<CreateEdielMessageInput> {
   const { basis: b, intent: i, routeContext: route } = input
+  const requestReason = servicePermissionRequestReason(b.mode)
   if (route.companyId !== b.companyId || route.environment !== b.environment || route.actor.tenantIdentity?.legalActorId !== b.providerActorId || route.actor.legalActorEdielId !== b.legalSenderId || route.receiverEdielId !== b.legalReceiverId) throw new Error('ediel_permission_route_legal_scope_mismatch')
   const customer = b.customer
   if (text(customer.org_number) && text(customer.personal_number)) throw new Error('ediel_permission_customer_legal_identity_ambiguous')
@@ -56,7 +58,7 @@ export async function buildServicePermissionDraft(input: {
         // P26.A annex 2 field 260 (RFF+Z05) is '-' for Z13 and required for Z18;
         // the request grid area stays in the basis (receiver choice), not the wire.
         meterPointId: object.point ?? '', gridAreaId: b.code === 'Z13' ? null : object.gridArea,
-        reasonForTransaction: b.mode === 'V' ? 'S17' : 'S18',
+        reasonForTransaction: requestReason,
         reportStartDate: b.code === 'Z13' ? object.reportStart : null,
         reportEndDate: b.code === 'Z13' ? object.reportEnd : null,
         reportingFrequency: b.code === 'Z13' ? b.frequency : null,

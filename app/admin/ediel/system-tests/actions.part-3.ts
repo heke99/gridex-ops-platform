@@ -21,13 +21,12 @@ import { createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdiel
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator"
 
 
-import { getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
+import { eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
 import { autoAttachImportedMessageToActiveTgtRun, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
 
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestSuite } from "@/lib/ediel/types"
 
 
-import { isAgtSystemTestCase } from "@/lib/ediel/systemTestPackages"
 
 
 
@@ -91,6 +90,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
     const existingRuns = await listEdielTestRuns({ scope: "tenant", companyId });
     const activeRun = existingRuns.find(
       (run) =>
+        eligibleTgtRun(run, companyId) &&
         normalizeCode(run.test_suite) === normalizeCode(definition.suite) &&
         normalizeCode(run.role_code) === normalizeCode(definition.roleCode) &&
         normalizeCode(run.test_case_code) ===
@@ -124,15 +124,14 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       targetRunId = createdRun.id;
     }
 
-    const isAgtInboundPoll = isAgtSystemTestCase({
-      testCaseCode: definition.testCaseCode,
-      roleCode: definition.roleCode,
-      suite: definition.suite,
-    });
-    const importedMessages = await pollAndIngestEdielMailbox({
+    // This action creates test runs and uses TGT evidence. An AGT case
+    // code cannot authorize polling a production mailbox.
+    const environment = "test";
+    const batch = await pollAndIngestEdielMailbox({
+      companyId,
       actorUserId: context.userId,
       mailbox,
-      environment: isAgtInboundPoll ? "production" : "test",
+      environment,
       force: true,
       markSeen: false,
       includeSeenRecent: true,
@@ -141,13 +140,15 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       createDiagnosticMessagesForUnresolved: true,
       limit,
     });
-    const pollResult = (
-      importedMessages as typeof importedMessages & { pollResult?: unknown }
-    ).pollResult as Record<string, unknown> | undefined;
+    // A shared mailbox may contain several companies. Do not copy its
+    // raw diagnostics, identifiers or aggregate counters into a test run.
+    const importedMessages = batch.filter(message =>
+      message.direction === "inbound" && eligibleTgtMessage(message, companyId)
+    );
     const recentMatchingMessages =
       importedMessages.length > 0
         ? []
-        : await listRecentMessagesForSystemTest(definition);
+        : await listRecentMessagesForSystemTest(definition, companyId);
     const messagesForSync = [
       ...importedMessages,
       ...recentMatchingMessages.filter(
@@ -201,37 +202,22 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       }
     }
 
-    const pollStatus =
-      linked.length > 0
-        ? "linked"
-        : importedMessages.length > 0
-          ? "imported_without_match"
-          : recentMatchingMessages.length > 0
-            ? "linked_from_recent_import"
-            : "no_unread_messages";
-    const fetched =
-      typeof pollResult?.fetchedMessages === "number"
-        ? pollResult.fetchedMessages
-        : null;
-    const stored =
-      typeof pollResult?.storedEmails === "number"
-        ? pollResult.storedEmails
-        : null;
-    const deduped =
-      typeof pollResult?.dedupedEmails === "number"
-        ? pollResult.dedupedEmails
-        : null;
-    const errorCount = Array.isArray(
-      (pollResult?.debug as Record<string, unknown> | undefined)?.errorsByMailbox,
-    )
-      ? ((pollResult?.debug as Record<string, unknown>).errorsByMailbox as unknown[]).length
-      : 0;
+    const pollIncomplete = Boolean(batch.pollResult?.debug?.errorsByMailbox?.length ||
+      batch.pollResult?.debug?.configurationError);
+    const pollStatus = linked.length > 0
+      ? "linked"
+      : messagesForSync.length > 0
+        ? "imported_without_match"
+        : pollIncomplete ? "error" : "no_unread_messages";
+    if (pollIncomplete) {
+      redirectParams.set("message", "Importen är ofullständig. Kontrollera plattformens inkorgslogg.");
+    }
     redirectParams.set("imapStatus", pollStatus);
-    redirectParams.set("fetched", String(fetched ?? importedMessages.length));
-    redirectParams.set("stored", String(stored ?? importedMessages.length));
-    redirectParams.set("deduped", String(deduped ?? 0));
+    redirectParams.set("fetched", String(importedMessages.length));
+    // Storage and deduplication are measured per physical mailbox only.
+    redirectParams.set("stored", "–");
+    redirectParams.set("deduped", "–");
     redirectParams.set("linked", String(linked.length));
-    redirectParams.set("errors", String(errorCount));
 
     await attachRulebookArtifact({
       actorUserId: context.userId,
@@ -241,12 +227,12 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       payload: {
         testCaseCode: definition.testCaseCode,
         mailbox: mailboxLabel,
-        environment: isAgtInboundPoll ? "production" : "test",
+        environment,
         includeSeenRecent: true,
         recentDays: 14,
         markSeen: false,
         limit,
-        pollResult: pollResult ?? null,
+        companyId,
         importedCount: importedMessages.length,
         recentMatchingCount: recentMatchingMessages.length,
         linkedCount: linked.length,
@@ -258,10 +244,10 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
     });
   } catch (error) {
     unstable_rethrow(error)
-    const pollError = `IMAP-poll misslyckades: ${errorMessage(error)}`;
+    const pollError = "Importen kunde inte slutföras. Kontrollera plattformens inkorgslogg.";
     redirectParams.set("imapStatus", "error");
     redirectParams.set("errors", "1");
-    redirectParams.set("message", errorMessage(error).slice(0, 220));
+    redirectParams.set("message", pollError);
     if (targetRunId) {
       await updateEdielTestRunStatus({
         actorUserId: context.userId,
@@ -300,18 +286,13 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       payload: {
         testCaseCode: definition.testCaseCode,
         mailbox: mailboxLabel,
-        environment: isAgtSystemTestCase({
-          testCaseCode: definition.testCaseCode,
-          roleCode: definition.roleCode,
-          suite: definition.suite,
-        })
-          ? "production"
-          : "test",
+        environment: "test",
         includeSeenRecent: true,
         recentDays: 14,
         markSeen: false,
         limit,
-        error: errorMessage(error),
+        companyId,
+        error: pollError,
         createdAt: new Date().toISOString(),
       },
     });

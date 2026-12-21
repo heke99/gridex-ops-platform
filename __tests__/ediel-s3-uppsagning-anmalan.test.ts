@@ -83,6 +83,7 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public TO service_role;
   `)
   await db().exec(readFileSync('supabase/migrations/20261208720000_ediel_termination_grid_notice_task.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261221000001_ediel_notice_precision.sql', 'utf8'))
   await db().query(`INSERT INTO customer_contracts VALUES ($1,$2,$3),($4,$5,$6)`, [contractA, companyA, customerA, contractB, companyB, customerB])
 }, 60_000)
 
@@ -110,6 +111,45 @@ describe('fristen kommer ur regelregistret', () => {
 })
 
 describe('uppgiften när uppsägningen registreras', () => {
+  // PROV.A24. Avtalseventets kvitto är simulerat. Den manuella kvittensvägen
+  // bevisar varken faktisk leverans till systemansvarig eller omedelbar eskalering.
+  it.each([
+    ['2027-01-05T16:30:00+01:00', '2027-01-05T16:31:00+01:00', true],
+    ['2027-01-05T23:59:59.999+01:00', '2027-01-06T00:01:00+01:00', true],
+    ['2027-01-06T00:00:00+01:00', '2027-01-06T00:01:00+01:00', false],
+  ] as const)('PROV.A24 kl. 16.20 skapas uppgiften direkt och anmälan %s bedöms mot samma dag', async (notifiedAt, recordedAt, onTime) => {
+    port.eventCreatedAt = '2027-01-05T16:20:00+01:00'
+    const register = () => addCustomerContractEvent({
+      companyId: companyA, customerContractId: contractA, customerId: customerA,
+      eventType: 'terminated', happenedAt: port.eventCreatedAt, actorUserId: uid(5),
+    })
+    await register()
+    const [task] = await tasks()
+    expect(task).toMatchObject({
+      company_id: companyA, customer_id: customerA, status: 'open', priority: 'high',
+      task_type: 'grid_termination_notice', metadata: { contractId: contractA, sourceEvent: 'terminated' },
+    })
+    expect(new Date(task.due_at as string).toISOString()).toBe('2027-01-05T22:59:59.999Z')
+    await register()
+    const receipt = { companyId: companyA, taskId: String(task.id), notifiedAt, recordedAt,
+      channel: 'Syntetisk kanal', receiptReference: 'A24-1', actorUserId: uid(5) }
+    await expect(completeGridTerminationNotice({ ...receipt, channel: ' ' }))
+      .rejects.toThrow(/termination_notice_receipt_invalid/)
+    await expect(completeGridTerminationNotice({ ...receipt, companyId: companyB }))
+      .rejects.toThrow(/termination_notice_task_not_in_company/)
+    expect(await tasks()).toEqual([task])
+    expect(task.metadata).not.toHaveProperty('notifiedAt')
+    expect(await completeGridTerminationNotice(receipt)).toEqual({ taskId: task.id, contractId: contractA, onTime })
+    const [closed] = await tasks()
+    expect(closed).toMatchObject({ id: task.id, status: 'completed', company_id: companyA,
+      metadata: { contractId: contractA, channel: receipt.channel, receiptReference: receipt.receiptReference, onTime, recordedBy: uid(5) } })
+    const evidence = closed.metadata as Record<string, string>
+    expect(Date.parse(evidence.notifiedAt)).toBe(Date.parse(notifiedAt))
+    expect(Date.parse(evidence.recordedAt)).toBe(Date.parse(recordedAt))
+    await register()
+    expect(await tasks()).toEqual([closed])
+  })
+
   it('avtalshändelsen skapar en uppgift med frist samma dag, en gång per avtal', async () => {
     port.eventCreatedAt = '2027-01-04T09:15:00+01:00'
     await addCustomerContractEvent({ companyId: companyA, customerContractId: contractA, customerId: customerA, eventType: 'terminated', happenedAt: '2027-01-04T08:00:00Z', actorUserId: uid(5) })
@@ -143,6 +183,30 @@ describe('kvitto och bevakning', () => {
     await ensureGridTerminationNoticeTask({ companyId: companyA, contractId: contractA, sourceEvent: 'termination_notice_received', registeredAt })
     return String((await tasks())[0].id)
   }
+
+  it.each(['2027-01-02T23:59:59.999999+01:00', '2027-07-03T23:59:59.999999+02:00'])(
+    'R10 registrering och kvitto under dagens sista mikrosekund %s', async registeredAt => {
+      const taskId = await created(registeredAt)
+      await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: registeredAt,
+        recordedAt: registeredAt, actorUserId: uid(5), channel: 'Syntetisk kanal', receiptReference: 'R10-test' }))
+        .resolves.toMatchObject({ onTime: true })
+    })
+
+  it.each([
+    ['2027-01-04T23:59:59.999999+01:00', true],
+    ['2027-01-05T00:00:00+01:00', false],
+  ] as const)('A24 fristen och bevakningen har samma gräns vid %s', async (at, onTime) => {
+    const taskId = await created()
+    const result = await rpc('gridex_mark_termination_grid_notice_overdue_v1', {
+      p_company_id: companyA, p_task_id: taskId, p_checked_at: at, p_edition_hash: 'a'.repeat(64),
+    })
+    expect(result).toEqual({ data: !onTime, error: null })
+    await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: at,
+      recordedAt: at, actorUserId: uid(5), channel: 'Syntetisk kanal', receiptReference: 'A24-test' }))
+      .resolves.toMatchObject({ onTime })
+    const [closed] = await tasks()
+    if (onTime) expect((closed.metadata as Row).notifiedAt).toContain('.999999')
+  })
 
   it('sparar kanal, referens och tidpunkt och avgör om anmälan var i tid', async () => {
     const taskId = await created()
