@@ -6,6 +6,14 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 
 export type Row = Record<string, unknown>
+// Regelregistrets SQL-utgåva (gridex_ediel_rules.param), som S-läget läser PRODAT-versionen ur.
+export const RULE_EDITION_MIGRATIONS = [
+  '20261208610000_ediel_rule_editions.sql', '20261208610100_ediel_rule_edition_publish.sql',
+  '20261208710100_ediel_rule_edition_brp_bortfall.sql', '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
+  '20261210610000_ediel_rule_edition_s6_regelregister.sql', '20261212590000_ediel_rule_edition_s7_s13_faltkatalog.sql',
+  '20261213290000_ediel_rule_edition_s8_s10_rest.sql', '20261213700000_ediel_rule_edition_regelmatris_v57.sql',
+  '20261216000710_ediel_aggregate_sign.sql', '20261221200001_ediel_rule_edition_t26_anchor.sql',
+].map(name => `supabase/migrations/${name}`)
 export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100000_ediel_smode_request_ledger.sql',
   'supabase/migrations/20261222100100_ediel_smode_responses.sql',
@@ -67,7 +75,7 @@ export async function createSmodeDb(migrations: readonly string[] = SMODE_MIGRAT
   const lockIndex = 'CREATE UNIQUE INDEX ediel_outbox_lock_key_uidx ON public.ediel_outbox USING btree (lock_key);'
   if (!schema.includes(lockIndex)) throw Error('ediel_outbox_lock_key_uidx')
   await db.exec(lockIndex)
-  for (const path of migrations) await db.exec(readFileSync(path, 'utf8'))
+  for (const path of [...RULE_EDITION_MIGRATIONS, ...migrations]) await db.exec(readFileSync(path, 'utf8'))
   // Endast klockan byts: testerna styr serverns tid via en inställning.
   await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_ediel_smode_now_v1() RETURNS timestamptz
     LANGUAGE sql STABLE SET search_path TO '' AS $$ SELECT pg_catalog.current_setting('test.now')::timestamptz $$`)
@@ -88,17 +96,28 @@ export async function seedCases(db: PGlite) {
     VALUES ($1,$2,$3,'inmatning',1,'2027-01-20',$4)`, [companyA, caseA, pointA2, operatorA])
 }
 
+// PGlite har en enda anslutning. Samtidiga anrop (Promise.all) körs därför som
+// serialiserade transaktioner, som i en databas där låset gör att den ena väntar in den andra.
+let queue: Promise<unknown> = Promise.resolve()
+export function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn)
+  queue = run.catch(() => undefined)
+  return run
+}
+
 /** Kör som service_role vid en given servertid (UTC-instant). */
-export async function at<T = Row>(db: PGlite, now: string, sql: string, params: unknown[] = []): Promise<T> {
-  await db.exec(`BEGIN; SET LOCAL ROLE service_role; SELECT set_config('test.now', '${new Date(now).toISOString()}', true)`)
-  try {
-    const { rows } = await db.query<{ result: T }>(sql, params)
-    await db.exec('COMMIT')
-    return rows[0]?.result as T
-  } catch (error) {
-    await db.exec('ROLLBACK')
-    throw error
-  }
+export function at<T = Row>(db: PGlite, now: string, sql: string, params: unknown[] = []): Promise<T> {
+  return serial(async () => {
+    await db.exec(`BEGIN; SET LOCAL ROLE service_role; SELECT set_config('test.now', '${new Date(now).toISOString()}', true)`)
+    try {
+      const { rows } = await db.query<{ result: T }>(sql, params)
+      await db.exec('COMMIT')
+      return rows[0]?.result as T
+    } catch (error) {
+      await db.exec('ROLLBACK')
+      throw error
+    }
+  })
 }
 
 export const evidence = (dgi: string, effectiveFrom = '2027-04-01', edition: 'P26' | 'P27' = 'P27') => ({
@@ -118,9 +137,9 @@ export const prepare = (db: PGlite, now: string, fields: Record<string, string>,
 
 /** Förberett utgående PRODAT Z13 (syntetiskt; inget EDIFACT renderas här). */
 export async function preparedMessage(db: PGlite, company = companyA, patch: Partial<Record<'direction' | 'message_code' | 'environment' | 'status', string>> = {}) {
-  const { rows } = await db.query<{ id: string }>(`INSERT INTO public.ediel_messages (company_id, direction, message_family, message_code, environment, status)
+  const { rows } = await serial(() => db.query<{ id: string }>(`INSERT INTO public.ediel_messages (company_id, direction, message_family, message_code, environment, status)
     VALUES ($1,$2,'PRODAT',$3,$4,$5) RETURNING id`,
-  [company, patch.direction ?? 'outbound', patch.message_code ?? 'Z13', patch.environment ?? 'test', patch.status ?? 'prepared'])
+  [company, patch.direction ?? 'outbound', patch.message_code ?? 'Z13', patch.environment ?? 'test', patch.status ?? 'prepared']))
   return rows[0].id
 }
 
@@ -131,15 +150,15 @@ export const confirm = (db: PGlite, now: string, requestId: string, outboxId: st
 
 /** Utkorgsrad som befintlig createOutboxItem skriver den (lock_key = köpostens könyckel). */
 export async function outboxRow(db: PGlite, company: string, messageId: string, lockKey: string, status = 'queued') {
-  const { rows } = await db.query<{ id: string }>(`INSERT INTO public.ediel_outbox (company_id, ediel_message_id, status, lock_key, message_family, message_code, environment)
-    VALUES ($1,$2,$3,$4,'PRODAT','Z13','test') RETURNING id`, [company, messageId, status, lockKey])
+  const { rows } = await serial(() => db.query<{ id: string }>(`INSERT INTO public.ediel_outbox (company_id, ediel_message_id, status, lock_key, message_family, message_code, environment)
+    VALUES ($1,$2,$3,$4,'PRODAT','Z13','test') RETURNING id`, [company, messageId, status, lockKey]))
   return rows[0].id
 }
 
 /** Databasens del av överlämningen (claim → utkorg → confirm). Förmågespärren prövas i sMode.ts. */
 export async function markSent(db: PGlite, now: string, requestId: string, company = companyA, actor = operatorA) {
   const claimed = await claim(db, now, requestId, await preparedMessage(db, company), company, actor)
-  if (claimed.result === 'existing') return claimed
+  if (claimed.result !== 'claimed') return claimed
   const request = claimed.request as Row
   return confirm(db, now, requestId, await outboxRow(db, company, String(request.outbox_message_id), String(request.queue_key)), company, actor)
 }

@@ -30,9 +30,17 @@
 -- F302 före dagens datum (svensk tid) hålls som retroaktiv begäran för separat prövning
 -- (Sak.S07) och släpps aldrig automatiskt.
 -- 21-dagarsregeln (Z13-UPPREPNING-FRIST, NEMHB s. 203): en ny Z13S för samma bolag, miljö,
--- motpart (nätföretag) och kund efter en skickad, ej godkänd Z13S hålls till sändningsdagen + 21
--- kalenderdagar (svensk tid). Varje Z13S får egen könyckel; en skickad post köas aldrig om. Överlämningen till
--- Ediel-utkorgen (status sent) sker bara i 20261222100200 efter förmågespärren.
+-- motpart (nätföretag) och kund hålls till sändningsdagen + 21 kalenderdagar (svensk tid)
+-- efter varje tidigare ej godkänd begäran med samma ändamål (energidelning): skickad eller
+-- avslagen Z13S, en Z13S som reserverats för utkorgen (20261222100200) och en skickad utgående
+-- PRODAT Z13 som är märkt energidelning (parsed_payload.requestedCapability, t.ex. Z13V
+-- i P 26.A före 1 april). Godkännande av en sådan Z13 utanför S-registret kan inte läsas
+-- här; den räknas därför i 21 dagar (den striktare läsningen, ägarfrågan är öppen).
+-- Z13S bär ingen F209, så nyckeln motpart + kund omfattar varje mätpunkt hos kunden.
+-- Prövningen sker under ett transaktionslås per bolag, miljö, motpart och kund
+-- (gridex_ediel_smode_repeat_lock_v1) när posten skapas, när en spärr släpps och vid själva
+-- reservationen för utkorgen. Varje Z13S får egen könyckel; en skickad post köas aldrig om.
+-- Överlämningen till Ediel-utkorgen (status sent) sker bara i 20261222100200 efter förmågespärren.
 --
 -- Tenant: company_id NOT NULL på varje rad, RLS + FORCE, restriktivt bolagsskydd för alla
 -- kommandon, klienter har bara SELECT. Skrivning sker bara i funktionerna nedan
@@ -87,17 +95,19 @@ CREATE TABLE public.ediel_energy_sharing_s_activations (
   -- Provade PRODAT-meddelanden: de som PRODAT-ENERGIDELNING-FORMAGA omfattar.
   tested_messages text[] NOT NULL CHECK (tested_messages @> ARRAY['Z13', 'Z14', 'Z15', 'Z18'] AND tested_messages <@ ARRAY['Z13', 'Z14', 'Z15', 'Z18']),
   edition text NOT NULL CHECK (edition IN ('P26', 'P27')),
-  tested_association_code text NOT NULL,
+  -- Provad UNH-kod; måste vara registrets version för giltighetsdagen (PRODAT-VERSION-SAND
+  -- ur gridex_ediel_rules.param, prövas när beviset registreras och när det används).
+  tested_association_code text NOT NULL CHECK (tested_association_code ~ '^[A-Z0-9]{6}$'),
   effective_from date NOT NULL CHECK (effective_from >= DATE '2027-01-01'),
   recorded_by uuid NOT NULL,
   recorded_at timestamptz NOT NULL DEFAULT now(),
   revoked_by uuid,
   revoked_at timestamptz,
   CONSTRAINT ediel_energy_sharing_s_activations_revoked CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
-  -- Utgåva, UNH-kod och giltighet enligt PRODAT-VERSION-SAND; lagens dag 2027-01-01.
+  -- Utgåva och giltighet: P26 från lagens dag 2027-01-01 till och med 2027-03-31, P27 från 2027-04-01.
   CONSTRAINT ediel_energy_sharing_s_activations_edition CHECK (
-    (edition = 'P26' AND tested_association_code = 'E2SE6A' AND effective_from BETWEEN DATE '2027-01-01' AND DATE '2027-03-31')
-    OR (edition = 'P27' AND tested_association_code = 'E2SE7A' AND effective_from >= DATE '2027-04-01')),
+    (edition = 'P26' AND effective_from BETWEEN DATE '2027-01-01' AND DATE '2027-03-31')
+    OR (edition = 'P27' AND effective_from >= DATE '2027-04-01')),
   CONSTRAINT ediel_energy_sharing_s_activations_company_id_key UNIQUE (company_id, id)
 );
 CREATE UNIQUE INDEX ediel_energy_sharing_s_activations_current_uidx
@@ -219,6 +229,19 @@ VALUES
   ('ediel_energy_sharing_s_events', 'tenant', 'Beslutslogg för S-läget per bolag; company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261222100000')
 ON CONFLICT (table_name) DO NOTHING;
 
+-- Sant när koden är registrets PRODAT-version vid tidpunkten (gridex_ediel_rules.param).
+CREATE FUNCTION public.gridex_ediel_smode_version_tested_v1(p_code text, p_at timestamp with time zone) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO ''
+    AS $$
+BEGIN
+  RETURN p_code IS NOT NULL AND p_at IS NOT NULL
+    AND coalesce(gridex_ediel_rules.param('PRODAT-VERSION-SAND', 'versioner', p_at) ? p_code, false);
+EXCEPTION WHEN others THEN
+  RETURN false;
+END;
+$$;
+
 -- Gemensam behörighets- och spärrkontroll. Returnerar gällande aktiveringsbevis.
 CREATE FUNCTION public.gridex_ediel_smode_require_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text)
     RETURNS public.ediel_energy_sharing_s_activations
@@ -241,7 +264,8 @@ BEGIN
   END IF;
   SELECT * INTO v_activation FROM public.ediel_energy_sharing_s_activations a
     WHERE a.company_id = p_company_id AND a.environment = p_environment AND a.revoked_at IS NULL
-      AND a.edition = 'P27' AND a.effective_from <= (v_now AT TIME ZONE 'Europe/Stockholm')::date;
+      AND a.edition = 'P27' AND a.effective_from <= (v_now AT TIME ZONE 'Europe/Stockholm')::date
+      AND public.gridex_ediel_smode_version_tested_v1(a.tested_association_code, v_now);
   IF NOT FOUND THEN
     RAISE EXCEPTION 'ediel_smode_activation_evidence_missing' USING ERRCODE = '55000';
   END IF;
@@ -282,7 +306,8 @@ BEGIN
   EXCEPTION WHEN others THEN
     RAISE EXCEPTION 'ediel_smode_activation_invalid' USING ERRCODE = '22023';
   END;
-  IF v_from IS NULL OR p_evidence->>'effectiveFrom' <> v_from::text THEN
+  IF v_from IS NULL OR p_evidence->>'effectiveFrom' <> v_from::text
+     OR NOT public.gridex_ediel_smode_version_tested_v1(p_evidence->>'testedAssociationCode', v_from::timestamp AT TIME ZONE 'Europe/Stockholm') THEN
     RAISE EXCEPTION 'ediel_smode_activation_invalid' USING ERRCODE = '22023';
   END IF;
   PERFORM 1 FROM public.companies c WHERE c.id = p_company_id FOR SHARE;
@@ -351,6 +376,37 @@ BEGIN
 END;
 $$;
 
+-- Lås för 21-dagarsprövningen per bolag, miljö, motpart och kund (till transaktionens slut).
+-- Låsordning i alla kommandon: ärende → detta lås → köposter.
+CREATE FUNCTION public.gridex_ediel_smode_repeat_lock_v1(p_company_id uuid, p_environment text, p_counterpart text, p_customer_id uuid)
+    RETURNS void
+    LANGUAGE sql
+    SET search_path TO ''
+    AS $$ SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'ediel-smode-repeat|' || p_company_id::text || '|' || p_environment || '|' || p_counterpart || '|' || p_customer_id::text, 0)) $$;
+
+-- Första dag (svensk tid) då en ny Z13S får reserveras, eller NULL om ingen tidigare ej
+-- godkänd begäran med samma ändamål spärrar. p_exclude är posten som prövas.
+-- Ersätts i 20261222100200 när reservationen för utkorgen finns.
+CREATE FUNCTION public.gridex_ediel_smode_repeat_until_v1(
+  p_company_id uuid, p_environment text, p_counterpart text, p_customer_id uuid, p_exclude uuid
+) RETURNS date
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  SELECT max(x.day) + 21 FROM (
+    SELECT (r.sent_at AT TIME ZONE 'Europe/Stockholm')::date AS day FROM public.ediel_energy_sharing_s_requests r
+      WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.counterpart = p_counterpart
+        AND r.customer_id = p_customer_id AND r.id IS DISTINCT FROM p_exclude AND r.status IN ('sent', 'denied')
+    UNION ALL
+    SELECT (m.message_sent_at AT TIME ZONE 'Europe/Stockholm')::date FROM public.ediel_messages m
+      WHERE m.company_id = p_company_id AND m.environment = p_environment AND m.direction = 'outbound'
+        AND m.message_family = 'PRODAT' AND m.message_code = 'Z13' AND m.customer_id = p_customer_id
+        AND m.receiver_ediel_id = p_counterpart AND m.message_sent_at IS NOT NULL
+        AND m.parsed_payload->>'requestedCapability' = 'energy_sharing'
+  ) x
+$$;
+
 -- Z13S från ett bekräftat delningsuppdrag till beständig köpost.
 CREATE FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(
   p_company_id uuid, p_actor_user_id uuid, p_environment text, p_case_id uuid, p_fields jsonb
@@ -364,7 +420,6 @@ DECLARE
   v_day date := (public.gridex_ediel_smode_now_v1() AT TIME ZONE 'Europe/Stockholm')::date;
   v_row public.ediel_energy_sharing_s_requests%ROWTYPE;
   v_customer uuid;
-  v_prior_sent timestamptz;
   v_status text := 'ready';
   v_hold text;
   v_until date;
@@ -395,10 +450,11 @@ BEGIN
   END IF;
   SELECT c.customer_id INTO v_customer FROM public.energy_sharing_cases c
     WHERE c.company_id = p_company_id AND c.id = p_case_id AND c.status = 'bekraftad' AND c.customer_id IS NOT NULL
-    FOR UPDATE; -- serialiserar 21-dagarsprövningen per uppdrag
+    FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'ediel_smode_case_not_confirmed' USING ERRCODE = '42501';
   END IF;
+  PERFORM public.gridex_ediel_smode_repeat_lock_v1(p_company_id, p_environment, f->>'208', v_customer);
 
   SELECT * INTO v_row FROM public.ediel_energy_sharing_s_requests r
     WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.reference = f->>'226' FOR UPDATE;
@@ -413,16 +469,12 @@ BEGIN
   IF substr(f->>'302', 1, 8) < to_char(v_day, 'YYYYMMDD') THEN
     v_status := 'held'; v_hold := 'retroactive_sak_s07';
   ELSE
-    -- 21-dagarsregeln: senaste skickade, ej godkända Z13S för samma motpart och kund.
-    PERFORM 1 FROM public.ediel_energy_sharing_s_requests r
-      WHERE r.company_id = p_company_id AND r.environment = p_environment
-        AND r.counterpart = f->>'208' AND r.customer_id = v_customer ORDER BY r.id FOR UPDATE;
-    SELECT max(r.sent_at) INTO v_prior_sent FROM public.ediel_energy_sharing_s_requests r
-      WHERE r.company_id = p_company_id AND r.environment = p_environment
-        AND r.counterpart = f->>'208' AND r.customer_id = v_customer AND r.status IN ('sent', 'denied');
-    IF v_prior_sent IS NOT NULL AND (v_prior_sent AT TIME ZONE 'Europe/Stockholm')::date + 21 > v_day THEN
+    -- 21-dagarsregeln; prövas på nytt vid reservationen (20261222100200).
+    v_until := public.gridex_ediel_smode_repeat_until_v1(p_company_id, p_environment, f->>'208', v_customer, NULL);
+    IF v_until > v_day THEN
       v_status := 'held'; v_hold := 'repeat_21_days';
-      v_until := (v_prior_sent AT TIME ZONE 'Europe/Stockholm')::date + 21;
+    ELSE
+      v_until := NULL;
     END IF;
   END IF;
 
@@ -440,7 +492,9 @@ BEGIN
 END;
 $$;
 
--- Släpper 21-dagarsspärrade poster vars dag har kommit. Retroaktiva poster släpps aldrig här.
+-- Släpper 21-dagarsspärrade poster vars dag har kommit, en i taget per motpart och kund och
+-- efter ny prövning: en senare spärrande begäran ger en ny dag, och en redan fri post för
+-- samma motpart och kund gör att posten väntar kvar. Retroaktiva poster släpps aldrig här.
 CREATE FUNCTION public.gridex_ediel_smode_release_holds_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text)
     RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -448,19 +502,38 @@ CREATE FUNCTION public.gridex_ediel_smode_release_holds_v1(p_company_id uuid, p_
     AS $$
 DECLARE
   v_now timestamptz := public.gridex_ediel_smode_now_v1();
-  v_count integer;
+  v_day date := (public.gridex_ediel_smode_now_v1() AT TIME ZONE 'Europe/Stockholm')::date;
+  v_candidate record;
+  v_row public.ediel_energy_sharing_s_requests%ROWTYPE;
+  v_until date;
+  v_count integer := 0;
 BEGIN
   PERFORM public.gridex_ediel_smode_require_v1(p_company_id, p_actor_user_id, p_environment);
-  WITH released AS (
-    UPDATE public.ediel_energy_sharing_s_requests r SET status = 'ready', hold_reason = NULL, hold_until = NULL
+  FOR v_candidate IN SELECT r.id, r.counterpart, r.customer_id FROM public.ediel_energy_sharing_s_requests r
       WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.status = 'held'
-        AND r.hold_reason = 'repeat_21_days' AND r.hold_until <= (v_now AT TIME ZONE 'Europe/Stockholm')::date
-      RETURNING r.id
-  ), logged AS (
-    INSERT INTO public.ediel_energy_sharing_s_events (company_id, environment, request_id, profile, outcome, reason, actor_user_id, decided_at)
-    SELECT p_company_id, p_environment, id, 'Z13S', 'released', 'repeat_21_days', p_actor_user_id, v_now FROM released
-    RETURNING 1
-  ) SELECT count(*) INTO v_count FROM logged;
+        AND r.hold_reason = 'repeat_21_days' AND r.hold_until <= v_day
+      ORDER BY r.prepared_at, r.id LOOP
+    PERFORM public.gridex_ediel_smode_repeat_lock_v1(p_company_id, p_environment, v_candidate.counterpart, v_candidate.customer_id);
+    SELECT * INTO v_row FROM public.ediel_energy_sharing_s_requests r
+      WHERE r.company_id = p_company_id AND r.id = v_candidate.id AND r.status = 'held'
+        AND r.hold_reason = 'repeat_21_days' AND r.hold_until <= v_day FOR UPDATE;
+    CONTINUE WHEN NOT FOUND;
+    CONTINUE WHEN EXISTS (SELECT FROM public.ediel_energy_sharing_s_requests o
+      WHERE o.company_id = p_company_id AND o.environment = p_environment AND o.counterpart = v_row.counterpart
+        AND o.customer_id = v_row.customer_id AND o.id <> v_row.id AND o.status = 'ready');
+    v_until := public.gridex_ediel_smode_repeat_until_v1(p_company_id, p_environment, v_row.counterpart, v_row.customer_id, v_row.id);
+    IF v_until > v_day THEN
+      UPDATE public.ediel_energy_sharing_s_requests r SET hold_until = v_until WHERE r.company_id = p_company_id AND r.id = v_row.id;
+      INSERT INTO public.ediel_energy_sharing_s_events (company_id, environment, request_id, profile, outcome, reason, actor_user_id, decided_at)
+      VALUES (p_company_id, p_environment, v_row.id, 'Z13S', 'held', 'repeat_21_days', p_actor_user_id, v_now);
+    ELSE
+      UPDATE public.ediel_energy_sharing_s_requests r SET status = 'ready', hold_reason = NULL, hold_until = NULL
+        WHERE r.company_id = p_company_id AND r.id = v_row.id;
+      INSERT INTO public.ediel_energy_sharing_s_events (company_id, environment, request_id, profile, outcome, reason, actor_user_id, decided_at)
+      VALUES (p_company_id, p_environment, v_row.id, 'Z13S', 'released', 'repeat_21_days', p_actor_user_id, v_now);
+      v_count := v_count + 1;
+    END IF;
+  END LOOP;
   RETURN v_count;
 END;
 $$;
@@ -468,10 +541,13 @@ $$;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_now_v1() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_effective_v1(timestamp with time zone) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_minute_v1(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_smode_version_tested_v1(text, timestamp with time zone) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_require_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_record_activation_v1(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_energy_sharing_activation_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_smode_repeat_lock_v1(uuid, text, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_smode_repeat_until_v1(uuid, text, text, uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(uuid, uuid, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_release_holds_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_now_v1() TO service_role;

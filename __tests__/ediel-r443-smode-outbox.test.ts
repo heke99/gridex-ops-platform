@@ -8,7 +8,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activate, at, caseB, claim, companyA, companyB, confirm, createSmodeDb, operatorA, operatorB, outboxRow, platformAdmin,
-  prepare, preparedMessage, rows, seedCases, z13s, type Row,
+  prepare, preparedMessage, rows, seedCases, serial, z13s, type Row,
 } from './helpers/smodeDb'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, now: '' }))
@@ -23,7 +23,8 @@ vi.mock('@/lib/supabase/tenantDb', () => ({
         limit: () => select(filters),
         maybeSingle: async () => {
           const where = [['company_id', company] as [string, unknown], ...filters]
-          const { rows } = await io.db.query(`SELECT * FROM public.ediel_outbox WHERE ${where.map(([k], i) => `${k} = $${i + 1}`).join(' AND ')}`, where.map(([, v]) => v))
+          const { serial } = await import('./helpers/smodeDb')
+          const { rows } = await serial(() => io.db.query(`SELECT * FROM public.ediel_outbox WHERE ${where.map(([k], i) => `${k} = $${i + 1}`).join(' AND ')}`, where.map(([, v]) => v)))
           return { data: rows[0] ?? null, error: null }
         },
       })
@@ -34,8 +35,9 @@ vi.mock('@/lib/supabase/tenantDb', () => ({
               expect(options).toEqual({ onConflict: 'lock_key', ignoreDuplicates: true })
               expect(row.company_id).toBe(company)
               const keys = Object.keys(row)
-              const { rows } = await io.db.query(`INSERT INTO public.ediel_outbox (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})
-                ON CONFLICT (lock_key) DO NOTHING RETURNING *`, keys.map(k => typeof row[k] === 'object' && row[k] !== null ? JSON.stringify(row[k]) : row[k]))
+              const { serial } = await import('./helpers/smodeDb')
+              const { rows } = await serial(() => io.db.query(`INSERT INTO public.ediel_outbox (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})
+                ON CONFLICT (lock_key) DO NOTHING RETURNING *`, keys.map(k => typeof row[k] === 'object' && row[k] !== null ? JSON.stringify(row[k]) : row[k])))
               return { data: rows[0] ?? null, error: null }
             },
           }),
@@ -56,6 +58,8 @@ const sMode = await import('@/lib/ediel/energySharing/sMode')
 const BEFORE = '2027-03-31T21:59:59Z' // 23:59:59 CEST 31 mars
 const MIDNIGHT = '2027-03-31T22:00:00Z' // 00:00 CEST 1 april
 const AFTER = '2027-04-02T08:00:00Z'
+// Önskad start efter alla provtider, så att reservationens nya F302-prövning inte håller posten.
+const START = '202705010000'
 let db: PGlite
 
 const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
@@ -79,14 +83,14 @@ const deps = (now: string, capabilityGate?: typeof resolveCanonicalEdielPolicy) 
   return {
     rpc, now: () => new Date(now), createOutboxItem, capabilityGate,
     loadMessage: async (id: string, company: string) =>
-      (await db.query<Row>(`SELECT * FROM public.ediel_messages WHERE id = $1 AND company_id = $2`, [id, company])).rows[0] as never ?? null,
+      (await serial(() => db.query<Row>(`SELECT * FROM public.ediel_messages WHERE id = $1 AND company_id = $2`, [id, company]))).rows[0] as never ?? null,
   }
 }
 const handOff = (now: string, requestId: string, messageId: string, gate?: typeof resolveCanonicalEdielPolicy, company = companyA) =>
   sMode.handOffSModeRequestToOutbox(deps(now, gate), { companyId: company, actorUserId: company === companyA ? operatorA : operatorB,
     environment: 'test', requestId, preparedMessageId: messageId })
 const ready = async (reference: string, company = companyA) =>
-  (await prepare(db, MIDNIGHT, z13s(reference, '202704010000'), company, company === companyA ? operatorA : operatorB,
+  (await prepare(db, MIDNIGHT, z13s(reference, START), company, company === companyA ? operatorA : operatorB,
     company === companyA ? undefined : caseB)).request as Row
 const request = async (id: unknown) => (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [id])).rows[0]
 
@@ -160,6 +164,20 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
   })
 
+  it.each([MIDNIGHT, AFTER])('R21: samtidig överlämning av två köposter till samma motpart och kund vid %s ger en utkorgsrad', async now => {
+    const entries = [await ready('K-1'), await ready('K-2')]
+    const messages = [await preparedMessage(db), await preparedMessage(db)]
+    const results = await Promise.all(entries.map((entry, i) => handOff(now, String(entry.id), messages[i], approvingGate)))
+    expect(results.map(result => result.result).sort()).toEqual(['held', 'sent'])
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+    const held = results.find(result => result.result === 'held')!
+    expect(held.request).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', outbox_message_id: null })
+    // Den hållna posten nådde aldrig förmågespärren eller utkorgen; omkörning avvisas.
+    expect(approvingGate).toHaveBeenCalledOnce()
+    await expect(handOff(now, String(held.request.id), messages[1], approvingGate)).rejects.toThrow('ediel_smode_request_not_ready')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+  })
+
   it('avbrott mellan utkorg och kvittens: omkörning återanvänder samma utkorgsrad', async () => {
     const entry = await ready('H-5')
     const message = await preparedMessage(db)
@@ -188,7 +206,8 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     const foreignOutbox = await outboxRow(db, companyB, foreign, String(entry.queue_key))
     await expect(confirm(db, AFTER, String(entry.id), foreignOutbox)).rejects.toThrow('ediel_smode_outbox_item_invalid')
     // Ett meddelande kan bara bindas till en köpost.
-    const other = await ready('H-7')
+    // Annan motpart, så att 21-dagarsregeln inte håller posten redan när den skapas.
+    const other = (await prepare(db, MIDNIGHT, z13s('H-7', START, { 208: '33333' }))).request as Row
     await expect(claim(db, AFTER, String(other.id), own)).rejects.toThrow('ediel_smode_outbox_message_conflict')
     expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_item_id: null })
   })

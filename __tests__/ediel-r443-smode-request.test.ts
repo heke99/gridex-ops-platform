@@ -212,7 +212,7 @@ describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', 
   it('ny ej godkänd upprepning hålls till sändningsdagen + 21 i svensk tid och släpps först då', async () => {
     const first = request(await prepare(db, MIDNIGHT, z13s('R-1', '202704010000')))
     await markSent(db, MIDNIGHT, String(first.id)) // 00:00 CEST 1 april (UTC-datum vore 31 mars)
-    const repeat = request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-2', '202704060000')))
+    const repeat = request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-2', '202704250000')))
     expect(repeat).toMatchObject({ status: 'held', hold_reason: 'repeat_21_days', hold_until: '2027-04-22' })
     // Annan kund (annat bolag/ärende) och annan motpart påverkas inte.
     expect(request(await prepare(db, '2027-04-05T08:00:00Z', z13s('R-3', '202704060000', { 208: '44444' }))).status).toBe('ready')

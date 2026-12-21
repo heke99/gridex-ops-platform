@@ -10,6 +10,7 @@ import {
 } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { CreateEdielOutboxItemInput } from '@/lib/ediel/outbox/createOutboxItem'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { reviewSharingProfile, type SharingProof, type SharingTransaction } from './profileReview'
@@ -199,7 +200,8 @@ export async function defaultSModeOutboxDeps(): Promise<SModeOutboxDeps> {
 
 /**
  * Köpost → befintlig Ediel-utkorg. Avvisas före 2027-04-01 00:00 Europe/Stockholm, utan
- * bolagets aktiveringsbevis (databasen) och när förmågespärren inte godkänner. Utkorgens
+ * bolagets aktiveringsbevis (databasen) och när förmågespärren inte godkänner. Databasens
+ * reservation prövar 21-dagarsregeln och F302 på nytt och kan hålla posten (result 'held'). Utkorgens
  * lock_key är köpostens queue_key, så ett omförsök skapar aldrig en andra post.
  * Ingen sändning sker här; transporten tar över från utkorgen.
  */
@@ -217,10 +219,12 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
   const claimed = await call(deps.rpc, 'gridex_ediel_smode_outbox_claim_v1', { ...base, p_message_id: input.preparedMessageId })
   const request = claimed.request as Record<string, unknown>
   if (claimed.result === 'existing') return { result: 'existing' as const, request }
+  // Sändningsreservationen höll posten (21-dagarsregeln eller retroaktiv F302): ingen utkorgsrad.
+  if (claimed.result === 'held') return { result: 'held' as const, request }
   const activation = claimed.activation as SModeActivationRow
   ;(deps.capabilityGate ?? resolveCanonicalEdielPolicy)({
     family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: stockholmDateForInstant(now),
-    requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: '23-DGI-PRODAT',
+    requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: resolveApplicationReferenceForProcess('metering_permission'),
     capabilityActivation: sModeCapabilityActivation(activation, now, { companyId: input.companyId, environment: input.environment }),
   })
   const outbox = await deps.createOutboxItem({

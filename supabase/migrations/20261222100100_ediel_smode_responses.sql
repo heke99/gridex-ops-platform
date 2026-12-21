@@ -293,6 +293,7 @@ CREATE FUNCTION public.gridex_ediel_smode_relation_current_v1(p_company_id uuid,
       JOIN public.ediel_energy_sharing_s_requests r ON r.company_id = x.company_id AND r.id = x.request_id
       JOIN public.ediel_energy_sharing_s_activations a ON a.company_id = x.company_id AND a.environment = x.environment
         AND a.revoked_at IS NULL AND a.edition = 'P27' AND a.effective_from <= (public.gridex_ediel_smode_now_v1() AT TIME ZONE 'Europe/Stockholm')::date
+        AND public.gridex_ediel_smode_version_tested_v1(a.tested_association_code, public.gridex_ediel_smode_now_v1())
     WHERE x.company_id = p_company_id AND x.environment = p_environment AND x.permission_ref = p_permission_ref
       AND r.status = 'approved' AND x.start_at <= public.gridex_ediel_smode_now_v1()
       AND (x.end_at IS NULL OR public.gridex_ediel_smode_now_v1() < x.end_at))
