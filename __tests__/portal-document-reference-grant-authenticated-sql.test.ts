@@ -50,7 +50,7 @@ beforeAll(async () => {
     ${tables.map((table) => tableDdl(table)).join('\n')}
     ${tables.flatMap((table) => tableIndexes(table)).join('\n')}
     ${tableGrants()}
-    INSERT INTO public.powers_of_attorney(id, company_id, customer_id, status) VALUES ('${poa}', '${company}', '${customer}', 'active');
+    INSERT INTO public.powers_of_attorney(id, company_id, customer_id, status) VALUES ('${poa}', '${company}', '${customer}', 'signed');
     INSERT INTO public.customer_authorization_documents(id, company_id, customer_id, power_of_attorney_id, status)
       VALUES ('${authDoc}', '${company}', '${customer}', '${poa}', 'active');
     INSERT INTO public.customer_documents(id, company_id, customer_id) VALUES ('${custDoc}', '${company}', '${customer}');`)
