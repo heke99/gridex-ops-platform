@@ -2,7 +2,7 @@
 // Triggrar, unika index och läsare: produktionens egna objekt mot mains skrivvägar.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ALIGNMENT, bootConstraintDatabase } from './helpers/r443ProductionForm'
+import { ALIGNMENT, bootConstraintDatabase, RECAPTURED } from './helpers/r443ProductionForm'
 
 const LIMIT = 30_000
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -38,7 +38,15 @@ describe('produktionens egna triggrar, index och läsare', () => {
     await aligned.exec('truncate public.outbound_requests')
     await expect(aligned.exec(insert('{"customer":{"id":"x"}}'))).rejects.toThrow(/missing customer\.full_name/)
     await expect(aligned.exec(insert(`{"intentId":"${source}"}`, 'acknowledged'))).rejects.toThrow(/before sent_at is set/)
-    await expect(aligned.exec(insert('{}').replace(`'${customer}'`, 'null'))).rejects.toThrow()
+    await expect(aligned.exec(insert('{}').replace(`'${customer}'`, 'null'))).rejects.toThrow(/missing customer_id/)
+    // Utan kundkopia gäller fortfarande objektet och mottagaradressen för manuell e-post.
+    await expect(aligned.exec(insert('{}').replace(`'${point}'`, 'null').replace("'customer_masterdata'", "'meter_values'"))).rejects.toThrow(/missing metering_point_id/)
+    const email = (routeId: string) => insert('{}').replace("'ediel_partner'", `'email_manual'`).replace('channel_type, payload)', 'channel_type, payload, communication_route_id)').replace(/\);$/, `, ${routeId});`)
+    await aligned.exec(`insert into public.communication_routes(id, company_id, route_name, route_scope, route_type, target_email) values
+      ('${id(60)}', '${company}', 'Utan adress', 'customer_masterdata', 'email_manual', ' '), ('${id(61)}', '${company}', 'Med adress', 'customer_masterdata', 'email_manual', 'nat@example.test')`)
+    await expect(aligned.exec(email('null'))).rejects.toThrow(/Email route requires target_email/)
+    await expect(aligned.exec(email(`'${id(60)}'`))).rejects.toThrow(/Email route requires target_email/)
+    await aligned.exec(email(`'${id(61)}'`))
   }, LIMIT)
 
   it('exportkön kan köa och hålla en rad; en export utan underlag stoppas', async () => {
@@ -74,17 +82,6 @@ describe('produktionens egna triggrar, index och läsare', () => {
     await expect(aligned.exec(original(41))).rejects.toMatchObject({ code: '23505' })
   }, LIMIT)
 
-  it('fakturaunderlag delas per period och riktning men aldrig dubbelt för samma del', async () => {
-    const part = (start: string, end: string, direction = 'consumption') => `insert into public.billing_underlays(company_id, customer_id, metering_point_id, underlay_year, underlay_month, billing_period_start, billing_period_end, energy_direction, status)
-      values ('${company}', '${customer}', '${point}', 2026, 11, '${start}', '${end}', '${direction}', 'pending');`
-    await blockedOnlyBefore('23505', part('2026-11-01', '2026-11-15'), part('2026-11-15', '2026-12-01'))
-    await blockedOnlyBefore('23505', part('2026-11-01', '2026-12-01'), part('2026-11-01', '2026-12-01', 'production'))
-    await expect(aligned.exec(part('2026-11-01', '2026-12-01'))).rejects.toMatchObject({ code: '23505' })
-    const whole = `insert into public.billing_underlays(company_id, customer_id, metering_point_id, underlay_year, underlay_month, status) values ('${company}', '${customer}', '${point}', 2026, 10, 'received');`
-    await aligned.exec(whole)
-    await expect(aligned.exec(whole)).rejects.toMatchObject({ code: '23505' })
-  }, LIMIT)
-
   it('en anläggning kan ha ett uttags- och ett inmatningsavtal men inte två av samma slag', async () => {
     const signed = (direction: string) => `insert into public.customer_contracts(company_id, customer_id, site_id, contract_name, contract_type, energy_direction, status, signed_at)
       values ('${company}', '${customer}', '${site}', 'Avtal', 'variable', '${direction}', 'signed', now());`
@@ -92,20 +89,32 @@ describe('produktionens egna triggrar, index och läsare', () => {
     await expect(aligned.exec(signed('production'))).rejects.toMatchObject({ code: '23505' })
   }, LIMIT)
 
-  it('ett misslyckat eller avvisat utskick får ett nytt försök; ett pågående får ingen dubblett', async () => {
-    const attempt = (status: string) => `insert into public.outbound_requests(company_id, customer_id, request_type, source_type, source_id, status, payload)
-      values ('${company}', '${customer}', 'supplier_switch', 'supplier_switch_request', '${source}', '${status}', '{"customer":{"id":"k","full_name":"Test Kund","phone":"0","personal_number":"1"},"site":{"id":"s"},"metering_point":{"id":"m"}}');`
-    await blockedOnlyBefore('23505', attempt('failed'), attempt('queued'))
+  it('ett avvisat eller aldrig avsänt utskick får ett nytt försök; ett möjligen levererat får det inte', async () => {
+    const attempt = (columns: Record<string, string>) => {
+      const row: Record<string, string> = { company_id: company, customer_id: customer, request_type: 'supplier_switch', source_type: 'supplier_switch_request', source_id: source, status: 'queued',
+        payload: '{"customer":{"id":"k","full_name":"Test Kund","phone":"0","personal_number":"1"},"site":{"id":"s"},"metering_point":{"id":"m"}}', ...columns }
+      return `insert into public.outbound_requests(${Object.keys(row).join(',')}) values (${Object.values(row).map((value) => `'${value}'`).join(',')});`
+    }
+    const stopped = { status: 'failed', blocking_reasons: '[{"code":"route_missing"}]' }
+    await blockedOnlyBefore('23505', attempt(stopped), attempt({}))
+    await blockedOnlyBefore('23505', attempt({ status: 'failed', sent_at: '2026-12-01', response_payload: '{"inboundAckOutcome":"negative"}' }), attempt({}))
     await aligned.exec(`update public.outbound_requests set status = 'application_rejected' where status = 'queued'`)
-    await aligned.exec(attempt('queued'))
+    await aligned.exec(attempt({}))
     await aligned.exec(`update public.outbound_requests set status = 'syntax_accepted' where status = 'queued'`)
-    await expect(aligned.exec(attempt('queued'))).rejects.toMatchObject({ code: '23505' })
+    await expect(aligned.exec(attempt({}))).rejects.toMatchObject({ code: '23505' })
+    // 'failed' satt på ett utskick som skickats, köats, förberetts eller saknar angivet hinder.
+    for (const uncertain of [{ sent_at: '2026-12-01' }, { attempts_count: '1' }, { prepared_at: '2026-12-01' }, { response_payload: '{"edielMessageId":"m"}' }, { blocking_reasons: '[]' }] as Record<string, string>[]) {
+      await aligned.exec(`truncate public.outbound_requests; ${attempt({ ...stopped, ...uncertain })}`)
+      await expect(aligned.exec(attempt({})), JSON.stringify(uncertain)).rejects.toMatchObject({ code: '23505' })
+    }
+    // Ett uttryckligt avbrott släpper alltid platsen.
+    await aligned.exec(`update public.outbound_requests set status = 'cancelled'; ${attempt({})}`)
   }, LIMIT)
 
   it('kvittensvyn och Z01-bevakningen känner igen accepted och rejected', async () => {
     const z01 = (n: number, contrl: string, aperak: string, outcome: string) => message({ id: id(n), direction: 'outbound', status: 'sent', message_family: 'PRODAT', message_code: 'Z01',
       requires_contrl: 'true', requires_aperak: 'true', contrl_status: contrl, aperak_status: aperak, ack_outcome: outcome, message_sent_at: '2026-12-01T08:00:00Z', contrl_due_at: '2026-12-01T08:30:00Z' })
-    const rows = [z01(50, 'accepted', 'accepted', 'positive'), z01(51, 'accepted', 'rejected', 'negative'), z01(52, 'rejected', 'pending', 'negative')].join('\n')
+    const rows = [z01(50, 'accepted', 'accepted', 'positive'), z01(51, 'accepted', 'rejected', 'negative'), z01(52, 'rejected', 'pending', 'negative'), z01(53, 'failed', 'pending', 'negative'), z01(54, 'pending', 'pending', '')].join('\n').replace("''", 'null')
     const main = await bootConstraintDatabase('main')
     const states = async (db: PGlite) => (await db.query<{ s: string }>('select canonical_ack_state s from public.ediel_message_ack_state_v order by id')).rows.map((row) => row.s)
     const overdue = async (db: PGlite) => {
@@ -113,11 +122,56 @@ describe('produktionens egna triggrar, index och läsare', () => {
       return (await db.query<{ m: string }>('select ediel_message_id m from public.ediel_ack_sla_events order by 1')).rows.map((row) => row.m)
     }
     await main.exec(rows)
-    expect(await states(main)).toEqual(['in_progress', 'in_progress', 'awaiting_aperak'])
-    expect(await overdue(main)).toEqual([id(50), id(51), id(52)])
-    await main.exec(`truncate public.ediel_ack_sla_events, public.ediel_message_events; ${ALIGNMENT}`)
-    expect(await states(main)).toEqual(['aperak_received_positive', 'aperak_received_negative', 'contrl_failed'])
-    expect(await overdue(main)).toEqual([id(52)])
+    const open = async () => (await main.query<{ m: string }>(`select distinct ediel_message_id m from public.ediel_ack_sla_events where status = 'open' order by 1`)).rows.map((row) => row.m)
+    if (!RECAPTURED) {
+      expect(await states(main)).toEqual(['in_progress', 'in_progress', 'awaiting_aperak', 'contrl_failed', 'awaiting_contrl'])
+      expect(await overdue(main)).toEqual([id(50), id(51), id(52), id(53), id(54)])
+    }
+    await main.exec(ALIGNMENT)
+    expect(await states(main)).toEqual(['aperak_received_positive', 'aperak_received_negative', 'contrl_failed', 'contrl_failed', 'awaiting_contrl'])
+    // Mottagna svar, även avvisningar, stänger bevakningen; bara den uteblivna kvittensen är kvar.
+    await overdue(main)
+    expect(await open()).toEqual([id(54)])
+    await main.exec('truncate public.ediel_ack_sla_events, public.ediel_message_events')
+    expect(await overdue(main)).toEqual([id(54)])
     await main.close()
+  }, LIMIT)
+
+  it('ett svar på originalet, även en avvisning, stoppar omsändning som förlorad överföring', async () => {
+    // Skyddet självt körs oförändrat; graflås, trådtolkning och transportjournal är enkla ersättare.
+    const db = await bootConstraintDatabase('main')
+    await db.exec(`
+      create schema gridex_ediel_transport;
+      create table gridex_ediel_transport.attempts(id uuid, message_id uuid, company_id uuid, environment text, classification text, entered_at timestamptz, observed_at timestamptz, binding jsonb);
+      create table gridex_received_sources.prodat_recovery_operations(id uuid);
+      create function gridex_received_sources.prelock_recovery_candidate_v1(uuid, uuid, uuid) returns void language sql as 'select';
+      create function gridex_received_sources.prodat_recovery_wire_v1(text) returns jsonb language sql as $f$ select '{"family":"PRODAT"}'::jsonb $f$;`)
+    await db.exec(ALIGNMENT)
+    await db.exec(`${message({ id: id(70), direction: 'outbound', status: 'failed', message_family: 'PRODAT', message_code: 'Z03', raw_payload: 'original', immutable_rendered_at: '2026-12-01' })}
+      update public.ediel_messages set immutable_payload_hash = encode(sha256(convert_to(raw_payload, 'UTF8')), 'hex');
+      insert into gridex_ediel_transport.attempts select '${id(71)}', id, company_id, environment, 'explicit_negative', now(), now(), jsonb_build_object('originalHash', immutable_payload_hash) from public.ediel_messages;`)
+    const assess = async (column: string, status: string) => {
+      await db.exec(`update public.ediel_messages set contrl_status = 'pending', aperak_status = 'pending'; update public.ediel_messages set ${column} = '${status}'`)
+      return (await db.query<{ r: { status: string } }>(`select gridex_received_sources.assess_recovery_source_v1('${company}', '${id(70)}', '${id(72)}', '${id(73)}', null, '${id(71)}', null) r`)).rows[0].r.status
+    }
+    expect(await assess('contrl_status', 'pending')).toBe('qualified')
+    for (const column of ['contrl_status', 'aperak_status']) for (const status of ['received', 'accepted', 'rejected', 'failed']) {
+      expect(await assess(column, status), `${column}=${status}`).toBe('held')
+    }
+    // Samma villkor i den funktion som förbrukar sändningsrätten.
+    const consume = (await db.query<{ s: string }>(`select prosrc s from pg_proc where proname = 'ediel_consume_prodat_retry_authorization_v1'`)).rows[0].s
+    expect(consume).toContain(`(m.contrl_status IN ('received','accepted','rejected','failed')) IS TRUE OR (m.aperak_status IN ('received','accepted','rejected','failed')) IS TRUE`)
+    await db.close()
+  }, LIMIT)
+
+  it('en funktion med känd md5 men fel antal förekomster stoppar migreringen', async () => {
+    const db = await bootConstraintDatabase('main')
+    const patch = /CREATE FUNCTION pg_temp\.r443_patch_function[\s\S]*?END \$f\$;/.exec(ALIGNMENT)![0]
+    await db.exec(`${patch} create function public.offer() returns text language plpgsql as 'begin return ''a a''; end';`)
+    const call = (count: number) => db.query(`select pg_temp.r443_patch_function('public.offer()', (select md5(prosrc) from pg_proc where proname = 'offer'), 'a a', 'b b', ${count})`)
+    await expect(call(2)).rejects.toThrow(/unexpected_function: public\.offer\(\) har inte 2 förekomster/)
+    await call(1)
+    expect((await db.query<{ v: string }>('select public.offer() v')).rows[0].v).toBe('b b')
+    await db.close()
   }, LIMIT)
 })

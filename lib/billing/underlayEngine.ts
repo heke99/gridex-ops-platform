@@ -20,6 +20,7 @@ import {
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
+import { overlappingUnderlayScope, UNDERLAY_PERIOD_OVERLAP, underlayWriteError } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
 import {
   addDays,
@@ -1724,10 +1725,27 @@ async function generateBillingUnderlaysOnce(
         }
         continue;
       }
+      // Ett levande underlag täcker redan dagar i segmentet. Bara mätpunktens rader hålls för
+      // granskning; resten av bolagets batch skickas om.
+      const overlap = overlappingUnderlayScope(error);
+      const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => overlap !== null &&
+        underlay.metering_point_id === overlap.meteringPointId && underlay.energy_direction === overlap.energyDirection;
+      if (eligibleStores.some(overlaps)) {
+        for (const { result } of eligibleStores.filter(overlaps)) {
+          results.push({
+            ...result,
+            underlayId: null,
+            status: "needs_review",
+            warnings: [...result.warnings, UNDERLAY_PERIOD_OVERLAP],
+          });
+        }
+        eligibleStores = eligibleStores.filter((store) => !overlaps(store));
+        continue;
+      }
       const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
       if (!contractId || !eligibleStores.some(({ underlay }) =>
         underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
-      )) throw error;
+      )) throw underlayWriteError(error);
 
       priceTimelineReviewContracts.add(contractId);
       const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
