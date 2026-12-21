@@ -1,5 +1,5 @@
-// Formulär för det som bara nätföretaget vet. Vilka uppgifter som behövs beror på regeln;
-// tolkningen och kontrollen sker i lib/metering/meteringDeadlineReviews.ts.
+// Formulär för det som bara nätföretaget eller certifikatutfärdaren vet. Vilka uppgifter som
+// behövs beror på regeln; tolkningen och kontrollen sker i respektive prövningsmodul.
 import { stockholmDateTimeInputValue } from '@/lib/time/stockholm'
 import { documentRuleReviewAction } from './actions'
 
@@ -46,13 +46,15 @@ export function FactForm({ reviewId, ruleId, documentation, reports }: { reviewI
     </>
   ) : ruleId === 'Sak.S07' ? (
     <label>Nätföretaget tog emot begäran (svensk tid)<input name="k02" type="datetime-local" required defaultValue={local(documentation, 'k02')} className={field} /></label>
+  ) : ruleId === 'J13' ? (
+    <label>Certifikatet utfärdades<input name="issued_on" type="date" required defaultValue={text(documentation, 'issuedOn')} className={field} /></label>
   ) : null
   if (!fields) return null
   return (
     <form action={documentRuleReviewAction} className="flex flex-wrap items-end gap-2 text-sm">
       <input type="hidden" name="review_id" value={reviewId} />
       {fields}
-      {ruleId === 'M08' ? null : <label>Nätföretagets besked (referens)<input name="reference" required maxLength={300} defaultValue={text(documentation, 'reference')} className={field} /></label>}
+      {ruleId === 'M08' ? null : <label>{ruleId === 'J13' ? 'Utfärdarens besked (referens)' : 'Nätföretagets besked (referens)'}<input name="reference" required maxLength={300} defaultValue={text(documentation, 'reference')} className={field} /></label>}
       <button type="submit" className="rounded border px-3 py-1">Spara uppgiften och pröva igen</button>
     </form>
   )

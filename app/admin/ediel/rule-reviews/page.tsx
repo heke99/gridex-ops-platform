@@ -62,7 +62,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               </p>
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
-              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || row.rule_id === 'Sak.S07') && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
+              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (
                 <div className="flex flex-wrap items-end gap-3 text-sm">
                   {row.responsible_user_id !== guard.userId ? <form action={takeRuleReviewAction}><input type="hidden" name="review_id" value={row.id} /><button type="submit" className="rounded border px-3 py-1">Ta ansvar</button></form> : null}
