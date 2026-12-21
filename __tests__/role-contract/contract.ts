@@ -138,7 +138,9 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/requested-changes': allOf('communication.read', 'customers.read'),
   '/admin/ediel/route-readiness': platform,
   '/admin/ediel/routes': platform,
+  '/admin/ediel/producer-mandates': allOf('metering.write'),
   '/admin/ediel/rule-log': anyOf('communication.read'),
+  '/admin/ediel/rule-reviews': allOf('metering.write'),
   '/admin/ediel/settings': platform,
   '/admin/ediel/system-tests': platform,
   '/admin/ediel/test-center': platform,
@@ -343,7 +345,9 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/requested-changes': row('x x x x x x x x . . x . x . . x'), // B4
   '/admin/ediel/route-readiness': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/routes': row('. . . . . . . . . . . . . . . x'),
+  '/admin/ediel/producer-mandates': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/rule-log': row('x x x x x x x x . . x . x x . x'), // B4
+  '/admin/ediel/rule-reviews': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/settings': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/system-tests': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/test-center': row('. . . . . . . . . . . . . . . x'),
@@ -429,6 +433,8 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
   'data_quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   'energy_sharing': row('x x x x . . . . . . . . . . . x'),
+  'rule_reviews': row('x x x x . . . . . . . . . . . x'),
+  'producer_mandates': row('x x x x . . . . . . . . . . . x'),
   // See MENU_ITEMS_NO_COMPANY_ROLE_SEES.
   'transport_exception_alarms': row('. . . . . . . . . . . . . . . x'),
   'certificate_trust': row('. . . . . . . . . . . . . . . x'),

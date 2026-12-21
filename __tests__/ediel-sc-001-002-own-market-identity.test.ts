@@ -80,6 +80,7 @@ beforeEach(()=>{
   if(name==='ediel_resolve_service_permission_command_v1')return result({status:'permission_required',permissionId:permission})
   if(name==='ediel_service_permission_origin_v1')return result(basis)
   if(name==='ediel_reserve_service_permission_origin_v1')return result({status:'reserved',messageId:persisted?.id??null})
+  if(name==='gridex_sharing_start_question_open_v1')return result(false)
   throw Error(`undeclared_rpc:${name}`)
  })
 })

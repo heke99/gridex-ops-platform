@@ -35,6 +35,7 @@ const z03 = (n: number) => ({ id: id(n), company_id: company, request_type: 'sup
 const checkedAt = '2027-01-03T09:00:00Z'
 let candidates: object[][] = []
 const answer = (name: string) => name === 'gridex_z04l_watch_candidates_v1' ? (candidates.shift() ?? [])
+  : name === 'gridex_z03l_reception_v1' ? null
   : name === 'gridex_record_z04l_overdue_task_v1' ? 'created' : name === 'gridex_ediel_z14_reminders_v1' ? 0 : true
 beforeEach(() => {
   io.reads.length = 0; io.rpc.mockReset(); io.readError = false
@@ -42,13 +43,13 @@ beforeEach(() => {
   candidates = [[z03(3)]]
 })
 
-it('uses one atomic command per candidate, one bounded read, one candidate page and one reminder command', async () => {
+it('uses one reception read and one atomic command per candidate, one bounded read, one candidate page and one reminder command', async () => {
   io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
   const result = await createInboundOverdueTasks({ checkedAt })
   expect(io.reads).toEqual(['outbound_requests'])
   expect(io.rpc.mock.calls.map(call => call[0])).toEqual([
     'gridex_record_inbound_overdue_task_v1', 'gridex_record_inbound_overdue_task_v1',
-    'gridex_z04l_watch_candidates_v1', 'gridex_record_z04l_overdue_task_v1', 'gridex_ediel_z14_reminders_v1',
+    'gridex_z04l_watch_candidates_v1', 'gridex_z03l_reception_v1', 'gridex_record_z04l_overdue_task_v1', 'gridex_ediel_z14_reminders_v1',
   ])
   expect(result).toMatchObject({ ackOverdue: 2, z04Overdue: 1, z14Overdue: 0, unavailable: [], failedWrites: 0 })
 })
@@ -137,6 +138,7 @@ it('counts failed atomic writes separately from already existing tasks', async (
   io.rpc.mockResolvedValueOnce({ data: null, error: { message: 'synthetic write failure' } })
     .mockResolvedValueOnce({ data: false, error: null })
     .mockResolvedValueOnce({ data: [z03(3)], error: null })
+    .mockResolvedValueOnce({ data: null, error: null })
     .mockResolvedValueOnce({ data: 'created', error: null })
     .mockResolvedValueOnce({ data: 0, error: null })
   const result = await createInboundOverdueTasks({ checkedAt })
