@@ -1,6 +1,7 @@
 import { meteringBusinessIdentity, type MeteringBusinessData } from '@/lib/admin/meteringBusinessData'
 import { formatAdminDate, formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 import type { GridOwnerDataRequestRow, MeteringValueRow } from '@/lib/cis/types'
+import { meteringTimeLabel } from '@/lib/admin/meteringTime'
 
 const readingLabels: Record<string, string> = { consumption: 'Förbrukning', production: 'Produktion', estimated: 'Uppskattat värde', adjustment: 'Rättelse' }
 const linkStyle = 'inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700'
@@ -27,6 +28,8 @@ export default function MeteringBusinessView({ requests, values, query, business
         {identity.meter ? <p className="mt-1 break-words text-slate-600">Mätpunkt: {identity.meter}</p> : null}
         <p className="mt-1 text-slate-600">{readingLabels[value.reading_type] ?? 'Behöver granskning'} · {formatAdminDateTime(value.read_at, 'Avläsningstid saknas')}</p>
         <p className="mt-1 break-words text-slate-600">Period: {formatAdminDateTime(value.period_start, 'Saknas')} – {formatAdminDateTime(value.period_end, 'Saknas')}</p>
+        {/* PROV.A29: the separate report instant, in Stockholm and as originally stated. Never a received or created time. */}
+        {value.report_time ? <p className="mt-1 break-words text-slate-600">Rapporttid: <time dateTime={value.report_time.reported_at}>{meteringTimeLabel(value.report_time.reported_at)}</time> (svensk tid) · original {value.report_time.reported_at} · källa {value.report_time.source}</p> : <p className="mt-1 text-slate-600">Rapporttid saknas</p>}
         {(value.revision_number ?? 1) > 1 || value.previous_value_id || /correct|korr|rätt/i.test(String(value.quality_code ?? '')) ? <p className="mt-1 font-medium text-amber-900">Rättat mätvärde</p> : null}
         {value.is_current === false ? <p className="mt-1 font-medium text-amber-900">Ersatt av ett senare mätvärde</p> : null}
         <div className="mt-2 flex flex-wrap gap-x-4">{identity.customerSiteId ? <a href={`/admin/customers/${encodeURIComponent(value.customer_id)}?tab=sites&site=${encodeURIComponent(identity.customerSiteId)}#vald-anlaggning`} className={linkStyle}>Visa anläggning</a> : null}{value.grid_owner_request_link_id ? <a href={`/admin/operations/grid-owner-requests/${value.grid_owner_request_link_id}`} className={linkStyle}>Ursprunglig begäran</a> : null}</div>

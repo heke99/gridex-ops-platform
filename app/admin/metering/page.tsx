@@ -65,10 +65,14 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  ) : null
 
  if (!isPlatformAdmin) {
-   const businessData = await loadMeteringBusinessData(companyId, requests, values, {
-     includeCustomerCardTargets: canOpenCustomerDetail(context.permissions),
-   })
-   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(values, businessData, query)} query={query} businessData={businessData} />{requalificationPanel}</div>
+   // PROV.A29: the tenant view also reads the report instant within the same company.
+   const [businessData, reportedValues] = await Promise.all([
+     loadMeteringBusinessData(companyId, requests, values, {
+       includeCustomerCardTargets: canOpenCustomerDetail(context.permissions),
+     }),
+     attachMeteringReportTimes(companyId, values),
+   ])
+   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{requalificationPanel}</div>
  }
 
  const customerCardIds = await readMeteringCustomerCardIds(companyId, requests.slice(0, METERING_REQUEST_ROW_LIMIT).map(row => row.customer_id))

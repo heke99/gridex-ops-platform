@@ -75,10 +75,11 @@ import type { MeteringValueRow } from '@/lib/cis/types'
 import { attachMeteringReportTimes, meteringValuesCsv, recordMeteringReportTime } from '@/lib/admin/meteringReportTimes'
 import { MeteringValuesTable } from '@/app/admin/metering/_components'
 import { GET } from '@/app/admin/metering/export/route'
+import MeteringBusinessView from '@/components/admin/customers/MeteringBusinessView'
 
 vi.mock('@/app/admin/cis/actions', () => ({ ingestMeteringValueAction: vi.fn(), updateGridOwnerDataRequestStatusAction: vi.fn() }))
 vi.mock('@/app/admin/ediel/actions', () => ({ prepareUtiltsE73Action: vi.fn() }))
-vi.mock('@/lib/admin/meteringBusinessData', () => ({ METERING_REQUEST_ROW_LIMIT: 80 }))
+vi.mock('@/lib/admin/meteringBusinessData', async importOriginal => ({ ...await importOriginal<object>(), METERING_REQUEST_ROW_LIMIT: 80 }))
 const access = vi.hoisted(() => ({ permission: vi.fn(), scope: vi.fn(), list: vi.fn() }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: access.permission }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: access.scope }))
@@ -188,5 +189,20 @@ describe('PROV.A29 rapportögonblick i vy och export', () => {
     } finally { await db().exec('ROLLBACK') }
     await expect(recordMeteringReportTime({ companyId: A, meteringValueId: valueA, reportedAt: measured, source: 'rapportlogg igen',
       sourceReference: 'X', actorUserId: actor })).rejects.toThrow(/metering_value_report_times_once/)
+  })
+})
+
+describe('PROV.A29 rapporttid i bolagets ordinarie vy', () => {
+  const view = (values: MeteringValueRow[]) => renderToStaticMarkup(createElement(MeteringBusinessView,
+    { requests: [], values, query: '', businessData: { customers: [], sites: [], meters: [] } as never })).replace(/dateTime=/g, 'datetime=')
+  it('visar båda tidsgrunderna för det egna bolagets rapporttid och ingen ersättning annars', async () => {
+    const html = view(await attachMeteringReportTimes(A, [row(valueA), row(valueA2)]))
+    expect(html).toContain(`Rapporttid: <time datetime="${measured}">2027-07-01 12:00</time> (svensk tid) · original ${measured} · källa nätägarens rapportlogg`)
+    expect(html.match(/Rapporttid saknas/g)).toHaveLength(1)
+  })
+  it('ett annat bolags rapporttid visas inte i bolagets vy', async () => {
+    const html = view(await attachMeteringReportTimes(A, [row(valueB)]))
+    expect(html).toContain('Rapporttid saknas')
+    expect(html).not.toContain('rapportlogg B')
   })
 })
