@@ -4,7 +4,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import {
-  allowedOutcomes, isMarketedOn, planTasks, reviewCase, reviewTakeoverTerms, toRuleEnvironment, LAST_RESORT_EFFECT_LABELS, LAST_RESORT_REASONS,
+  allowedOutcomes, gridAreaForEvent, isMarketedOn, planTasks, reviewCase, reviewTakeoverTerms, toRuleEnvironment, LAST_RESORT_EFFECT_LABELS, LAST_RESORT_REASONS,
   type ContractFollowUpResult, type LastResortContext, type LastResortKind, type LastResortOutcome, type LastResortReview,
   type LastResortState, type LastResortStateInput, type LastResortSteps,
 } from '@/lib/ediel/lastResort/caseModel'
@@ -123,7 +123,7 @@ async function change(actor: LastResortActor, caseId: string, revision: number |
   if (stored.close || ['resolved', 'cancelled', 'closed'].includes(bundle.case.status)) throw new LastResortError('last_resort_case_closed')
   const reviewedOn = today()
   const base: LastResortStateInput = {
-    ...stored, gridAreaCode: bundle.point.gridAreaCode, ...apply({ ...stored, review }, bundle, reviewedOn),
+    ...stored, gridAreaCode: gridAreaForEvent(stored, bundle), ...apply({ ...stored, review }, bundle, reviewedOn),
   }
   const state: LastResortState = { ...base, review: reviewCase(caseId, base, bundle, reviewedOn) }
   verify?.(state)

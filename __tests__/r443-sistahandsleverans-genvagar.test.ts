@@ -56,7 +56,10 @@ it.each(['last_resort_urgent_review', 'last_resort_information', 'last_resort_co
   await set('in_progress')
   io.taskType = 'metering_point_missing'
   await set('done')
-  expect(io.updated).toEqual(['in_progress', 'done'])
+  // Uppgiften om en mottagen anmälan har inget ärende ännu och får stängas av den som kontrollerat den.
+  io.taskType = 'last_resort_notice'
+  await set('cancelled')
+  expect(io.updated).toEqual(['in_progress', 'done', 'cancelled'])
 })
 
 it('låter driftöversikten lösa vanliga kundärenden men inte ett ärende om sistahandsleverans', async () => {

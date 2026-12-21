@@ -17,7 +17,7 @@ const id = (n: number) => `44300000-0000-4000-8000-${String(n).padStart(12, '0')
 const A = id(0xa), B = id(0xb), handlerA = id(0xa1), reviewerA = id(0xa2), readerA = id(0xa3), handlerB = id(0xb1)
 const customerA = id(0xc1), customerB = id(0xc2), gridA = id(0xd1), otherGridA = id(0xd2), gridB = id(0xd3)
 const pointA = id(0xe1), producerA = id(0xe2), pointB = id(0xe3), blankPoint = id(0xe4)
-const offerSpot = id(0xf1), offerFixed = id(0xf2), contractA = id(0xf3), messageA = id(0xf4)
+const offerSpot = id(0xf1), offerFixed = id(0xf2), contractA = id(0xf3), messageA = id(0xf4), newCustomer = id(0xc3), juneMessage = id(0xf5)
 const ref = { pointA: '735999000000000011', producerA: '735999000000000028', pointB: '735999000000000035', blank: '735999000000000042' }
 const READ = ['switching.read', 'metering.read', 'customers.read'], WRITE = [...READ, 'switching.write', 'metering.write']
 
@@ -102,6 +102,7 @@ import CasePage from '@/app/admin/ediel/last-resort/[caseId]/page'
 import AreasPage from '@/app/admin/ediel/last-resort/areas/page'
 import ListPage from '@/app/admin/ediel/last-resort/page'
 import { LAST_RESORT_RULE_EDITION, type LastResortState } from '@/lib/ediel/lastResort/caseModel'
+import { ensureLastResortNoticeTask } from '@/lib/ediel/lastResort/noticeTask'
 
 const as = (userId: string, companyId = A, permissions = WRITE) => { io.session = { userId, companyId, permissions } }
 const at = (day: string, time = 'T12:00:00+02:00') => vi.setSystemTime(new Date(`${day}${time}`))
@@ -168,7 +169,7 @@ beforeAll(async () => {
     update public.companies set org_number='556016-0680', production_ediel_id='11111', test_ediel_id='99999', operating_environment='production' where id='${A}';
     update public.companies set org_number='556036-0793', production_ediel_id='22222', operating_environment='production' where id='${B}';
     insert into public.grid_owners(id,company_id,name,ediel_id) values ('${gridA}','${A}','Nätbolaget AB','33333'),('${otherGridA}','${A}','Grannätet AB','44444'),('${gridB}','${B}','Nät B','33333');
-    insert into public.customers(id,company_id,customer_type,full_name) values ('${customerA}','${A}','private','Kund A'),('${customerB}','${B}','private','Kund B');
+    insert into public.customers(id,company_id,customer_type,full_name) values ('${customerA}','${A}','private','Kund A'),('${newCustomer}','${A}','private','Ny kund'),('${customerB}','${B}','private','Kund B');
     insert into public.metering_points(id,company_id,customer_id,ediel_metering_point_id,grid_area_code,grid_owner_id,product_direction) values
       ('${pointA}','${A}','${customerA}','${ref.pointA}','ABC','${gridA}','consumption'),
       ('${producerA}','${A}','${customerA}','${ref.producerA}','ABC','${gridA}','production'),
@@ -178,7 +179,8 @@ beforeAll(async () => {
       ('${offerSpot}','${A}','Rörligt','variable','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null),
       ('${offerFixed}','${A}','Fast 1 år','fixed','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null);
     insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,contract_number,status,contract_type) values ('${contractA}','${A}','${customerA}','${pointA}','A-1','signed','variable');
-    insert into public.ediel_messages(id,company_id,direction,message_family,message_code) values ('${messageA}','${A}','inbound','PRODAT','Z04');
+    insert into public.ediel_messages(id,company_id,direction,message_family,message_code,customer_id,metering_point_id,message_received_at) values
+      ('${messageA}','${A}','inbound','PRODAT','Z04','${customerA}','${pointA}','2027-07-01T08:00:00Z'),('${juneMessage}','${A}','inbound','PRODAT','Z04',null,null,'2027-06-30T21:59:59Z');
     set session_replication_role = origin;`)
 }, 300_000)
 afterAll(async () => { vi.useRealTimers(); await io.db?.close() })
@@ -333,6 +335,24 @@ describe('G19 och R23: skyndsam prövning som uppgift och ny prövning mot perio
     const history = await events(caseId)
     expect(history.at(-1)?.payload.sources.map(source => [source.id, source.areaVersion])).toEqual([[july, 'v2'], [published, 'v2']])
     expect(history[0].payload.state.review.effect).toBe('urgent')
+  }, T)
+
+  it('behåller händelsens nätområde och kund när anläggningen ändras senare, men tar med en rättelse', async () => {
+    const point = (grid: string, customer = customerA) => io.db.exec(`set session_replication_role = replica;
+      update public.metering_points set grid_area_code='${grid}', customer_id='${customer}' where id='${pointA}'; set session_replication_role = origin;`)
+    const again = async (caseId: string) => submit(reviewLastResortCaseAction, { ...await target(caseId), forecast_kwh: '99999', forecast_source: 'k', forecast_reference: 'r', notifying_grid_owner_id: gridA, responsible_user_id: reviewerA, due_on: '2027-07-05' })
+    try {
+      await point('FEL')
+      await evidence(link()); await evidence(publication())
+      const { caseId } = await submit(openLastResortCaseAction, takeover())
+      expect((await stored(caseId)).state).toMatchObject({ gridAreaCode: 'FEL', review: { effect: 'urgent', reasons: ['grid_area_mismatch'] } })
+      await point('ABC')
+      expect(await again(caseId)).toMatchObject({ ok: 'reviewed' })
+      expect((await stored(caseId)).state).toMatchObject({ gridAreaCode: 'ABC', review: { effect: 'takeover' } })
+      await point('NYT', newCustomer)
+      expect(await again(caseId)).toMatchObject({ ok: 'reviewed' })
+      expect((await stored(caseId)).state).toMatchObject({ gridAreaCode: 'ABC', review: { effect: 'takeover', decision: { party: customerA } } })
+    } finally { await point('ABC') }
   }, T)
 
   it('går tillbaka till skyndsam prövning när en använd uppgift återtas', async () => {
@@ -538,19 +558,42 @@ describe('Bolag och behörighet', () => {
     const signatures = await all<{ name: string; config: string[] | null; definer: boolean; anon: boolean; authenticated: boolean; service: boolean }>(`select p.proname as name, p.proconfig as config, p.prosecdef as definer,
       has_function_privilege('anon',p.oid,'execute') as anon, has_function_privilege('authenticated',p.oid,'execute') as authenticated, has_function_privilege('service_role',p.oid,'execute') as service
       from pg_proc p where p.proname like 'gridex_last_resort_%' order by 1`)
-    expect(signatures).toHaveLength(11)
+    expect(signatures).toHaveLength(12)
     for (const row of signatures) expect(row).toMatchObject({ definer: true, anon: false, authenticated: false, config: ['search_path=pg_catalog, pg_temp'] })
-    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
+    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_notice_task_v1', 'gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
       'gridex_last_resort_register_source_v1', 'gridex_last_resort_review_source_v1', 'gridex_last_resort_update_case_v1'])
     expect(await all(`select r.rolname, p.privilege from (values ('anon'),('authenticated'),('service_role')) r(rolname), (values ('INSERT'),('UPDATE'),('DELETE')) p(privilege)
       where has_table_privilege(r.rolname,'public.last_resort_area_sources',p.privilege)`)).toEqual([])
     expect(await all(`select kind from public.platform_table_classification where table_name='last_resort_area_sources'`)).toEqual([{ kind: 'tenant' }])
   }, T)
 
-  it('kopplar ett Ediel-meddelande bara när det hör till bolaget', async () => {
+  it('avvisar ett Ediel-meddelande som inte hör till bolaget', async () => {
     expect(await submit(openLastResortCaseAction, takeover({ basis_source: 'ediel', basis_reference: id(5) }))).toMatchObject({ error: 'last_resort_message_not_in_company' })
+  }, T)
+})
+
+describe('J06: mottagen anmälan från nätet', () => {
+  const notice = (messageId: string, receivedAt = '2027-07-01T08:00:00Z', companyId = A) => ensureLastResortNoticeTask({ companyId, messageId, receivedAt })
+  const open = () => all<{ status: string; metadata: { lastResortMessageId: string } }>(`select status,metadata from public.customer_operation_tasks where task_type='last_resort_notice'`)
+
+  it('ger en uppgift per Z04A från 2027-07-01 och stänger den när ärendet registreras', async () => {
+    expect(await notice(messageA)).toBe('created')
+    expect(await notice(messageA)).toBe('existing')
+    expect(await open()).toMatchObject([{ status: 'open', metadata: { lastResortMessageId: messageA } }])
+    const form = renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve({ message: messageA }) }))
+    expect(form).toContain(`value="${messageA}"`)
     const { caseId } = await submit(openLastResortCaseAction, takeover({ basis_source: 'ediel', basis_reference: messageA }))
     expect(await all(`select source_ediel_message_id from public.customer_cases where id=$1`, [caseId])).toEqual([{ source_ediel_message_id: messageA }])
+    expect(await open()).toMatchObject([{ status: 'done' }])
+    expect(await notice(messageA)).toBe('registered')
+  }, T)
+
+  it('ger ingen uppgift före 2027-07-01 svensk tid eller i ett annat bolag', async () => {
+    expect(await notice(juneMessage, '2027-06-30T21:59:59Z')).toBe('not_applicable')
+    // Databasen läser meddelandets egen mottagningstid.
+    expect(await notice(juneMessage, '2027-07-01T08:00:00Z')).toBe('not_applicable')
+    await expect(notice(messageA, undefined, B)).rejects.toThrow('last_resort_message_not_in_company')
+    expect(await open()).toEqual([])
   }, T)
 })
 

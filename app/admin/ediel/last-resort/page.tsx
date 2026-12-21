@@ -4,6 +4,7 @@ import { hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { LAST_RESORT_EFFECT_LABELS, LAST_RESORT_READ_PERMISSIONS, LAST_RESORT_WRITE_PERMISSIONS, type LastResortEffect } from '@/lib/ediel/lastResort/caseModel'
 import { readLastResortOptions } from '@/lib/ediel/lastResort/caseService'
+import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate } from '@/lib/ui/format'
 import { openLastResortCaseAction } from './actions'
@@ -18,9 +19,12 @@ type CaseRow = {
 }
 const CLOSED = ['resolved', 'cancelled', 'closed']
 
-export default async function LastResortPage({ searchParams }: { searchParams: Promise<{ ok?: string | string[]; error?: string | string[] }> }) {
+export default async function LastResortPage({ searchParams }: { searchParams: Promise<{ ok?: string | string[]; error?: string | string[]; message?: string | string[] }> }) {
   const access = await requireAdminPageAccess({ allOf: LAST_RESORT_READ_PERMISSIONS })
-  const feedback = readFeedback(await searchParams)
+  const params = await searchParams
+  const feedback = readFeedback(params)
+  // Från uppgiften om ett mottaget Z04A. Databasen prövar att meddelandet hör till bolaget.
+  const message = typeof params.message === 'string' && UUID_PATTERN.test(params.message) ? params.message : ''
   if (!access.companyId) {
     return <main className="p-6"><h1 className="text-xl font-semibold">Sistahandsleverans</h1><p>Välj ett bolag för att se och registrera ärenden.</p></main>
   }
@@ -87,13 +91,13 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
             <input name="point_reference" required maxLength={50} autoComplete="off" className={field.control} />
           </label>
           <label className={field.label}>Kom in via
-            <select name="basis_source" required defaultValue="" className={field.control}>
+            <select name="basis_source" required defaultValue={message ? 'ediel' : ''} className={field.control}>
               <option value="">Välj källa</option>
               {Object.entries(BASIS_SOURCES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <label className={field.wide}>Referens till originalet
-            <input name="basis_reference" required maxLength={500} autoComplete="off" aria-describedby="basis-help" className={field.control} />
+            <input name="basis_reference" required maxLength={500} autoComplete="off" defaultValue={message} aria-describedby="basis-help" className={field.control} />
             <span id="basis-help" className="mt-1 block font-normal">Ange meddelandets id för Ediel, annars dokument eller ärendenummer. Skriv inga personnummer.</span>
           </label>
           <ForecastFields value={null} />

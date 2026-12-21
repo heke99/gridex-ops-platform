@@ -179,7 +179,7 @@ export async function updateOperationTaskStatusFromAdminAction(
     throw new Error('Driftuppgiften kan inte ändras i det här bolaget.')
   }
   // Sistahandsleverans: uppgiften avslutas av ärendets registrerade steg, inte vid sidan av det.
-  if (task.task_type?.startsWith('last_resort_') && (status === 'done' || status === 'cancelled')) {
+  if (task.task_type?.startsWith('last_resort_') && task.task_type !== 'last_resort_notice' && (status === 'done' || status === 'cancelled')) {
     throw new Error('Uppgiften följer ärendet om sistahandsleverans. Registrera resultatet i ärendet.')
   }
 

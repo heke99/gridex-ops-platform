@@ -159,6 +159,7 @@ DECLARE
   v_company public.companies%rowtype;
   v_case public.customer_cases%rowtype;
   v_point public.metering_points%rowtype;
+  v_customer uuid;
   v_ids uuid[];
   v_result jsonb;
 BEGIN
@@ -194,9 +195,11 @@ BEGIN
     SELECT * INTO v_point FROM public.metering_points mp WHERE mp.id = v_ids[1];
   END IF;
   IF v_point.id IS NULL THEN RAISE EXCEPTION 'last_resort_point_not_found' USING ERRCODE = 'P0002'; END IF;
+  -- Ärendet följer den kund det gäller, också om anläggningen senare får en ny kund.
+  v_customer := coalesce(v_case.customer_id, v_point.customer_id);
 
   RETURN v_result || jsonb_build_object(
-    'point', jsonb_build_object('id', v_point.id, 'customerId', v_point.customer_id,
+    'point', jsonb_build_object('id', v_point.id, 'customerId', v_customer,
       'siteId', coalesce(v_point.site_id, v_point.customer_site_id),
       'reference', coalesce(v_point.ediel_metering_point_id, v_point.metering_point_id, v_point.meter_point_id),
       'direction', CASE v_point.product_direction WHEN 'consumption' THEN 'withdrawal' WHEN 'production' THEN 'injection' END,
@@ -219,7 +222,7 @@ BEGIN
       WHERE o.company_id = p_company_id AND o.energy_direction = 'consumption' AND o.is_public AND o.published_at IS NOT NULL),
     'contracts', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'number', k.contract_number, 'status', k.status) ORDER BY k.created_at DESC, k.id), '[]'::jsonb)
       FROM public.customer_contracts k
-      WHERE k.company_id = p_company_id AND k.customer_id = v_point.customer_id AND k.metering_point_id = v_point.id
+      WHERE k.company_id = p_company_id AND k.customer_id = v_customer AND k.metering_point_id = v_point.id
         AND k.status IN ('signed', 'active')),
     'case', CASE WHEN v_case.id IS NULL THEN NULL ELSE jsonb_build_object('id', v_case.id, 'customerId', v_case.customer_id,
       'status', v_case.status, 'priority', v_case.priority, 'title', v_case.title, 'nextAction', v_case.next_action,
@@ -480,6 +483,35 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
     p_actor_user_id
 $$;
 
+-- Mottagen Z04A från 2027-07-01 är nätets anmälan till sistahandsleverantören (PRODAT 27.A §2.1).
+-- Paragraf, dag och ansvarig framgår inte av meddelandet. En person registrerar därför ärendet.
+CREATE FUNCTION public.gridex_last_resort_notice_task_v1(p_company_id uuid, p_message_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_message public.ediel_messages%rowtype;
+  v_id uuid;
+BEGIN
+  SELECT * INTO v_message FROM public.ediel_messages m WHERE m.id = p_message_id AND m.company_id = p_company_id
+    AND m.direction = 'inbound' AND m.message_family = 'PRODAT' AND m.message_code = 'Z04';
+  IF NOT FOUND THEN RAISE EXCEPTION 'last_resort_message_not_in_company' USING ERRCODE = '42501'; END IF;
+  IF (coalesce(v_message.message_received_at, v_message.created_at) AT TIME ZONE 'Europe/Stockholm')::date < DATE '2027-07-01' THEN
+    RETURN 'not_applicable';
+  END IF;
+  IF EXISTS (SELECT FROM public.customer_cases c WHERE c.company_id = p_company_id
+    AND c.source_ediel_message_id = p_message_id AND c.source_business_process = 'last_resort_supply') THEN
+    RETURN 'registered';
+  END IF;
+  INSERT INTO public.customer_operation_tasks (company_id, customer_id, site_id, metering_point_id, task_type, status, priority, title, description, metadata)
+  VALUES (p_company_id, v_message.customer_id, v_message.site_id, v_message.metering_point_id, 'last_resort_notice', 'open', 'critical',
+    'Registrera anmälan om sistahandsleverans',
+    'Nätet har skickat ett Z04A. Kontrollera anmälan och registrera ett ärende så snart som möjligt. Övertagandet och informationen till kunden följs i ärendet.',
+    jsonb_build_object('createdBy', 'last_resort_supply', 'lastResortTaskKey', 'notice:' || p_message_id, 'lastResortMessageId', p_message_id))
+  ON CONFLICT (company_id, ((metadata ->> 'lastResortTaskKey'))) WHERE (metadata ->> 'lastResortTaskKey') IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  RETURN CASE WHEN v_id IS NULL THEN 'existing' ELSE 'created' END;
+END
+$$;
+
 CREATE FUNCTION public.gridex_last_resort_open_case_v1(p_company_id uuid, p_actor_user_id uuid, p_case jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -542,6 +574,8 @@ BEGIN
       AND (c.metadata #>> '{lastResort,close,outcome}') IS DISTINCT FROM 'withdrawn';
     RETURN jsonb_build_object('status', 'existing', 'caseId', v_case.id);
   END IF;
+  UPDATE public.customer_operation_tasks t SET status = 'done', resolved_at = now(), updated_at = now(), updated_by = p_actor_user_id
+    WHERE t.company_id = p_company_id AND t.metadata ->> 'lastResortTaskKey' = 'notice:' || v_message AND t.status IN ('open', 'in_progress', 'blocked');
   PERFORM public.gridex_last_resort_sync_tasks_v1(v_case, v_tasks, p_actor_user_id);
   PERFORM public.gridex_last_resort_event_v1(v_case, 'last_resort_opened', 'Ärendet registrerades och prövades.', p_actor_user_id);
   RETURN jsonb_build_object('status', 'created', 'caseId', v_case.id);
@@ -654,11 +688,13 @@ REVOKE ALL ON FUNCTION public.gridex_last_resort_event_v1(public.customer_cases,
 REVOKE ALL ON FUNCTION public.gridex_last_resort_read_v1(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_last_resort_register_source_v1(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_last_resort_review_source_v1(uuid, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_last_resort_notice_task_v1(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_last_resort_open_case_v1(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_last_resort_update_case_v1(uuid, uuid, uuid, integer, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_last_resort_read_v1(uuid, uuid, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_last_resort_register_source_v1(uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_last_resort_review_source_v1(uuid, uuid, uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_last_resort_notice_task_v1(uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_last_resort_open_case_v1(uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_last_resort_update_case_v1(uuid, uuid, uuid, integer, jsonb) TO service_role;
 

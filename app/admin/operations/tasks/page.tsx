@@ -49,7 +49,7 @@ function taskTypeLabel(value: string): string {
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
    last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
-   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning',
+   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
  }
  return labels[value] ?? 'Uppgift att följa upp'
 }
@@ -90,6 +90,12 @@ function lastResortCaseId(task: CustomerOperationTaskRow): string | null {
 
 function LastResortCaseLink({ id }: { id: string | null }) {
  return <Link href={`/admin/ediel/last-resort/${id}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna ärendet</Link>
+}
+
+function LastResortNoticeLink({ task }: { task: CustomerOperationTaskRow }) {
+ const id = task.task_type === 'last_resort_notice' && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
+ if (typeof id !== 'string') return null
+ return <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Registrera ärende</Link>
 }
 
 function ActionButton({
@@ -459,6 +465,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
+ <LastResortNoticeLink task={task} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
@@ -685,6 +692,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
+ <LastResortNoticeLink task={task} />
  {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}

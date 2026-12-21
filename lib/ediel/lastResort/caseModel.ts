@@ -178,6 +178,16 @@ function covers(source: AreaSource, day: string) {
   return source.validFrom <= day && day < (source.validUntil ?? OPEN_ENDED)
 }
 
+/**
+ * Nätområdet att pröva mot. Ärendets sparade nätområde gäller så länge det stämmer med en koppling
+ * för händelsedagen, så att ett senare nätområdesbyte inte ändrar en gammal händelse. Annars gäller
+ * anläggningens nuvarande uppgift, som kan ha rättats sedan ärendet registrerades.
+ */
+export function gridAreaForEvent(state: Pick<LastResortState, 'gridAreaCode' | 'environment' | 'day'>, context: LastResortContext) {
+  const confirmed = context.links.some(link => link.environment === state.environment && covers(link, state.day) && link.gridAreaCode === state.gridAreaCode)
+  return confirmed ? state.gridAreaCode : context.point.gridAreaCode
+}
+
 /** Dagarna då erbjudandet ingick i det marknadsförda utbudet. Den dag det stängdes räknas inte in. */
 export function marketedPeriod(offer: MarketedOffer): { from: string; untilExclusive: string } {
   const published = stockholmDateForInstant(offer.publishedAt)
