@@ -144,7 +144,12 @@ export function publicWebsiteCustomerApplicationData(
     if (Object.prototype.hasOwnProperty.call(input, key)) output[key] = input[key] ?? null
   }
   // The applicant is not proven to be the customer the application was linked to.
-  if (storedCustomerDetailsWithheld(input)) output.customer_number = null
+  // The contract number contains the customer number.
+  const withheld = storedCustomerDetailsWithheld(input)
+  if (withheld) {
+    output.customer_number = null
+    output.contract_number = null
+  }
   for (const key of PUBLIC_ARRAY_FIELDS) {
     output[key] = publicStringArray(input[key])
   }
@@ -169,7 +174,7 @@ export function publicWebsiteCustomerApplicationData(
   output.checkout = buildTenantCheckoutResult({
     applicationNumber: input.application_number,
     applicationStatus: input.status,
-    contractNumber: input.contract_number,
+    contractNumber: withheld ? null : input.contract_number,
     contractStatus: input.contract_status,
     signedAt: input.signed_at,
     withdrawalDeadlineAt: input.withdrawal_deadline_at,

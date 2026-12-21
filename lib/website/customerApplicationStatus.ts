@@ -1,7 +1,7 @@
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
-import { storedCustomerDetailsWithheld } from '@/lib/website/portalAccessState'
+import { applicationDetailsWithheld } from '@/lib/website/portalAccess'
 import type { Database } from '@/supabase/database.types'
 
 type JsonRecord = Record<string, unknown>
@@ -375,7 +375,7 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   const workflow: WorkflowRow | null = tenantWorkflows[0] ?? null
 
   const jobFields = 'id,status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at,first_blocker_code:result->blockers->0->>code'
-  const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook] = await Promise.all([
+  const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook, withheld] = await Promise.all([
     loadLinkedWebsiteSwitch(application).catch(error => assertQuery({ data: null, error }, 'leverantörsbyte')),
     loadCorrelatedSupply(application),
     application.contract_id
@@ -389,6 +389,10 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     // API-144: read the newest window so the latest outcome is never cut off.
     supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).eq('metadata->>application_id', application.id).contains('metadata', { application_id: application.id }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
     input.includeWebhookDiagnostics === false ? null : loadWebhookSummary(input.companyId, application.id),
+    // Without a customer there are no numbers to withhold.
+    application.customer_id
+      ? applicationDetailsWithheld({ companyId: input.companyId, applicationId: application.id, answer: application.response_payload })
+      : true,
   ])
 
   const contract = assertQuery(contractResult as QueryResult<JsonRecord>, 'kundavtal') ?? {}
@@ -428,7 +432,8 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   const checkout = buildTenantCheckoutResult({
     applicationNumber: application.application_number,
     applicationStatus: externalStatus,
-    contractNumber: contract.contract_number,
+    // The contract number contains the customer number.
+    contractNumber: withheld ? null : contract.contract_number,
     contractStatus: contract.status,
     signedAt: contract.signed_at,
     withdrawalDeadlineAt: contract.withdrawal_deadline_at,
@@ -444,8 +449,8 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     application_number: application.application_number,
     status: externalStatus,
     stage: workflowState ?? clean(job?.status) ?? clean(application.status) ?? 'processing',
-    customer_number: storedCustomerDetailsWithheld(response) ? null : clean(application.customer_number) ?? clean(response.customer_number),
-    contract_number: clean(contract.contract_number),
+    customer_number: withheld ? null : clean(application.customer_number) ?? clean(response.customer_number),
+    contract_number: withheld ? null : clean(contract.contract_number),
     contract_status: clean(contract.status),
     signed_at: clean(contract.signed_at),
     withdrawal_deadline_at: clean(contract.withdrawal_deadline_at),

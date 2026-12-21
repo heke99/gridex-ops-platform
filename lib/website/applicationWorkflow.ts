@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { isSchemaError } from '@/lib/http/apiError'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { applicationDetailsWithheld } from '@/lib/website/portalAccess'
 
 export type CustomerApplicationWorkflowState =
   | 'received'
@@ -64,6 +65,7 @@ type ApplicationTransitionProjection = {
   external_customer_id?: unknown
   status?: unknown
   next_step?: unknown
+  response_payload?: Record<string, unknown> | null
 }
 
 async function emitCustomerApplicationTransitionEvents(input: {
@@ -79,7 +81,7 @@ async function emitCustomerApplicationTransitionEvents(input: {
 }) {
   const { data, error } = await supabaseService
     .from('website_customer_applications')
-    .select('application_number,customer_id,customer_number,contract_number,external_customer_id,status,next_step')
+    .select('application_number,customer_id,customer_number,contract_number,external_customer_id,status,next_step,response_payload')
     .eq('company_id', input.companyId)
     .eq('id', input.applicationId)
     .single()
@@ -92,13 +94,14 @@ async function emitCustomerApplicationTransitionEvents(input: {
 
   const application = (data ?? {}) as ApplicationTransitionProjection
   const applicationNumber = clean(application.application_number)
+  const withheld = await applicationDetailsWithheld({ companyId: input.companyId, applicationId: input.applicationId, answer: application.response_payload })
   const transitionReference = input.idempotencyKey ?? `${input.eventCode}:${input.state}:v${input.workflowVersion}`
   const payload = {
     ...input.snapshotPatch,
     application_number: applicationNumber,
-    customer_number: clean(application.customer_number),
+    customer_number: withheld ? null : clean(application.customer_number),
     customer_reference: clean(application.external_customer_id),
-    contract_number: clean(application.contract_number),
+    contract_number: withheld ? null : clean(application.contract_number),
     status: ['failed', 'cancelled', 'validation_failed', 'switch_rejected'].includes(input.state)
       ? 'failed'
       : ['completed', 'supply_active'].includes(input.state)
