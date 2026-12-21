@@ -75,6 +75,8 @@ export type MeteringValueRow = {
   source_transaction_reference?: string | null
   source_line_reference?: string | null
   source_ediel_message_id?: string | null
+  /** PROV.A29: actual report instant with source, never received/created time. */
+  report_time?: { reported_at: string; source: string; source_reference: string } | null
   canonical_dedupe_key?: string | null
   is_current?: boolean | null
   previous_value_id?: string | null

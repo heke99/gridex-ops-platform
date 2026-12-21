@@ -30,6 +30,35 @@ function validDay(value: string) {
   try { return strictIsoDate(value) === value && value >= '2026-01-01' } catch { return false }
 }
 
+// C01/C05. The complaint and the out-of-court resolution, and the exception for each,
+// are assessed separately. Either one still active blocks on its own.
+export function disputeExceptions(facts: Pick<ConsumerReview, 'complaint' | 'resolution'
+  | 'complaintAbuseEstablished' | 'resolutionAbuseEstablished'>) {
+  return {
+    complaintClear: facts.complaint === 'none' || facts.complaint === 'answered'
+      || (facts.complaint === 'unanswered' && facts.complaintAbuseEstablished === true),
+    resolutionClear: facts.resolution === 'none' || facts.resolution === 'closed'
+      || (facts.resolution === 'pending' && facts.resolutionAbuseEstablished === true),
+  }
+}
+
+// C02/C06. Each failed condition of the documented individual assessment, in order:
+// materiality, an individually reasonable period, no correction, the period has run
+// out before the assessment day (not on the last day), and the separate harm test.
+export function remedyFailures(facts: Pick<ConsumerReview, 'material' | 'individualPeriodVerified' | 'remedied'
+  | 'requestedOn' | 'remedyBy' | 'seriousHarmRisk' | 'harmExceptionEstablished'>, on: string): string[] {
+  const failures: string[] = []
+  if (facts.material !== true) failures.push('vasentlighet_ej_styrkt')
+  if (facts.individualPeriodVerified !== true || !validDay(facts.requestedOn) || !validDay(facts.remedyBy)
+    || facts.requestedOn > facts.remedyBy) failures.push('skalig_tid_ej_styrkt')
+  if (facts.remedied !== false) failures.push('rattelse_ej_utesluten')
+  if (validDay(facts.remedyBy) && facts.remedyBy >= on) failures.push('rattelsetid_ej_utgangen')
+  if (!(facts.seriousHarmRisk === false || (facts.seriousHarmRisk === true && facts.harmExceptionEstablished === true))) {
+    failures.push('skaderisk')
+  }
+  return failures
+}
+
 // C01–08. Internal triage only. An expired period never authorizes an action.
 export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerReview | null) {
   const change = '2027-01-01'
@@ -40,19 +69,11 @@ export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerRev
     || !keys.every(key => present(scope[key]) && scope[key] === facts.scope?.[key])
     || !/^\d{4}$/.test(scope.municipality)) return result('basis')
 
-  const complaintClear = facts.complaint === 'none' || facts.complaint === 'answered'
-    || (facts.complaint === 'unanswered' && facts.complaintAbuseEstablished === true)
-  const resolutionClear = facts.resolution === 'none' || facts.resolution === 'closed'
-    || (facts.resolution === 'pending' && facts.resolutionAbuseEstablished === true)
+  const { complaintClear, resolutionClear } = disputeExceptions(facts)
   if (!complaintClear || !resolutionClear) return result(actionRule)
 
   const remedyRule = facts.requestedOn < change ? 'C02' : 'C06'
-  if (facts.material !== true || facts.individualPeriodVerified !== true || facts.remedied !== false
-    || !validDay(facts.requestedOn) || !validDay(facts.remedyBy)
-    || facts.requestedOn > facts.remedyBy || facts.remedyBy >= on
-    || !(facts.seriousHarmRisk === false || (facts.seriousHarmRisk === true && facts.harmExceptionEstablished === true))) {
-    return result(remedyRule)
-  }
+  if (remedyFailures(facts, on).length) return result(remedyRule)
   if (facts.cause === 'other') {
     return result(remedyRule, facts.firstWarning === true && facts.payment === null ? 'manual_review' : 'held')
   }
