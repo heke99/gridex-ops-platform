@@ -420,6 +420,41 @@ it.each([
   expect(commands[0].underlay.readiness_status).toBe(held ? 'blocked' : 'ready')
 })
 
+// QB25 P1: a mixed contract's fixed share follows the same rule. Only that contract is held; a
+// contract without a binding or without a fixed share in the same run is billed as usual.
+it('holds only the renewing mixed contract with a fixed share after its binding end, not the run', async () => {
+  seedEngine(true)
+  const bases = (weights: { spot: number; fixed?: number; portfolio?: number }) => Object.entries(weights).map(([source_type, weight_percent]) => ({ source_type, weight_percent }))
+  const cases = [
+    { n: 0, binding: 12, weights: { spot: 40, fixed: 60 }, held: true },
+    { n: 1, binding: 12, weights: { spot: 40, portfolio: 60 }, held: false },
+    { n: 2, binding: 0, weights: { spot: 40, fixed: 60 }, held: false },
+    { n: 3, binding: 24, weights: { spot: 40, fixed: 60 }, held: false },
+  ]
+  const [contract] = tables.customer_contracts, [snapshot] = tables.contract_price_snapshots, [period] = tables.customer_supply_periods
+  tables.customer_contracts = cases.map(({ n, binding }) => ({
+    ...contract, id: uuid(200 + n), metering_point_id: uuid(210 + n), contract_type: 'mixed', starts_at: '2025-09-01', confirmed_start_date: '2025-09-01', binding_months: binding,
+  }))
+  tables.contract_price_snapshots = cases.map(({ n, weights }) => ({
+    ...snapshot, id: uuid(220 + n), contract_id: uuid(200 + n), pricing_model: 'mixed', valid_from: '2025-09-01', base_price_components_snapshot: bases(weights),
+  }))
+  tables.customer_supply_periods = cases.map(({ n }) => ({
+    ...period, id: uuid(230 + n), contract_id: uuid(200 + n), metering_point_id: uuid(210 + n), start_date: '2025-09-01',
+  }))
+  tables.normalized_metering_values = cases.map(({ n }) => ({
+    ...meteringValue, id: uuid(240 + n), metering_point_id: uuid(210 + n), supply_period_id: uuid(230 + n),
+  }))
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+  const commands = rpcCalls.filter(c => c.fn === 'gridex_store_billing_underlay_batch')
+    .flatMap(c => c.args.p_commands as Array<{ underlay: Row }>)
+  expect(Object.fromEntries(commands.map(({ underlay }) => [underlay.contract_id, underlay.readiness_status])))
+    .toEqual(Object.fromEntries(cases.map(({ n, held }) => [uuid(200 + n), held ? 'blocked' : 'ready'])))
+  const held = commands.find(({ underlay }) => underlay.contract_id === uuid(200))
+  expect(JSON.stringify(held?.underlay.readiness_issues)).toContain('fixed_price_binding_ended')
+  expect(result).toMatchObject({ readyForPricing: 3, needsReview: 1 })
+})
+
 function priceConflict(details: string | null) {
   return { code: 'PT409', message: 'billing_price_timeline_changed', details }
 }

@@ -44,7 +44,11 @@ describe('notice facts', () => {
   it('renewing variable price: same terms tills vidare, the contract notice period, no break fee, free switching', () => {
     const f = facts(noticeRow(), 'binding_end_notice')
     expect(f.priceModel).toBe('same_terms')
-    expect(f.termEndDate).toBe('1 mars 2027')
+    expect(f.termEndDate).toBe('28 februari 2027')
+    // The same last bound day as the agreement prints; the contract runs on from the day after.
+    expect(f.variables.term_end_date).toBe('28 februari 2027')
+    expect(f.variables.term_end_text).toContain('löper ut 28 februari 2027')
+    expect(f.variables.binding_text).toContain('löper ut 28 februari 2027')
     expect(f.variables.after_term_text).toContain('tills vidare från och med 1 mars 2027, med samma elavtal och samma prisvillkor och utan ny bindningstid')
     expect(f.variables.price_after_term).toBe('Samma prisvillkor som i dag: 49 kr/mån; 6 öre/kWh spotpåslag. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
     expect(f.variables.notice_period_text).toMatch(/^1 månad\. /)
@@ -71,7 +75,7 @@ describe('notice facts', () => {
     const after = facts(row, 'renewal_confirmation', CONTACT, lockedPrice())
     expect(after.variables.termination_text).not.toContain('brytavgift tas ut enligt')
     expect(after.variables.termination_text).toContain('ingen bindningstid längre, så ingen brytavgift')
-    expect(after.variables.binding_text).toContain('löpte ut 1 mars 2027')
+    expect(after.variables.binding_text).toContain('löpte ut 28 februari 2027')
   })
 
   it('fixed term: supply continues the day after the last day as the follow-on product', () => {

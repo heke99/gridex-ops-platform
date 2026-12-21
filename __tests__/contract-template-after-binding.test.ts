@@ -20,8 +20,14 @@ function renewing(productKey: (typeof CASES)[number][0], kind: 'private' | 'busi
   return buildContractDocumentValues(facts, { issuedAt: ISSUED_AT })
 }
 
-function textOf(productKey: (typeof CASES)[number][0], kind: 'private' | 'business', bindingMonths: number | null = 24): string {
-  const built = renewing(productKey, kind, bindingMonths)
+/** A fixed term: the contract store ends it on endsOn, without automatic renewal. */
+function ending(productKey: (typeof CASES)[number][0], kind: 'private' | 'business') {
+  const facts = syntheticFacts(productKey, kind)
+  Object.assign(facts.contract, { termKind: 'tidsbestamt', bindingMonths: 24, automaticRenewal: false, endsOn: '2029-02-28' })
+  return buildContractDocumentValues(facts, { issuedAt: ISSUED_AT })
+}
+
+function textOf(productKey: (typeof CASES)[number][0], kind: 'private' | 'business', bindingMonths: number | null = 24, built = renewing(productKey, kind, bindingMonths)): string {
   expect(built.missing).toEqual([])
   const doc = renderContractDocument({ template: templateInput(starterSource(productKey, kind), productKey, kind), values: built.values, issuedAt: ISSUED_AT })
   const text = (nodes: readonly { text: string }[]) => nodes.map((node) => node.text).join('')
@@ -38,7 +44,9 @@ describe('R12: vad som gäller efter bindningstiden', () => {
   it.each(CASES)('%s/%s: ett avtal som löper vidare efter bindningen går att skicka och visar bindningen', (productKey, kind) => {
     const text = textOf(productKey, kind)
     expect(text).toContain('Bindningstid | 24 månader')
-    expect(text).toContain('Bindningstidens slut | 1 mars 2029')
+    // Start 1 March 2027: the last bound day is 28 February 2029; the new price applies from 1 March.
+    expect(text).toContain('Bindningstidens slut | 28 februari 2029')
+    expect(text).not.toContain('1 mars 2029')
   })
 
   it.each(CASES)('%s/%s: nytt fast pris automatiskt, besked i förväg och rätt att avsluta utan avgift', (productKey, kind) => {
@@ -68,5 +76,45 @@ describe('R12: vad som gäller efter bindningstiden', () => {
     const built = renewing('fastpris', 'private', null)
     expect(() => renderContractDocument({ template: templateInput(starterSource('fastpris', 'private'), 'fastpris', 'private'), values: built.values, issuedAt: ISSUED_AT }))
       .toThrow(/bindningstid/)
+  })
+})
+
+describe('QB25 P2: ett fastprisavtal utan automatisk förlängning beskrivs som ett avtal som upphör', () => {
+  it.each(CASES)('%s/%s: avtalet upphör på slutdatumet och lovar inget om vad som följer', (productKey, kind) => {
+    const text = textOf(productKey, kind, 24, ending(productKey, kind))
+    expect(text).toContain('Bindningstidens slut | 28 februari 2029')
+    expect(text).toContain('Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.')
+    expect(text).toContain('Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt.')
+    expect(text).toContain('Meddelandet anger vilken dag avtalet upphör.')
+    expect(text).not.toMatch(/tills vidare|fortsätter avtalet|nytt fast elpris|fastprisprodukt|efter bindningstidens slut(?: enligt avsnitt 5\.2)?,? utgår/i)
+    expect(text).not.toMatch(/får därefter|får .* justera/)
+  })
+
+  it.each(CASES)('%s/%s: ett avtal som löper vidare säger inte att det upphör', (productKey, kind) => {
+    expect(textOf(productKey, kind)).not.toMatch(/Avtalet upphör vid bindningstidens slut|till och med bindningstidens slut enligt avsnitt 2/)
+  })
+
+  it.each([['private'], ['business']] as const)('mixpris fast %s utan bindningstid behåller texten om tills vidare', (kind) => {
+    const text = textOf('mixpris_fast', kind, null)
+    expect(text).toContain('Avtalet gäller tills vidare.')
+    expect(text).not.toContain('Avtalet upphör vid bindningstidens slut')
+  })
+
+  it('en sparad mall utan avsnittet nekas för ett avtal som upphör, men fungerar för ett som löper vidare', () => {
+    const old = starterSource('fastpris', 'private')
+      .replace(/\{\{#om upphor_vid_slutdatum\}\}\n[\s\S]*?\n\{\{\/om\}\}\n/g, '')
+      .replace(/\{\{#om loper_vidare\}\}\n([\s\S]*?)\n\{\{\/om\}\}\n/g, '$1\n')
+    expect(old).not.toMatch(/upphor_vid_slutdatum|loper_vidare/)
+    const render = (values: ReturnType<typeof ending>['values']) =>
+      renderContractDocument({ template: templateInput(old, 'fastpris', 'private'), values, issuedAt: ISSUED_AT })
+    expect(() => render(ending('fastpris', 'private').values)).toThrow(/upphör .*upphor_vid_slutdatum/)
+    expect(render(renewing('fastpris', 'private').values).conditions.loper_vidare).toBe(true)
+  })
+
+  it('ett avtal med slutdatum utan uppgift om det upphör nekas i stället för att gissas', () => {
+    const built = ending('fastpris', 'private')
+    built.values.avtal.upphor_vid_slut = null
+    expect(() => renderContractDocument({ template: templateInput(starterSource('fastpris', 'private'), 'fastpris', 'private'), values: built.values, issuedAt: ISSUED_AT }))
+      .toThrow(/om avtalet upphör/)
   })
 })

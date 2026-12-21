@@ -73,7 +73,7 @@ describe('runner: send, hold, task or skip', () => {
     expect(result).toEqual({ scanned: 1, sent: 1, held: 0, manual: 0, cancelled: 2, failed: 0, receipts: 0 })
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ kind: 'binding_end_notice', to: 'faktura.anna@example.invalid', termEndOn: '2027-03-01', actorUserId: null })
-    expect(sent[0].variables.term_end_date).toBe('1 mars 2027')
+    expect(sent[0].variables.term_end_date).toBe('28 februari 2027')
     expect(recorded).toEqual([expect.objectContaining({ status: 'sent', channel: 'email', communicationLogId: 'log-101-binding_end_notice',
       details: expect.objectContaining({ channel_evidence: 'price_snapshot.invoice_delivery_method=email', price_model: 'same_terms', reasons: [] }) })])
     expect(closed).toEqual([[dueRow().company_id, 'task-old']])

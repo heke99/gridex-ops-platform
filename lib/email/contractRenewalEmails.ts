@@ -169,13 +169,13 @@ export const CONTRACT_END_INFORMATION_VARIABLE_CONTRACT = {
 } as const
 
 export const CONTRACT_RENEWAL_SAMPLE_VARIABLES: Record<(typeof CONTRACT_RENEWAL_TEMPLATE_VARIABLES)[number], string> = {
-  term_end_date: '1 mars 2027',
-  term_end_text: 'bindningstiden för ditt elavtal Rörligt elavtal (AV-100001) löper ut 1 mars 2027.',
+  term_end_date: '28 februari 2027',
+  term_end_text: 'bindningstiden för ditt elavtal Rörligt elavtal (AV-100001) löper ut 28 februari 2027.',
   contract_form_text: 'Rörligt elpris (månadspris) med 12 månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare.',
-  binding_text: '12 månader. Bindningstiden löper ut 1 mars 2027.',
+  binding_text: '12 månader. Bindningstiden löper ut 28 februari 2027.',
   after_term_text: 'Om du inte säger upp avtalet fortsätter det att gälla tills vidare från och med 1 mars 2027, med samma elavtal och samma prisvillkor och utan ny bindningstid.',
   price_after_term: 'Samma prisvillkor som i dag: Månadsavgift: 49 kr/mån exkl. moms; Påslag: 6 öre/kWh exkl. moms. Moms (25 %) tillkommer.',
   notice_period_text: '1 månad. Säger du upp avtalet upphör det när uppsägningstiden har gått, tidigast när bindningstiden löper ut.',
   termination_text: 'Vill du inte fortsätta med avtalet kan du säga upp det eller välja ett annat elavtal, hos oss eller hos en annan elleverantör. Säg upp avtalet genom att kontakta oss: e-post support@example.invalid. Det är kostnadsfritt för konsumenter och små företag att byta elleverantör. Avtalet har inget fast pris, så ingen brytavgift tas ut.',
-  terms_summary_text: 'Elavtal: Rörligt elavtal (AV-100001). Avtalsform: rörligt elpris (månadspris), tills vidare efter bindningstiden. Bindningstid: 12 månader, löper ut 1 mars 2027. Uppsägningstid: 1 månad. Pris: månadsavgift 49 kr/mån och påslag 6 öre/kWh, exkl. moms.',
+  terms_summary_text: 'Elavtal: Rörligt elavtal (AV-100001). Avtalsform: rörligt elpris (månadspris), tills vidare efter bindningstiden. Bindningstid: 12 månader, löper ut 28 februari 2027. Uppsägningstid: 1 månad. Pris: månadsavgift 49 kr/mån och påslag 6 öre/kWh, exkl. moms.',
 }

@@ -227,6 +227,7 @@ Den rörliga prisandelen kan medföra såväl högre som lägre elhandelskostnad
 
 Vid avtal med bindningstid gäller det fasta elpriset, avtalade andelar, fasta påslag och månadsavgifter under hela bindningstiden.
 
+{{#om loper_vidare}}
 Vid avtal utan bindningstid gäller det fasta elpriset under de första tolv månaderna från leveransstart.
 
 Därefter får {{bolag.kortnamn}} justera den fasta prisdelen vid respektive årsdag utifrån dokumenterade förändringar i kostnaden för motsvarande tolv månaders prissäkring inom aktuellt elområde.
@@ -234,6 +235,7 @@ Därefter får {{bolag.kortnamn}} justera den fasta prisdelen vid respektive år
 Om ändring inte meddelas i föreskriven tid fortsätter tidigare fastpris att gälla ytterligare en tolvmånadersperiod.
 
 Vid avtal utan bindningstid, och efter bindningstidens slut, får {{bolag.kortnamn}} justera påslaget på den rörliga prisandelen och månadsavgiften med anledning av förändrade inköpskostnader, administrativa kostnader, finansieringskostnader, balansansvar, myndighetsbeslut eller andra kostnadsförändringar som inte redan har beaktats genom övriga priskomponenter.
+{{/om}}
 
 Ändrade priser och avgifter framgår av nästkommande faktura avseende berörd leveransperiod.
 
@@ -253,6 +255,7 @@ Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 
 ### 5.2 Bindningstid och bindningstidens slut
 
+{{#om loper_vidare}}
 Avtalet gäller tills vidare. Det kan tecknas utan bindningstid eller med en bindningstid på 12 eller 24 månader, som då anges i avsnitt 2. Styckena nedan gäller avtal med bindningstid.
 
 {{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya fasta elpriset för den fasta andelen och Kundens rätt att avsluta avtalet utan avgift.
@@ -264,6 +267,16 @@ Det tidigare fasta elpriset gäller inte efter bindningstidens slut.
 Den fasta och den rörliga andelen, påslaget och månadsavgiften ändras inte av att bindningstiden går ut.
 
 Ingen ny bindningstid uppstår. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
+{{/om}}
+{{#om upphor_vid_slutdatum}}
+Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.
+
+Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt. Ingen ny bindningstid uppstår.
+
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan avtalet upphör. Meddelandet anger vilken dag avtalet upphör.
+
+Det fasta elpriset för den fasta andelen gäller inte efter bindningstidens slut.
+{{/om}}
 
 ### 5.3 Uppsägning
 
@@ -271,7 +284,9 @@ Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}
 
 Ett tidigare genomfört leverantörsbyte eller definitivt upphörande av Kundens uttag beaktas enligt tillämplig lagstiftning.
 
+{{#om loper_vidare}}
 Vid avtal utan bindningstid, och efter bindningstidens slut, utgår ingen särskild uppsägningsavgift.
+{{/om}}
 
 Vid förtida upphörande under bindningstiden gäller avsnitt 5.4.
 

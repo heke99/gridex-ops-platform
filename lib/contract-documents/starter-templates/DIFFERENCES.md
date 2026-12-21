@@ -94,8 +94,11 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
 8. **Avtalstid är villkorad.** Där källan hade "Avtalstid XXX" visar mallen "Tills vidare"
    (`{{#om tillsvidare}}`) eller "{{avtal.bindning_manader}} månader" och avtalets slutdatum
    (`{{#om tidsbestamt}}`). Raden "Avtalets slutdatum" visas bara för tidsbestämda avtal.
-   Fastpris och Mixpris Fast visar i stället "Bindningstid" och "Bindningstidens slut", eftersom
-   avtalet löper vidare efter bindningstiden (se avsnitt 5 och 6).
+   Fastpris och Mixpris Fast visar i stället "Bindningstid" och "Bindningstidens slut", som är den
+   sista bundna dagen. Texten om vad som händer sedan är villkorad: ett avtal som förlängs
+   automatiskt löper vidare (`{{#om loper_vidare}}`), ett avtal utan automatisk förlängning upphör på
+   slutdatumet (`{{#om upphor_vid_slutdatum}}`). För ett avtal som upphör säger mallen inget om vad
+   som följer (öppen ägarfråga Ä5; **ny text – granskas av ägaren**).
 9. **Frivilliga kunduppgifter är villkorade.** Kundens telefon (`kund_telefon`), avvikande
    fakturaadress (`faktura_avvikande`) och beräknad årsförbrukning (`arsforbrukning`) visas
    bara när de finns. Validering kräver att frivilliga fält står inom sitt villkor.

@@ -61,7 +61,7 @@ describe('sample values', () => {
         for (const campaign of [false, true]) {
           for (const timeLimited of [false, true]) {
             for (const phone of [false, true]) {
-              const requested: ContractTemplateSampleToggles = { customer, campaign, timeLimited, phone }
+              const requested: ContractTemplateSampleToggles = { customer, campaign, timeLimited, endsAtTerm: timeLimited && campaign, phone }
               const result = renderContractTemplateHtmlPreview({ sourceText, productKey, customerKind, toggles: requested, now: NOW })
               const label = `${productKey}.${customerKind} ${JSON.stringify(requested)}`
               expect(result.ok, label).toBe(true)
@@ -92,7 +92,7 @@ describe('sample values', () => {
   })
 
   it('round-trip the toggles through query parameters', () => {
-    const toggles: ContractTemplateSampleToggles = { customer: 'sole_trader', campaign: true, timeLimited: false, phone: true }
+    const toggles: ContractTemplateSampleToggles = { customer: 'sole_trader', campaign: true, timeLimited: false, endsAtTerm: true, phone: true }
     const params = new URLSearchParams(contractTemplateSampleToggleParams(toggles))
     expect(parseContractTemplateSampleToggles((name) => params.get(name))).toEqual(toggles)
     expect(parseContractTemplateSampleToggles(() => 'okänt')).toEqual({})

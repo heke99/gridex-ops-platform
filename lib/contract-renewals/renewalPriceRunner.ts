@@ -16,6 +16,7 @@
 //      price, no price can be locked: the task says so and nothing changes for the customer.
 // Each contract is isolated: one failure never stops the rest.
 import { createHash } from 'node:crypto'
+import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { stockholmDayEndUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { swedishLongDate } from './facts'
@@ -50,7 +51,7 @@ export function renewalPriceTaskDescription(kind: RenewalPriceTaskKind, row: Ren
   const end = swedishLongDate(row.effective_on)
   const lines = kind === 'choice'
     ? [
-      `Bindningstiden för det fasta priset i ${contractLabel(row)} löper ut ${end}. Avtalet förlängs, men det gamla fasta priset får inte fortsätta.`,
+      `Bindningstiden för det fasta priset i ${contractLabel(row)} löper ut ${swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}. Avtalet förlängs, men det gamla fasta priset får inte fortsätta.`,
       `Välj senast ${swedishLongDate(row.choice_due_by)} på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}):`,
       `(a) nya priser som avtalet automatiskt får från ${end}, eller`,
       `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris.`,

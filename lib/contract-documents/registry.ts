@@ -52,6 +52,8 @@ export function isContractDocumentCustomerKind(value: unknown): value is Contrac
 export const CONTRACT_DOCUMENT_CONDITION_KEYS = [
   'tidsbestamt',
   'tillsvidare',
+  'loper_vidare',
+  'upphor_vid_slutdatum',
   'kampanj',
   'angerratt',
   'enskild_firma',
@@ -70,6 +72,8 @@ export type ContractDocumentConditionKey = (typeof CONTRACT_DOCUMENT_CONDITION_K
 export const CONTRACT_DOCUMENT_CONDITIONS: Readonly<Record<ContractDocumentConditionKey, string>> = Object.freeze({
   tidsbestamt: 'Avtalet är tidsbestämt, eller ett avtal med fast pris som har en bindningstid: avtal.bindning_manader har ett värde.',
   tillsvidare: 'Avtalet gäller tills vidare: avtal.bindning_manader saknar värde.',
+  loper_vidare: 'Avtalet har inget slutdatum: det gäller tills vidare, med eller utan bindningstid, och fortsätter efter en bindningstid.',
+  upphor_vid_slutdatum: 'Avtalet upphör på avtal.slutdatum och förlängs inte automatiskt.',
   kampanj: 'Avtalet har en kampanj eller rabatt: pris.kampanj har ett värde.',
   angerratt: 'Kunden har ångerrätt: en privatperson, eller ett företag som är en enskild firma (enskild näringsidkare).',
   enskild_firma: 'Kunden är ett företag vars organisationsnummer är ägarens personnummer (enskild firma).',

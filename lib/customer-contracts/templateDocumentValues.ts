@@ -44,6 +44,7 @@ import { addVat, formatKronorSwedish, formatFixedSwedish, formatTrimmedSwedish, 
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { ContractDocumentRenderError } from '@/lib/contract-documents/render'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { lastBindingDay } from './contractDocumentTerms'
 import { contractBindingEnd } from './contractTerm'
 import type { ContractDocumentAddress, ContractDocumentAddressParts, ContractDocumentFacts } from './documentFacts'
 
@@ -215,8 +216,10 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   const printsBinding = productKey !== null && kind !== null
     && contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['avtal.bindning_manader'], productKey, kind)
   const runsOnAfterBinding = !timeLimited && printsBinding && (bindingMonths ?? 0) > 0
-  const bindingEndsOn = runsOnAfterBinding
-    ? contractBindingEnd(facts.contract.actualStartOn ?? facts.contract.plannedStartOn, bindingMonths) : null
+  // The template says the price applies "till och med" this day, so it is the last bound day; the
+  // new price applies from the day after (the binding end).
+  const bindingLastDay = runsOnAfterBinding
+    ? lastBindingDay(contractBindingEnd(facts.contract.actualStartOn ?? facts.contract.plannedStartOn, bindingMonths)) : null
   const company = facts.company
   const customer = facts.customer
   const site = facts.site
@@ -260,7 +263,8 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       avtalsdatum: currentStockholmCalendarDate(issuedAt),
       leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
       bindning_manader: timeLimited || runsOnAfterBinding ? bindingMonths : null,
-      slutdatum: timeLimited ? facts.contract.endsOn : bindingEndsOn,
+      slutdatum: timeLimited ? facts.contract.endsOn : bindingLastDay,
+      upphor_vid_slut: timeLimited ? true : runsOnAfterBinding ? false : null,
       uppsagningstid: facts.contract.notice,
       betalningsvillkor: company.paymentTermsDays,
       betalningssatt: company.betalningssatt,

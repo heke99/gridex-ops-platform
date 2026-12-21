@@ -32,6 +32,8 @@ export type ContractTemplateSampleToggles = {
   customer: ContractTemplateSampleCustomer
   campaign: boolean
   timeLimited: boolean
+  /** The time-limited contract ends on its last day instead of running on (templates with {{#om upphor_vid_slutdatum}}). */
+  endsAtTerm: boolean
   phone: boolean
 }
 
@@ -48,6 +50,7 @@ export function defaultContractTemplateSampleToggles(
     customer: customerKind === 'private' ? 'private' : 'company',
     campaign: false,
     timeLimited: productKey === 'fastpris',
+    endsAtTerm: false,
     phone: true,
   }
 }
@@ -93,8 +96,14 @@ export function resolveContractTemplateSampleToggles(input: {
     notes.push('Mallen har inget {{#om tidsbestamt}}-avsnitt, så avtalet visas som tills vidare.')
   }
 
+  const describesEnd = conditions.has('upphor_vid_slutdatum')
+  if (requested.endsAtTerm && timeLimited && !describesEnd) {
+    notes.push('Mallen har inget {{#om upphor_vid_slutdatum}}-avsnitt, så avtalets upphörande kan inte visas.')
+  }
+  const endsAtTerm = requested.endsAtTerm === true && timeLimited && describesEnd
+
   const phone = typeof requested.phone === 'boolean' ? requested.phone : defaults.phone
-  return { toggles: { customer, campaign, timeLimited, phone }, notes }
+  return { toggles: { customer, campaign, timeLimited, endsAtTerm, phone }, notes }
 }
 
 /** Reads toggles from query parameters or form fields; anything else falls back to the defaults. */
@@ -114,9 +123,11 @@ export function parseContractTemplateSampleToggles(
   }
   const campaign = flag('kampanj')
   const timeLimited = flag('tidsbestamt')
+  const endsAtTerm = flag('upphor')
   const phone = flag('telefon')
   if (campaign !== undefined) result.campaign = campaign
   if (timeLimited !== undefined) result.timeLimited = timeLimited
+  if (endsAtTerm !== undefined) result.endsAtTerm = endsAtTerm
   if (phone !== undefined) result.phone = phone
   return result
 }
@@ -127,6 +138,7 @@ export function contractTemplateSampleToggleParams(toggles: ContractTemplateSamp
     kund: toggles.customer,
     kampanj: toggles.campaign ? '1' : '0',
     tidsbestamt: toggles.timeLimited ? '1' : '0',
+    upphor: toggles.endsAtTerm ? '1' : '0',
     telefon: toggles.phone ? '1' : '0',
   }
 }
@@ -221,6 +233,7 @@ export function buildContractTemplateSampleValues(input: {
       leveransstart: deliveryStart,
       bindning_manader: toggles.timeLimited ? termMonths : null,
       slutdatum: toggles.timeLimited ? lastDayAfterMonths(deliveryStart, termMonths) : null,
+      upphor_vid_slut: toggles.timeLimited ? toggles.endsAtTerm : null,
       uppsagningstid: { unit: 'days', days: 30 },
       betalningsvillkor: 30,
       betalningssatt: 'E-faktura eller autogiro',

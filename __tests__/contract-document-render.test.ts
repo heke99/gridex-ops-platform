@@ -296,7 +296,7 @@ describe('renderContractDocument', () => {
 
   it('requires a term and an end date for fastpris', () => {
     const source = PRIVATE_SOURCE
-      .replace('| Påslag | {{pris.paslag}} öre/kWh |', '| Fast elpris | {{pris.fast_elpris}} öre/kWh |\n{{#om tidsbestamt}}\n| Avtalstid | {{avtal.bindning_manader}} månader |\n| Slutdatum | {{avtal.slutdatum}} |\n{{/om}}')
+      .replace('| Påslag | {{pris.paslag}} öre/kWh |', '| Fast elpris | {{pris.fast_elpris}} öre/kWh |\n{{#om tidsbestamt}}\n| Avtalstid | {{avtal.bindning_manader}} månader |\n| Slutdatum | {{avtal.slutdatum}} |\n{{/om}}\n\n{{#om upphor_vid_slutdatum}}\nAvtalet upphör på slutdatumet.\n{{/om}}')
       .replace('[ ] samtycke.kvartspris: Kunden samtycker till kvartspris.', '[ ] bekraftelse.fast_pris: Kunden bekräftar det fasta priset.')
     const values = syntheticValues('fastpris', 'private', { timeLimited: false })
     expect(refusal(() => renderContractDocument({ template: templateInput(source, 'fastpris', 'private'), values, issuedAt: ISSUED_AT })))
@@ -305,6 +305,7 @@ describe('renderContractDocument', () => {
     const doc = renderContractDocument({ template: templateInput(source, 'fastpris', 'private'), values: timed, issuedAt: ISSUED_AT })
     expect(texts(doc)).toContain('Avtalstid | 24 månader')
     expect(texts(doc)).toContain('Slutdatum | 31 januari 2029')
+    expect(texts(doc)).toContain('Avtalet upphör på slutdatumet.')
     expect(texts(doc)).toContain('Fast elpris | 105,50 öre/kWh')
   })
 })

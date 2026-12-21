@@ -149,7 +149,7 @@ describe('daily price step', () => {
 
   it('the company notice names both choices, the deadline, the default and the billing hold', () => {
     const text = renewalPriceTaskDescription('choice', work())
-    expect(text).toContain('löper ut 1 mars 2027')
+    expect(text).toContain('löper ut 28 februari 2027')
     expect(text).toContain('Välj senast 15 december 2026')
     expect(text).toContain('Sista dagen ett pris kan låsas är 31 december 2026')
     expect(text).toContain('(a) nya priser')

@@ -193,10 +193,16 @@ Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 
 ### 5.2 Bindningstid och bindningstidens slut
 
+{{#om loper_vidare}}
 Avtalet gäller tills vidare från leveransstart, med den bindningstid som anges i avsnitt 2.
+{{/om}}
+{{#om upphor_vid_slutdatum}}
+Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.
+{{/om}}
 
 Tillgängliga bindningstider är 12, 24 eller 36 månader. Parterna kan även komma överens om en annan bindningstid, som då anges i avsnitt 2.
 
+{{#om loper_vidare}}
 {{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya fasta elpriset, månadsavgiften och Kundens rätt att avsluta avtalet utan avgift.
 
 Om Kunden inte säger upp avtalet fortsätter avtalet automatiskt att gälla tills vidare med ett nytt fast elpris. Det nya fasta elpriset är antingen ett pris som {{bolag.kortnamn}} bestämmer för avtalet eller priset i {{bolag.kortnamn}} fastprisprodukt för Kundens elområde. Det tillämpas från det att bindningstiden har gått ut.
@@ -204,6 +210,14 @@ Om Kunden inte säger upp avtalet fortsätter avtalet automatiskt att gälla til
 Det tidigare fasta elpriset gäller inte efter bindningstidens slut.
 
 Ingen ny bindningstid uppstår. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
+{{/om}}
+{{#om upphor_vid_slutdatum}}
+Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt. Ingen ny bindningstid uppstår.
+
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan avtalet upphör. Meddelandet anger vilken dag avtalet upphör.
+
+Det fasta elpriset gäller inte efter bindningstidens slut.
+{{/om}}
 
 ### 5.3 Uppsägning
 
@@ -216,7 +230,11 @@ Uppsägning kan lämnas via e-post, telefon eller brev.
 Uppsägning kan lämnas via e-post eller brev.
 {{/om}}
 
-Kunden får avsluta avtalet till bindningstidens slut utan avgift. Efter bindningstidens slut enligt avsnitt 5.2 utgår ingen särskild uppsägningsavgift.
+Kunden får avsluta avtalet till bindningstidens slut utan avgift.
+
+{{#om loper_vidare}}
+Efter bindningstidens slut enligt avsnitt 5.2 utgår ingen särskild uppsägningsavgift.
+{{/om}}
 
 Vid förtida upphörande under bindningstiden gäller avsnitt 5.4.
 

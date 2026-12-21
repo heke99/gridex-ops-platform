@@ -12,6 +12,7 @@ import {
   type RenewalPriceWorkRow,
 } from '@/lib/contract-renewals/renewalPrice'
 import { listFixedPriceProducts, listRenewalPriceWork, readRenewalPriceSettings, type FixedPriceProduct } from '@/lib/contract-renewals/renewalPriceDb'
+import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 import { chooseRenewalPriceAction, updateRenewalPriceSettingsAction } from './actions'
@@ -156,7 +157,7 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
                       <div>{contractLabel(row)}</div>
                       <div className="text-slate-600">Elområde {row.price_area ?? 'okänt'}</div>
                     </td>
-                    <td className="p-2">{swedishLongDate(row.effective_on)}<div className="text-slate-600">Nytt pris gäller från denna dag</div></td>
+                    <td className="p-2">{swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}<div className="text-slate-600">Nytt pris gäller från {swedishLongDate(row.effective_on)}</div></td>
                     <td className="p-2">{swedishLongDate(row.choice_due_by)}<div className="text-slate-600">Standard används {swedishLongDate(row.lock_on)}</div><div className="text-slate-600">Sista dag att välja: {swedishLongDate(row.last_choice_on)}</div></td>
                     <td className="p-2">
                       <div className="font-medium">{statusText(row, today)}</div>
