@@ -200,14 +200,27 @@ describe('decision 3: the upload restarts held work through the unblock', () => 
   })
 
   it('a facility request resumed by the fullmakt is shown', async () => {
-    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], waitsUntil: null }
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [], followupRequestIds: [], facilityWorkScheduled: false, coversSupplierSwitch: true, waitsUntil: null }
     expect((await upload()).message).toContain('Anläggningsuppgifterna begärs nu från nätägaren med fullmakten')
   })
 
-  it('an unsigned fullmakt or one without supplier_switch does not call the unblock', async () => {
+  it('an unsigned fullmakt does not call the unblock', async () => {
     await upload({ signed: false })
-    await upload({ scopes: ['facility_information_lookup'] })
     expect(io.unblockCalls).toEqual([])
+  })
+
+  it('a fullmakt for facility information only also continues held facility work, and staff see that the switch needs its own', async () => {
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [], followupRequestIds: [],
+      facilityWorkScheduled: false, coversSupplierSwitch: false, waitsUntil: null }
+    const result = await upload({ scopes: ['facility_information_lookup'] })
+    expect(io.unblockCalls).toHaveLength(1)
+    expect(result.message).toContain('Fullmakten gäller inte leverantörsbytet, så bytet behöver en egen fullmakt.')
+  })
+
+  it('facility work that waits for a later first valid day is announced', async () => {
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: [], facilityLookupJobIds: [], followupRequestIds: [],
+      facilityWorkScheduled: true, coversSupplierSwitch: true, waitsUntil: '2026-12-27T23:00:00.000Z' }
+    expect((await upload()).message).toContain('begärs automatiskt från nätägaren när fullmakten börjar gälla')
   })
 
   it('binds the fullmakt to a contract of the same company, customer and facility only', async () => {

@@ -389,13 +389,33 @@ export async function isContractOperationallyReadyForSite(input: {
   }
 }
 
-export async function resolveAuthorizationForOperation(input: {
+type AuthorizationResolutionInput = {
   companyId: string
   customerId: string
   siteId: string
   contractId?: string | null
   requiredScope: RequiredAuthorizationOperation
-}): Promise<AuthorizationResolution> {
+}
+
+/** The contract has no usable fullmakt of its own; nothing contradictory was found. */
+const NO_USABLE_CONTRACT_POA_CODES = new Set([
+  'valid_site_authorization_missing', 'authorization_document_missing_for_site', 'authorization_scope_missing',
+])
+
+export async function resolveAuthorizationForOperation(input: AuthorizationResolutionInput): Promise<AuthorizationResolution> {
+  const resolution = await resolveAuthorizationCandidate(input)
+  if (resolution.allowed || !clean(input.contractId) || input.requiredScope !== 'facility_information'
+    || !resolution.blockers.every((blocker) => NO_USABLE_CONTRACT_POA_CODES.has(blocker.code))) return resolution
+  // Owner decision 2026-12-19 (plan 8.1): a fullmakt of the same company and customer
+  // covers all the customer's facilities. Getting facility information does not need a
+  // fullmakt linked to the contract; the rule without a contract then decides. The
+  // supplier switch keeps the contract-bound Z03 gate rule and never comes here.
+  const facilityWide = await resolveAuthorizationCandidate({ ...input, contractId: null })
+  if (!facilityWide.allowed) return resolution
+  return { ...facilityWide, evidence: { ...facilityWide.evidence, contract_id: clean(input.contractId)?.toLowerCase() ?? null, contract_bound: false } }
+}
+
+async function resolveAuthorizationCandidate(input: AuthorizationResolutionInput): Promise<AuthorizationResolution> {
   const companyId = requireUuid(input.companyId, 'company_id')
   const customerId = requireUuid(input.customerId, 'customer_id')
   const siteId = requireUuid(input.siteId, 'customer_site_id')
@@ -536,7 +556,12 @@ export async function resolveAuthorizationForOperation(input: {
   const governingId = clean(governing?.id)
   const rejection = governing ? governingRejection(governing, now, contractBound) : 'no_relevant_power_of_attorney'
   if (!governing || !governingId || rejection) {
-    return denied('valid_site_authorization_missing', 'Giltig site-specifik fullmakt med rätt scope saknas.', {
+    // Staff must see why a valid fullmakt does not help and what to do about it.
+    const unlinked = contractBound && input.requiredScope === 'supplier_switch' && poaRows.some((row) => facilityCoverage(row) !== null
+      && governingRejection(row, now, false) === null && poaAllowsOperation(row, 'supplier_switch'))
+    return denied('valid_site_authorization_missing', unlinked
+      ? 'Kunden har en giltig fullmakt för anläggningen, men den är inte kopplad till avtalet och kan inte användas för leverantörsbytet. Skicka en fullmaktslänk för avtalet från kundkortet.'
+      : 'Giltig site-specifik fullmakt med rätt scope saknas.', {
       governing_power_of_attorney_id: governingId,
       governing_rejection: rejection,
     })

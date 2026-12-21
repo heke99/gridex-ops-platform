@@ -423,6 +423,7 @@ export async function evaluateCustomerIntake(input: {
         companyId: input.companyId,
         customerId: input.customerId,
         siteId,
+        contractId: context.contractId,
         actorUserId: input.actorUserId ?? null,
         source: 'customer_intake_orchestrator',
       })

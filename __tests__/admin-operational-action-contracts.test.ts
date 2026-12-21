@@ -93,6 +93,11 @@ describe('facility request buttons', () => {
     it('uses the stored request company for platform administrators', async () => { s.platform = true; s.requestCompany = 'company-b'; await markFacilityLookupSentManuallyAction(form({ request_id: 'request-b', company_id: 'company-forged', manual_channel: 'phone', note: '  Ringde  ' })); expect(s.manualSent).toHaveBeenCalledWith({ companyId: 'company-b', requestId: 'request-b', actorUserId: 'actor-a', manualChannel: 'phone', note: 'Ringde' }); });
     it('maps invalid manual channels to other', async () => { await markFacilityLookupSentManuallyAction(form({ request_id: 'request-a', manual_channel: 'invalid' })); expect(s.manualSent).toHaveBeenCalledWith(expect.objectContaining({ manualChannel: 'other' })); });
     it('passes the entered facility response through the canonical orchestrator', async () => { await completeFacilityLookupAction(form({ request_id: 'request-a', facility_id: 'facility-a', metering_point_id: 'point-a', grid_area_code: 'NET', price_area_code: 'SE3' })); expect(s.complete).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'company-a', actorUserId: 'actor-a', source: 'manual', facilityId: 'facility-a', meteringPointId: 'point-a', priceAreaCode: 'SE3' })); });
+    it('tells staff that a conflicting facility response was not saved', async () => {
+        s.complete.mockResolvedValue({ ok: false, blockerCode: 'cross_site_identifier_conflict' })
+        const attempt = completeFacilityLookupAction(form({ request_id: 'request-a', facility_id: 'facility-a' })).catch((error: Error) => decodeURIComponent(error.message))
+        expect(await attempt).toMatch(/^redirect:\/admin\/facility-requests\?error=Svaret sparades inte\. Anläggnings-ID i svaret används redan/)
+    })
 });
 describe('billing provider buttons', () => {
     it('uses the selected company and actor and redirects after provider selection', async () => { await expect(selectInvoiceProviderAction(form({ company_id: 'company-forged', provider: 'file_export', environment: 'test' }))).rejects.toThrow('redirect:/admin/billing/integrations?provider=selected'); expect(s.selectProvider).toHaveBeenCalledWith({ companyId: 'company-a', provider: 'file_export', environment: 'test', actorUserId: 'actor-a' }); });

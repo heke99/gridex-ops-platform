@@ -1,5 +1,6 @@
 import { revalidatePath } from 'next/cache'
 import { canMarkFacilityLookupSentManually } from '@/lib/facility/facilityLookupStatus'
+import { facilityConflictMessage } from '@/lib/facility/facilityConflict'
 import { supabaseService } from '@/lib/supabase/service'
 import { emitCustomerProcessEvent, emitFacilityLookupCompletedEvent } from '@/lib/customer-operations/customerProcessEvents'
 import { evaluateAndRunNextCustomerStep } from '@/lib/customer-operations/customerProcessNextStepEngine'
@@ -302,7 +303,7 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
       operationId: completion.operationId ?? text(request.operation_id),
       eventType: 'facility_data.conflict',
       title: 'Anläggningssvar kräver granskning',
-      message: `Svaret stoppades säkert: ${completion.code ?? 'data_conflict'}.`,
+      message: facilityConflictMessage(completion.code),
       actorUserId: input.actorUserId ?? null,
       status: 'needs_review',
       severity: 'critical',

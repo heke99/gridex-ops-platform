@@ -8,10 +8,13 @@ import {
   runPoaSigningLinkFollowUpForCompany,
   type PoaSigningLinkFollowUpCompanyResult,
 } from '@/lib/customers/poaSigningLinkFollowUpCron'
+import { runOutstandingGridOwnerFollowupsForCompany, type OutstandingFollowupsRun } from '@/lib/customer-contracts/contractFacilityReverification'
+import { runUploadedPoaStartsForCompany, type UploadedPoaStartsResult } from '@/lib/customers/uploadedPoaUnblock'
 
 // Scheduled retry of the follow-up of accepted fullmakt signing links (archive,
-// confirmation, unblocking of work that waited for the fullmakt). One lock per
-// company, so a company is never processed by two runs at once.
+// confirmation, unblocking of work that waited for the fullmakt), and of work that
+// waited for the first valid day of a fullmakt uploaded on the customer card, and the
+// grid-owner requests of open follow-ups that lacked a fullmakt. One lock per company, so a company is never processed by two runs at once.
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,6 +22,19 @@ export const maxDuration = 300
 
 function log(event: string, fields: Record<string, unknown>) {
   console.info(JSON.stringify({ source: 'poa_signing_link_follow_up_cron', event, ...fields }))
+}
+
+type CompanyResult = PoaSigningLinkFollowUpCompanyResult & { uploadedPoaStarts?: UploadedPoaStartsResult; gridOwnerFollowups?: OutstandingFollowupsRun }
+
+/** The follow-ups of one company; a failure in one never stops the others. */
+async function runCompany(companyId: string, limit: number): Promise<CompanyResult> {
+  const links = await runPoaSigningLinkFollowUpForCompany({ companyId, limit }).catch((): PoaSigningLinkFollowUpCompanyResult => (
+    { companyId, ok: false, checked: 0, links: [], errorCode: 'poa_signing_link_follow_up_company_failed' }))
+  const uploadedPoaStarts = await runUploadedPoaStartsForCompany({ companyId, limit }).catch((): UploadedPoaStartsResult => (
+    { companyId, ok: false, checked: 0, outcomes: [] }))
+  const gridOwnerFollowups = await runOutstandingGridOwnerFollowupsForCompany({ companyId }).catch((): OutstandingFollowupsRun => (
+    { ok: false, checked: 0, requestIds: [] }))
+  return { ...links, ok: links.ok && uploadedPoaStarts.ok && gridOwnerFollowups.ok, uploadedPoaStarts, gridOwnerFollowups }
 }
 
 async function run(request: NextRequest) {
@@ -35,7 +51,7 @@ async function run(request: NextRequest) {
     log('failed', { runId, code: 'poa_signing_link_follow_up_company_list_failed' })
     return NextResponse.json({ ok: false, code: 'poa_signing_link_follow_up_company_list_failed', run_id: runId }, { status: 500 })
   }
-  const companies: PoaSigningLinkFollowUpCompanyResult[] = []
+  const companies: CompanyResult[] = []
   for (const companyId of companyIds) {
     try {
       companies.push(await withAutomationLock({
@@ -43,7 +59,7 @@ async function run(request: NextRequest) {
         companyId,
         ttlSeconds: 900,
         metadata: { source: 'poa_signing_link_follow_up_cron', run_id: runId },
-        run: () => runPoaSigningLinkFollowUpForCompany({ companyId, limit }),
+        run: () => runCompany(companyId, limit),
       }))
     } catch (error) {
       const running = Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'automation_already_running')

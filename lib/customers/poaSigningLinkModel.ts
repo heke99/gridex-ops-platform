@@ -4,8 +4,8 @@
 import { canonicalSwedishPersonalNumber } from '@/lib/validation/customerFields'
 import { poaValidityErrorMessage } from './poaValidity'
 import { poaCoversFacility } from '@/lib/customer-operations/poaFacilityCoverage'
-import { hasOnlineSignaturePoaArchive, hasPoaSigningLinkArchive, powerOfAttorneyIsWithinValidity } from './poaReadiness'
-import { poaPurposeSentence, storedPoaScopes } from './poaPurposes'
+import { hasOnlineSignaturePoaArchive, hasPoaSigningLinkArchive, powerOfAttorneyIsWithinValidity, powerOfAttorneyValidityHasEnded } from './poaReadiness'
+import { poaPurposeKeysFromScopes, poaPurposeSentence, storedPoaScopes } from './poaPurposes'
 
 export const POA_SIGNING_LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
@@ -113,25 +113,64 @@ const ACCEPTED = new Set(['signed', 'active', 'accepted', 'completed'])
 const text = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
 
 /**
- * Does this stored fullmakt make a new signing link for the site unnecessary?
- * The same rule as gridex_poa_signing_link_valid_poa_exists_v1 (20261222260000).
- * Company and customer must match exactly (poaCoversFacility).
- *  * Bound to this site: signed, not revoked, not past expires_at.
- *  * Customer-wide (no site and no metering point, owner decision 2026-12-19):
- *    also inside valid_from..last valid day today, and its archive bound
- *    (authorization document, no link/online archive pending).
+ * Does this stored fullmakt let us ask the grid owner for facility information about the
+ * site? Company and customer must match exactly (poaCoversFacility). This alone never
+ * makes a signing link unnecessary: the supplier switch needs a fullmakt linked to the
+ * contract (contractSwitchPoa).
+ *  * Bound to this site: signed, not revoked, inside its validity.
+ *  * Customer-wide (no site and no metering point, owner decision 2026-12-19): also its
+ *    archive bound (authorization document, no link/online archive pending).
  */
-export function poaCountsForSigningLink(poa: Record<string, unknown>, target: { companyId: string; customerId: string; siteId: string },
+export function poaCoversFacilityInformation(poa: Record<string, unknown>, target: { companyId: string; customerId: string; siteId: string },
   now: Date = new Date()): boolean {
   if (!ACCEPTED.has((text(poa.status) ?? '').toLowerCase()) || poa.revoked_at || !(text(poa.accepted_at) || text(poa.signed_at))) return false
-  const expires = text(poa.expires_at)
-  if (expires && !(Date.parse(expires) > now.getTime())) return false
+  if (!poaPurposeKeysFromScopes(storedPoaScopes(poa)).includes('grid_owner_data')) return false
   const coverage = poaCoversFacility(poa, target)
-  if (!coverage.ok) return false
+  if (!coverage.ok || !powerOfAttorneyIsWithinValidity(poa, now)) return false
   if (coverage.coverage === 'site') return true
-  return Boolean(text(poa.valid_from) && (text(poa.valid_to) || text(poa.valid_until)) && powerOfAttorneyIsWithinValidity(poa, now)
+  return Boolean(text(poa.valid_from) && (text(poa.valid_to) || text(poa.valid_until))
     && text(poa.document_id) && hasPoaSigningLinkArchive(poa) && hasOnlineSignaturePoaArchive(poa)
     && record(poa.metadata).poa_signing_link_archive_pending !== true && record(poa.metadata).online_signature_archive_pending !== true)
+}
+
+export type SigningLinkContract = {
+  companyId: string
+  customerId: string
+  contractId: string
+  siteId: string
+  /** The contract's own metering point, when it names one. */
+  meteringPointId: string | null
+  /** The metering points of the contract's facility. */
+  siteMeteringPointIds: readonly string[]
+}
+
+const sameId = (left: unknown, right: unknown): boolean => {
+  const value = text(left)?.toLowerCase()
+  return value !== undefined && value === text(right)?.toLowerCase()
+}
+
+/**
+ * The fullmakt the contract's supplier switch uses, or null. The same rule as
+ * gridex_poa_signing_link_contract_poa_exists_v1 (20261222260000), which follows the Z03
+ * send gate: the newest fullmakt of the contract, its facility and scope supplier_switch
+ * governs; it must be signed, not revoked and not ended. A first valid day ahead counts.
+ */
+export function contractSwitchPoa<T extends Record<string, unknown>>(poas: readonly T[], contract: SigningLinkContract, now: Date = new Date()): T | null {
+  const governing = poas.filter((poa) => {
+    if (!sameId(poa.company_id, contract.companyId) || !sameId(poa.customer_id, contract.customerId)) return false
+    const contracts = [text(poa.contract_id), text(poa.customer_contract_id)].filter((value) => value !== null)
+    const sites = [text(poa.customer_site_id), text(poa.site_id)].filter((value) => value !== null)
+    if (!contracts.length || !contracts.every((value) => sameId(value, contract.contractId))) return false
+    if (!sites.length || !sites.every((value) => sameId(value, contract.siteId))) return false
+    const signed = poa.signed_scope_snapshot
+    if (poa.scope !== 'supplier_switch' || !Array.isArray(signed) || (signed.length > 0 && !signed.includes('supplier_switch'))) return false
+    const point = text(poa.metering_point_id)
+    return !point || ((!contract.meteringPointId || sameId(point, contract.meteringPointId))
+      && contract.siteMeteringPointIds.some((value) => sameId(value, point)))
+  }).sort((a, b) => (Date.parse(String(b.created_at)) || 0) - (Date.parse(String(a.created_at)) || 0) || String(b.id).localeCompare(String(a.id)))[0]
+  if (!governing || governing.status !== 'signed' || governing.revoked_at) return null
+  const accepted = Date.parse(String(text(governing.accepted_at) ?? text(governing.signed_at) ?? ''))
+  return Number.isFinite(accepted) && accepted <= now.getTime() && !powerOfAttorneyValidityHasEnded(governing, now) ? governing : null
 }
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -139,7 +178,7 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 const ERRORS: Record<string, string> = {
   poa_signing_link_contract_scope_invalid: 'Avtalet hittades inte för kunden i valt bolag.',
   poa_signing_link_contract_not_signed: 'Avtalet är inte signerat. Fullmaktslänken används bara när avtalet redan är signerat.',
-  poa_signing_link_valid_poa_exists: 'Kunden har redan en giltig fullmakt för anläggningen.',
+  poa_signing_link_valid_poa_exists: 'Avtalet har redan en giltig fullmakt för leverantörsbytet.',
   poa_signing_link_site_missing: 'Avtalet saknar en anläggning hos kunden. Koppla anläggningen först.',
   poa_signing_link_site_ambiguous: 'Avtalet pekar på två olika anläggningar. Rätta avtalet först.',
   poa_signing_link_legal_document_missing: 'Avtalets villkorspaket saknar en publicerad fullmaktstext.',

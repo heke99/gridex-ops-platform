@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => { thro
 vi.mock('@/lib/supabase/tenantQuery', () => {
   const matches = (row: Row, filters: Filter[]) => filters.every(([op, key, value]) => op === 'eq'
     ? row[key] === value
-    : op === 'in' ? (value as unknown[]).includes(row[key]) : true)
+    : op === 'in' ? (value as unknown[]).includes(row[key]) : (row[key] ?? null) === value)
   const build = (company: string, table: string, update?: Row) => {
     const filters: Filter[] = [['eq', 'company_id', company]]
     let one = false
@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => {
     const query: Record<string, unknown> = {
       select: () => query, order: () => query, limit: () => query,
       eq: (key: string, value: unknown) => { filters.push(['eq', key, value]); return query },
+      is: (key: string, value: unknown) => { filters.push(['is', key, value]); return query },
       in: (key: string, value: unknown[]) => { filters.push(['in', key, value]); return query },
       maybeSingle: async () => { one = true; return run() },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve(run()).then(resolve),
@@ -45,7 +46,8 @@ vi.mock('@/lib/supabase/tenantQuery', () => {
   }
 })
 
-import { jobHeldForMissingPoa, jobHeldForPoaBeforeFacilityLookup, unblockWorkWaitingForUploadedPoa, type UploadedPoaUnblockDeps } from '@/lib/customers/uploadedPoaUnblock'
+import { jobHeldForMissingPoa, jobHeldForPoaBeforeFacilityLookup } from '@/lib/customers/heldForPoa'
+import { runUploadedPoaStartsForCompany, unblockWorkWaitingForUploadedPoa, type UploadedPoaUnblockDeps } from '@/lib/customers/uploadedPoaUnblock'
 
 const A = '00000000-0000-4000-8000-0000000000a1'
 const B = '00000000-0000-4000-8000-0000000000b1'
@@ -187,7 +189,7 @@ describe('unblockWorkWaitingForUploadedPoa', () => {
     ['revoked', { revoked_at: '2026-12-20T10:00:00Z' }, 'poa_not_signed'],
     ['another facility', { site_id: OTHER_SITE }, 'poa_not_bound_to_site'],
     ['customer-wide (no facility)', { site_id: null }, 'poa_not_bound_to_site'],
-    ['no supplier_switch scope', { signed_scope_snapshot: ['facility_information_lookup'], scope_summary: { scopes: ['facility_information_lookup'] } }, 'poa_scope_not_supplier_switch'],
+    ['neither the switch nor facility information', { signed_scope_snapshot: ['unknown_purpose'], scope_summary: { scopes: ['unknown_purpose'] } }, 'poa_scope_not_covering'],
     ['validity ended', { valid_to: '2026-12-19' }, 'poa_validity_ended'],
     ['not a card upload', { method: 'ops_poa_signing_link' }, 'poa_not_card_upload'],
     ['conflicting contract links', { contract_id: OTHER_CONTRACT }, 'poa_contract_link_conflict'],
@@ -214,5 +216,102 @@ describe('unblockWorkWaitingForUploadedPoa', () => {
     expect(await run({ companyId: B, customerId: CUSTOMER_B, siteId: SITE_B })).toEqual({ status: 'not_usable', reason: 'poa_not_found' })
     expect(db.updates).toEqual([])
     await expect(run({ uploadedAt: 'x' })).rejects.toThrow('uploaded_poa_unblock_scope_invalid')
+  })
+})
+
+const blockedRequest = (id: string, extra: Row = {}): Row => ({ id, company_id: A, customer_id: CUSTOMER, customer_site_id: SITE,
+  status: 'blocked_missing_poa', customer_contract_id: null, updated_at: BEFORE, created_at: BEFORE, ...extra })
+
+describe('each purpose of the fullmakt is evaluated separately', () => {
+  const informationOnly = { signed_scope_snapshot: ['facility_information_lookup'],
+    scope_summary: { scopes: ['facility_information_lookup'], supplier_switch: false, facility_information_lookup: true } }
+
+  it('a fullmakt for facility information only resumes the held request and leaves the switch job held', async () => {
+    db.tables.powers_of_attorney[0] = poa(informationOnly)
+    db.tables.customer_operation_jobs = [job('job-poa')]
+    db.tables.grid_owner_information_requests = [blockedRequest('req-1')]
+    expect(await run()).toMatchObject({ status: 'done', coversSupplierSwitch: false, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'] })
+    expect(db.tables.customer_operation_jobs[0].status).toBe('needs_review')
+    expect(resumeCustomerIntake).toHaveBeenCalledExactlyOnceWith({ companyId: A, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, actorUserId: STAFF })
+  })
+
+  it('it also starts the facility request of a job the intake stopped for the fullmakt, once', async () => {
+    db.tables.powers_of_attorney[0] = poa({ ...informationOnly, customer_contract_id: null })
+    db.tables.customer_operation_jobs = [job('job-intake', { result: intakePoa })]
+    expect(await run()).toMatchObject({ requeuedJobIds: [], facilityLookupJobIds: ['job-intake'] })
+    expect(resumeCustomerIntake).toHaveBeenCalledExactlyOnceWith({ companyId: A, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, actorUserId: STAFF })
+    expect(db.tables.customer_operation_jobs[0].status).toBe('needs_review')
+    expect(await run()).toMatchObject({ facilityLookupJobIds: [] })
+    expect(resumeCustomerIntake).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fullmakt for another contract gives facility information for the held request, not the switch', async () => {
+    db.tables.customer_operation_jobs = [job('job-other', { payload: { contract_id: OTHER_CONTRACT } })]
+    db.tables.grid_owner_information_requests = [blockedRequest('req-other', { customer_contract_id: OTHER_CONTRACT })]
+    expect(await run()).toMatchObject({ requeuedJobIds: [], resumedFacilityRequestIds: ['req-other'] })
+    expect(resumeCustomerIntake).toHaveBeenCalledWith(expect.objectContaining({ contractId: OTHER_CONTRACT }))
+  })
+})
+
+describe('a fullmakt that starts later, with only a held facility request', () => {
+  const START = '2026-12-28'
+  const onStartDay = new Date('2026-12-28T06:23:00.000Z')
+  const starts = (companyId = A, now = onStartDay) => runUploadedPoaStartsForCompany({ companyId, now },
+    (input, _deps, at) => unblockWorkWaitingForUploadedPoa(input, { resumeCustomerIntake }, at))
+  beforeEach(() => {
+    db.tables.powers_of_attorney[0] = poa({ valid_from: START, created_at: UPLOADED_AT })
+    db.tables.grid_owner_information_requests = [blockedRequest('req-1')]
+  })
+
+  it('is reported as scheduled at the upload and resumed on the first valid day, once', async () => {
+    expect(await run()).toMatchObject({ facilityWorkScheduled: true, resumedFacilityRequestIds: [], waitsUntil: '2026-12-27T23:00:00.000Z' })
+    expect((await starts(A, new Date('2026-12-27T12:00:00Z'))).checked).toBe(0)
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+
+    // The request was looked at again (still held) between the upload and the first valid day.
+    db.tables.grid_owner_information_requests[0].updated_at = '2026-12-23T10:00:00.000Z'
+    expect(await starts()).toMatchObject({ ok: true, checked: 1, outcomes: [{ powerOfAttorneyId: POA, status: 'done' }] })
+    expect(resumeCustomerIntake).toHaveBeenCalledExactlyOnceWith({ companyId: A, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, actorUserId: null })
+
+    // The resumed request moved on that day: the next hourly run does nothing.
+    db.tables.grid_owner_information_requests[0].updated_at = onStartDay.toISOString()
+    await starts()
+    expect(resumeCustomerIntake).toHaveBeenCalledTimes(1)
+  })
+
+  it('never handles another company’s fullmakt, a revoked one, or one that was valid at the upload', async () => {
+    expect((await starts(B)).checked).toBe(0)
+    db.tables.powers_of_attorney[0].revoked_at = '2026-12-24T00:00:00Z'
+    expect((await starts()).checked).toBe(0)
+    Object.assign(db.tables.powers_of_attorney[0], { revoked_at: null, created_at: '2026-12-28T05:00:00.000Z' })
+    expect((await starts()).checked).toBe(0)
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+  })
+
+  it('one failing fullmakt is reported and does not stop the run', async () => {
+    resumeCustomerIntake.mockRejectedValueOnce(new Error('synthetic'))
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+    expect(await starts()).toMatchObject({ ok: false, outcomes: [{ powerOfAttorneyId: POA, status: 'failed' }] })
+  })
+})
+
+describe('grid-owner follow-ups that waited for a fullmakt', () => {
+  const start = (overrides: Row = {}) => {
+    db.tables.powers_of_attorney[0] = poa(overrides)
+    const startFollowups = vi.fn(async () => ['request-1'])
+    return { startFollowups, result: unblockWorkWaitingForUploadedPoa(input, { resumeCustomerIntake, startFollowups }, NOW) }
+  }
+
+  it('are started for exactly this company, customer and facility, also when a job is requeued', async () => {
+    db.tables.customer_operation_jobs = [job('job-poa')]
+    const { startFollowups, result } = start()
+    expect(await result).toMatchObject({ requeuedJobIds: ['job-poa'], followupRequestIds: ['request-1'] })
+    expect(startFollowups).toHaveBeenCalledExactlyOnceWith({ companyId: A, customerId: CUSTOMER, siteId: SITE, actorUserId: STAFF })
+  })
+
+  it('are not started before the first valid day', async () => {
+    const { startFollowups, result } = start({ valid_from: '2026-12-28' })
+    expect(await result).toMatchObject({ followupRequestIds: [] })
+    expect(startFollowups).not.toHaveBeenCalled()
   })
 })

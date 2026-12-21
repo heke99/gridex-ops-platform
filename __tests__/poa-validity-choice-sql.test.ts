@@ -119,6 +119,7 @@ beforeAll(async () => {
       return jsonb_build_object('request', jsonb_build_object('request_id', r.id), 'replayed', false);
     end $$;`)
   await db.exec(MIGRATION)
+  await db.exec(schema.match(/CREATE FUNCTION public\.gridex_supplier_switch_power_of_attorney_v1\([\s\S]*?\n\$\$;/)![0])
   await db.query(`select set_config('test.role', 'service_role', false)`)
 
   await db.query(`insert into public.companies(id, name, legal_name, org_number, is_active, lifecycle_status)
@@ -259,8 +260,9 @@ describe('fullmakt signing link', () => {
   })
 })
 
-// Owner decision 2026-12-19: a customer-wide fullmakt of the same company and
-// customer also means "a valid fullmakt already exists" for the signing link.
+// "A valid fullmakt already exists" for the signing link means one the contract's supplier
+// switch can use (the Z03 gate rule, gridex_supplier_switch_power_of_attorney_v1). A
+// fullmakt that only gives facility information never stops a link for the contract.
 describe('a valid fullmakt already exists', () => {
   const OTHER_CUSTOMER = id('c', 7), OTHER_SITE = id('d', 7)
   beforeEach(async () => {
@@ -270,14 +272,15 @@ describe('a valid fullmakt already exists', () => {
       insert into public.customer_sites(id, company_id, customer_id, street) values ('${OTHER_SITE}', '${A}', '${CONSUMER}', 'Second Street 2')
         on conflict do nothing;`)
   })
+  const JSON_COLUMNS = new Set(['metadata', 'signed_scope_snapshot'])
   async function poa(values: Row = {}, archived = true): Promise<string> {
     const row: Row = { company_id: A, customer_id: CONSUMER, status: 'signed', scope: 'supplier_switch', source: 'website_api',
       accepted_at: new Date(Date.now() - 86400000).toISOString(), valid_from: addCalendarDays(today, -1), valid_to: addCalendarDays(today, 300),
       valid_until: addCalendarDays(today, 300), metadata: {}, ...values }
     const columns = Object.keys(row)
     const inserted = await q<{ id: string }>(`insert into public.powers_of_attorney(${columns.join(', ')})
-      values (${columns.map((column, index) => column === 'metadata' ? `$${index + 1}::jsonb` : `$${index + 1}`).join(', ')}) returning id`,
-    columns.map((column) => column === 'metadata' ? JSON.stringify(row[column]) : row[column]))
+      values (${columns.map((column, index) => JSON_COLUMNS.has(column) ? `$${index + 1}::jsonb` : `$${index + 1}`).join(', ')}) returning id`,
+    columns.map((column) => JSON_COLUMNS.has(column) ? JSON.stringify(row[column]) : row[column]))
     const poaId = inserted[0].id
     if (archived) {
       const doc = await q<{ id: string }>(`insert into public.customer_authorization_documents(company_id, customer_id, power_of_attorney_id,
@@ -286,38 +289,59 @@ describe('a valid fullmakt already exists', () => {
     }
     return poaId
   }
-  const exists = async (customer = CONSUMER, company = A, site = SITE) =>
-    (await q<{ v: boolean }>(`select public.gridex_poa_signing_link_valid_poa_exists_v1($1, $2, $3) as v`, [company, customer, site]))[0].v
+  const linked = { site_id: SITE, customer_site_id: SITE, customer_contract_id: CONTRACT, signed_scope_snapshot: ['supplier_switch', 'facility_information_lookup'] }
+  const exists = async (customer = CONSUMER, company = A, contract = CONTRACT) =>
+    (await q<{ v: boolean }>(`select public.gridex_poa_signing_link_contract_poa_exists_v1($1, $2, $3) as v`, [company, customer, contract]))[0].v
+  const gate = async () => (await q<{ v: string | null }>(`select public.gridex_supplier_switch_power_of_attorney_v1($1, $2) as v`, [A, CONTRACT]))[0].v
 
-  it('counts a valid, archived customer-wide fullmakt and refuses a new link for any facility of the customer', async () => {
-    await poa()
+  it('a fullmakt the contract’s switch can use refuses a new link', async () => {
+    const poaId = await poa(linked)
+    expect(await gate()).toBe(poaId)
     expect(await exists()).toBe(true)
-    expect(await exists(CONSUMER, A, OTHER_SITE)).toBe(true)
     expect(await failure(createLink(null))).toBe('poa_signing_link_valid_poa_exists')
   })
 
-  it('never counts another customer’s or another company’s fullmakt', async () => {
-    await poa({ customer_id: OTHER_CUSTOMER })
-    await poa({ company_id: B, customer_id: CONSUMER }, false)
+  it.each<[string, Row]>([
+    ['customer-wide', {}],
+    ['bound to the facility but not to the contract', { site_id: SITE, customer_site_id: SITE }],
+    ['bound to another contract of the facility', { ...linked, customer_contract_id: id('1', 9) }],
+    ['bound to another facility', { ...linked, site_id: OTHER_SITE, customer_site_id: OTHER_SITE }],
+    ['signed for facility information only', { ...linked, signed_scope_snapshot: ['facility_information_lookup'] }],
+    ['with contradictory contract fields', { ...linked, contract_id: id('1', 9) }],
+    ['ended', { ...linked, valid_from: addCalendarDays(today, -400), valid_to: addCalendarDays(today, -1), valid_until: addCalendarDays(today, -1) }],
+    ['revoked', { ...linked, status: 'revoked', revoked_at: new Date().toISOString() }],
+    ['of another customer', { ...linked, customer_id: OTHER_CUSTOMER }],
+    ['of another company', { ...linked, company_id: B }],
+  ])('the switch cannot use a fullmakt that is %s, so a link for the contract is created and signed', async (_name, values) => {
+    await poa(values)
+    expect(await gate()).toBeNull()
     expect(await exists()).toBe(false)
+    const token = newTokenHash()
+    const link = await createLink(null, token)
+    expect(await accept(token, link.terms_sha256)).toMatchObject({ ok: true })
+    // The contract now has its own fullmakt; the switch can use it.
+    expect(await gate()).not.toBeNull()
+    expect(await failure(createLink(null))).toBe('poa_signing_link_valid_poa_exists')
+  })
+
+  it('a signed fullmakt of the contract that starts later refuses a second link', async () => {
+    await poa({ ...linked, valid_from: addCalendarDays(today, 3) })
+    expect(await exists()).toBe(true)
+  })
+
+  it('the newest fullmakt of the contract governs: after a revocation an older one does not stop a link', async () => {
+    await poa({ ...linked, created_at: new Date(Date.now() - 7200000).toISOString() })
+    await poa({ ...linked, status: 'revoked', revoked_at: new Date().toISOString() })
+    expect(await gate()).toBeNull()
+    expect(await exists()).toBe(false)
+  })
+
+  it('is company-bound and closed to the application roles', async () => {
+    await poa(linked)
     expect(await exists(CONSUMER, B)).toBe(false)
-  })
-
-  it('does not count an expired, revoked, not yet started or unarchived customer-wide fullmakt', async () => {
-    await poa({ valid_from: addCalendarDays(today, -400), valid_to: addCalendarDays(today, -1), valid_until: addCalendarDays(today, -1) })
-    await poa({ status: 'revoked', revoked_at: new Date().toISOString() })
-    await poa({ valid_from: addCalendarDays(today, 3) })
-    await poa({}, false)
-    await poa({ source: 'ops_poa_signing_link', metadata: { poa_signing_link_archive_pending: true } })
-    expect(await exists()).toBe(false)
-    expect((await createLink(null)).status).toBe('pending')
-  })
-
-  it('a site-bound fullmakt counts only for its own facility; one bound only to a metering point never counts', async () => {
-    await poa({ site_id: OTHER_SITE, customer_site_id: OTHER_SITE })
-    await poa({ metering_point_id: id('f', 7) })
-    expect(await exists()).toBe(false)
-    expect(await exists(CONSUMER, A, OTHER_SITE)).toBe(true)
+    expect(await exists(OTHER_CUSTOMER)).toBe(false)
+    expect(await q(`select has_function_privilege('authenticated', 'public.gridex_poa_signing_link_contract_poa_exists_v1(uuid, uuid, uuid)', 'execute') as a,
+      has_function_privilege('anon', 'public.gridex_poa_signing_link_contract_poa_exists_v1(uuid, uuid, uuid)', 'execute') as b`)).toEqual([{ a: false, b: false }])
   })
 })
 

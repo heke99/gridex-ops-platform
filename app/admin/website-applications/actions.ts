@@ -12,6 +12,7 @@ import { repairWebsiteCustomerApplication } from '@/lib/website/customerApplicat
 import { resolveEnergyContext } from '@/lib/energy/resolver'
 import { ensureGridOwnerInformationRequest } from '@/lib/energy/gridOwnerRequests'
 import { completeFacilityLookupAndRunNextSteps } from '@/lib/customer-operations/facilityResponseOrchestrator'
+import { facilityConflictMessage } from '@/lib/facility/facilityConflict'
 import {
   findFacilityConflicts,
   mapFacilityBusinessError,
@@ -936,7 +937,7 @@ export async function markWebsiteApplicationFacilityDataReceivedAction(formData:
   if (application.grid_owner_information_request_id) {
     // Canonical completion path: completes the lookup request, writes site +
     // metering data, clears blockers and runs the next-step engine.
-    await completeFacilityLookupAndRunNextSteps({
+    const completion = await completeFacilityLookupAndRunNextSteps({
       companyId: application.company_id,
       requestId: application.grid_owner_information_request_id,
       actorUserId: admin.userId,
@@ -945,6 +946,12 @@ export async function markWebsiteApplicationFacilityDataReceivedAction(formData:
       meteringPointId,
       rawPayload: { source: 'admin_review', facility_id: facilityId, metering_point_id: meteringPointId },
     })
+    // The answer conflicts with the stored data and was not saved: the application must not be
+    // marked as verified.
+    if (!completion.ok) {
+      revalidateWebsiteApplicationPaths(application)
+      redirect(withErrorMessage(websiteApplicationDetailPath(application.id), facilityConflictMessage(completion.blockerCode)))
+    }
   } else {
     // No linked lookup request: apply the received identifiers directly to the
     // site graph (same effect as the request-backed path, minus the request).

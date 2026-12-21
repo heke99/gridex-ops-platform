@@ -282,4 +282,15 @@ describe('AVT-102: ärende och mätpunkt väljs genom det bevisade avtalet', () 
     const decision = await evaluateCustomerIntake({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT_A })
     expect(decision.references.supplierSwitchRequestId).toBeNull()
   })
+
+  it('saknade anläggningsuppgifter begärs för avtalet, även när anläggningen har två signerade avtal', async () => {
+    seed({
+      customer_contracts: [contract(CONTRACT_A, { metering_point_id: null }), contract(CONTRACT_B, { metering_point_id: null })],
+      metering_points: [],
+    })
+    io.facility.mockResolvedValue({ status: 'manual_email_queued', requestId: 'req-1', blockers: [], nextAction: { code: 'wait', message: 'Väntar.' } })
+    const decision = await evaluateCustomerIntake({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT_A, autoEnsureFacilityLookup: true })
+    expect(io.facility).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT_A }))
+    expect(decision.state).toBe('facility_lookup_waiting_response')
+  })
 })

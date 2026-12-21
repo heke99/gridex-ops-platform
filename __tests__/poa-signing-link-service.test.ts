@@ -159,7 +159,7 @@ describe('starting a link', () => {
     expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'poa_signing_link_valid_poa_exists' } })
     await expect(createAndSendPoaSigningLink({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT, actorUserId: ACTOR }))
-      .rejects.toThrow('Kunden har redan en giltig fullmakt för anläggningen.')
+      .rejects.toThrow('Avtalet har redan en giltig fullmakt för leverantörsbytet.')
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'poa_signing_link_scope_invalid' } })
     await expect(revokePoaSigningLink({ companyId: COMPANY, linkId: LINK, actorUserId: ACTOR, reason: 'fel' }))
       .rejects.toThrow('Länken hittades inte i valt bolag.')

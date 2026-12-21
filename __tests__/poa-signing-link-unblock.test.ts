@@ -32,7 +32,8 @@ vi.mock('@/lib/supabase/tenantQuery', () => {
   }
 })
 
-import { jobBlockedOnlyForMissingPoa, unblockWorkWaitingForPoaSigningLink } from '@/lib/customers/poaSigningLinkUnblock'
+import { jobHeldForMissingPoa } from '@/lib/customers/heldForPoa'
+import { unblockWorkWaitingForPoaSigningLink } from '@/lib/customers/poaSigningLinkUnblock'
 
 const COMPANY = '00000000-0000-4000-8000-0000000000a1'
 const CUSTOMER = '00000000-0000-4000-8000-0000000000c1'
@@ -46,6 +47,13 @@ const AFTER = '2026-12-19T13:00:00.000Z'
 
 const input = { companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, contractId: CONTRACT, powerOfAttorneyId: POA, acceptedAt: ACCEPTED_AT }
 const archivedPoa = { id: POA, customer_id: CUSTOMER, customer_site_id: SITE, site_id: SITE, status: 'signed', revoked_at: null, document_id: 'doc-1', source: 'ops_poa_signing_link' }
+// The worker's stored outcome when the customer lacks both facility data and a fullmakt
+// (automation.part-3, processSupplierSwitch): the facility intake stopped for the fullmakt.
+const facilityAndPoa = {
+  redirect: 'manual_facility_information_request', reason_code: 'facility_or_metering_point_missing', grid_owner_information_request_id: null,
+  intake_state: 'needs_contract_or_poa', next_action: 'review_blocker',
+  blockers: [{ code: 'valid_site_authorization_missing', message: 'x', source: 'authorization' }],
+}
 const poaOnly = { readiness: { issues: [{ code: 'power_of_attorney_missing', title: 'Fullmakt saknas' }] }, blockers: ['Fullmakt saknas'] }
 
 function job(id: string, extra: Record<string, unknown> = {}) {
@@ -70,15 +78,17 @@ describe('which held work waits only for a fullmakt', () => {
     ['an authorization-scope gap', { blockers: [{ code: 'authorization_scope_missing' }] }, true],
     ['a fullmakt and an unverified grid owner', { readiness: { issues: [{ code: 'power_of_attorney_missing', title: 'Fullmakt saknas' }] }, blockers: ['Fullmakt saknas', 'verifierad nätägare'] }, false],
     ['a route blocker', { reason_code: 'route_profile_missing', blockers: [{ code: 'route_profile_missing' }] }, false],
-    ['a fullmakt and a missing facility', { reason_code: 'facility_or_metering_point_missing', blockers: [{ code: 'valid_site_authorization_missing' }] }, false],
+    ['missing facility data where the intake stopped only for the fullmakt', facilityAndPoa, true],
+    ['missing facility data where the intake waits for the grid owner', { ...facilityAndPoa, intake_state: 'facility_lookup_waiting_response', blockers: [] }, false],
+    ['missing facility data where the contract also stopped the intake', { ...facilityAndPoa, blockers: [...facilityAndPoa.blockers, { code: 'contract_not_signed', source: 'contract' }] }, false],
     ['no blocker at all', {}, false],
   ])('%s', (_name, result, expected) => {
-    expect(jobBlockedOnlyForMissingPoa(result)).toBe(expected)
+    expect(jobHeldForMissingPoa(result)).toBe(expected)
   })
 })
 
 describe('unblocking after the link fullmakt is archived', () => {
-  it('requeues only a supplier-switch job of this facility held only for a fullmakt before the acceptance, for this contract', async () => {
+  it('requeues one supplier-switch job of this facility held only for a fullmakt before the acceptance, for this contract', async () => {
     mocks.results['select:customer_operation_jobs'] = { data: [
       job('job-poa'),
       job('job-unbound', { payload: {} }),
@@ -90,10 +100,10 @@ describe('unblocking after the link fullmakt is archived', () => {
 
     const result = await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake })
 
-    expect(result.requeuedJobIds).toEqual(['job-poa', 'job-unbound'])
+    expect(result.requeuedJobIds).toEqual(['job-poa'])
     expect(resumeCustomerIntake).not.toHaveBeenCalled()
     const updates = mocks.calls.filter((call) => call.kind === 'update')
-    expect(updates).toHaveLength(2)
+    expect(updates).toHaveLength(1)
     for (const update of updates) {
       expect(update).toMatchObject({ company: COMPANY, table: 'customer_operation_jobs', values: expect.objectContaining({ status: 'queued', lock_token: null }) })
       // Compare-and-set within the link's customer and facility.
@@ -104,6 +114,23 @@ describe('unblocking after the link fullmakt is archived', () => {
     expect(jobRead.filters).toEqual(expect.arrayContaining([['eq', 'customer_id', CUSTOMER], ['eq', 'customer_site_id', SITE],
       ['in', 'job_type', ['start_supplier_switch', 'recheck_switch_readiness']]]))
     expect(mocks.calls.every((call) => call.company === COMPANY)).toBe(true)
+  })
+
+  it('requeues the job held for both facility data and the fullmakt, and leaves the lookup to that job', async () => {
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-unbound', { payload: {} }), job('job-facility', { result: facilityAndPoa })], error: null }
+    mocks.results['select:grid_owner_information_requests'] = { data: [{ id: 'gir-1', customer_contract_id: null, updated_at: BEFORE }], error: null }
+    const resumeCustomerIntake = vi.fn()
+    // The contract's own job before the unbound one; the worker asks the grid owner itself.
+    expect(await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake }))
+      .toMatchObject({ requeuedJobIds: ['job-facility'], resumedFacilityRequestIds: [] })
+    expect(resumeCustomerIntake).not.toHaveBeenCalled()
+  })
+
+  it('requeues nothing while a switch job of the same contract is queued; another contract’s job does not stop it', async () => {
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-active', { status: 'queued', result: null }), job('job-poa')], error: null }
+    expect((await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).requeuedJobIds).toEqual([])
+    mocks.results['select:customer_operation_jobs'] = { data: [job('job-active', { status: 'queued', result: null, payload: { contract_id: OTHER_CONTRACT } }), job('job-poa')], error: null }
+    expect((await unblockWorkWaitingForPoaSigningLink(input, { resumeCustomerIntake: vi.fn() })).requeuedJobIds).toEqual(['job-poa'])
   })
 
   it('a job another run moved in the meantime is not reported as requeued', async () => {
@@ -184,7 +211,8 @@ describe('a fullmakt chosen to start on a later day (owner decision 2026-12-19)'
     expect(result.requeuedJobIds).toEqual(['job-now'])
     const update = mocks.calls.find((call) => call.kind === 'update' && call.table === 'customer_operation_jobs')
     expect(Date.parse(String((update?.values as Record<string, unknown>).run_after))).toBeLessThanOrEqual(Date.now())
-    expect(mocks.calls.some((call) => call.table === 'grid_owner_information_requests')).toBe(true)
+    // The requeued job asks the grid owner itself.
+    expect(mocks.calls.some((call) => call.table === 'grid_owner_information_requests')).toBe(false)
     expect(result.resolvedBlockerIds).toEqual(['blocker-1'])
   })
 })
@@ -212,5 +240,17 @@ describe('closing the blockers the fullmakt resolves (row 3v)', () => {
     await unblockWorkWaitingForPoaSigningLink({ ...input, companyId: OTHER_COMPANY }, { resumeCustomerIntake: vi.fn(), rpc })
     expect(rpc).toHaveBeenCalledWith('gridex_resolve_poa_signing_link_blockers_v1', expect.objectContaining({ p_company_id: OTHER_COMPANY }))
     expect(mocks.calls.every((call) => call.company === OTHER_COMPANY)).toBe(true)
+  })
+})
+
+describe('grid-owner follow-ups that waited for a fullmakt', () => {
+  it('are started for the link’s company, customer and facility, but not before the first valid day', async () => {
+    const startFollowups = vi.fn(async () => ['request-1'])
+    const deps = { resumeCustomerIntake: vi.fn(), startFollowups }
+    await unblockWorkWaitingForPoaSigningLink(input, deps, new Date('2026-12-19T13:00:00Z'))
+    expect(startFollowups).toHaveBeenCalledExactlyOnceWith({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, actorUserId: null })
+    mocks.results['select:powers_of_attorney'] = { data: { ...archivedPoa, valid_from: '2027-01-04' }, error: null }
+    await unblockWorkWaitingForPoaSigningLink(input, deps, new Date('2026-12-19T13:00:00Z'))
+    expect(startFollowups).toHaveBeenCalledTimes(1)
   })
 })

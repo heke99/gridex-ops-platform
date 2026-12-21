@@ -38,8 +38,10 @@
 -- The fullmakt PDF and its evidence fingerprint already print and bind the
 -- snapshot's valid_from/valid_to.
 -- "A valid fullmakt already exists" for the signing link
--- (gridex_poa_signing_link_valid_poa_exists_v1, redefined) also counts a valid,
--- archived customer-wide fullmakt of the same company and customer.
+-- (gridex_poa_signing_link_contract_poa_exists_v1) means a fullmakt that the
+-- supplier switch of this contract can use, by the Z03 gate's rule. A
+-- customer-wide or facility-bound fullmakt without the contract link gives
+-- facility information but not the switch, so it never stops a new link.
 begin;
 set local lock_timeout = '3s';
 
@@ -160,46 +162,53 @@ revoke all on function public.gridex_poa_validity_resolve_v1(jsonb, date) from p
 
 -- ---------------------------------------------------------------------------
 -- "A valid fullmakt already exists" for the signing link (creation and
--- acceptance) also counts a customer-wide fullmakt (owner decision
--- 2026-12-19, multi-facility fullmakt). Redefines the helper from
--- 20261219190000 with the same signature. Company and customer stay strict.
---   * Site-bound (site_id / customer_site_id, agreeing with each other and
---     with the facility frozen at acceptance): this exact site, unchanged rule
---     (signed, not revoked, not past expires_at or its last valid day).
---   * Customer-wide (site_id, customer_site_id and metering_point_id all null,
---     and no facility frozen at acceptance): signed, not revoked or ended,
---     valid_from <= today <= last valid day (Stockholm), not past expires_at,
---     and its archive bound: an authorization document of the same company,
---     customer and fullmakt, and no link/online archive still pending.
--- A fullmakt bound only to a metering point, or with contradicting facility
--- fields, never counts. Same rule as poaCountsForSigningLink (TypeScript).
-create or replace function public.gridex_poa_signing_link_valid_poa_exists_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid)
+-- acceptance): the contract already has a fullmakt its supplier switch can use.
+-- The row is chosen exactly as in the Z03 send gate
+-- (gridex_supplier_switch_power_of_attorney_v1, 20261208550000): company,
+-- customer, contract link, the contract's facility, scope supplier_switch and
+-- metering point; the newest such row governs. It must be signed, not revoked
+-- and not ended. Unlike the gate, a first valid day that lies ahead counts: the
+-- customer has already signed, and a second link would only repeat it.
+-- Without this rule a customer with a customer-wide fullmakt was stuck: the
+-- switch refused the fullmakt and the link was refused because of it.
+-- gridex_poa_signing_link_valid_poa_exists_v1 (20261222190000) is only used by
+-- the closed v1 creation. Same rule as contractSwitchPoa (TypeScript).
+create function public.gridex_poa_signing_link_contract_poa_exists_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid)
 returns boolean language sql stable security definer
 set search_path = pg_catalog, public, pg_temp as $$
-  select exists (
-    select 1 from public.powers_of_attorney p
-    where p.company_id = p_company_id and p.customer_id = p_customer_id
-      and p_company_id is not null and p_customer_id is not null and p_site_id is not null
-      and lower(coalesce(p.status, '')) in ('signed', 'active', 'accepted', 'completed')
-      and p.revoked_at is null
-      and coalesce(p.accepted_at, p.signed_at) is not null
-      and (p.expires_at is null or p.expires_at > clock_timestamp())
+  with contract as (
+    select c.id, c.company_id, c.customer_id, c.metering_point_id, coalesce(c.customer_site_id, c.site_id) as exact_site
+    from public.customer_contracts c
+    where c.company_id = p_company_id and c.customer_id = p_customer_id and c.id = p_contract_id
+      and (c.customer_site_id is null or c.site_id is null or c.customer_site_id = c.site_id)
+  ), governing as (
+    select p.status, p.accepted_at, p.signed_at, p.revoked_at, p.valid_to, p.valid_until, p.expires_at
+    from contract c
+    join public.powers_of_attorney p on p.company_id = c.company_id and p.customer_id = c.customer_id
+      and (p.contract_id = c.id or p.customer_contract_id = c.id)
+      and (p.contract_id is null or p.customer_contract_id is null or p.contract_id = p.customer_contract_id)
+      and coalesce(p.customer_site_id, p.site_id) = c.exact_site
       and (p.site_id is null or p.customer_site_id is null or p.site_id = p.customer_site_id)
-      and (p.evidence_payload #>> '{acceptance_parties,schema}' is distinct from 'gridex_poa_acceptance_parties_v1'
-        or (p.evidence_payload #>> '{acceptance_parties,facility,site_id}')::uuid is not distinct from coalesce(p.customer_site_id, p.site_id))
-      and (
-        (coalesce(p.customer_site_id, p.site_id) = p_site_id
-          and coalesce(p.valid_to, p.valid_until, 'infinity'::date) >= (clock_timestamp() at time zone 'Europe/Stockholm')::date)
-        or (p.site_id is null and p.customer_site_id is null and p.metering_point_id is null
-          and p.valid_from is not null and p.valid_from <= (clock_timestamp() at time zone 'Europe/Stockholm')::date
-          and least(p.valid_to, p.valid_until) >= (clock_timestamp() at time zone 'Europe/Stockholm')::date
-          and coalesce((p.metadata->>'poa_signing_link_archive_pending')::boolean, false) = false
-          and coalesce((p.metadata->>'online_signature_archive_pending')::boolean, false) = false
-          and exists (select 1 from public.customer_authorization_documents d
-            where d.id = p.document_id and d.company_id = p.company_id and d.customer_id = p.customer_id
-              and d.power_of_attorney_id = p.id))))
+      and p.scope = 'supplier_switch'
+      and jsonb_typeof(p.signed_scope_snapshot) = 'array'
+      and (jsonb_array_length(p.signed_scope_snapshot) = 0 or p.signed_scope_snapshot ? 'supplier_switch')
+      and (p.metering_point_id is null or (
+        (c.metering_point_id is null or p.metering_point_id = c.metering_point_id)
+        and exists (select 1 from public.metering_points m
+          where m.id = p.metering_point_id and m.company_id = c.company_id and m.customer_id = c.customer_id
+            and (m.site_id = c.exact_site or m.customer_site_id = c.exact_site))))
+    order by p.created_at desc, p.id desc
+    limit 1
+  )
+  select exists (
+    select 1 from governing g
+    where g.status = 'signed' and g.revoked_at is null
+      and coalesce(g.accepted_at, g.signed_at) <= clock_timestamp()
+      and least(coalesce(g.valid_to, 'infinity'::date), coalesce(g.valid_until, 'infinity'::date))
+        >= (clock_timestamp() at time zone 'Europe/Stockholm')::date
+      and (g.expires_at is null or g.expires_at > clock_timestamp()))
 $$;
-revoke all on function public.gridex_poa_signing_link_valid_poa_exists_v1(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.gridex_poa_signing_link_contract_poa_exists_v1(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Fullmakt signing link: v2 creation (choice frozen in the terms, 7-day link).
@@ -282,7 +291,7 @@ begin
       where id = v_site_id and company_id = p_company_id and customer_id = p_customer_id) then
     raise exception using errcode = '23514', message = 'poa_signing_link_site_missing';
   end if;
-  if public.gridex_poa_signing_link_valid_poa_exists_v1(p_company_id, p_customer_id, v_site_id) then
+  if public.gridex_poa_signing_link_contract_poa_exists_v1(p_company_id, p_customer_id, p_contract_id) then
     raise exception using errcode = '23514', message = 'poa_signing_link_valid_poa_exists';
   end if;
   -- The metering point is named only when the site has exactly one open one.
@@ -497,7 +506,7 @@ begin
       v_refusal := 'contract_not_signed';
     end if;
   end if;
-  if v_refusal is null and public.gridex_poa_signing_link_valid_poa_exists_v1(v_link.company_id, v_link.customer_id, v_link.customer_site_id) then
+  if v_refusal is null and public.gridex_poa_signing_link_contract_poa_exists_v1(v_link.company_id, v_link.customer_id, v_link.customer_contract_id) then
     v_refusal := 'valid_poa_exists';
   end if;
   if v_refusal is null then

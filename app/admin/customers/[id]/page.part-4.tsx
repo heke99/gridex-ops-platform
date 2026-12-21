@@ -20,6 +20,7 @@ import CustomerEdielOperationsCard from "@/components/admin/customers/CustomerEd
 import { getCustomerSiteById, getMeteringPointById, listCustomerInternalNotesByCustomerId, listCustomerSitesByCustomerId, listGridOwners, listMasterdataAuditLogsForCustomer, listMeteringPointsBySiteIds, listPriceAreas } from "@/lib/masterdata/db"
 import { listContractOffers, listCustomerContractsByCustomerId } from "@/lib/customer-contracts/db"
 import CustomerSiteForm from "@/components/admin/masterdata/CustomerSiteForm"
+import GridOwnerFollowupPanel from "@/components/admin/customers/GridOwnerFollowupPanel"
 import CustomerSitesBusinessView from "@/components/admin/customers/CustomerSitesBusinessView"
 import CustomerSitesTable from "@/components/admin/masterdata/CustomerSitesTable"
 import MeteringPointForm from "@/components/admin/masterdata/MeteringPointForm"
@@ -827,6 +828,10 @@ export async function CustomerAdminDetailPage({
           })),
         }))}
       />
+
+      {activeTab === "overview" || activeTab === "sites" ? (
+        <GridOwnerFollowupPanel companyId={customerCompanyId} customerId={id} sites={sites} />
+      ) : null}
 
       {activeTab === "overview" ? (
         <SectionAnchor
