@@ -1495,6 +1495,7 @@ export async function processInboundEdielMessage(params: {
       source: "utilts_processing",
       utiltsInternalReviewRequired: utiltsResult.internalReviewRequired === true,
       utiltsManualReviewReason: utiltsResult.manualReviewReason,
+      separatePeakReview: utiltsResult.separatePeakReview,
     });
     return runtimeMessage;
   }

@@ -92,6 +92,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'switches', label: 'Byten och flyttar', href: '/admin/operations/switches', description: 'Start, status och slutförande', pageKey: 'operations.switches' },
       { key: 'metering', label: 'Mätvärden', href: '/admin/metering', description: 'Begärda och mottagna mätvärden', pageKey: 'metering.workspace' },
+      { key: 'e66_peak_reviews', label: 'Maxeffekt att granska', href: '/admin/ediel/e66-peak-reviews', description: 'Mätvärden med separat maxeffekt som kräver tilläggsavtal', requiredPermissions: ['metering.read'] },
       { key: 'analytics', label: 'Analys', href: '/admin/analytics', description: 'Kunder, mätpunkter, prognos och avvikelser', pageKey: 'analytics.workspace' },
       { key: 'outbound', label: 'Utskick', href: '/admin/outbound', description: 'Följ utskick och svar', pageKey: 'outbound.queue' },
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Saknade uppgifter och kompletteringar', pageKey: 'operations.integrity' },
@@ -182,6 +183,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'info_requests', label: 'Uppgiftsbegäran', href: '/admin/customer-info-requests', description: 'Z01/Z02 och kompletteringar', pageKey: 'customer.info_requests' },
       { key: 'facility_requests', label: 'Anläggningsuppgifter', href: '/admin/facility-requests', description: 'Saknade anläggnings-ID, mätpunkter och nätägaruppgifter', pageKey: 'operations.tasks' },
       { key: 'metering', label: 'Mätvärden', href: '/admin/metering', description: 'Mätvärden och tillstånd', pageKey: 'metering.workspace' },
+      { key: 'e66_peak_reviews', label: 'Maxeffekt att granska', href: '/admin/ediel/e66-peak-reviews', description: 'Mätvärden med separat maxeffekt som kräver tilläggsavtal', requiredPermissions: ['metering.read'] },
       { key: 'analytics', label: 'Analys', href: '/admin/analytics', description: 'Kunder, mätpunkter, prognos och avvikelser', pageKey: 'analytics.workspace' },
       { key: 'billing', label: 'Fakturor', href: '/admin/billing', description: 'Underlag och exportberedskap', pageKey: 'billing.workspace' },
       { key: 'billing_integrations', label: 'Fakturapartner', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },

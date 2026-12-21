@@ -500,8 +500,12 @@ async function processInboundUtiltsMessageOnce(params: {
     const prepared = await prepareCurrentContracts()
     const pair = separatePeakReviewPair(message.raw_payload, prepared)
     if (pair) {
-      // Preserve both physical IDEs and bind them to the exact source. The
-      // queue owns all writes, including the independent energy observation.
+      // The queue owns the physical IDEs and the independent energy observation.
+      if (message.id !== params.edielMessageId || runtimeSourceMessage.id !== message.id ||
+          companyId !== message.company_id || runtimeSourceMessage.environment !== message.environment ||
+          message.direction !== 'inbound' || message.message_code !== 'E66') {
+        throw new Error('e66_peak_review_scope_required')
+      }
       const command = prepareUtiltsPersistenceRpcArguments({
         actorUserId, companyId, environment: runtimeSourceMessage.environment, sourceMessageId: runtimeSourceMessage.id,
         messageCode, rawPayload: runtimeSourceMessage.raw_payload ?? '', contracts: prepared,
@@ -514,8 +518,12 @@ async function processInboundUtiltsMessageOnce(params: {
       const id = await params.holdDurableE66SeparatePeakReview(
         canonicalAssessmentId, pair.transactionId, pair.energyTransactionId, command.p_transactions,
       )
+      // Both validated receipts require review, including a hold without a meter value.
+      const { holdE66PeakDecision } = await import('@/lib/ediel/inboundBusinessDecision')
+      await holdE66PeakDecision(message)
       return {
         message, matchedDataRequest: canonicalLinks.matchedDataRequest, ackIds, internalReviewRequired: true,
+        separatePeakReview: id ? 'energy_recorded' : 'held',
         ingestedMeterValueId: id, ingestedMeterValueIds: id ? [id] : [], billingUnderlayId: null,
       }
     }
@@ -1045,9 +1053,13 @@ async function processInboundUtiltsMessageOnce(params: {
   })
   let outboundRequestId = isE66 ? null : (await acknowledgeOutbound())?.id ?? null
 
-  const separatePeakBillingReview = needsSeparatePeakReview({
+  const peakReview = needsSeparatePeakReview({
     actorUserId, message, boundOutcomes: transactionPersistenceResults,
   })
+  if (peakReview) {
+    const { holdE66PeakDecision } = await import('@/lib/ediel/inboundBusinessDecision')
+    await holdE66PeakDecision(message)
+  }
   const ingestedMeterValues = await maybeIngestMeteringValue({
     boundOutcomes: transactionPersistenceResults,
     actorUserId,
@@ -1083,7 +1095,7 @@ async function processInboundUtiltsMessageOnce(params: {
         dataRequest.request_scope,
         billingUnderlay !== null,
       ),
-      ...(separatePeakBillingReview ? {
+      ...(peakReview && dataRequest.request_scope === 'billing_underlay' ? {
         billingUnderlayCandidate: { status: 'not_created', reason: 'separate_peak_billing_review' },
       } : {}),
       ingestedMeterValueIds,
@@ -1173,7 +1185,7 @@ async function processInboundUtiltsMessageOnce(params: {
         validation: runtime.validation,
         ackPlan: ackPlan,
         createdAckMessageIds: ackIds,
-        ...(separatePeakBillingReview ? {
+        ...(peakReview ? {
           internalReviewRequired: true, manualReviewReason: 'AV10', separatePeakBillingReview: true,
         } : {}),
       },
@@ -1184,15 +1196,15 @@ async function processInboundUtiltsMessageOnce(params: {
     actorUserId,
     edielMessageId: message.id,
     eventType: 'validated',
-    eventStatus: separatePeakBillingReview ? 'warning' : 'success',
-    message: separatePeakBillingReview
+    eventStatus: peakReview ? 'warning' : 'success',
+    message: peakReview
       ? 'E66 innehåller separat maxeffekt. Kontrollera tilläggsavtalet och hela fakturaunderlaget före debitering.'
       : historicalOnly
       ? 'Historiskt E66-källkvitto verifierat. Befintliga mottagna uppgifter för nätägarbegäran bevarades.'
       : 'Inbound UTILTS matchat mot data request, mätvärde/fakturaunderlag hanterat och kvitterat av produktionsruntime.',
     payload: {
       matchedGridOwnerDataRequestId: dataRequest.id,
-      ...(separatePeakBillingReview ? { separatePeakBillingReview: true } : {}),
+      ...(peakReview ? { separatePeakBillingReview: true } : {}),
       ...(historicalOnly ? { historicalOnly: true } : {}),
       createdAckMessageIds: ackIds,
       outboundRequestId,
@@ -1208,7 +1220,10 @@ async function processInboundUtiltsMessageOnce(params: {
   return {
     message,
     matchedDataRequest: dataRequest,
-    ...(separatePeakBillingReview ? { internalReviewRequired: true } : {}),
+    ...(peakReview ? {
+      internalReviewRequired: true,
+      separatePeakReview: ingestedMeterValueIds.length ? 'energy_recorded' as const : 'held' as const,
+    } : {}),
     ackIds,
     outboundRequestId,
     ingestedMeterValueId: ingestedMeterValue?.id ?? null,

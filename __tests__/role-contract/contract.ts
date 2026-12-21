@@ -128,6 +128,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/certificates': platform,
   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/e66-peak-reviews': allOf('metering.read'),
   '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
   '/admin/ediel/messages': platform,
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
@@ -333,6 +334,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4
+  '/admin/ediel/e66-peak-reviews': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/energy-sharing': row('x x x x . . . . . . . . . . . x'),
   '/admin/ediel/messages': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/network-registry-sources': row('x x . . x x x . . . x . x . . x'), // B4
@@ -425,6 +427,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'billing_settings': row('x x x x x x . x . . x x x . . x'),
   'switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ
   'metering': row('x x x x x x . x . . x . x . . x'),
+  'e66_peak_reviews': row('x x x x x x . x . . x . x . . x'),
   'analytics': row('x x x x x x x x x x x x x x . x'),
   'outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
   'data_quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)

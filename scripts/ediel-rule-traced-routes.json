@@ -21,6 +21,7 @@
     "/admin/ediel/contract-originals",
     "/admin/ediel/control-tower",
     "/admin/ediel/customer-source-agreements",
+    "/admin/ediel/e66-peak-reviews",
     "/admin/ediel/mailboxes",
     "/admin/ediel/messages",
     "/admin/ediel/messages/[id]",

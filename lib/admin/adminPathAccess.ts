@@ -112,6 +112,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/control-tower': platform,
   '/admin/ediel/customer-record-retention': database,
   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/e66-peak-reviews': allOf('metering.read'),
   '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
   '/admin/ediel/mail-readiness': platform,
   '/admin/ediel/mailboxes': platform,

@@ -201,3 +201,10 @@ it('reports pending S02 review to the caller without marking the forecast proces
   expect(io.revalidate).toHaveBeenCalledWith(SOURCE)
   expect(io.revalidateRelated).toHaveBeenCalledWith(SOURCE)
 })
+
+it('R04 reports E66 peak review without claiming the operation is complete', async () => {
+  io.process.mockResolvedValueOnce({ messageId: SOURCE, kind: 'inbound_utilts', processed: false, summary: 'Kontrollera maxeffekt.' })
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'manual_review_required' })
+  expect(io.revalidate).toHaveBeenCalledWith(SOURCE)
+  expect(io.revalidateRelated).toHaveBeenCalledWith(SOURCE)
+})
