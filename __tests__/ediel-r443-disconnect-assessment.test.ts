@@ -1,0 +1,395 @@
+// r443: C02, C06, C03, C04, C07, C08
+// R44.3 rad 98 (C02, EL 11 kap. 2 §) och 102 (C06, L 16 kap. 2 §). Den dokumenterade
+// bedömningen (väsentlighet, skälig tid, rättelse, varning, skaderisk, uppmaningens dag)
+// och betalningsuppmaningens egna bevis registreras av en behörig användare genom
+// API-rutten och styr den ordinarie Z08H-kön och sändningskontrollen. Migreringarna
+// 20261222200000, 200100 och 200400 körs i PGlite; bara behörighetsvakten, den nativa
+// kvalificerings-RPC:n och routningen efter den rättsliga spärren är testersättningar.
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const port = vi.hoisted(() => ({ db: null as unknown, rpcOverride: null as null | ((name: string, args: Row) => unknown) }))
+
+// Liten PostgREST-ersättare: from().select().eq().is().order().limit().maybeSingle()/update() mot PGlite.
+function from(table: string) {
+  const filters: Array<[string, string, unknown]> = []
+  let mode: 'select' | 'update' | 'insert' = 'select'
+  let patch: Row = {}
+  let columns = '*'
+  let single = false
+  let limit: number | null = null
+  const run = async () => {
+    const db = port.db as PGlite
+    const params: unknown[] = []
+    const where = filters.map(([col, op, value]) => {
+      if (op === 'is') return `${col} IS NULL`
+      if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      params.push(value); return `${col} = $${params.length}`
+    }).join(' AND ')
+    if (mode === 'insert') {
+      const keys = Object.keys(patch)
+      await db.query(`INSERT INTO public.${table} (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+        keys.map((k) => (patch[k] && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])))
+      return { data: null, error: null }
+    }
+    if (mode === 'update') {
+      const sets = Object.entries(patch).map(([key, value]) => { params.push(value); return `${key} = $${params.length}` }).join(', ')
+      await db.query(`UPDATE public.${table} SET ${sets}${where ? ` WHERE ${where}` : ''}`, params)
+      return { data: null, error: null }
+    }
+    const rows = (await db.query<Row>(`SELECT ${columns} FROM public.${table}${where ? ` WHERE ${where}` : ''}${limit ? ` LIMIT ${limit}` : ''}`, params)).rows
+    const json = JSON.parse(JSON.stringify(rows)) as Row[]
+    return { data: single ? json[0] ?? null : json, error: null }
+  }
+  const q: Record<string, unknown> = {
+    select: (cols: string) => { columns = cols; return q },
+    update: (value: Row) => { mode = 'update'; patch = value; return q },
+    insert: (value: Row) => { mode = 'insert'; patch = value; return q },
+    eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
+    in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    is: (col: string) => { filters.push([col, 'is', null]); return q },
+    order: () => q,
+    limit: (n: number) => { limit = n; return q },
+    maybeSingle: () => { single = true; return run() },
+    then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => run().then(resolve, reject),
+  }
+  return q
+}
+
+async function rpc(name: string, args: Row) {
+  if (port.rpcOverride) { const value = port.rpcOverride(name, args); if (value !== undefined) return value }
+  const db = port.db as PGlite
+  const keys = Object.keys(args)
+  try {
+    const r = await db.query<{ result: unknown }>(`SELECT public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(',')}) result`,
+      keys.map((k) => (args[k] && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])))
+    return { data: r.rows[0].result, error: null }
+  } catch (error) {
+    return { data: null, error: { code: (error as { code?: string })?.code, message: error instanceof Error ? error.message : String(error) } }
+  }
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
+import { createHash } from 'node:crypto'
+import { NextRequest } from 'next/server'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+import { closeCustomerLegalRecord, recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { bilateralProdatOutboundDraftQualified, qualifyPersistedBilateralProdatOutboundOriginal } from '@/lib/ediel/production/bilateralProdatOutboundDraft'
+import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator'
+import { POST as queuePost } from '@/app/api/ediel/supply-rescission-sources/[artifactId]/queue/route'
+import { POST as recordPost } from '@/app/api/admin/customer-legal/disconnection/route'
+
+const clients = vi.hoisted(() => ({ auth: vi.fn(), queue: vi.fn(), route: vi.fn() }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc, auth: { getUser: async () => ({ data: { user: { id: id(3) } }, error: null }) } }) }))
+vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: clients.auth }))
+vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: clients.queue }))
+vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: clients.route }))
+vi.mock('@/lib/ediel/intent/supplyRescissionGateway', () => ({ renderAndQueueSupplyRescission: clients.queue }))
+vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: clients.queue }))
+
+vi.setConfig({ testTimeout: 30_000 })
+const db = () => port.db as PGlite
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const A = id(1), B = id(2), actor = id(3), mandate = id(30), executor = id(40)
+const cust = id(6), custB = id(26), contract = id(9), point = id(8)
+const reference = 'H' + mandate.replaceAll('-', '')
+const raw = `UNB+UNOC:3+12345:14+54321:14+261001:1200+I'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z08+${reference}+9'LIN+1++735123456789012345:::9'CCI++Z13'CAV+Z25'RFF+LI:${reference}'UNT+7+M'UNZ+1+I'`
+
+beforeAll(async () => {
+  port.db = new PGlite()
+  await db().exec(`
+    CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+    CREATE FUNCTION public.gridex_can_read_company(uuid) RETURNS boolean LANGUAGE sql STABLE
+      AS $$ SELECT $1::text = current_setting('test.company', true) $$;
+    CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
+    CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
+    CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
+    CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
+      entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+  `)
+  for (const file of ['20261212510000_customer_legal_records', '20261222200000_customer_disconnection_reviews',
+    '20261222200100_customer_disconnection_review_rule', '20261222200400_customer_disconnection_assessment']) {
+    await db().exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  }
+  await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
+  await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$4,'private')`, [cust, A, custB, B])
+}, 30_000)
+afterAll(async () => { await db().close() })
+beforeEach(async () => {
+  await db().exec(`DELETE FROM customer_payment_demands; DELETE FROM customer_disconnection_reviews; DELETE FROM customer_legal_records; DELETE FROM audit_logs`)
+  clients.route.mockReset().mockRejectedValue(Error('route_reached'))
+  clients.queue.mockReset()
+})
+afterEach(() => { vi.useRealTimers(); port.rpcOverride = null })
+
+const at = (now: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+/** An authorised user of `company` records through the ordinary API route. */
+async function record(body: Record<string, unknown>, company = A, allowed = true) {
+  clients.auth.mockResolvedValue(allowed ? { guard: { companyId: company, userId: actor } }
+    : { response: Response.json({ error: 'Saknar behörighet' }, { status: 403 }) })
+  const response = await recordPost(new NextRequest('https://example.invalid/record', { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  return { status: response.status, body: await response.json() as { result?: unknown } }
+}
+const ids = (customerId = cust) => ({ customerId, contractId: contract, meteringPointId: point })
+function review(day: string, patch: Record<string, unknown> = {}, company = A, customerId = cust) {
+  return record({ kind: 'review', ...ids(customerId), matter: 'D1', municipalityCode: '0180', actionOn: day, assessedOn: day,
+    source: 'ärende KL-17', applicableLawReviewed: true, complaint: 'none', resolution: 'none', cause: 'other', material: true,
+    requestedOn: '2026-11-01', remedyBy: '2026-11-20', individualPeriodVerified: true, remedied: false, seriousHarmRisk: false,
+    firstWarning: true, decision: 'proceed', ...patch }, company)
+}
+const payment = (patch: Record<string, unknown> = {}) => ({ cause: 'payment', firstWarning: undefined, unpaid: true, disputed: false,
+  lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', ...patch })
+async function notice(sentOn: string, customerId = cust, company = A, demandReference = 'D1') {
+  return recordCustomerLegalEvent({ companyId: company, kind: 'social_services_notice', customerId, contractId: contract, meteringPointId: point,
+    occurredOn: sentOn, actorUserId: actor, details: { municipalityCode: '0180', paymentDemandReference: demandReference, paymentDemandSentOn: sentOn,
+      protectedCustomer: false, chosenMeasure: 'avbrott' } })
+}
+const demand = (noticeRecordId: string, dispatchedOn: string, patch: Record<string, unknown> = {}, company = A, customerId = cust) =>
+  record({ kind: 'payment_demand', ...ids(customerId), demandReference: 'D1', noticeRecordId, dispatchedOn,
+    dispatchReference: 'utskick U-9', includesDisconnectionInformation: true, includesAlternativesInformation: true, ...patch }, company)
+const serve = (demandId: unknown, servedOn: string) => record({ kind: 'payment_demand_service', demandId, servedOn, serviceReference: 'delgivning DG-2' })
+
+const basis = (effectiveAt: string) => ({ status: 'authorized', version: 1, owner: 'immutable-national-supply-rescission-mandate-v1', companyId: A,
+  actorUserId: actor, mandateId: mandate, environment: 'test', periodId: id(4), rulePackId: id(5), customerId: cust, siteId: id(7), pointId: point,
+  contractId: contract, contractHash: 'a'.repeat(64), externalPoint: '735123456789012345', identityAgency: '9', gridArea: 'TES', legalActorId: id(10),
+  legalSenderId: '12345', legalReceiverId: '54321', balanceResponsibleId: '33333', sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64),
+  effectiveAt, lineItemReference: reference, documentReference: reference, customerIdentity: { id: '199001011234', qualifier: 'SE2', agency: '260' } })
+/** The ordinary Z08H queue route. Returns the held reasons, or 'queued' once the legal gate lets it reach routing. */
+async function queue(now: string, effectiveAt: string): Promise<string[] | 'queued'> {
+  at(now)
+  clients.auth.mockResolvedValue({ guard: { companyId: A, userId: actor } })
+  port.rpcOverride = (name, args) => {
+    if (args.p_company_id !== A) throw Error('wrong company')
+    if (name === 'ediel_read_supply_rescission_artifact_v1') return { data: { companyId: A, artifactId: id(31), status: 'authorized',
+      mandateId: mandate, missing: [], sourceHash: 'b'.repeat(64), scopeHash: 'e'.repeat(64) }, error: null }
+    if (name === 'ediel_read_supply_rescission_mandate_v1') return { data: basis(effectiveAt), error: null }
+    return undefined
+  }
+  try {
+    const response = await queuePost(new NextRequest('https://example.invalid/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+      { params: Promise.resolve({ artifactId: id(31) }) })
+    if (clients.route.mock.calls.length) {
+      expect(clients.route).toHaveBeenCalledWith(expect.objectContaining({ companyId: A, receiverEdielId: '54321' }))
+      clients.route.mockClear()
+      return 'queued'
+    }
+    expect(response.status).toBe(409)
+    expect(clients.queue).not.toHaveBeenCalled()
+    return (await response.json() as { missing: string[] }).missing
+  } finally { port.rpcOverride = null; vi.useRealTimers() }
+}
+const queued = { id: id(11), company_id: A, environment: 'test', direction: 'outbound', message_standard: 'edifact', message_family: 'PRODAT',
+  message_code: 'Z08', raw_payload: raw, created_by: actor, source_operation_id: mandate } as unknown as EdielMessageRow
+/** The send-time recheck of the persisted Z08H original. Returns the held reasons, or 'qualified'. */
+async function send(now: string, eventAt: string): Promise<string[] | 'qualified'> {
+  at(now)
+  port.rpcOverride = (name, args) => {
+    if (name !== 'ediel_qualify_persisted_prodat_outbound_source_v1') return undefined
+    if (args.p_company_id !== A || args.p_actor_user_id !== executor) throw Error('wrong scope')
+    return { data: { version: 1, owner: 'immutable-national-supply-rescission-original-v1', companyId: A, actorUserId: executor,
+      originalActorUserId: actor, mandateId: mandate, environment: 'test', payloadHash: createHash('sha256').update(raw).digest('hex'),
+      messageCode: 'Z08', objects: [{ objectId: '735123456789012345', identityAgency: '9', firstLineIndex: 0, lineItemReference: reference,
+        mandateId: mandate, process: 'national_supply_rescission', sourceHash: 'a'.repeat(64), sourceGrammarHash: 'b'.repeat(64), rulePackId: id(4),
+        messageProfileId: id(5), pointId: point, customerId: cust, siteId: id(7), contractId: contract, contractHash: 'c'.repeat(64), eventAt }] }, error: null }
+  }
+  try {
+    const result = await qualifyPersistedBilateralProdatOutboundOriginal(queued, executor).then(q => q, (e: Error) => e)
+    if (result instanceof Error) return result.message.split(' | ')
+    expect(bilateralProdatOutboundDraftQualified(result)).toBe(true)
+    return 'qualified'
+  } finally { port.rpcOverride = null; vi.useRealTimers() }
+}
+const both = async (day: string) => [await queue(day + 'T09:00:00Z', day + 'T10:00:00Z'), await send(day + 'T09:00:00Z', day + 'T10:00:00Z')]
+
+describe('C02 annan orsak än utebliven betalning', () => {
+  const day = '2026-12-10'
+  it('håller varje brist i den dokumenterade bedömningen var för sig i kö och sändning', async () => {
+    for (const [patch, expected] of [
+      [{ material: false }, ['C02_vasentlighet_ej_styrkt']],
+      [{ individualPeriodVerified: false }, ['C02_skalig_tid_ej_styrkt']],
+      [{ remedied: true }, ['C02_rattelse_ej_utesluten']],
+      [{ remedyBy: day }, ['C02_rattelsetid_ej_utgangen']],
+      [{ seriousHarmRisk: true }, ['C02_skaderisk']],
+      [{ firstWarning: false }, ['C02_varning_saknas']],
+      [{ decision: 'hold' }, ['avbrott_manuellt_beslut_saknas']],
+      [{ decision: undefined }, ['avbrott_manuellt_beslut_saknas']],
+      [{ cause: undefined }, ['C02_bedomning_saknas', ]],
+    ] as const) {
+      expect((await review(day, patch)).status).toBe(201)
+      // Utan betalningsorsak finns ingen betalningsuppmaning att underrätta om; annars stoppar underrättelsen separat.
+      const social = patch.cause === undefined && 'cause' in patch ? ['socialnamnd_ej_underrattad'] : []
+      expect(await both(day)).toEqual([[...social, ...expected], [...social, ...expected]])
+    }
+  })
+
+  it('dokumenterad bedömning med varning, prövat skadeundantag och beslut går vidare i kö och sändning', async () => {
+    await review(day, { seriousHarmRisk: true, harmExceptionEstablished: true })
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+    // Omkörning ger samma utfall; en ny bedömning ersätter den gamla som historik.
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+    await review(day, { remedied: true })
+    expect(await both(day)).toEqual([['C02_rattelse_ej_utesluten'], ['C02_rattelse_ej_utesluten']])
+    const history = (await db().query<{ open: boolean }>(`SELECT superseded_at IS NULL AS open FROM customer_disconnection_reviews WHERE company_id=$1`, [A])).rows
+    expect(history.filter(row => row.open)).toHaveLength(1)
+    expect(history).toHaveLength(2)
+  })
+
+  it('en bedömning gjord i går släpper inte sändningen i dag', async () => {
+    await review(day)
+    expect(await send('2026-12-10T23:30:00Z', day + 'T10:00:00Z')).toEqual(['C01_provning_inaktuell'])
+  })
+})
+
+describe('C02/C03/C04 utebliven betalning med betalningsuppmaningens egna bevis', () => {
+  it('släpper först när uppmaning, gemensamt utskick, delgivning och frist är styrkta', async () => {
+    const noticeId = await notice('2026-11-23')
+    await review('2026-12-15', payment())
+    expect(await queue('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z')).toEqual(['betalningsuppmaning_ej_styrkt'])
+    const demanded = await demand(noticeId, '2026-11-23')
+    expect(demanded.status).toBe(201)
+    // Omkörd registrering skapar inget andra bevis för samma uppmaning.
+    expect((await demand(noticeId, '2026-11-23')).status).not.toBe(201)
+    expect((await db().query(`SELECT recorded_by FROM customer_payment_demands`)).rows).toEqual([{ recorded_by: actor }])
+    expect(await queue('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z')).toEqual(['betalningsuppmaning_ej_delgiven'])
+    expect((await serve(demanded.body.result, '2026-11-24')).body.result).toBe(true)
+    // Delgivningen registreras en gång.
+    expect((await serve(demanded.body.result, '2026-11-25')).body.result).toBe(false)
+    // 2026-11-24 + 21 dagar = 2026-12-15: sista dagen är inte passerad.
+    expect(await both('2026-12-15')).toEqual([['C03_frist_ej_utgangen'], ['C03_frist_ej_utgangen']])
+    await review('2026-12-16', payment())
+    expect(await both('2026-12-16')).toEqual(['queued', 'qualified'])
+    const audit = (await db().query<{ action: string; actor_user_id: string }>(`SELECT action, actor_user_id FROM audit_logs WHERE company_id=$1 ORDER BY action`, [A])).rows
+    expect(new Set(audit.map(row => row.actor_user_id))).toEqual(new Set([actor]))
+    expect(audit.length).toBeGreaterThanOrEqual(4)
+    for (const [patch, gap] of [[{ unpaid: false }, 'C03_fordran_ej_obetald'], [{ disputed: true }, 'C03_fordran_tvistig'],
+      [{ municipalResponse: 'written_undertaking' }, 'C04_underrattelse_avviker'], [{ lastDayRule: 'unknown' }, 'K08_sista_dag_ej_faststalld'],
+      // Underrättelsen gick ut på rättelsetidens sista dag; delgivningen kom efter den.
+      [{ requestedOn: '2026-11-20', remedyBy: '2026-11-23' }, 'C04_underrattelse_avviker'],
+      // Delgiven innan rättelsetiden gått ut.
+      [{ requestedOn: '2026-11-20', remedyBy: '2026-11-24' }, 'betalningsuppmaning_delgivning_avviker']] as const) {
+      await review('2026-12-16', payment(patch))
+      expect(await both('2026-12-16')).toEqual([[gap], [gap]])
+    }
+  })
+
+  it('uppmaningens bevis måste ange avbrott och alternativ och ha gått i samma utskick som underrättelsen', async () => {
+    const noticeId = await notice('2026-11-23')
+    await review('2026-12-16', payment())
+    const separate = await demand(noticeId, '2026-11-22')
+    await serve(separate.body.result, '2026-11-24')
+    expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toEqual(['underrattelse_ej_samtidig', 'C04_underrattelse_avviker'])
+    await db().exec('DELETE FROM customer_payment_demands')
+    for (const [patch, gap] of [[{ includesDisconnectionInformation: false }, 'betalningsuppmaning_saknar_avbrottsinformation'],
+      [{ includesAlternativesInformation: false }, 'betalningsuppmaning_saknar_alternativ']] as const) {
+      const evidence = await demand(noticeId, '2026-11-23', patch)
+      await serve(evidence.body.result, '2026-11-24')
+      expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toEqual([gap])
+      await db().exec('DELETE FROM customer_payment_demands')
+    }
+    // En annan uppmaningsreferens än underrättelsens kan inte registreras.
+    expect((await demand(noticeId, '2026-11-23', { demandReference: 'D2' })).status).toBe(403)
+  })
+
+  it('två uppmaningar: bevis för den tidigare uppmaningen styrker inte den nya', async () => {
+    const first = await notice('2026-11-10')
+    const firstDemand = await demand(first, '2026-11-10')
+    await serve(firstDemand.body.result, '2026-11-11')
+    expect(await closeCustomerLegalRecord({ companyId: A, recordId: first, actorUserId: actor })).toBe(true)
+    const second = await notice('2026-11-23', cust, A, 'D2')
+    await demand(second, '2026-11-23', { demandReference: 'D2' })
+    await review('2026-12-16', payment({ matter: 'D2' }))
+    expect(await both('2026-12-16')).toEqual([['betalningsuppmaning_ej_delgiven'], ['betalningsuppmaning_ej_delgiven']])
+    // En prövning för den tidigare uppmaningen avser inte det öppna ärendet.
+    await review('2026-12-16', payment())
+    expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toEqual(['C01_provning_avser_annat_arende'])
+    // Två samtidigt öppna underrättelser: ingen entydig uppmaning.
+    await notice('2026-11-22', cust, A, 'D3')
+    await review('2026-12-16', payment({ matter: 'D2' }))
+    expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toContain('betalningsuppmaning_ej_styrkt')
+  })
+
+  it('isolerar bolag: annat bolags kund, uppmaning och bedömning påverkar inte bolaget', async () => {
+    const noticeId = await notice('2026-11-23')
+    await review('2026-12-16', payment())
+    // B kan inte registrera bevis för A:s kund och underrättelse.
+    expect((await demand(noticeId, '2026-11-23', {}, B)).status).toBe(403)
+    expect((await demand(noticeId, '2026-11-23', {}, B, custB)).status).toBe(403)
+    // B:s fullständiga bevis för sin egen kund med samma avtal, mätpunkt och referens läses inte för A.
+    const noticeB = await notice('2026-11-23', custB, B)
+    const evidenceB = await demand(noticeB, '2026-11-23', {}, B, custB)
+    expect(evidenceB.status).toBe(201)
+    clients.auth.mockResolvedValue({ guard: { companyId: B, userId: actor } })
+    await record({ kind: 'payment_demand_service', demandId: evidenceB.body.result, servedOn: '2026-11-24', serviceReference: 'delgivning B' }, B)
+    expect(await review('2026-12-16', payment(), B, custB)).toMatchObject({ status: 201 })
+    expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toEqual(['betalningsuppmaning_ej_styrkt'])
+    // A kan inte delge B:s uppmaning.
+    expect((await serve(evidenceB.body.result, '2026-11-24')).body.result).toBe(false)
+    // Obehörig användare registrerar ingenting.
+    expect((await record({ kind: 'payment_demand', ...ids(), demandReference: 'D1', noticeRecordId: noticeId, dispatchedOn: '2026-11-23',
+      dispatchReference: 'utskick U-9', includesDisconnectionInformation: true, includesAlternativesInformation: true }, A, false)).status).toBe(403)
+    await db().exec(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('test.company', '${A}', true)`)
+    try {
+      expect((await db().query('SELECT 1 FROM customer_payment_demands')).rows).toHaveLength(0)
+    } finally { await db().exec('ROLLBACK') }
+  })
+})
+
+describe('C06/C07/C08 från 2027-01-01 och över årsskiftet', () => {
+  it('regeln följer uppmaningens och delgivningens dagar, inte åtgärdsdagen', async () => {
+    // Uppmaning 2026: C02 även när åtgärden sker 2027.
+    await review('2027-01-20', { requestedOn: '2026-12-20', remedyBy: '2027-01-08', material: false })
+    expect(await both('2027-01-20')).toEqual([['C02_vasentlighet_ej_styrkt'], ['C02_vasentlighet_ej_styrkt']])
+    await review('2027-01-20', { requestedOn: '2027-01-02', remedyBy: '2027-01-08', material: false })
+    expect(await both('2027-01-20')).toEqual([['C06_vasentlighet_ej_styrkt'], ['C06_vasentlighet_ej_styrkt']])
+    await review('2027-01-20', { requestedOn: '2027-01-02', remedyBy: '2027-01-20' })
+    expect(await both('2027-01-20')).toEqual([['C06_rattelsetid_ej_utgangen'], ['C06_rattelsetid_ej_utgangen']])
+  })
+
+  it('utebliven betalning 2027 prövas mot C07-fristen och C08-underrättelsen', async () => {
+    const noticeId = await notice('2027-01-22')
+    await review('2027-02-15', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20' }))
+    const evidence = await demand(noticeId, '2027-01-22')
+    await serve(evidence.body.result, '2027-01-25')
+    expect(await both('2027-02-15')).toEqual([['C07_frist_ej_utgangen'], ['C07_frist_ej_utgangen']])
+    await review('2027-02-16', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20' }))
+    expect(await both('2027-02-16')).toEqual(['queued', 'qualified'])
+    await review('2027-02-16', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20', municipalResponse: 'unknown' }))
+    expect(await both('2027-02-16')).toEqual([['C08_underrattelse_avviker'], ['C08_underrattelse_avviker']])
+  })
+
+  it('decemberuppmaning med januaridelgivning: C04-underrättelse, C07-frist och ny kontroll vid sändning', async () => {
+    const facts = { requestedOn: '2026-11-20', remedyBy: '2026-12-10' }
+    const noticeId = await notice('2026-12-28')
+    const evidence = await demand(noticeId, '2026-12-28')
+    await serve(evidence.body.result, '2027-01-04')
+    // 2027-01-04 + 21 dagar = 2027-01-25: dag 21 håller, dag 22 går vidare.
+    await review('2027-01-25', payment(facts))
+    expect(await both('2027-01-25')).toEqual([['C07_frist_ej_utgangen'], ['C07_frist_ej_utgangen']])
+    await review('2027-01-26', payment(facts))
+    expect(await queue('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toBe('queued')
+    // Kunden bestrider fordran efter köläggningen: sändningskontrollen prövar den nya bedömningen.
+    await review('2027-01-26', payment({ ...facts, disputed: true }))
+    expect(await send('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toEqual(['C07_fordran_tvistig'])
+    await review('2027-01-26', payment({ ...facts, unpaid: false }))
+    expect(await send('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toEqual(['C07_fordran_ej_obetald'])
+    // Underrättelsen sändes 2026: C04 gäller även när åtgärden sker 2027.
+    await review('2027-01-26', payment({ ...facts, municipalResponse: 'unknown' }))
+    expect(await send('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toEqual(['C04_underrattelse_avviker'])
+  })
+
+  it('verklig sändningsvalidering stoppar på samma bedömning', async () => {
+    await review('2026-12-10', { material: false })
+    at('2026-12-10T09:00:00Z')
+    port.rpcOverride = name => name === 'ediel_qualify_persisted_prodat_outbound_source_v1' ? { data: { version: 1,
+      owner: 'immutable-national-supply-rescission-original-v1', companyId: A, actorUserId: executor, originalActorUserId: actor, mandateId: mandate,
+      environment: 'test', payloadHash: createHash('sha256').update(raw).digest('hex'), messageCode: 'Z08', objects: [{ objectId: '735123456789012345',
+        identityAgency: '9', firstLineIndex: 0, lineItemReference: reference, mandateId: mandate, process: 'national_supply_rescission',
+        sourceHash: 'a'.repeat(64), sourceGrammarHash: 'b'.repeat(64), rulePackId: id(4), messageProfileId: id(5), pointId: point, customerId: cust,
+        siteId: id(7), contractId: contract, contractHash: 'c'.repeat(64), eventAt: '2026-12-10T10:00:00Z' }] }, error: null } : undefined
+    await expect(validateRulebookMessageWithRegistry({ mode: 'send', direction: 'outbound', family: 'PRODAT', code: 'Z08', rawPayload: raw,
+      companyId: A, environment: 'test', messageRow: queued, executionActorUserId: executor, admissionAt: '2026-12-10T09:00:00Z' } as never))
+      .rejects.toThrow('C02_vasentlighet_ej_styrkt')
+  })
+})

@@ -80,13 +80,16 @@ it.each([
   })
   const business=customer('business'),consumer=customer('private'),retry=customer('private')
   const sameDay=notice(sentOn),late=notice(nextDay)
+  // The notice's own dispatch fields are self-attested; no separate demand evidence exists.
+  const noDemand={eq:vi.fn().mockReturnThis(),limit:async()=>({data:[],error:null})}
   scopedSelect.mockReset().mockReturnValueOnce(business).mockReturnValueOnce(consumer)
-    .mockReturnValueOnce(sameDay).mockReturnValueOnce(retry).mockReturnValueOnce(late)
+    .mockReturnValueOnce(sameDay).mockReturnValueOnce(noDemand).mockReturnValueOnce(retry).mockReturnValueOnce(late)
   expect(bilateralProdatOutboundDraftQualified(await qualify())).toBe(true)
   await expect(qualify()).rejects.toThrow('betalningsuppmaning_ej_styrkt')
   await expect(qualify()).rejects.toThrow('underrattelse_ej_samtidig')
   expect(scopedSelect.mock.calls.map(([company,table])=>[company,table])).toEqual(
-    ['customers','customers','customer_legal_records','customers','customer_legal_records'].map(table=>[input.companyId,table]))
+    ['customers','customers','customer_legal_records','customer_payment_demands','customers','customer_legal_records'].map(table=>[input.companyId,table]))
+  for(const [column,value] of [['customer_id',id(7)],['contract_id',id(9)],['metering_point_id',id(6)],['demand_reference','BET-1']])expect(noDemand.eq).toHaveBeenCalledWith(column,value)
   for(const row of [business,consumer,retry])expect(row.eq).toHaveBeenCalledWith('id',id(7))
   for(const row of [sameDay,late]){
     expect(row.eq).toHaveBeenCalledWith('customer_id',id(7))

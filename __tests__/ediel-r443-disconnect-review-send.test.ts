@@ -95,6 +95,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL)`, [A])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business')`, [cust, A, biz])
 }, 60_000)
@@ -139,13 +140,13 @@ describe('C01/C05 sändningskontroll av köat Z08H', () => {
   const day = '2026-12-30', now = day + 'T09:00:00Z', at = day + 'T12:00:00Z'
   it('fri prövning vid kö ger inga avbrottsluckor; ny klagan eller ny tvist efter kö håller sändningen', async () => {
     await review(day)
-    expect(await reasons(now, at)).toEqual([])
+    expect(await reasons(now, at)).toEqual(['C02_bedomning_saknas'])
     await review(day, { complaint: 'unanswered' })
     expect(await reasons(now, at)).toEqual(['C01_klagomal_obesvarat'])
     await review(day, { resolution: 'pending' })
     expect(await reasons(now, at)).toEqual(['C01_tvistlosning_pagar'])
     await review(day, { resolution: 'pending', resolutionAbuseEstablished: true })
-    expect(await reasons(now, at)).toEqual([])
+    expect(await reasons(now, at)).toEqual(['C02_bedomning_saknas'])
   })
 
   it('en prövning från kötillfället är inaktuell vid sändning en senare dag', async () => {
@@ -155,7 +156,7 @@ describe('C01/C05 sändningskontroll av köat Z08H', () => {
 
   it('åtgärdsdag som flyttats över årsskiftet kräver förnyad C05-prövning', async () => {
     await review('2026-12-31', { assessedOn: day })
-    expect(await reasons(now, '2026-12-31T22:59:00Z')).toEqual([])
+    expect(await reasons(now, '2026-12-31T22:59:00Z')).toEqual(['C02_bedomning_saknas'])
     // 23:00Z är 1 januari i Stockholm: annan åtgärdsdag och regel.
     expect(await reasons(now, '2026-12-31T23:00:00Z')).toEqual(['C05_provning_avser_annan_atgardsdag'])
     await review('2027-01-01', { assessedOn: day, complaint: 'unanswered' })

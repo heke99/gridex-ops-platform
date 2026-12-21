@@ -99,6 +99,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL)`, [A])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private')`, [cust, A])
 }, 60_000)
@@ -167,14 +168,14 @@ describe('C05 förnyad prövning på faktisk åtgärdsdag över årsskiftet', ()
       [{}, ['C05_klagomal_obesvarat', 'C05_tvistlosning_pagar']],
       [{ complaintAbuseEstablished: true }, ['C05_tvistlosning_pagar']],
       [{ resolutionAbuseEstablished: true }, ['C05_klagomal_obesvarat']],
-      [{ complaintAbuseEstablished: true, resolutionAbuseEstablished: true }, []],
+      [{ complaintAbuseEstablished: true, resolutionAbuseEstablished: true }, ['C06_bedomning_saknas']],
       [{ complaint: 'answered' }, ['C05_tvistlosning_pagar']],
       [{ resolution: 'closed' }, ['C05_klagomal_obesvarat']],
-      [{ complaint: 'answered', resolution: 'closed' }, []],
+      [{ complaint: 'answered', resolution: 'closed' }, ['C06_bedomning_saknas']],
     ]
     for (const [patch, expected] of steps) {
       await review(day, patch)
-      // Båda undantagen eller avslutade hinder ger aldrig mer än fortsatt spärr av övriga skäl.
+      // Båda undantagen eller avslutade hinder leder bara vidare till C06-bedömningen.
       expect(await queue(now, at)).toEqual(expected)
     }
     expect((await rules()).filter(row => row.open)).toEqual([{ action_on: day, action_rule: 'C05', open: true }])

@@ -2,7 +2,7 @@ import {supabaseService} from '@/lib/supabase/service'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import type {resolveCanonicalOutboundContext} from '@/lib/ediel/core/kernel'
 import {isConsumer,openNoticeMatter,socialServicesGaps} from '@/lib/customer-legal/gates'
-import {disconnectionReviewGaps} from '@/lib/customer-legal/disconnectionReview'
+import {disconnectionReviewGaps,documentedDisconnectionCause} from '@/lib/customer-legal/disconnectionReview'
 
 export type SupplyRescissionBasis=Readonly<{status:'authorized';version:1;owner:'immutable-national-supply-rescission-mandate-v1';companyId:string;actorUserId:string;environment:'test'|'production';mandateId:string;periodId:string;rulePackId:string;customerId:string;siteId:string;pointId:string;contractId:string;contractHash:string;externalPoint:string;identityAgency:'9';gridArea:string;legalActorId:string;legalSenderId:string;legalReceiverId:string;balanceResponsibleId:string;sourceHash:string;sourceGrammarHash:string;effectiveAt:string;lineItemReference:string;documentReference:string;customerIdentity:Readonly<{id:string;qualifier:'SE1'|'SE2';agency:'260'}>}>
 export type SupplyRescissionHeld={status:'held';missing:string[]}
@@ -19,20 +19,25 @@ export async function readSupplyRescissionMandate(input:{companyId:string;actorU
  if(b.status!=='authorized'||b.version!==1||b.owner!=='immutable-national-supply-rescission-mandate-v1'||b.companyId!==input.companyId||b.actorUserId!==input.actorUserId||b.mandateId!==input.mandateId||!['companyId','actorUserId','mandateId','periodId','rulePackId','customerId','siteId','pointId','contractId','legalActorId'].every(key=>isEvidenceUuid(b[key as keyof SupplyRescissionBasis]))||!['test','production'].includes(b.environment??'')||!hash(b.contractHash)||!hash(b.sourceHash)||!hash(b.sourceGrammarHash)||!text(b.externalPoint)||b.identityAgency!=='9'||!text(b.gridArea)||!text(b.legalSenderId)||!text(b.legalReceiverId)||!text(b.balanceResponsibleId)||b.lineItemReference!==reference||b.documentReference!==reference||!b.effectiveAt||!/(?:Z|[+-]\d{2}:\d{2})$/.test(b.effectiveAt)||!Number.isFinite(Date.parse(b.effectiveAt))||Date.parse(b.effectiveAt)%60000!==0||!identity||!text(identity.id)||!['SE1','SE2'].includes(identity.qualifier)||identity.agency!=='260')throw Error('supply_rescission_operation_result_invalid')
  // G2-HAVNING-SOCIALNAMND (SFS 2026:1281 16 kap. 3 §): för en konsument krävs att socialnämnden
  // underrättats samtidigt med betalningsuppmaningen och att avbrott är vald åtgärd.
- // The v1 mandate has no independent payment-demand reference or simultaneous
- // dispatch receipt. Never substitute a Z08 reference or customer-wide notice.
- const socialGaps = await socialServicesGaps(input.companyId, b.customerId as string, {
+ // The v1 mandate carries no payment-demand reference. The demand and its joint
+ // dispatch are their own recorded evidence (customer_payment_demands); never
+ // substitute a Z08 reference or customer-wide notice.
+ const consumer = await isConsumer(input.companyId, b.customerId as string)
+ const scope = { customerId: b.customerId as string, contractId: b.contractId as string, pointId: b.pointId as string }
+ // C02/C06: a documented other cause than non-payment has no payment demand to notify.
+ const cause = consumer ? await documentedDisconnectionCause(input.companyId, scope) : null
+ const socialGaps = cause === 'other' ? [] : await socialServicesGaps(input.companyId, b.customerId as string, {
    contractId: b.contractId as string, pointId: b.pointId as string,
  })
- // C01/C05: a current complaint or out-of-court resolution for the same matter blocks
- // the queue independently of the notice gaps above. A clear review never releases it.
- const reviewGaps = await isConsumer(input.companyId, b.customerId as string)
+ // C01–C08: the documented review blocks the queue independently of the notice gaps
+ // above. Only manual review with an explicit 'proceed' decision lets it pass.
+ const reviewGaps = consumer
    ? await disconnectionReviewGaps(input.companyId, {
-     customerId: b.customerId as string, contractId: b.contractId as string, pointId: b.pointId as string,
-     actionAt: b.effectiveAt, matter: await openNoticeMatter(input.companyId, b.customerId as string),
+     ...scope, actionAt: b.effectiveAt, matter: cause === 'other' ? null : await openNoticeMatter(input.companyId, b.customerId as string),
    }, input.now)
    : []
- if (socialGaps.length || reviewGaps.length) return { status: 'held', missing: [...socialGaps, ...reviewGaps] }
+ const missing = [...new Set([...socialGaps, ...reviewGaps])]
+ if (missing.length) return { status: 'held', missing }
  const basis=Object.freeze({...b,customerIdentity:Object.freeze({...identity})}) as SupplyRescissionBasis;qualified.add(basis);return basis
 }
 

@@ -91,6 +91,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -136,13 +137,14 @@ describe('C01 Z08H-kön prövar klagomål och tvist för samma ärende', () => {
     await review({ complaint: 'answered' })
     expect(await queue()).toEqual(held('C01_tvistlosning_pagar'))
     await review({ complaint: 'answered', resolution: 'pending', resolutionAbuseEstablished: true })
-    expect(await queue()).toEqual(held())
+    // Cleared hindrances lead on to the C02 assessment, which is not documented here.
+    expect(await queue()).toEqual(held('C02_bedomning_saknas'))
   })
 
   it('besvarat klagomål och avslutad tvist frigör aldrig kön; underrättelsen stoppar separat', async () => {
     await review({ complaint: 'answered', resolution: 'closed' })
     const result = await queue()
-    expect(result).toEqual(held())
+    expect(result).toEqual(held('C02_bedomning_saknas'))
     expect(result.status).toBe('held')
   })
 
@@ -159,7 +161,7 @@ describe('C01 Z08H-kön prövar klagomål och tvist för samma ärende', () => {
         paymentDemandSentOn: '2026-11-08', protectedCustomer: false, chosenMeasure: 'avbrott' } })
     expect(await queue()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt', 'C01_provning_avser_annat_arende'] })
     await review({ complaint: 'answered', resolution: 'closed', matter: 'D2' })
-    expect(await queue()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
+    expect(await queue()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt', 'C02_bedomning_saknas'] })
   })
 
   it('ny prövning ersätter den öppna utan att ändra historiken och loggas utan kunddetaljer', async () => {

@@ -1,5 +1,5 @@
 import {isConsumer,openNoticeMatter,socialServicesGaps} from '@/lib/customer-legal/gates'
-import {disconnectionReviewGaps} from '@/lib/customer-legal/disconnectionReview'
+import {disconnectionReviewGaps,documentedDisconnectionCause} from '@/lib/customer-legal/disconnectionReview'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -66,15 +66,18 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
   // A queued original can outlive the review made at creation. Recheck the
   // protected object's scope before issuing any new draft or send authority.
   const {customerId,contractId,pointId,eventAt}=q.objects[0]
-  const gaps=await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
-  // C01/C05: a complaint, dispute or action day that changed after queueing holds
-  // the send on its own. The action day is the original's effective time (eventAt).
-  if(await isConsumer(q.companyId,customerId)){
+  const consumer=await isConsumer(q.companyId,customerId)
+  // C02/C06: a documented other cause than non-payment has no payment demand to notify.
+  const cause=consumer?await documentedDisconnectionCause(q.companyId,{customerId,contractId,pointId}):null
+  const gaps=cause==='other'?[]:await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
+  // C01–C08: a complaint, dispute, assessment or action day that changed after queueing
+  // holds the send on its own. The action day is the original's effective time (eventAt).
+  if(consumer){
    if(typeof eventAt!=='string'||!Number.isFinite(Date.parse(eventAt)))gaps.push('avbrottsprovning_atgardsdag_saknas')
    else gaps.push(...await disconnectionReviewGaps(q.companyId,{customerId,contractId,pointId,actionAt:eventAt,
-    matter:await openNoticeMatter(q.companyId,customerId)}))
+    matter:cause==='other'?null:await openNoticeMatter(q.companyId,customerId)}))
   }
-  if(gaps.length)throw Error(gaps.join(' | '))
+  if(gaps.length)throw Error([...new Set(gaps)].join(' | '))
  }
  issued.set(q,{raw})
  return q
