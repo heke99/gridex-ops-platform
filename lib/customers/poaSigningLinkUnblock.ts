@@ -1,16 +1,18 @@
 import 'server-only'
-import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
-import { stockholmDayStart, stockholmToday } from './poaReadiness'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { contractMatches, loadSiteSwitchJobs, poaStart, requeueHeldSwitchJob, touchedBefore } from './heldForPoa'
 
 // Samlad åtgärdsplan 2026-12-19, gap L4: when a fullmakt accepted through a
 // signing link has been archived (signed, private PDF, authorization document),
 // work for the SAME company, customer, facility and contract that waited only
 // for a fullmakt continues. Nothing here decides readiness itself:
 //
-//   * supplier-switch jobs (start_supplier_switch / recheck_switch_readiness)
-//     whose stored outcome names no blocker other than a missing fullmakt go
-//     back to the queue, so the existing worker (processSupplierSwitch) runs the
-//     full evaluation again;
+//   * one supplier-switch job (start_supplier_switch / recheck_switch_readiness)
+//     held only for a missing fullmakt goes back to the queue, so the existing
+//     worker (processSupplierSwitch) runs the full evaluation again. The rule is
+//     shared with the card upload (heldForPoa): it also covers a job whose
+//     facility data is missing too, when the facility intake stopped only for the
+//     fullmakt. The worker then asks the grid owner with the new fullmakt;
 //   * a facility-information request held as blocked_missing_poa is re-run
 //     through the existing scoped intake entry point (resumeCustomerIntake),
 //     which reuses the blocked request row.
@@ -35,61 +37,7 @@ type Row = Record<string, unknown>
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
 
-/** Blocker codes that only say a (valid) fullmakt or its scope chain is missing. */
-export const MISSING_POA_BLOCKER_CODES: ReadonlySet<string> = new Set([
-  'power_of_attorney_missing',
-  'power_of_attorney_not_signed',
-  'power_of_attorney_required',
-  'missing_power_of_attorney',
-  'valid_power_of_attorney_missing',
-  'valid_site_authorization_missing',
-  'authorization_scope_missing',
-])
-
-const SWITCH_JOB_TYPES = ['start_supplier_switch', 'recheck_switch_readiness'] as const
-const HELD_JOB_STATUSES = ['needs_review', 'blocked'] as const
 const ROW_CAP = 25
-
-/**
- * True when a stored job outcome names at least one blocker and every blocker
- * is a missing-fullmakt blocker. Free-text labels that are not the title of a
- * fullmakt readiness issue (for example "verifierad nätägare") count as other
- * blockers, so such a job is left alone.
- */
-export function jobBlockedOnlyForMissingPoa(result: unknown): boolean {
-  const outcome = record(result)
-  const codes: string[] = []
-  const issues = Array.isArray(record(outcome.readiness).issues) ? record(outcome.readiness).issues as unknown[] : []
-  const poaIssueTitles = new Set<string>()
-  for (const issue of issues) {
-    const code = clean(record(issue).code)
-    codes.push(code ?? 'unknown_issue')
-    const title = clean(record(issue).title)
-    if (title && code && MISSING_POA_BLOCKER_CODES.has(code)) poaIssueTitles.add(title)
-  }
-  for (const blocker of Array.isArray(outcome.blockers) ? outcome.blockers : []) {
-    if (typeof blocker === 'string') {
-      if (!poaIssueTitles.has(blocker.trim())) codes.push(`label:${blocker}`)
-      continue
-    }
-    codes.push(clean(record(blocker).code) ?? clean(record(blocker).blocker_code) ?? 'unknown_blocker')
-  }
-  for (const field of ['reason_code', 'blocker_code']) {
-    const code = clean(outcome[field])
-    if (code) codes.push(code)
-  }
-  return codes.length > 0 && codes.every((code) => MISSING_POA_BLOCKER_CODES.has(code))
-}
-
-function touchedBefore(row: Row, acceptedAtMs: number): boolean {
-  const updated = Date.parse(String(row.updated_at ?? row.created_at ?? ''))
-  return Number.isFinite(updated) && updated <= acceptedAtMs
-}
-
-function sameContractOrUnbound(value: unknown, contractId: string): boolean {
-  const bound = clean(value)
-  return !bound || bound.toLowerCase() === contractId.toLowerCase()
-}
 
 export type PoaSigningLinkUnblockInput = {
   companyId: string
@@ -167,42 +115,24 @@ export async function unblockWorkWaitingForPoaSigningLink(
   }
 
   // The first valid day, when it is still ahead: work waits for that day.
-  const validFrom = clean(row.valid_from)?.slice(0, 10) ?? null
-  const startsLater = validFrom !== null && validFrom > stockholmToday(now)
-  const runAfter = startsLater ? stockholmDayStart(validFrom)?.toISOString() ?? null : null
-  if (startsLater && !runAfter) return { requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
+  const start = poaStart(row.valid_from, acceptedAtMs, now)
+  if (!start) return { requeuedJobIds: [], resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
 
-  const jobs = await tenantSelect(input.companyId, 'customer_operation_jobs', 'id,job_type,status,result,payload,updated_at,created_at')
-    .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
-    .in('job_type', [...SWITCH_JOB_TYPES]).in('status', [...HELD_JOB_STATUSES])
-    .order('created_at', { ascending: false }).limit(ROW_CAP)
-  if (jobs.error) throw jobs.error
-  const requeuedJobIds: string[] = []
-  for (const job of (jobs.data ?? []) as Row[]) {
-    if (!touchedBefore(job, acceptedAtMs) || !sameContractOrUnbound(record(job.payload).contract_id, input.contractId)
-      || !jobBlockedOnlyForMissingPoa(job.result)) continue
-    const touched = new Date().toISOString()
-    // Compare-and-set on the held status and version: a job someone else moved
-    // in the meantime is left as it is.
-    const updated = await tenantUpdate(input.companyId, 'customer_operation_jobs', {
-      status: 'queued', run_after: runAfter ?? touched, locked_at: null, locked_by: null, lock_token: null, completed_at: null,
-      last_error: null, last_error_code: null, last_error_message: null, updated_at: touched,
-    }).eq('id', String(job.id)).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
-      .eq('status', String(job.status)).eq('updated_at', String(job.updated_at)).select('id')
-    if (updated.error) throw updated.error
-    for (const done of (updated.data ?? []) as Row[]) requeuedJobIds.push(String(done.id))
-  }
+  const jobs = await loadSiteSwitchJobs(input)
+  const requeuedJobIds = await requeueHeldSwitchJob({ ...input, jobs, start, now })
 
   // A facility request and the blockers are handled now only; before the first
   // valid day they stay held.
-  if (startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
+  if (start.startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
   const resolvedBlockerIds = await resolveBlockersResolvedByPoa(input, deps?.rpc ?? await defaultRpc())
+  // The requeued (or already queued) job runs the facility intake itself.
+  if (requeuedJobIds.length || jobs.active.length) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds }
   const requests = await tenantSelect(input.companyId, 'grid_owner_information_requests', 'id,customer_contract_id,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId).eq('status', 'blocked_missing_poa')
     .order('created_at', { ascending: false }).limit(ROW_CAP)
   if (requests.error) throw requests.error
   const held = ((requests.data ?? []) as Row[])
-    .filter((request) => touchedBefore(request, acceptedAtMs) && sameContractOrUnbound(request.customer_contract_id, input.contractId))
+    .filter((request) => touchedBefore(request, start.heldBeforeMs) && contractMatches(request.customer_contract_id, input.contractId))
   const resumedFacilityRequestIds: string[] = []
   if (held.length > 0) {
     const run = deps ?? await defaultDeps()

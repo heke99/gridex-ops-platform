@@ -45,7 +45,8 @@ vi.mock('@/lib/supabase/tenantQuery', () => {
   }
 })
 
-import { jobHeldForMissingPoa, jobHeldForPoaBeforeFacilityLookup, unblockWorkWaitingForUploadedPoa, type UploadedPoaUnblockDeps } from '@/lib/customers/uploadedPoaUnblock'
+import { jobHeldForMissingPoa, jobHeldForPoaBeforeFacilityLookup } from '@/lib/customers/heldForPoa'
+import { unblockWorkWaitingForUploadedPoa, type UploadedPoaUnblockDeps } from '@/lib/customers/uploadedPoaUnblock'
 
 const A = '00000000-0000-4000-8000-0000000000a1'
 const B = '00000000-0000-4000-8000-0000000000b1'
