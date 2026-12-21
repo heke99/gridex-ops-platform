@@ -20,6 +20,7 @@ export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100200_ediel_smode_outbox_handoff.sql',
   'supabase/migrations/20261222100300_ediel_smode_z18s_outbox_handoff.sql',
   'supabase/migrations/20261222100400_ediel_smode_retroactive_decision.sql',
+  'supabase/migrations/20261222100500_ediel_smode_inbound_review.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
