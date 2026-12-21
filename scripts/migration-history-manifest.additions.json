@@ -565,7 +565,7 @@
     "20261219360000_purge_unused_company_catalog.sql": "d4652a6439d3b434dc6fa64b3065aa58f212e3bf4de1183dbfb278ad3f6d7c1d",
     "20261219400000_purge_company_pricing_catalog_v2.sql": "c5dfaff7d55282d6d7030283c00ae2e722602dfca06df9a09201c76d35b6280e",
     "20261219809000_customer_contract_date_columns_drift.sql": "f2916235b0b945a9b9463b0d9e4b93acd37667e58d89258c01a57852a702e8d1",
-    "20261221200000_ediel_t26_supplier_termination_anchor.sql": "19d12f35186147ffa15188d63b395074a638ba35d8ab07cacf9aec541d52bdd2",
+    "20261221200000_ediel_t26_supplier_termination_anchor.sql": "bde3ab8ad58bb7d0076b679a19fec101482ab2e15c14356c45767488c2b7b317",
     "20261221200001_ediel_rule_edition_t26_anchor.sql": "e974e730eeaff891cf54ade3630a00ebe8167a82afcc659905ee2d95c7f29bde",
     "20261221300000_ediel_g03_permission_end_read_fence.sql": "081b4335afb36490401b92cf1f3ad7f48a9802017b16e06f91921e90136928eb",
     "20261221400000_prod_schema_convergence_policies.sql": "aca930dc61977197298d24007f0e73e35096bb9f696864258120b9a0b16a8b54",

@@ -201,6 +201,10 @@ GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO authentic
 CREATE POLICY grid_owner_termination_notice_channels_platform_read ON public.grid_owner_termination_notice_channels
   FOR SELECT TO authenticated USING ((SELECT public.gridex_user_is_platform_admin()));
 
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES ('grid_owner_termination_notice_channels', 'platform_shared', 'T26: av plattformen godkända anmälningskanaler per systemansvarig; ingen company_id, läses bara av plattformsadministratör och serverside, skrivs bara via godkännande-/återkallelsefunktionerna.', NULL, 'migration:20261221200000')
+ON CONFLICT (table_name) DO NOTHING;
+
 CREATE OR REPLACE FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(
   p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog

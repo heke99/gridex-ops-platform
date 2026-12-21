@@ -98,6 +98,7 @@ beforeAll(async () => {
   await db().exec(`
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE TABLE public.grid_owners (id uuid PRIMARY KEY, company_id uuid, name text NOT NULL, ediel_id text);
+    CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text NOT NULL DEFAULT 'migration');
     -- Ersätter plattformens behörighetsfunktion: bara rader här är plattformsadministratörer.
     CREATE TABLE public.test_platform_admins (user_id uuid PRIMARY KEY);
     CREATE FUNCTION public.canonical_actor_is_platform_admin(p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE
@@ -176,6 +177,13 @@ describe('T26-fristen ankras i den faktiska uppsägningen', () => {
     expect(evaluateGridTerminationNotice({ ...at, notifiedAt: '2027-01-02T23:59:00+01:00' }).utfall.status).toBe('pass')
     expect(evaluateGridTerminationNotice({ ...at, notifiedAt: '2027-01-03T00:00:00+01:00' }).utfall.status).toBe('fail')
     expect(evaluateGridTerminationNotice({ ...at, notifiedAt: null, checkedAt: '2027-01-03T00:00:00+01:00' }).utfall.status).toBe('fail')
+  })
+})
+
+describe('F-6: kanaltabellen är klassificerad', () => {
+  it('registreras som platform_shared utan company_id', async () => {
+    expect((await db().query(`SELECT kind, null_company_meaning FROM public.platform_table_classification
+      WHERE table_name = 'grid_owner_termination_notice_channels'`)).rows).toEqual([{ kind: 'platform_shared', null_company_meaning: null }])
   })
 })
 
