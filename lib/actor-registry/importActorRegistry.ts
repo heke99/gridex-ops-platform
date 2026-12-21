@@ -95,7 +95,7 @@ export function holdAmbiguousSecondaryIdentifiers(actors: ParsedActorRegistryAct
 }
 
 /** Admin import scope (owner decision 2026-12-21): hold ambiguous EIC/SvKId on
- * the full source first, then keep grid owners and electricity suppliers only.
+ * the full source first, then keep grid owners, electricity suppliers and balance responsible parties only.
  * Preview and apply both call this on the same source, so they always agree. */
 export function scopeActorRegistryImport(actors: ParsedActorRegistryActor[]): { actors: ParsedActorRegistryActor[]; scope: ActorImportRoleScope } {
   return applyActorImportRoleScope(holdAmbiguousSecondaryIdentifiers(actors))

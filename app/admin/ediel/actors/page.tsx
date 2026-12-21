@@ -251,7 +251,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             <form action={importPlatformActorsAction} encType="multipart/form-data" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
               <div className="font-black text-slate-950">Importera aktörsdata</div>
               <p className="mt-1">Ladda upp companies.xml (rekommenderas), companies.txt eller kompletterande CSV. Importen lägger nya och ändrade aktörer i granskning. Automatisk sändning är alltid av tills superadmin verifierar aktör och route.</p>
-              <p className="mt-1">Importen tar bara med nätägare och elleverantörer. Övriga rader visas som ”utanför importens omfattning” och ändrar inget som redan finns i registret.</p>
+              <p className="mt-1">Importen tar bara med nätägare, elleverantörer och balansansvariga. Övriga rader visas som ”utanför importens omfattning” och ändrar inget som redan finns i registret.</p>
               <div className="mt-3 grid gap-2">
                 <input aria-label="Fil med aktörer" type="file" name="actorImportFile" accept=".xml,.txt,.csv,text/xml,text/plain,text/csv" required className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
                 <select aria-label="Filformat" name="format" defaultValue="auto" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">

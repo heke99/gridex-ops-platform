@@ -1,13 +1,16 @@
 import { normalizeEdielId, normalizeRole } from './normalizeActor'
 import type { ActorRegistryRole, ParsedActorRegistryActor } from './types'
 
-/** Owner decision 2026-12-21 (R44.3): the actor import brings in grid owners
- * and electricity suppliers only. Every other source row is skipped, counted
+/** Owner decisions 2026-12-21 (R44.3): the actor import brings in grid owners,
+ * electricity suppliers and balance responsible parties only. Every other
+ * source row is skipped, counted
  * and listed; it is never a conflict. A row that also declares an included role
  * is imported with its included roles only. The skip deletes, moves or
  * deactivates nothing: the atomic owner never removes roles, identifiers or
  * routes and never marks an unseen actor missing. */
-export const ACTOR_IMPORT_ROLE_SCOPE: readonly ActorRegistryRole[] = ['grid_owner', 'electricity_supplier']
+export const ACTOR_IMPORT_ROLE_SCOPE: readonly ActorRegistryRole[] = ['grid_owner', 'electricity_supplier', 'balance_responsible']
+// The CSV path maps a balance responsible party to its own code.
+const CSV_BALANCE_RESPONSIBLE = 'balance_responsible_party'
 export const ACTOR_IMPORT_OUT_OF_SCOPE_LABEL = 'Utanför importens omfattning'
 /** Marker for a row whose source declares no role code at all. */
 export const ACTOR_IMPORT_NO_SOURCE_ROLE = '(ingen roll i källan)'
@@ -36,8 +39,7 @@ export type ActorImportRoleScope = {
   unclearRoleCodes: Array<{ code: string; records: number }>
 }
 
-// The CSV path has its own mapping for balance responsible parties.
-const isUnclear = (code: string) => normalizeRole(code) === 'other' && code !== 'balance_responsible_party'
+const isUnclear = (code: string) => normalizeRole(code) === 'other' && code !== CSV_BALANCE_RESPONSIBLE
 
 // XML keeps the declared codes. TXT declares none (its roles are carried from
 // the registry) and CSV keeps only its mapped role.
@@ -50,7 +52,7 @@ function sourceRolesOf(actor: ParsedActorRegistryActor): string[] {
  * source first (holdAmbiguousSecondaryIdentifiers), so the decision about a
  * shared EIC/SvKId never depends on which claimant is in scope. */
 export function applyActorImportRoleScope(actors: ParsedActorRegistryActor[]): { actors: ParsedActorRegistryActor[]; scope: ActorImportRoleScope } {
-  const included = new Set<string>(ACTOR_IMPORT_ROLE_SCOPE)
+  const included = new Set<string>([...ACTOR_IMPORT_ROLE_SCOPE, CSV_BALANCE_RESPONSIBLE])
   const kept: ParsedActorRegistryActor[] = []
   const outOfScope: ActorImportScopeRow[] = []
   const narrowed: ActorImportNarrowedRow[] = []

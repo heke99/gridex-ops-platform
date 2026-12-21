@@ -361,7 +361,7 @@ function buildActorImportPreview(prepared: PreparedActorImport): ActorImportPrev
       issueType: 'ediel_registry_zero_routes_source_held',
       severity: 'blocking',
       message: records.length === 0 && scope.outOfScopeCount > 0
-        ? 'Ingen rad i filen är nätägare eller elleverantör. Inget importeras; raderna visas som utanför importens omfattning.'
+        ? 'Ingen rad i filen är nätägare, elleverantör eller balansansvarig. Inget importeras; raderna visas som utanför importens omfattning.'
         : 'Importen saknar routes. Kontrollera originalfilens format och kommunikationsuppgifter; importen kan inte tillämpas som lyckad.',
       metadata: { recordsSeen: summary.recordsSeen, routesSeen: 0, outOfScope: scope.outOfScopeCount },
     })

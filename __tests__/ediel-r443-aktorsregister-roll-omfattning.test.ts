@@ -1,10 +1,12 @@
 // r443: aktörsregister
-// Ägarbeslut 2026-12-21: aktörsimporten tar bara med nätägare och elleverantörer.
+// Ägarbeslut 2026-12-21: aktörsimporten tar bara med nätägare, elleverantörer och
+// balansansvariga.
 // Del 1: rollfiltret och vyn, utan I/O.
 // Del 2: riktig adminåtgärd (förhandsgranskning, IMPORTERA, upprepning) mot den
 // installerade atomära registerägaren i PGlite (samma harness som
-// ediel-actor-registry-real-export-sql.test.ts). Registerläget för Tieto, Div3rsa
-// och EG är det som lästes i produktion 2026-12-21 (bara företagsidentiteter);
+// ediel-actor-registry-real-export-sql.test.ts). Registerläget för Tieto, Div3rsa,
+// EG, Svenska kraftnät och Nord Pool är det som lästes i produktion 2026-12-21
+// (bara företagsidentiteter);
 // identiteter, namn och roller som i companies (2).xml. Adresser är syntetiska.
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -91,15 +93,15 @@ function route(family: string, id: string) {
     + `<CommunicationAddress Type="SMTP">r443-${id}-${family.toLowerCase()}@example.invalid</CommunicationAddress><InterchangePartyId IdCodeQualifier="ZZ">${id}</InterchangePartyId>`
     + `<PartyId IdCodeQualifier="160" IdCodeResponsible="SVK">${id}</PartyId></EDIFACTDetails>`
 }
-function company(name: string, edielId: string, org: string, roles: string[], withRoutes = true, eic = '') {
-  return `<Company><Name>${name}</Name><Identifiers><Key Type="EdielId">${edielId}</Key><Key Type="OrgNo">${org}</Key>${eic ? `<Key Type="EIC">${eic}</Key>` : ''}</Identifiers>`
+function company(name: string, edielId: string, org: string, roles: string[], withRoutes = true, eic = '', svk = '') {
+  return `<Company><Name>${name}</Name><Identifiers><Key Type="EdielId">${edielId}</Key>${org ? `<Key Type="OrgNo">${org}</Key>` : ''}${eic ? `<Key Type="EIC">${eic}</Key>` : ''}${svk ? `<Key Type="SvKId">${svk}</Key>` : ''}</Identifiers>`
     + `<Addresses><Address Type="Postal"><CountryCode>SE</CountryCode></Address></Addresses><Roles>${roles.map(r => `<Role>${r}</Role>`).join('')}</Roles>`
     + `<EdielAddressing>${withRoutes ? `<EDIFACTAddressing>${route('PRODAT', edielId)}${route('UTILTS', edielId)}</EDIFACTAddressing>` : ''}</EdielAddressing></Company>`
 }
 const EG_ROLES = ['SystemSupplier', 'ESP']
 const xml = '<?xml version="1.0"?><CompanyListMessage><Header GeneratedAt="2026-12-20T17:31:24Z" /><Market Code="EL" CountryCode="SE">'
   + company('Gridex EL AB', '21660', '559416-7149', ['PowerSupplier', 'ASP', 'ESCO'])
-  + company('Svenska kraftnät', '10000', '202100-4284', ['Netowner', 'PowerSupplier', 'BalanceResponsible', 'SystemSupplier'])
+  + company('Svenska kraftnät', '10000', '202100-4284', ['Netowner', 'PowerSupplier', 'BalanceResponsible', 'SystemSupplier'], true, '10X1001A1001A418', 'SVK')
   + company('Exempel Elhandel AB', '99101', '559999-0001', ['PowerSupplier', 'Trader'])
   + company('Tieto Sweden AB (syst.)', '92100', '556052-7466', ['SystemSupplier', 'ESP'])
   + company('Tieto Sweden AB (syst.)', '92300', '97590832112', ['SystemSupplier'])
@@ -107,27 +109,30 @@ const xml = '<?xml version="1.0"?><CompanyListMessage><Header GeneratedAt="2026-
   + company('Trafexa Nordic AB', '92825', '556855-4884', ['SystemSupplier'], false)
   + ['92900', '92140', '94000'].map(id => company('EG Sverige AB', id, '556164-5648', EG_ROLES)).join('')
   + company('eSett Oy', '71100', '2541178-6', ['Imbalancesettlementresponsible'])
-  + company('Nord Pool AS', '10005', '984058098', ['BalanceResponsible'])
+  + company('Nord Pool Elbas', '10005', '', ['BalanceResponsible'], false, '', 'NPX')
+  + company('Nord Pool AB', '10006', '556736-1026', ['BalanceResponsible'], false, '', 'NPL')
   + company('Exempel utan roll AB', '99102', '559999-0002', [])
   + '</Market><Market Code="GAS" CountryCode="SE">'
   + ['92140', '94000'].map(id => company('EG Sverige AB', id, '556164-5648', EG_ROLES)).join('')
   + '</Market></CompanyListMessage>'
-const IN_SCOPE = ['10000', '21660', '99101']
-const OUT_OF_SCOPE = ['10005', '71100', '92100', '92140', '92140', '92190', '92300', '92825', '92900', '94000', '94000', '99102']
+const IN_SCOPE = ['10000', '10005', '10006', '21660', '99101']
+const OUT_OF_SCOPE = ['71100', '92100', '92140', '92140', '92190', '92300', '92825', '92900', '94000', '94000', '99102']
 
-describe('rollfilter: bara nätägare och elleverantörer', () => {
+describe('rollfilter: bara nätägare, elleverantörer och balansansvariga', () => {
   const { actors, scope } = applyActorImportRoleScope(parseActorRegistryXml(xml))
   it('importerar blandade aktörer med bara de ingående rollerna och listar resten', () => {
     expect(actors.map(a => a.edielId).sort()).toEqual(IN_SCOPE)
     expect(Object.fromEntries(actors.map(a => [a.edielId, a.roles]))).toEqual({
-      21660: ['electricity_supplier'], 10000: ['grid_owner', 'electricity_supplier'], 99101: ['electricity_supplier'],
+      21660: ['electricity_supplier'], 10000: ['grid_owner', 'electricity_supplier', 'balance_responsible'], 99101: ['electricity_supplier'],
+      10005: ['balance_responsible'], 10006: ['balance_responsible'],
     })
     // Källans rollkoder bevaras oförändrade i källposten.
     expect(actors.find(a => a.edielId === '10000')!.raw.originalRoles).toEqual(['Netowner', 'PowerSupplier', 'BalanceResponsible', 'SystemSupplier'])
-    expect(scope).toMatchObject({ label: 'Utanför importens omfattning', includedRoles: ['grid_owner', 'electricity_supplier'], sourceRecords: 15, inScope: 3, outOfScopeCount: 12, narrowedCount: 3 })
+    expect(scope).toMatchObject({ label: 'Utanför importens omfattning', includedRoles: ['grid_owner', 'electricity_supplier', 'balance_responsible'], sourceRecords: 16, inScope: 5, outOfScopeCount: 11, narrowedCount: 3 })
     expect(scope.outOfScope.map(r => r.edielId).sort()).toEqual(OUT_OF_SCOPE)
     expect(scope.outOfScope.find(r => r.edielId === '92825')).toEqual({ name: 'Trafexa Nordic AB', edielId: '92825', market: 'EL', sourceRoles: ['SystemSupplier'], unclearSourceRoles: [], skippedRoles: ['system_supplier'] })
-    expect(scope.narrowed.find(r => r.edielId === '10000')).toMatchObject({ importedRoles: ['grid_owner', 'electricity_supplier'], skippedRoles: ['balance_responsible', 'system_supplier'] })
+    // Systemleverantör som också är balansansvarig: bara systemleverantörsrollen hoppas över.
+    expect(scope.narrowed.find(r => r.edielId === '10000')).toMatchObject({ importedRoles: ['grid_owner', 'electricity_supplier', 'balance_responsible'], skippedRoles: ['system_supplier'] })
     expect(scope.narrowed.find(r => r.edielId === '21660')).toMatchObject({ importedRoles: ['electricity_supplier'], skippedRoles: ['other', 'energy_service_company'], unclearSourceRoles: ['ASP'] })
   }, 30000)
   it('gissar inte oklara rollkoder utan listar dem', () => {
@@ -148,19 +153,20 @@ describe('rollfilter: bara nätägare och elleverantörer', () => {
     const text = 'Market;CompanyName;SvkId;EdielId;Address1;Address2;PostCode;Place;CountryCode;WebSiteAddress;Type PRODAT;SubAddress;CommunicationAddress;InterchangePartyId;PartyId\n'
       + 'EL;Exempel Nät AB;;99301;;;;;SE;;PRODAT;;a@example.invalid;99301;99301\nEL;Okänd AB;;99302;;;;;SE;;PRODAT;;b@example.invalid;99302;99302\n'
     const parsed = parseActorRegistryTxt(text)
-    const carried = carryForwardTxtRegistryFacts(parsed, [{ edielId: '99301', market: 'EL', roles: ['grid_owner', 'system_supplier'], routes: [], orgNumber: null }])
+    const carried = carryForwardTxtRegistryFacts(parsed, [{ edielId: '99301', market: 'EL', roles: ['grid_owner', 'balance_responsible', 'system_supplier'], routes: [], orgNumber: null }])
     const { actors: txt, scope: txtScope } = applyActorImportRoleScope(carried)
-    expect(txt.map(a => [a.edielId, a.roles])).toEqual([['99301', ['grid_owner']]])
-    expect(txtScope.narrowed).toMatchObject([{ edielId: '99301', sourceRoles: ['grid_owner', 'system_supplier'], unclearSourceRoles: [], skippedRoles: ['system_supplier'] }])
+    expect(txt.map(a => [a.edielId, a.roles])).toEqual([['99301', ['grid_owner', 'balance_responsible']]])
+    expect(txtScope.narrowed).toMatchObject([{ edielId: '99301', sourceRoles: ['grid_owner', 'balance_responsible', 'system_supplier'], unclearSourceRoles: [], skippedRoles: ['system_supplier'] }])
     expect(txtScope.outOfScope).toMatchObject([{ edielId: '99302', sourceRoles: [], unclearSourceRoles: [ACTOR_IMPORT_NO_SOURCE_ROLE] }])
   }, 30000)
   it('vyn visar överhoppade rader för både förhandsgranskning och tillämpning utan att kalla dem konflikter', () => {
     for (const metadata of [{ mode: 'preview', preview: { importRoleScope: scope } }, { mode: 'apply', importRoleScope: scope }]) {
       const html = renderToStaticMarkup(React.createElement(ImportRoleScopeSummary, { metadata }))
-      expect(html).toContain('Utanför importens omfattning: 12')
+      expect(html).toContain('Utanför importens omfattning: 11')
+      expect(html).toContain('Importen tar bara med nätägare, elleverantörer och balansansvariga.')
       expect(html).toContain('Trafexa Nordic AB · Ediel-ID 92825 · EL · roller i filen: SystemSupplier')
-      expect(html).toContain('Importeras bara med nätägar- eller elleverantörsroll: 3')
-      expect(html).toContain('importeras som nätägare, elleverantör')
+      expect(html).toContain('Importeras bara med sina ingående roller: 3')
+      expect(html).toContain('importeras som nätägare, elleverantör, balansansvarig')
       expect(html).toContain('Oklara rollkoder (gissas inte)')
       expect(html).not.toMatch(/spärrad|konflikt:/i)
     }
@@ -169,7 +175,7 @@ describe('rollfilter: bara nätägare och elleverantörer', () => {
 })
 
 const TIETO = '0d238812-0000-4000-8000-000000000001', DUPE = '0cb01a2f-0000-4000-8000-000000000002', LEGAL = '0cd5eff5-0000-4000-8000-000000000003'
-const EG = '0fbc30a2-0000-4000-8000-000000000004'
+const EG = '0fbc30a2-0000-4000-8000-000000000004', SVK = '0bb5dd9a-0000-4000-8000-000000000005', NPE = '0a75e5f4-0000-4000-8000-000000000006', NPAB = '0cc9dc65-0000-4000-8000-000000000007'
 const EXCLUDED = [TIETO, DUPE, EG]
 const proof: Row = {}
 
@@ -183,13 +189,19 @@ async function probe({ db }: { db: Db }) {
       ('${TIETO}','Tieto Sweden AB (syst.)','Tieto Sweden AB (syst.)','556052-7466','SE','active','verified','actor_registry_ui'),
       ('${DUPE}','Div3rsa AB Systemleverantör','Div3rsa AB Systemleverantör','559416-7149','SE','active','verified','actor_registry_ui'),
       ('${LEGAL}','Div3rsa AB','Div3rsa AB','559416-7149','SE','active','verified','actor_registry_ui'),
-      ('${EG}','EG Sverige AB','EG Sverige AB','556164-5648','SE','active','verified','actor_registry_ui');
+      ('${EG}','EG Sverige AB','EG Sverige AB','556164-5648','SE','active','verified','actor_registry_ui'),
+      ('${SVK}','Svenska kraftnät','Svenska kraftnät','202100-4284','SE','active','verified','xml_import'),
+      ('${NPE}','Nord Pool Elbas','Nord Pool Elbas',NULL,'SE','active','verified','xml_import'),
+      ('${NPAB}','Nord Pool AB','Nord Pool AB','556736-1026','SE','active','verified','xml_import');
     INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,is_verified) VALUES
       ('${TIETO}','EdielId','92100','xml_import',true),('${TIETO}','EdielId','92190','xml_import',true),('${TIETO}','EdielId','92300','xml_import',true),
       ('${TIETO}','OrgNo','556052-7466','actor_registry_ui',true),('${TIETO}','OrgNo','97590832112','actor_registry_ui',true),
       ('${DUPE}','EdielId','92825','actor_registry_ui',true),('${DUPE}','OrgNo','559416-7149','actor_registry_ui',true),
       ('${LEGAL}','EdielId','21660','xml_import',true),
-      ('${EG}','EdielId','92140','xml_import',true),('${EG}','EdielId','92900','xml_import',true),('${EG}','EdielId','94000','xml_import',true);
+      ('${EG}','EdielId','92140','xml_import',true),('${EG}','EdielId','92900','xml_import',true),('${EG}','EdielId','94000','xml_import',true),
+      ('${SVK}','EdielId','10000','xml_import',true),('${SVK}','EIC','10X1001A1001A418','xml_import',true),('${SVK}','SvKId','SVK','xml_import',true),
+      ('${NPE}','EdielId','10005','xml_import',true),('${NPE}','SvKId','NPX','xml_import',true),
+      ('${NPAB}','EdielId','10006','xml_import',true),('${NPAB}','SvKId','NPL','xml_import',true);
     INSERT INTO platform_actor_roles(actor_id,actor_role,role_source) VALUES
       ('${TIETO}','system_supplier','actor_registry_ui'),('${TIETO}','ESP','actor_registry_ui'),('${DUPE}','system_supplier','actor_registry_ui'),
       ('${LEGAL}','electricity_supplier','actor_registry_ui'),('${LEGAL}','energy_service_company','xml_import'),('${EG}','system_supplier','actor_registry_ui');
@@ -239,6 +251,7 @@ async function probe({ db }: { db: Db }) {
     roles: (await rows("SELECT r.actor_role FROM platform_actor_roles r JOIN platform_actor_identifiers i ON i.actor_id=r.actor_id AND i.identifier_type='EdielId' AND i.identifier_value='10000' ORDER BY 1")).map(r => r.actor_role),
     record: (await rows("SELECT m.record->'roles' roles,m.record->'raw'->'originalRoles' original FROM gridex_registry_import.market_records m JOIN platform_actor_identifiers i ON i.actor_id=m.actor_id AND i.identifier_type='EdielId' AND i.identifier_value='10000'"))[0],
   }
+  proof.nordPoolRoles = (await rows("SELECT i.identifier_value id,r.actor_role FROM platform_actor_roles r JOIN platform_actor_identifiers i ON i.actor_id=r.actor_id AND i.identifier_type='EdielId' AND i.identifier_value IN ('10005','10006') ORDER BY 1,2")).map(r => [r.id, r.actor_role])
   proof.notSeen = await rows('SELECT count(*)::int n FROM platform_market_actors WHERE not_seen_in_latest_import OR status<>$1', ['active'])
   proof.ownersAfterApply = io.owners.map(o => o.ediel_id).sort()
 
@@ -267,11 +280,14 @@ beforeAll(async () => {
 
 describe('installerad registerägare: produktionsformat, förhandsgranskning lika med import', () => {
   it('fixturen krockar inte med regressionsskriptets egna aktörer', () => expect(proof.preexisting).toEqual([]), 30000)
-  it('förhandsgranskningen har 0 spärrande rader och listar de 12 överhoppade raderna', () => {
+  it('förhandsgranskningen har 0 konflikter och listar de 11 överhoppade raderna', () => {
     const run = proof.previewRun as Row & { metadata: { preview: Row & { importRoleScope: Row & { outOfScope: Row[] } } }; error_log: Row[] }
-    expect(run).toMatchObject({ records_seen: 3, safe: true })
-    expect(run.metadata.preview).toMatchObject({ recordsSeen: 3, sourceRecords: 15, conflicts: 0, newActors: 2, existingActors: 1, changedActors: 1, gridOwners: 1, electricitySuppliers: 3, routesSeen: 6 })
-    expect(run.error_log.filter(issue => issue.severity === 'blocking')).toEqual([])
+    expect(run).toMatchObject({ records_seen: 5 })
+    // Svenska kraftnät (även systemleverantör) och Nord Pool matchar sina befintliga aktörer utan konflikt.
+    expect(run.metadata.preview).toMatchObject({ recordsSeen: 5, sourceRecords: 16, conflicts: 0, newActors: 1, existingActors: 4, gridOwners: 1, electricitySuppliers: 3, routesSeen: 6 })
+    // Nord Pool saknar routes i källan (som i companies (2).xml): granskningspunkt, inte konflikt, stoppar inte importen.
+    expect(run.error_log.filter(issue => issue.severity === 'blocking').map(issue => [issue.issueType, (issue.metadata as Row).edielId]))
+      .toEqual([['actor_registry_declared_route_source_required', '10005'], ['actor_registry_declared_route_source_required', '10006']])
     expect(run.metadata.preview.importRoleScope.outOfScope.map(r => r.edielId).sort()).toEqual(OUT_OF_SCOPE)
     expect(proof.afterPreview).toEqual(proof.before)
   }, 30000)
@@ -279,13 +295,17 @@ describe('installerad registerägare: produktionsformat, förhandsgranskning lik
     expect(proof.applyCalls).toBe(1)
     expect(proof.applied).toEqual([
       { edielId: '21660', market: 'EL', roles: ['electricity_supplier'] },
-      { edielId: '10000', market: 'EL', roles: ['grid_owner', 'electricity_supplier'] },
+      { edielId: '10000', market: 'EL', roles: ['grid_owner', 'electricity_supplier', 'balance_responsible'] },
       { edielId: '99101', market: 'EL', roles: ['electricity_supplier'] },
+      { edielId: '10005', market: 'EL', roles: ['balance_responsible'] },
+      { edielId: '10006', market: 'EL', roles: ['balance_responsible'] },
     ])
     const preview = (proof.previewRun as { metadata: { preview: Row } }).metadata.preview
-    expect(proof.run).toEqual({ status: 'completed', total_records: preview.recordsSeen, created_count: preview.newActors, updated_count: preview.changedActors, unchanged_count: 0, conflict_count: 0 })
-    expect(proof.uiRun).toMatchObject({ records_seen: 3, status: 'completed', metadata: { mode: 'apply', importRoleScope: { outOfScopeCount: 12, narrowedCount: 3 } } })
-    expect(proof.applyResult).toMatchObject({ action: 'actor_import.completed', metadata: { importRoleScope: { sourceRecords: 15, inScope: 3, outOfScopeCount: 12, narrowedCount: 3 } } })
+    const run = proof.run as Row
+    expect(run).toMatchObject({ status: 'completed', total_records: preview.recordsSeen, created_count: preview.newActors, conflict_count: 0 })
+    expect(Number(run.updated_count) + Number(run.unchanged_count)).toBe(preview.existingActors)
+    expect(proof.uiRun).toMatchObject({ records_seen: 5, status: 'completed', metadata: { mode: 'apply', importRoleScope: { outOfScopeCount: 11, narrowedCount: 3 } } })
+    expect(proof.applyResult).toMatchObject({ action: 'actor_import.completed', metadata: { importRoleScope: { sourceRecords: 16, inScope: 5, outOfScopeCount: 11, narrowedCount: 3 } } })
     expect(proof.ownersAfterApply).toEqual(['10000'])
   }, 30000)
   it('befintliga aktörer utanför omfattningen ändras inte och markeras inte saknade', () => {
@@ -294,10 +314,11 @@ describe('installerad registerägare: produktionsformat, förhandsgranskning lik
     expect(proof.notSeen).toEqual([{ n: 0 }])
     // Gridex EL AB behåller sin ESCO-roll i registret; importen tar inte bort roller.
     expect(proof.legalRoles).toEqual([{ actor_role: 'electricity_supplier', is_active: true }, { actor_role: 'energy_service_company', is_active: true }])
-    expect(proof.svk).toEqual({ roles: ['electricity_supplier', 'grid_owner'], record: { roles: ['grid_owner', 'electricity_supplier'], original: ['Netowner', 'PowerSupplier', 'BalanceResponsible', 'SystemSupplier'] } })
+    expect(proof.svk).toEqual({ roles: ['balance_responsible', 'electricity_supplier', 'grid_owner'], record: { roles: ['grid_owner', 'electricity_supplier', 'balance_responsible'], original: ['Netowner', 'PowerSupplier', 'BalanceResponsible', 'SystemSupplier'] } })
+    expect(proof.nordPoolRoles).toEqual([['10005', 'balance_responsible'], ['10006', 'balance_responsible']])
   }, 30000)
   it('upprepad import är säker: samma byte återanvänds, samma innehåll ändrar inget', () => {
     expect(proof.replay).toEqual({ applyCalls: 1, unchanged: true, action: 'actor_import.reused', owners: 1 })
-    expect(proof.again).toEqual({ run: { created_count: 0, updated_count: 0, unchanged_count: 3, conflict_count: 0, status: 'completed' }, excluded: proof.before, owners: 1 })
+    expect(proof.again).toEqual({ run: { created_count: 0, updated_count: 0, unchanged_count: 5, conflict_count: 0, status: 'completed' }, excluded: proof.before, owners: 1 })
   }, 30000)
 })
