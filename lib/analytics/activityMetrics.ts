@@ -196,16 +196,22 @@ export async function readActivityMetrics(
   // i stället som avvisade och avbrutna. Kundens uppsägning (termination_notice_
   // received), avslut (terminated vid flytt, byte och leveransslut) och ånger
   // räknas som uppsägning. De två måtten delar alltså uppsägningsdagen utan överlapp.
+  // r443, ägarbeslut 2026-12-21: ett avtal som arkiveras (cancelled) efter kundens
+  // uppsägning räknas bara som uppsägning. termination_notice_received_at sätts bara
+  // av kundens uppsägning (termination_notice_received, 20261221500100), aldrig av
+  // arkivering eller andra avslut; dagen är fortfarande termination_notice_date.
   const from = strictIsoDate(period.from)
   const to = strictIsoDate(period.to)
   const noticeDay = `termination_notice_date.gte.${from},termination_notice_date.lte.${to}`
   const registered = [
     `and(${noticeDay},status.neq.cancelled)`,
     `and(${noticeDay},withdrawal_requested_at.not.is.null)`,
+    `and(${noticeDay},termination_notice_received_at.not.is.null)`,
     `and(withdrawal_requested_at.gte.${new Date(period.start).toISOString()},withdrawal_requested_at.lt.${new Date(period.end).toISOString()})`,
   ].join(',')
   const rejectedOrCancelled = (q: TenantSelectQuery) =>
-    q.eq('status', 'cancelled').is('withdrawal_requested_at', null).gte('termination_notice_date', from).lte('termination_notice_date', to)
+    q.eq('status', 'cancelled').is('withdrawal_requested_at', null).is('termination_notice_received_at', null)
+      .gte('termination_notice_date', from).lte('termination_notice_date', to)
   const tasks: [string, string, Filter, string?][] = [
     [
       'Registrerade nätbegäranden för mätvärden och fakturaunderlag',
