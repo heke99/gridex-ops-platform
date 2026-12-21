@@ -460,7 +460,11 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={toggles.timeLimited} onChange={(event) => changeToggles({ ...toggles, timeLimited: event.target.checked })} />
-              Tidsbestämt avtal (24 månader)
+              Avtalstid eller bindningstid (24 månader)
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={toggles.endsAtTerm} onChange={(event) => changeToggles({ ...toggles, endsAtTerm: event.target.checked })} />
+              Avtalet upphör när tiden går ut (utan automatisk förlängning)
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={toggles.phone} onChange={(event) => changeToggles({ ...toggles, phone: event.target.checked })} />

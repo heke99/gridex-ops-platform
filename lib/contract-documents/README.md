@@ -200,6 +200,12 @@ company. Notes:
   `kund.foretradare_personnummer` is optional; no check against it is made.
 - A time-limited contract needs `avtal.bindning_manader` and `avtal.slutdatum`
   together. `fastpris` requires a term.
+- For a contract that runs on after its binding, `avtal.slutdatum` is the last bound day
+  (the day before the new price applies); for a fixed term it is the contract's stored last day.
+- `avtal.upphor_vid_slut` is not printed. With a term it says whether the contract ends on
+  `avtal.slutdatum` (`upphor_vid_slutdatum`) or runs on (`loper_vidare`). A template that uses
+  either section is refused when it is not given, and a `fastpris` or `mixpris_fast` template
+  without `{{#om upphor_vid_slutdatum}}` is refused for a contract that ends.
 - A campaign needs `pris.kampanj` and `pris.kampanjperiod` together. The render
   refuses a campaign or a term when the template has no section to show it (the
   business templates other than fastpris have no campaign section).

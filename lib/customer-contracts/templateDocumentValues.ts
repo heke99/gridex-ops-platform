@@ -264,6 +264,7 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
       bindning_manader: timeLimited || runsOnAfterBinding ? bindingMonths : null,
       slutdatum: timeLimited ? facts.contract.endsOn : bindingLastDay,
+      upphor_vid_slut: timeLimited ? true : runsOnAfterBinding ? false : null,
       uppsagningstid: facts.contract.notice,
       betalningsvillkor: company.paymentTermsDays,
       betalningssatt: company.betalningssatt,

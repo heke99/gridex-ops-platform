@@ -98,6 +98,7 @@ export function syntheticValues(
       leveransstart: '2027-02-01',
       bindning_manader: timeLimited ? 24 : null,
       slutdatum: timeLimited ? '2029-01-31' : null,
+      upphor_vid_slut: timeLimited ? true : null,
       uppsagningstid: { unit: 'days', days: 14 },
       betalningsvillkor: 20,
       betalningssatt: 'Faktura via bankgiro',

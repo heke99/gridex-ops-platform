@@ -10,6 +10,8 @@
  */
 import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 import {
+  contractFieldRequiredIn,
+  CONTRACT_DOCUMENT_FIELDS,
   ContractFieldValueError,
   contractDocumentField,
   formatSwedishDateTime,
@@ -155,6 +157,8 @@ function deriveConditions(
   const conditions: Record<ContractDocumentConditionKey, boolean> = {
     tidsbestamt: timeLimited,
     tillsvidare: !timeLimited,
+    loper_vidare: !timeLimited || values.avtal.upphor_vid_slut === false,
+    upphor_vid_slutdatum: timeLimited && values.avtal.upphor_vid_slut === true,
     kampanj: has('pris.kampanj'),
     angerratt: !business || soleTrader,
     enskild_firma: business && soleTrader,
@@ -259,6 +263,16 @@ export function renderContractDocument(input: RenderContractDocumentInput): Rend
   if (conditions.tidsbestamt && !templateConditions.has('tidsbestamt')) {
     issues.push(issue('mallen_saknar_avtalstid',
       'Avtalet har en avtalstid, men mallen saknar ett {{#om tidsbestamt}}-avsnitt som visar den.', 'avtal.bindning_manader'))
+  }
+  // The text about what follows the term must be the contract's own: never guessed, never the wrong one.
+  if (conditions.tidsbestamt && typeof values.avtal.upphor_vid_slut !== 'boolean' &&
+    (templateConditions.has('loper_vidare') || templateConditions.has('upphor_vid_slutdatum'))) {
+    issues.push(issue('avtalsslut_okant', 'Det är inte angivet om avtalet upphör vid slutdatumet eller löper vidare.', 'avtal.slutdatum'))
+  }
+  if (conditions.upphor_vid_slutdatum && !templateConditions.has('upphor_vid_slutdatum') &&
+    contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['avtal.bindning_manader'], template.productKey, template.customerKind)) {
+    issues.push(issue('mallen_saknar_avtalsslut',
+      'Avtalet upphör vid bindningstidens slut, men mallen saknar ett {{#om upphor_vid_slutdatum}}-avsnitt som säger det.', 'avtal.slutdatum'))
   }
   if (conditions.kampanj && !templateConditions.has('kampanj')) {
     issues.push(issue('mallen_saknar_kampanj',

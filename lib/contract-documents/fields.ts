@@ -237,6 +237,8 @@ export type ContractDocumentValues = {
     /** Contract number; also printed in the PDF footer. Required. */
     nummer: string
     avtalsdatum?: Text; leveransstart?: Text; bindning_manader?: Whole; slutdatum?: Text
+    /** Not printed. With a term: true when the contract ends on slutdatum, false when it runs on after the binding. */
+    upphor_vid_slut?: boolean | null
     uppsagningstid?: ContractNoticeValue | null; betalningsvillkor?: Whole; betalningssatt?: Text
   }
   pris: {

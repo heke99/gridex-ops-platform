@@ -10,7 +10,7 @@ import { isUuid } from '@/lib/validation/uuid'
 export const dynamic = 'force-dynamic'
 
 /**
- * GET /api/admin/avtalsmallar/preview?version=<id>[&signerad=1][&kund=…&kampanj=…&tidsbestamt=…&telefon=…]
+ * GET /api/admin/avtalsmallar/preview?version=<id>[&signerad=1][&kund=…&kampanj=…&tidsbestamt=…&upphor=…&telefon=…]
  *
  * The PDF of one of the company's template versions (draft, published or
  * superseded) filled with the built-in sample values, unsigned or "signerad
