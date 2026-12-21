@@ -1,4 +1,5 @@
 // finding: OPS-1711-32
+// r443: R-ALLM-X-063
 // finding: OPS-1811-16 (variant: utkorgsstopp räknas exakt per status i valt bolag)
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -13,6 +14,10 @@ vi.mock('@/lib/supabase/service', async () => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: io.fetch },
   }) }
+})
+vi.mock('@/lib/supabase/server', async () => {
+  const { supabaseService } = await import('@/lib/supabase/service')
+  return { createSupabaseServerClient: async () => supabaseService }
 })
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: io.guard, isPlatformAdminContext: () => true }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: io.scope }))
@@ -42,6 +47,15 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
     expect(url.searchParams.get('p_company_id')).toBe(companyId)
     expect(url.searchParams.get('p_limit')).toBe('12')
     return Response.json([])
+  }
+  // PROV.A14: plattformens lista över hållna utbyten saknar bolag och läses för sig.
+  if (url.pathname.endsWith('/rpc/gridex_read_held_packaging_originals_v1')) return Response.json([])
+  // R-ALLM-X-063: original utan bolag läses för sig, oavsett valt bolag.
+  if (table === 'ediel_unresolved_items' && url.searchParams.get('company_id') === 'is.null') {
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ status: 'in.(open,manual_review)', 'extracted_identifiers->>responseRisk': 'not.is.null' })
+    const { rows } = await db.query(`select ${url.searchParams.get('select')} from public.ediel_unresolved_items where company_id is null
+      and status in ('open','manual_review') and extracted_identifiers->>'responseRisk' is not null order by created_at desc, id desc`)
+    return Response.json(rows)
   }
   expect(url.searchParams.get('company_id')).toBe(`eq.${companyId}`)
   if (table !== 'ediel_unresolved_items') {
@@ -123,6 +137,19 @@ describe('Ediel unresolved list and overview', () => {
     expect(list).toContain(`href="/admin/ediel/messages/${oldMessageId}"`)
     expect(list.indexOf('legacy_review')).toBeLessThan(list.indexOf('tenant_not_found'))
     expect(list).not.toMatch(/closed_fixture|other_company_fixture|Inga osäkra matchningar/)
+  })
+
+  it('shows company-less originals with a threatened answer although a company is selected', async () => {
+    await db.query(`insert into public.ediel_unresolved_items (company_id,issue_type,status,reason,message_code,extracted_identifiers) values
+      (null,'ediel_response_risk','open','Mottagande part är oklar.','Z04','{"responseRisk":{"dueAt":"2026-11-18T10:34:00Z"}}'),
+      (null,'ediel_response_risk','resolved','avslutad_fixture','Z04','{"responseRisk":{}}'),
+      (null,'tenant_not_found','open','annan_fixture',null,'{}'),
+      ($1,'ediel_response_risk','open','frammande_fixture','Z04','{"responseRisk":{}}')`, [otherCompanyId])
+    const list = renderToStaticMarkup(await EdielUnresolvedPage())
+    expect(list).toContain('Original utan bolag med hotad svarstid')
+    expect(list).toMatch(/Mottagande part är oklar\. Svaret ska vara sänt senast 2026-11-18 11:34/)
+    expect(list).not.toMatch(/avslutad_fixture|annan_fixture|frammande_fixture/)
+    expect(count(list, 'Unresolved')).toBe('0')
   })
 
   it('shows zero and the empty-state confirmation after a successful scoped read', async () => {
