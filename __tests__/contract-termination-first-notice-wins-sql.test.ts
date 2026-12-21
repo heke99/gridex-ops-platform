@@ -132,7 +132,9 @@ describe('migration prerequisite pin', () => {
       expect(await prosrc(predecessor)).toBe(await prosrc(db))
       await predecessor.exec(fs.readFileSync('supabase/migrations/20261215402000_contract_notice_calendar_days.sql', 'utf8'))
       expect(await prosrc(predecessor)).toBe('e7b09b1162ba4ba1b979548d28852c8bf9007ffc38e02c1ef0994cd5741e081f')
-      expect(await prosrc(captured)).toBe(await prosrc(predecessor))
+      // 20261221500100 adds one line (termination_notice_received_at) on top of e7b09b11;
+      // __tests__/r443-statistik-uppsagning-arkiverad.test.ts proves that exact delta.
+      expect(await prosrc(captured)).toBe('1a42e0215371a262867e75f08134712a97e9e0f9f8f9e1f2d998194fbe35cadb')
     } finally {
       await captured.close()
       await predecessor.close()
