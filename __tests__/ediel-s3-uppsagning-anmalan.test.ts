@@ -83,6 +83,7 @@ beforeAll(async () => {
     GRANT USAGE ON SCHEMA public TO service_role;
   `)
   await db().exec(readFileSync('supabase/migrations/20261208720000_ediel_termination_grid_notice_task.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261221000001_ediel_notice_precision.sql', 'utf8'))
   await db().query(`INSERT INTO customer_contracts VALUES ($1,$2,$3),($4,$5,$6)`, [contractA, companyA, customerA, contractB, companyB, customerB])
 }, 60_000)
 
@@ -143,6 +144,30 @@ describe('kvitto och bevakning', () => {
     await ensureGridTerminationNoticeTask({ companyId: companyA, contractId: contractA, sourceEvent: 'termination_notice_received', registeredAt })
     return String((await tasks())[0].id)
   }
+
+  it.each(['2027-01-02T23:59:59.999999+01:00', '2027-07-03T23:59:59.999999+02:00'])(
+    'R10 registrering och kvitto under dagens sista mikrosekund %s', async registeredAt => {
+      const taskId = await created(registeredAt)
+      await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: registeredAt,
+        recordedAt: registeredAt, actorUserId: uid(5), channel: 'Syntetisk kanal', receiptReference: 'R10-test' }))
+        .resolves.toMatchObject({ onTime: true })
+    })
+
+  it.each([
+    ['2027-01-04T23:59:59.999999+01:00', true],
+    ['2027-01-05T00:00:00+01:00', false],
+  ] as const)('A24 fristen och bevakningen har samma gräns vid %s', async (at, onTime) => {
+    const taskId = await created()
+    const result = await rpc('gridex_mark_termination_grid_notice_overdue_v1', {
+      p_company_id: companyA, p_task_id: taskId, p_checked_at: at, p_edition_hash: 'a'.repeat(64),
+    })
+    expect(result).toEqual({ data: !onTime, error: null })
+    await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: at,
+      recordedAt: at, actorUserId: uid(5), channel: 'Syntetisk kanal', receiptReference: 'A24-test' }))
+      .resolves.toMatchObject({ onTime })
+    const [closed] = await tasks()
+    if (onTime) expect((closed.metadata as Row).notifiedAt).toContain('.999999')
+  })
 
   it('sparar kanal, referens och tidpunkt och avgör om anmälan var i tid', async () => {
     const taskId = await created()
