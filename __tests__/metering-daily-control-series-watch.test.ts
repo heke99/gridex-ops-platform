@@ -38,7 +38,9 @@ CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_
   metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL DEFAULT 1, direction text NOT NULL DEFAULT 'consumption',
   status text NOT NULL DEFAULT 'stored', revision_status text NOT NULL DEFAULT 'current', billing_status text NOT NULL DEFAULT 'pending_match',
   billing_gate_status text NOT NULL DEFAULT 'pending_match', billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid,
+  source_type text NOT NULL DEFAULT 'import', quality_status text, source_message_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.ediel_messages (id uuid PRIMARY KEY, company_id uuid, message_received_at timestamptz);
 CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, metering_point_id uuid, period_start timestamptz, period_end timestamptz);
 CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid,
   permission_id uuid, period_start timestamptz, period_end timestamptz, status text, billing_status text, billing_gate_status text,
@@ -67,7 +69,8 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
       '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql',
       '20261218000300_metering_direction_coverage.sql', '20261218000400_metering_watch_supply_recheck.sql',
-      '20261219000200_metering_mixed_contract_direction.sql']) await db.exec(read(file))
+      '20261219000200_metering_mixed_contract_direction.sql',
+      '20261223200000_metering_watch_reception_and_final_value.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -466,4 +469,109 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
       }
     },
   )
+
+  // r443: M01, M02, M04, M05, M06 (R44.3 rad 40, 41, 43, 44, 45). Ordinarie SQL-kontroll.
+  describe('mottagningstid och slutvärde i bevakningen', () => {
+    const day = '2027-02-24'
+    const start = day + 'T00:00:00+01:00'
+    const message = async (n: number, receivedAt: string | null, company = A) => {
+      await db.query('INSERT INTO public.ediel_messages VALUES ($1, $2, $3)', [id(n), company, receivedAt])
+      return id(n)
+    }
+    const quarters = (from: number, to: number, quality: string | null, source: string | null, extra: { recorded?: string; revision?: string } = {}) => db.query(
+      `INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end,
+         source_type, quality_status, source_message_id, created_at, revision_status)
+       SELECT $1, $2, $3, $4::timestamptz + n * interval '15 minutes', $4::timestamptz + (n + 1) * interval '15 minutes',
+         'ediel_utilts', $5, $6, $7, $8 FROM generate_series($9::int, $10::int) n`,
+      [A, CUSTOMER_A, POINT_A, start, quality, source, extra.recorded ?? '2027-02-25T06:00:00Z', extra.revision ?? 'current', from, to])
+    const row = async () => (await db.query<Record<string, unknown>>(
+      `SELECT status, received_at, received_basis, received_message_id, preliminary_received_at, final_recorded_at, request_due_since
+         FROM public.metering_series_watch WHERE company_id = $1 AND metering_point_id = $2 AND measurement_day = $3`,
+      [A, POINT_A, day])).rows[0]
+    const scoped = (name: string, run: () => Promise<void>) => it(name, async () => {
+      await db.exec('BEGIN')
+      try { await run() } finally { await db.exec('ROLLBACK') }
+    }, 30_000)
+
+    scoped('sparar meddelandets mottagningstid och inte jobbets körtid', async () => {
+      await control(A, day, '2027-02-25T09:00:00+01:00')
+      expect(await row()).toMatchObject({ status: 'efterlys', received_at: null, received_basis: null })
+      await quarters(0, 47, null, await message(90, '2027-02-25T08:20:00.123456Z'))
+      await quarters(48, 95, '56', await message(91, '2027-02-25T11:05:06.789Z'), { recorded: '2027-02-25T11:06:00Z' })
+      await control(A, day, '2027-02-26T03:25:00Z')
+      const closed = await row()
+      expect(closed).toMatchObject({ status: 'mottagen', received_at: new Date('2027-02-25T11:05:06.789Z'),
+        received_basis: 'ediel_message', received_message_id: id(91), final_recorded_at: new Date('2027-02-25T11:06:00Z') })
+      // Samma kontroll igen skapar ingen ny rad och flyttar inte mottagningstiden.
+      expect(await control(A, day, '2027-02-27T03:25:00Z')).toMatchObject({ created: 0, received: 0 })
+      expect(await row()).toEqual(closed)
+    })
+
+    scoped('en registreringstid utan meddelande märks som det', async () => {
+      await control(A, day, '2027-02-25T03:25:00Z')
+      await quarters(0, 95, null, null, { recorded: '2027-02-25T07:30:00Z' })
+      await control(A, day, '2027-02-26T03:25:00Z')
+      expect(await row()).toMatchObject({ status: 'mottagen', received_at: new Date('2027-02-25T07:30:00Z'),
+        received_basis: 'value_registered', received_message_id: null })
+    })
+
+    scoped('ett annat bolags meddelande ger aldrig mottagningstiden', async () => {
+      await control(A, day, '2027-02-25T03:25:00Z')
+      await quarters(0, 95, null, await message(92, '2027-02-20T00:00:00Z', B), { recorded: '2027-02-25T07:30:00Z' })
+      await control(A, day, '2027-02-26T03:25:00Z')
+      expect(await row()).toMatchObject({ received_at: new Date('2027-02-25T07:30:00Z'), received_basis: 'value_registered' })
+      await control(B, day, '2027-02-26T03:25:00Z')
+      expect((await watch()).filter(entry => entry.company_id === B).map(entry => entry.metering_point_id)).toEqual(expect.arrayContaining([POINT_B]))
+    })
+
+    scoped('full täckning med kvalitet 21 är preliminär och blir försenad efter slutdagen', async () => {
+      await quarters(0, 95, '21', await message(93, '2027-02-25T07:10:00Z'))
+      // Dygnet är fullt redan vid första kontrollen men saknar slutvärde.
+      expect(await control(A, day, '2027-02-25T09:00:00+01:00', '2027-03-08')).toMatchObject({ preliminary: 1, received: 0 })
+      expect(await row()).toMatchObject({ status: 'preliminar', received_at: null, received_basis: null,
+        preliminary_received_at: new Date('2027-02-25T07:10:00Z'), request_due_since: null })
+      await control(A, day, '2027-03-08T22:59:59Z', '2027-03-08')
+      expect((await row()).status).toBe('preliminar')
+      await control(A, day, '2027-03-08T23:00:00Z', '2027-03-08')
+      expect((await row()).status).toBe('forsenad')
+    })
+
+    scoped('ett enda preliminärt värde räcker för att hålla dygnet öppet; slutrevisionen stänger det', async () => {
+      await quarters(0, 94, null, await message(94, '2027-02-25T07:10:00Z'))
+      await quarters(95, 95, '21', id(94))
+      await control(A, day, '2027-02-25T09:00:00+01:00')
+      expect((await row()).status).toBe('preliminar')
+      await db.query(`UPDATE public.normalized_metering_values SET revision_status = 'replaced', status = 'replaced'
+        WHERE company_id = $1 AND quality_status = '21'`, [A])
+      await quarters(95, 95, '56', await message(95, '2027-03-02T10:00:00Z'), { recorded: '2027-03-02T10:00:30Z' })
+      await control(A, day, '2027-03-03T03:25:00Z')
+      expect(await row()).toMatchObject({ status: 'mottagen', preliminary_received_at: new Date('2027-02-25T07:10:00Z'),
+        received_at: new Date('2027-03-02T10:00:00Z'), received_message_id: id(95), final_recorded_at: new Date('2027-03-02T10:00:30Z') })
+    })
+
+    scoped('en senare rättelse flyttar inte tiden då dygnet först fick slutvärden', async () => {
+      await control(A, day, '2027-02-25T03:25:00Z')
+      await quarters(0, 95, null, await message(96, '2027-02-25T07:10:00Z'))
+      await db.query(`UPDATE public.normalized_metering_values SET revision_status = 'replaced', status = 'replaced'
+        WHERE company_id = $1 AND source_message_id = $2 AND period_start = $3::timestamptz`, [A, id(96), start])
+      await quarters(0, 0, null, await message(97, '2027-03-01T12:00:00Z'))
+      await control(A, day, '2027-03-02T03:25:00Z')
+      expect(await row()).toMatchObject({ status: 'mottagen', received_at: new Date('2027-02-25T07:10:00Z'), received_message_id: id(96) })
+    })
+
+    it.each([['ediel_utilts', null, true], ['ediel_utilts', '56', true], ['ediel_utilts', '21', false], ['ediel_utilts', '46', false],
+      ['ediel_utilts', '113', false], ['ediel_utilts', '125', false], ['import', null, true], ['import', 'measured', true],
+      ['import', '21', true], ['import', 'Preliminary', false], ['import', 'temporary', false]])(
+      'källa %s med kvalitet %s är slutvärde: %s', async (source, quality, expected) => {
+        const { rows } = await db.query<{ final: boolean }>('SELECT public.gridex_metering_value_is_final_v1($1, $2) AS final', [source, quality])
+        expect(rows[0].final).toBe(expected)
+      })
+
+    it('hjälpfunktionerna kan bara köras av service_role', async () => {
+      const { rows } = await db.query(`SELECT p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+        AND (p.proname LIKE 'gridex_metering_day_%' OR p.proname IN ('gridex_metering_value_is_final_v1', 'gridex_metering_daily_control_v1'))
+        AND (p.proconfig IS NULL OR has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)
+      expect(rows).toEqual([])
+    })
+  })
 })
