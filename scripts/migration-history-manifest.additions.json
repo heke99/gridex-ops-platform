@@ -577,6 +577,7 @@
     "20261221500100_customer_contract_termination_notice_received_at.sql": "c29051fd7bc073906e03c79832bdf58a8b7414a73b53a81998369f7e175a13b1",
     "20261223300000_ediel_rule_profile_activation_evidence.sql": "07bb8be61934df925831a4a8b08d0ab6e1184ba048d749a720e5aca6458f018f",
     "20261223310000_ediel_response_risk_notice.sql": "dcb3977d5c98d55fc3d6d3d40fb14e0691c1f8dea001bf63a21f2aa636dbc8b5",
-    "20261223320000_ediel_withdrawal_watch.sql": "07c97c1e1bbf4454a5454db893c8d057c0fcbf47138a17c086a393c006aaee94"
+    "20261223320000_ediel_withdrawal_watch.sql": "07c97c1e1bbf4454a5454db893c8d057c0fcbf47138a17c086a393c006aaee94",
+    "20261223330000_ediel_certificate_renewal_cases.sql": "9513401cfe6321f55be8c81d18bdb24c7f6130a407cac78f0f9d84cb2f74368d"
   }
 }
