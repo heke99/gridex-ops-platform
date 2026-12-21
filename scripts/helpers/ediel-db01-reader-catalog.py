@@ -215,6 +215,9 @@ READER_SCOPE_BY_SCHEMA = {
     # R44.3 E33 settlement recipient guard and catalog purge. Same reader scope.
     '048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # T26 termination anchor and G03 beneficiary permission-end fence. Same reader scope.
+    '226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

@@ -19356,7 +19356,7 @@ begin
  SELECT min(i.identifier_value) INTO dso_id FROM public.platform_actor_identifiers i WHERE i.actor_id=a.dso_actor_id AND lower(i.identifier_type) IN ('edielid','ediel_id') AND i.is_verified AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date);
  IF source_sender IS NULL OR source_sender IS DISTINCT FROM dso_id OR (SELECT count(*) FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(source_row.raw_payload)) t WHERE t->>'tag'='NAD' AND t#>>'{elements,1,0}'='MS')<>1 THEN RAISE EXCEPTION 'ediel_series_source_dso_not_qualified';END IF;
  if not exists(select 1 from public.ediel_messages z14 where z14.id=coalesce(p.inbound_z14_message_id,p.source_z14_message_id) and z14.company_id=g.company_id and z14.environment=a.environment and z14.direction='inbound' and z14.message_family='PRODAT' and z14.message_code='Z14') then raise exception 'ediel_permission_source_not_qualified'; end if;
- if not exists(select 1 from public.metering_permission_sites x where x.company_id=g.company_id and x.metering_permission_id=p.id and x.customer_id=a.customer_id and x.facility_id=s.external_metering_point_id and x.status in ('approved','active') and x.metadata->>'source'='inbound_prodat_z14' and x.metadata->>'edielMessageId'=coalesce(p.inbound_z14_message_id,p.source_z14_message_id)::text and x.metadata->>'mode'=case a.mode when 'V' then 'S17' else 'S18' end and x.metadata->>'product'=s.product_id and x.start_at is not null and p_start>=x.start_at and (x.end_at is null or p_end<=x.end_at)) then raise exception 'ediel_permission_object_not_approved'; end if;
+ if not exists(select 1 from public.metering_permission_sites x where x.company_id=g.company_id and x.metering_permission_id=p.id and x.customer_id=a.customer_id and x.facility_id=s.external_metering_point_id and x.status in ('approved','active') and x.metadata->>'source'='inbound_prodat_z14' and x.metadata->>'edielMessageId'=coalesce(p.inbound_z14_message_id,p.source_z14_message_id)::text and x.metadata->>'mode'=case a.mode when 'V' then 'S17' else 'S18' end and x.metadata->>'product'=s.product_id and x.start_at is not null and p_start>=x.start_at and (x.end_at is null or p_end<=x.end_at) and (x.permission_end_at is null or public.gridex_stockholm_next_day_boundary_v1(x.permission_end_at)>now())) then raise exception 'ediel_permission_object_not_approved'; end if;
  -- Field whitelist is the full projection: raw_transaction/metadata/raw EML are never returned.
  with page as (
   select v.id,v.reading_at,(select jsonb_object_agg(k,value) from jsonb_each(jsonb_build_object('reading_at',v.reading_at,'quantity',v.quantity::text,'unit',v.unit,'quality',v.quality,'qualifier',v.qualifier,'registration_date',s.registration_date,'resolution',s.resolution,'product_id',s.product_id)) as allowed(k,value) where k=any(p_fields)) as projected
@@ -84592,6 +84592,76 @@ END;
 $$;
 
 --
+-- Name: gridex_complete_termination_grid_notice_v2(uuid, uuid, timestamp with time zone, text, text, text, uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  task public.customer_operation_tasks%ROWTYPE;
+  recipient text := btrim(coalesce(p_recipient_ediel_id, ''));
+  expected text;
+  on_time boolean;
+  -- Bara uttryckliga interna köbesked; ingen lista över godkända kanaler (ägarbeslut).
+  internal_queue constant text :=
+    '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_company_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_task_id IS NULL OR p_notified_at IS NULL OR p_recorded_at IS NULL
+     OR NOT isfinite(p_notified_at) OR NOT isfinite(p_recorded_at) OR p_notified_at > p_recorded_at
+     OR nullif(btrim(coalesce(p_channel, '')), '') IS NULL OR length(p_channel) > 200
+     OR nullif(btrim(coalesce(p_receipt_reference, '')), '') IS NULL OR length(p_receipt_reference) > 500
+     OR recipient = '' OR length(recipient) > 35 THEN
+    RAISE EXCEPTION 'termination_notice_receipt_invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO task FROM public.customer_operation_tasks t
+    WHERE t.company_id = p_company_id AND t.id = p_task_id AND t.task_type = 'grid_termination_notice'
+    FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_task_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  IF task.status IN ('completed','cancelled') THEN
+    RAISE EXCEPTION 'termination_notice_task_closed' USING ERRCODE = '55000';
+  END IF;
+  IF task.metadata->>'anchor' IS DISTINCT FROM 'UPPSAGNING_GJORD' OR task.metadata->>'terminatedAt' IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_task_without_termination_time' USING ERRCODE = '55000';
+  END IF;
+  IF lower(p_channel) ~ internal_queue OR lower(p_receipt_reference) ~ internal_queue THEN
+    RAISE EXCEPTION 'termination_notice_internal_queue' USING ERRCODE = '22023';
+  END IF;
+  IF p_notified_at < (task.metadata->>'terminatedAt')::timestamptz THEN
+    RAISE EXCEPTION 'termination_notice_before_termination' USING ERRCODE = '22023';
+  END IF;
+  expected := nullif(btrim(task.metadata->>'gridOwnerEdielId'), '');
+  IF expected IS NULL THEN
+    -- Systemansvarig kompletterad efter registreringen: läs mätpunkten i samma bolag.
+    SELECT coalesce(nullif(btrim(g.ediel_id), ''), nullif(btrim(mp.grid_owner_ediel_id), '')) INTO expected
+      FROM public.metering_points mp
+      LEFT JOIN public.grid_owners g ON g.id = mp.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+      WHERE mp.company_id = p_company_id AND mp.id = task.metering_point_id;
+  END IF;
+  IF expected IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_recipient_unknown' USING ERRCODE = '55000';
+  END IF;
+  IF recipient IS DISTINCT FROM expected THEN
+    RAISE EXCEPTION 'termination_notice_wrong_recipient' USING ERRCODE = '22023';
+  END IF;
+  on_time := date_trunc('milliseconds', p_notified_at) <= task.due_at;
+  UPDATE public.customer_operation_tasks t
+    SET status = 'completed', resolved_at = p_recorded_at, updated_at = p_recorded_at, updated_by = p_actor_user_id,
+        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,'channel',btrim(p_channel),
+          'receiptReference',btrim(p_receipt_reference),'recipientEdielId',recipient,'onTime',on_time,
+          'recordedAt',p_recorded_at,'recordedBy',p_actor_user_id)
+    WHERE t.company_id = p_company_id AND t.id = task.id;
+  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time);
+END;
+$_$;
+
+--
 -- Name: gridex_complete_unreferenced_internal_invoice_fee_tasks(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -130628,6 +130698,145 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_record_supplier_termination_withdrawal_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  contract record;
+  point record;
+  owner record;
+  prior public.customer_contract_events%ROWTYPE;
+  event public.customer_contract_events%ROWTYPE;
+  task_id uuid;
+  termination_day date;
+  owner_id uuid;
+  owner_ediel text;
+  owner_name text;
+  reasons jsonb;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'supplier_termination_company_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_customer_contract_id IS NULL OR p_customer_id IS NULL OR p_terminated_at IS NULL OR p_registered_at IS NULL
+     OR NOT isfinite(p_terminated_at) OR NOT isfinite(p_registered_at) OR p_terminated_at > p_registered_at
+     OR length(coalesce(p_note, '')) > 2000 THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  termination_day := (p_terminated_at AT TIME ZONE 'Europe/Stockholm')::date;
+  IF p_due_at IS NOT NULL THEN
+    -- Fristen (ur regelregistret) ligger på uppsägningens svenska kalenderdag, aldrig på
+    -- en senare registreringsdag.
+    IF p_due_at < date_trunc('milliseconds', p_terminated_at)
+       OR (p_due_at AT TIME ZONE 'Europe/Stockholm')::date IS DISTINCT FROM termination_day
+       OR p_rule_id IS DISTINCT FROM 'UPPSAGNING-ANMALAN-FRIST'
+       OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
+       OR p_period_from IS NULL OR termination_day < p_period_from
+       OR p_period_mode IS NULL OR p_period_mode NOT IN ('logg','aktiv','manuell') THEN
+      RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+    END IF;
+  ELSIF p_rule_id IS NOT NULL OR p_edition_hash IS NOT NULL OR p_period_from IS NOT NULL OR p_period_mode IS NOT NULL
+     OR termination_day >= date '2027-01-01' THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  IF p_supply_end_on IS NOT NULL AND p_supply_end_on < termination_day THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT c.id, c.company_id, c.customer_id, c.energy_direction, c.metering_point_id INTO contract
+    FROM public.customer_contracts c
+    WHERE c.company_id = p_company_id AND c.id = p_customer_contract_id AND c.customer_id = p_customer_id
+    FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'supplier_termination_contract_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  IF contract.energy_direction IS DISTINCT FROM 'consumption' THEN
+    RAISE EXCEPTION 'supplier_termination_requires_withdrawal_contract' USING ERRCODE = '23514';
+  END IF;
+  SELECT mp.id, mp.site_id, mp.grid_owner_id, nullif(btrim(mp.grid_owner_ediel_id), '') AS ediel_id,
+         nullif(btrim(mp.grid_owner_name), '') AS name,
+         coalesce(nullif(btrim(mp.meter_point_id), ''), nullif(btrim(mp.metering_point_id), '')) AS reference INTO point
+    FROM public.metering_points mp
+    WHERE mp.company_id = p_company_id AND mp.id = contract.metering_point_id;
+  IF contract.metering_point_id IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION 'supplier_termination_metering_point_required' USING ERRCODE = '23514';
+  END IF;
+  -- Systemansvarig: nätägaren på mätpunkten, gemensam eller i samma bolag.
+  SELECT g.id, nullif(btrim(g.ediel_id), '') AS ediel_id, nullif(btrim(g.name), '') AS name INTO owner
+    FROM public.grid_owners g
+    WHERE g.id = point.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id);
+  IF FOUND THEN
+    owner_id := owner.id;
+    owner_ediel := coalesce(owner.ediel_id, point.ediel_id);
+    owner_name := coalesce(owner.name, point.name);
+  ELSE
+    owner_ediel := point.ediel_id;
+    owner_name := point.name;
+  END IF;
+
+  SELECT * INTO prior FROM public.customer_contract_events e
+    WHERE e.company_id = p_company_id AND e.customer_contract_id = contract.id
+      AND e.event_type = 'supplier_termination_withdrawal'
+    ORDER BY e.created_at, e.id LIMIT 1;
+  IF FOUND THEN
+    IF prior.happened_at IS DISTINCT FROM p_terminated_at THEN
+      RAISE EXCEPTION 'supplier_termination_already_recorded' USING ERRCODE = '23514';
+    END IF;
+    SELECT t.id INTO task_id FROM public.customer_operation_tasks t
+      WHERE t.company_id = p_company_id AND t.task_type = 'grid_termination_notice' AND t.metadata->>'eventId' = prior.id::text;
+    RETURN jsonb_build_object('result', CASE WHEN task_id IS NULL THEN 'not_applicable' ELSE 'existing' END,
+      'event', to_jsonb(prior), 'taskId', task_id);
+  END IF;
+
+  INSERT INTO public.customer_contract_events (
+    company_id, customer_contract_id, customer_id, event_type, happened_at, note, metadata, actor_user_id
+  ) VALUES (
+    p_company_id, contract.id, contract.customer_id, 'supplier_termination_withdrawal', p_terminated_at,
+    nullif(btrim(p_note), ''),
+    jsonb_build_object('legalRule','J03','deadlineRule','T26','supplierCompanyId',p_company_id,'energyDirection','consumption',
+      'terminatedAt',p_terminated_at,'registeredAt',p_registered_at,'terminationDay',termination_day,'supplyEndOn',p_supply_end_on,
+      'meteringPointId',point.id,'meteringPointReference',point.reference,'gridOwnerId',owner_id,'gridOwnerEdielId',owner_ediel),
+    p_actor_user_id
+  ) RETURNING * INTO event;
+  IF p_due_at IS NULL THEN
+    RETURN jsonb_build_object('result', 'not_applicable', 'event', to_jsonb(event), 'taskId', NULL);
+  END IF;
+
+  reasons := jsonb_build_array('channel_unverified')
+    || CASE WHEN owner_ediel IS NULL THEN jsonb_build_array('system_operator_unknown') ELSE '[]'::jsonb END;
+  INSERT INTO public.customer_operation_tasks (
+    company_id, customer_id, site_id, metering_point_id, task_type, status, priority, title, description, due_at,
+    created_by, updated_by, metadata
+  ) VALUES (
+    p_company_id, contract.customer_id, point.site_id, point.id, 'grid_termination_notice', 'open', 'urgent',
+    'Anmäl leverantörens uppsägning till systemansvarig i dag – mottagningsvägen är inte verifierad',
+    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid. Registrera mottagare, faktisk kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
+      contract.id, to_char(p_terminated_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
+      to_char(p_registered_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
+      coalesce(owner_name, 'systemansvarig saknas'), coalesce(owner_ediel, 'saknas'),
+      to_char(p_due_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS')),
+    p_due_at, p_actor_user_id, p_actor_user_id,
+    jsonb_build_object('createdBy','supplier_termination_withdrawal','contractId',contract.id,'customerId',contract.customer_id,
+      'eventId',event.id,'sourceEvent','supplier_termination_withdrawal','terminatedAt',p_terminated_at,'registeredAt',p_registered_at,
+      'supplyEndOn',p_supply_end_on,'anchor','UPPSAGNING_GJORD','anchorAt',p_terminated_at,'dueAt',p_due_at,'ruleId',p_rule_id,
+      'editionHash',p_edition_hash,'periodFrom',p_period_from,'lage',p_period_mode,'meteringPointId',point.id,
+      'meteringPointReference',point.reference,
+      'gridOwnerId',owner_id,'gridOwnerEdielId',owner_ediel,'gridOwnerName',owner_name,'channelStatus','unverified',
+      'escalatedAt',p_registered_at,'escalationReasons',reasons,'externalCode',NULL)
+  ) ON CONFLICT (company_id, ((metadata->>'contractId'))) WHERE task_type = 'grid_termination_notice' DO NOTHING
+  RETURNING id INTO task_id;
+  IF task_id IS NULL THEN
+    -- En äldre uppgift för avtalet finns redan; händelsen rullas tillbaka med felet.
+    RAISE EXCEPTION 'supplier_termination_already_recorded' USING ERRCODE = '23514';
+  END IF;
+  RETURN jsonb_build_object('result', 'created', 'event', to_jsonb(event), 'taskId', task_id);
+END;
+$_$;
+
+--
 -- Name: gridex_record_termination_grid_notice_task_v1(uuid, uuid, timestamp with time zone, timestamp with time zone, text, text, date, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -165018,7 +165227,7 @@ CREATE TABLE public.customer_contract_events (
     metadata jsonb DEFAULT '{}'::jsonb,
     actor_user_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT customer_contract_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'signature_requested'::text, 'signature_failed'::text, 'signature_retry_requested'::text, 'signed'::text, 'activated'::text, 'updated'::text, 'termination_notice_received'::text, 'terminated'::text, 'cancelled'::text, 'note'::text])))
+    CONSTRAINT customer_contract_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'signature_requested'::text, 'signature_failed'::text, 'signature_retry_requested'::text, 'signed'::text, 'activated'::text, 'updated'::text, 'termination_notice_received'::text, 'terminated'::text, 'cancelled'::text, 'note'::text, 'supplier_termination_withdrawal'::text])))
 );
 
 --
@@ -266064,7 +266273,13 @@ GRANT ALL ON FUNCTION public.gridex_complete_online_signature_poa_archive_v1(p_c
 --
 
 REVOKE ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) TO service_role;
+
+--
+-- Name: FUNCTION gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) TO service_role;
 
 --
 -- Name: FUNCTION gridex_complete_unreferenced_internal_invoice_fee_tasks(); Type: ACL; Schema: public; Owner: -
@@ -271151,11 +271366,17 @@ REVOKE ALL ON FUNCTION public.gridex_record_staff_identity_delivery_v1(p_command
 GRANT ALL ON FUNCTION public.gridex_record_staff_identity_delivery_v1(p_command jsonb) TO service_role;
 
 --
+-- Name: FUNCTION gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_record_utilts_source_validation_v1(p_company_id uuid, p_environment text, p_source_message_id uuid, p_source_payload_hash text, p_facts_text text, p_transaction_facts_text text); Type: ACL; Schema: public; Owner: -

@@ -108486,6 +108486,19 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_complete_termination_grid_notice_v2: {
+        Args: {
+          p_actor_user_id: string
+          p_channel: string
+          p_company_id: string
+          p_notified_at: string
+          p_receipt_reference: string
+          p_recipient_ediel_id: string
+          p_recorded_at: string
+          p_task_id: string
+        }
+        Returns: Json
+      }
       gridex_complete_unreferenced_internal_invoice_fee_tasks: {
         Args: never
         Returns: Json
@@ -113414,6 +113427,24 @@ export type Database = {
       }
       gridex_record_staff_identity_delivery_v1: {
         Args: { p_command: Json }
+        Returns: Json
+      }
+      gridex_record_supplier_termination_withdrawal_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_contract_id: string
+          p_customer_id: string
+          p_due_at: string
+          p_edition_hash: string
+          p_note: string
+          p_period_from: string
+          p_period_mode: string
+          p_registered_at: string
+          p_rule_id: string
+          p_supply_end_on: string
+          p_terminated_at: string
+        }
         Returns: Json
       }
       gridex_record_termination_grid_notice_task_v1: {

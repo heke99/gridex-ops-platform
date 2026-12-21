@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T11:44:55.759684+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50792697183",
-  "sha256": "0b3e5409a1cdee540ca8b9d9d782fca4f07900d03d9c3e59ee8508214468002f",
-  "latest_migration": "20261221110000_ediel_prod_drift_alignment.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 E33 guards own settlement recipient receipt on meter reading series and ACK transaction results; service_role-only company catalog purge with purge exceptions in five commercial guards. The production drift alignment is a no-op in clean replay.",
+  "generated_at": "2026-12-21T12:26:16.974266+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50798149304",
+  "sha256": "1dca1daf4b0e10a01bf42c61a21209054f8591a89fb0b5d0affd76c91478f669",
+  "latest_migration": "20261221300000_ediel_g03_permission_end_read_fence.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 G03 fences beneficiary series reads at the Z15 permission end; T26 anchors the grid notice to the supplier termination with withdrawal recording and notice completion v2.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "95d43b35fe0438b74f100f3f2f5ef5f1f4dfae9d",
-    "source_tree": "31e9f7e696c9812ffc1b25c577d67c4e76544a43",
+    "source_head": "dd1b1831d14533d971006a3bc8d6b3ff39304ac6",
+    "source_tree": "ed9337de74e010d904ad8b4480a00fc4105537f0",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50792697183,
-    "workflow_job_id": 156746670525,
+    "workflow_run_id": 50798149304,
+    "workflow_job_id": 156765157356,
     "attempt": 1,
-    "artifact_id": 17434625873,
-    "artifact_name": "staff-schema-capture-95d43b35fe0438b74f100f3f2f5ef5f1f4dfae9d",
-    "artifact_archive_sha256": "92e8874255582e83c98788dc5f5a8e3026480f45a649b5d12371b4993df53082",
-    "artifact_archive_bytes": 2459697,
-    "capture_receipt_sha256": "cd9ec7ee9acab6737c50248be3ef69fa40c67ca53ef71aa37d69f1a4d6050a0f",
+    "artifact_id": 17438031766,
+    "artifact_name": "staff-schema-capture-dd1b1831d14533d971006a3bc8d6b3ff39304ac6",
+    "artifact_archive_sha256": "dfc0da7bdf73d5b264e67c07a6f005880f3d65ec5f9a6cbde33a5387e05960bb",
+    "artifact_archive_bytes": 2462016,
+    "capture_receipt_sha256": "e0ea74d9f551e11337c646a64b054098c964c61d96323a3a2b9cb838860933f1",
     "raw_output_sha256": {
-      "schema.sql": "048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2",
-      "database.types.ts": "0b3e5409a1cdee540ca8b9d9d782fca4f07900d03d9c3e59ee8508214468002f",
-      "schema.fingerprint.json": "1450b86ed1ee4b3448fe3ea2fd483de6c9d8a54307599170c8c5863c5ec887e9"
+      "schema.sql": "226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131",
+      "database.types.ts": "1dca1daf4b0e10a01bf42c61a21209054f8591a89fb0b5d0affd76c91478f669",
+      "schema.fingerprint.json": "e58f8d2b45ad6b9eb3e4aaffc8740d3a5b6b9a6424565e5c49d2ed619249a118"
     },
-    "schema_fingerprint": "a332f561fc49ba76416540ee5d68799e9c36d90cb5efd2303a19a72bb9b20c58",
-    "actual_capture_completed_at": "2026-12-21T11:44:55.759684+00:00",
+    "schema_fingerprint": "051a17a0bddbe5ad430412f1ce8453319bbd20cc0ada48abe81cbcd6f6d6ce2f",
+    "actual_capture_completed_at": "2026-12-21T12:26:16.974266+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1937,
-      "sha256": "d2781448bc6fa1ceff72909fa78f0fa8e05c8a9f3e66ca11cebd32f945c0d0ce"
+      "count": 1940,
+      "sha256": "861e30f35da91bdd2b18350ed41832ed18057b1f9afb70a6c5a42d716b3f7b02"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
