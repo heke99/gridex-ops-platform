@@ -198,7 +198,7 @@ describe('B05 och J06: övertagande med balansdag, information och avtalsuppmani
   it.each([['26', '100001'], ['27', ''], ['26', '99999']])('sparar anmälan enligt 11 kap. %s § vid prognosen "%s" och ger ansvarig två tidsatta uppgifter', async (section, kwh) => {
     const area = await evidence(link())
     const published = await evidence(publication())
-    const unknown = kwh ? {} : { forecast_source: '', forecast_reference: '' }
+    const unknown: Record<string, string> = kwh ? {} : { forecast_source: '', forecast_reference: '' }
     const { caseId, ok } = await submit(openLastResortCaseAction, takeover({ event: `takeover_${section}`, forecast_kwh: kwh, ...unknown }))
     expect(ok).toBe('created')
     const row = await stored(caseId)
@@ -220,7 +220,7 @@ describe('B05 och J06: övertagande med balansdag, information och avtalsuppmani
       [{ notice_days: '15' }, 'last_resort_terms_notice_too_long'], [{ price_fixed: 'yes' }, 'last_resort_terms_fixed_price'],
       [{ terms_offer_id: offerFixed }, 'last_resort_terms_fixed_price'], [{ terms_offer_id: id(1) }, 'last_resort_terms_not_marketed'],
       [{ contract_by: '' }, 'last_resort_contract_deadline_invalid'], [{ contract_by: '2027-07-02' }, 'last_resort_contract_deadline_invalid'],
-      [{ on: '2027-07-03' }, 'last_resort_step_day_invalid']] as const) {
+      [{ on: '2027-07-03' }, 'last_resort_step_day_invalid']] as [Record<string, string>, string][]) {
       expect(await submit(recordLastResortStepAction, { ...await target(caseId), ...information, ...patch })).toMatchObject({ error, caseId })
     }
     expect((await stored(caseId)).state).toMatchObject({ steps: {}, revision: 1 })
@@ -266,7 +266,7 @@ describe('J07, PROV.A25 och R24: begäran, mängdvillkoret och valet', () => {
       review: { effect: 'deliver_on_request', linkSourceId: area, publicationSourceId: published, decision: { rule: 'J07', status: 'request_conditions_met', agreementChoice: { status: 'awaiting_choice' } } } })
     expect(await tasks(caseId)).toMatchObject([{ task_type: 'last_resort_request', status: 'open' }])
     expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome: 'contract_started', contract_id: contractA, note: 'x' })).toMatchObject({ error: 'last_resort_close_not_allowed' })
-    for (const [patch, error] of [[{ offer_id: id(1) }, 'last_resort_choice_not_marketed'], [{ selected_on: '2027-06-30' }, 'last_resort_choice_day_invalid'], [{ selected_on: '2027-07-03' }, 'last_resort_choice_day_invalid']] as const) {
+    for (const [patch, error] of [[{ offer_id: id(1) }, 'last_resort_choice_not_marketed'], [{ selected_on: '2027-06-30' }, 'last_resort_choice_day_invalid'], [{ selected_on: '2027-07-03' }, 'last_resort_choice_day_invalid']] as [Record<string, string>, string][]) {
       expect(await submit(recordLastResortChoiceAction, { ...await target(caseId), offer_id: offerSpot, selected_on: '2027-07-02', reference: 'val 1', ...patch })).toMatchObject({ error })
     }
     expect(await submit(recordLastResortChoiceAction, { ...await target(caseId), offer_id: offerSpot, selected_on: '2027-07-02', reference: 'val 1' })).toMatchObject({ ok: 'choice' })
@@ -469,10 +469,10 @@ describe('J08 och Sak.S06: område, utgivare, miljö och juridisk part', () => {
     expect(await submit(reviewLastResortAreaSourceAction, { source_id: source, decision: 'approve', note: 'x' })).toMatchObject({ error: 'last_resort_separate_reviewer_required' })
     const { caseId } = await submit(openLastResortCaseAction, takeover())
     expect((await stored(caseId)).state.review.reasons).toEqual(['area_link_unreviewed', 'publication_missing'])
-    for (const patch of [{ open_ended: '' }, { valid_until: '2027-09-01' }, { publisher: '' }, { area_version: '' }]) {
+    for (const patch of [{ open_ended: '' }, { valid_until: '2027-09-01' }, { publisher: '' }, { area_version: '' }] as Record<string, string>[]) {
       expect(await submit(registerLastResortAreaSourceAction, link(patch))).toMatchObject({ error: 'last_resort_source_invalid' })
     }
-    for (const patch of [{ supplier_org_number: '556016-0681' }, { supplier_ediel_id: '1234' }, { published_on: '' }]) {
+    for (const patch of [{ supplier_org_number: '556016-0681' }, { supplier_ediel_id: '1234' }, { published_on: '' }] as Record<string, string>[]) {
       expect(await submit(registerLastResortAreaSourceAction, publication(patch))).toMatchObject({ error: 'last_resort_source_invalid' })
     }
   }, T)
