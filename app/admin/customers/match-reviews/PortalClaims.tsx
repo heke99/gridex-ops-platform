@@ -67,7 +67,7 @@ export function PortalClaims({ claims, companyId, canDecide }: { claims: Waiting
             <Comparison label="Namn" same={claim.sameName} />
             <Comparison label="E-post" same={claim.sameEmail} />
             <Comparison label="Person- eller organisationsnummer" same={claim.sameIdentityNumber} />
-            {claim.siteExisted ? null : <li className="text-slate-700">Anläggningen lades till genom ansökan och fanns inte hos kunden tidigare.</li>}
+            {claim.siteExisted ? null : <li className="text-slate-700">Anläggningen kom från en ansökan och är inget bevis på vem den sökande är.</li>}
           </ul>
           {claim.waitingLogin ? (
             <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">

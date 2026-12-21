@@ -125,8 +125,10 @@ begin
       right(regexp_replace(coalesce(v_customer.personal_number, ''), '[^0-9]', '', 'g'), 10),
       right(regexp_replace(coalesce(v_customer.org_number, ''), '[^0-9]', '', 'g'), 10)
     ),
-    -- False when the application itself put the site on the customer.
-    coalesce((v_result ->> 'existing_site_kept')::boolean, false),
+    -- False when an application put the site on the customer: this one, or an earlier one not approved.
+    coalesce((v_result ->> 'existing_site_kept')::boolean, false)
+      and not coalesce(v_application.customer_site_id = any (
+        public.gridex_unproven_portal_site_ids_v1(p_company_id, array[v_application.customer_site_id])), false),
     v_application.customer_site_id, v_application.metering_point_id,
     jsonb_build_object('name', v_name, 'email', v_email),
     jsonb_build_object(

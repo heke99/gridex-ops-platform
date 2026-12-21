@@ -117,6 +117,19 @@ describe('an application with the personnummer of a stored customer', () => {
     expect(await reads({ authUserId: login, customerPortalUserId: login, externalCustomerId: payload.external_customer_id })).toMatchObject({ ok: false })
   })
 
+  it('still tells staff that an application added the site when the applicant applies again with it', async () => {
+    const customer = await storedCustomer()
+    const { data, payload } = await apply(customer.personalNumber, { login: uuid() })
+    const login = uuid()
+    const payloadAgain = await harness.websitePayload(db, COMPANY, payload.customer as Row, { site: payload.site, auth_user_id: login, customer_portal_user_id: login })
+    const again = await apply(customer.personalNumber, { login, payload: payloadAgain })
+    expect(again.result).toMatchObject({ ok: true })
+    expect(again.data.customer_site_id).toBe(data.customer_site_id)
+    const { claims } = await portalAccess(db, COMPANY, customer.id)
+    expect(claims).toHaveLength(2)
+    expect(claims.map((claim: Row) => claim.installation_matched)).toEqual([false, false])
+  })
+
   it('gives no access through the website account when nobody is logged in', async () => {
     const customer = await storedCustomer()
     const { payload } = await apply(customer.personalNumber)
