@@ -4,6 +4,8 @@ import { supabaseService } from "@/lib/supabase/service";
 import { ensureCustomerPortalUserLink } from "@/lib/customer-portal/customerResolver";
 import { commitApplicationProvisioning } from "@/lib/website/provisioningSaga";
 import { upsertPortalIdentity } from "./customerApplicationCommunication";
+import { websitePortalAccess } from "./portalAccess";
+import { PORTAL_ACCESS_PENDING_WARNING } from "./portalAccessState";
 import { BUSINESS_CONFLICT_STATUSES, COMMITTED_CONTRACT_REQUIRED_STATUSES, COMMITTED_METERING_REQUIRED_STATUSES, COMMITTED_SITE_REQUIRED_STATUSES, REPLAYABLE_COMMITTED_STATUSES, applicationBusinessKeyHash, applicationPayloadHash } from "./customerApplicationSchemas";
 import type { ApplicationInput } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, cleanUuid, digits, duplicateBusinessKey, duplicateIdempotencyKey, isObject, missingSchema, normalizedEmail, operationalErrorMessage } from "./customerApplicationShared";
@@ -690,8 +692,18 @@ export async function resumeCommittedIdempotentApplication(input: {
   if (!customerId || !customerNumber || !contractId) return null;
   if (expectsSiteOrMetering(input.body) && !siteId) return null;
 
+  // Same rule as for the first attempt: an existing customer's portal access is
+  // never opened by the application itself.
+  const portalAccess = await websitePortalAccess({
+    companyId: input.client.company_id,
+    applicationId: input.existing.id,
+  });
   let portalIdentityId = clean(response.portal_identity_id);
-  if (portalUserId) {
+  if (portalAccess.review) {
+    portalIdentityId = null;
+  } else if (portalUserId && portalAccess.linked) {
+    portalIdentityId = portalAccess.linked.identityId;
+  } else if (portalUserId) {
     const identity = await upsertPortalIdentity({
       client: input.client,
       customerId,
@@ -717,6 +729,8 @@ export async function resumeCommittedIdempotentApplication(input: {
       throw new Error("customer_portal_link_not_ready_for_resume");
     }
     portalIdentityId = portalLink.identityId;
+  } else if (portalAccess.linkedIdentityId) {
+    portalIdentityId = portalAccess.linkedIdentityId;
   } else if (!portalIdentityId) {
     const identity = await upsertPortalIdentity({
       client: input.client,
@@ -728,7 +742,7 @@ export async function resumeCommittedIdempotentApplication(input: {
     });
     portalIdentityId = identity.id;
   }
-  if (!portalIdentityId) {
+  if (!portalIdentityId && !portalAccess.review) {
     throw new Error("customer_portal_identity_not_ready_for_resume");
   }
 
@@ -769,7 +783,10 @@ export async function resumeCommittedIdempotentApplication(input: {
     metering_point_id: meteringPointId,
     contract_id: contractId,
     portal_identity_id: portalIdentityId,
-    portal_identity_status: portalUserId ? "linked" : "pending_auth",
+    portal_identity_status: portalAccess.review ?? (portalUserId ? "linked" : "pending_auth"),
+    customer_portal_linked: Boolean(portalUserId) && !portalAccess.review,
+    customer_portal_link_pending: !portalUserId || portalAccess.review !== null,
+    ...(portalAccess.review ? { customer_portal_access: portalAccess.review } : {}),
     workflow_id: workflow.workflowId,
     continuation_job_id: workflow.continuationJobId,
     workflow_state: "canonical_data_committed",
@@ -1090,7 +1107,11 @@ export function successResponse(
     body: {
       data: {
         ...publicData,
-        warnings,
+        // Follows the stored answer, so a replay after the staff decision has no old warning.
+        warnings: [
+          ...warnings.filter((warning) => warning !== PORTAL_ACCESS_PENDING_WARNING),
+          ...(data.customer_portal_access === "pending_review" ? [PORTAL_ACCESS_PENDING_WARNING] : []),
+        ],
       },
     },
   };

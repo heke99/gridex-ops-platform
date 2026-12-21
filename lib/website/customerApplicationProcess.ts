@@ -17,6 +17,8 @@ import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRec
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
+import { websitePortalAccess } from "./portalAccess";
+import { PORTAL_ACCESS_PENDING_WARNING } from "./portalAccessState";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
 import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, ensureWebsitePoaPdfArchive, persistCustomerLegalAcceptances, readWebsitePortalReferences, recordWebsiteGridAgreementDeclaration, websiteApplicationLegalInputs, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import { WEBSITE_DYNAMIC_PRICE_CONSENT_FIELD, checkWebsiteDynamicPriceConsent, recordWebsiteDynamicPriceConsent, websiteDynamicPriceRiskInformation } from "@/lib/pricing/dynamicPriceConsent";
@@ -1087,32 +1089,55 @@ export async function processWebsiteCustomerApplication(input: {
       );
     }
 
-    const identity = await stage("portal_identity_create", () =>
-      upsertPortalIdentity({
-        client: input.client,
-        customerId: resolvedCustomerResult.customer.id,
-        externalCustomerId,
-        externalAccountId:
-          clean(body.external_account_id) ??
-          clean(body.customer_portal_user_id) ??
-          clean(body.auth_user_id),
-        authUserId:
-          clean(body.auth_user_id) ?? clean(body.customer_portal_user_id),
-        customerPortalUserId:
-          clean(body.customer_portal_user_id) ?? clean(body.auth_user_id),
-        customerNumber,
-        email: normalizedEmail(body.customer.email),
-        applicationId: applicationRowId,
+    // A personnummer written by the applicant is no proof of who they are: a
+    // customer that already existed keeps its portal access as it is, and an
+    // unlinked login waits for staff (one claim per application).
+    const portalAccess = await stage("portal_identity_create", () =>
+      websitePortalAccess({
+        companyId: input.client.company_id,
+        applicationId: applicationRowId as string,
       }),
     );
+    if (portalAccess.review) {
+      readiness = {
+        ...readiness,
+        warnings: Array.from(new Set([...readiness.warnings, PORTAL_ACCESS_PENDING_WARNING])),
+      };
+    }
 
     // Only the verified portal/auth UUID pair may create direct portal access.
     // external_account_id is a business reference, never authentication proof.
     const portalUserId =
       clean(body.customer_portal_user_id) ?? clean(body.auth_user_id);
 
-    const portalLink = portalUserId
-      ? await stage("portal_user_link", () =>
+    const linkedIdentityId = portalUserId
+      ? portalAccess.linked?.identityId ?? null
+      : portalAccess.linkedIdentityId;
+    const identity = portalAccess.review
+      ? null
+      : linkedIdentityId
+        ? { id: linkedIdentityId }
+        : await stage("portal_identity_create", () =>
+            upsertPortalIdentity({
+              client: input.client,
+              customerId: resolvedCustomerResult.customer.id,
+              externalCustomerId,
+              externalAccountId:
+                clean(body.external_account_id) ??
+                clean(body.customer_portal_user_id) ??
+                clean(body.auth_user_id),
+              authUserId:
+                clean(body.auth_user_id) ?? clean(body.customer_portal_user_id),
+              customerPortalUserId:
+                clean(body.customer_portal_user_id) ?? clean(body.auth_user_id),
+              customerNumber,
+              email: normalizedEmail(body.customer.email),
+              applicationId: applicationRowId,
+            }),
+          );
+
+    const portalLink = portalUserId && identity
+      ? portalAccess.linked ?? await stage("portal_user_link", () =>
           ensureCustomerPortalUserLink({
             client: input.client,
             customerId: resolvedCustomerResult.customer.id,
@@ -1126,7 +1151,7 @@ export async function processWebsiteCustomerApplication(input: {
         )
       : null;
 
-    if (portalUserId && (!portalLink?.accountId || !portalLink.identityId)) {
+    if (portalUserId && identity && (!portalLink?.accountId || !portalLink.identityId)) {
       throw new WebsiteApplicationError({
         message: "Kundens Mina sidor-koppling kunde inte verifieras efter att kundgrafen skapades.",
         status: 503,
@@ -1147,7 +1172,7 @@ export async function processWebsiteCustomerApplication(input: {
       });
     }
 
-    const effectivePortalIdentityId = portalLink?.identityId ?? identity.id;
+    const effectivePortalIdentityId = portalLink?.identityId ?? identity?.id ?? null;
 
     const applicationStatus = readiness.status;
 
@@ -1161,6 +1186,7 @@ export async function processWebsiteCustomerApplication(input: {
       portal_identity_submission_mode: portalIdentitySubmissionMode,
       customer_portal_linked: Boolean(portalLink?.accountId && portalLink.identityId),
       customer_portal_link_pending: !portalLink,
+      ...(portalAccess.review ? { customer_portal_access: portalAccess.review } : {}),
       customer_site_id: site?.id ?? null,
       site_id: site?.id ?? null,
       metering_point_id: meteringPoint?.id ?? null,

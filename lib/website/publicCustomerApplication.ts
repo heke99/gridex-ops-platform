@@ -1,5 +1,6 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
+import { storedCustomerDetailsWithheld } from '@/lib/website/portalAccessState'
 
 const PUBLIC_SCALAR_FIELDS = [
   'customer_number',
@@ -142,6 +143,8 @@ export function publicWebsiteCustomerApplicationData(
   for (const key of PUBLIC_SCALAR_FIELDS) {
     if (Object.prototype.hasOwnProperty.call(input, key)) output[key] = input[key] ?? null
   }
+  // The applicant is not proven to be the customer the application was linked to.
+  if (storedCustomerDetailsWithheld(input)) output.customer_number = null
   for (const key of PUBLIC_ARRAY_FIELDS) {
     output[key] = publicStringArray(input[key])
   }

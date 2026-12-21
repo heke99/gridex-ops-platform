@@ -11,9 +11,11 @@ import {
   type MatchReviewCandidate,
   type OpenMatchReviewCase,
 } from '@/lib/customers/matchReviewCases'
+import { isWebsitePortalClaimErrorCode, listWaitingWebsitePortalClaims, websitePortalClaimErrorMessage } from '@/lib/customers/websitePortalClaims'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 import { decideCustomerMatchReviewAction } from './actions'
+import { PortalClaims } from './PortalClaims'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +27,8 @@ const DONE_MESSAGES: Record<string, string> = {
   link_customer: 'Ansökan är kopplad till den valda kunden.',
   create_separate: 'En ny kund har skapats för ansökan.',
   reject: 'Ansökan har avvisats. Ingen kund eller avtal skapades.',
+  portal_approve: 'Inloggningen är godkänd. Kunden kan nu använda Mina sidor med den.',
+  portal_reject: 'Inloggningen är nekad. Ingenting ändrades på kunden.',
 }
 
 function single(value: string | string[] | undefined): string | null {
@@ -38,7 +42,9 @@ function notice(params: Record<string, string | string[] | undefined>): { kind: 
   if (failed) {
     return {
       kind: 'error',
-      message: isCustomerMatchReviewErrorCode(failed) ? customerMatchReviewErrorMessage(failed) : 'Beslutet kunde inte sparas. Försök igen.',
+      message: isCustomerMatchReviewErrorCode(failed)
+        ? customerMatchReviewErrorMessage(failed)
+        : isWebsitePortalClaimErrorCode(failed) ? websitePortalClaimErrorMessage(failed) : 'Beslutet kunde inte sparas. Försök igen.',
     }
   }
   return null
@@ -194,7 +200,9 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const params = searchParams ? await searchParams : {}
   const companyId = scope.companyId
-  const cases = companyId ? await listOpenCustomerMatchReviewCases(companyId) : []
+  const [cases, portalClaims] = companyId
+    ? await Promise.all([listOpenCustomerMatchReviewCases(companyId), listWaitingWebsitePortalClaims(companyId)])
+    : [[], []]
   // Same company-bound check as the decision action.
   const canDecide = companyId ? await canPresentCompanyOperationalAction(CUSTOMER_MATCH_REVIEW_DECISION_ACCESS, companyId) : false
   const message = notice(params)
@@ -214,6 +222,8 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
             {message.message}
           </div>
         ) : null}
+
+        {companyId ? <PortalClaims claims={portalClaims} companyId={companyId} canDecide={canDecide} /> : null}
 
         <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Ansökningar att kontrollera</h2>

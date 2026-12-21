@@ -123,14 +123,29 @@ async function facilityCustomerIds(companyId: string, facilityId: string): Promi
   const variants = Array.from(new Set([facilityId.trim(), normalized].filter(Boolean)))
   const { data, error } = await supabaseService
     .from('customer_sites')
-    .select('customer_id')
+    .select('id,customer_id')
     .eq('company_id', companyId)
     .in('facility_id', variants)
     .limit(21)
 
   if (error) throw error
   if ((data?.length ?? 0) > 20) ambiguousCustomerMatch()
-  return new Set((data ?? []).map((row) => String(row.customer_id)).filter(Boolean))
+  const sites = data ?? []
+  if (sites.length === 0) return new Set()
+
+  // A site that a website application put on an existing customer proves nothing
+  // about the applicant until staff have approved the claim: they wrote it themselves.
+  const claims = await supabaseService
+    .from('customer_portal_claims')
+    .select('matched_site_id')
+    .eq('company_id', companyId)
+    .eq('claim_type', 'website_application')
+    .eq('installation_matched', false)
+    .in('status', ['pending', 'rejected'])
+    .in('matched_site_id', sites.map((row) => String(row.id)))
+  if (claims.error) throw claims.error
+  const unproven = new Set((claims.data ?? []).map((row) => String(row.matched_site_id)))
+  return new Set(sites.filter((row) => !unproven.has(String(row.id))).map((row) => String(row.customer_id)).filter(Boolean))
 }
 
 async function loadCandidates(companyId: string, payload: Required<Pick<SyncPayload, 'email' | 'customer_number' | 'facility_id'>> & { identifier: string }) {

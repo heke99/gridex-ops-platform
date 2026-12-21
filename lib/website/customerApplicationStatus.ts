@@ -1,6 +1,7 @@
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
+import { storedCustomerDetailsWithheld } from '@/lib/website/portalAccessState'
 import type { Database } from '@/supabase/database.types'
 
 type JsonRecord = Record<string, unknown>
@@ -443,7 +444,7 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     application_number: application.application_number,
     status: externalStatus,
     stage: workflowState ?? clean(job?.status) ?? clean(application.status) ?? 'processing',
-    customer_number: clean(application.customer_number) ?? clean(response.customer_number),
+    customer_number: storedCustomerDetailsWithheld(response) ? null : clean(application.customer_number) ?? clean(response.customer_number),
     contract_number: clean(contract.contract_number),
     contract_status: clean(contract.status),
     signed_at: clean(contract.signed_at),

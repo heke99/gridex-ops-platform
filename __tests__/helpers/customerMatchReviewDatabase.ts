@@ -185,7 +185,8 @@ function selectExpression(columns: string): string {
 type Filter = { sql: string; value?: unknown }
 
 class Query implements PromiseLike<Result> {
-  private mode: 'select' | 'insert' | 'update' = 'select'
+  private mode: 'select' | 'insert' | 'update' | 'upsert' = 'select'
+  private conflict = ''
   private columns = '*'
   private returning = false
   private values: Row | Row[] = {}
@@ -198,9 +199,18 @@ class Query implements PromiseLike<Result> {
   select(columns = '*') { if (this.mode !== 'select') this.returning = true; this.columns = columns; return this }
   insert(values: Row | Row[]) { this.mode = 'insert'; this.values = values; return this }
   update(values: Row) { this.mode = 'update'; this.values = values; return this }
+  upsert(values: Row, options: { onConflict: string }) { this.mode = 'upsert'; this.values = values; this.conflict = options.onConflict; return this }
+  not(column: string, operator: string, value: null) { assert.deepEqual([operator, value], ['is', null]); this.filters.push({ sql: `t.${quoteIdent(column)} IS NOT NULL` }); return this }
   eq(column: string, value: unknown) { this.filters.push({ sql: `t.${quoteIdent(column)}::text = $?::text`, value: String(value) }); return this }
   in(column: string, values: unknown[]) {
     this.filters.push({ sql: `t.${quoteIdent(column)}::text = ANY(ARRAY(SELECT jsonb_array_elements_text($?::jsonb)))`, value: JSON.stringify(values.map(String)) })
+    return this
+  }
+  /** PostgREST or() of plain equalities. */
+  or(expression: string) {
+    const parts = expression.split(',').map((part) => /^([a-z_]+)\.eq\.([0-9A-Za-z-]+)$/.exec(part))
+    assert.ok(parts.every(Boolean), `unsupported or() ${expression}`)
+    this.filters.push({ sql: `(${parts.map((part) => `t.${quoteIdent(part![1])}::text = '${part![2]}'`).join(' OR ')})` })
     return this
   }
   lt(column: string, value: string) { this.filters.push({ sql: `t.${quoteIdent(column)} < $?`, value }); return this }
@@ -246,6 +256,13 @@ class Query implements PromiseLike<Result> {
         return { data: this.returning ? inserted.map((row) => project(row, this.columns)) : null, error: null }
       }
       const params: unknown[] = []
+      if (this.mode === 'upsert') {
+        const columns = Object.keys(this.values).map(quoteIdent)
+        const result = await this.db.query<{ row: Row }>(
+          `INSERT INTO ${table} AS t (${columns.join(', ')}) SELECT ${columns.map((column) => `x.${column}`).join(', ')} FROM jsonb_populate_record(null::${table}, $1::jsonb) x
+           ON CONFLICT (${this.conflict.split(',').map((column) => quoteIdent(column.trim())).join(', ')}) DO UPDATE SET ${columns.map((column) => `${column} = excluded.${column}`).join(', ')} RETURNING to_jsonb(t) AS row`, [JSON.stringify(this.values)])
+        return { data: this.returning ? result.rows.map(({ row }) => project(row, this.columns)) : null, error: null }
+      }
       if (this.mode === 'update') {
         params.push(JSON.stringify(this.values))
         const assignments = Object.keys(this.values).map((key) => `${quoteIdent(key)} = x.${quoteIdent(key)}`).join(', ')

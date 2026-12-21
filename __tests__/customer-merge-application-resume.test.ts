@@ -13,6 +13,10 @@ const AUTH_USER = '000000b1-0000-4000-8000-000000000000'
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    rpc: async (name: string) => {
+      if (name !== 'gridex_website_portal_access_v1') throw new Error(`Unexpected rpc: ${name}`)
+      return { data: { state: 'new_customer', account_id: null, identity_id: null, claim_id: null }, error: null }
+    },
     from: (table: string) => {
       const api = {
         select: () => api,

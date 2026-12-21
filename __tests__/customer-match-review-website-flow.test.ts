@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { syntheticPersonnummer } from './helpers/customerMatchReviewDatabase'
+import { installPortalAccess, portalAccess } from './helpers/portalAccessDatabase'
 import { AMBIGUOUS_CASE_MIGRATION, createWebsiteOnboardingDatabase, KEEP_CUSTOMER_MIGRATION, publishWebsiteOffer, syntheticOrgNumber, WEBSITE_DECISION_MIGRATION } from './helpers/websiteOnboardingDatabase'
 import * as harness from './helpers/websiteApplicationProcessHarness'
 
@@ -58,7 +59,7 @@ vi.mock('@/lib/tenant/governance', async (original) => ({ ...await original<Reco
 vi.mock('@/app/admin/customers/actions.part-3', () => ({ buildCustomerParamsFromImportRow: async () => ({}) }))
 vi.mock('@/app/admin/customers/actions.part-2', () => ({ createCustomerGraph: async () => { harness.record('create_customer', {}); throw new Error('stop here') } }))
 
-import { decideCustomerMatchReviewAction } from '@/app/admin/customers/match-reviews/actions'
+import { decideCustomerMatchReviewAction, decideWebsitePortalClaimAction } from '@/app/admin/customers/match-reviews/actions'
 import { createCustomerFromWebsiteApplicationAction } from '@/app/admin/website-applications/actions'
 import CustomerMatchReviewsPage from '@/app/admin/customers/match-reviews/page'
 import { hasOpenWebsiteMatchReviewCase, listOpenCustomerMatchReviewCases } from '@/lib/customers/matchReviewCases'
@@ -75,7 +76,7 @@ const decisionAudit = async (caseId: string) => (await db.query<Row>(`SELECT com
 
 function actAs(role: string, company = COMPANY) { Object.assign(io, { role, company, permissions: getRoleProfilePermissions(role) }) }
 
-async function apply(company = COMPANY) {
+async function apply(company = COMPANY, login?: string) {
   serial += 1
   const personalNumber = syntheticPersonnummer('19870707', String(serial))
   const orgNumber = syntheticOrgNumber(serial)
@@ -84,7 +85,8 @@ async function apply(company = COMPANY) {
     [company, type, `Sparad ${type}`, `${type}-${serial}@example.invalid`, personal, org, `${type}-${serial}`])).rows[0].id)
   const person = await customer('private', personalNumber, null)
   const business = await customer('business', null, orgNumber)
-  const payload = await harness.websitePayload(db, company, { first_name: 'Webb', last_name: 'Ansökan', email: `webb-${serial}@example.invalid`, personal_number: personalNumber, org_number: orgNumber })
+  const payload = await harness.websitePayload(db, company, { first_name: 'Webb', last_name: 'Ansökan', email: `webb-${serial}@example.invalid`, personal_number: personalNumber, org_number: orgNumber },
+    login ? { auth_user_id: login, customer_portal_user_id: login } : {})
   const request = { client: harness.apiClient(company), rawBody: payload, idempotencyKey: harness.nextRequestKey(), portalIdentitySubmissionMode: 'post_auth_allowed' as const,
     requestAudit: { ipAddress: '192.0.2.1', ipHash: 'hash', userAgent: 'synthetic', requestId: 'request', traceId: 'trace' } }
   const response = await processWebsiteCustomerApplication(request)
@@ -107,8 +109,9 @@ const page = async () => renderToStaticMarkup(await CustomerMatchReviewsPage({ s
 
 beforeAll(async () => {
   db = await createWebsiteOnboardingDatabase([KEEP_CUSTOMER_MIGRATION, AMBIGUOUS_CASE_MIGRATION, WEBSITE_DECISION_MIGRATION])
+  await installPortalAccess(db)
   harness.connect(db)
-  await db.query(`INSERT INTO public.companies(id, name, slug, status, production_status, live_approved_at) VALUES ($1, 'Synthetic A', 'flow-a', 'active', 'live', now()), ($2, 'Synthetic B', 'flow-b', 'active', 'live', now())`, [COMPANY, OTHER_COMPANY])
+  await db.query(`INSERT INTO public.companies(id, name, slug, status, production_status, live_approved_at, metadata) VALUES ($1, 'Synthetic A', 'flow-a', 'active', 'live', now(), $3), ($2, 'Synthetic B', 'flow-b', 'active', 'live', now(), $3)`, [COMPANY, OTHER_COMPANY, '{"website_portal_identity_mode":"post_auth_allowed"}'])
   await db.query(`INSERT INTO public.integration_api_clients(id, company_id, name, status, key_prefix, secret_hash) VALUES ($1, $2, 'Synthetic integration', 'active', 'test', 'test-placeholder')`, [harness.apiClient(COMPANY).id, COMPANY])
   await publishWebsiteOffer(db, COMPANY)
   await publishWebsiteOffer(db, OTHER_COMPANY)
@@ -208,6 +211,42 @@ describe('linking to an existing customer', () => {
 
     await db.query(`UPDATE public.website_customer_applications SET updated_at = now() - interval '10 minutes' WHERE id = $1`, [waiting.application.id])
     expect(await link(waiting)).toBe(`${PAGE}?klart=link_customer`)
+  })
+})
+
+describe('the login of a linked application', () => {
+  const LOGIN = '00000000-0000-4000-8000-0000000087e1'
+  const decideLogin = async (values: Row) => {
+    const data = new FormData()
+    for (const [key, value] of Object.entries({ companyId: io.company, reason: 'Ringt kundens sparade nummer.', ...values })) data.set(key, String(value))
+    return decideWebsitePortalClaimAction(data).then(() => '', (error: RedirectSignal) => { if (error instanceof RedirectSignal) return error.url; throw error })
+  }
+
+  it('waits for its own decision on the page and opens only when it is approved', async () => {
+    const waiting = await apply(COMPANY, LOGIN)
+    expect(await link(waiting)).toBe(`${PAGE}?klart=link_customer`)
+    const before = await portalAccess(db, COMPANY, waiting.person)
+    expect(before).toMatchObject({ accounts: [], identities: [], claims: [{ status: 'pending', user_id: LOGIN }] })
+    const claimId = before.claims[0].id
+
+    const html = await page()
+    expect(html).toContain('Inloggningar att godkänna')
+    expect(html).toContain('Webb Ansökan vill logga in som Sparad private')
+    expect(html).not.toContain(waiting.personalNumber)
+
+    actAs('operations_agent', OTHER_COMPANY)
+    expect(await page()).not.toContain(`inloggning-${claimId}`)
+    expect(await decideLogin({ claimId, decision: 'approve', identityChecked: 'yes' })).toBe(`${PAGE}?fel=portal_claim_not_found`)
+    actAs('customer_service_agent')
+    await expect(decideLogin({ claimId, decision: 'approve', identityChecked: 'yes' })).rejects.toThrow('Forbidden')
+    actAs('operations_agent')
+    expect(await decideLogin({ claimId, decision: 'approve' })).toBe(`${PAGE}?fel=portal_claim_identity_check_required`)
+    expect((await portalAccess(db, COMPANY, waiting.person)).accounts).toEqual([])
+
+    expect(await decideLogin({ claimId, decision: 'approve', identityChecked: 'yes' })).toBe(`${PAGE}?klart=portal_approve`)
+    expect(await portalAccess(db, COMPANY, waiting.person)).toMatchObject({ accounts: [{ portal_user_id: LOGIN, is_active: true }], claims: [{ status: 'approved', reviewed_by: USER }] })
+    expect(await page()).not.toContain(`inloggning-${claimId}`)
+    expect((await db.query<Row>(`SELECT company_id, actor_user_id FROM public.audit_logs WHERE entity_id = $1 AND action = 'customer_portal_claim.decided'`, [claimId])).rows).toEqual([{ company_id: COMPANY, actor_user_id: USER }])
   })
 })
 

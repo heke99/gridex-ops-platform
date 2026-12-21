@@ -400,6 +400,30 @@ const WEBSITE_DELIVERY_NAME: Record<string, string> = {
   "contract.cooling_off_sent": "withdrawal_information",
 };
 
+/** Shown instead of the customer number when the reader is not proven to be the customer. */
+export const WITHHELD_CUSTOMER_NUMBER = "lämnas av kundservice";
+
+/**
+ * The customer details that mail about an application may show. An applicant who
+ * is not proven to be the stored customer sees only what they wrote themselves,
+ * unless the mail goes to the customer's own stored address.
+ */
+export function applicationMailRecipient(input: {
+  customer: CustomerRow;
+  customerNumber: string;
+  email: string | null;
+  storedDetailsWithheld: boolean;
+}): { customer: CustomerRow; customerNumber: string } {
+  const storedEmail = normalizedEmail(input.customer.email);
+  if (!input.storedDetailsWithheld || (storedEmail !== null && storedEmail === input.email)) {
+    return { customer: input.customer, customerNumber: input.customerNumber };
+  }
+  return {
+    customer: { ...input.customer, full_name: null, company_name: null, email: input.email },
+    customerNumber: WITHHELD_CUSTOMER_NUMBER,
+  };
+}
+
 export async function dispatchInitialWebsiteApplicationEmails(input: {
   companyId: string;
   applicationId: string;
@@ -416,11 +440,19 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   legalVersions: WebsiteLegalAcceptanceVersion[];
   legalAcceptanceIds: Record<string, string>;
   startDate?: string | null;
+  /** The applicant is not proven to be the customer: see portalAccessState.ts. */
+  storedDetailsWithheld?: boolean;
 }): Promise<{ events: string[]; results: WebsiteEmailDispatchResult[] }> {
   const email =
     normalizedEmail(input.rawCustomer.email) ??
     normalizedEmail(input.customer.email);
   if (!email) return { events: [], results: [] };
+  const recipient = applicationMailRecipient({
+    customer: input.customer,
+    customerNumber: input.customerNumber,
+    email,
+    storedDetailsWithheld: input.storedDetailsWithheld === true,
+  });
 
   const company = await companyEmailContext(
     input.companyId,
@@ -448,9 +480,9 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     : storedWithdrawalDay ?? (withdrawalRight && input.contract?.signed_at ? withdrawalLastDay({ acceptedAt: input.contract.signed_at }) : null);
   const variables = eventVariables({
     companyName: company.name,
-    customer: input.customer,
+    customer: recipient.customer,
     rawCustomer: input.rawCustomer,
-    customerNumber: input.customerNumber,
+    customerNumber: recipient.customerNumber,
     siteId: input.siteId,
     facilityId: input.facilityId,
     meteringPointId: input.meteringPointId,
@@ -484,11 +516,11 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           legalFooter: company.legalFooter,
           customerName:
             fullName(input.rawCustomer) ??
-            input.customer.full_name ??
-            input.customer.company_name ??
+            recipient.customer.full_name ??
+            recipient.customer.company_name ??
             email,
           customerEmail: email,
-          customerNumber: input.customerNumber,
+          customerNumber: recipient.customerNumber,
           contractNumber: input.contract.contract_number,
           contractName:
             input.contract.contract_name ?? input.publicOffer.public_name,

@@ -24,6 +24,13 @@ function statusTone(value: string | null | undefined): string {
  return 'bg-amber-100 text-amber-700'
 }
 
+const CLAIM_STATUS_LABELS: Record<string, string> = {
+ pending: 'Väntar på beslut',
+ approved: 'Godkänd',
+ rejected: 'Nekad',
+ revoked: 'Återkallad',
+}
+
 function boolLabel(value: boolean): string {
  return value ? 'Ja' : 'Nej'
 }
@@ -162,14 +169,14 @@ export default function CustomerPortalAccessCard({
  <div className="flex flex-wrap items-center justify-between gap-3">
  <div>
  <div className="font-semibold text-slate-950 ">
- {claim.user_email ?? claim.user_id}
+ {claim.user_email ?? claim.user_id ?? 'Ingen inloggning'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
  {formatDateTime(claim.created_at)} · {claim.match_method}
  </div>
  </div>
  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusTone(claim.status)}`}>
- {claim.status}
+ {CLAIM_STATUS_LABELS[claim.status] ?? claim.status}
  </span>
  </div>
 
@@ -179,6 +186,13 @@ export default function CustomerPortalAccessCard({
  <div>Personnummer match: {boolLabel(claim.personal_number_matched)}</div>
  <div>Anläggning match: {boolLabel(claim.installation_matched)}</div>
  </div>
+
+ {claim.match_method === 'website_application' && claim.status === 'pending' ? (
+ <p className="mt-4 text-sm text-slate-700">
+ Inloggningen kommer från en webbansökan och ger ingen tillgång förrän den godkänns under{' '}
+ <Link href="/admin/customers/match-reviews#inloggningar" className="font-semibold underline">Kontrollera kund</Link>.
+ </p>
+ ) : null}
 
  {claim.failure_reason ? (
  <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">

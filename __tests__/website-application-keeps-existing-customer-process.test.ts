@@ -5,6 +5,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { syntheticPersonnummer } from './helpers/customerMatchReviewDatabase'
+import { installPortalAccess } from './helpers/portalAccessDatabase'
 import { createWebsiteOnboardingDatabase, KEEP_CUSTOMER_MIGRATION, publishWebsiteOffer } from './helpers/websiteOnboardingDatabase'
 import * as harness from './helpers/websiteApplicationProcessHarness'
 
@@ -45,8 +46,9 @@ async function submit(payload: Row) {
 
 beforeAll(async () => {
   db = await createWebsiteOnboardingDatabase([KEEP_CUSTOMER_MIGRATION])
+  await installPortalAccess(db)
   harness.connect(db)
-  await db.query(`INSERT INTO public.companies(id, name, slug, status) VALUES ($1, 'Synthetic A', 'process-a', 'active')`, [COMPANY])
+  await db.query(`INSERT INTO public.companies(id, name, slug, status, metadata) VALUES ($1, 'Synthetic A', 'process-a', 'active', '{"website_portal_identity_mode":"post_auth_allowed"}')`, [COMPANY])
   await publishWebsiteOffer(db, COMPANY)
 }, 60000)
 afterAll(async () => { await db?.close() })
