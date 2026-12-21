@@ -301,3 +301,34 @@ it('cannot import another active run’s synthetic Z14N even with an explicit de
   expect(io.attach).not.toHaveBeenCalled()
   expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toMatchObject({ testRunId: 'E6' })
 })
+
+it('links the simulated APERAK to the outbound PRODAT instead of the previous CONTRL', async () => {
+  const portal: EdielTgtExpectedStep = { ...step, stepNo: 3, actor: 'portal', direction: 'inbound', family: 'APERAK', code: 'APERAK', outcome: 'positive' }
+  const first = { ...step, stepNo: 1 }
+  const second = { ...portal, stepNo: 2, family: 'CONTRL' as const, code: 'CONTRL' }
+  evaluation.definition!.expectedSteps = [first, second, portal]
+  evaluation.matches = [
+    { step: first, status: 'passed', issues: [], message: incoming({ id: 'source', direction: 'outbound', status: 'sent', sender_ediel_id: '92825', receiver_ediel_id: '10000' }) },
+    { step: second, status: 'passed', issues: [], message: incoming({ id: 'previous', message_family: 'CONTRL', related_message_id: 'source' }) },
+  ]
+  io.next.mockReturnValue({ kind: 'wait_for_portal', stepNo: 3 })
+  await createMockPortalMessageForNextStep(args)
+  expect(io.create.mock.calls[0][0]).toMatchObject({ relatedMessageId: 'source', parsedPayload: { relatedMessageId: 'source' } })
+})
+
+it('does not autoattach an inbound APERAK for a different outbound PRODAT', async () => {
+  const first = { ...step, stepNo: 1 }
+  const ack: EdielTgtExpectedStep = { ...step, stepNo: 2, actor: 'portal', direction: 'inbound', family: 'APERAK', code: 'APERAK', outcome: 'positive' }
+  evaluation.definition!.expectedSteps = [first, ack]
+  evaluation.matches = [{ step: first, status: 'passed', issues: [], message: incoming({ id: 'source', direction: 'outbound', status: 'sent', sender_ediel_id: '92825', receiver_ediel_id: '10000' }) }]
+  const receipt = incoming({ message_family: 'APERAK', message_code: 'APERAK', ack_outcome: 'positive', related_message_id: 'other', sender_ediel_id: '10000', receiver_ediel_id: '92825' })
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: receipt })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+  receipt.related_message_id = 'source'
+  io.links.mockResolvedValue([{ ediel_message_id: 'another-run' }])
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: receipt })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+  io.links.mockResolvedValue([{ ediel_message_id: 'source' }])
+  io.byIds.mockResolvedValue([evaluation.matches[0].message])
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: receipt })).toMatchObject({ testRunId: tgtRun })
+})

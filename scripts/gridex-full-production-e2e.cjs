@@ -182,7 +182,7 @@ const coverageCaseBindings = [
     classes: ['unit', 'transport'], qualification: 'code_modelling',
     ports: { sendGuard: 'real_product_function', acceptedProjection: 'modeled_rpc', databaseEffects: 'fail_traps', providerEffects: 'fail_traps' } },
   { id: 'coverage_tgt_code', sourceFile: '__tests__/ediel-prodat-register-tgt-workflow.test.ts',
-    sourceSha256: 'bfb52aa18f28f62794546d881a798bc2d979dc532bced44c0564741aa95d81ed',
+    sourceSha256: '06004bfcdb502e073aa13388f397f7cc8ba3d43fbf2e70e8ce6251282c6b77f8',
     name: 'actual TGT workflow surrounding PRODAT register exchange > requires distinct messages for repeated acknowledgements and reports completion separately from portal approval',
     classes: ['TGT'], qualification: 'code_modelling', ports: { stateMachine: 'real_product_function', messages: 'synthetic', portal: 'not_entered' } },
 ]
