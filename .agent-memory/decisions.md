@@ -280,3 +280,7 @@ vara godkända i coverage.json innan nästa par påbörjas. Allt dokumenteras f�
 
 ## 2026-12-06 — Mätvärde timmen före marknadsstart (BILLNEG/native billing gate)
 Ägarbeslut (bekräftat av ägaren 2026-12-06): ett timvärde vars civila timme ligger före leveransperiodens marknadsstart lagras `pending_match` med orsak `supply_period_missing`; ingesten fullföljs ändå med alla 24 värden. Bevis: `scripts/billing-gate-unqualified-supply-source-native.test.ts` (#1308).
+
+## 2026-12-21 R44.3 och prodkonvergens (Claude-session)
+
+PR #1606 mergad som `<MERGE_SHA>`. Den innehåller E33, rättning av prods driftavvikelser, T26-ankare och kanaler, G03, prodkonvergens 400000–400400, T26-kanal-audit och `termination_notice_received_at` med statistik. DB01 är bunden till R44.3-captures 50792697183, 50798149304, 50814211965, 50821689529 och 50842471794. Prod fönster 1 är klart: 29 migreringar och deploy `dpl_5xk4VdUwo1HW2vmJj53UBiSXhBuD`. Read-only preflight v2 i prod gav 0 UNEXPECTED och 0 violators. Aktörsrapporten (read-only) fann 2 identitetskonflikter (92300 och 92825) som spärrar companies.xml-importen. R44.3-slutrapporten (89 rader) är uppdaterad utan statusändring. Nästa steg: staging, prod fönster 2 och deploy. Ägarbeslut finns i [decisions](decisions.md). Öppna punkter finns i [open-blockers](open-blockers.md#r443-och-prodkonvergens-2026-12-21-pr-1606).
