@@ -183,6 +183,15 @@ export async function readActivityMetrics(
   const day = (q: TenantSelectQuery, field: string) => q.gte(field, period.from).lte(field, period.to)
   const values = (q: TenantSelectQuery) =>
     instant(q, 'period_start').eq('revision_status', 'current').neq('status', 'quarantined')
+  // PostgREST or() takes a raw filter, so only re-serialized dates and instants
+  // enter it. termination_notice_date is the Stockholm day the termination was
+  // registered (first wins; every terminated/cancelled event sets it), and
+  // withdrawal_requested_at the instant of a withdrawal. One contract row is
+  // counted once, whatever its reason, delivery dates or later contracts.
+  const registered = [
+    `and(termination_notice_date.gte.${strictIsoDate(period.from)},termination_notice_date.lte.${strictIsoDate(period.to)})`,
+    `and(withdrawal_requested_at.gte.${new Date(period.start).toISOString()},withdrawal_requested_at.lt.${new Date(period.end).toISOString()})`,
+  ].join(',')
   const tasks: [string, string, Filter, string?][] = [
     [
       'Registrerade nätbegäranden för mätvärden och fakturaunderlag',
@@ -233,6 +242,7 @@ export async function readActivityMetrics(
     ['Registrerade kundposter', 'customers', (q) => instant(q, 'created_at')],
     ['Signerade avtal', 'customer_contracts', (q) => instant(q, 'signed_at')],
     ['Aktiva avtal nu', 'customer_contracts', (q) => q.eq('status', 'active')],
+    ['Uppsägningar (alla typer)', 'customer_contracts', (q) => q.or(registered)],
     ['Aktiva mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'active')],
     ['Avslutade mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'ended')],
   ]

@@ -153,3 +153,39 @@ itEdiel('only counts the verified group and refuses to publish after membership 
   access.mockResolvedValueOnce(scope).mockResolvedValueOnce({ ...scope, companies: [scope.companies[0]] })
   await expectEdiel(activityReport('whitelabel', params)).rejects.toThrow('Bolagsurvalet')
 })
+
+import { exportActivity } from '@/lib/analytics/activityExport'
+import { mandates } from '@/lib/analytics/activityReport'
+itEdiel.each(['company', 'whitelabel', 'platform'] as const)(
+  'publishes all terminations together on the page and in CSV and XLSX for every mandate option (%s)',
+  async (mode) => {
+    const key = 'Uppsägningar (alla typer)'
+    const companies = mode === 'company' ? [{ id: 'a', name: 'Alfa' }] : [{ id: 'a', name: 'Alfa' }, { id: 'b', name: 'Beta' }]
+    vi.mocked(resolveActivityScope).mockReset().mockResolvedValue({ companies, platforms: [], platformId: 'p' })
+    edielDb([])
+    vi.mocked(readActivityMetrics).mockReset().mockImplementation(async (id, period) => ({
+      [key]: (id === 'a' ? 2 : 3) + (period.from.startsWith('2026-03') ? 10 : 0),
+      'Signerade fullmakter': 1,
+      'Återkallade fullmakter': 1,
+    }))
+    const total = mode === 'company' ? 12 : 25
+    const before = mode === 'company' ? 2 : 5
+    for (const mandate of Object.keys(mandates)) {
+      const params = new URLSearchParams(`date=2026-03-20&platform=p&expected_company_id=a&mandate=${mandate}`)
+      const lines = (await activityReport(mode, params)).lines.filter((line) => line.key === key)
+      expectEdiel(lines[0]).toMatchObject({ current: total, previous: before })
+      expectEdiel(lines).toHaveLength(companies.length > 1 ? 3 : 1)
+      params.set('format', 'csv')
+      const csv = await (await exportActivity(mode, params)).text()
+      const company = companies.length > 1 ? 'Samtliga valda bolag' : 'Alfa'
+      expectEdiel(csv).toContain(`${company};${key};${total};${before};2026-03-01;2026-03-31`)
+      params.set('format', 'xlsx')
+      const excel = await exportActivity(mode, params)
+      expectEdiel(excel.status).toBe(200)
+      const bytes = new Uint8Array(await excel.arrayBuffer())
+      expectEdiel(bytes.slice(0, 2)).toEqual(new Uint8Array([80, 75]))
+      // The workbook stores its sheet uncompressed with inline strings.
+      expectEdiel(new TextDecoder().decode(bytes)).toContain(`<t>${key}</t>`)
+    }
+  },
+)

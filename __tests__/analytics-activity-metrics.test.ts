@@ -39,6 +39,27 @@ beforeEach(() => {
           rows = rows.filter(r => r['source.resolved_company_id'] == null || r['source.resolved_company_id'] === companyId)
           return query
         }
+        if (condition.startsWith('and(')) {
+          // PostgREST or=(and(col.op.value,...),and(...)): a row matches if one group matches.
+          const groups = [...condition.matchAll(/and\(([^()]*)\)/g)].map(([, body]) =>
+            body.split(',').map((part) => {
+              const [, column, op, value] = /^([a-z_]+)\.(gte|lte|lt|gt)\.(.+)$/.exec(part) ?? []
+              expect(column, part).toBeTruthy()
+              return { column, op, value }
+            }),
+          )
+          expect(groups.map((g) => g.map(({ column, op, value }) => `${column}.${op}.${value}`).join(','))
+            .map((g) => `and(${g})`).join(',')).toBe(condition)
+          const test = (cell: unknown, op: string, value: string) => {
+            if (cell === null || cell === undefined) return false
+            const left = String(cell)
+            const time = /T/.test(value)
+            const [a, b] = time ? [Date.parse(left), Date.parse(value)] : [left, value]
+            return op === 'gte' ? a >= b : op === 'lte' ? a <= b : op === 'lt' ? a < b : a > b
+          }
+          rows = rows.filter((r) => groups.some((g) => g.every(({ column, op, value }) => test(r[column], op, value))))
+          return query
+        }
         const accepted = condition.split(',').map((part) => part.replace(/^quality_status\.ilike\./, ''))
         if (condition.startsWith('resolved_company_id.')) {
           expect(condition).toBe('resolved_company_id.is.null,resolved_company_id.eq.' + companyId)
@@ -326,4 +347,72 @@ it('G22 keeps an unavailable series source distinct from zero network requests',
     'Registrerade nätbegäranden för mätvärden och fakturaunderlag': 0,
     'Aktuella E66-mätserier med start i perioden': null,
   })
+})
+
+const terminations = 'Uppsägningar (alla typer)'
+function contract(id: string, customer: string, fields: Row = {}): Row {
+  return {
+    company_id: 'A', id, customer_id: customer, status: 'active', signed_at: '2026-06-01T10:00:00Z',
+    termination_notice_date: null, withdrawal_requested_at: null, termination_reason: null, ...fields,
+  }
+}
+
+it('counts every registered termination and withdrawal once per contract, also where the final exit metric does not', async () => {
+  tables.customer_supply_periods = [
+    // (a) Withdrawal before delivery start: the only delivery period was cancelled.
+    supply('s1', 'regret', '2027-04-15', null, 'cancelled'),
+    // (b) Notice received in the period, delivery ends later.
+    supply('s2', 'later', '2026-01-01', '2027-06-30'),
+    // (c) Customer ends in the period and returns later.
+    supply('s3', 'back', '2026-01-01', '2027-03-15'),
+    supply('s4', 'back', '2027-05-01', null),
+  ]
+  tables.customer_contracts = [
+    // (a) The lifecycle decision stores both the withdrawal time and the notice day.
+    contract('c1', 'regret', {
+      status: 'cancelled', termination_reason: 'customer_withdrawal',
+      withdrawal_requested_at: '2027-03-05T09:00:00Z', termination_notice_date: '2027-03-05',
+    }),
+    // (b)
+    contract('c2', 'later', { termination_notice_date: '2027-03-10', termination_reason: 'customer_request' }),
+    // (c) The old contract is terminated in the period; the new one is still active.
+    contract('c3', 'back', { status: 'terminated', termination_notice_date: '2027-03-02', termination_reason: 'move_out' }),
+    contract('c4', 'back', { signed_at: '2027-02-01T10:00:00Z' }),
+    // Withdrawal only, at 00:30 Stockholm time on the first day.
+    contract('c5', 'night', { status: 'cancelled', withdrawal_requested_at: '2027-02-28T23:30:00Z' }),
+    // Notice in the period, the earlier withdrawal is outside: still one contract.
+    contract('c6', 'mixed', { termination_notice_date: period.to, withdrawal_requested_at: '2027-01-10T10:00:00Z' }),
+    // Outside the period on both sides of every boundary.
+    contract('c7', 'before', { termination_notice_date: '2027-02-28', withdrawal_requested_at: '2027-02-28T22:59:59Z' }),
+    contract('c8', 'after', { termination_notice_date: '2027-04-01', withdrawal_requested_at: period.end }),
+    // Another company is never counted, whatever its dates.
+    { ...contract('c9', 'regret', { termination_notice_date: '2027-03-05', withdrawal_requested_at: period.start }), company_id: 'B' },
+  ]
+  const result = await readActivityMetrics('A', period)
+  expect(result[terminations]).toBe(5)
+  // The final exit metric deliberately keeps the portfolio definition.
+  expect(result.Avslut).toBe(0)
+  expect(Object.keys(result).filter((k) => /utflytt|leverantörsbyte|uppsagda|ånger|flytt/i.test(k))).toEqual([])
+  const reads = select.mock.calls.filter(([, table]) => table === 'customer_contracts')
+  expect(select.mock.calls.every(([id]) => id === 'A')).toBe(true)
+  expect(reads).toContainEqual(['A', 'customer_contracts', 'id', { head: true, count: 'exact' }])
+})
+
+it('counts two contracts of the same customer separately and each contract once', async () => {
+  tables.customer_contracts = [
+    contract('1', 'same', { termination_notice_date: period.from, withdrawal_requested_at: period.start }),
+    contract('2', 'same', { termination_notice_date: '2027-03-20' }),
+    contract('3', null as unknown as string, { termination_notice_date: '2027-03-20' }),
+  ]
+  expect((await readActivityMetrics('A', period))[terminations]).toBe(3)
+  tables.customer_contracts = []
+  expect((await readActivityMetrics('A', period))[terminations]).toBe(0)
+})
+
+it('keeps an unavailable contract source distinct from zero terminations', async () => {
+  tables.customer_contracts = [contract('1', 'a', { termination_notice_date: period.from })]
+  failure = 'customer_contracts'
+  const result = await readActivityMetrics('A', period)
+  expect(result[terminations]).toBeNull()
+  expect(result).toHaveProperty(terminations)
 })

@@ -178,7 +178,9 @@ export default async function ActivityReport({ mode, searchParams }: ActivityPro
           </div>
           <p className="text-sm text-slate-600">
             Godkända och avvisade utskick avser hela meddelanden. Blandade transaktionsutfall ingår inte i dessa
-            två mått. Avslut räknas vid kundens sista leveransslut oavsett orsak. Mätvärden avser aktuella
+            två mått. Avslut räknas vid kundens sista leveransslut oavsett orsak. Uppsägningar (alla typer)
+            räknar varje avtal där en uppsägning eller ånger registrerades i perioden, oavsett orsak och
+            leveransdatum. Mätvärden avser aktuella
             versioner utanför karantän. Aktuell status jämförs inte bakåt. Streck betyder att värdet saknas eller
             inte kan jämföras.
           </p>
