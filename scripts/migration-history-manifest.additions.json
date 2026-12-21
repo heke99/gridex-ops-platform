@@ -576,19 +576,20 @@
     "20261221500000_ediel_t26_channel_audit.sql": "d2fce4ca2f10e9b5151384c2b558ee028958ace1bed1e05f0f3dac5e668ae0aa",
     "20261221500100_customer_contract_termination_notice_received_at.sql": "c29051fd7bc073906e03c79832bdf58a8b7414a73b53a81998369f7e175a13b1",
     "20261222050000_prod_value_constraints_alignment.sql": "7d69963d4121d684f665a6a0e7cf1cb1f716295e10f2a36c21360724924b64c0",
-    "20261223300000_ediel_rule_profile_activation_evidence.sql": "07bb8be61934df925831a4a8b08d0ab6e1184ba048d749a720e5aca6458f018f",
-    "20261223310000_ediel_response_risk_notice.sql": "dcb3977d5c98d55fc3d6d3d40fb14e0691c1f8dea001bf63a21f2aa636dbc8b5",
-    "20261223320000_ediel_withdrawal_watch.sql": "07c97c1e1bbf4454a5454db893c8d057c0fcbf47138a17c086a393c006aaee94",
-    "20261223330000_ediel_certificate_renewal_cases.sql": "9513401cfe6321f55be8c81d18bdb24c7f6130a407cac78f0f9d84cb2f74368d",
-    "20261223340000_ediel_held_packaging_contrl_release.sql": "d65488d2137a7073d3d2bdb1398f1ab14633b8a16471e4c60fdc03ae74370cd0",
-    "20261223400000_ediel_grant_revocation_legal_time.sql": "ed79baaee211028c9e6e37eeea03ebcc640518041305cb82c95a8825a741e53e",
-    "20261223400100_manual_mail_attachment_decisions.sql": "d384b83a2e576fecb44b70df0726f8213aec39be6721238e4f0c0fa978b63e16",
+    "20261223100000_last_resort_supply_cases.sql": "9e1fed76e31bc1eda4f0d16d795817ae5b2d546ca73a7583909aa332822be461",
     "20261223200000_metering_watch_reception_and_final_value.sql": "bfd59a51711a43dc79f5a52c39ed5ecf4dbc09b2f23a54362035bc74f9e411f5",
     "20261223200100_ediel_rule_reviews.sql": "e3d3652142ac535c203630ad7f786eacf951560ec8c75c23d431ba93989358e4",
     "20261223200200_ediel_z03l_reception_deadlines.sql": "cf48478d5b66a3fa88503ab008358820f44fa8ce7cc6cefb63e681e4f3f59174",
     "20261223200300_ediel_producer_mandates.sql": "62628e742528b4675ad077a0d11169a279658790e80e63fa173455d412c52141",
     "20261223200400_metering_deadline_reviews.sql": "faf416e3424140456f872e0a711b628d57d2572ab616b3dfbd685233610c203c",
     "20261223200500_sharing_start_reviews.sql": "9fe0474043a534773d730e74c019df3a9034119a7b29451ddb6bb8821d57c3ab",
-    "20261223200600_system_certificate_reviews.sql": "c06c67f7e1921c24c8e357edfb890811ddd9db29096bd92993c1d350e27772ba"
+    "20261223200600_system_certificate_reviews.sql": "c06c67f7e1921c24c8e357edfb890811ddd9db29096bd92993c1d350e27772ba",
+    "20261223300000_ediel_rule_profile_activation_evidence.sql": "07bb8be61934df925831a4a8b08d0ab6e1184ba048d749a720e5aca6458f018f",
+    "20261223310000_ediel_response_risk_notice.sql": "dcb3977d5c98d55fc3d6d3d40fb14e0691c1f8dea001bf63a21f2aa636dbc8b5",
+    "20261223320000_ediel_withdrawal_watch.sql": "07c97c1e1bbf4454a5454db893c8d057c0fcbf47138a17c086a393c006aaee94",
+    "20261223330000_ediel_certificate_renewal_cases.sql": "9513401cfe6321f55be8c81d18bdb24c7f6130a407cac78f0f9d84cb2f74368d",
+    "20261223340000_ediel_held_packaging_contrl_release.sql": "d65488d2137a7073d3d2bdb1398f1ab14633b8a16471e4c60fdc03ae74370cd0",
+    "20261223400000_ediel_grant_revocation_legal_time.sql": "ed79baaee211028c9e6e37eeea03ebcc640518041305cb82c95a8825a741e53e",
+    "20261223400100_manual_mail_attachment_decisions.sql": "d384b83a2e576fecb44b70df0726f8213aec39be6721238e4f0c0fa978b63e16"
   }
 }

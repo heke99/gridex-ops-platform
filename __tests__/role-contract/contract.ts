@@ -129,6 +129,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
+  '/admin/ediel/last-resort': allOf('switching.read', 'metering.read', 'customers.read'),
   '/admin/ediel/messages': platform,
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/ny-elhandlare': platform,
@@ -336,6 +337,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4
   '/admin/ediel/energy-sharing': row('x x x x . . . . . . . . . . . x'),
+  '/admin/ediel/last-resort': row('x x x x x x . x . . x . x . . x'),
   '/admin/ediel/messages': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/network-registry-sources': row('x x . . x x x . . . x . x . . x'), // B4
   '/admin/ediel/ny-elhandlare': row('. . . . . . . . . . . . . . . x'),
@@ -435,6 +437,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'energy_sharing': row('x x x x . . . . . . . . . . . x'),
   'rule_reviews': row('x x x x . . . . . . . . . . . x'),
   'producer_mandates': row('x x x x . . . . . . . . . . . x'),
+  'last_resort': row('x x x x x x . x . . x . x . . x'),
   // See MENU_ITEMS_NO_COMPANY_ROLE_SEES.
   'transport_exception_alarms': row('. . . . . . . . . . . . . . . x'),
   'certificate_trust': row('. . . . . . . . . . . . . . . x'),
