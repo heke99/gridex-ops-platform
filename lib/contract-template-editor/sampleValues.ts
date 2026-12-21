@@ -221,7 +221,7 @@ export function buildContractTemplateSampleValues(input: {
       leveransstart: deliveryStart,
       bindning_manader: toggles.timeLimited ? termMonths : null,
       slutdatum: toggles.timeLimited ? lastDayAfterMonths(deliveryStart, termMonths) : null,
-      uppsagningstid: 30,
+      uppsagningstid: { unit: 'days', days: 30 },
       betalningsvillkor: 30,
       betalningssatt: 'E-faktura eller autogiro',
     },

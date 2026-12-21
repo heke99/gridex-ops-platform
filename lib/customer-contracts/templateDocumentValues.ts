@@ -20,6 +20,8 @@
  *
  * Nothing here names a product: which fields a product needs comes from the field
  * registry (requiredIn/appliesTo), so a new product key in the registry works unchanged.
+ * The notice period is passed on in the unit the contract froze (days or months); it is never
+ * converted, because the printed text is binding.
  * The delivery start is optional too: an unknown start prints the ordinary agreement's text.
  * The facility id, area id and price area are optional (owner decision 2026-12-20, plan
  * §11.1): the template prints the registry's fallback text without them. The facility
@@ -191,16 +193,6 @@ function campaignPeriodText(facts: ContractDocumentFacts): string | null {
   return null
 }
 
-function noticeDays(facts: ContractDocumentFacts): { days: number | null; reason: string | null } {
-  const notice = facts.contract.notice
-  if (!notice) return { days: null, reason: facts.missing['contract.notice'] ?? 'Uppsägningstid saknas.' }
-  if (notice.unit === 'days') return { days: notice.days, reason: null }
-  return {
-    days: null,
-    reason: `Uppsägningstiden är angiven som ${notice.months} ${notice.months === 1 ? 'månad' : 'månader'}, men avtalsmallen anger kalenderdagar. Ange uppsägningstiden i dagar.`,
-  }
-}
-
 /**
  * Maps the contract facts onto template field values. `issuedAt` (an ISO instant)
  * is the document's issue time; avtal.avtalsdatum is its Stockholm calendar date.
@@ -214,7 +206,6 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   const business = kind === 'business'
   const productKey = facts.contract.product.key
   const vat = vatRate(facts)
-  const notice = noticeDays(facts)
   const timeLimited = facts.contract.termKind === 'tidsbestamt'
   const company = facts.company
   const customer = facts.customer
@@ -260,7 +251,7 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
       bindning_manader: timeLimited ? facts.contract.bindingMonths : null,
       slutdatum: timeLimited ? facts.contract.endsOn : null,
-      uppsagningstid: notice.days,
+      uppsagningstid: facts.contract.notice,
       betalningsvillkor: company.paymentTermsDays,
       betalningssatt: company.betalningssatt,
     },
@@ -294,9 +285,7 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       if (definition.derived || definition.signing || definition.condition || definition.fallback !== undefined) continue
       if (!contractFieldAppliesTo(definition, productKey, kind) || !contractFieldRequiredIn(definition, productKey, kind)) continue
       if (hasContractFieldValue(values, definition.key)) continue
-      const reason = definition.key === 'avtal.uppsagningstid' ? notice.reason
-        : definition.key === 'anlaggning.adress' && !facts.missing.site ? contractFacilityAddressReason(site.addressParts)
-          : null
+      const reason = definition.key === 'anlaggning.adress' && !facts.missing.site ? contractFacilityAddressReason(site.addressParts) : null
       add(definition.key, reason ?? firstFactReason(facts, definition.key) ?? `${definition.label} saknas.`)
     }
     // Without a known start the end date is unknown too: the template prints the fallback text.

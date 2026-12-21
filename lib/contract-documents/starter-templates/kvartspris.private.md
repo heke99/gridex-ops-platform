@@ -112,7 +112,7 @@ Kundens elförbrukning prissätts utifrån det aktuella marknadspriset under res
 | Kampanjperiod | {{pris.kampanjperiod}} |
 {{/om}}
 | Betalningsvillkor | {{avtal.betalningsvillkor}} dagar |
-| Uppsägningstid | {{avtal.uppsagningstid}} kalenderdagar |
+| Uppsägningstid | {{avtal.uppsagningstid}} |
 
 Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
@@ -217,10 +217,10 @@ Byte till annan avtalsprodukt kräver en särskild överenskommelse.
 Kunden ansvarar för tidigare avtalsförhållanden i den omfattning {{bolag.kortnamn}} inte åtagit sig att hantera dessa enligt lämnad fullmakt.
 
 {{#om bolag_telefon}}
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid via telefon, e-post eller brev.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}} via telefon, e-post eller brev.
 {{/om}}
 {{#om bolag_utan_telefon}}
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid via e-post eller brev.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}} via e-post eller brev.
 {{/om}}
 
 Avtalet kan avslutas utan brytavgift eller annan särskild uppsägningsavgift.

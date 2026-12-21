@@ -6,6 +6,7 @@
  *   signature block;
  * - a field or checkbox that does not apply to the product or customer kind;
  * - an optional field (or a checkbox bound to a condition) outside its condition;
+ * - a unit written after a field that prints its own unit (the notice period);
  * - a missing required field for the product and kind;
  * - no `samtycke.kvartspris` (Kvartspris) or `samtycke.timpris` (Timpris);
  * - no `villkor.accept`, no `[[underskrift:kund]]`;
@@ -84,7 +85,7 @@ export type ContractTemplateValidation = {
   validationSha256: string | null
 }
 
-type Occurrence = { kind: 'field' | 'checkbox'; key: string; line: number; conditions: readonly string[] }
+type Occurrence = { kind: 'field' | 'checkbox'; key: string; line: number; conditions: readonly string[]; textAfter?: string }
 
 function collect(blocks: TemplateBlock[]): { occurrences: Occurrence[]; conditionLines: { key: string; line: number }[];
   signatureLines: { role: string; line: number }[]; withdrawalSections: number } {
@@ -93,7 +94,11 @@ function collect(blocks: TemplateBlock[]): { occurrences: Occurrence[]; conditio
   const signatureLines: { role: string; line: number }[] = []
   let withdrawalSections = 0
   const inline = (content: TemplateInline[], line: number, conditions: readonly string[]) => {
-    for (const node of content) if (node.type === 'field') occurrences.push({ kind: 'field', key: node.key, line, conditions })
+    content.forEach((node, index) => {
+      if (node.type !== 'field') return
+      const next = content.slice(index + 1).map((item) => (item.type === 'text' ? item.text : '\u0000')).join('')
+      occurrences.push({ kind: 'field', key: node.key, line, conditions, textAfter: next })
+    })
   }
   const rows = (items: TemplateTableRowItem[], conditions: readonly string[]) => {
     for (const item of items) {
@@ -171,6 +176,10 @@ function semanticIssues(
       if (!contractFieldAppliesTo(definition, productKey, customerKind)) {
         issues.push({ code: 'falt_galler_inte_produkten', line, key,
           message: `Rad ${line}: fältet {{${key}}} (${definition.label}) gäller inte ${product} för ${kind}.` })
+      }
+      if (definition.type === 'notice' && /^\s*(?:kalenderdag|dag|månad)/i.test(occurrence.textAfter ?? '')) {
+        issues.push({ code: 'enhet_skrivs_av_faltet', line, key,
+          message: `Rad ${line}: fältet {{${key}}} skriver själv ut enheten, till exempel "14 kalenderdagar" eller "1 månad". Ta bort enheten efter fältet, till exempel "med en uppsägningstid på {{${key}}}".` })
       }
       if (definition.condition && !conditions.includes(definition.condition)) {
         issues.push({ code: 'falt_utanfor_villkor', line, key,

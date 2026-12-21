@@ -34,6 +34,7 @@ export const CONTRACT_FIELD_TYPE_LABELS: Readonly<Record<ContractFieldType, stri
   date: 'Datum',
   months: 'Antal månader',
   days: 'Antal dagar',
+  notice: 'Uppsägningstid med enhet (kalenderdagar eller månader)',
   kwh: 'kWh',
   identity: 'Person- eller organisationsnummer',
 })

@@ -135,7 +135,7 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 {{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -263,7 +263,7 @@ Tidigare påslag för den rörliga andelen tillämpas då på hela förbrukninge
 
 ### 5.3 Uppsägning
 
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 Ett tidigare genomfört leverantörsbyte eller definitivt upphörande av Kundens uttag beaktas enligt tillämplig lagstiftning.
 

@@ -110,7 +110,7 @@ Kunden beställer leverans av el enligt produkten {{bolag.kortnamn}} Rörligt M�
 | Kampanjperiod | {{pris.kampanjperiod}} |
 {{/om}}
 | Betalningsvillkor | {{avtal.betalningsvillkor}} dagar |
-| Uppsägningstid | {{avtal.uppsagningstid}} kalenderdagar |
+| Uppsägningstid | {{avtal.uppsagningstid}} |
 
 Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
@@ -233,7 +233,7 @@ Kunden ansvarar för tidigare avtalsförhållanden i den omfattning {{bolag.kort
 
 Avtalet gäller tills vidare utan bindningstid.
 
-Kunden har rätt att säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden har rätt att säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 {{#om bolag_telefon}}
 Uppsägning kan lämnas muntligen eller skriftligen via telefon, e-post eller brev.

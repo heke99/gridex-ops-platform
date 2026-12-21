@@ -135,7 +135,7 @@ Produkten innebär att hela Kundens faktiska elförbrukning prissätts genom den
 | **Brytavgift** | Ingen |
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -307,7 +307,7 @@ Ingen ny bindningstid uppstår.
 
 ### 5.3 Uppsägning
 
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 {{#om tidsbestamt}}
 Uppsägning med samma uppsägningstid får ske även under avtalstiden.

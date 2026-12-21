@@ -44,8 +44,10 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
   `{{bolag.epost}}` och `{{bolag.webb}}`. Kortnamnet i löptexten blev `{{bolag.kortnamn}}`.
   Webbadressen för ångerrätt blev `{{bolag.angerratt_webb}}`.
 - Varje `XXX` blev ett fält (`{{kund.*}}`, `{{anlaggning.*}}`, `{{avtal.*}}`, `{{pris.*}}`).
-- Uppsägningstiden 14 dagar blev `{{avtal.uppsagningstid}}`. Betalningsvillkoret 20 dagar
-  blev `{{avtal.betalningsvillkor}}`.
+- Uppsägningstiden 14 dagar blev `{{avtal.uppsagningstid}}`. Fältet skriver själv ut enheten som
+  avtalet har, till exempel "14 kalenderdagar" eller "1 månad"; månader räknas aldrig om till dagar.
+  Meningen "med 14 kalenderdagars uppsägningstid" blev därför "med en uppsägningstid på …".
+  Betalningsvillkoret 20 dagar blev `{{avtal.betalningsvillkor}}`.
 - I företagsmallarna blev "Linköpings tingsrätt" `{{bolag.tingsratt}}`, reklamationsadressen
   `{{bolag.epost}}` och "Faktura via bankgiro" `{{avtal.betalningssatt}}`.
 - Kryssrutor `☐` blev namngivna kryssrutor `[ ] nyckel: text`. Punktlistor `●` blev `- `.

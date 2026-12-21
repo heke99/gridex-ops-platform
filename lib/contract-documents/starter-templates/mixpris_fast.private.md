@@ -117,7 +117,7 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 | Kampanjperiod | {{pris.kampanjperiod}} |
 {{/om}}
 | Betalningsvillkor | {{avtal.betalningsvillkor}} dagar |
-| Uppsägningstid | {{avtal.uppsagningstid}} kalenderdagar enligt avsnitt 5 |
+| Uppsägningstid | {{avtal.uppsagningstid}} enligt avsnitt 5 |
 
 Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
@@ -248,7 +248,7 @@ Ingen ny bindningstid uppstår.
 
 ### 5.1 Uppsägning
 
-Kunden får säga upp avtalet muntligen eller skriftligen med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet muntligen eller skriftligen med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 Vid tillsvidareavtal utgår ingen särskild uppsägningsavgift.
 

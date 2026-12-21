@@ -112,7 +112,7 @@ Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme
 | Kampanjperiod | {{pris.kampanjperiod}} |
 {{/om}}
 | Betalningsvillkor | {{avtal.betalningsvillkor}} dagar |
-| Uppsägningstid | {{avtal.uppsagningstid}} kalenderdagar enligt avsnitt 5 |
+| Uppsägningstid | {{avtal.uppsagningstid}} enligt avsnitt 5 |
 
 Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
@@ -178,7 +178,7 @@ Tillgängliga avtalstider är 12, 24 eller 36 månader. Parterna kan även komma
 
 ### 5.1 Uppsägning
 
-Kunden får säga upp avtalet muntligen eller skriftligen med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet muntligen eller skriftligen med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 Kunden får avsluta avtalet till den avtalade slutdagen utan avgift.
 
@@ -194,7 +194,7 @@ Om Kunden inte träffat annat avtal och {{bolag.kortnamn}} fortsatt ansvarar fö
 
 Påslag och månadsavgift för Rörligt Månadspris framgår av meddelandet enligt första stycket.
 
-Ingen ny bindningstid uppstår. Efter övergången får Kunden säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid utan avgift.
+Ingen ny bindningstid uppstår. Efter övergången får Kunden säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}} utan avgift.
 
 Ett nytt fast elpris för en ny avtalstid gäller endast om Kunden och {{bolag.kortnamn}} ingår ett nytt avtal.
 

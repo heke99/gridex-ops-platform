@@ -128,7 +128,7 @@ Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme
 {{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -209,7 +209,7 @@ Ingen ny bindningstid uppstår. Ett nytt fast elpris för en ny avtalstid gälle
 
 ### 5.3 Uppsägning
 
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 {{#om bolag_telefon}}
 Uppsägning kan lämnas via e-post, telefon eller brev.

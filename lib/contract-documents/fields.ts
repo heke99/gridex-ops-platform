@@ -49,6 +49,7 @@ export type ContractFieldType =
   | 'date'
   | 'months'
   | 'days'
+  | 'notice'
   | 'kwh'
   | 'identity'
 
@@ -150,7 +151,7 @@ const DEFINITIONS: ContractFieldDefinition[] = [
   field({ key: 'avtal.slutdatum', label: 'Avtalets slutdatum', type: 'date', condition: 'tidsbestamt',
     fallback: CONTRACT_END_DATE_PENDING_TEXT,
     requiredIn: { products: ['fastpris', 'mixpris_fast'] } }),
-  field({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid (kalenderdagar)', type: 'days', requiredIn: ALL }),
+  field({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid', type: 'notice', requiredIn: ALL }),
   field({ key: 'avtal.betalningsvillkor', label: 'Betalningsvillkor (dagar)', type: 'days', requiredIn: ALL }),
   field({ key: 'avtal.betalningssatt', label: 'Betalningssätt', type: 'text' }),
   // Priset (excluding VAT)
@@ -212,6 +213,8 @@ export function contractFieldRequiredIn(
 type Text = string | null | undefined
 type Decimal = ContractDecimalInput | null | undefined
 type Whole = number | null | undefined
+/** The contract's frozen notice period (NoticePeriod in lib/customer-contracts/contractTerm.ts). */
+export type ContractNoticeValue = { unit: 'days'; days: number } | { unit: 'months'; months: number }
 
 /**
  * Field values for one contract document. Prices are excluding VAT; the
@@ -234,7 +237,7 @@ export type ContractDocumentValues = {
     /** Contract number; also printed in the PDF footer. Required. */
     nummer: string
     avtalsdatum?: Text; leveransstart?: Text; bindning_manader?: Whole; slutdatum?: Text
-    uppsagningstid?: Whole; betalningsvillkor?: Whole; betalningssatt?: Text
+    uppsagningstid?: ContractNoticeValue | null; betalningsvillkor?: Whole; betalningssatt?: Text
   }
   pris: {
     paslag?: Decimal; manadsavgift?: Decimal; fast_elpris?: Decimal; fast_andel?: Decimal; forvaltad_andel?: Decimal
@@ -362,6 +365,14 @@ function formatValue(definition: ContractFieldDefinition, raw: unknown, context:
     case 'months':
     case 'days':
       return result(String(wholeNumber(definition, raw)))
+    case 'notice': {
+      // Printed in the unit the contract froze. The text is binding: months are never converted to days.
+      const notice = raw as { unit?: unknown; days?: unknown; months?: unknown }
+      if (notice.unit !== 'days' && notice.unit !== 'months') throw new Error(`${definition.label} ska anges i dagar eller månader.`)
+      const count = wholeNumber(definition, notice.unit === 'days' ? notice.days : notice.months)
+      const unit = notice.unit === 'days' ? (count === 1 ? 'kalenderdag' : 'kalenderdagar') : (count === 1 ? 'månad' : 'månader')
+      return result(`${count} ${unit}`)
+    }
     case 'kwh': {
       const value = decimal(definition, raw)
       if (value.num < BigInt(0)) throw new Error(`${definition.label} får inte vara negativ.`)

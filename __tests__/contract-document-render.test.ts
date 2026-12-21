@@ -54,7 +54,7 @@ Telefon: {{bolag.telefon}}
 | Månadsavgift | {{pris.manadsavgift}} kr/månad |
 | Leveransstart | {{avtal.leveransstart}} |
 | Betalning | {{avtal.betalningsvillkor}} dagar |
-| Uppsägning | {{avtal.uppsagningstid}} dagar |
+| Uppsägning | {{avtal.uppsagningstid}} |
 {{#om kampanj}}
 | Kampanj | {{pris.kampanj}} |
 | Period | {{pris.kampanjperiod}} |
