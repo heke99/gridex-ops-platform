@@ -1,3 +1,4 @@
+import { servicePermissionRequestReason } from '@/lib/ediel/services/servicePermissionMode'
 import { supabaseService } from '@/lib/supabase/service'
 import {assertCapturedServiceRequestTiming,type CapturedServiceRequestTiming} from './requestTiming'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -38,7 +39,10 @@ export async function readServicePermissionOrigin(input: ServicePermissionOrigin
   const { data, error } = await supabaseService.rpc('ediel_service_permission_origin_v1', args(input))
   if (error) throw error
   if (!data || !['authorized', 'held'].includes(data.status)) throw new Error('ediel_permission_origin_result_invalid')
-  if(data.status==='authorized')assertCapturedServiceRequestTiming(data)
+  if (data.status === 'authorized') {
+    servicePermissionRequestReason(data.mode)
+    assertCapturedServiceRequestTiming(data)
+  }
   return data
 }
 export async function reserveServicePermissionOrigin(input: ServicePermissionOriginInput & { intentId: string }): Promise<{ status: 'reserved'; messageId: string | null } | HeldPermissionOrigin> {
@@ -79,7 +83,8 @@ export async function loadServicePermissionRecoveryOrigin(input: {companyId:stri
  if(!basis||basis.status!=='authorized'||basis.companyId!==input.companyId||basis.customerId!==sourceMessage.customer_id||basis.environment!==sourceMessage.environment||basis.code!==sourceMessage.message_code||!source.intentId||!source.actorUserId||source.intentId!==sourceMessage.intent_id||JSON.stringify(basis)!==JSON.stringify(sourceMessage.parsed_payload?.sourcePermissionBasis))throw new Error('ediel_service_recovery_origin_stale')
  const {resolveSwedishProdatCustomerIdentity}=await import('@/lib/ediel/prodat/customerIdentity')
  const customer=resolveSwedishProdatCustomerIdentity(basis.customer)
- const expectedReason=basis.code==='Z13'?(basis.mode==='V'?'S17':'S18'):basis.terminationReason
+ const requestReason = servicePermissionRequestReason(basis.mode)
+ const expectedReason = basis.code === 'Z13' ? requestReason : basis.terminationReason
  const expectedLi=basis.code==='Z18'?basis.li:sourceMessage.transaction_reference
  if(!customer.id||!expectedReason||!expectedLi||recovery.allowedObjects.some((object:{point:string|null;li:string|null;customerIdentity:string|null;reason:string|null})=>object.customerIdentity!==customer.id||object.reason!==expectedReason||object.li!==expectedLi||!basis.objects.some(own=>own.point===object.point)))throw new Error('ediel_service_recovery_object_scope_invalid')
  return {originalMessage:original,sourceMessage,basis,sourceIntentId:source.intentId,sourceActorUserId:source.actorUserId,allowedObjects:recovery.allowedObjects}
@@ -97,4 +102,33 @@ export async function loadServicePermissionMessageOrigin(message:import('@/lib/e
  const {createHash}=await import('node:crypto')
  if(!recovery||recovery.operationId!==message.source_operation_id||recovery.originalMessageId!==message.original_message_id||!message.raw_payload||recovery.correctedPayloadHash!==createHash('sha256').update(message.raw_payload,'utf8').digest('hex'))throw new Error('ediel_service_recovery_message_unqualified')
  return loadServicePermissionRecoveryOrigin({companyId:message.company_id,operationId:recovery.operationId,actorUserId,phase:'send'})
+}
+
+// Z18 has no Z13 reporting context. Revalidate an original service termination
+// independently of reporting and keep the existing correction lineage separate.
+export async function assertOriginalServiceTermination(message: EdielMessageRow, actorUserId: string) {
+  const snapshot = message.parsed_payload?.sourcePermissionBasis
+  if (!message.company_id || !message.id || message.direction !== 'outbound'
+    || message.message_family !== 'PRODAT' || message.message_code !== 'Z18') {
+    throw new Error('ediel_service_reporting_message_scope_invalid')
+  }
+  const { data, error } = await supabaseService.rpc('ediel_service_permission_message_basis_v1', {
+    p_company_id: message.company_id, p_message_id: message.id, p_actor_user_id: actorUserId, p_phase: 'send',
+  })
+  if (error) throw error
+  // Only the private source can distinguish an unrelated TGT original from
+  // a bound service message whose mutable parsed metadata disappeared.
+  if (data === null && snapshot == null && message.parsed_payload?.draftType !== 'service_permission') return
+  if (!message.intent_id || !message.source_operation_id || !snapshot) {
+    throw new Error('ediel_service_reporting_message_scope_invalid')
+  }
+  const current = data?.basis as ServicePermissionOriginBasis | undefined
+  if (!current || current.status !== 'authorized' || current.code !== 'Z18'
+    || current.companyId !== message.company_id || current.environment !== message.environment
+    || current.customerId !== message.customer_id || data.intentId !== message.intent_id
+    || current.permissionId !== message.source_operation_id || !current.li || current.li !== message.transaction_reference
+    || !current.terminationReason || JSON.stringify(current) !== JSON.stringify(snapshot)) {
+    throw new Error('ediel_service_reporting_source_stale')
+  }
+  servicePermissionRequestReason(current.mode)
 }

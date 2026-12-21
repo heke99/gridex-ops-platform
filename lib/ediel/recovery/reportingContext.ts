@@ -24,6 +24,14 @@ export async function loadRecoveryReportingContext(input:{companyId:string;opera
   const basis=await readRecoveryOperationBasis(input)
   if(!basis)throw new Error('prodat_recovery_reporting_operation_unqualified')
   const originalMessage=await original(input.companyId,basis.originalMessageId)
+  if (originalMessage.message_code === 'Z18' && input.phase === 'send') {
+    // Recheck the terminal service source, never the correction as a new assignment.
+    const { loadServicePermissionRecoveryOrigin } = await import('@/lib/ediel/services/permissionOrigin')
+    const service = await loadServicePermissionRecoveryOrigin({ ...input, phase: 'send' })
+    if (service && (service.originalMessage.id !== originalMessage.id || service.sourceMessage.id !== basis.sourceOriginMessageId)) {
+      throw new Error('prodat_recovery_reporting_original_conflict')
+    }
+  }
   if(originalMessage.message_code!=='Z13')return {originalMessage,context:undefined}
   const service=await loadServiceReportingRecoveryContext({...input,phase:input.phase??'prepare'})
   if(service){
@@ -39,7 +47,13 @@ export async function loadRecoveryReportingContext(input:{companyId:string;opera
 export async function loadRecoveryReportingValidationContext(message:EdielMessageRow,actorUserId:string):Promise<{status:'qualified';context:ExpectedContext|undefined}|undefined>{
   if(!message.company_id||message.direction!=='outbound'||message.message_family!=='PRODAT'||!['Z13','Z18'].includes(message.message_code))return undefined
   const basis=await readRecoveryOriginalBasis({companyId:message.company_id,messageId:message.id,actorUserId})
-  if(!basis)return undefined
+  if (!basis) {
+    if (message.message_code === 'Z18') {
+      const { assertOriginalServiceTermination } = await import('@/lib/ediel/services/permissionOrigin')
+      await assertOriginalServiceTermination(message, actorUserId)
+    }
+    return undefined
+  }
   if(basis.operationId!==message.source_operation_id||basis.originalMessageId!==message.original_message_id||!message.raw_payload||basis.correctedPayloadHash!==createHash('sha256').update(message.raw_payload,'utf8').digest('hex'))throw new Error('prodat_recovery_reporting_message_scope')
   const current=await loadRecoveryReportingContext({companyId:message.company_id,operationId:basis.operationId,actorUserId,phase:'send'})
   if(current.originalMessage.environment!==message.environment||current.originalMessage.message_code!==message.message_code)throw new Error('prodat_recovery_reporting_original_scope')
