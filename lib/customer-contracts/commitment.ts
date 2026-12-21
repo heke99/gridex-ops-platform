@@ -11,10 +11,11 @@
  *   planned or expected start; a binding contract that has not started yet is binding).
  *   A fixed-term contract (any type that is not variable/spot) with ends_at in the future is
  *   binding until ends_at.
- * - Notice period: notice_months > 0, or a registered termination whose end date has not passed.
+ * - Notice period: notice_days > 0 or notice_months > 0 (a contract stores one unit, never
+ *   converted), or a registered termination whose end date has not passed.
  */
 
-import { contractBindingEndsOn, contractBindingStartOn } from './contractTerm'
+import { contractBindingEndsOn, contractBindingStartOn, contractNoticePeriod } from './contractTerm'
 
 export type CommitmentContract = {
   id: string
@@ -22,6 +23,7 @@ export type CommitmentContract = {
   contract_type?: string | null
   binding_months?: number | null
   notice_months?: number | null
+  notice_days?: number | null
   ends_at?: string | null
   termination_notice_date?: string | null
   actual_start_at?: string | null
@@ -42,6 +44,7 @@ export type ContractCommitment = {
   binding: boolean
   bindingEndsOn: string | null
   noticeMonths: number | null
+  noticeDays: number | null
   terminationPending: boolean
   requiresTakeover: boolean
 }
@@ -91,15 +94,18 @@ export function contractCommitment(contract: CommitmentContract, today = todayIn
     (bindingMonths > 0 && (start === null || (bindingEndsOn !== null && bindingEndsOn > today)))
     || (fixedTerm && endsOn! > today)
   )
-  const noticeMonths = Number(contract.notice_months ?? 0) > 0 ? Number(contract.notice_months) : null
+  const notice = committing ? contractNoticePeriod({ noticeDays: contract.notice_days, noticeMonths: contract.notice_months }) : null
+  const noticeMonths = notice?.unit === 'months' && notice.months > 0 ? notice.months : null
+  const noticeDays = notice?.unit === 'days' && notice.days > 0 ? notice.days : null
   const terminationPending = committing && isoDay(contract.termination_notice_date) !== null && (endsOn === null || endsOn > today)
 
   return {
     contractId: contract.id,
     binding,
     bindingEndsOn: binding ? bindingEndsOn : null,
-    noticeMonths: committing ? noticeMonths : null,
+    noticeMonths,
+    noticeDays,
     terminationPending,
-    requiresTakeover: committing && (binding || noticeMonths !== null || terminationPending),
+    requiresTakeover: committing && (binding || noticeMonths !== null || noticeDays !== null || terminationPending),
   }
 }

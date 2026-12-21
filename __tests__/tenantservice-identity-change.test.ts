@@ -18,8 +18,14 @@ function query(table: string) {
   const filters: Array<(row: Row) => boolean> = []
   let pending: Row[] | null = null
   let head = false
+  let columns: string[] | null = null
   const api: Record<string, unknown> = {
-    select: (_c?: string, options?: { head?: boolean }) => { if (options?.head) head = true; return api },
+    select: (selected?: string, options?: { head?: boolean }) => {
+      if (options?.head) head = true
+      // Contracts answer with the selected columns only, as the database does.
+      if (table === 'customer_contracts' && selected && selected !== '*') columns = selected.split(',').map((column) => column.trim())
+      return api
+    },
     eq: (f: string, v: unknown) => { filters.push((r) => r[f] === v); return api },
     in: (f: string, v: unknown[]) => { filters.push((r) => v.includes(r[f])); return api },
     order: () => api,
@@ -35,7 +41,8 @@ function query(table: string) {
       pending = [row]
       return api
     },
-    rows: () => pending ?? (db[table] ?? []).filter((r) => filters.every((f) => f(r))),
+    rows: () => pending ?? (db[table] ?? []).filter((r) => filters.every((f) => f(r)))
+      .map((r) => columns ? Object.fromEntries(columns.filter((column) => column in r).map((column) => [column, r[column]])) : r),
     single: async () => ((api as { conflict?: boolean }).conflict ? { data: null, error: { code: '23505' } } : { data: (api.rows as () => Row[])()[0] ?? null, error: null }),
     maybeSingle: async () => ({ data: (api.rows as () => Row[])()[0] ?? null, error: null }),
     then: (resolve: (v: unknown) => unknown) => {
@@ -270,6 +277,29 @@ describe('F12 takeover of binding contracts, PDF and recipient', () => {
     expect(await mod.decideIdentityChangeByToken(token, 'approve', { confirmations: { identity: true, contracts: true, terms: true }, snapshotSha256: view.takeover?.snapshotSha256, ipHash: 'h', userAgent: 'UA' })).toBe('applied')
     expect(db.customers[0].personal_number).toBe('19811218-9876')
     expect(request.acceptance_evidence).toMatchObject({ snapshot_sha256: request.takeover_snapshot_sha256, confirmations: { identity: true, contracts: true, terms: true }, ip_hash: 'h', user_agent: 'UA' })
+  })
+
+  it('a notice period in days is a takeover and is shown in days in the PDF and on the approval page', async () => {
+    const inDays = { ...binding, binding_months: null, notice_months: null, notice_days: 30 }
+    // Another company's contract of the same customer id is never read.
+    db.customer_contracts = [inDays, { ...inDays, id: 'k9', company_id: B, contract_number: 'AV-B', notice_days: 90 }]
+    const mod = await import('@/lib/customer-service/identityChange')
+    const result = await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
+    expect(result).toMatchObject({ status: 'pending_customer_approval', takeoverRequired: true, contractCount: 1 })
+    const request = db.customer_identity_change_requests[0]
+    const snapshot = request.takeover_snapshot as { contracts: Row[] }
+    expect(snapshot.contracts).toHaveLength(1)
+    expect(snapshot.contracts[0]).toMatchObject({ contract_number: 'AV-1', notice_months: null, notice_days: 30 })
+    expect(request.takeover_snapshot_sha256).toBe(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'))
+    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
+    expect(pdfText).toContain('30 dagar')
+    expect(pdfText).not.toContain('AV-B')
+
+    const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
+    const { default: Page } = await import('@/app/confirm/identity/[token]/page')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
+    expect(html).toContain('uppsägningstid 30 dagar')
   })
 })
 
