@@ -115,7 +115,20 @@ export default async function probe({db,id,incoming,permission}){
    return query
   },
  }
- const permissionConsumers=moduleConsumers('lib/ediel/permissions/permissionMarketTransition.ts',{'@/lib/supabase/service':{supabaseService:sdk}})
+ // SC-016 has no F302 hold. Execute the real scope selector and tenant
+ // adapters, but reject any attempt to open a separate R15 review here.
+ const serviceBindings={'@/lib/supabase/service':{supabaseService:sdk}}
+ const tenantBindings={...serviceBindings,'@/lib/supabase/tenantDb':moduleConsumers('lib/supabase/tenantDb.ts',serviceBindings)}
+ let reviewCalls=0
+ const unexpectedReview=()=>{reviewCalls++;throw Error('unexpected SC-016 report-start review')}
+ const permissionConsumers=moduleConsumers('lib/ediel/permissions/permissionMarketTransition.ts',{
+  ...tenantBindings,
+  'node:util':require('node:util'),
+  './reportStartReview':moduleConsumers('lib/ediel/permissions/reportStartReview.ts',{}),
+  '@/lib/supabase/tenantQuery':moduleConsumers('lib/supabase/tenantQuery.ts',tenantBindings),
+  '@/lib/ediel/tenant/sourceLegalContext':{requireEdielInboundLegalContext:unexpectedReview},
+  '@/lib/tenant/governance':{requireCompanyOperationalForWrites:unexpectedReview},
+ })
  const automatic=functionConsumers('lib/onboarding/inboundEdielLinking.ts',['applyInboundProdatZ14ToMeteringPermission'],{applyPermissionMarketSource:permissionConsumers.applyPermissionMarketSource,createEdielMessageEvent:async event=>events.push(event)}).applyInboundProdatZ14ToMeteringPermission
  const manual=functionConsumers('lib/onboarding/infoRequests.ts',['getMeteringPermissionById','applyZ14SnapshotToMeteringPermission'],{supabaseService:sdk,applyPermissionMarketSource:permissionConsumers.applyPermissionMarketSource,requireCompanyOperationalForWrites:async c=>{assert.equal(c,company,'declared company operational port')}}).applyZ14SnapshotToMeteringPermission
  const auth=moduleConsumers('lib/ediel/services/authorization.ts',{
@@ -209,6 +222,8 @@ export default async function probe({db,id,incoming,permission}){
   assert.deepEqual((await sites()).map(row=>row.facility_id),[points[0]])
  })
 
+ // A post-commit review failure can be caught by the application.
+ assert.equal(reviewCalls,0,'no SC-016 object requires a separate F302 review')
  const owners=[]
  for(const [file,name,signature] of [
   [sourceFile,'public.ediel_apply_permission_source_v1','public.ediel_apply_permission_source_v1(uuid,uuid,uuid,uuid)'],
