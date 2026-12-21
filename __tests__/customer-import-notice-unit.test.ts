@@ -1,0 +1,145 @@
+// QB25: the customer import reads the unit of a notice period. "30 dagar" is 30 days, never 30
+// months; a period without a readable unit goes to manual review and creates nothing.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const A = 'aaaaaaaa-0000-4000-8000-000000000001', B = 'bbbbbbbb-0000-4000-8000-000000000001'
+const OFFER_A = 'aaaaaaaa-0000-4000-8000-000000000002', OFFER_B = 'bbbbbbbb-0000-4000-8000-000000000002'
+const io = vi.hoisted(() => ({ companyId: '', onboard: vi.fn(), inserted: [] as Array<{ table: string; row: Record<string, unknown> }>, stored: null as Record<string, unknown> | null }))
+
+vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/customers/adminIntakeScope', () => ({
+  requireAdminCustomerIntakeContext: async () => ({ actor: { userId: 'staff', permissions: ['customers.write'] }, companyId: io.companyId }),
+}))
+vi.mock('@/lib/customers/matchingService', () => ({ matchCustomerIdentity: async () => ({ candidates: [] }) }))
+vi.mock('@/lib/grid-owners/platformGridOwnerResolver', () => ({ normalizeGridOwnerIdToOps: async () => ({ opsGridOwnerId: null }) }))
+vi.mock('@/lib/customer-contracts/db', () => ({
+  getContractOfferById: async (id: string, companyId: string) => (id === OFFER_A && companyId === A) || (id === OFFER_B && companyId === B)
+    ? { id, company_id: companyId, name: 'Rörligt', contract_type: 'variable_monthly', spot_markup_ore_per_kwh: 5, default_binding_months: 0, default_notice_months: 1, commercial_snapshot: {} }
+    : null,
+}))
+vi.mock('@/lib/customers/canonicalOnboarding', async (original) => ({
+  ...await original<typeof import('@/lib/customers/canonicalOnboarding')>(), onboardCustomerGraph: io.onboard,
+}))
+vi.mock('@/lib/intakes/customerApplicationIntakes', () => ({
+  getOrCreateCustomerApplicationIntake: async () => ({ created: true, intake: null }),
+  completeCustomerApplicationIntake: vi.fn(), failCustomerApplicationIntake: vi.fn(),
+}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+  const filters: Record<string, unknown> = {}
+  const query: Record<string, unknown> = {
+    insert: (row: Record<string, unknown>) => { io.inserted.push({ table, row }); return query },
+    maybeSingle: async () => ({ data: table === 'customer_import_rows' && io.stored
+      ? (filters.company_id === io.stored.company_id ? io.stored : null) : { id: 'stored-id' }, error: null }),
+    single: async () => ({ data: { id: 'stored-id' }, error: null }),
+    eq: (key: string, value: unknown) => { filters[key] = value; return query },
+    then: (resolve: (value: unknown) => unknown) => resolve({ data: [], error: null }),
+  }
+  for (const method of ['select', 'update', 'is', 'or', 'ilike', 'limit', 'in']) query[method] = () => query
+  return query
+} } }))
+
+import { commitCustomerImportAction, createCustomerFromImportRowAction, previewCustomerImportAction } from '@/app/admin/customers/actions'
+import { initialCustomerImportActionState } from '@/app/admin/customers/actionState'
+import { readImportNotice } from '@/lib/customers/importNotice'
+import { parseDelimitedCustomerRows, parsePdfCustomerRows } from '@/lib/customers/importParser'
+
+const HEADERS = 'customer_type;first_name;last_name;personal_number;email;facility_id;meter_point_id;grid_owner_name;grid_area_code;contract_offer_id;expected_start_date;fullmakt;kundbekraftelse'
+const values = (offer: string) => `private;Test;Kund;19121212-1212;kund@example.invalid;735999260744000002;735999260744000003;Syntetiska nät;STH;${offer};2027-03-01;signed;confirmed`
+const form = (header: string, value: string, offer = OFFER_A) => {
+  const data = new FormData()
+  data.set('bulkPayload', `${HEADERS};${header}\n${values(offer)};${value}`)
+  return data
+}
+const contractSent = () => (io.onboard.mock.calls[0][0] as { company_id: string; contract: Record<string, unknown> })
+const notice = (header: string, value: string) => readImportNotice(parseDelimitedCustomerRows(`email;${header}\na@example.invalid;${value}`).rows[0])
+
+beforeEach(() => {
+  io.companyId = A
+  io.inserted.length = 0
+  io.stored = null
+  io.onboard.mockReset().mockRejectedValue(new Error('stop after command'))
+})
+
+describe('reading the unit', () => {
+  it.each([
+    ['Uppsägningstid', '30 dagar', { days: 30, months: null }],
+    ['Uppsägningstid', '1 dag', { days: 1, months: null }],
+    ['Uppsägningstid', '1 månad', { days: null, months: 1 }],
+    ['Uppsägningstid', '3 mån', { days: null, months: 3 }],
+    ['Uppsägningstid', '2 månaders uppsägningstid', { days: null, months: 2 }],
+    ['Uppsägningstid (månader)', '3', { days: null, months: 3 }],
+    ['Uppsägningstid (mån)', '3', { days: null, months: 3 }],
+    ['Uppsägningstid i månader', '3 månader', { days: null, months: 3 }],
+    ['Uppsägningstid (dagar)', '30', { days: 30, months: null }],
+    ['notice_months', '1', { days: null, months: 1 }],
+    ['notice_days', '30', { days: 30, months: null }],
+    ['Uppsägningstid', '', { days: null, months: null }],
+  ])('%s: "%s"', (header, value, expected) => {
+    expect(notice(header, value)).toEqual({ ...expected, problem: null })
+  })
+
+  it.each([
+    ['Uppsägningstid', '30'], ['Uppsägningstid', '1-3 månader'], ['Uppsägningstid', '1 månad (30 dagar)'],
+    ['Uppsägningstid', 'enligt avtal'], ['Uppsägningstid', '4 veckor'], ['Uppsägningstid', '9999 dagar'],
+    ['notice_months', '30 dagar'], ['Uppsägningstid (dagar)', '1 månad'], ['notice_months', '-1'],
+    ['Uppsägningstid (månader eller dagar)', '30'],
+  ])('%s: "%s" is not guessed', (header, value) => {
+    const read = notice(header, value)
+    expect(read).toMatchObject({ days: null, months: null })
+    expect(read.problem).toContain(value)
+    expect(read.problem).toMatch(/dagar/)
+  })
+
+  it('two columns that both state a period are not guessed', () => {
+    expect(notice('notice_months;notice_days', '1;30')).toMatchObject({ days: null, months: null, problem: expect.stringContaining('både') })
+    expect(notice('notice_months;notice_days', ';30')).toEqual({ days: 30, months: null, problem: null })
+  })
+
+  it.each([['30 dagar', { days: 30, months: null, problem: null }], ['1 månad', { days: null, months: 1, problem: null }]])(
+    'a PDF with labels: "Uppsägningstid: %s"', (value, expected) => {
+      const parsed = parsePdfCustomerRows(Buffer.from(`Namn: Test Kund  E-post: kund@example.invalid  Telefon: 0700000000  Uppsägningstid: ${value}`, 'latin1'))
+      expect(parsed.rows).toHaveLength(1)
+      expect(readImportNotice(parsed.rows[0])).toEqual(expected)
+    })
+})
+
+describe('import commands', () => {
+  it('days reach the contract as days, months as months', async () => {
+    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '30 dagar'))
+    expect(contractSent()).toMatchObject({ company_id: A, contract: { contract_offer_id: OFFER_A, notice_days: 30, notice_months: null } })
+    io.onboard.mockClear()
+    await commitCustomerImportAction(initialCustomerImportActionState, form('notice_months', '3'))
+    expect(contractSent().contract).toMatchObject({ notice_months: 3 })
+    expect(contractSent().contract).not.toHaveProperty('notice_days')
+  })
+
+  it('an unclear unit goes to review with a clear text and creates nothing', async () => {
+    const preview = await previewCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '30'))
+    expect(preview.rows[0]).toMatchObject({ status: 'requires_review', uncertainFields: ['uppsägningstid'] })
+    expect(preview.rows[0].warnings[0]).toBe('Uppsägningstiden "30" kan inte tolkas säkert. Skriv med enhet, till exempel "1 månad" eller "30 dagar".')
+    const result = await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '30'))
+    expect(result).toMatchObject({ createdRows: 0, reviewRows: 1, failedRows: 0 })
+    expect(io.onboard).not.toHaveBeenCalled()
+    expect(io.inserted.find((entry) => entry.table === 'customer_import_rows')?.row).toMatchObject({ company_id: A, status: 'requires_review' })
+  })
+
+  it('a queued row with an unclear unit cannot create a contract from the review queue', async () => {
+    io.stored = { id: 'row', company_id: A, status: 'requires_review', customer_id: null, reviewed_at: null, reviewed_by: null, resolution: null,
+      import_batch_id: 'batch', row_number: 2, normalized_payload: { first_name: 'Test', contract_offer_id: OFFER_A, notice_period: '30' } }
+    const data = new FormData()
+    data.set('importRowId', 'row')
+    await expect(createCustomerFromImportRowAction(data)).rejects.toThrow('kan inte tolkas säkert')
+    expect(io.onboard).not.toHaveBeenCalled()
+  })
+
+  it('company B imports with its own offer and never with company A\'s', async () => {
+    io.companyId = B
+    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '14 dagar', OFFER_B))
+    expect(contractSent()).toMatchObject({ company_id: B, contract: { contract_offer_id: OFFER_B, notice_days: 14 } })
+    io.onboard.mockClear()
+    const foreign = await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '14 dagar', OFFER_A))
+    expect(foreign.createdRows).toBe(0)
+    expect(io.onboard).not.toHaveBeenCalled()
+  })
+})

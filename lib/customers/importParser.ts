@@ -1,4 +1,5 @@
 import { inflateRawSync, inflateSync } from 'node:zlib'
+import { importNoticeColumn } from '@/lib/customers/importNotice'
 
 export type ParsedCustomerImport = {
   rows: Array<Record<string, string>>
@@ -108,8 +109,6 @@ const HEADER_ALIASES: Record<string, string> = {
   avtalsform: 'contract_offer_name',
   avtalstyp: 'contract_type_override',
   bindningstid: 'binding_months',
-  uppsagningstid: 'notice_months',
-  'uppsägningstid': 'notice_months',
   nuvarande_elleverantor: 'current_supplier_name',
   'nuvarande_elleverantör': 'current_supplier_name',
   nuvarande_leverantor: 'current_supplier_name',
@@ -154,7 +153,7 @@ function normalizeHeader(value: string): string {
     .replace(/ö/g, 'o')
     .replace(/[^a-z0-9_-]/g, '')
 
-  return HEADER_ALIASES[normalized] ?? HEADER_ALIASES[value.trim().toLowerCase()] ?? normalized
+  return importNoticeColumn(normalized) ?? HEADER_ALIASES[normalized] ?? HEADER_ALIASES[value.trim().toLowerCase()] ?? normalized
 }
 
 function splitDelimitedLine(line: string, delimiter: string): string[] {
@@ -682,7 +681,8 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
   const campaignName = extractLabeledValue(text, ['Kampanj', 'Campaign'])
   const contractOfferName = extractLabeledValue(text, ['Avtalsform', 'Avtal', 'Contract'])
   const bindingMonths = extractLabeledValue(text, ['Bindningstid'])
-  const noticeMonths = extractLabeledValue(text, ['Uppsägningstid', 'Uppsagningstid'])
+  // Kept as written: the unit is read by readImportNotice, never guessed.
+  const noticePeriod = extractLabeledValue(text, ['Uppsägningstid', 'Uppsagningstid'])
   const expectedStartDate = extractLabeledValue(text, ['Förväntat startdatum', 'Startdatum', 'Avtalsstart'])
   const authStatus = normalizeAuthorizationStatus(extractLabeledValue(text, ['Fullmakt', 'Fullmaktsstatus']))
   const customerConfirmation = extractLabeledValue(text, ['Kundbekräftelse', 'Kundbekraftelse'])
@@ -720,7 +720,7 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
     campaign_name: campaignName,
     contract_offer_name: contractOfferName,
     binding_months: bindingMonths.replace(/\D/g, ''),
-    notice_months: noticeMonths.replace(/\D/g, ''),
+    notice_period: noticePeriod,
     expected_start_date: expectedStartDate,
     authorization_status: authStatus,
     customer_confirmation_status: customerConfirmation ? 'confirmed' : '',

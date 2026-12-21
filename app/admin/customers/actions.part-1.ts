@@ -129,6 +129,8 @@ export type CreateCustomerGraphParams = {
   greenFeeValue: number | null;
   bindingMonths: number | null;
   noticeMonths: number | null;
+  /** The notice period in days (customer import); never together with noticeMonths. */
+  noticeDays?: number | null;
   optionalFeeLines: Array<Record<string, unknown>>;
   duplicateResolution: DuplicateResolution;
   existingCustomerId: string | null;

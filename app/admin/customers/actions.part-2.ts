@@ -1011,7 +1011,10 @@ export async function createCustomerGraph(
           green_fee_mode: params.greenFeeMode ?? offer?.green_fee_mode ?? "none",
           green_fee_value: params.greenFeeValue ?? offer?.green_fee_value ?? null,
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
-          notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
+          // One unit per contract: a period stated in days replaces the offer's months.
+          ...(params.noticeDays != null
+            ? { notice_days: params.noticeDays, notice_months: null }
+            : { notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null }),
           optional_fee_lines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
           starts_at: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
           expected_start_at: normalizeOptionalString(params.expectedStartDate),
