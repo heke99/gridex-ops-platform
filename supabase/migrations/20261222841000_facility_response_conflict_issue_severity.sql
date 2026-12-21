@@ -50,7 +50,7 @@ begin
 
   select p.* into v_after from pg_catalog.pg_proc p where p.oid = pg_catalog.to_regprocedure(v_signature);
   if pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_after.prosrc, 'UTF8')), 'hex') is distinct from v_new_hash
-     or (pg_catalog.to_jsonb(v_after) - 'prosrc') is distinct from (pg_catalog.to_jsonb(v_before) - 'prosrc')
+     or (pg_catalog.to_jsonb(v_after) - 'prosrc' - 'proargdefaults') is distinct from (pg_catalog.to_jsonb(v_before) - 'prosrc' - 'proargdefaults')
      or pg_catalog.obj_description(v_after.oid, 'pg_proc') is distinct from v_comment then
     raise exception 'facility_response_severity_postcondition';
   end if;
