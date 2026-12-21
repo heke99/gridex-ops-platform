@@ -83,6 +83,13 @@ beforeAll(async()=>{
  await db.exec('create trigger trg_gridex_customer_contracts_auto_renew_guard before insert or update on customer_contracts for each row execute function gridex_customer_contracts_auto_renew_guard()')
  await db.exec(schema.match(/CREATE VIEW public\.gridex_billing_launch_readiness_v[\s\S]*?;(?=\n\n--)/)![0])
  await db.exec(fs.readFileSync(forward,'utf8'))
+ // QB25 R10: every test below runs on the current body. notice_days and its rules (20261222620000),
+ // the Stockholm-day body (20261222551000; that migration is proven in its own test) and the forward.
+ await db.exec(`alter table customer_contracts add column notice_days integer,
+   add constraint customer_contracts_notice_one_unit_check check (notice_days is null or notice_months is null);
+  do $$ begin execute replace(pg_get_functiondef('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)'::regprocedure),
+   'current_date', '(now() at time zone ''Europe/Stockholm'')::date'); end $$;`)
+ await db.exec(fs.readFileSync('supabase/migrations/20261222861000_unsigned_contract_edit_notice_days.sql','utf8'))
 })
 afterAll(async()=>{await db.close()})
 beforeEach(async()=>{
@@ -243,6 +250,55 @@ describe('actual atomic unsigned agreement edit transaction',()=>{
  })
  it('keeps the existing pricing permission instead of treating contracts.write as publishing permission',async()=>{
   await db.exec(`delete from test_permissions where permission='pricing.write'`);const before=await counts();expect(await edit({invoice_fee_sek:25,override_reason:'No pricing authority'})).toMatchObject({error:'42501'});expect(await counts()).toEqual(before)
+ })
+ // QB25 R10: notice in days.
+ async function notice(){return (await db.query<Record<string,unknown>>(`select c.notice_days,c.notice_months,s.snapshot_json->'notice_days' "snapshotDays",
+   s.snapshot_json->'notice_months' "snapshotMonths",c.price_snapshot=s.snapshot_json same
+   from customer_contracts c join contract_price_snapshots s on s.id=c.contract_price_snapshot_id where c.id='${id(3)}'`)).rows[0]}
+ it('saves a notice in days in the contract, the price receipt and the new offer, and clears the months',async()=>{
+  await db.exec(`update customer_contracts set notice_months=1 where id='${id(3)}'`)
+  expect(await edit({notice_days:30,notice_months:null,override_reason:'Notice in days'})).toMatchObject({ok:true,pricing_revised:true,links_revoked:1})
+  expect(await notice()).toEqual({notice_days:30,notice_months:null,snapshotDays:30,snapshotMonths:null,same:true})
+  const {rows}=await db.query<{payload:Record<string,unknown>;snapshot:Record<string,unknown>}>('select payload,snapshot from test_materialized')
+  expect(rows[0].payload).toMatchObject({notice_days:30,notice_months:null,default_notice_months:null});expect(rows[0].snapshot).toMatchObject({notice_days:30,notice_months:null})
+ })
+ it('stating one unit replaces the other, also when only that unit is sent',async()=>{
+  await db.exec(`update customer_contracts set notice_months=1 where id='${id(3)}'`)
+  expect(await edit({notice_days:14,override_reason:'Days'})).toMatchObject({ok:true})
+  expect(await notice()).toMatchObject({notice_days:14,notice_months:null})
+  const {rows}=await db.query<{stamp:string}>(`select to_char(updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') stamp from customer_contracts where id='${id(3)}'`)
+  expect(await edit({notice_months:2,override_reason:'Months'},true,id(16),rows[0].stamp)).toMatchObject({ok:true})
+  expect(await notice()).toEqual({notice_days:null,notice_months:2,snapshotDays:null,snapshotMonths:2,same:true})
+ })
+ it('an edit of another term keeps the stored notice in days',async()=>{
+  await db.exec(`update customer_contracts set notice_days=30 where id='${id(3)}'`)
+  expect(await edit({invoice_fee_sek:25,override_reason:'Fee only'})).toMatchObject({ok:true})
+  expect(await notice()).toMatchObject({notice_days:30,notice_months:null,snapshotDays:30})
+ })
+ it.each([
+  [{notice_days:30,notice_months:1},'unsigned_contract_edit_notice_units_conflict'],
+  [{notice_days:3651},'unsigned_contract_edit_notice_days_invalid'],
+  [{notice_days:1.5},'unsigned_contract_edit_months_invalid'],
+  [{notice_days:-1},'unsigned_contract_edit_numeric_invalid'],
+  [{notice_days:'30'},'unsigned_contract_edit_numeric_invalid'],
+ ])('refuses an invalid notice %j without any effect',async(patch,message)=>{
+  const before=await counts();expect(await edit({...patch,override_reason:'Invalid'})).toMatchObject({error:'22023',message});expect(await counts()).toEqual(before)
+ })
+ it('a notice in days still needs the acknowledgement and the pricing permission',async()=>{
+  const before=await counts();expect(await edit({notice_days:30,override_reason:'No acknowledgement'},false)).toMatchObject({error:'22023'})
+  await db.exec(`delete from test_permissions where permission='pricing.write'`);const denied=await counts()
+  expect(denied).toEqual(before);expect(await edit({notice_days:30,override_reason:'No permission'})).toMatchObject({error:'42501'});expect(await counts()).toEqual(before)
+ })
+ it('another company cannot change the notice of this contract',async()=>{
+  await db.exec(`insert into companies(id,is_active,lifecycle_status,status) values('${id(98)}',true,'active','active');insert into test_permissions select '${id(98)}'::uuid,'${id(14)}'::uuid,p from unnest(array['contracts.write','contracts.create','pricing.write']) p`)
+  const before=await counts()
+  await expect(db.query(`select public.gridex_edit_unsigned_customer_contract_v1($1,$2,$3,$4,$5,$6::timestamptz,$7::jsonb,true)`,
+   [id(98),id(2),id(3),id(14),id(15),instant,JSON.stringify({notice_days:30,override_reason:'Other company'})])).rejects.toMatchObject({code:'22023',message:'unsigned_contract_edit_contract_not_found'})
+  expect(await counts()).toEqual(before)
+ })
+ it('the forward refuses to run twice or on an unknown body',async()=>{
+  await expect(db.exec(fs.readFileSync('supabase/migrations/20261222861000_unsigned_contract_edit_notice_days.sql','utf8'))).rejects.toMatchObject({message:expect.stringContaining('contract_notice_days_preimage_changed')})
+  await db.exec('rollback')
  })
  it('rejects client-injected identities and signature fields before any effect',async()=>{
   const before=await counts();expect(await edit({company_id:id(99),signed_at:instant})).toMatchObject({error:'22023'});expect(await counts()).toEqual(before)

@@ -14,6 +14,7 @@ import {
   contractTemplateFieldValue,
   SIGNATURE_INVITATION_HELD_WARNING,
 } from '@/lib/customer-contracts/contractTemplateStaff'
+import { prepareUnsignedContractEdit } from '@/lib/customer-contracts/revision'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 
 const META = { customerId: 'customer-1', editRequestId: '44444444-4444-4444-8444-444444444444', overrideReason: '', acknowledgeCurrentTerms: false }
@@ -28,6 +29,7 @@ function row(extra: Partial<CustomerContractRow> = {}): CustomerContractRow {
     green_fee_mode: 'none', green_fee_value: null, discount_value: null, discount_unit: null, start_fee_sek: null, admin_fee_sek: null,
     break_fee_sek: null, binding_months: null, notice_months: 1, notice_days: null, vat_rate: 0.25, price_snapshot: {},
     contract_offer_id: null, public_contract_offer_id: null, contract_publication_version_id: null, price_plan_version_id: null,
+    energy_direction: 'consumption', optional_fee_lines: [],
     contract_price_snapshot_id: null, updated_at: '2027-01-10T08:00:00.000Z',
     ...extra,
   } as unknown as CustomerContractRow
@@ -57,8 +59,16 @@ describe('contract template staff editing', () => {
 
   it('refuses a change the unsigned-edit command cannot make on a bound contract, with a Swedish reason', () => {
     const bound = row({ status: 'pending_signature', contract_offer_id: 'offer-1' } as Partial<CustomerContractRow>)
-    const built = contractTemplateEditForm(bound, { notice_days: '30' }, META)
-    expect(built).toEqual({ ok: false, field: 'notice_days', message: expect.stringContaining('Skapa en ny avtalsversion') })
+    const built = contractTemplateEditForm(bound, { discount_months: '3' }, META)
+    expect(built).toEqual({ ok: false, field: 'discount_months', message: expect.stringContaining('Skapa en ny avtalsversion') })
+  })
+
+  it('R10: the notice period in days can be changed on a bound unsigned contract', () => {
+    const bound = row({ status: 'pending_signature', contract_offer_id: 'offer-1' } as Partial<CustomerContractRow>)
+    const built = contractTemplateEditForm(bound, { notice_days: '30' }, { ...META, overrideReason: 'Uppsägningstid i dagar', acknowledgeCurrentTerms: true })
+    expect(built).toMatchObject({ ok: true, changed: ['notice_days'] })
+    if (!built.ok) return
+    expect(prepareUnsignedContractEdit(bound, built.form)).toMatchObject({ ok: true, patch: { notice_days: 30, notice_months: null }, commercialChange: true })
   })
 
   it('an unbound draft gets the full update with every stored value kept and the edit applied', () => {

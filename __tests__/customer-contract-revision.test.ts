@@ -58,6 +58,42 @@ describe('presence-aware unsigned agreement edit preparation',()=>{
  it('requires a fresh agreement decision for binding terms as well as money',()=>{
   const f=form();f.set('notice_months','3');expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:false,field:'acknowledge_current_terms'})
  })
+ // QB25 R10: the card shows notice in days; it is saved or refused, never silently dropped.
+ const months=()=>({...row(),notice_months:1,notice_days:null}) as CustomerContractRow
+ const days=()=>({...row(),notice_months:null,notice_days:30}) as CustomerContractRow
+ const card=(m:string,d:string)=>{const f=proposal();f.set('notice_months',m);f.set('notice_days',d);return f}
+ it('saves a notice in days instead of the prefilled months, and keeps the patch after a reload',()=>{
+  const saved=prepareUnsignedContractEdit(months(),card('1','30'))
+  expect(saved).toMatchObject({ok:true,commercialChange:true,patch:{notice_days:30,notice_months:null}})
+  const replay=prepareUnsignedContractEdit({...days(),updated_at:'2026-10-29T11:20:00.000001+00:00'},card('1','30'))
+  expect(replay.ok&&replay.patch).toEqual(saved.ok&&saved.patch)
+ })
+ it('changing days to months works when the days field is emptied',()=>{
+  const result=prepareUnsignedContractEdit(days(),card('2',''))
+  expect(result).toMatchObject({ok:true,commercialChange:true,patch:{notice_months:2}});expect(result.ok&&result.patch).not.toHaveProperty('notice_days')
+ })
+ it('refuses new months while the days field is still filled in, instead of ignoring them',()=>{
+  expect(prepareUnsignedContractEdit(days(),card('2','30'))).toMatchObject({ok:false,field:'notice_months',message:expect.stringContaining('Töm fältet för dagar')})
+  expect(prepareUnsignedContractEdit(months(),card('2','30'))).toMatchObject({ok:false,field:'notice_months'})
+ })
+ it('an unchanged notice is no commercial change in either unit',()=>{
+  expect(prepareUnsignedContractEdit(months(),card('1',''))).toMatchObject({ok:true,commercialChange:false})
+  expect(prepareUnsignedContractEdit(days(),card('','30'))).toMatchObject({ok:true,commercialChange:false})
+ })
+ it('clears the notice only when both fields are empty',()=>{
+  expect(prepareUnsignedContractEdit(days(),card('',''))).toMatchObject({ok:true,commercialChange:true,patch:{notice_months:null,notice_days:null}})
+ })
+ it.each(['1.5','3651','-1','x'])('refuses the notice %s days with a clear message',value=>{
+  expect(prepareUnsignedContractEdit(months(),card('1',value))).toMatchObject({ok:false,field:'notice_days',message:expect.stringMatching(/heltal mellan 0 och 3650/)})
+ })
+ it('needs the same acknowledgement as other terms, and is refused with the reason on a special price',()=>{
+  const f=form();f.set('notice_days','30');expect(prepareUnsignedContractEdit(months(),f)).toMatchObject({ok:false,field:'acknowledge_current_terms'})
+  expect(prepareUnsignedContractEdit({...months(),discount_value:5} as CustomerContractRow,card('1','30'))).toMatchObject({ok:false,message:expect.stringContaining('ny version')})
+ })
+ it('refuses a changed discount length, which this command cannot save',()=>{
+  const f=proposal();f.set('discount_months','6');expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:false,field:'discount_months'})
+  const same=proposal();same.set('discount_months','');expect(prepareUnsignedContractEdit(row(),same)).toMatchObject({ok:true})
+ })
  it.each(['25x','NaN','Infinity','-1'])('rejects malformed or negative invoice charge %s',value=>{
   const f=proposal();f.set('invoice_fee_sek',value);expect(prepareUnsignedContractEdit(row(),f)).toMatchObject({ok:false,field:'invoice_fee_sek'})
  })
