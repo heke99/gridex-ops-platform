@@ -470,6 +470,10 @@ $$;
 REVOKE ALL ON FUNCTION public.gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone, p_note text, p_metadata jsonb, p_actor_user_id uuid, p_derived_ends_at timestamp with time zone, p_idempotency_key text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone, p_note text, p_metadata jsonb, p_actor_user_id uuid, p_derived_ends_at timestamp with time zone, p_idempotency_key text) TO service_role;
 
+-- Backfillen skriver som kommandot (lokal flagga), så att den även går att köra om
+-- efter att spärren nedan finns.
+SELECT set_config('gridex.contract_event_writer', 'on', true);
+
 UPDATE public.customer_contracts contract
 SET termination_notice_received_at = notice.first_received_at
 FROM (
@@ -491,3 +495,30 @@ WHERE contract.termination_notice_received_at IS NULL
     WHERE catalog.source_table = 'customer_contracts'
       AND tombstone.target_id = contract.id
   );
+
+SELECT set_config('gridex.contract_event_writer', '', true);
+
+-- Bara kommandot (gridex.contract_event_writer = on) får sätta eller ändra kolumnen;
+-- en direkt UPDATE från en användare med skrivrätt stoppas, så att statistiken inte kan
+-- flyttas mellan uppsägningar och avvisade/avbrutna. Skapas efter backfillen ovan.
+CREATE OR REPLACE FUNCTION public.gridex_guard_customer_contract_notice_received_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_catalog', 'pg_temp'
+    AS $$
+begin
+  if new.termination_notice_received_at is distinct from (case when tg_op = 'UPDATE' then old.termination_notice_received_at end)
+     and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on' then
+    raise exception using
+      errcode = '23514',
+      message = 'termination_notice_received_at_command_only';
+  end if;
+  return new;
+end
+$$;
+
+REVOKE ALL ON FUNCTION public.gridex_guard_customer_contract_notice_received_v1() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS customer_contracts_notice_received_command_only ON public.customer_contracts;
+CREATE TRIGGER customer_contracts_notice_received_command_only
+  BEFORE INSERT OR UPDATE OF termination_notice_received_at ON public.customer_contracts
+  FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_customer_contract_notice_received_v1();

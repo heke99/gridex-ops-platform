@@ -75,12 +75,23 @@ beforeEach(async () => {
 })
 
 describe('T26 kanalgodkännande audit', () => {
-  it('migreringen har schema.sql-kropparna oförändrade utöver audit-raden', () => {
-    for (const [name, end] of [[APPROVE, '\n$_$;'], [REVOKE, '\n$$;']] as const) {
-      const current = slice(schema, 'CREATE FUNCTION ' + name, end)
-      const next = slice(migration, 'CREATE OR REPLACE FUNCTION ' + name, end)
+  it('migreringen är 20261221200000-kropparna plus exakt audit-raden och är det som schema.sql fångat', () => {
+    // schema.sql är fångad efter denna migrering; förtillståndet är 20261221200000:s kroppar.
+    const t26 = readFileSync('supabase/migrations/20261221200000_ediel_t26_supplier_termination_anchor.sql', 'utf8')
+    const inner = (source: string, start: string, open: string, close: string) => {
+      const from = source.indexOf(start)
+      const o = source.indexOf(open, from) + open.length
+      const c = source.indexOf(close, o)
+      if (from < 0 || o < open.length || c < 0) throw Error(`${start} not found`)
+      return source.slice(o, c)
+    }
+    for (const [name, open, close] of [[APPROVE, 'AS $_$', '\n$_$;'], [REVOKE, 'AS $$', '\n$$;']] as const) {
+      const current = slice(schema, 'CREATE FUNCTION ' + name, close)
+      const next = slice(migration, 'CREATE OR REPLACE FUNCTION ' + name, close)
       expect(next.match(new RegExp(AUDIT_INSERT.source, 'g'))).toHaveLength(1)
-      expect(next.replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION').replace(AUDIT_INSERT, '')).toBe(current)
+      expect(next.replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(current)
+      expect(inner(migration, 'CREATE OR REPLACE FUNCTION ' + name, open, close).replace(AUDIT_INSERT, ''))
+        .toBe(inner(t26, 'CREATE OR REPLACE FUNCTION ' + name, 'AS $body$', '\n$body$;'))
     }
   })
 

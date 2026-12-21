@@ -108,12 +108,16 @@ describe('migreringen 20261221500100', () => {
     const start = forward.indexOf('CREATE OR REPLACE FUNCTION ' + COMMAND)
     const body = forward.slice(start, forward.indexOf('\n$$;\n', start) + 5)
     expect(body.split(NEW_LINE)).toHaveLength(2)
-    expect(body.replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION').replace(NEW_LINE, '')).toBe(capturedCommand())
+    // schema.sql är fångad efter denna migrering och har alltså raden.
+    expect(body.replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(capturedCommand())
     expect(body.indexOf(NEW_LINE)).toBeGreaterThan(body.indexOf("elsif p_event_type = 'termination_notice_received' then"))
-    const captured = await fresh()
+    // Utan raden är kroppen exakt den pinnade förtillståndskroppen (prod och staging e7b09b11).
+    const before = new PGlite()
     try {
-      expect(await prosrc(captured)).toBe('e7b09b1162ba4ba1b979548d28852c8bf9007ffc38e02c1ef0994cd5741e081f')
-    } finally { await captured.close() }
+      await before.exec(harness)
+      await before.exec(body.replace(NEW_LINE, ''))
+      expect(await prosrc(before)).toBe('e7b09b1162ba4ba1b979548d28852c8bf9007ffc38e02c1ef0994cd5741e081f')
+    } finally { await before.close() }
     expect(await prosrc(db)).toBe('1a42e0215371a262867e75f08134712a97e9e0f9f8f9e1f2d998194fbe35cadb')
   })
 
@@ -135,6 +139,22 @@ describe('migreringen 20261221500100', () => {
       { override: 'true', override_reason: 'Fel dag registrerad' }, 'override')
     expect(await row(db, c)).toMatchObject({ notice: '2027-03-07' })
     expect(iso((await row(db, c)).received)).toBe('2027-03-05T09:15:00.000Z')
+  })
+
+  it('en direkt skrivning av kolumnen utanför kommandot stoppas, både insert och update', async () => {
+    const c = uid(24)
+    await addContract(db, c)
+    await expect(db.query(`update public.customer_contracts set termination_notice_received_at = now() where id = $1`, [c]))
+      .rejects.toThrow(/termination_notice_received_at_command_only/)
+    await record(db, c, 'termination_notice_received', '2027-03-05T09:15:00Z')
+    await expect(db.query(`update public.customer_contracts set termination_notice_received_at = null where id = $1`, [c]))
+      .rejects.toThrow(/termination_notice_received_at_command_only/)
+    await expect(db.query(`update public.customer_contracts set termination_notice_received_at = now() - interval '1 day' where id = $1`, [c]))
+      .rejects.toThrow(/termination_notice_received_at_command_only/)
+    expect(iso((await row(db, c)).received)).toBe('2027-03-05T09:15:00.000Z')
+    const d = uid(25)
+    await expect(db.query(`insert into public.customer_contracts (id, company_id, customer_id, status, termination_notice_received_at)
+      values ($1, $2, $3, 'active', now())`, [d, companyA, customer])).rejects.toThrow(/termination_notice_received_at_command_only/)
   })
 
   it('arkivering ensam sätter inte kolumnen men sätter uppsägningsdagen', async () => {
