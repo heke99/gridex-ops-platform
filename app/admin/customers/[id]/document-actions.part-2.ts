@@ -58,6 +58,9 @@ function uploadedPoaUnblockMessage(result: UploadedPoaUnblockResult | null): str
       ? 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Leverantörsbytet fortsätter när svaret är godkänt.'
       : 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Fullmakten gäller inte leverantörsbytet, så bytet behöver en egen fullmakt.'
   }
+  if (result.followupRequestIds.length) {
+    return 'Nätägaren ombeds nu bekräfta de ändrade anläggningsuppgifterna med fullmakten.'
+  }
   return null
 }
 

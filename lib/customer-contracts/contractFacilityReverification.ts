@@ -43,7 +43,7 @@ export type ReverificationDeps = {
   readSite?: (input: { companyId: string; customerId: string; siteId: string }) => Promise<JsonRecord | null>
   findPoa?: FindPoa
   ensureRequest?: EnsureRequest
-  linkFollowup?: (input: { companyId: string; issueId: string; requestId: string; requestStatus: string; actorUserId: string }) => Promise<void>
+  linkFollowup?: (input: { companyId: string; issueId: string; requestId: string; requestStatus: string; actorUserId: string | null }) => Promise<void>
 }
 
 function clean(value: unknown): string | null {
@@ -60,7 +60,7 @@ async function readSite(input: { companyId: string; customerId: string; siteId: 
 }
 
 /** Records the grid-owner request on the site's follow-up (company-bound) and marks it waiting. */
-async function linkFollowup(input: { companyId: string; issueId: string; requestId: string; requestStatus: string; actorUserId: string }) {
+async function linkFollowup(input: { companyId: string; issueId: string; requestId: string; requestStatus: string; actorUserId: string | null }) {
   const { data, error } = await tenantSelect(input.companyId, 'facility_data_quality_issues', 'id,metadata,status')
     .eq('id', input.issueId)
     .eq('issue_type', 'needs_grid_owner_followup')
@@ -88,7 +88,7 @@ async function linkFollowup(input: { companyId: string; issueId: string; request
  * throws: the reset and the operator follow-up are already committed by the database.
  */
 export async function requestGridOwnerReverification(
-  input: { companyId: string; customerId: string; siteId: string; actorUserId: string; followupIssueId: string | null },
+  input: { companyId: string; customerId: string; siteId: string; actorUserId: string | null; followupIssueId: string | null },
   deps: ReverificationDeps = {},
 ): Promise<ReverificationOutcome> {
   const followupIssueId = input.followupIssueId
@@ -141,4 +141,80 @@ export async function requestGridOwnerReverification(
     })
     return { status: 'operator_task', reason: 'request_failed', followupIssueId }
   }
+}
+
+export type OutstandingFollowupDeps = {
+  readFollowups?: (input: { companyId: string; customerId: string; siteId: string }) => Promise<JsonRecord[]>
+  request?: typeof requestGridOwnerReverification
+}
+
+async function readFollowups(input: { companyId: string; customerId: string; siteId: string }): Promise<JsonRecord[]> {
+  const { data, error } = await tenantSelect(input.companyId, 'facility_data_quality_issues', 'id,status,metadata')
+    .eq('customer_id', input.customerId)
+    .eq('customer_site_id', input.siteId)
+    .eq('issue_type', 'needs_grid_owner_followup')
+    .eq('source', 'contract_send')
+    .in('status', ['open', 'waiting_grid_owner'])
+    .order('created_at', { ascending: true })
+    .limit(10)
+  if (error) throw error
+  return (data ?? []) as unknown as JsonRecord[]
+}
+
+/**
+ * A fullmakt that covers facility information has arrived: asks the grid owner for each open
+ * follow-up of the site that was never asked about (the fullmakt was missing at the reset).
+ * A follow-up that already names its request is left alone. Never throws; returns the
+ * requests that were started or reused.
+ */
+export async function startOutstandingGridOwnerFollowups(
+  input: { companyId: string; customerId: string; siteId: string; actorUserId: string | null },
+  deps: OutstandingFollowupDeps = {},
+): Promise<string[]> {
+  try {
+    const requestIds: string[] = []
+    for (const row of await (deps.readFollowups ?? readFollowups)(input)) {
+      const metadata = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata as JsonRecord : {}
+      const issueId = clean(row.id)
+      if (!issueId || clean(metadata.grid_owner_request_id)) continue
+      const outcome = await (deps.request ?? requestGridOwnerReverification)({ companyId: input.companyId, customerId: input.customerId,
+        siteId: input.siteId, actorUserId: input.actorUserId, followupIssueId: issueId })
+      if (outcome.status === 'requested') requestIds.push(outcome.requestId)
+    }
+    return requestIds
+  } catch (error) {
+    console.error('[contracts] outstanding grid-owner follow-ups could not be started', {
+      companyId: input.companyId, siteId: input.siteId, error: error instanceof Error ? error.message : String(error),
+    })
+    return []
+  }
+}
+
+export type OutstandingFollowupsRun = { ok: boolean; checked: number; requestIds: string[] }
+
+/**
+ * Scheduled catch-up for one company: a fullmakt can also arrive through online contract
+ * signing, the website or a partner. Starts the missing request for every open follow-up that
+ * names none. Idempotent and bounded; a site without a fullmakt or grid owner stays open.
+ */
+export async function runOutstandingGridOwnerFollowupsForCompany(
+  input: { companyId: string },
+  start: typeof startOutstandingGridOwnerFollowups = startOutstandingGridOwnerFollowups,
+): Promise<OutstandingFollowupsRun> {
+  const { data, error } = await tenantSelect(input.companyId, 'facility_data_quality_issues', 'id,customer_id,customer_site_id,metadata')
+    .eq('issue_type', 'needs_grid_owner_followup')
+    .eq('source', 'contract_send')
+    .eq('status', 'open')
+    .order('created_at', { ascending: false })
+    .limit(100)
+  if (error) throw error
+  const sites = new Map<string, { customerId: string; siteId: string }>()
+  for (const row of (data ?? []) as unknown as JsonRecord[]) {
+    const customerId = clean(row.customer_id)
+    const siteId = clean(row.customer_site_id)
+    if (customerId && siteId) sites.set(siteId, { customerId, siteId })
+  }
+  const requestIds: string[] = []
+  for (const site of sites.values()) requestIds.push(...await start({ companyId: input.companyId, ...site, actorUserId: null }))
+  return { ok: true, checked: sites.size, requestIds }
 }

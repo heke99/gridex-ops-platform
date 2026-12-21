@@ -200,7 +200,7 @@ describe('decision 3: the upload restarts held work through the unblock', () => 
   })
 
   it('a facility request resumed by the fullmakt is shown', async () => {
-    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [], facilityWorkScheduled: false, coversSupplierSwitch: true, waitsUntil: null }
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [], followupRequestIds: [], facilityWorkScheduled: false, coversSupplierSwitch: true, waitsUntil: null }
     expect((await upload()).message).toContain('Anläggningsuppgifterna begärs nu från nätägaren med fullmakten')
   })
 
@@ -210,7 +210,7 @@ describe('decision 3: the upload restarts held work through the unblock', () => 
   })
 
   it('a fullmakt for facility information only also continues held facility work, and staff see that the switch needs its own', async () => {
-    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [],
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: ['req-1'], facilityLookupJobIds: [], followupRequestIds: [],
       facilityWorkScheduled: false, coversSupplierSwitch: false, waitsUntil: null }
     const result = await upload({ scopes: ['facility_information_lookup'] })
     expect(io.unblockCalls).toHaveLength(1)
@@ -218,7 +218,7 @@ describe('decision 3: the upload restarts held work through the unblock', () => 
   })
 
   it('facility work that waits for a later first valid day is announced', async () => {
-    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: [], facilityLookupJobIds: [],
+    io.unblockResult = { status: 'done', contractId: null, requeuedJobIds: [], resumedFacilityRequestIds: [], facilityLookupJobIds: [], followupRequestIds: [],
       facilityWorkScheduled: true, coversSupplierSwitch: true, waitsUntil: '2026-12-27T23:00:00.000Z' }
     expect((await upload()).message).toContain('begärs automatiskt från nätägaren när fullmakten börjar gälla')
   })

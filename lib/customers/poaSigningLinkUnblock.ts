@@ -58,6 +58,8 @@ type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: 
 
 export type PoaSigningLinkUnblockDeps = {
   resumeCustomerIntake: (input: { companyId: string; customerId: string; siteId: string; contractId: string; actorUserId: null }) => Promise<unknown>
+  /** Asks the grid owner about open follow-ups of the facility that waited for a fullmakt. */
+  startFollowups?: (input: { companyId: string; customerId: string; siteId: string; actorUserId: null }) => Promise<string[]>
   /** Database command call; defaults to the service-role client. */
   rpc?: Rpc
 }
@@ -125,6 +127,9 @@ export async function unblockWorkWaitingForPoaSigningLink(
   // valid day they stay held.
   if (start.startsLater) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds: [] }
   const resolvedBlockerIds = await resolveBlockersResolvedByPoa(input, deps?.rpc ?? await defaultRpc())
+  const startFollowups = deps?.startFollowups
+    ?? (await import('@/lib/customer-contracts/contractFacilityReverification')).startOutstandingGridOwnerFollowups
+  await startFollowups({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, actorUserId: null })
   // The requeued (or already queued) job runs the facility intake itself.
   if (requeuedJobIds.length || jobs.active.length) return { requeuedJobIds, resumedFacilityRequestIds: [], resolvedBlockerIds }
   const requests = await tenantSelect(input.companyId, 'grid_owner_information_requests', 'id,customer_contract_id,updated_at,created_at')

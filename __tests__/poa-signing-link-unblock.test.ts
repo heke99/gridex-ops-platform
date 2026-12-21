@@ -242,3 +242,15 @@ describe('closing the blockers the fullmakt resolves (row 3v)', () => {
     expect(mocks.calls.every((call) => call.company === OTHER_COMPANY)).toBe(true)
   })
 })
+
+describe('grid-owner follow-ups that waited for a fullmakt', () => {
+  it('are started for the link’s company, customer and facility, but not before the first valid day', async () => {
+    const startFollowups = vi.fn(async () => ['request-1'])
+    const deps = { resumeCustomerIntake: vi.fn(), startFollowups }
+    await unblockWorkWaitingForPoaSigningLink(input, deps, new Date('2026-12-19T13:00:00Z'))
+    expect(startFollowups).toHaveBeenCalledExactlyOnceWith({ companyId: COMPANY, customerId: CUSTOMER, siteId: SITE, actorUserId: null })
+    mocks.results['select:powers_of_attorney'] = { data: { ...archivedPoa, valid_from: '2027-01-04' }, error: null }
+    await unblockWorkWaitingForPoaSigningLink(input, deps, new Date('2026-12-19T13:00:00Z'))
+    expect(startFollowups).toHaveBeenCalledTimes(1)
+  })
+})

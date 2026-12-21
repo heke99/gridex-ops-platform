@@ -8,12 +8,13 @@ import {
   runPoaSigningLinkFollowUpForCompany,
   type PoaSigningLinkFollowUpCompanyResult,
 } from '@/lib/customers/poaSigningLinkFollowUpCron'
+import { runOutstandingGridOwnerFollowupsForCompany, type OutstandingFollowupsRun } from '@/lib/customer-contracts/contractFacilityReverification'
 import { runUploadedPoaStartsForCompany, type UploadedPoaStartsResult } from '@/lib/customers/uploadedPoaUnblock'
 
 // Scheduled retry of the follow-up of accepted fullmakt signing links (archive,
 // confirmation, unblocking of work that waited for the fullmakt), and of work that
-// waited for the first valid day of a fullmakt uploaded on the customer card. One lock per
-// company, so a company is never processed by two runs at once.
+// waited for the first valid day of a fullmakt uploaded on the customer card, and the
+// grid-owner requests of open follow-ups that lacked a fullmakt. One lock per company, so a company is never processed by two runs at once.
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,15 +24,17 @@ function log(event: string, fields: Record<string, unknown>) {
   console.info(JSON.stringify({ source: 'poa_signing_link_follow_up_cron', event, ...fields }))
 }
 
-type CompanyResult = PoaSigningLinkFollowUpCompanyResult & { uploadedPoaStarts?: UploadedPoaStartsResult }
+type CompanyResult = PoaSigningLinkFollowUpCompanyResult & { uploadedPoaStarts?: UploadedPoaStartsResult; gridOwnerFollowups?: OutstandingFollowupsRun }
 
-/** The two follow-ups of one company; a failure in one never stops the other. */
+/** The follow-ups of one company; a failure in one never stops the others. */
 async function runCompany(companyId: string, limit: number): Promise<CompanyResult> {
   const links = await runPoaSigningLinkFollowUpForCompany({ companyId, limit }).catch((): PoaSigningLinkFollowUpCompanyResult => (
     { companyId, ok: false, checked: 0, links: [], errorCode: 'poa_signing_link_follow_up_company_failed' }))
   const uploadedPoaStarts = await runUploadedPoaStartsForCompany({ companyId, limit }).catch((): UploadedPoaStartsResult => (
     { companyId, ok: false, checked: 0, outcomes: [] }))
-  return { ...links, ok: links.ok && uploadedPoaStarts.ok, uploadedPoaStarts }
+  const gridOwnerFollowups = await runOutstandingGridOwnerFollowupsForCompany({ companyId }).catch((): OutstandingFollowupsRun => (
+    { ok: false, checked: 0, requestIds: [] }))
+  return { ...links, ok: links.ok && uploadedPoaStarts.ok && gridOwnerFollowups.ok, uploadedPoaStarts, gridOwnerFollowups }
 }
 
 async function run(request: NextRequest) {

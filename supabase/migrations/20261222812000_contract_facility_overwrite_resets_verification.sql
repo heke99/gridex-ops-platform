@@ -500,8 +500,14 @@ begin
          set facility_id = coalesce(v_site_set ->> 'facility_id', v_site.facility_id),
              grid_area_code = coalesce(v_site_set ->> 'grid_area_code', v_site.grid_area_code),
              price_area = coalesce(v_site_set ->> 'price_area_code', v_site.price_area_code),
+             metering_point_id = coalesce(q.metering_point_id, case when v_has_point then v_point.id end),
              metadata = coalesce(q.metadata, '{}'::jsonb) || jsonb_build_object(
-               'contract_id', p_contract_id, 'site_fields', v_site_reset, 'metering_point_fields', v_point_reset,
+               'contract_id', p_contract_id,
+               -- Fields of an earlier overwrite still wait for the grid owner: they are kept.
+               'site_fields', (select coalesce(jsonb_agg(distinct f), '[]'::jsonb) from jsonb_array_elements(
+                 case when jsonb_typeof(q.metadata -> 'site_fields') = 'array' then q.metadata -> 'site_fields' else '[]'::jsonb end || v_site_reset) f),
+               'metering_point_fields', (select coalesce(jsonb_agg(distinct f), '[]'::jsonb) from jsonb_array_elements(
+                 case when jsonb_typeof(q.metadata -> 'metering_point_fields') = 'array' then q.metadata -> 'metering_point_fields' else '[]'::jsonb end || v_point_reset) f),
                'updated_at', v_now, 'updated_by', p_actor_user_id)
        where q.id = v_followup_id and q.company_id = p_company_id;
     else

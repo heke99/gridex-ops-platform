@@ -294,3 +294,24 @@ describe('a fullmakt that starts later, with only a held facility request', () =
     expect(await starts()).toMatchObject({ ok: false, outcomes: [{ powerOfAttorneyId: POA, status: 'failed' }] })
   })
 })
+
+describe('grid-owner follow-ups that waited for a fullmakt', () => {
+  const start = (overrides: Row = {}) => {
+    db.tables.powers_of_attorney[0] = poa(overrides)
+    const startFollowups = vi.fn(async () => ['request-1'])
+    return { startFollowups, result: unblockWorkWaitingForUploadedPoa(input, { resumeCustomerIntake, startFollowups }, NOW) }
+  }
+
+  it('are started for exactly this company, customer and facility, also when a job is requeued', async () => {
+    db.tables.customer_operation_jobs = [job('job-poa')]
+    const { startFollowups, result } = start()
+    expect(await result).toMatchObject({ requeuedJobIds: ['job-poa'], followupRequestIds: ['request-1'] })
+    expect(startFollowups).toHaveBeenCalledExactlyOnceWith({ companyId: A, customerId: CUSTOMER, siteId: SITE, actorUserId: STAFF })
+  })
+
+  it('are not started before the first valid day', async () => {
+    const { startFollowups, result } = start({ valid_from: '2026-12-28' })
+    expect(await result).toMatchObject({ followupRequestIds: [] })
+    expect(startFollowups).not.toHaveBeenCalled()
+  })
+})

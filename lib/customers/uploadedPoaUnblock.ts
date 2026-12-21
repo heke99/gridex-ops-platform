@@ -71,6 +71,8 @@ export type UploadedPoaUnblockResult =
       resumedFacilityRequestIds: string[]
       /** Held switch jobs whose facility data is now requested, without starting the switch. */
       facilityLookupJobIds: string[]
+      /** Requests started for grid-owner follow-ups that waited for a fullmakt (owner decision 2026-12-20). */
+      followupRequestIds: string[]
       /** Facility work that waits for the first valid day and is resumed by the schedule. */
       facilityWorkScheduled: boolean
       /** False for a fullmakt that only gives facility information. */
@@ -81,6 +83,8 @@ export type UploadedPoaUnblockResult =
 
 export type UploadedPoaUnblockDeps = {
   resumeCustomerIntake: (input: { companyId: string; customerId: string; siteId: string; contractId: string | null; actorUserId: string | null }) => Promise<unknown>
+  /** Asks the grid owner about open follow-ups of the facility that waited for a fullmakt. */
+  startFollowups?: (input: { companyId: string; customerId: string; siteId: string; actorUserId: string | null }) => Promise<string[]>
 }
 
 async function defaultDeps(): Promise<UploadedPoaUnblockDeps> {
@@ -140,12 +144,18 @@ export async function unblockWorkWaitingForUploadedPoa(
   if (!start) return { status: 'not_usable', reason: 'poa_valid_from_invalid' }
 
   const result = { status: 'done' as const, contractId: poaContract, requeuedJobIds: [] as string[],
-    resumedFacilityRequestIds: [] as string[], facilityLookupJobIds: [] as string[], facilityWorkScheduled: false,
+    resumedFacilityRequestIds: [] as string[], facilityLookupJobIds: [] as string[], followupRequestIds: [] as string[], facilityWorkScheduled: false,
     coversSupplierSwitch, waitsUntil: start.runAfter }
 
   const jobs = await loadSiteSwitchJobs(input)
   if (coversSupplierSwitch) {
     result.requeuedJobIds = await requeueHeldSwitchJob({ ...input, jobs, contractId: poaContract, start, now })
+  }
+
+  if (coversFacilityInformation && !start.startsLater) {
+    const startFollowups = deps?.startFollowups
+      ?? (await import('@/lib/customer-contracts/contractFacilityReverification')).startOutstandingGridOwnerFollowups
+    result.followupRequestIds = await startFollowups({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, actorUserId: input.actorUserId })
   }
 
   // The requeued (or already queued) job runs the facility intake itself.
