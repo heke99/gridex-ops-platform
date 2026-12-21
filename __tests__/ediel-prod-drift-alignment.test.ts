@@ -1,4 +1,4 @@
-// masterplan: R44.3 produktionsdrift — outbound_requests status och activate_customer_supply_v1 search_path
+// r443: produktionsdrift — outbound_requests status och activate_customer_supply_v1 search_path
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, describe, expect, it } from 'vitest'

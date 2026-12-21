@@ -1,4 +1,4 @@
-// masterplan: R44.3 rad 196 E33, E16 — databasparitet för intern mottagarspärr
+// r443: rad 196 E33, E16 — databasparitet för intern mottagarspärr
 // Exercises the actual UTILTS persistence owners from supabase/schema.sql plus the
 // forward migration 20261221100000_ediel_e33_settlement_recipient_guard.sql.
 // Finite external authority ports (actor, ESCO, inbound context) are stubbed below;
