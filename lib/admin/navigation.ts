@@ -96,6 +96,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'outbound', label: 'Utskick', href: '/admin/outbound', description: 'Följ utskick och svar', pageKey: 'outbound.queue' },
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Saknade uppgifter och kompletteringar', pageKey: 'operations.integrity' },
       { key: 'energy_sharing', label: 'Energidelning', href: '/admin/ediel/energy-sharing', description: 'Anmälan, granskning, komplettering och bekräftelse', requiredPermissions: ['ediel.energy_sharing.manage'] },
+      { key: 'last_resort', label: 'Sistahandsleverans', href: '/admin/ediel/last-resort', description: 'Begäran om leverans och anmälan om övertagande från 1 juli 2027', requiredPermissions: ['switching.read'] },
       { key: 'transport_exception_alarms', label: 'Larm vid överföring', href: '/admin/ediel/transport-exception-alarms', description: 'Reservförfarande vid saknat certifikat eller spärrlista', requiredPermissions: ['communication.write'] },
       { key: 'certificate_trust', label: 'Förtroende och CRL', href: '/admin/ediel/certificate-trust', description: 'Förtroendeutgåvor med fyra ögon, CRL-larm och klartextlarm', requiredPermissions: ['communication.write'] },
       { key: 'certificate_crl_sources', label: 'Certifikat och CRL-källor', href: '/admin/ediel/certificate-trust/certificates', description: 'Lagrade certifikat och godkännande av systemförslag på CRL-källor', requiredPermissions: ['communication.write'], platformOnly: true },
