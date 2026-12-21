@@ -1,4 +1,5 @@
-import {socialServicesGaps} from '@/lib/customer-legal/gates'
+import {isConsumer,openNoticeMatter,socialServicesGaps} from '@/lib/customer-legal/gates'
+import {disconnectionReviewGaps} from '@/lib/customer-legal/disconnectionReview'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -64,8 +65,15 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
  if(national){
   // A queued original can outlive the review made at creation. Recheck the
   // protected object's scope before issuing any new draft or send authority.
-  const {customerId,contractId,pointId}=q.objects[0]
+  const {customerId,contractId,pointId,eventAt}=q.objects[0]
   const gaps=await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
+  // C01/C05: a complaint, dispute or action day that changed after queueing holds
+  // the send on its own. The action day is the original's effective time (eventAt).
+  if(await isConsumer(q.companyId,customerId)){
+   if(typeof eventAt!=='string'||!Number.isFinite(Date.parse(eventAt)))gaps.push('avbrottsprovning_atgardsdag_saknas')
+   else gaps.push(...await disconnectionReviewGaps(q.companyId,{customerId,contractId,pointId,actionAt:eventAt,
+    matter:await openNoticeMatter(q.companyId,customerId)}))
+  }
   if(gaps.length)throw Error(gaps.join(' | '))
  }
  issued.set(q,{raw})
