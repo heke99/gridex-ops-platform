@@ -101,15 +101,17 @@ export async function at<T = Row>(db: PGlite, now: string, sql: string, params: 
   }
 }
 
-export const evidence = (dgi: string, effectiveFrom = '2027-04-01') => ({
+export const evidence = (dgi: string, effectiveFrom = '2027-04-01', edition: 'P26' | 'P27' = 'P27') => ({
   dgiEdielId: dgi, dgiRoleVerificationRef: 'syntetisk-dgi-verifiering', legalAuthorityDecisionRef: 'syntetiskt-rattsligt-beslut',
   processAuthorityDecisionRef: 'syntetiskt-processbeslut', capabilityOwnerRegisterRef: 'syntetiskt-formageregister-v1',
-  individualTestResultRef: 'syntetiskt-individuellt-prov', effectiveFrom,
-})
+  individualTestResultRef: 'syntetiskt-individuellt-prov', effectiveFrom, role: 'DGI', purpose: 'energy_sharing',
+  quarterMeteringRef: 'syntetisk-kvartsmatning', testedFamilies: ['PRODAT', 'APERAK'], testedMessages: ['Z13', 'Z14', 'Z15', 'Z18'], edition,
+  testedAssociationCode: edition === 'P27' ? 'E2SE7A' : 'E2SE6A',
+}) as Record<string, unknown>
 
-export const activate = (db: PGlite, company: string, dgi: string, now = '2027-03-01T10:00:00Z') =>
+export const activate = (db: PGlite, company: string, dgi: string, now = '2027-03-01T10:00:00Z', body = evidence(dgi)) =>
   at(db, now, `SELECT to_jsonb(public.gridex_ediel_smode_record_activation_v1($1,$2,'test',$3)) result`,
-    [company, platformAdmin, JSON.stringify(evidence(dgi))])
+    [company, platformAdmin, JSON.stringify(body)])
 
 export const prepare = (db: PGlite, now: string, fields: Record<string, string>, company = companyA, actor = operatorA, caseId = caseA) =>
   at(db, now, `SELECT public.gridex_ediel_smode_prepare_z13s_v1($1,$2,'test',$3,$4) result`, [company, actor, caseId, JSON.stringify(fields)])

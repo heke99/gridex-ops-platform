@@ -7,11 +7,16 @@
 -- Två oberoende spärrar gäller i varje funktion, i denna ordning:
 --   1. gridex_ediel_smode_effective_v1: före 2027-04-01 00:00 Europe/Stockholm avvisas
 --      varje kommando (ediel_smode_before_effective_date). Ingen rad skrivs.
---   2. Bolagets aktiveringsbevis (ediel_energy_sharing_s_activations): verifierad DGI-roll,
---      DGI-id, beslut från rättslig och processägande instans, versionerat förmågeregister
---      (EDIEL_ENERGY_SHARING_CAPABILITY.requiredActivationEvidence) och individuellt
---      provresultat. Saknas beviset avvisas kommandot (ediel_smode_activation_evidence_missing).
---      Datumet ensamt släpper aldrig.
+--   2. Bolagets aktiveringsbevis (ediel_energy_sharing_s_activations) för utgåva P27:
+--      verifierad DGI-roll, ändamål energidelning, kvartsmätning, DGI-id, beslut från
+--      rättslig och processägande instans, versionerat förmågeregister
+--      (EDIEL_ENERGY_SHARING_CAPABILITY.requiredActivationEvidence) och individuellt prov
+--      för PRODAT och APERAK (Z13, Z14, Z15, Z18) i provad version. Saknas beviset avvisas kommandot
+--      (ediel_smode_activation_evidence_missing). Datumet ensamt släpper aldrig.
+--      Samma bevis läses av förmågespärren (lib/ediel/core/futureCapabilityPolicy.ts) via
+--      gridex_ediel_energy_sharing_activation_v1, bara för bolagets egen rad. Utgåva P26
+--      (E2SE6A, 2027-01-01–2027-03-31: lagens energidelning, PRODAT-VERSION-SAND) och P27
+--      (E2SE7A från 2027-04-01) registreras var för sig; S-läget godtar bara P27.
 -- Klockan läses alltid i databasen (gridex_ediel_smode_now_v1), aldrig från anroparen.
 --
 -- Z13S kräver ett bekräftat energidelningsärende (public.energy_sharing_cases, status
@@ -75,16 +80,28 @@ CREATE TABLE public.ediel_energy_sharing_s_activations (
   process_authority_decision_ref text NOT NULL CHECK (length(btrim(process_authority_decision_ref)) BETWEEN 1 AND 500),
   capability_owner_register_ref text NOT NULL CHECK (length(btrim(capability_owner_register_ref)) BETWEEN 1 AND 500),
   individual_test_result_ref text NOT NULL CHECK (length(btrim(individual_test_result_ref)) BETWEEN 1 AND 500),
-  effective_from date NOT NULL CHECK (effective_from >= DATE '2027-04-01'),
+  role text NOT NULL CHECK (role = 'DGI'),
+  purpose text NOT NULL CHECK (purpose = 'energy_sharing'),
+  quarter_metering_ref text NOT NULL CHECK (length(btrim(quarter_metering_ref)) BETWEEN 1 AND 500),
+  tested_families text[] NOT NULL CHECK (tested_families @> ARRAY['PRODAT', 'APERAK'] AND tested_families <@ ARRAY['PRODAT', 'APERAK']),
+  -- Provade PRODAT-meddelanden: de som PRODAT-ENERGIDELNING-FORMAGA omfattar.
+  tested_messages text[] NOT NULL CHECK (tested_messages @> ARRAY['Z13', 'Z14', 'Z15', 'Z18'] AND tested_messages <@ ARRAY['Z13', 'Z14', 'Z15', 'Z18']),
+  edition text NOT NULL CHECK (edition IN ('P26', 'P27')),
+  tested_association_code text NOT NULL,
+  effective_from date NOT NULL CHECK (effective_from >= DATE '2027-01-01'),
   recorded_by uuid NOT NULL,
   recorded_at timestamptz NOT NULL DEFAULT now(),
   revoked_by uuid,
   revoked_at timestamptz,
   CONSTRAINT ediel_energy_sharing_s_activations_revoked CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
+  -- Utgåva, UNH-kod och giltighet enligt PRODAT-VERSION-SAND; lagens dag 2027-01-01.
+  CONSTRAINT ediel_energy_sharing_s_activations_edition CHECK (
+    (edition = 'P26' AND tested_association_code = 'E2SE6A' AND effective_from BETWEEN DATE '2027-01-01' AND DATE '2027-03-31')
+    OR (edition = 'P27' AND tested_association_code = 'E2SE7A' AND effective_from >= DATE '2027-04-01')),
   CONSTRAINT ediel_energy_sharing_s_activations_company_id_key UNIQUE (company_id, id)
 );
 CREATE UNIQUE INDEX ediel_energy_sharing_s_activations_current_uidx
-  ON public.ediel_energy_sharing_s_activations (company_id, environment) WHERE revoked_at IS NULL;
+  ON public.ediel_energy_sharing_s_activations (company_id, environment, edition) WHERE revoked_at IS NULL;
 
 CREATE TABLE public.ediel_energy_sharing_s_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -224,7 +241,7 @@ BEGIN
   END IF;
   SELECT * INTO v_activation FROM public.ediel_energy_sharing_s_activations a
     WHERE a.company_id = p_company_id AND a.environment = p_environment AND a.revoked_at IS NULL
-      AND a.effective_from <= (v_now AT TIME ZONE 'Europe/Stockholm')::date;
+      AND a.edition = 'P27' AND a.effective_from <= (v_now AT TIME ZONE 'Europe/Stockholm')::date;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'ediel_smode_activation_evidence_missing' USING ERRCODE = '55000';
   END IF;
@@ -232,8 +249,8 @@ BEGIN
 END;
 $$;
 
--- Plattformsadministratören registrerar bolagets aktiveringsbevis. Kan registreras i
--- förväg men gäller tidigast 2027-04-01 och bara när varje referens finns.
+-- Plattformsadministratören registrerar bolagets aktiveringsbevis per utgåva. Kan registreras
+-- i förväg men gäller tidigast från sin dag och bara när varje uppgift finns.
 CREATE FUNCTION public.gridex_ediel_smode_record_activation_v1(
   p_company_id uuid, p_actor_user_id uuid, p_environment text, p_evidence jsonb
 ) RETURNS jsonb
@@ -251,8 +268,13 @@ BEGIN
   IF p_company_id IS NULL OR p_environment IS NULL OR p_environment NOT IN ('test', 'production')
      OR p_evidence IS NULL OR jsonb_typeof(p_evidence) <> 'object'
      OR EXISTS (SELECT FROM jsonb_object_keys(p_evidence) k WHERE k NOT IN ('dgiEdielId', 'dgiRoleVerificationRef',
-       'legalAuthorityDecisionRef', 'processAuthorityDecisionRef', 'capabilityOwnerRegisterRef', 'individualTestResultRef', 'effectiveFrom'))
-     OR EXISTS (SELECT FROM jsonb_each(p_evidence) e WHERE jsonb_typeof(e.value) <> 'string') THEN
+       'legalAuthorityDecisionRef', 'processAuthorityDecisionRef', 'capabilityOwnerRegisterRef', 'individualTestResultRef', 'effectiveFrom',
+       'role', 'purpose', 'quarterMeteringRef', 'testedFamilies', 'testedMessages', 'edition', 'testedAssociationCode'))
+     OR EXISTS (SELECT FROM jsonb_each(p_evidence) e WHERE e.key NOT IN ('testedFamilies', 'testedMessages') AND jsonb_typeof(e.value) <> 'string')
+     OR jsonb_typeof(p_evidence->'testedFamilies') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_evidence->'testedMessages') IS DISTINCT FROM 'array'
+     OR EXISTS (SELECT FROM jsonb_array_elements(p_evidence->'testedFamilies') x WHERE jsonb_typeof(x) <> 'string')
+     OR EXISTS (SELECT FROM jsonb_array_elements(p_evidence->'testedMessages') x WHERE jsonb_typeof(x) <> 'string') THEN
     RAISE EXCEPTION 'ediel_smode_activation_invalid' USING ERRCODE = '22023';
   END IF;
   BEGIN
@@ -260,7 +282,7 @@ BEGIN
   EXCEPTION WHEN others THEN
     RAISE EXCEPTION 'ediel_smode_activation_invalid' USING ERRCODE = '22023';
   END;
-  IF v_from IS NULL OR v_from < DATE '2027-04-01' OR p_evidence->>'effectiveFrom' <> v_from::text THEN
+  IF v_from IS NULL OR p_evidence->>'effectiveFrom' <> v_from::text THEN
     RAISE EXCEPTION 'ediel_smode_activation_invalid' USING ERRCODE = '22023';
   END IF;
   PERFORM 1 FROM public.companies c WHERE c.id = p_company_id FOR SHARE;
@@ -268,10 +290,14 @@ BEGIN
   BEGIN
     INSERT INTO public.ediel_energy_sharing_s_activations (company_id, environment, dgi_ediel_id, dgi_role_verification_ref,
       legal_authority_decision_ref, process_authority_decision_ref, capability_owner_register_ref, individual_test_result_ref,
+      role, purpose, quarter_metering_ref, tested_families, tested_messages, edition, tested_association_code,
       effective_from, recorded_by, recorded_at)
     VALUES (p_company_id, p_environment, p_evidence->>'dgiEdielId', p_evidence->>'dgiRoleVerificationRef',
       p_evidence->>'legalAuthorityDecisionRef', p_evidence->>'processAuthorityDecisionRef', p_evidence->>'capabilityOwnerRegisterRef',
-      p_evidence->>'individualTestResultRef', v_from, p_actor_user_id, v_now)
+      p_evidence->>'individualTestResultRef', p_evidence->>'role', p_evidence->>'purpose', p_evidence->>'quarterMeteringRef',
+      ARRAY(SELECT jsonb_array_elements_text(p_evidence->'testedFamilies')),
+      ARRAY(SELECT jsonb_array_elements_text(p_evidence->'testedMessages')), p_evidence->>'edition', p_evidence->>'testedAssociationCode',
+      v_from, p_actor_user_id, v_now)
     RETURNING * INTO v_row;
   EXCEPTION
     WHEN unique_violation THEN RAISE EXCEPTION 'ediel_smode_activation_exists' USING ERRCODE = '23505';
@@ -283,7 +309,7 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.gridex_ediel_smode_revoke_activation_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text)
+CREATE FUNCTION public.gridex_ediel_smode_revoke_activation_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text, p_edition text)
     RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
@@ -296,12 +322,32 @@ BEGIN
     RAISE EXCEPTION 'ediel_smode_activation_forbidden' USING ERRCODE = '42501';
   END IF;
   UPDATE public.ediel_energy_sharing_s_activations a SET revoked_at = v_now, revoked_by = p_actor_user_id
-    WHERE a.company_id = p_company_id AND a.environment = p_environment AND a.revoked_at IS NULL
+    WHERE a.company_id = p_company_id AND a.environment = p_environment AND a.edition = p_edition AND a.revoked_at IS NULL
     RETURNING * INTO v_row;
   IF NOT FOUND THEN RAISE EXCEPTION 'ediel_smode_activation_not_found' USING ERRCODE = 'P0002'; END IF;
   INSERT INTO public.ediel_energy_sharing_s_events (company_id, environment, profile, outcome, reason, actor_user_id, decided_at)
   VALUES (p_company_id, p_environment, 'activation', 'revoked', 'activation_evidence', p_actor_user_id, v_now);
   RETURN to_jsonb(v_row);
+END;
+$$;
+
+-- Förmågespärrens läsning: bolagets egna gällande (ej återkallade) bevis i miljön. Ingen
+-- datumprövning här; spärren prövar dag, version och bolag (edielEnergySharingEvidenceOpens).
+CREATE FUNCTION public.gridex_ediel_energy_sharing_activation_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text)
+    RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  IF p_company_id IS NULL OR p_actor_user_id IS NULL
+     OR NOT coalesce(public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'ediel.energy_sharing.manage'), false) THEN
+    RAISE EXCEPTION 'ediel_smode_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_environment IS NULL OR p_environment NOT IN ('test', 'production') THEN
+    RAISE EXCEPTION 'ediel_smode_invalid_command' USING ERRCODE = '22023';
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.effective_from, a.id) FROM public.ediel_energy_sharing_s_activations a
+    WHERE a.company_id = p_company_id AND a.environment = p_environment AND a.revoked_at IS NULL), '[]'::jsonb);
 END;
 $$;
 
@@ -424,13 +470,15 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_smode_effective_v1(timestamp with tim
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_minute_v1(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_require_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_record_activation_v1(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_ediel_energy_sharing_activation_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(uuid, uuid, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.gridex_ediel_smode_release_holds_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_now_v1() TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_effective_v1(timestamp with time zone) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_minute_v1(text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_record_activation_v1(uuid, uuid, text, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_revoke_activation_v1(uuid, uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_energy_sharing_activation_v1(uuid, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_prepare_z13s_v1(uuid, uuid, text, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_smode_release_holds_v1(uuid, uuid, text) TO service_role;

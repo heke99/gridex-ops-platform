@@ -7,6 +7,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import type { SharingProof, SharingTransaction } from '@/lib/ediel/energySharing/profileReview'
 import {
   S_MODE_EFFECTIVE_FROM, prepareSModeRequest, sModeCapabilityActivation, sModeEffectiveAt, selectSharingProfile,
@@ -63,7 +64,7 @@ describe('J10 datumgräns och aktivering', { timeout: 30_000 }, () => {
 
   it('efter datumet krävs gällande aktiveringsbevis; datumet ensamt släpper aldrig', async () => {
     await expect(prepare(db, AFTER, z13s('B-1'), companyB, operatorB, caseB)).rejects.toThrow('ediel_smode_activation_evidence_missing')
-    await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test')) result`, [companyA, platformAdmin])
+    await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test','P27')) result`, [companyA, platformAdmin])
     await expect(prepare(db, AFTER, z13s('A-1'))).rejects.toThrow('ediel_smode_activation_evidence_missing')
     expect(await at(db, AFTER, `SELECT public.gridex_ediel_smode_relation_current_v1($1,'test','x') result`, [companyA])).toBe(false)
   })
@@ -73,29 +74,46 @@ describe('J10 datumgräns och aktivering', { timeout: 30_000 }, () => {
       `SELECT to_jsonb(public.gridex_ediel_smode_record_activation_v1($1,$2,'test',$3)) result`, [company, actor, JSON.stringify(body)])
     await expect(record(operatorB, evidence('22222'))).rejects.toThrow('ediel_smode_activation_forbidden')
     await expect(record(platformAdmin, evidence('22222', '2027-03-31'))).rejects.toThrow('ediel_smode_activation_invalid')
-    const missing: Partial<ReturnType<typeof evidence>> = evidence('22222')
-    delete missing.individualTestResultRef
-    await expect(record(platformAdmin, missing)).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, evidence('22222', '2026-12-31', 'P26'))).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), testedAssociationCode: 'E2SE6A' })).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), testedFamilies: ['PRODAT'] })).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), testedMessages: ['Z13', 'Z14', 'Z15'] })).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), testedMessages: 'Z13' })).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), role: 'DDQ' })).rejects.toThrow('ediel_smode_activation_invalid')
+    await expect(record(platformAdmin, { ...evidence('22222'), purpose: 'history' })).rejects.toThrow('ediel_smode_activation_invalid')
+    for (const key of ['individualTestResultRef', 'quarterMeteringRef', 'testedFamilies', 'testedMessages', 'edition']) {
+      const missing = evidence('22222')
+      delete missing[key]
+      await expect(record(platformAdmin, missing)).rejects.toThrow('ediel_smode_activation_invalid')
+    }
     await expect(record(platformAdmin, { ...evidence('22222'), extra: 'x' })).rejects.toThrow('ediel_smode_activation_invalid')
     await expect(record(platformAdmin, evidence('11111'), companyA)).rejects.toThrow('ediel_smode_activation_exists')
     expect(await record(platformAdmin, evidence('22222'))).toMatchObject({ company_id: companyB, effective_from: '2027-04-01' })
   })
 
-  it('förmågeaktiveringen får DGI-rollen endast från gällande bevis från ikraftträdandet', () => {
-    const row = { revoked_at: null, effective_from: '2027-04-01', dgi_ediel_id: '11111' }
-    expect(sModeCapabilityActivation(row, BEFORE).dgiRoleVerified).toBe(false)
-    expect(sModeCapabilityActivation(row, MIDNIGHT).dgiRoleVerified).toBe(true)
-    expect(sModeCapabilityActivation({ ...row, revoked_at: AFTER }, AFTER).dgiRoleVerified).toBe(false)
-    expect(sModeCapabilityActivation({ ...row, effective_from: '2027-05-01' }, AFTER).dgiRoleVerified).toBe(false)
-    expect(sModeCapabilityActivation(null, AFTER).dgiRoleVerified).toBe(false)
-    const policy = (instant: string, activation: { dgiRoleVerified: boolean }) => () => resolveCanonicalEdielPolicy({
-      family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: '2027-04-01', requestedCapability: 'energy_sharing',
-      subtypeOrReasonCode: 'S19', applicationReference: '23-DGI-PRODAT', capabilityActivation: activation,
-    })
-    expect(policy(MIDNIGHT, sModeCapabilityActivation(null, MIDNIGHT))).toThrow(/ediel_energy_sharing_activation_held:activation_evidence_missing/)
-    let error: unknown = null
-    try { policy(MIDNIGHT, sModeCapabilityActivation(row, MIDNIGHT))() } catch (caught) { error = caught }
-    expect(String(error)).not.toMatch(/activation_held/)
+  it('förmågeaktiveringen öppnar endast med bolagets eget gällande P27-bevis från ikraftträdandet', () => {
+    const row = { id: 'act-a', company_id: companyA, environment: 'test', revoked_at: null, effective_from: '2027-04-01', dgi_ediel_id: '11111',
+      role: 'DGI', purpose: 'energy_sharing', quarter_metering_ref: 'kvart', tested_families: ['PRODAT', 'APERAK'], edition: 'P27' as const,
+      tested_messages: ['Z13', 'Z14', 'Z15', 'Z18'],
+      tested_association_code: 'E2SE7A' }
+    const scope = { companyId: companyA, environment: 'test' }
+    const opens = (activation: ReturnType<typeof sModeCapabilityActivation>, instant: string) => {
+      try {
+        resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: stockholmDateForInstant(instant),
+          requestedCapability: 'energy_sharing', capabilityActivation: activation })
+        return true
+      } catch (error) { if (/activation_held/.test(String(error))) return false; return true }
+    }
+    expect(sModeCapabilityActivation(row, BEFORE, scope).dgiRoleVerified).toBe(false)
+    expect(opens(sModeCapabilityActivation(row, BEFORE, scope), BEFORE)).toBe(false)
+    expect(opens(sModeCapabilityActivation(row, MIDNIGHT, scope), MIDNIGHT)).toBe(true)
+    expect(opens(sModeCapabilityActivation(row, AFTER, scope), AFTER)).toBe(true)
+    expect(opens(sModeCapabilityActivation({ ...row, revoked_at: AFTER }, AFTER, scope), AFTER)).toBe(false)
+    expect(opens(sModeCapabilityActivation({ ...row, effective_from: '2027-05-01' }, AFTER, scope), AFTER)).toBe(false)
+    expect(opens(sModeCapabilityActivation(row, AFTER, { companyId: companyB, environment: 'test' }), AFTER)).toBe(false)
+    expect(opens(sModeCapabilityActivation(row, AFTER, { ...scope, environment: 'production' }), AFTER)).toBe(false)
+    expect(opens(sModeCapabilityActivation(null, AFTER, scope), AFTER)).toBe(false)
+    expect(opens(sModeCapabilityActivation({ ...row, edition: 'P26', tested_association_code: 'E2SE6A' }, AFTER, scope), AFTER)).toBe(false)
   })
 })
 

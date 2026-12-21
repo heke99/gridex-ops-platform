@@ -5,7 +5,9 @@
 // datumgränsen, bolagets aktiveringsbevis, bolagstillhörighet, kö och livscykel.
 // Ingenting här ger sändningsrätt eller åtkomst: canSend/grantAccess förblir false.
 import { getRule } from '@/lib/ediel/rules/registry'
-import { EDIEL_ENERGY_SHARING_CAPABILITY, type EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
+import {
+  EDIEL_ENERGY_SHARING_CAPABILITY, edielEnergySharingEvidenceOpens, type EdielCapabilityActivation, type EdielEnergySharingEvidence,
+} from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { CreateEdielOutboxItemInput } from '@/lib/ediel/outbox/createOutboxItem'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -52,13 +54,53 @@ export function selectSharingProfile(code: Code, at: string | Date, purpose: Sha
   return sModeEffectiveAt(at) ? { profile: `${code}S`, transactionType: 'S19' } : null
 }
 
-export type SModeActivationRow = { revoked_at: string | null, effective_from: string, dgi_ediel_id: string }
+/** Rad ur public.ediel_energy_sharing_s_activations (to_jsonb). */
+export type SModeActivationRow = {
+  id: string, company_id: string, environment: string, revoked_at: string | null, effective_from: string, dgi_ediel_id: string,
+  role: string, purpose: string, quarter_metering_ref: string | null, tested_families: readonly string[], tested_messages: readonly string[],
+  edition: 'P26' | 'P27', tested_association_code: string,
+}
 
-/** Förmågans aktivering (futureCapabilityPolicy) får DGI-rollen endast från ett gällande,
- * ej återkallat aktiveringsbevis på eller efter ikraftträdandet. */
-export function sModeCapabilityActivation(row: SModeActivationRow | null, at: string | Date): EdielCapabilityActivation {
-  const day = stockholmDateForInstant(at)
-  return { dgiRoleVerified: Boolean(row && row.revoked_at === null && sModeEffectiveAt(at) && row.effective_from <= day) }
+export function energySharingEvidenceFromRow(row: SModeActivationRow): EdielEnergySharingEvidence {
+  return Object.freeze({
+    activationId: row.id, companyId: row.company_id, environment: row.environment, role: row.role, purpose: row.purpose,
+    quarterMeteringVerified: typeof row.quarter_metering_ref === 'string' && row.quarter_metering_ref.trim().length > 0,
+    testedFamilies: Object.freeze([...(row.tested_families ?? [])]), testedMessages: Object.freeze([...(row.tested_messages ?? [])]),
+    testedAssociationCode: row.tested_association_code,
+    effectiveFrom: row.effective_from, revoked: row.revoked_at !== null,
+  })
+}
+
+type ActivationScope = { companyId: string, environment: string }
+
+/** S-lägets aktivering för förmågespärren: bara bolagets eget P27-bevis från ikraftträdandet.
+ * Spärren prövar därutöver bolag, miljö, roll, ändamål, kvart, prov, version och dag. */
+export function sModeCapabilityActivation(row: SModeActivationRow | null, at: string | Date, scope: ActivationScope): EdielCapabilityActivation {
+  return {
+    dgiRoleVerified: Boolean(row && row.revoked_at === null && row.edition === 'P27' && sModeEffectiveAt(at)),
+    companyId: scope.companyId, environment: scope.environment,
+    evidence: row ? energySharingEvidenceFromRow(row) : null,
+  }
+}
+
+/**
+ * Läser bolagets egna lagrade bevis och väljer det som öppnar spärren vid tidpunkten
+ * (utgåva P26 januari–mars, P27 från april). Inget bevis, annat bolag eller fel version:
+ * dgiRoleVerified=false och spärren förblir stängd.
+ */
+export async function loadEdielCapabilityActivation(rpc: SModeRpc, input: {
+  companyId: string, actorUserId: string, environment: 'test' | 'production', at: string | Date,
+}): Promise<EdielCapabilityActivation> {
+  const rows = await call(rpc, 'gridex_ediel_energy_sharing_activation_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment,
+  }) as unknown as SModeActivationRow[] | null
+  const day = stockholmDateForInstant(input.at)
+  const scope = { companyId: input.companyId, environment: input.environment }
+  for (const row of rows ?? []) {
+    const activation = { dgiRoleVerified: true, ...scope, evidence: energySharingEvidenceFromRow(row) }
+    if (edielEnergySharingEvidenceOpens(activation, day)) return activation
+  }
+  return { dgiRoleVerified: false, ...scope, evidence: null }
 }
 
 export type SModeRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown, error: { message: string } | null }>
@@ -179,7 +221,7 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
   ;(deps.capabilityGate ?? resolveCanonicalEdielPolicy)({
     family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: stockholmDateForInstant(now),
     requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: '23-DGI-PRODAT',
-    capabilityActivation: sModeCapabilityActivation(activation, now),
+    capabilityActivation: sModeCapabilityActivation(activation, now, { companyId: input.companyId, environment: input.environment }),
   })
   const outbox = await deps.createOutboxItem({
     actorUserId: input.actorUserId, message, status: 'queued', priority: 50, lockKey: String(request.queue_key),

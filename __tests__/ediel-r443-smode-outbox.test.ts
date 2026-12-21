@@ -123,7 +123,10 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
       // P 27.A-undertypen S19 finns inte i prodatSubtypeRegistry (P 26.A); spärren godkänner därför inte.
       await expect(handOff(now, String(entry.id), message, gate)).rejects.toThrow('prodat_subtype_unknown:S19')
     }
-    expect(gate.mock.calls[0][0].capabilityActivation).toEqual({ dgiRoleVerified: true })
+    // Spärren får bolagets eget lagrade bevis, inte en flagga.
+    expect(gate.mock.calls[0][0].capabilityActivation).toMatchObject({ dgiRoleVerified: true, companyId: companyA, environment: 'test',
+      evidence: { companyId: companyA, environment: 'test', role: 'DGI', purpose: 'energy_sharing', quarterMeteringVerified: true,
+        testedAssociationCode: 'E2SE7A', effectiveFrom: '2027-04-01', revoked: false } })
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
     expect(await request(entry.id)).toMatchObject({ status: 'ready', sent_at: null, outbox_item_id: null })
     // Utan explicit spärr används samma riktiga spärr.
@@ -136,7 +139,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
   it('utan bolagets aktiveringsbevis avvisar databasen före spärren', async () => {
     await activate(db, companyB, '11111')
     const entry = await ready('H-3', companyB)
-    await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test')) result`, [companyB, platformAdmin])
+    await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test','P27')) result`, [companyB, platformAdmin])
     await expect(handOff(AFTER, String(entry.id), await preparedMessage(db, companyB), approvingGate, companyB))
       .rejects.toThrow('ediel_smode_activation_evidence_missing')
     expect(approvingGate).not.toHaveBeenCalled()
@@ -249,9 +252,11 @@ describe('ikraftträdandedagen', { timeout: 30_000 }, () => {
 
   it.each([['2027-02-01T12:00:00Z', '2027-02-01'], [BEFORE, '2027-03-31']])(
     'mellan lagens dag och trådens dag släpper S-lägets aktivering inte förmågan (%s)', (instant, referenceDate) => {
-      const row = { revoked_at: null, effective_from: '2027-04-01', dgi_ediel_id: '11111' }
+      const row = { id: 'act-a', company_id: companyA, environment: 'test', revoked_at: null, effective_from: '2027-04-01', dgi_ediel_id: '11111',
+        role: 'DGI', purpose: 'energy_sharing', quarter_metering_ref: 'kvart', tested_families: ['PRODAT', 'APERAK'], edition: 'P27' as const,
+        tested_messages: ['Z13', 'Z14', 'Z15', 'Z18'], tested_association_code: 'E2SE7A' }
       expect(() => resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate,
-        requestedCapability: 'energy_sharing', capabilityActivation: sMode.sModeCapabilityActivation(row, instant) }))
+        requestedCapability: 'energy_sharing', capabilityActivation: sMode.sModeCapabilityActivation(row, instant, { companyId: companyA, environment: 'test' }) }))
         .toThrow(/ediel_energy_sharing_activation_held:activation_evidence_missing/)
     })
 })
