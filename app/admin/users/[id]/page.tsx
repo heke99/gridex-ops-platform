@@ -259,6 +259,8 @@ export default async function AdminUserDetailPage({
  <p className="text-sm text-slate-700">{meta.description}</p>
  <p className="text-xs text-slate-700">
  Sparad: {formatDate(override.granted_at)}
+ {override.expires_at ? ` • Gäller till: ${formatDate(override.expires_at)}` : ''}
+ {override.is_effective ? '' : ' • Ej i kraft'}
  {override.reason ? ` • ${override.reason}` : ''}
  </p>
  </div>
