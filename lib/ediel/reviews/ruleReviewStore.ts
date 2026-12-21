@@ -3,6 +3,8 @@
 // utfallet och regelutgåvan. Samma prövning två gånger ändrar ingenting.
 import { manifest } from '@/lib/ediel/rulebook/r443'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { isUuid } from '@/lib/validation/uuid'
 
 /** Regelunderlaget som prövningsfunktionerna är byggda på (R44.3, manifestets SHA-256). */
 export const RULE_REVIEW_EDITION = `R44.3:${manifest.slice(0, 16)}`
@@ -65,4 +67,15 @@ export async function openRuleReviews(ruleIds: readonly string[], subjectTypes: 
     p_company_id: companyId })
   if (error) throw error
   return (data ?? []) as OpenRuleReview[]
+}
+
+/** En prövning i det egna bolaget. */
+export async function readRuleReview(companyId: string, reviewId: string): Promise<OpenRuleReview | null> {
+  if (!isUuid(reviewId)) return null
+  const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews',
+    'id,company_id,environment,rule_id,subject_type,subject_key,metering_point_id,status,input_refs,outcome,documentation,locked_facts,responsible_user_id')
+    .eq('id', reviewId).maybeSingle()
+  if (error) throw error
+  const row = data as unknown as OpenRuleReview | null
+  return row?.company_id === companyId ? row : null
 }

@@ -2,6 +2,21 @@
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
   'B.Q20': 'Uppdrag från elproducent',
+  M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
+  M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
+  M07: 'Åtgärd vid nästa rapporttillfälle', M08: 'Fel i ett tidigare mätvärde', M09: 'Prognos före övertagande', M10: 'Prognos efter leveransstart',
+  M11: 'Preliminära andelstal', M12: 'Slutliga andelstal', M13: 'Rättade slutliga andelstal',
+}
+
+/** Varför prövningen behöver en person. Okända koder visas aldrig. */
+export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  missing: 'Uppgiften har inte kommit.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
+  scope_not_proven: 'Parter eller anläggning är inte styrkta.', visit_and_fuse_missing: 'Fråga nätföretaget om ett felavhjälpande besök krävdes och vilken huvudsäkring som gällde.',
+  availability_not_proven: 'Det framgår inte när värdet blev tillgängligt.', calendar_incomplete: 'Seriens rapportkalender är inte fullständig.',
+  reading_off_cycle: 'Avläsningen gjordes utanför månadsskiftet.', reading_disconnected: 'Anläggningen var frånkopplad.', start_kind_not_proven: 'Det framgår inte om leveransen övertogs eller påbörjades.',
+  share_category_not_proven: 'Det framgår inte om andelstalet gäller förbrukning eller förlust.', preliminary_calculation_time_missing: 'Fråga nätföretaget när den preliminära beräkningen gjordes.',
+  not_before_preliminary_calculation: 'Rättelsen kom inte före den preliminära beräkningen.', detection_date_missing: 'Fråga nätföretaget när felet upptäcktes.',
+  documentation_missing: 'Redovisningen av felet är inte komplett.', manual_handling: 'Ärendet handläggs med nätföretaget.', stopped: 'Mandatet gäller inte.', end_to_be_handled: 'Mandatet gäller inte längre. Hantera avslutet med nätföretaget.',
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -10,6 +25,8 @@ export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {
 
 export const RULE_REVIEW_ERRORS: Readonly<Record<string, string>> = {
   ediel_rule_review_forbidden: 'Du saknar behörighet att ändra prövningen i valt bolag.',
+  ediel_rule_review_invalid: 'Kontrollera uppgifterna och försök igen.',
+  metering_error_report_not_in_company: 'Meddelandet hör inte till valt bolag.',
   ediel_rule_review_not_found: 'Prövningen hittades inte i valt bolag. Ladda om sidan.',
   ediel_rule_review_note_required: 'Skriv vad du har beslutat och varför.',
   ediel_rule_review_reference_required: 'Ange vilket besked beslutet bygger på.',
