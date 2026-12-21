@@ -87,8 +87,8 @@ async function seed(requestedEdielId: string) {
   registerUtiltsIssuer(sql, literal, issuer, ids.actor)
   const receptionActor = await decisionUser(ids.company, ['communication.send'], randomUUID() + 'Aa1!')
   const insertSource = async (transactions: UtiltsAckFixtureTransaction[]) => {
-    const fixture = utiltsErrGatewayFixture({ company: ids.company, receiver: actorEdielId, transactions })
-    const physical = fixture.raw_payload!.replaceAll('91100', issuer).replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
+    const fixture = utiltsErrGatewayFixture({ company: ids.company, receiver: actorEdielId, issuer, transactions })
+    const physical = fixture.raw_payload!.replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
     const { id, raw, parsed } = utiltsNativeSourceFixture(physical, randomUUID())
     const mail = await seedOriginalMailboxNative(sql, literal, { companyId: ids.company, environment: 'test', raw, parsed,
       receivedAt: RECEIVED_AT, smtpFrom: 'native-sc054@example.invalid', senderEmail: 'counterparty@example.invalid' })

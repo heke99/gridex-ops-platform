@@ -91,3 +91,18 @@ it('R21 creating a second prepared Z13 at Stockholm midnight leaves the first ou
       .toEqual([[tenant, 'request-MARCH'], [tenant, 'request-APRIL']])
   } finally { vi.useRealTimers() }
 })
+
+it('R21 verifies each request against its own reporting schedule across the Stockholm edition change', () => {
+  for (const { scope, tx, proof } of requests) {
+    for (const frequency of ['D', 'W', 'M', 'Q', 'Y']) {
+      const matching = { ...proof, schedule: { frequency, product: '8716867000030' } }
+      const proposal = { ...tx, fields: { ...tx.fields, 222: frequency } }
+      expect(reviewSharingProfile(scope, proposal, matching)).toMatchObject({
+        status: 'continue_checks', canSend: false, grantAccess: false, externalCode: null,
+      })
+      expect(reviewSharingProfile(scope, proposal, { ...matching, schedule: undefined })).toMatchObject({
+        status: 'investigate', reason: 'request', canSend: false, grantAccess: false, externalCode: null,
+      })
+    }
+  }
+})

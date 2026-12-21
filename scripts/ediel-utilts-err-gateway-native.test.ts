@@ -98,9 +98,9 @@ async function seed(requestedEdielId: string, transactions: UtiltsAckFixtureTran
   // business consumer retains its WRITE-only permission boundary.
   const receptionActor = await decisionUser(ids.company, ['communication.send'], randomUUID() + 'Aa1!')
   const insertSource = async (ownTransactions: UtiltsAckFixtureTransaction[], transformRaw?: (raw: string) => string) => {
-    const fixture = utiltsErrGatewayFixture({ company: ids.company, receiver: actorEdielId, transactions: ownTransactions })
+    const fixture = utiltsErrGatewayFixture({ company: ids.company, receiver: actorEdielId, issuer, transactions: ownTransactions })
     // Field 203 is unique per issuer over time: each source has its own document number.
-    const physical = fixture.raw_payload!.replaceAll('91100', issuer).replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
+    const physical = fixture.raw_payload!.replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
     const { id, raw, parsed } = utiltsNativeSourceFixture(transformRaw ? transformRaw(physical) : physical, randomUUID())
     const mail = await seedOriginalMailboxNative(sql, literal, { companyId: ids.company, environment: 'test', raw, parsed,
       receivedAt: '2026-10-15T20:00:00Z', smtpFrom: 'native-err@example.invalid', senderEmail: 'counterparty@example.invalid' })
@@ -606,8 +606,8 @@ async function seedSc046(shape: Sc046Shape) {
   const insert = async (label: 'NEWER' | 'OLDER' | 'NEWEST' | 'EQUAL', versionTime: string, quantity: string) => {
     const reference = `SC046-${shape}-${label}`
     const receivedAt = `2026-10-15T20:${label === 'NEWER' ? '00' : label === 'OLDER' ? '01' : label === 'NEWEST' ? '02' : '03'}:00Z`
-    const template = utiltsErrGatewayFixture({ company: f.ids.company, receiver, transactions: [{ reference, outcome: 'accepted' }] })
-    let raw = template.raw_payload!.replaceAll('91100', issuer)
+    const template = utiltsErrGatewayFixture({ company: f.ids.company, receiver, issuer, transactions: [{ reference, outcome: 'accepted' }] })
+    let raw = template.raw_payload!
       .replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
       .replace('DTM+597:202607010020:203', `DTM+${shape === 'E66-512' ? '597' : '368'}:${versionTime}:203`)
       .replace('QTY+136:500', `QTY+136:${quantity}`)
