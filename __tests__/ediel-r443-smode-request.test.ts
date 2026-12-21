@@ -27,7 +27,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
-  await db.exec(`DELETE FROM public.ediel_energy_sharing_s_events;
+  await db.exec(`DELETE FROM public.ediel_energy_sharing_s_events; DELETE FROM public.ediel_energy_sharing_s_relations;
     DELETE FROM public.ediel_energy_sharing_s_requests; DELETE FROM public.ediel_energy_sharing_s_activations;`)
   await activate(db, companyA, '11111')
 })
@@ -52,6 +52,8 @@ describe('J10 datumgräns och aktivering', () => {
   it('före 2027-04-01 00:00 avvisas varje kommando även med aktiveringsbevis och ingenting skrivs', async () => {
     await expect(prepare(db, BEFORE, z13s('REF-1', '202704010000'))).rejects.toThrow('ediel_smode_before_effective_date')
     await expect(releaseHolds(db, BEFORE)).rejects.toThrow('ediel_smode_before_effective_date')
+    await expect(at(db, BEFORE, `SELECT public.gridex_ediel_smode_record_response_v1($1,$2,'test','Z14S','src',$3) result`,
+      [companyA, operatorA, JSON.stringify({ 226: 'REF-1' })])).rejects.toThrow('ediel_smode_before_effective_date')
     expect(await rows(db, 'ediel_energy_sharing_s_requests')).toHaveLength(0)
     const created = await prepare(db, MIDNIGHT, z13s('REF-1', '202704010000'))
     expect(created.result).toBe('created')
@@ -62,6 +64,7 @@ describe('J10 datumgräns och aktivering', () => {
     await expect(prepare(db, AFTER, z13s('B-1'), companyB, operatorB, caseB)).rejects.toThrow('ediel_smode_activation_evidence_missing')
     await at(db, AFTER, `SELECT to_jsonb(public.gridex_ediel_smode_revoke_activation_v1($1,$2,'test')) result`, [companyA, platformAdmin])
     await expect(prepare(db, AFTER, z13s('A-1'))).rejects.toThrow('ediel_smode_activation_evidence_missing')
+    expect(await at(db, AFTER, `SELECT public.gridex_ediel_smode_relation_current_v1($1,'test','x') result`, [companyA])).toBe(false)
   })
 
   it('aktiveringsbeviset kräver plattformsadministratör, varje referens och tidigast 2027-04-01', async () => {
@@ -118,6 +121,12 @@ describe('J10/D43.6 operativt profilval', () => {
     await expect(markSent(db, AFTER, String(retro.id))).rejects.toThrow('ediel_smode_request_not_ready')
     const prospective = request(await prepare(db, AFTER, z13s('S-NEW', '202704030000')))
     expect(prospective.status).toBe('ready')
+    // En Z14S mot historikreferensen har inget S-underlag.
+    await markSent(db, AFTER, String(prospective.id))
+    const z14 = await at<Row>(db, AFTER, `SELECT public.gridex_ediel_smode_record_response_v1($1,$2,'test','Z14S','vh-svar',$3) result`,
+      [companyA, operatorA, JSON.stringify({ 207: '22222', 208: '11111', 223: 'S19', 226: 'VH-1' })])
+    expect(z14).toMatchObject({ result: 'investigate', reason: 'no_matching_request', grantAccess: false })
+    expect(await rows(db, 'ediel_energy_sharing_s_relations')).toHaveLength(0)
   })
 })
 
@@ -191,6 +200,15 @@ describe('R21 två utgåvor vid svensk midnatt, köposter och 21-dagarsspärr', 
     expect(await releaseHolds(db, '2027-04-21T22:00:00Z')).toBe(1) // 00:00 CEST 22 april
     expect(request(await markSent(db, '2027-04-21T22:00:00Z', String(repeat.id))).status).toBe('sent')
   })
+
+  it('en godkänd tidigare begäran spärrar inte en ny', async () => {
+    const first = request(await prepare(db, MIDNIGHT, z13s('G-1', '202704010000')))
+    await markSent(db, MIDNIGHT, String(first.id))
+    await at(db, AFTER, `SELECT public.gridex_ediel_smode_record_response_v1($1,$2,'test','Z14S','svar-g1',$3) result`, [companyA, operatorA,
+      JSON.stringify({ 207: '22222', 208: '11111', 209: '735999999999999001', 217: 'Z04', 222: 'W', 223: 'S19', 226: 'G-1', 260: 'AAA',
+        302: '202704010000', 322: 'A74', 323: 'B71', 325: 'right-g1', 326: '202704020900', 506: '8716867000030', 508: '15:806', 513: 'E17' })])
+    expect(request(await prepare(db, AFTER, z13s('G-2', '202704030000'))).status).toBe('ready')
+  })
 })
 
 describe('tenant-isolering, klassning och funktionsgränser', () => {
@@ -214,14 +232,14 @@ describe('tenant-isolering, klassning och funktionsgränser', () => {
   })
 
   it('alla nya tabeller är klassade som tenant med company_id NOT NULL, RLS och restriktivt bolagsskydd', async () => {
-    const tables = ['ediel_energy_sharing_s_activations', 'ediel_energy_sharing_s_requests', 'ediel_energy_sharing_s_events']
+    const tables = ['ediel_energy_sharing_s_activations', 'ediel_energy_sharing_s_requests', 'ediel_energy_sharing_s_events', 'ediel_energy_sharing_s_relations']
     const { rows: classified } = await db.query<Row>(`SELECT table_name, kind FROM public.platform_table_classification WHERE table_name = ANY($1) ORDER BY 1`, [tables])
     expect(classified).toEqual([...tables].sort().map(table_name => ({ table_name, kind: 'tenant' })))
     const { rows: meta } = await db.query<Row>(`SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, a.attnotnull,
         EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive AND p.polcmd = '*'
           AND pg_get_expr(p.polqual, p.polrelid) LIKE '%company_id%') AS guarded
       FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'company_id' WHERE c.relname = ANY($1)`, [tables])
-    expect(meta).toHaveLength(3)
+    expect(meta).toHaveLength(4)
     for (const row of meta) expect(row).toMatchObject({ relrowsecurity: true, relforcerowsecurity: true, attnotnull: true, guarded: true })
   })
 
@@ -229,7 +247,7 @@ describe('tenant-isolering, klassning och funktionsgränser', () => {
     const { rows: functions } = await db.query<Row>(`SELECT p.oid::regprocedure::text AS signature, p.prosecdef, p.proconfig,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth
       FROM pg_proc p WHERE p.proname LIKE 'gridex_ediel_smode_%'`)
-    expect(functions.length).toBeGreaterThanOrEqual(9)
+    expect(functions.length).toBeGreaterThanOrEqual(13)
     for (const fn of functions) {
       expect(fn.proconfig).toEqual(['search_path=""'])
       expect(fn).toMatchObject({ anon: false, auth: false })

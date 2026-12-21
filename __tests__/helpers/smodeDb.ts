@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 export type Row = Record<string, unknown>
 export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100000_ediel_smode_request_ledger.sql',
+  'supabase/migrations/20261222100100_ediel_smode_responses.sql',
 ] as const
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
