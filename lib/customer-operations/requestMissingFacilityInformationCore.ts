@@ -78,6 +78,9 @@ export type RequestMissingFacilityInformationInput = {
   companyId: string
   customerId: string
   siteId: string
+  // The contract the caller works for. Stored on the request after it is proven to belong
+  // to this company, customer and facility, so the answer continues with that contract.
+  contractId?: string | null
   actorUserId?: string | null
   source?: string | null
   requestType?: string
@@ -604,6 +607,25 @@ async function markRequestNeedsReview(input: {
   }
 }
 
+/** True when the contract belongs to exactly this company, customer and facility. */
+async function contractBelongsToSite(input: { companyId: string; customerId: string; siteId: string; contractId: string }): Promise<boolean> {
+  const { data, error } = await tenantSelect(input.companyId, 'customer_contracts', 'id,customer_id,customer_site_id,site_id')
+    .eq('customer_id', input.customerId).eq('id', input.contractId).maybeSingle()
+  if (error) throw error
+  const row = data as unknown as JsonRecord | null
+  if (!row) return false
+  const sites = [clean(row.customer_site_id), clean(row.site_id)].filter((value): value is string => value !== null)
+  return sites.length > 0 && sites.every((site) => site.toLowerCase() === input.siteId.toLowerCase())
+}
+
+/** Records the contract on a reused request that has none; a stored contract is never replaced. */
+async function bindRequestContract(input: { companyId: string; customerId: string; siteId: string; requestId: string; contractId: string }) {
+  const { error } = await tenantUpdate(input.companyId, 'grid_owner_information_requests', { customer_contract_id: input.contractId })
+    .eq('id', input.requestId).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
+    .is('customer_contract_id', null).select('id')
+  if (error) throw error
+}
+
 export async function requestMissingFacilityInformation(
   input: RequestMissingFacilityInformationInput,
 ): Promise<RequestMissingFacilityInformationResult> {
@@ -626,6 +648,11 @@ export async function requestMissingFacilityInformation(
     nextAction: { code, message },
     blockers: [{ code, message }],
   })
+
+  const contractId = clean(input.contractId)
+  if (contractId && !await contractBelongsToSite({ ...input, contractId })) {
+    return blocked('blocked', 'contract_not_found_for_site', 'Avtalet hör inte till kunden och anläggningen. Kontrollera avtalet innan uppgifter begärs.')
+  }
 
   // Configuration blockers (missing POA/contact/mailbox) are persisted as
   // request rows so the API/UI always receives a request_id and the blocker is
@@ -650,6 +677,7 @@ export async function requestMissingFacilityInformation(
           company_id: input.companyId,
           customer_id: input.customerId,
           customer_site_id: input.siteId,
+          ...(contractId ? { customer_contract_id: contractId } : {}),
           grid_owner_id: input2.gridOwnerId,
           grid_area_code: input2.gridAreaCode,
           price_area: input2.priceArea ?? null,
@@ -706,6 +734,7 @@ export async function requestMissingFacilityInformation(
       if (!blockedUpdate.data?.length) throw new Error('Blockerad nätägarbegäran kunde inte uppdateras för rätt tenant.')
     }
     const requestId = request ? String(request.id) : null
+    if (requestId && contractId && !clean(request?.customer_contract_id)) await bindRequestContract({ ...input, requestId, contractId })
     let caseReference = request ? clean(request.case_reference) : null
     if (requestId && !caseReference) {
       caseReference = caseReferenceFor(requestId)
@@ -876,6 +905,7 @@ export async function requestMissingFacilityInformation(
       company_id: input.companyId,
       customer_id: input.customerId,
       customer_site_id: input.siteId,
+      ...(contractId ? { customer_contract_id: contractId } : {}),
       grid_owner_id: gridOwnerId,
       grid_area_code: clean(site.grid_area_code),
       price_area: requestPriceArea,
@@ -934,6 +964,7 @@ export async function requestMissingFacilityInformation(
       blockers: [{ code: 'counterparty_reply_requires_review', message }] }
   }
   const requestId = String(request.id)
+  if (contractId && !clean(request.customer_contract_id)) await bindRequestContract({ ...input, requestId, contractId })
   let caseReference = clean(request.case_reference)
   if (!caseReference) {
     caseReference = caseReferenceFor(requestId)
