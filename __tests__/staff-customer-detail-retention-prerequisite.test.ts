@@ -113,6 +113,12 @@ beforeEach(() => {
       const result = await db.query<{ result: unknown }>(`SELECT public.${rpcName}($1::uuid,$2::uuid,$3::int) AS result`, [args.p_company_id, args.p_customer_id, args.p_limit])
       return json(result.rows[0].result)
     }
+    // R19: the company's own register of restricted customers, read before the customer row.
+    if (endpoint === 'customer_protected_identities') {
+      expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
+      expect(url.searchParams.get('select')).toBe('customer_id')
+      return json([])
+    }
     const columns = tables[endpoint]
     if (request.method !== 'GET' || !columns) throw new Error(`Unexpected SDK request: ${request.method} ${url.pathname}`)
     const projection = url.searchParams.get('select')!.split(',')

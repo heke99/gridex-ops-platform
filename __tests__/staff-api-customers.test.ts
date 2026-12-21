@@ -17,7 +17,7 @@ beforeEach(() => {
   rpc.mockResolvedValue({ data: ID, error: null })
   select.mockImplementation((companyId: string, table: string) => {
     const q: Record<string, unknown> = {}
-    for (const name of ['eq', 'order', 'limit']) q[name] = () => q
+    for (const name of ['eq', 'order', 'limit', 'is']) q[name] = () => q
     q.maybeSingle = async () => ({ data: table === 'customers' && companyId === A ? row : null, error: null })
     q.then = (resolve: (v: unknown) => unknown) => resolve({ data: [], error: null })
     return q
@@ -80,7 +80,7 @@ describe('customer detail ownership for staff', () => {
   it('bounds initial customer children explicitly and reports overflow instead of Data API truncation', async () => {
     select.mockImplementation((_companyId: string, table: string) => {
       const q: Record<string, unknown> = {}
-      for (const name of ['eq', 'order', 'limit']) q[name] = () => q
+      for (const name of ['eq', 'order', 'limit', 'is']) q[name] = () => q
       q.maybeSingle = async () => ({ data: row, error: null })
       q.then = (resolve: (value: unknown) => unknown) => resolve({ data: Array.from({ length: 101 }, (_, i) => ({ id: `${table}-${i}` })), error: null })
       return q

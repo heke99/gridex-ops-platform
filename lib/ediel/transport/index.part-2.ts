@@ -289,7 +289,7 @@ function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: R
 
 // The ordinary SE1/SE2 basis can remain unchanged when protection is
 // activated after queueing. Read only presence, scoped by the bound source.
-async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValidationContext): Promise<void> {
+async function assertOrdinaryExportStillAllowed(context: Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'>): Promise<void> {
   type ProtectionQuery = {
     eq(column: 'customer_id', value: string): ProtectionQuery
     is(column: 'revoked_at', value: null): ProtectionQuery
@@ -302,6 +302,14 @@ async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValid
   }
 }
 
+// R19. Z13, Z18 and the AI list also carry the ordinary number, name and address
+// but have no masterdata context. The message's own customer decides the hold.
+function endUserMessageCustomer(message: EdielMessageRow): Pick<CustomerMasterdataValidationContext, 'companyId' | 'customerId'> | null {
+  const carriesEndUser = message.message_family === 'PRODAT' ? ['Z13', 'Z18'].includes(String(message.message_code))
+    : ['AI_LIST', 'BI_LIST'].includes(String(message.message_family))
+  return carriesEndUser && message.company_id && message.customer_id
+    ? { companyId: message.company_id, customerId: message.customer_id } : null
+}
 
 export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
   if (!message.company_id) throw new Error('ediel_transport_company_required')
@@ -407,7 +415,8 @@ export async function sendEdielMessageViaSmtp(
     }
   }
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
-  if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+  const protectedCustomer = customerMasterdataContext ?? endUserMessageCustomer(message)
+  if (protectedCustomer) await assertOrdinaryExportStillAllowed(protectedCustomer)
   await checkZ01?.()
   await checkZ03?.()
   await assertBrpChangeSendSource(message, actorUserId)
@@ -729,7 +738,7 @@ export async function sendEdielMessageViaSmtp(
             throw new Error('utilts_e73_agreement_required')
           }
         }
-        if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
+        if (protectedCustomer) await assertOrdinaryExportStillAllowed(protectedCustomer)
         await checkZ01?.()
         await checkZ03?.()
         await assertStillCurrent?.()

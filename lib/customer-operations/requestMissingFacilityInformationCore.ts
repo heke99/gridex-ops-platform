@@ -882,7 +882,8 @@ export async function requestMissingFacilityInformation(
       customerId: input.customerId,
       siteId: input.siteId,
       status: 'needs_review',
-      nextAction: 'Skyddad identitet. Hantera begäran manuellt.',
+      // The text is shown to ordinary staff and must not say why.
+      nextAction: 'Begäran kräver behörig handläggare.',
       actorUserId: input.actorUserId,
     })
     return {
@@ -892,8 +893,8 @@ export async function requestMissingFacilityInformation(
       channel: 'manual_email',
       emailOutboxId: null,
       poaId: clean(poa.id),
-      nextAction: { code: 'protected_identity_manual_review', message: 'Skyddad identitet. Begäran måste hanteras manuellt.' },
-      blockers: [{ code: 'protected_identity', message: 'Skyddad identitet kräver manuell granskning.' }],
+      nextAction: { code: 'authorised_handler_required', message: 'Begäran kräver behörig handläggare.' },
+      blockers: [{ code: 'authorised_handler_required', message: 'Begäran kräver behörig handläggare.' }],
     }
   }
 

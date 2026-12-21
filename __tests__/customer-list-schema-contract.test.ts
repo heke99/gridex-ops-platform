@@ -16,6 +16,7 @@ vi.mock('@/lib/supabase/service', () => {
     eq(column: string, value: unknown) { this.call.eq.push([column, value]); return this }
     in(column: string, values: readonly unknown[]) { this.call.inside.push([column, values]); return this }
     not() { return this }
+    is() { return this }
     or() { return this }
     order() { return this }
     range(first: number, last: number) { this.first = first; this.last = last; return this }

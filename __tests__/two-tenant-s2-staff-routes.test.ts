@@ -39,6 +39,7 @@ function from(table: string) {
     in: (key: string, expected: unknown[]) => { filters.push(row => expected.includes(read(row, key))); return api },
     like: (key: string, pattern: string) => { filters.push(row => String(row[key]).startsWith(pattern.slice(0, -1).replace(/\\_/g, '_'))); return api },
     order: () => api,
+    is: () => api,
     limit: () => api,
     maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
     then: (resolve: (result: { data: Row[]; error: null }) => unknown) => resolve({ data: rows(), error: null }),

@@ -223,6 +223,7 @@ describe('contract-dependent list filters require a complete read', () => {
       if (name === '@/lib/supabase/tenantQuery') return { tenantSelect: (_company: string, table: string) => service.from(table) }
       if (name === '@/lib/supabase/tenantDb') return { tenantDb: () => ({ unscoped: () => service }) }
       if (name === '@/lib/tenant/scope') return { isMissingRelationError: () => false }
+      if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerIds: async () => new Set<string>(), restrictCustomerRow: (row: unknown) => row }
       throw Error('unexpected_component_dependency')
     }, fixtureModule, fixtureModule.exports)
     const api = fixtureModule.exports as { listCustomersPage: (options: Record<string, unknown>) => Promise<{ rows: Array<{ contract_count: number | null }>; total: number }> }

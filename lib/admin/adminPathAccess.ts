@@ -87,6 +87,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/customers/duplicates': key('customers.list'),
   '/admin/customers/imports': anyOf('customers.write', 'customers.read', 'masterdata.read'),
   '/admin/customers/intake': key('customers.intake'),
+  '/admin/customers/protected': allOf('customers.protected_identity.manage'),
   '/admin/customers/segments': key('customers.segments'),
   '/admin/customers/tenant-test': platform,
   '/admin/data-quality': key('operations.integrity'),
