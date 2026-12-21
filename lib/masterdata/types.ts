@@ -14,7 +14,10 @@ export type MeteringPointStatus =
   | "draft"
   | "active"
   | "pending_validation"
+  // Uppgift från bolagets API som inte är verifierad (tenantSync).
+  | "pending_verification"
   | "inactive"
+  | "ended"
   | "closed";
 
 export type MeasurementType = "consumption" | "production" | "mixed";

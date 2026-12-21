@@ -57,6 +57,8 @@ function lifecycleDecisionTypeForTask(taskType: string | null | undefined): Life
 export const OPEN_SUPPLIER_SWITCH_STATUSES: SupplierSwitchRequestStatus[] = [
   'draft',
   'queued',
+  // Z03 är renderat och bundet till bytet; indexen för öppna byten räknar det som öppet.
+  'prepared',
   'submitted',
   'accepted',
   'cancellation_requested',
