@@ -75619,6 +75619,48 @@ end;
 $$;
 
 --
+-- Name: gridex_approve_grid_owner_termination_notice_channel_v1(uuid, text, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  v_address text := btrim(coalesce(p_address, ''));
+  v_evidence text := btrim(coalesce(p_evidence_reference, ''));
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
+  internal_queue constant text :=
+    '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_grid_owner_id IS NULL OR p_channel_type IS NULL OR p_channel_type NOT IN ('email','portal','other')
+     OR v_address = '' OR length(v_address) > 320 OR v_evidence = '' OR length(v_evidence) > 500
+     OR (p_channel_type = 'email' AND v_address !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$')
+     OR lower(v_address) ~ internal_queue THEN
+    RAISE EXCEPTION 'termination_notice_channel_invalid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.grid_owners g WHERE g.id = p_grid_owner_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_grid_owner_unknown' USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO approved FROM public.grid_owner_termination_notice_channels c
+    WHERE c.grid_owner_id = p_grid_owner_id AND c.channel_type = p_channel_type AND lower(c.address) = lower(v_address)
+      AND c.revoked_at IS NULL;
+  IF FOUND THEN
+    RETURN jsonb_build_object('result', 'existing', 'channel', to_jsonb(approved));
+  END IF;
+  INSERT INTO public.grid_owner_termination_notice_channels (
+    grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at
+  ) VALUES (p_grid_owner_id, p_channel_type, v_address, v_evidence, p_actor_user_id, now())
+  RETURNING * INTO approved;
+  RETURN jsonb_build_object('result', 'created', 'channel', to_jsonb(approved));
+END;
+$_$;
+
+--
 -- Name: gridex_approve_invoice_export_item_v1(uuid, uuid, uuid, jsonb, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -84602,9 +84644,12 @@ CREATE FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id u
 DECLARE
   task public.customer_operation_tasks%ROWTYPE;
   recipient text := btrim(coalesce(p_recipient_ediel_id, ''));
+  channel_key text := lower(btrim(coalesce(p_channel, '')));
   expected text;
+  owner_id uuid;
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
   on_time boolean;
-  -- Bara uttryckliga interna köbesked; ingen lista över godkända kanaler (ägarbeslut).
+  -- Uttryckliga interna köbesked är aldrig ett leveransbevis.
   internal_queue constant text :=
     '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
 BEGIN
@@ -84650,14 +84695,39 @@ BEGIN
   IF recipient IS DISTINCT FROM expected THEN
     RAISE EXCEPTION 'termination_notice_wrong_recipient' USING ERRCODE = '22023';
   END IF;
+  IF channel_key <> 'ediel' THEN
+    IF channel_key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+    IF task.metadata->>'gridOwnerId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      owner_id := (task.metadata->>'gridOwnerId')::uuid;
+    ELSE
+      SELECT g.id INTO owner_id FROM public.metering_points mp
+        JOIN public.grid_owners g ON g.id = mp.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+        WHERE mp.company_id = p_company_id AND mp.id = task.metering_point_id;
+    END IF;
+    -- Godkänd för exakt uppgiftens systemansvariga (gemensam eller i samma bolag) och
+    -- gällande vid anmälningstiden.
+    SELECT c.* INTO approved FROM public.grid_owner_termination_notice_channels c
+      JOIN public.grid_owners g ON g.id = c.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+      WHERE c.id = channel_key::uuid AND c.grid_owner_id = owner_id
+        AND c.approved_at <= p_notified_at AND (c.revoked_at IS NULL OR c.revoked_at > p_notified_at);
+    IF owner_id IS NULL OR NOT FOUND THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+  END IF;
   on_time := date_trunc('milliseconds', p_notified_at) <= task.due_at;
   UPDATE public.customer_operation_tasks t
     SET status = 'completed', resolved_at = p_recorded_at, updated_at = p_recorded_at, updated_by = p_actor_user_id,
-        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,'channel',btrim(p_channel),
+        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,
+          'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,
+          'channelId',approved.id,'channelAddress',approved.address,'channelApprovedAt',approved.approved_at,
+          'channelApprovedBy',approved.approved_by,'channelEvidenceReference',approved.evidence_reference,
           'receiptReference',btrim(p_receipt_reference),'recipientEdielId',recipient,'onTime',on_time,
           'recordedAt',p_recorded_at,'recordedBy',p_actor_user_id)
     WHERE t.company_id = p_company_id AND t.id = task.id;
-  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time);
+  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time,
+    'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,'channelId',approved.id);
 END;
 $_$;
 
@@ -130813,7 +130883,7 @@ BEGIN
   ) VALUES (
     p_company_id, contract.customer_id, point.site_id, point.id, 'grid_termination_notice', 'open', 'urgent',
     'Anmäl leverantörens uppsägning till systemansvarig i dag – mottagningsvägen är inte verifierad',
-    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid. Registrera mottagare, faktisk kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
+    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid via Ediel eller en kanal som godkänts för nätägaren. Registrera mottagare, kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
       contract.id, to_char(p_terminated_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
       to_char(p_registered_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
       coalesce(owner_name, 'systemansvarig saknas'), coalesce(owner_ediel, 'saknas'),
@@ -136684,6 +136754,31 @@ BEGIN
       'operation', e.operation, 'ground', e.ground));
   RETURN jsonb_build_object('exceptionId', e.id, 'revoked', true);
 END $$;
+
+--
+-- Name: gridex_revoke_grid_owner_termination_notice_channel_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  revoked public.grid_owner_termination_notice_channels%ROWTYPE;
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.grid_owner_termination_notice_channels c
+    SET revoked_at = greatest(now(), c.approved_at), revoked_by = p_actor_user_id
+    WHERE c.id = p_channel_id AND c.grid_owner_id = p_grid_owner_id AND c.revoked_at IS NULL
+    RETURNING * INTO revoked;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN to_jsonb(revoked);
+END;
+$$;
 
 --
 -- Name: gridex_revoke_invoice_due_day_deviation_v1(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -171766,6 +171861,27 @@ CREATE TABLE public.grid_owner_monthly_metrics (
 );
 
 --
+-- Name: grid_owner_termination_notice_channels; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grid_owner_termination_notice_channels (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    grid_owner_id uuid NOT NULL,
+    channel_type text NOT NULL,
+    address text NOT NULL,
+    evidence_reference text NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone NOT NULL,
+    revoked_by uuid,
+    revoked_at timestamp with time zone,
+    CONSTRAINT grid_owner_termination_notice_channels_address_check CHECK (((address = btrim(address)) AND ((length(address) >= 1) AND (length(address) <= 320)))),
+    CONSTRAINT grid_owner_termination_notice_channels_email_check CHECK (((channel_type <> 'email'::text) OR (address ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'::text))),
+    CONSTRAINT grid_owner_termination_notice_channels_evidence_check CHECK (((evidence_reference = btrim(evidence_reference)) AND ((length(evidence_reference) >= 1) AND (length(evidence_reference) <= 500)))),
+    CONSTRAINT grid_owner_termination_notice_channels_revocation_check CHECK ((((revoked_at IS NULL) = (revoked_by IS NULL)) AND ((revoked_at IS NULL) OR (revoked_at >= approved_at)))),
+    CONSTRAINT grid_owner_termination_notice_channels_type_check CHECK ((channel_type = ANY (ARRAY['email'::text, 'portal'::text, 'other'::text])))
+);
+
+--
 -- Name: grid_owner_verification_reviews; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -189328,6 +189444,13 @@ ALTER TABLE ONLY public.grid_owner_monthly_metrics
     ADD CONSTRAINT grid_owner_monthly_metrics_pkey PRIMARY KEY (id);
 
 --
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grid_owner_termination_notice_channels
+    ADD CONSTRAINT grid_owner_termination_notice_channels_pkey PRIMARY KEY (id);
+
+--
 -- Name: grid_owner_verification_reviews grid_owner_verification_reviews_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -195838,6 +195961,12 @@ COMMENT ON INDEX public.grid_owner_information_requests_work_queue_idx IS 'Speed
 --
 
 CREATE UNIQUE INDEX grid_owner_monthly_metrics_company_owner_month_uidx ON public.grid_owner_monthly_metrics USING btree (company_id, COALESCE(grid_owner_id, '00000000-0000-0000-0000-000000000000'::uuid), month);
+
+--
+-- Name: grid_owner_termination_notice_channels_active_uidx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX grid_owner_termination_notice_channels_active_uidx ON public.grid_owner_termination_notice_channels USING btree (grid_owner_id, channel_type, lower(address)) WHERE (revoked_at IS NULL);
 
 --
 -- Name: grid_owner_verification_reviews_grid_owner_issue_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -227229,6 +227358,13 @@ ALTER TABLE ONLY public.grid_owner_monthly_metrics
     ADD CONSTRAINT grid_owner_monthly_metrics_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 --
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_grid_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grid_owner_termination_notice_channels
+    ADD CONSTRAINT grid_owner_termination_notice_channels_grid_owner_id_fkey FOREIGN KEY (grid_owner_id) REFERENCES public.grid_owners(id) ON DELETE RESTRICT;
+
+--
 -- Name: grid_owner_verification_reviews grid_owner_verification_reviews_grid_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -237074,6 +237210,18 @@ ALTER TABLE public.grid_owner_information_requests ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.grid_owner_monthly_metrics ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: grid_owner_termination_notice_channels; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.grid_owner_termination_notice_channels ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_platform_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY grid_owner_termination_notice_channels_platform_read ON public.grid_owner_termination_notice_channels FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: grid_owner_verification_reviews; Type: ROW SECURITY; Schema: public; Owner: -
@@ -265347,6 +265495,13 @@ REVOKE ALL ON FUNCTION public.gridex_approve_first_production_send(p_company_id 
 GRANT ALL ON FUNCTION public.gridex_approve_first_production_send(p_company_id uuid, p_actor_setting_id uuid, p_actor_user_id uuid, p_reason text) TO service_role;
 
 --
+-- Name: FUNCTION gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_approve_invoice_export_item_v1(p_company_id uuid, p_export_item_id uuid, p_actor_user_id uuid, p_expected_context jsonb, p_review_hash text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -272046,6 +272201,13 @@ REVOKE ALL ON FUNCTION public.gridex_revoke_customer_restriction_exception_v1(p_
 GRANT ALL ON FUNCTION public.gridex_revoke_customer_restriction_exception_v1(p_company_id uuid, p_exception_id uuid, p_actor_user_id uuid, p_reason text) TO service_role;
 
 --
+-- Name: FUNCTION gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_revoke_invoice_due_day_deviation_v1(p_company_id uuid, p_actor_user_id uuid, p_deviation_id uuid, p_reason text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -276480,6 +276642,13 @@ GRANT ALL ON TABLE public.grid_owner_information_requests TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_monthly_metrics TO service_role;
+
+--
+-- Name: TABLE grid_owner_termination_notice_channels; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO authenticated;
+GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO service_role;
 
 --
 -- Name: TABLE grid_owner_verification_reviews; Type: ACL; Schema: public; Owner: -

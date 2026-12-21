@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T12:26:16.974266+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50798149304",
-  "sha256": "1dca1daf4b0e10a01bf42c61a21209054f8591a89fb0b5d0affd76c91478f669",
-  "latest_migration": "20261221300000_ediel_g03_permission_end_read_fence.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 G03 fences beneficiary series reads at the Z15 permission end; T26 anchors the grid notice to the supplier termination with withdrawal recording and notice completion v2.",
+  "generated_at": "2026-12-21T13:49:28.013367+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50814211965",
+  "sha256": "07692684b1d05e63969239e2e44fdcf2ce2983d52a97584665f27c2e0d372126",
+  "latest_migration": "20261221400400_prod_schema_convergence_functions.sql",
+  "latest_migration_schema_effect": "Production schema convergence 20261221400000..400400 is a guarded no-op in clean replay; Ediel R44.3 T26 adds approved grid owner termination notice channels and requires ediel or an approved channel for notice completion v2.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "dd1b1831d14533d971006a3bc8d6b3ff39304ac6",
-    "source_tree": "ed9337de74e010d904ad8b4480a00fc4105537f0",
+    "source_head": "7048ed7c5d90509ec8714a6510bfa381d56da976",
+    "source_tree": "a4a00e4f1ab52dc5eec58335d311d285b56d6829",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50798149304,
-    "workflow_job_id": 156765157356,
+    "workflow_run_id": 50814211965,
+    "workflow_job_id": 156819871013,
     "attempt": 1,
-    "artifact_id": 17438031766,
-    "artifact_name": "staff-schema-capture-dd1b1831d14533d971006a3bc8d6b3ff39304ac6",
-    "artifact_archive_sha256": "dfc0da7bdf73d5b264e67c07a6f005880f3d65ec5f9a6cbde33a5387e05960bb",
-    "artifact_archive_bytes": 2462016,
-    "capture_receipt_sha256": "e0ea74d9f551e11337c646a64b054098c964c61d96323a3a2b9cb838860933f1",
+    "artifact_id": 17444720015,
+    "artifact_name": "staff-schema-capture-7048ed7c5d90509ec8714a6510bfa381d56da976",
+    "artifact_archive_sha256": "325d2cde74e9546db3d2267c59b48bec6fcb8b1b5f787416080a6647f95ec2c0",
+    "artifact_archive_bytes": 2463581,
+    "capture_receipt_sha256": "c67a8d44174e12be89b4d1b62dbdcbf1455093f81d0038ba4345ee8b7077f6e2",
     "raw_output_sha256": {
-      "schema.sql": "226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131",
-      "database.types.ts": "1dca1daf4b0e10a01bf42c61a21209054f8591a89fb0b5d0affd76c91478f669",
-      "schema.fingerprint.json": "e58f8d2b45ad6b9eb3e4aaffc8740d3a5b6b9a6424565e5c49d2ed619249a118"
+      "schema.sql": "b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404",
+      "database.types.ts": "07692684b1d05e63969239e2e44fdcf2ce2983d52a97584665f27c2e0d372126",
+      "schema.fingerprint.json": "e64bf806eab74c17024653990628c4e577cbd680c36670892b5991b7b178afc1"
     },
-    "schema_fingerprint": "051a17a0bddbe5ad430412f1ce8453319bbd20cc0ada48abe81cbcd6f6d6ce2f",
-    "actual_capture_completed_at": "2026-12-21T12:26:16.974266+00:00",
+    "schema_fingerprint": "03b5b2c80a2828b0162bdd9c6e17e450cdc9540e254347e065bd6788110112f7",
+    "actual_capture_completed_at": "2026-12-21T13:49:28.013367+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1940,
-      "sha256": "861e30f35da91bdd2b18350ed41832ed18057b1f9afb70a6c5a42d716b3f7b02"
+      "count": 1945,
+      "sha256": "02634f34eddc843640491428c8501132b9b48e94bdafdc6888db308ce08bdb0d"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
