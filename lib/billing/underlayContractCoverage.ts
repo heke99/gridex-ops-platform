@@ -1,6 +1,7 @@
 // Contract coverage and fixed-price binding rules for billing underlays (split from underlayEngine.ts).
 import { hasContractStartDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { contractBindingEndsOn } from "@/lib/customer-contracts/contractTerm";
+import { contractDocumentMixShares } from "@/lib/customer-contracts/documentProduct";
 import { addDays, instantMicros, localDateBoundary, object, text, type JsonRecord } from "./underlayIntervals";
 
 export function lastIncludedBillingDate(exclusiveEnd: string): string {
@@ -59,12 +60,21 @@ export function contractCoversSegment(
   return true;
 }
 
+function hasFixedShare(snapshot: JsonRecord | null): boolean {
+  if (!snapshot) return false;
+  // The agreed shares, and the base components the price resolver bills from.
+  return [snapshot, { base_price_components_snapshot: snapshot.base_price_components_snapshot }]
+    .some((source) => (contractDocumentMixShares(source).fixedPercent ?? 0) > 0);
+}
+
 /**
  * OPS-1811B-17 (owner decision): a fixed price applies unchanged during the
  * binding period only. A price version that took effect before the binding end
  * must never price a day on or after it. Renewal pricing comes from a later price
  * version (the current offer for the price area); without one the segment is held
  * for a case handler. A fixed-term contract with ends_at is bounded by coverage.
+ * QB25: the fixed share of a mixed contract follows the same rule. No price choice exists for
+ * it, so the reason tells staff to agree a new contract. A mix without a fixed share is unaffected.
  */
 export function fixedPriceBindingEndedReview(
   contract: JsonRecord | null,
@@ -74,7 +84,8 @@ export function fixedPriceBindingEndedReview(
   if (!contract) return null;
   const pricingModel = text(snapshot?.pricing_model) ?? text(object(snapshot?.snapshot_json).pricing_model);
   const contractType = text(contract.contract_type);
-  if (pricingModel !== "fixed" && !(pricingModel === null && contractType === "fixed")) return null;
+  const mixedFixedShare = (pricingModel === "mixed" || contractType === "mixed") && hasFixedShare(snapshot);
+  if (pricingModel !== "fixed" && !(pricingModel === null && contractType === "fixed") && !mixedFixedShare) return null;
   if (text(contract.ends_at) ?? text(contract.end_date)) return null;
   const bindingMonths = Number(contract.binding_months ?? 0);
   if (!Number.isInteger(bindingMonths) || bindingMonths <= 0) return null;
@@ -84,6 +95,11 @@ export function fixedPriceBindingEndedReview(
   const priceFrom = text(snapshot?.valid_from);
   if (priceFrom && priceFrom >= bindingEnd) return null;
   if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
+  if (mixedFixedShare) {
+    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${bindingEnd}. ` +
+      "Det gamla fasta priset används inte efter bindningen och ett nytt pris för den fasta andelen väljs inte automatiskt. " +
+      "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. Övriga avtal påverkas inte.";
+  }
   return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${bindingEnd}. ` +
     "Det gamla fasta priset används inte efter bindningen; erbjud kunden det aktuella avtalet för prisområdet eller låt en handläggare granska avtalet.";
 }

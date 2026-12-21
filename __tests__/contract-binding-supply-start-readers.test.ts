@@ -49,3 +49,37 @@ describe('QB22: the fixed-price binding review uses the shared binding end', () 
     expect(fixedPriceBindingEndedReview(requested, snapshot, '2027-10-16T00:00:00+02:00')).toMatch(/löpte ut 2027-10-15/)
   })
 })
+
+describe('QB25 P1: the fixed share of a mixed contract ends with the binding too', () => {
+  const mixed = (companyId: string, extra: Record<string, unknown> = {}) =>
+    contract(companyId, null, { contract_type: 'mixed', ...extra })
+  const price = (weights: Record<string, number>, extra: Record<string, unknown> = {}) => ({
+    pricing_model: 'mixed', valid_from: '2027-03-01',
+    base_price_components_snapshot: Object.entries(weights).map(([source_type, weight_percent]) => ({ source_type, weight_percent })), ...extra,
+  })
+  const AFTER = '2028-04-01T00:00:00+02:00'
+
+  it('holds the period after the binding end with a Swedish reason that says why and what to do', () => {
+    for (const companyId of [companyA, companyB]) {
+      const review = fixedPriceBindingEndedReview(mixed(companyId), price({ spot: 40, fixed: 60 }), AFTER)
+      expect(review).toMatch(/^fixed_price_binding_ended: .*fasta andelen.*mixavtalet/)
+      expect(review).toMatch(/Kom överens med kunden om ett nytt avtal/)
+      expect(review).toMatch(/Övriga avtal påverkas inte/)
+    }
+  })
+
+  it('reads the fixed share from the frozen snapshot JSON too', () => {
+    const json = { pricing_model: 'mixed', valid_from: '2027-03-01',
+      snapshot_json: { portfolio_method: { mix_shares: { spot_weight_percent: 50, portfolio_weight_percent: 0, fixed_weight_percent: 50 } } } }
+    expect(fixedPriceBindingEndedReview(mixed(companyA), json, AFTER)).toMatch(/^fixed_price_binding_ended/)
+  })
+
+  it('leaves the binding time, no binding, no fixed share, a fixed term and a new price version alone', () => {
+    const shares = price({ spot: 40, fixed: 60 })
+    expect(fixedPriceBindingEndedReview(mixed(companyA), shares, '2028-03-01T00:00:00+01:00')).toBeNull()
+    expect(fixedPriceBindingEndedReview(mixed(companyA, { binding_months: null }), shares, AFTER)).toBeNull()
+    expect(fixedPriceBindingEndedReview(mixed(companyA), price({ spot: 40, portfolio: 60, fixed: 0 }), AFTER)).toBeNull()
+    expect(fixedPriceBindingEndedReview(mixed(companyA, { ends_at: '2028-03-01' }), shares, AFTER)).toBeNull()
+    expect(fixedPriceBindingEndedReview(mixed(companyA), { ...shares, valid_from: '2028-03-01' }, AFTER)).toBeNull()
+  })
+})
