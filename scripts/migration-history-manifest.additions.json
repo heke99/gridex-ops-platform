@@ -579,7 +579,7 @@
     "20261222200100_customer_disconnection_review_rule.sql": "34a4b4ecb4f5984db3e0810708ee3ff2a3e721f8dbe0cd0eef9b2978974f217e",
     "20261222200200_ediel_switch_t24_step_evidence.sql": "f7f6a53e4d8a4bcee3cd2b650a4b5cb4ce3d8f1ec1c1110cd91a81b227a659d3",
     "20261222200300_metering_value_report_times.sql": "0cc5a0b2f34e73d04a7645521246621a7e8d99a5f42565d5a7ce90c0ecae594c",
-    "20261222200400_customer_disconnection_assessment.sql": "6e38116e941a48bdbd2f5ea159f4ec21b7577b5ce3e19c7d414f3f8ff14f5505",
+    "20261222200400_customer_disconnection_assessment.sql": "1812825a8f2a44009d9da1d51a562acbfab1d3187f9ae1f182aee6cc95b2f99d",
     "20261222200500_ediel_switch_t24_audit.sql": "dbaeaaca1edf604921c057a6619e00af2f14950bfbc16dcc1955483b89ba8b39",
     "20261222200600_metering_report_time_transaction_link.sql": "1203a413415cbd81879394236d67ea6d4dccb39aaa3a29590c2527eef37efe6c"
   }
