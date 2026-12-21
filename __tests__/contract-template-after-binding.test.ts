@@ -38,7 +38,9 @@ describe('R12: vad som gäller efter bindningstiden', () => {
   it.each(CASES)('%s/%s: ett avtal som löper vidare efter bindningen går att skicka och visar bindningen', (productKey, kind) => {
     const text = textOf(productKey, kind)
     expect(text).toContain('Bindningstid | 24 månader')
-    expect(text).toContain('Bindningstidens slut | 1 mars 2029')
+    // Start 1 March 2027: the last bound day is 28 February 2029; the new price applies from 1 March.
+    expect(text).toContain('Bindningstidens slut | 28 februari 2029')
+    expect(text).not.toContain('1 mars 2029')
   })
 
   it.each(CASES)('%s/%s: nytt fast pris automatiskt, besked i förväg och rätt att avsluta utan avgift', (productKey, kind) => {

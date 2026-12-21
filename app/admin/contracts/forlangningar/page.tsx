@@ -10,6 +10,7 @@ import {
   listContractTermOverview,
   type ContractRenewalOverview,
 } from '@/lib/contract-renewals/overview'
+import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { companySenderVerified } from '@/lib/contract-renewals/send'
 import { noticeReasonText } from '@/lib/contract-renewals/verdict'
 import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
@@ -228,7 +229,7 @@ export default async function ContractRenewalsPage({ searchParams }: { searchPar
                     <div className="text-slate-600">{stateLabel(row)}</div>
                   </td>
                   <td className="p-2">
-                    <div>{row.source === 'renewing' ? 'Bindningstiden löper ut' : 'Sista dag'} {swedishLongDate(row.term_end_on)}</div>
+                    <div>{row.source === 'renewing' ? `Bindningstiden löper ut ${swedishLongDate(lastBindingDay(row.term_end_on) ?? row.term_end_on)}` : `Sista dag ${swedishLongDate(row.term_end_on)}`}</div>
                     {row.termination_notice_date && <div className="text-slate-600">Uppsagt {swedishLongDate(row.termination_notice_date)}</div>}
                   </td>
                   <td className="p-2">{noticeStateLabel(row)}</td>

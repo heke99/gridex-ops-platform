@@ -16,7 +16,7 @@
 //   names its purposes (AVT-026/AVT-067, lib/customers/poaPurposes).
 
 import { poaPurposeSentence } from '@/lib/customers/poaPurposes'
-import { contractTerm, noticePeriodLabel } from './contractTerm'
+import { addCalendarDays, contractTerm, noticePeriodLabel } from './contractTerm'
 
 /** Who holds the 14-day withdrawal right. `none`: a company that is not a sole trader. */
 export type ContractWithdrawalRight = 'consumer' | 'sole_trader' | 'none'
@@ -40,6 +40,16 @@ export function swedishCalendarDate(value: string | null | undefined): string | 
   const instant = new Date(text)
   if (Number.isNaN(instant.getTime())) return null
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant)
+}
+
+/**
+ * The last day the binding applies, as people read it ("till och med"). The binding end
+ * (contractBindingEnd) is the first day after the binding: a renewal price applies from it and
+ * billing compares against it. Text only; no calculation or stored date uses this day.
+ */
+export function lastBindingDay(bindingEndsOn: string | null | undefined): string | null {
+  const day = swedishCalendarDate(bindingEndsOn)
+  return day ? addCalendarDays(day, -1) : null
 }
 
 function months(value: number): string {
@@ -113,7 +123,8 @@ export function contractBillingEndText(input: {
     const until = term.lastDay ? `, till och med ${swedishLongDate(term.lastDay)}` : ''
     return [`Avtalet gäller i ${months(term.months)} räknat från leveransstart${until}.${fixedTermBilling}`]
   }
-  const bindingUntil = term.bindingEndsOn ? ` (till och med ${swedishLongDate(term.bindingEndsOn)})` : ''
+  const lastBoundDay = lastBindingDay(term.bindingEndsOn)
+  const bindingUntil = lastBoundDay ? ` (till och med ${swedishLongDate(lastBoundDay)})` : ''
   const bindingText = term.bindingMonths
     ? ` med ${months(term.bindingMonths)} bindningstid räknat från leveransstart${bindingUntil}`
     : ''

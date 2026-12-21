@@ -24,6 +24,7 @@
 // Prices come only from the frozen snapshot bound to the contract (else the contract's own
 // stored price columns) or from the company's follow-on price reference; nothing is invented,
 // and every missing fact is a reason, never an empty text.
+import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { contractNoticePeriod, noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
 import { frozenPriceLines } from '@/lib/customer-contracts/customerPriceText'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
@@ -185,6 +186,9 @@ export function buildContractNoticeFacts(input: {
   if (!contact.email && !contact.phone) reasons.add('company_contact_missing')
   const termEndOn = row.term_end_on
   const termEndDate = swedishLongDate(termEndOn)
+  // term_end_on is a fixed term's last day, but a renewing contract's first day after the binding.
+  // "Löper ut" names the last bound day, as the agreement does.
+  const lastDayText = fixedTerm ? termEndDate : swedishLongDate(lastBindingDay(termEndOn) ?? termEndOn)
 
   const typeLabel = contractTypeLabel(row.contract_type)
   const fixedPrice = row.contract_type !== null && FIXED_TYPES.has(row.contract_type)
@@ -248,21 +252,21 @@ export function buildContractNoticeFacts(input: {
     const product = (renewalPrice as LockedRenewalPrice).productLabel
     contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ett nytt fast pris.`
     bindingText = afterEnd
-      ? `${bindingMonths} månader. Bindningstiden löpte ut ${termEndDate}; avtalet har ingen ny bindningstid.`
-      : `${bindingMonths} månader. Bindningstiden löper ut ${termEndDate}.`
+      ? `${bindingMonths} månader. Bindningstiden löpte ut ${lastDayText}; avtalet har ingen ny bindningstid.`
+      : `${bindingMonths} månader. Bindningstiden löper ut ${lastDayText}.`
     afterTermText = afterEnd
       ? `Avtalet gäller nu tills vidare som ${product} med det nya priset, utan ny bindningstid.`
       : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset nedan, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden.`
     noticePeriodText = afterEnd
       ? `${noticeLabel}. Du kan säga upp avtalet när som helst; det upphör när uppsägningstiden har gått.`
       : `${noticeLabel}. Säger du upp avtalet upphör det när uppsägningstiden har gått, tidigast när bindningstiden löper ut.`
-    termEndText = `bindningstiden för ditt elavtal ${reference} löper ut ${termEndDate}.`
+    termEndText = `bindningstiden för ditt elavtal ${reference} löper ut ${lastDayText}.`
   } else {
     const after = priceModel === 'same_terms' ? 'tills vidare' : `tills vidare som ${followOnProduct}`
     contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet ${after}.`
     bindingText = afterEnd
-      ? `${bindingMonths} månader. Bindningstiden löpte ut ${termEndDate}; avtalet har ingen ny bindningstid.`
-      : `${bindingMonths} månader. Bindningstiden löper ut ${termEndDate}.`
+      ? `${bindingMonths} månader. Bindningstiden löpte ut ${lastDayText}; avtalet har ingen ny bindningstid.`
+      : `${bindingMonths} månader. Bindningstiden löper ut ${lastDayText}.`
     if (priceModel === 'same_terms') {
       afterTermText = afterEnd
         ? 'Avtalet gäller nu tills vidare med samma elavtal och samma prisvillkor, utan ny bindningstid.'
@@ -276,7 +280,7 @@ export function buildContractNoticeFacts(input: {
         : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${followOnProduct}, utan ny bindningstid.${description}`
       noticePeriodText = `${noticeLabel} för ${followOnProduct}.`
     }
-    termEndText = `bindningstiden för ditt elavtal ${reference} löper ut ${termEndDate}.`
+    termEndText = `bindningstiden för ditt elavtal ${reference} löper ut ${lastDayText}.`
   }
 
   // 12 kap. 8 §: a break fee only for a fixed price, and only before the binding or term ends.
@@ -305,7 +309,7 @@ export function buildContractNoticeFacts(input: {
     company_name: contact.companyName,
     contract_name: contractName,
     contract_number: contractNumber,
-    term_end_date: termEndDate,
+    term_end_date: lastDayText,
     term_end_text: termEndText,
     contract_end_date: termEndOn,
     contract_form_text: contractForm,
@@ -321,5 +325,5 @@ export function buildContractNoticeFacts(input: {
   if (contact.phone) variables.support_phone = contact.phone
   if (contact.url) variables.support_url = contact.url
   if (portal) variables.portal_url = portal
-  return { ok: true, facts: { termEndOn, termEndDate, priceModel, followOnProduct: priceModel === 'follow_on' ? followOnProduct : null, variables } }
+  return { ok: true, facts: { termEndOn, termEndDate: lastDayText, priceModel, followOnProduct: priceModel === 'follow_on' ? followOnProduct : null, variables } }
 }

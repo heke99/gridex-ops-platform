@@ -1,5 +1,6 @@
 // Contract coverage and fixed-price binding rules for billing underlays (split from underlayEngine.ts).
 import { hasContractStartDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
+import { lastBindingDay } from "@/lib/customer-contracts/contractDocumentTerms";
 import { contractBindingEndsOn } from "@/lib/customer-contracts/contractTerm";
 import { contractDocumentMixShares } from "@/lib/customer-contracts/documentProduct";
 import { addDays, instantMicros, localDateBoundary, object, text, type JsonRecord } from "./underlayIntervals";
@@ -96,10 +97,10 @@ export function fixedPriceBindingEndedReview(
   if (priceFrom && priceFrom >= bindingEnd) return null;
   if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
   if (mixedFixedShare) {
-    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${bindingEnd}. ` +
+    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${lastBindingDay(bindingEnd)}. ` +
       "Det gamla fasta priset används inte efter bindningen och ett nytt pris för den fasta andelen väljs inte automatiskt. " +
       "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. Övriga avtal påverkas inte.";
   }
-  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${bindingEnd}. ` +
+  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${lastBindingDay(bindingEnd)}. ` +
     "Det gamla fasta priset används inte efter bindningen; erbjud kunden det aktuella avtalet för prisområdet eller låt en handläggare granska avtalet.";
 }

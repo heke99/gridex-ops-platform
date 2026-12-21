@@ -81,7 +81,7 @@ describe('AVT-015/016/037: the agreement PDF prints the term from one source', (
     expect(contractBillingEndText({ noticeDays: 1 })[0]).toContain('uppsägningstiden på 1 dag,')
     expect(contractBillingEndText({ noticeDays: 0 })[0]).toContain('Säger du upp avtalet faktureras elen fram till den dag leveransen bekräftat har upphört.')
     expect(contractBillingEndText({ bindingMonths: 1, startsOn: '2027-01-31', automaticRenewal: true })[0])
-      .toContain('med 1 månad bindningstid räknat från leveransstart (till och med 28 februari 2027).')
+      .toContain('med 1 månad bindningstid räknat från leveransstart (till och med 27 februari 2027).')
     expect(contractBillingEndText({ bindingMonths: 12, startsOn: '2027-03-15', automaticRenewal: false })[0])
       .toContain('Avtalet gäller i 12 månader räknat från leveransstart, till och med 15 mars 2028.')
   })
