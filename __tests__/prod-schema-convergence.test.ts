@@ -105,6 +105,26 @@ describe('prod schema convergence migrations', () => {
       .toEqual({ d: `CHECK ((decision_type = ANY (ARRAY['withdrawal'::text, 'cancelled'::text, 'rejected'::text])))` })
   })
 
+  it('match_confidence: adds the range to the production integer column, idempotently', async () => {
+    await boot(`create table public.ediel_inbound_cases(id int primary key, match_confidence integer);
+      insert into public.ediel_inbound_cases values (1, 0), (2, 100), (3, null);`)
+    const sql = migration(files.constraints, ['con:public.ediel_inbound_cases.ediel_inbound_cases_match_confidence_range'])
+    await db.exec(sql)
+    await db.exec(sql)
+    for (const bad of [-1, 101]) {
+      await expect(db.query(`insert into public.ediel_inbound_cases values (9, ${bad})`)).rejects.toMatchObject({ code: '23514' })
+    }
+  }, 30_000)
+
+  it('match_confidence: is a no-op on main, where the column is numeric and the range already exists', async () => {
+    await boot(`create table public.ediel_inbound_cases(id int primary key, match_confidence numeric,
+      constraint ediel_inbound_cases_match_confidence_range check (((match_confidence is null) or ((match_confidence >= (0)::numeric) and (match_confidence <= (100)::numeric)))));`)
+    const oid = () => one(`select oid::int o from pg_constraint where conname = 'ediel_inbound_cases_match_confidence_range'`)
+    const before = await oid()
+    await db.exec(migration(files.constraints, ['con:public.ediel_inbound_cases.ediel_inbound_cases_match_confidence_range']))
+    expect(await oid()).toEqual(before)
+  }, 30_000)
+
   it('stops on an unexpected production definition instead of guessing', async () => {
     await boot(`
       create table public.customers(id uuid primary key);
