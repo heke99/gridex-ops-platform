@@ -571,7 +571,7 @@
     "20261222190000_poa_signing_links.sql": "5034d38c57a180a990308b5db1c8a35d65215eec5eb16b2fca8e1bb9f8d421bf",
     "20261222170000_withdrawal_fourteen_days_early_start.sql": "008581036c6dd7563925d7a10e7c2b324451b59e3ff491fa3367eca48907c022",
     "20261222210000_manual_outbox_customer_wide_fullmakt.sql": "65451737fad4255697609874fb14dcc4576b50c5305905c788211147d2567ffb",
-    "20261222260000_poa_validity_choice.sql": "ea694ed5b9e021bbeb67d881222e397f185bf10fd15744b4bdb8fad242fa2a1e",
+    "20261222260000_poa_validity_choice.sql": "f8858e2cd562e7cadd083215dd2250aa4d34ea7287760ddabb4d1a0eebb13759",
     "20261222280000_issue_single_invoice_lines_at_dispatch.sql": "f634b7c145d2f64d2b8b5d402bf2db4dad6b540a10470063ef09f6105495626b",
     "20261222281000_freeze_invoice_delivery_columns_at_approval.sql": "43e5baf9d767334482456fabb2fe7b1f409ba9d4a91c3be6ab24ec52e8641f7a",
     "20261222282000_capway_credit_note_deduction_on_next_invoice.sql": "a163ec908e77ad8e52bb12db21ef75a6f09f0da763df9ba4988a19193c10d928",
@@ -648,6 +648,8 @@
     "20261222810000_contract_send_facility_write_back.sql": "1e41d086925b0284c6db8654b1e55a691101921f56a10ae8a5bf248d7735d930",
     "20261222811000_contract_facility_confirmed_overwrite.sql": "d1668a395af4e643ef84394eac66bf4f2791c006ebd279580c63afd1bd4de5a7",
     "20261222820000_contract_renewal_price_decisions.sql": "2e55c97371ff53e76d264d12d6a01e38d9fa8a3cb9241dba3ba66c1b4e3927ab",
-    "20261222812000_contract_facility_overwrite_resets_verification.sql": "ef2e7bcf5dba8898e8056a3290f9baed128fc5a9da215f51b32ac76c81a30780"
+    "20261222812000_contract_facility_overwrite_resets_verification.sql": "9481958de7110164490f2f5863a789831318de77e76d7aa7e5908c1efa2154dd",
+    "20261222840000_close_grid_owner_followup_on_confirmation.sql": "3475e5925248ad43a450ddf93454536b9891c5132b7bc8fe17b55ec4ffcd1746",
+    "20261222841000_facility_response_conflict_issue_severity.sql": "912277644cac5cf6e5cb46151f8d2c12a63725466636f9ef9d3a8d4143bf0aa1"
   }
 }
