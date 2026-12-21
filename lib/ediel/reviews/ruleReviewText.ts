@@ -1,7 +1,7 @@
 // Visningstexter för regelprövningarna. Bara text; ingen regel avgörs här.
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
-  'B.Q20': 'Uppdrag från elproducent',
+  'B.Q20': 'Uppdrag från elproducent', 'Sak.S07': 'Energidelning med start före anmälan',
   M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
   M07: 'Åtgärd vid nästa rapporttillfälle', M08: 'Fel i ett tidigare mätvärde', M09: 'Prognos före övertagande', M10: 'Prognos efter leveransstart',
@@ -10,7 +10,7 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
-  missing: 'Uppgiften har inte kommit.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
+  missing: 'Uppgiften har inte kommit.', earlier_start_question: 'Den begärda starten ligger före anmälan. Invänta ett uttryckligt besked. Datumet ändras inte och begäran skickas inte.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
   scope_not_proven: 'Parter eller anläggning är inte styrkta.', visit_and_fuse_missing: 'Fråga nätföretaget om ett felavhjälpande besök krävdes och vilken huvudsäkring som gällde.',
   availability_not_proven: 'Det framgår inte när värdet blev tillgängligt.', calendar_incomplete: 'Seriens rapportkalender är inte fullständig.',
   reading_off_cycle: 'Avläsningen gjordes utanför månadsskiftet.', reading_disconnected: 'Anläggningen var frånkopplad.', start_kind_not_proven: 'Det framgår inte om leveransen övertogs eller påbörjades.',

@@ -44,6 +44,8 @@ export function FactForm({ reviewId, ruleId, documentation, reports }: { reviewI
       <label>Berörda parter (en per rad, inga personnamn)<textarea name="affected" rows={2} defaultValue={Array.isArray(documentation.affected) ? documentation.affected.join('\n') : ''} className={field} /></label>
       <label>Nätföretagets redovisning<select name="report_message_id" defaultValue={text(documentation, 'reportMessageId')} className={field}><option value="">Inte mottagen</option>{reports.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</select></label>
     </>
+  ) : ruleId === 'Sak.S07' ? (
+    <label>Nätföretaget tog emot begäran (svensk tid)<input name="k02" type="datetime-local" required defaultValue={local(documentation, 'k02')} className={field} /></label>
   ) : null
   if (!fields) return null
   return (

@@ -8,7 +8,7 @@ import { asUser, callRpc, colleagueA, companyA, companyB, createRuleReviewDb, mi
 
 const port = vi.hoisted(() => ({ db: null as PGlite | null, roles: [] as string[], prepared: vi.fn(), route: vi.fn(), basis: {} as Record<string, unknown> }))
 const forbidden = vi.hoisted(() => vi.fn(() => { throw Error('ingen sändning får förberedas') }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => name.startsWith('ediel_') ? serviceRpc(name)
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => name.startsWith('ediel_') || name === 'gridex_sharing_start_question_open_v1' ? serviceRpc(name)
   : callRpc(port.db!, name, args, ['gridex_ediel_rule_review_open_v1']), from: () => { throw Error('oväntad tabelläsning') } } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', async original => ({ ...await original<object>(),
   resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660', legalActorId: uid(70), roleCodes: port.roles }) }))
@@ -28,6 +28,7 @@ const now = new Date('2027-02-10T09:00:00Z')
 async function serviceRpc(name: string) {
   if (name === 'ediel_resolve_service_permission_command_v1') return { data: { status: 'permission_required', permissionId: uid(50) }, error: null }
   if (name === 'ediel_service_permission_origin_v1') return { data: port.basis, error: null }
+  if (name === 'gridex_sharing_start_question_open_v1') return { data: false, error: null }
   throw Error('oväntad RPC ' + name)
 }
 

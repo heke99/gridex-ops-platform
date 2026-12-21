@@ -66,6 +66,7 @@ beforeEach(() => {
     if (name === 'ediel_resolve_service_permission_command_v1') return { data: resolved, error: null }
     if (name === 'ediel_service_permission_origin_v1') return { data: origin, error: null }
     if (name === 'ediel_reserve_service_permission_origin_v1') return { data: { status: 'reserved', messageId: rendered ? ids.message : null }, error: null }
+    if (name === 'gridex_sharing_start_question_open_v1') return { data: false, error: null }
     throw Error('unexpected authority RPC: ' + name)
   })
   ports.from.mockImplementation((table: string) => {

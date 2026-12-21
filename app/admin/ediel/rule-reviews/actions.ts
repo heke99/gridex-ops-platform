@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { ZodError } from 'zod'
 import { formText, requireRuleReviewActor, ruleReviewErrorCode } from '@/lib/ediel/reviews/ruleReviewAccess'
 import { actOnRuleReview, readRuleReview, type OpenRuleReview, type RuleReviewAction } from '@/lib/ediel/reviews/ruleReviewStore'
+import { documentSharingStartReceipt } from '@/lib/ediel/operations/sharingStartReviews'
 import { documentMeteringReview } from '@/lib/metering/meteringDeadlineReviews'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 
@@ -46,6 +47,7 @@ function documentation(form: FormData, ruleId: string): unknown {
     case 'M03': return { reading: formText(form, 'reading'), missedAt: at(formText(form, 'missed_at')), occasions: lines(form, 'occasions').map(at),
       calendarComplete: form.get('calendar_complete') === 'yes', reference }
     case 'M13': return { preliminaryAt: at(formText(form, 'preliminary_at')), reference }
+    case 'Sak.S07': return { k02: at(formText(form, 'k02')), reference }
     case 'M08': {
       const energy = amount(form, 'energy_amount')
       return { detectedOn: formText(form, 'detected_on'), reviewOn: formText(form, 'review_on'), rationale: formText(form, 'rationale'), cause: formText(form, 'cause'),
@@ -63,6 +65,6 @@ export async function documentRuleReviewAction(form: FormData) {
     if (!review) throw new Error('ediel_rule_review_not_found')
     let facts: unknown
     try { facts = documentation(form, review.rule_id) } catch { throw new Error('ediel_rule_review_invalid') }
-    await documentMeteringReview({ ...actor, review, documentation: facts })
+    await (review.rule_id === 'Sak.S07' ? documentSharingStartReceipt : documentMeteringReview)({ ...actor, review, documentation: facts })
   })
 }
