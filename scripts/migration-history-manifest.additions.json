@@ -575,6 +575,7 @@
     "20261221400400_prod_schema_convergence_functions.sql": "fad95ddfcbd9d7da6a783cbfd98135ac507c1c1a7fb1ea4a615e36fbe1fae464",
     "20261221500000_ediel_t26_channel_audit.sql": "d2fce4ca2f10e9b5151384c2b558ee028958ace1bed1e05f0f3dac5e668ae0aa",
     "20261221500100_customer_contract_termination_notice_received_at.sql": "c29051fd7bc073906e03c79832bdf58a8b7414a73b53a81998369f7e175a13b1",
-    "20261223900000_main_align_prod_not_null.sql": "a250dfb016df08cc9fa7efb47caaf7915bff4260ae9d7cae9c9f015c334edd65"
+    "20261223900000_main_align_prod_not_null.sql": "a250dfb016df08cc9fa7efb47caaf7915bff4260ae9d7cae9c9f015c334edd65",
+    "20261223900100_prod_not_null_truthful_state_checks.sql": "442b9421f1961eca736f97b237d28fe64fb75fb9c4411573168694a00dd7a65a"
   }
 }
