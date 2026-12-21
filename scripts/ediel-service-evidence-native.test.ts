@@ -215,7 +215,7 @@ it('ESCO02 native first request captures the actual server day and DSO period on
  const stable=f.effects(),suffix=randomUUID().replaceAll('-',''),fn='native_request_timing_tripwire_'+suffix
  sql(`CREATE FUNCTION public.${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.company_id=${lit(f.ids.company)}::uuid THEN RAISE EXCEPTION 'native_request_timing_insert_attempt';END IF;RETURN NEW;END $$;CREATE TRIGGER ${fn} BEFORE INSERT ON public.metering_permissions FOR EACH ROW EXECUTE FUNCTION public.${fn}();CREATE TRIGGER ${fn} BEFORE INSERT ON public.ediel_assignment_permission_links FOR EACH ROW EXECUTE FUNCTION public.${fn}();CREATE TRIGGER ${fn} BEFORE INSERT ON gridex_service_permission.request_timing_receipts FOR EACH ROW EXECUTE FUNCTION public.${fn}()`)
  try{expect(await request()).toEqual(first);expect(sql(`SELECT proof FROM gridex_service_permission.request_timing_receipts WHERE company_id=${lit(f.ids.company)} AND assignment_id=${lit(f.assignment)}`)).toEqual(proof);expect(f.effects()).toEqual(stable)
-  sql(`UPDATE public.user_profiles SET user_status='inactive' WHERE id=${lit(f.ids.reviewer)}`)
+  sql(`UPDATE public.user_profiles SET user_status='disabled' WHERE id=${lit(f.ids.reviewer)}`)
   expect(await request()).toMatchObject({status:'held'});expect(f.effects()).toEqual(stable)
  }finally{for(const table of ['public.metering_permissions','public.ediel_assignment_permission_links','gridex_service_permission.request_timing_receipts'])sql(`DROP TRIGGER ${fn} ON ${table}`);sql(`DROP FUNCTION public.${fn}()`)}
  expect(external.send).not.toHaveBeenCalled()

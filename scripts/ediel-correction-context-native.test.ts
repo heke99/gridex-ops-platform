@@ -123,7 +123,7 @@ it('real capture is idempotent, separately witnessed, hash-bound and independent
  const rows=sql<{created:string;witness:string;facts:Record<string,unknown>}[]>(`SELECT jsonb_agg(jsonb_build_object('created',c.created_xid::text,'witness',w.xmin::text,'facts',c.facts)) FROM gridex_received_sources.correction_concerns c JOIN gridex_received_sources.correction_witnesses w ON w.capture_id=c.id WHERE c.source_message_id=${literal(f.sourceMessageId)}`)
  expect(rows).toHaveLength(1);expect(rows[0].created).not.toBe(rows[0].witness)
  expect(rows[0].facts).toMatchObject({scope:{companyId:f.companyId,customerId:null,supplyPeriodId:null},provenance:{authentication:'unknown'},disposition:'unreviewed'})
- sql(`UPDATE public.ediel_messages SET status='processed' WHERE id=${literal(f.sourceMessageId)}`)
+ sql(`UPDATE public.ediel_messages SET status='validated' WHERE id=${literal(f.sourceMessageId)}`)
  expect(await captureCorrectionContext(f)).toEqual(first)
 })
 it('cross-company/environment and unauthorized actor never append',async()=>{
@@ -847,7 +847,7 @@ it('outbound duplicate already-claimed invocations share the actual worker fence
 })
 it('outbound failed actor authorization permits zero provider calls and no entry',async()=>{
  const f=await outboundSeed();smtpFixture()
- sql(`UPDATE public.user_profiles SET user_status='inactive' WHERE id=${literal(f.actorUserId)};`)
+ sql(`UPDATE public.user_profiles SET user_status='disabled' WHERE id=${literal(f.actorUserId)};`)
  try{await directOutbound(f).catch(()=>null);expect(provider).not.toHaveBeenCalled();expect(outboundFacts(f).filter(e=>e.kind==='provider_call_entered')).toHaveLength(0)}finally{vi.unstubAllEnvs()}
 })
 it('outbound accepted projection repair with a changed route and MIME invokes no provider',async()=>{
@@ -1067,15 +1067,15 @@ it('process facts retain normalized task transitions and delete scope, while a r
    'oldStatus',old_fact->>'status','newStatus',new_fact->>'status') ORDER BY id),'[]'::jsonb)
   FROM gridex_correction_process.facts WHERE table_name='customer_operation_tasks' AND row_id=${literal(taskId)}`)
  expect(facts()).toEqual([{operation:'INSERT',companyId,oldStatus:null,newStatus:'open'}])
- sql(`BEGIN; UPDATE public.customer_operation_tasks SET status='resolved' WHERE id=${literal(taskId)};
+ sql(`BEGIN; UPDATE public.customer_operation_tasks SET status='done' WHERE id=${literal(taskId)};
   SELECT to_jsonb(count(*)) FROM gridex_correction_process.facts WHERE row_id=${literal(taskId)}; ROLLBACK;`)
  expect(facts()).toHaveLength(1)
- sql(`UPDATE public.customer_operation_tasks SET status='resolved' WHERE id=${literal(taskId)};
+ sql(`UPDATE public.customer_operation_tasks SET status='done' WHERE id=${literal(taskId)};
   DELETE FROM public.customer_operation_tasks WHERE id=${literal(taskId)};`)
  expect(facts()).toEqual([
   {operation:'INSERT',companyId,oldStatus:null,newStatus:'open'},
-  {operation:'UPDATE',companyId,oldStatus:'open',newStatus:'resolved'},
-  {operation:'DELETE',companyId,oldStatus:'resolved',newStatus:null},
+  {operation:'UPDATE',companyId,oldStatus:'open',newStatus:'done'},
+  {operation:'DELETE',companyId,oldStatus:'done',newStatus:null},
  ])
  expect(sql(`SELECT to_jsonb(count(*)) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
   JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'

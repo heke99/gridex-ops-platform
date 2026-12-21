@@ -29,7 +29,7 @@ insert into public.customer_supply_periods(company_id,customer_id,metering_point
 insert into public.metering_values(id,company_id,customer_id,metering_point_id,direction,reading_type,value_kwh,period_start,period_end,is_current,revision_status) values
  (gen_random_uuid(),'c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','9a000000-0000-4000-8000-00000000000a','consumption','consumption',1,'2026-11-10T10:00:00Z','2026-11-10T11:00:00Z',true,'current'),
  (gen_random_uuid(),'c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','9a000000-0000-4000-8000-00000000000a','consumption','consumption',2,'2026-11-10T11:00:00Z','2026-11-10T12:00:00Z',true,'current'),
- (gen_random_uuid(),'c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','9a000000-0000-4000-8000-00000000000a','consumption','consumption_old_revision',40,'2026-11-10T11:00:00Z','2026-11-10T12:00:00Z',false,'superseded'),
+ (gen_random_uuid(),'c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','9a000000-0000-4000-8000-00000000000a','consumption','adjustment',40,'2026-11-10T11:00:00Z','2026-11-10T12:00:00Z',false,'superseded'),
  (gen_random_uuid(),'c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001','9a000000-0000-4000-8000-00000000000b','consumption','consumption',5,'2026-11-12T10:00:00Z','2026-11-12T11:00:00Z',true,'current'),
  (gen_random_uuid(),'c0000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000002','9a000000-0000-4000-8000-00000000000f','consumption','consumption',99,'2026-11-12T10:00:00Z','2026-11-12T11:00:00Z',true,'current');
 set local session_replication_role = origin;
