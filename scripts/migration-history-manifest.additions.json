@@ -654,10 +654,11 @@
     "20261222830000_public_application_keeps_existing_customer.sql": "c07722b76e469ca7f8c91acb1d9b61c93b57e3c11a716e86a043e6caa390720c",
     "20261222831000_website_ambiguous_match_opens_review_case.sql": "eb900af31288975afd2893623026c9d08b6c0340fab8109bb13520d2ee7f58f7",
     "20261222832000_customer_match_review_website_decision.sql": "0cda0d2df2ad4b93077e139217f45813c7b6c99b25b19371f409e8a9f30e0434",
-    "20261222833000_website_application_portal_claim.sql": "a4b9b63e789f1a274ea1f22839af71accdb0d2b184c5a44f35b109fe6e9e6bf9",
+    "20261222833000_website_application_portal_claim.sql": "e50d89a0113ba1ed38dc82de28d4935e4bf5e41b2865aa1f8ddcc2be1e4961d1",
     "20261222860000_offer_notice_days_to_contract.sql": "6662b342a249eb3c895634e5fcd4ca266d669caf9b0334aefccaea8f6ed0fd6c",
     "20261222861000_unsigned_contract_edit_notice_days.sql": "f4290cbcf3e92a511459fc699d79ad75c62c12a88928d541bd33fa63f1ba44c4",
     "20261222862000_first_receipt_notice_days.sql": "f9fa9208e44d1ded2bf25205f8356d0f42d90c4cb133e50c1a8c61cec98e6738",
-    "20261222863000_freeze_contract_notice_days_at_invoice_approval.sql": "d0b93bcfba322e334c4159c48b23cebeda9b2ce3988ea76f54b504f89a526dc4"
+    "20261222863000_freeze_contract_notice_days_at_invoice_approval.sql": "d0b93bcfba322e334c4159c48b23cebeda9b2ce3988ea76f54b504f89a526dc4",
+    "20261222834000_portal_access_tables_server_write_only.sql": "1471e0775d5ac9429f348995327f127845fb3d1d2ca0664964acf89e39603071"
   }
 }

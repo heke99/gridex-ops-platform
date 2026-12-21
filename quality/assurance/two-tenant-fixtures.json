@@ -1772,7 +1772,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/customer-portal/sync/route.ts:268#const auth = await requireIntegrationApiAccess(request, ['cu",
+    "app/api/v1/customer-portal/sync/route.ts:273#const auth = await requireIntegrationApiAccess(request, ['cu",
     "app/api/v1/customer-portal/sync/route.ts:127#.eq('company_id', companyId)"
    ],
    "coverage": "COVERED",
