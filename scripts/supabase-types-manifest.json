@@ -1,7 +1,7 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T19:49:06.716241+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50883450067",
+  "generated_at": "2026-12-21T21:30:04.389326+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50901347094",
   "sha256": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
   "latest_migration": "20261221500100_customer_contract_termination_notice_received_at.sql",
   "latest_migration_schema_effect": "Ediel R44.3 T26 audits grid owner termination notice channel approval and revocation in audit_logs; customer_contracts.termination_notice_received_at records the first customer termination notice instant via gridex_record_customer_contract_event_v1, enforced command-only by the customer_contracts_notice_received_command_only trigger.",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "5ad842e2f41536fc193d7c9bb8f7aa3e4a6799e1",
-    "source_tree": "532afe4c96ee792e9c08b67d3f61ac3bd8ff9971",
+    "source_head": "b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
+    "source_tree": "47edf17ea49c53be60bbc86990e22d06ef2d3a8a",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50883450067,
-    "workflow_job_id": 157060791231,
+    "workflow_run_id": 50901347094,
+    "workflow_job_id": 157122349104,
     "attempt": 1,
-    "artifact_id": 17473068862,
-    "artifact_name": "staff-schema-capture-5ad842e2f41536fc193d7c9bb8f7aa3e4a6799e1",
-    "artifact_archive_sha256": "98a45b157edcaf44f6e6db61ca1862d9350c72b2d816fd7bb3f7c7955f37e8ca",
-    "artifact_archive_bytes": 2464040,
-    "capture_receipt_sha256": "ef21d1cdd913a9260126a701d60298a4ec1ff08c17b7951ba94b3f16150ad212",
+    "artifact_id": 17481054369,
+    "artifact_name": "staff-schema-capture-b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
+    "artifact_archive_sha256": "d0617676a1ea0e32e4bff7160faffc5e3a417f4a0f565328241e20a3ec325c02",
+    "artifact_archive_bytes": 2464041,
+    "capture_receipt_sha256": "83ac2d2202d707876b93626237d16e0a1227e63a1284260422e38d0479de9668",
     "raw_output_sha256": {
       "schema.sql": "162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546",
       "database.types.ts": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
       "schema.fingerprint.json": "1c3c6cb8099740b89625a60a17368b40de9c3fb161906a86b6d809cedae69e16"
     },
     "schema_fingerprint": "1881b59d4a1481ed0d1ebae5e37c809120c4d4b56b65cae580dff7230b4f4bc0",
-    "actual_capture_completed_at": "2026-12-21T19:49:06.716241+00:00",
+    "actual_capture_completed_at": "2026-12-21T21:30:04.389326+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2301,7 +2301,7 @@
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
       "count": 1947,
-      "sha256": "2ddfca23bb2bcb71c57336f319ee611ee77db8bab728e53cba267b7b1f633acf"
+      "sha256": "35482360401b93fd6cb134d8cdcba0703586685732366223e8c5a69dfffad492"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
