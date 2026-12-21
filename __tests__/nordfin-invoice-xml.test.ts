@@ -154,7 +154,7 @@ describe('Nordfin invoice XML', () => {
     expect(out).toContain('<Total>100.00</Total>')
   })
 
-  it('states a notice period in days in its own element; a contract in months is unchanged', () => {
+  it('keeps a notice period in days in the stored row but writes no element Nordfin has not confirmed', () => {
     const build = (notice: Record<string, unknown>) => buildInvoiceFileRow({
       item: { id: '11111111-1111-1111-1111-111111111111', total_kwh: 100, amount_ex_vat: 80, vat_amount: 20, amount_inc_vat: 100 },
       invoice: { invoice_number: 'F1', price_area_code: 'SE4' }, customer: { name: 'Kund', customer_type: 'private' }, underlay: {},
@@ -165,7 +165,10 @@ describe('Nordfin invoice XML', () => {
     })
     const days = build({ notice_months: null, notice_days: 30 })
     expect(days.electricity!.contract).toMatchObject({ notice_months: null, notice_days: 30 })
-    expect(renderNordfinInvoiceXml([days])).toMatch(/<NoticeMonths \/>\s*<NoticeDays>30<\/NoticeDays>\s*<AutoRenew>/)
+    // Byte for byte the file of a contract without a stated notice period, as before days existed.
+    const none = build({ notice_months: null })
+    expect(renderNordfinInvoiceXml([days])).toBe(renderNordfinInvoiceXml([none]))
+    expect(renderNordfinInvoiceXml([days])).toMatch(/<NoticeMonths \/>\s*<AutoRenew>/)
     const months = build({ notice_months: 1, notice_days: null })
     expect(months.electricity!.contract).not.toHaveProperty('notice_days')
     expect(renderNordfinInvoiceXml([months])).toMatch(/<NoticeMonths>1<\/NoticeMonths>\s*<AutoRenew>/)
