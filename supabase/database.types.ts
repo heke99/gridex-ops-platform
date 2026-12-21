@@ -112422,6 +112422,14 @@ export type Database = {
         Args: { p_actor_user_id: string; p_dry_run: boolean; p_now?: string }
         Returns: Json
       }
+      gridex_purge_unused_company_catalog_v1: {
+        Args: { p_company_id: string; p_confirm: string; p_reason: string }
+        Returns: Json
+      }
+      gridex_purge_unused_company_catalog_v2: {
+        Args: { p_company_id: string; p_confirm: string; p_reason: string }
+        Returns: Json
+      }
       gridex_quality_lock_company_v1: {
         Args: { p_company: string }
         Returns: undefined

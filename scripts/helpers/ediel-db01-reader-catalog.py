@@ -212,6 +212,9 @@ READER_SCOPE_BY_SCHEMA = {
     # T26 only changes deadline comparisons outside the reader scope.
     '7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # R44.3 E33 settlement recipient guard and catalog purge. Same reader scope.
+    '048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
