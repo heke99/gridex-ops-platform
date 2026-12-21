@@ -301,6 +301,29 @@ describe('F12 takeover of binding contracts, PDF and recipient', () => {
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
     expect(html).toContain('uppsägningstid 30 dagar')
   })
+
+  it.each([
+    ['grid_owner_confirmed_start_at', '2026-10-15T00:00:00Z'],
+    ['ediel_confirmed_start_at', '2026-10-15T00:00:00Z'],
+  ])('a contract bound from its supply start ends its binding from %s, not from the planned start', async (field, confirmed) => {
+    db.customer_contracts = [{ ...binding, notice_months: null, actual_start_at: null, starts_at: '2026-09-01', binding_start_basis: 'supply_start', [field]: confirmed },
+      // Another company's contract of the same customer id is never read.
+      { ...binding, id: 'k9', company_id: B, contract_number: 'AV-B' }]
+    const mod = await import('@/lib/customer-service/identityChange')
+    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
+    const snapshot = db.customer_identity_change_requests[0].takeover_snapshot as { contracts: Row[] }
+    expect(snapshot.contracts).toEqual([expect.objectContaining({ contract_number: 'AV-1', binding_ends_on: '2028-10-15' })])
+  })
+
+  it('without a confirmed start the requested start is used; an older contract keeps its rule', async () => {
+    db.customer_contracts = [
+      { ...binding, notice_months: null, actual_start_at: null, requested_start_date: '2026-11-01', binding_start_basis: 'supply_start' },
+      { ...binding, id: 'k2', contract_number: 'AV-2', notice_months: null, actual_start_at: null, starts_at: '2026-09-01', grid_owner_confirmed_start_at: '2026-10-15T00:00:00Z' }]
+    const mod = await import('@/lib/customer-service/identityChange')
+    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
+    const snapshot = db.customer_identity_change_requests[0].takeover_snapshot as { contracts: Row[] }
+    expect(snapshot.contracts.map((contract) => contract.binding_ends_on)).toEqual(['2028-11-01', '2028-09-01'])
+  })
 })
 
 describe('F12 wiring', () => {
