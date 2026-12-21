@@ -1,3 +1,4 @@
+import PreviewConflicts from './PreviewConflicts'
 import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -292,6 +293,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                       <span>Nätägare: {previewValue(run.metadata, 'gridOwners')}</span>
                       <span>Routes: {previewValue(run.metadata, 'routesSeen')}</span>
                     </div>
+                    <PreviewConflicts metadata={run.metadata} />
                     {(() => {
                       const counts = gridOwnerCounts(run.metadata)
                       if (!counts) return null
