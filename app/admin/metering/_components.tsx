@@ -8,24 +8,15 @@ import {
  updateGridOwnerDataRequestStatusAction,
 } from '@/app/admin/cis/actions'
 import { prepareUtiltsE73Action } from '@/app/admin/ediel/actions'
-import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
+import { formatStatusLabel } from '@/lib/ui/format'
+import { meteringTimeLabel } from '@/lib/admin/meteringTime'
 import { METERING_REQUEST_ROW_LIMIT } from '@/lib/admin/meteringBusinessData'
-
-const stockholmOffset = new Intl.DateTimeFormat('en-GB', {
- timeZone: 'Europe/Stockholm', timeZoneName: 'longOffset',
-})
 
 function formatDateTime(value: string | null | undefined) {
  if (!value) return '—'
- if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return <time dateTime={value}>{value}</time>
- const instant = new Date(value)
- const label = formatAdminDateTime(instant)
+ const label = meteringTimeLabel(value)
  if (label === '—') return label
- // At the autumn transition two instants an hour apart share the same local minute.
- const repeated = [-1, 1].some(hours => formatAdminDateTime(new Date(instant.getTime() + hours * 3_600_000)) === label)
- const offset = repeated ? stockholmOffset.formatToParts(instant)
-   .find(part => part.type === 'timeZoneName')?.value.replace(/^GMT/, 'UTC') : null
- return <time dateTime={value}>{label}{offset ? ' ' + offset : ''}</time>
+ return <time dateTime={value}>{label}</time>
 }
 
 function statusTone(status: string): string {
@@ -339,6 +330,7 @@ export function MeteringValuesTable({ values }: { values: MeteringValueRow[] }) 
  <p className="mt-1 text-sm text-slate-700">
  {values.length} rader. Koppla värdena till den ursprungliga begäran när den finns.
  </p>
+ <a href="/admin/metering/export" className="mt-2 inline-block text-sm font-semibold text-slate-900 underline">Exportera mätvärden med rapporttid (CSV)</a>
  </div>
 
  <div className="min-w-0">
@@ -351,6 +343,7 @@ export function MeteringValuesTable({ values }: { values: MeteringValueRow[] }) 
  <th className="px-6 py-4 font-semibold text-slate-700">Typ/source</th>
  <th className="px-6 py-4 font-semibold text-slate-700">kWh</th>
  <th className="px-6 py-4 font-semibold text-slate-700">Period</th>
+ <th className="px-6 py-4 font-semibold text-slate-700">Rapporttid</th>
  <th className="px-6 py-4 font-semibold text-slate-700">Revision</th>
  <th className="px-6 py-4 text-right font-semibold text-slate-700">Öppna</th>
  </tr>
@@ -358,7 +351,7 @@ export function MeteringValuesTable({ values }: { values: MeteringValueRow[] }) 
  <tbody>
  {values.length === 0 ? (
  <tr>
- <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-700">
+ <td colSpan={9} className="px-6 py-10 text-center text-sm text-slate-700">
  Inga mätvärden ännu.
  </td>
  </tr>
@@ -381,6 +374,15 @@ export function MeteringValuesTable({ values }: { values: MeteringValueRow[] }) 
  <td className="px-6 py-4 font-medium text-slate-900"><span className="mb-1 block text-xs text-slate-600 xl:hidden">Energi, kWh</span>{value.value_kwh}</td>
  <td className="px-6 py-4 text-slate-700">
  {formatDateTime(value.period_start)} → {formatDateTime(value.period_end)}
+ </td>
+ <td className="px-6 py-4 text-slate-700">
+ <span className="mb-1 block text-xs text-slate-600 xl:hidden">Rapporttid</span>
+ {value.report_time ? (
+ <>
+ {formatDateTime(value.report_time.reported_at)}
+ <span className="block text-xs text-slate-600">{value.report_time.source}</span>
+ </>
+ ) : 'Rapporttid saknas'}
  </td>
  <td className="px-6 py-4">
  <div className="flex flex-wrap gap-1">

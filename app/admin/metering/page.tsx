@@ -4,6 +4,7 @@ import { isPlatformAdminContext } from '@/lib/admin/guards'
 import { canOpenCustomerDetail, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import MeteringRequalificationForm from './MeteringRequalificationForm'
+import { attachMeteringReportTimes } from '@/lib/admin/meteringReportTimes'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 // app/admin/metering/page.tsx
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -71,6 +72,8 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  }
 
  const customerCardIds = await readMeteringCustomerCardIds(companyId, requests.slice(0, METERING_REQUEST_ROW_LIMIT).map(row => row.customer_id))
+ // PROV.A29: the separate report instant with its source, read within the same company.
+ const reportedValues = await attachMeteringReportTimes(companyId, values)
 
  return (
  <div className="min-h-screen">
@@ -89,7 +92,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  <AdminDisclosurePanel id="metering-register-value" title="Registrera mätvärde manuellt" className="rounded-2xl border border-slate-200 bg-white p-4"><MeteringIngestForm /></AdminDisclosurePanel>
  </section>
 
- <MeteringValuesTable values={values} />
+ <MeteringValuesTable values={reportedValues} />
  {requalificationPanel}
  </div>
  </div>
