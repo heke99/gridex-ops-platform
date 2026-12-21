@@ -92,6 +92,7 @@ function load(file: string) {
     if (name === '@/lib/customer-contracts/contractTemplateStaff') return { loadContractTemplateStaffView: async () => ({ status: 'no_template' }) }
     if (name === '@/components/admin/customers/contracts/ContractTemplateSendPanel') return { ContractTemplateSendPanel: () => null }
     if (name === '@/components/admin/customers/contracts/ContractSendFacilityFields') return { ContractSendFacilityFields: () => null }
+    if (name === '@/lib/contracts/offerNotice') return load('lib/contracts/offerNotice.ts')
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })

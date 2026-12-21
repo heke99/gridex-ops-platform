@@ -1,3 +1,4 @@
+import { MAX_NOTICE_DAYS } from "@/lib/contracts/offerNotice";
 import { z } from "zod";
 
 import { slugifyContract } from "@/lib/contracts/slug";
@@ -258,6 +259,8 @@ export type ParsedAdminContractForm = {
   greenFeeValue: number | null;
   bindingMonths: number | null;
   noticeMonths: number | null;
+  /** Set only when the offer states its notice period in days; noticeMonths is then null. */
+  noticeDays: number | null;
   automaticRenewal: boolean;
   automaticRenewalTermMonths: number | null;
   powerOfAttorneyMode: PowerOfAttorneyMode;
@@ -362,6 +365,11 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
   const noticeMonths = nullableInteger(raw(formData, "default_notice_months"), "Uppsägningstid");
   if ((bindingMonths ?? 0) < 0 || (noticeMonths ?? 0) < 0)
     throw new Error("Bindnings- och uppsägningstid får inte vara negativa.");
+  const noticeDays = nullableInteger(raw(formData, "default_notice_days"), "Uppsägningstid i dagar");
+  if (noticeDays !== null && noticeMonths !== null)
+    throw new Error("Uppsägningstiden måste vara angiven i dagar eller i månader, inte båda.");
+  if (noticeDays !== null && (noticeDays < 0 || noticeDays > MAX_NOTICE_DAYS))
+    throw new Error(`Uppsägningstid i dagar måste vara mellan 0 och ${MAX_NOTICE_DAYS}.`);
 
   const automaticRenewal = booleanValue(formData, "automatic_renewal");
   const automaticRenewalTermMonths = nullableInteger(
@@ -599,6 +607,13 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
       "Alla prisalternativ måste tillhöra den valda avtalstypen.",
     );
   }
+  // Days apply to the whole offer; an option that also states months would give the
+  // contract two notice periods.
+  if (noticeDays !== null && priceOptions.some((option) => option.notice_months !== 0)) {
+    throw new Error(
+      "Uppsägningstiden är angiven i dagar för hela avtalet. Prisalternativens egen uppsägningstid i månader måste vara 0.",
+    );
+  }
   const requiresFixedAreaPrices =
     contractType === "fixed" ||
     (contractType === "mixed" && fixedWeightPercent > 0);
@@ -698,6 +713,7 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     greenFeeValue,
     bindingMonths,
     noticeMonths,
+    noticeDays,
     automaticRenewal,
     automaticRenewalTermMonths,
     powerOfAttorneyMode,

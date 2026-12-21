@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
+import { offerNoticeDays } from "@/lib/contracts/offerNotice";
 import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -786,6 +787,12 @@ export async function createCustomerGraph(
   // fall back to a default contract.
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
+  }
+  const offerDays = offerNoticeDays(offer);
+  if (offerDays !== null && (params.noticeMonths ?? 0) > 0) {
+    throw new Error(
+      `Det valda avtalet har ${offerDays} dagars uppsägningstid. Lämna uppsägningstid i månader tom.`,
+    );
   }
   if (params.contractOfferId || params.contractTypeOverride) {
     const pricingErrors = validateContractPricing({

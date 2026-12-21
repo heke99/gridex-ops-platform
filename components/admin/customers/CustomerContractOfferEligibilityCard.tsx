@@ -1,3 +1,4 @@
+import { offerNoticeText } from '@/lib/contracts/offerNotice'
 import Link from 'next/link'
 import type { ContractOfferRow } from '@/lib/customer-contracts/types'
 
@@ -173,7 +174,7 @@ export default function CustomerContractOfferEligibilityCard({
  <div>Påslag: {formatNumber(offer.spot_markup_ore_per_kwh)} öre/kWh</div>
  <div>Rörlig avgift: {formatNumber(offer.variable_fee_ore_per_kwh)} öre/kWh</div>
  <div>Bindningstid: {offer.default_binding_months ?? '—'} mån</div>
- <div>Uppsägningstid: {offer.default_notice_months ?? '—'} mån</div>
+ <div>Uppsägningstid: {offerNoticeText(offer) ?? '—'}</div>
  <div>Gäller från: {formatDate(offer.valid_from)}</div>
  <div>Gäller till: {formatDate(offer.valid_to)}</div>
  </div>

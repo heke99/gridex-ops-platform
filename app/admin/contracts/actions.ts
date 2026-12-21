@@ -311,6 +311,8 @@ async function saveContractOfferActionImpl(
       automatic_renewal_term_months: input.automaticRenewalTermMonths,
       discount_starts_on_mode: input.discountStartsOnMode,
       max_customers: input.maxCustomers,
+      // Only an offer in days carries the key, so other offers keep their content hash.
+      ...(input.noticeDays === null ? {} : { notice_days: input.noticeDays }),
     },
     invoiceFeeSek: input.invoiceFeeSek,
   });

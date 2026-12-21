@@ -321,7 +321,7 @@ export default function CommercialPricingEditor({
   applicableAreas = AREAS,
   requiresAreaPrices = contractType === "fixed",
   snapshot,
-  simpleDefaults,
+  simpleDefaults: offerDefaults,
 }: {
   contractType: CanonicalContractType;
   applicableAreas?: readonly PriceArea[];
@@ -332,10 +332,17 @@ export default function CommercialPricingEditor({
     customerType: ContractPriceOption["customer_type"];
     bindingMonths: number;
     noticeMonths: number;
+    /** Set when the offer states its notice period in days; options then carry no months. */
+    noticeDays: number | null;
     autoRenewEnabled: boolean;
     renewalTermMonths: number | null;
   };
 }) {
+  const noticeDays = offerDefaults?.noticeDays ?? null;
+  const simpleDefaults =
+    offerDefaults && noticeDays !== null
+      ? { ...offerDefaults, noticeMonths: 0 }
+      : offerDefaults;
   const existing = useMemo(
     () => commercialModelFromSnapshot(snapshot),
     [snapshot],
@@ -501,7 +508,13 @@ export default function CommercialPricingEditor({
       <input
         type="hidden"
         name="price_options_json"
-        value={JSON.stringify(advancedOpen ? options : [standardOption])}
+        value={JSON.stringify(
+          !advancedOpen
+            ? [standardOption]
+            : noticeDays === null
+              ? options
+              : options.map((option) => ({ ...option, notice_months: 0 })),
+        )}
       />
       <input
         type="hidden"
@@ -554,7 +567,7 @@ export default function CommercialPricingEditor({
                 {standardOption.customer_name || "Standardpris"}
               </p>
               <p className="mt-1 text-xs text-slate-600">
-                Ett standardalternativ · {standardOption.binding_months ?? 0} mån bindning · {standardOption.notice_months ?? 0} mån uppsägning
+                Ett standardalternativ · {standardOption.binding_months ?? 0} mån bindning · {noticeDays === null ? `${standardOption.notice_months ?? 0} mån` : `${noticeDays} dagar`} uppsägning
               </p>
             </div>
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-black text-emerald-800">
@@ -656,21 +669,27 @@ export default function CommercialPricingEditor({
                   className={editorControlClass}
                 />
               </label>
-              <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
-                <span>Uppsägning, månader <RequiredBadge /></span>
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  value={option.notice_months}
-                  onChange={(event) =>
-                    patchOption(optionIndex, {
-                      notice_months: Number(event.target.value),
-                    })
-                  }
-                  className={editorControlClass}
-                />
-              </label>
+              {noticeDays === null ? (
+                <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
+                  <span>Uppsägning, månader <RequiredBadge /></span>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={option.notice_months}
+                    onChange={(event) =>
+                      patchOption(optionIndex, {
+                        notice_months: Number(event.target.value),
+                      })
+                    }
+                    className={editorControlClass}
+                  />
+                </label>
+              ) : (
+                <p className="text-xs font-bold text-slate-700">
+                  Uppsägning: {noticeDays} dagar (gäller hela avtalet)
+                </p>
+              )}
             </div>
             <div className="mt-3 flex min-w-0 flex-wrap gap-4 text-xs font-semibold text-slate-700">
               <label className="flex items-center gap-2">

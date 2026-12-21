@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_NOTICE_DAYS, offerNoticeDays } from "@/lib/contracts/offerNotice";
 import {
   startTransition,
   useActionState,
@@ -236,6 +237,11 @@ export default function ContractOfferAdminForm({
   const [noticeMonths, setNoticeMonths] = useState(
     offer?.default_notice_months ?? 1,
   );
+  const storedNoticeDays = offer ? offerNoticeDays(offer) : null;
+  const [noticeUnit, setNoticeUnit] = useState<"months" | "days">(
+    storedNoticeDays === null ? "months" : "days",
+  );
+  const [noticeDays, setNoticeDays] = useState(storedNoticeDays ?? 30);
   const [automaticRenewalTermMonths, setAutomaticRenewalTermMonths] = useState(
     offer?.automatic_renewal_term_months ?? 12,
   );
@@ -821,6 +827,7 @@ export default function ContractOfferAdminForm({
           customerType,
           bindingMonths,
           noticeMonths,
+          noticeDays: noticeUnit === "days" ? noticeDays : null,
           autoRenewEnabled: automaticRenewal,
           renewalTermMonths: automaticRenewal
             ? automaticRenewalTermMonths
@@ -865,9 +872,22 @@ export default function ContractOfferAdminForm({
           <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Bindningstid, månader
             <input name="default_binding_months" type="number" min="0" value={bindingMonths} onChange={(event) => setBindingMonths(Number(event.target.value))} className={controlClass} />
           </label>
-          <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Uppsägningstid, månader
-            <input name="default_notice_months" type="number" min="0" value={noticeMonths} onChange={(event) => setNoticeMonths(Number(event.target.value))} className={controlClass} />
+          <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Uppsägningstid anges i
+            <select value={noticeUnit} onChange={(event) => setNoticeUnit(event.target.value === "days" ? "days" : "months")} className={controlClass}>
+              <option value="months">månader</option>
+              <option value="days">dagar</option>
+            </select>
           </label>
+          {noticeUnit === "days" ? (
+            <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Uppsägningstid, dagar
+              <input name="default_notice_days" type="number" min="0" max={MAX_NOTICE_DAYS} required value={noticeDays} onChange={(event) => setNoticeDays(Number(event.target.value))} className={controlClass} />
+              <span className="text-xs font-normal text-slate-600">Gäller alla prisalternativ. Avtalet kan bara säljas internt, eftersom webbplatsen och API:et visar uppsägningstid i månader.</span>
+            </label>
+          ) : (
+            <label className="grid min-w-0 gap-2 text-sm font-semibold text-slate-700">Uppsägningstid, månader
+              <input name="default_notice_months" type="number" min="0" value={noticeMonths} onChange={(event) => setNoticeMonths(Number(event.target.value))} className={controlClass} />
+            </label>
+          )}
           <label className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-emerald-950">
             <input
               type="checkbox"

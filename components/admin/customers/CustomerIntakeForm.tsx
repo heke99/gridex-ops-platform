@@ -51,6 +51,8 @@ type ContractOfferOption = {
   quarter_hour_price_consent_required?: boolean;
   default_binding_months: number | null;
   default_notice_months: number | null;
+  /** The offer's notice period in its own unit, for example "30 dagar" or "1 mån". */
+  notice_text?: string | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
 };
 
@@ -225,7 +227,7 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
     ...(offer.variable_fee_ore_per_kwh !== null ? [["Rörlig avgift", formatAmount(offer.variable_fee_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
     ["Månadsavgift", formatAmount(offer.monthly_fee_sek, "kr")],
     ["Bindningstid", offer.default_binding_months !== null ? `${offer.default_binding_months} mån` : "Ingen"],
-    ["Uppsägningstid", offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–"],
+    ["Uppsägningstid", offer.notice_text ?? (offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–")],
   ];
   const oneOff: Array<[string, number | null]> = [
     ["Startavgift", offer.start_fee_sek],
