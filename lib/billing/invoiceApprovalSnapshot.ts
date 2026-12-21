@@ -35,7 +35,8 @@ export const INVOICE_SNAPSHOT_COLUMNS = {
     'grid_owner_name', 'estimated_annual_consumption_kwh'],
   contract: ['id', 'contract_name', 'contract_number', 'contract_type', 'actual_start_date', 'actual_start_at',
     'confirmed_start_date', 'confirmed_start_at', 'starts_at', 'expected_start_at', 'ends_at', 'binding_months',
-    'notice_months', 'auto_renew_enabled', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'markup_ore_per_kwh',
+    // QB25 (20261222863000): the notice period in days.
+    'notice_months', 'notice_days', 'auto_renew_enabled', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'markup_ore_per_kwh',
     'monthly_fee_sek',
     // FK-01 (20261222281000): the contract's own recipient, e-mail, reference and billing address.
     'invoice_recipient', 'invoice_email', 'invoice_reference', 'billing_street', 'billing_postal_code', 'billing_city',

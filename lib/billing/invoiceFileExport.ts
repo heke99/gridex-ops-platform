@@ -141,6 +141,8 @@ export type InvoiceFileContract = {
   binding_end_date: string | null
   binding_months_remaining: number | null
   notice_months: number | null
+  /** Only present when the contract states its notice period in days (stored older rows lack it). */
+  notice_days?: number
   auto_renew: boolean | null
   fixed_price_ore_per_kwh: number | null
   spot_markup_ore_per_kwh: number | null
@@ -418,6 +420,7 @@ function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileCo
   const start = resolveContractStartDate(contract, 'planning')
   const type = text(contract.contract_type)
   const bindingMonths = num(contract.binding_months)
+  const noticeDays = num(contract.notice_days)
   // OPS-1811B-17: binding end = start + binding_months. The contract end (ends_at)
   // is the delivery end and never stands in for the binding end; without both a
   // start and positive binding months the binding end is unknown.
@@ -431,6 +434,7 @@ function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileCo
     binding_end_date: bindingEnd,
     binding_months_remaining: bindingEnd ? monthsRemaining(invoiceDate, bindingEnd) : null,
     notice_months: num(contract.notice_months),
+    ...(noticeDays === null ? {} : { notice_days: noticeDays }),
     auto_renew: typeof contract.auto_renew_enabled === 'boolean' ? contract.auto_renew_enabled : null,
     fixed_price_ore_per_kwh: num(contract.fixed_price_ore_per_kwh),
     spot_markup_ore_per_kwh: num(contract.spot_markup_ore_per_kwh) ?? num(contract.markup_ore_per_kwh),
@@ -510,7 +514,7 @@ async function loadFacility(companyId: string, underlay: Row) {
   const [site, mp, contract] = await Promise.all([
     siteId ? tenantSelect(companyId, 'customer_sites', 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh').eq('id', siteId).maybeSingle() : null,
     mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh').eq('id', mpId).maybeSingle() : null,
-    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
+    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,notice_days,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
   ])
   for (const result of [site, mp, contract]) if (result?.error) throw result.error
   return {

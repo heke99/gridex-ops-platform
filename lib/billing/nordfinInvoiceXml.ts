@@ -178,6 +178,8 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push(el('BindingEndDate', c.binding_end_date, '        '))
       out.push(el('BindingMonthsRemaining', num(c.binding_months_remaining, legacy), '        '))
       out.push(el('NoticeMonths', num(c.notice_months, legacy), '        '))
+      // Only for a contract that states days, so every other file stays byte-identical.
+      if (c.notice_days != null) out.push(el('NoticeDays', num(c.notice_days, legacy), '        '))
       out.push(el('AutoRenew', c.auto_renew === null ? null : c.auto_renew ? 'true' : 'false', '        '))
       out.push(el('FixedPriceOrePerKwh', num(c.fixed_price_ore_per_kwh, legacy), '        '))
       out.push(el('SpotMarkupOrePerKwh', num(c.spot_markup_ore_per_kwh, legacy), '        '))
