@@ -1,3 +1,4 @@
+import { servicePermissionRequestReason } from '@/lib/ediel/services/servicePermissionMode'
 import { supabaseService } from '@/lib/supabase/service'
 import { loadServicePermissionRecoveryOrigin, loadServicePermissionMessageOrigin, type ServicePermissionOriginBasis, type ServicePermissionExecutionPhase, type ServicePermissionRecoveryOrigin } from './permissionOrigin'
 import { assertEdielTenantActor } from './authorization'
@@ -19,7 +20,7 @@ export function buildServiceReportingContext(b: ServicePermissionOriginBasis, i:
   if (b.reportingTerm === 'bounded' && !end || b.reportingTerm === 'indefinite' && b.objects[0].reportEnd != null) throw new Error('ediel_service_reporting_term_unqualified')
   const object: ReportingObject={objectKey:b.permissionId,requestKey:b.permissionId,selector:null,
     process:ref('process',b.permissionId),authorization:ref('authorization'),li:i.transactionReference,
-    anj:String(i.payload.authorizationReference ?? ''),customer,legalRequester,expectedReason:b.mode==='V'?'S17':'S18',code:'Z13',installation:null,requestAssociation:null,
+    anj:String(i.payload.authorizationReference ?? ''),customer,legalRequester,expectedReason:servicePermissionRequestReason(b.mode),code:'Z13',installation:null,requestAssociation:null,
     term:b.reportingTerm==='bounded'?{kind:'bounded',endMinute:end!,declaration:ref('declaration')}:{kind:'indefinite',declaration:ref('declaration')},
     classification:{kind:b.customerClassification,record:ref('classification')},
     purpose:{kind:'assessed',code:b.purposeCode as 'B71'|'B72'|'B73'|'B74'|'B75'|'B76',assessment:ref('assessment'),customer,legalActor:legalRequester}}
@@ -45,6 +46,7 @@ async function loadOriginalServiceReportingContext(message: EdielMessageRow, act
   if(boundError)throw boundError
   const current=bound?.basis as ServicePermissionOriginBasis|undefined
   if(!current||current.status!=='authorized'||bound.intentId!==message.intent_id||JSON.stringify(current)!==JSON.stringify(snapshot))throw new Error('ediel_service_reporting_source_stale')
+  servicePermissionRequestReason(current.mode)
   const {data:intent,error}=await supabaseService.from('ediel_message_intents').select('id,company_id,payload,route_profile_id,transaction_reference').eq('company_id',message.company_id).eq('id',message.intent_id).maybeSingle()
   if(error)throw error
   if(!intent||intent.company_id!==message.company_id||JSON.stringify(intent.payload.sourcePermissionBasis)!==JSON.stringify(current))throw new Error('ediel_service_reporting_intent_scope_invalid')
