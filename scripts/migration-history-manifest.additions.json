@@ -560,6 +560,7 @@
     "20261220000300_preliminary_billing_watch_binding.sql": "cd72a32494f8468667a79eb012f67cabb6b4b59f4739b9e872fac664407cfe91",
     "20261220000400_ediel_z14v_report_start_evidence.sql": "0b3ffb56a7c2f01254735b6baa45bcf8446dcc864ebf9c8a748986714479a0e9",
     "20261221000001_ediel_notice_precision.sql": "7f3eb3d5b631bfa4b3df77299bfdbc07ff85dd441236ee4a8cde9ae9b62233f0",
-    "20261221100000_ediel_e33_settlement_recipient_guard.sql": "3a2744ecfaf0237d0f56e6edec32333484967f8e2fa4eb2d8e2a32b21fae7327"
+    "20261221100000_ediel_e33_settlement_recipient_guard.sql": "3a2744ecfaf0237d0f56e6edec32333484967f8e2fa4eb2d8e2a32b21fae7327",
+    "20261221110000_ediel_prod_drift_alignment.sql": "eddf9d24fdf10b1c38e9da4f8a5ac5b6e1a0a362d865bfd8caf01660e32d3c00"
   }
 }
