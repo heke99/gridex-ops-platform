@@ -87,7 +87,25 @@ export function pgliteRestFetch(db: () => PGlite, log: RestLogEntry[] = []) {
     return parts.join(', ')
   }
 
-  async function run(method: string, table: string, url: URL, body: unknown, headers: Headers) {
+  async function rpc(name: string, body: unknown) {
+    const args = (body ?? {}) as Record<string, unknown>
+    const { rows } = await db().query<{ retset: boolean; composite: boolean }>(
+      `select p.proretset as retset, (t.typtype = 'c' or p.proargmodes is not null) as composite
+         from pg_proc p join pg_type t on t.oid = p.prorettype
+        where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [name])
+    if (rows.length === 0) throw Object.assign(new Error(`Could not find the function public.${name} in the schema cache`), { code: 'PGRST202' })
+    const values: unknown[] = []
+    const named = Object.entries(args).map(([key, value]) => {
+      values.push(value !== null && typeof value === 'object' ? JSON.stringify(value) : value)
+      return `${ident(key)} => $${values.length}`
+    }).join(', ')
+    const call = `public.${ident(name)}(${named})`
+    const setLike = rows[0].retset || rows[0].composite
+    return { sql: setLike ? `select * from ${call}` : `select ${call} as value`, values, scalar: !setLike }
+  }
+
+  async function run(method: string, table: string, url: URL, body: unknown, headers: Headers): Promise<{ sql: string; values: unknown[]; scalar?: boolean }> {
+    if (table.startsWith('rpc/')) return rpc(table.slice(4), body)
     const values: unknown[] = []
     const where: string[] = []
     let select: string | null = null
@@ -160,11 +178,12 @@ export function pgliteRestFetch(db: () => PGlite, log: RestLogEntry[] = []) {
         entry.sql = built.sql
         const result = await db().query(built.sql, built.values)
         const rows = result.rows as unknown[]
+        if (built.scalar) return Response.json((rows[0] as { value: unknown } | undefined)?.value ?? null)
         if (headers.get('accept')?.includes('vnd.pgrst.object')) {
           if (rows.length !== 1) return Response.json({ code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: `The result contains ${rows.length} rows`, hint: null }, { status: 406 })
           return Response.json(rows[0])
         }
-        if (method !== 'GET' && !(headers.get('prefer') ?? '').includes('return=representation')) return new Response(null, { status: 204 })
+        if (method !== 'GET' && !table.startsWith('rpc/') && !(headers.get('prefer') ?? '').includes('return=representation')) return new Response(null, { status: 204 })
         return Response.json(rows)
       } catch (error) {
         const failure = error as { code?: string; message?: string }
