@@ -7,8 +7,8 @@
 --
 -- Forward-only replacement of the retained signing core
 -- gridex_prepare_signature_before_record_retention_v1 (body from
--- 20261015172100, pinned by its sha256 below; the migration refuses to run on
--- any other body, including its own result). The public entrypoint
+-- 20261015172100 with the company-bound permission check from 20261222461000,
+-- pinned by its sha256 below; the migration refuses to run on any other body, including its own result). The public entrypoint
 -- gridex_prepare_customer_contract_signature_request_v1 (and with it
 -- gridex_queue_customer_contract_signature_command_v1/_v2) is unchanged and
 -- pinned. Same signature, SECURITY DEFINER, search_path and ACL (owner only;
@@ -37,7 +37,7 @@ DECLARE
 BEGIN
   IF v_core IS NULL OR (
     SELECT encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') FROM pg_catalog.pg_proc p WHERE p.oid = v_core AND p.prosecdef
-  ) IS DISTINCT FROM '96ff30a1422207ad556da8648502fc36d002300a017be7aa793c621cc8d13596' THEN
+  ) IS DISTINCT FROM 'd44782dc8777d72f089c9a4361a81a2dcdcf32aa639a1a312ad4a2b1531c35b5' THEN
     RAISE EXCEPTION 'contract_signature_retry_exact_predecessor_required' USING ERRCODE = '55000';
   END IF;
   IF v_entry IS NULL OR (
@@ -67,7 +67,7 @@ declare
   v_request public.customer_contract_signature_requests%rowtype;
   v_event jsonb;
 begin
-  perform public.gridex_assert_contract_permission(p_actor_user_id,'contracts.create');
+  perform public.gridex_assert_contract_permission(p_actor_user_id,p_company_id,'contracts.create');
 
   if p_company_id is null or p_customer_id is null or p_contract_id is null then
     raise exception using errcode='22023',message='signature_request_company_customer_contract_required';
@@ -380,7 +380,7 @@ BEGIN
     SELECT encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') FROM pg_catalog.pg_proc p
     WHERE p.oid = v_core AND p.prosecdef
       AND p.proconfig = ARRAY['search_path=public, private, extensions, pg_temp']
-  ) IS DISTINCT FROM '68dfe5763f759a6eed25411e768e24376e9e92f07f0813425ceb42535d33865c' THEN
+  ) IS DISTINCT FROM '6ac0900d7f8b809196d60712be7ed52d2875d7facaec704d0e0a97812cdcc6b9' THEN
     RAISE EXCEPTION 'contract_signature_retry_result_mismatch' USING ERRCODE = '55000';
   END IF;
   -- Owner only, as before: no PUBLIC, anon, authenticated or service_role grant.

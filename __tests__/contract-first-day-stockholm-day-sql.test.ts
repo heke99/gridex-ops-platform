@@ -29,6 +29,8 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
 const schema = read('supabase/schema.sql')
 const MIGRATION = read('supabase/migrations/20261222551000_contract_first_day_stockholm_day.sql')
 const SIGNING_CORE = read('supabase/migrations/20261222530000_contract_signature_retry_event.sql')
+/** The rebind step of 20261222461000 (H20): the permission check of every caller names the company. */
+const REBIND = read('supabase/migrations/20261222461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
 const NORMALIZER = read('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql')
 const REVISIONS = read('supabase/migrations/20261029105939_edit_unsigned_customer_contract_atomic.sql')
 
@@ -138,6 +140,7 @@ beforeAll(async () => {
 
     -- Finite ports. Permission and records checks pass; events are recorded only.
     create function public.gridex_assert_contract_permission(uuid, text) returns void language plpgsql as $$ begin return; end $$;
+    create function public.gridex_assert_contract_permission(uuid, uuid, text) returns void language plpgsql as $$ begin return; end $$;
     create function public.gridex_actor_has_company_permission(uuid, uuid, text) returns boolean language sql as $$ select true $$;
     create function public.ediel_require_contract_records_available_v1(uuid, uuid) returns void language plpgsql as $$ begin return; end $$;
     create function public.gridex_legacy_legal_type_for_module(text) returns text language sql as $$ select 'terms'::text $$;
@@ -196,6 +199,7 @@ beforeAll(async () => {
 
   await db.exec(schemaFunction('gridex_prepare_manual_contract_binding'))
   await db.exec(schemaFunction('gridex_create_internal_customer_contract_v1'))
+  await db.exec(REBIND)
   await db.exec(schemaFunction('gridex_edit_unsigned_customer_contract_v1'))
   await db.exec(schemaFunction('gridex_finalize_admin_imported_signed_agreement_v1'))
   await db.exec(signingCore())

@@ -34,7 +34,7 @@ AS $body$
     WHEN 'dynamic_price_consent' THEN ARRAY['riskInformationVersion','channel']
     WHEN 'terms_change_notice' THEN ARRAY['effectiveOn','consumer','noticeReference','channel']
     WHEN 'final_invoice_watch' THEN ARRAY['supplyEndedOn','invoiceReference']
-    WHEN 'preliminary_billing_watch' THEN ARRAY['firstPreliminaryPeriodStart','reductionPercent']
+    WHEN 'preliminary_billing_watch' THEN ARRAY['firstPreliminaryPeriodStart','reductionPercent','watchStart','watchEnd','supplyPeriodId']
     WHEN 'grid_agreement_evidence' THEN ARRAY['source']
     WHEN 'social_services_notice' THEN ARRAY['municipalityCode','paymentDemandReference','paymentDemandSentOn','protectedCustomer','chosenMeasure']
     WHEN 'estate_case' THEN ARRAY['estateKind','representativeRole','representativeVerified','contractDecision','documentReference']
@@ -67,7 +67,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS customer_legal_records_open_withdrawal_uidx
 -- The day key stays for every other kind and for a withdrawal without a contract.
 CREATE UNIQUE INDEX IF NOT EXISTS customer_legal_records_identity_v2_uidx
   ON public.customer_legal_records (company_id, kind, customer_id, coalesce(contract_id, '00000000-0000-0000-0000-000000000000'::uuid),
-    coalesce(metering_point_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on)
+    coalesce(metering_point_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on,
+    -- Same segment identity as 20261220000300: two watches of one day differ by supply period and watch window.
+    (CASE WHEN kind = 'preliminary_billing_watch' THEN coalesce(details->>'supplyPeriodId', '') ELSE '' END),
+    (CASE WHEN kind = 'preliminary_billing_watch' THEN coalesce(details->>'watchStart', '') ELSE '' END),
+    (CASE WHEN kind = 'preliminary_billing_watch' THEN coalesce(details->>'watchEnd', '') ELSE '' END))
   WHERE kind <> 'withdrawal_request' OR contract_id IS NULL;
 DROP INDEX IF EXISTS public.customer_legal_records_identity_uidx;
 

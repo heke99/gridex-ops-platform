@@ -21,7 +21,7 @@ const TABLES = ['companies', 'customers', 'customer_sites', 'customer_contracts'
   'customer_operation_tasks', 'supplier_switch_requests', 'audit_logs', 'customer_legal_records', 'communication_logs', 'tenant_email_outbox',
   'customer_contract_evidence', 'customer_contract_signature_requests', 'company_email_templates']
 const STATEMENTS = [
-  /CREATE UNIQUE INDEX customer_legal_records_identity_uidx .*?;/,
+  /CREATE UNIQUE INDEX customer_legal_records_identity_uidx [\s\S]*?;/,
   /CREATE INDEX customer_legal_records_company_open_idx .*?;/,
   /CREATE TRIGGER customer_legal_records_audit .*?;/,
   /CREATE TRIGGER audit_logs_normalize_context_v1 .*?;/,

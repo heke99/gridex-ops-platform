@@ -57,6 +57,20 @@ describe('the parallel migrations: a portal withdrawal is accepted again', () =>
     expect(keys).toEqual(expect.arrayContaining(['riskInformationVersion', 'channel', 'offerVersion', 'attemptId']))
     await after.close()
   })
+
+  it('keeps the preliminary billing segment keys and identity of 20261220000300: two watches of one day', async () => {
+    const db = await createPortalWithdrawalDb()
+    await seedTenants(db)
+    const keys = (await db.query<{ keys: string[] }>(`SELECT public.gridex_customer_legal_allowed_keys_v1('preliminary_billing_watch') keys`)).rows[0].keys
+    expect(keys).toEqual(['firstPreliminaryPeriodStart', 'reductionPercent', 'watchStart', 'watchEnd', 'supplyPeriodId'])
+    const watch = (details: Row) => db.query(`INSERT INTO customer_legal_records (company_id, customer_id, kind, occurred_on, details, legal_basis)
+      VALUES ($1, $2, 'preliminary_billing_watch', '2027-01-01', $3, 'synthetic')`, [A, consumer, JSON.stringify(details)])
+    const segment = { supplyPeriodId: id(300), watchStart: '2026-12-31T23:00:00.000000Z', watchEnd: '2027-01-15T23:00:00.000000Z' }
+    await watch(segment)
+    await watch({ ...segment, supplyPeriodId: id(301) })
+    await expect(watch(segment)).rejects.toThrow(/customer_legal_records_identity_v2_uidx/)
+    await db.close()
+  })
 })
 
 describe('owner decision 1: 14 days from signing for consumers and sole traders', () => {

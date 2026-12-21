@@ -22,8 +22,10 @@
 -- 20261219550000, which must run first (a one-off offer valid from the
 -- Stockholm day is sellable on that day only after it).
 --
--- Bodies: production (supabase/schema.sql) for the first four and the result
--- of 20261219530000 for the signing core. Each function is replaced only from
+-- Bodies: production (supabase/schema.sql) for the first four, with the
+-- company-bound permission check of 20261222461000 in the one-off binding
+-- and the internal contract creation, and
+-- the result of 20261222530000 for the signing core. Each function is replaced only from
 -- its exact current body (sha256 of pg_proc.prosrc), each anchor must occur
 -- exactly as often as listed, the resulting body is pinned, and signature,
 -- owner, SECURITY DEFINER, search_path, volatility and ACL are compared
@@ -95,8 +97,8 @@ $patch$;
 
 select pg_temp.gridex_stockholm_day_patch_v1(
   'public.gridex_prepare_manual_contract_binding(uuid,jsonb,jsonb,uuid)',
-  'dbf492dbb0887519d2683a2442aca9b5c51dfcaf74899fb6ea26a398176b745a',
-  '4230df5fceb87a23a62f17deb36c6590b8dba110ad305d29a706ed5bea230b10',
+  '500c6615db9b01e4c3f4e5d5b1184dad2de325b6d1dc8658c407ee49285d080e',
+  'c5654ccad90da718c761c7c67da53301828eae571b79fd38543a2c91d9498a87',
   array['current_date'],
   array[$r$(now() at time zone 'Europe/Stockholm')::date$r$],
   array[2]
@@ -104,8 +106,8 @@ select pg_temp.gridex_stockholm_day_patch_v1(
 
 select pg_temp.gridex_stockholm_day_patch_v1(
   'public.gridex_create_internal_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,uuid)',
-  'f02e5a0ca869a7b6a7f266e1e1c9bf72faee72a55ce9f8c76386d064f75c5e14',
-  'b8839da97506af0f9ab868f2796a4bab1c5b07ca0d944c14816f538127f72833',
+  '345ab80956de035f53f6c38c4e14d87a731cd2e9ef7d5902925349a31e0bb0fc',
+  'e46a1af8d1e354ff92596af8e7fb4a7cad7809c3d0b6c73421c29e89e550fa08',
   array['current_date'],
   array[$r$(now() at time zone 'Europe/Stockholm')::date$r$],
   array[1]
@@ -122,8 +124,8 @@ select pg_temp.gridex_stockholm_day_patch_v1(
 
 select pg_temp.gridex_stockholm_day_patch_v1(
   'public.gridex_prepare_signature_before_record_retention_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)',
-  '68dfe5763f759a6eed25411e768e24376e9e92f07f0813425ceb42535d33865c',
-  '5624552508fb464db46395e57f0efcb8e13c0de6338297ea6cb563c69afedac3',
+  '6ac0900d7f8b809196d60712be7ed52d2875d7facaec704d0e0a97812cdcc6b9',
+  '45b4554d18046c50ecaba2309bdba88736aa779df1086f7da0e55dafc5d5c5a0',
   array['current_date'],
   array[$r$(now() at time zone 'Europe/Stockholm')::date$r$],
   array[2]

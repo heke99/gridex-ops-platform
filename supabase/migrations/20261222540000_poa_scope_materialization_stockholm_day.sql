@@ -30,7 +30,12 @@ declare
 begin
   select encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') into strict v_hash
     from pg_proc p where p.oid = 'public.gridex_materialize_poa_scopes()'::regprocedure;
-  if v_hash is distinct from '32838e688b1e7edc28e0c6916792f0d5f7a125c9e59080db8b63e98dba89766d' then
+  -- 32838e68: the body of 20260902100045. 733d7f57: the same statements as
+  -- deployed in production, stored without the comment and with other line breaks.
+  if v_hash is null or v_hash not in (
+    '32838e688b1e7edc28e0c6916792f0d5f7a125c9e59080db8b63e98dba89766d',
+    '733d7f57de4bbf23adf4d42200055232e9bbfd7911c61c1e1e0ab9615788636c'
+  ) then
     raise exception 'poa_scope_materialization_preimage_changed' using errcode = '55000';
   end if;
 end $check$;

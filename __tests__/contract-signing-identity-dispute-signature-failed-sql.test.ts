@@ -23,6 +23,8 @@ const schema = read('supabase/schema.sql')
 const EVIDENCE = read('supabase/migrations/20261222480000_contract_signature_raw_ip_and_identity.sql')
 const DISPUTE_V1 = read('supabase/migrations/20261222481000_contract_signature_identity_dispute.sql')
 const SIGNATURE_FAILED = read('supabase/migrations/20261222500000_contract_identity_dispute_signature_failed.sql')
+/** The rebind step of 20261222461000 (H20): the permission check of every caller names the company. */
+const REBIND = read('supabase/migrations/20261222461000_contract_permission_company_bound.sql').match(/do \$rebind\$[\s\S]*?end \$rebind\$;/)![0]
 const RETRY_EVENT = read('supabase/migrations/20261222530000_contract_signature_retry_event.sql')
 const ALREADY_FAILED = read('supabase/migrations/20261222531000_contract_identity_dispute_already_failed.sql')
 const DISPUTE_SIGNATURE = 'public.gridex_dispute_contract_signature_identity_v1(text,text,text,text,text)'
@@ -196,8 +198,11 @@ beforeAll(async () => {
   await db.exec(DISPUTE_V1)
   // The current send path exactly as deployed (supabase/schema.sql), with its ACL.
   await db.exec(`create function public.gridex_assert_contract_permission(p_actor_user_id uuid, p_permission text) returns void
-    language plpgsql as $$begin if p_actor_user_id is null then raise exception 'permission_denied'; end if; end$$;`)
+    language plpgsql as $$begin if p_actor_user_id is null then raise exception 'permission_denied'; end if; end$$;
+    create function public.gridex_assert_contract_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) returns void
+    language plpgsql as $$begin if p_actor_user_id is null or p_company_id is null then raise exception 'permission_denied'; end if; end$$;`)
   await db.exec(schemaFunction('gridex_prepare_signature_before_record_retention_v1'))
+  await db.exec(REBIND)
   await db.exec(schemaFunction('gridex_prepare_customer_contract_signature_request_v1'))
   await db.exec(`revoke all on function ${CORE_SIGNATURE} from public;
     revoke all on function ${ENTRY_SIGNATURE} from public; grant execute on function ${ENTRY_SIGNATURE} to service_role;`)
@@ -229,13 +234,16 @@ describe('the forward migration replaces exactly the 20261222481000 dispute body
       `select encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') as h from pg_proc where oid = to_regprocedure($1)`, [signature]))[0].h
     const profile = async (signature: string) => (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl, proowner
       from pg_proc where oid = to_regprocedure($1)`, [signature]))[0]
-    expect(await sha(CORE_SIGNATURE)).toBe('96ff30a1422207ad556da8648502fc36d002300a017be7aa793c621cc8d13596')
+    expect(await sha(CORE_SIGNATURE)).toBe('d44782dc8777d72f089c9a4361a81a2dcdcf32aa639a1a312ad4a2b1531c35b5')
     expect(await sha(ENTRY_SIGNATURE)).toBe('b760a13e2388f791046a771fa0d1c79a76a3c1334fb3eff43140abdcdc402577')
     const before = await profile(CORE_SIGNATURE)
     const entryBefore = await profile(ENTRY_SIGNATURE)
     await db.exec(RETRY_EVENT)
-    expect(await sha(CORE_SIGNATURE)).toBe('68dfe5763f759a6eed25411e768e24376e9e92f07f0813425ceb42535d33865c')
+    expect(await sha(CORE_SIGNATURE)).toBe('6ac0900d7f8b809196d60712be7ed52d2875d7facaec704d0e0a97812cdcc6b9')
     expect(await sha(ENTRY_SIGNATURE)).toBe('b760a13e2388f791046a771fa0d1c79a76a3c1334fb3eff43140abdcdc402577')
+    // H20 stays: the replaced core still checks the permission in the contract's company.
+    expect((await q<{ prosrc: string }>('select prosrc from pg_proc where oid = to_regprocedure($1)', [CORE_SIGNATURE]))[0].prosrc)
+      .toContain("gridex_assert_contract_permission(p_actor_user_id,p_company_id,'contracts.create')")
     expect(await profile(CORE_SIGNATURE)).toEqual(before)
     expect(await profile(ENTRY_SIGNATURE)).toEqual(entryBefore)
     expect(await failure(db.exec(RETRY_EVENT))).toBe('contract_signature_retry_exact_predecessor_required')
