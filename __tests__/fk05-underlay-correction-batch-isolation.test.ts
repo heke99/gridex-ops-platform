@@ -6,14 +6,18 @@
 // every half that commits keeps its underlays and only the refused underlay is held for review. Drives the real engine;
 // its batch RPC is the real gridex_store_billing_underlay_batch + gridex_store_billing_underlay from supabase/schema.sql
 // in PGlite (harness from term0105-price-basis-batch-isolation.test.ts).
+// R11: the same rollback happened when a new underlay contains a meter value that is already in another finalized
+// underlay (23505 billing_meter_value_already_billed, trigger of 20261222640000, installed here unchanged): a corrected
+// supply start gives the month a new period, so the store sees a new underlay with an already billed value.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {}
 const rpcCalls: Array<{ fn: string; args: Row }> = []
 let injectedBatchError: { code: string; message: string } | null = null
+let injectedReceiptError: { code: string; message: string; details: string } | null = null
 
 function builder(table: string) {
   const eqs: Array<[string, unknown]> = []
@@ -36,6 +40,7 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: async (fn: string, args: Row) => {
       rpcCalls.push({ fn, args })
       if (fn === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
+      if (fn === 'gridex_store_underlay_generation_receipt_v1') return storeReceipt(args)
       if (fn !== 'gridex_store_billing_underlay_batch') return { data: null, error: { code: 'XX000', message: `unexpected ${fn}` } }
       if (injectedBatchError) return { data: null, error: { ...injectedBatchError, details: null, hint: null } }
       try {
@@ -64,9 +69,9 @@ vi.mock('@/lib/billing/historyRequest', () => ({ ensureHistoricalMeteringRequest
 
 const uuid = (n: number) => `fc050000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const C = uuid(1), OTHER_COMPANY = uuid(2), PV = uuid(7), PP = uuid(10), RUN = uuid(11), LOCK = uuid(12)
-type Site = { cu: string; mp: string; sp: string; ct: string; snap: string; nmv: string; site: string }
+type Site = { cu: string; mp: string; sp: string; ct: string; snap: string; nmv: string; site: string; early: string }
 const site = (base: number): Site => ({
-  cu: uuid(base + 1), mp: uuid(base + 2), sp: uuid(base + 3), ct: uuid(base + 4), snap: uuid(base + 5), nmv: uuid(base + 6), site: uuid(base + 7),
+  cu: uuid(base + 1), mp: uuid(base + 2), sp: uuid(base + 3), ct: uuid(base + 4), snap: uuid(base + 5), nmv: uuid(base + 6), site: uuid(base + 7), early: uuid(base + 8),
 })
 const SITES = [site(0x100), site(0x200), site(0x300), site(0x400), site(0x500)]
 const snapshotJson = {
@@ -74,7 +79,28 @@ const snapshotJson = {
   energy_direction: 'consumption', markup_ore_per_kwh: 4.9, interval_resolution: 'monthly', vat_rate: 25,
 }
 const START = '2026-08-31T22:00:00.000Z', END = '2026-09-30T22:00:00.000Z'
+const CUT = '2026-09-14T22:00:00.000Z'
 const quantities = new Map<string, string>()
+/** Sites whose month has two values (START-CUT and CUT-END), by the registered supply start. */
+const supplyStart = new Map<string, '2026-09-01' | '2026-09-15'>()
+
+// Finite port of gridex_store_underlay_generation_receipt_v1: the real batch store, then the receipt.
+async function storeReceipt(args: Row) {
+  if (injectedReceiptError) return { data: null, error: injectedReceiptError }
+  try {
+    const { rows } = await queryAsServiceRole<{ ids: string[] }>('select public.gridex_store_billing_underlay_batch($1, $2, $3) ids',
+      [args.p_company_id, JSON.stringify(args.p_commands), args.p_actor_user_id])
+    const saved = (args.p_command_results as Row[]).map((row, index) => ({ ...row, underlayId: rows[0].ids[index] }))
+    const results: Row[] = [...args.p_before as Row[], ...saved, ...args.p_after as Row[]]
+    const { billingMonth, ...scope } = args.p_scope as Row
+    return { data: { billingMonth, scope, sourceTable: 'normalized_metering_values', sourceRows: args.p_source_rows, underlays: results.length,
+      readyForPricing: results.filter(row => row.status === 'ready_for_pricing').length,
+      needsReview: results.filter(row => row.status === 'needs_review').length, results }, error: null }
+  } catch (error) {
+    const e = error as { code?: string; message?: string; detail?: string }
+    return { data: null, error: { code: e.code, message: e.message, details: e.detail ?? null, hint: null } }
+  }
+}
 
 const meteringValue = (s: Site) => ({
   id: s.nmv, company_id: C, customer_id: s.cu, metering_point_id: s.mp, supply_period_id: s.sp, site_id: s.site, customer_site_id: s.site,
@@ -84,10 +110,15 @@ const meteringValue = (s: Site) => ({
 })
 
 function seedEngine(sites: Site[]) {
-  tables.normalized_metering_values = sites.map(meteringValue)
+  tables.normalized_metering_values = sites.flatMap(s => {
+    const start = supplyStart.get(s.sp)
+    if (!start) return [meteringValue(s)]
+    const late = { ...meteringValue(s), period_start: CUT }
+    return start === '2026-09-15' ? [late] : [{ ...meteringValue(s), id: s.early, period_end: CUT }, late]
+  })
   tables.customer_supply_periods = sites.map(s => ({
     id: s.sp, company_id: C, customer_id: s.cu, metering_point_id: s.mp, contract_id: s.ct, site_id: s.site, customer_site_id: s.site,
-    status: 'active', start_date: '2026-09-01', end_date: null,
+    status: 'active', start_date: supplyStart.get(s.sp) ?? '2026-09-01', end_date: null,
   }))
   tables.customer_contracts = sites.map(s => ({
     id: s.ct, company_id: C, customer_id: s.cu, metering_point_id: s.mp, status: 'active', starts_at: '2026-09-01', energy_direction: 'consumption', price_plan_id: PP,
@@ -99,13 +130,14 @@ function seedEngine(sites: Site[]) {
   }))
 }
 
-async function generate(sites: Site[], monthly = true) {
+async function generate(sites: Site[], monthly = true, intentKey?: string) {
   rpcCalls.length = 0
   seedEngine(sites)
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
   return generateBillingUnderlaysForMonth({
     companyId: C, billingMonth: '2026-09',
-    ...(monthly ? { createdBy: uuid(3), automationRun: { id: RUN, lockToken: LOCK } } : {}),
+    ...(intentKey ? { createdBy: uuid(3), intentKey } : {}),
+    ...(monthly && !intentKey ? { createdBy: uuid(3), automationRun: { id: RUN, lockToken: LOCK } } : {}),
   })
 }
 
@@ -122,7 +154,7 @@ let db: PGlite
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(`
-    create role service_role; create schema extensions; create schema gridex_billing_source; create schema gridex_received_sources;
+    create role anon; create role authenticated; create role service_role; create schema extensions; create schema gridex_billing_source; create schema gridex_received_sources;
     create schema gridex_utilts_binding; create schema gridex_bilateral_prodat; create schema gridex_regulated_supply;
     grant usage on schema public, gridex_billing_source, gridex_received_sources to service_role;
     create table public.billing_underlays(id uuid primary key default gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid, underlay_year int, underlay_month int,
@@ -136,6 +168,8 @@ beforeAll(async () => {
     create table public.contract_price_snapshots(id uuid primary key, company_id uuid, contract_id uuid, price_plan_version_id uuid, snapshot_json jsonb, valid_from date, valid_to date);
     create table public.price_plan_versions(id uuid primary key, company_id uuid, status text, locked_at timestamptz, content_sha256 text);
     create table gridex_billing_source.underlay_bindings(underlay_id uuid primary key, company_id uuid, source_basis jsonb, source_basis_hash text, exact_total_kwh numeric, actor_user_id uuid);
+    create table public.billing_underlay_items(id uuid primary key default gen_random_uuid(), company_id uuid, billing_underlay_id uuid, metering_point_id uuid,
+      source_normalized_metering_value_id uuid, meter_value_id uuid);
     create table gridex_billing_source.correction_journal(underlay_id uuid);
     create table gridex_received_sources.fixture_qualified_supply(company_id uuid, period_id uuid);
     grant all on all tables in schema public, gridex_billing_source, gridex_received_sources to service_role;
@@ -161,16 +195,20 @@ beforeAll(async () => {
     create function gridex_billing_source.basis_entry_v1(jsonb) returns jsonb language sql as $$select $1$$;
     create function extensions.digest(bytea, text) returns bytea language sql as $$select sha256($1) where $2='sha256'$$;
     create function gridex_billing_source.gridex_store_billing_underlay_before_source_v2(uuid,jsonb,jsonb,uuid) returns uuid language sql as $$
-      insert into public.billing_underlays(company_id,customer_id,metering_point_id,underlay_year,underlay_month,billing_period_start,billing_period_end,energy_direction,supply_period_id,total_kwh,payload,contract_id)
+      with u as (insert into public.billing_underlays(company_id,customer_id,metering_point_id,underlay_year,underlay_month,billing_period_start,billing_period_end,energy_direction,supply_period_id,total_kwh,payload,contract_id)
       values($1,($2->>'customer_id')::uuid,($2->>'metering_point_id')::uuid,($2->>'underlay_year')::int,($2->>'underlay_month')::int,
         (($2->>'billing_period_start')::timestamptz at time zone 'Europe/Stockholm')::date,(($2->>'billing_period_end')::timestamptz at time zone 'Europe/Stockholm')::date,
-        $2->>'energy_direction',($2->>'supply_period_id')::uuid,($2->>'total_kwh')::numeric,$2->'payload',($2->>'contract_id')::uuid) returning id$$;
+        $2->>'energy_direction',($2->>'supply_period_id')::uuid,($2->>'total_kwh')::numeric,$2->'payload',($2->>'contract_id')::uuid) returning id),
+      i as (insert into public.billing_underlay_items(company_id,billing_underlay_id,metering_point_id,source_normalized_metering_value_id)
+        select $1,u.id,(e->>'metering_point_id')::uuid,(e->>'source_normalized_metering_value_id')::uuid from u cross join jsonb_array_elements($3) e)
+      select id from u$$;
   `)
   await db.exec(schemaFunction('public.gridex_normalize_billing_energy_flow', 'end $$;'))
   await db.exec('create trigger normalize_underlay before insert on public.billing_underlays for each row execute function public.gridex_normalize_billing_energy_flow()')
   await db.exec(schemaFunction('gridex_billing_source.require_contract_price_timeline_v1', ' END\n $$;'))
   await db.exec(schemaFunction('public.gridex_store_billing_underlay_batch', '$$;'))
   await db.exec(schemaFunction('public.gridex_store_billing_underlay', 'END $_$;'))
+  await db.exec(readFileSync('supabase/migrations/20261222640000_meter_value_billed_once.sql', 'utf8'))
   for (const s of SITES) {
     await db.query('insert into public.customer_supply_periods values($1,$2,$3,$4,$5,$6,$7,null)', [s.sp, C, s.cu, s.mp, s.ct, 'active', '2026-09-01'])
     await db.query('insert into public.customer_contracts values($1,$2,$3,$4,$5,$6,null)', [s.ct, C, s.cu, s.mp, 'active', '2026-09-01'])
@@ -188,8 +226,12 @@ afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   rpcCalls.length = 0
   injectedBatchError = null
+  injectedReceiptError = null
   quantities.clear()
-  await db.exec('truncate gridex_billing_source.underlay_bindings, public.billing_underlays')
+  supplyStart.clear()
+  await db.exec(`alter table gridex_billing_source.billed_meter_values disable trigger user;
+    truncate gridex_billing_source.billed_meter_values, gridex_billing_source.underlay_bindings, public.billing_underlays, public.billing_underlay_items;
+    alter table gridex_billing_source.billed_meter_values enable trigger user;`)
   await db.exec("update public.normalized_metering_values set quantity_kwh = 612.5")
 })
 
@@ -290,5 +332,73 @@ describe('FK-05 a source correction does not stop the monthly run', () => {
     const result = await generate([a, b], false)
     expect(result.readyForPricing).toBe(1)
     expect(correctionHeld(result)).toHaveLength(1)
+  })
+})
+
+// The month of a site as two values, first with a supply start on the 15th.
+async function splitMonth(s: Site) {
+  await db.query("update public.normalized_metering_values set period_start=$1 where id=$2", [CUT, s.nmv])
+  await db.query(`insert into public.normalized_metering_values values($1,$2,$3,$4,$5,$6,$7,612.5,'consumption','eligible','billable',1)
+    on conflict (id) do nothing`, [s.early, C, s.cu, s.mp, s.sp, START, CUT])
+  supplyStart.set(s.sp, '2026-09-15')
+}
+const alreadyBilled = (result: { results: Array<{ status: string; underlayId: string | null; warnings: string[] }> }) =>
+  result.results.filter(r => r.status === 'needs_review' && r.warnings.some(w => w.startsWith('billing_meter_value_already_billed:')))
+
+describe('R11 a value that is already billed in another period does not stop the run', () => {
+  afterEach(async () => {
+    await db.query('update public.normalized_metering_values set period_start=$1 where id = any($2)', [START, SITES.map(s => s.nmv)])
+  })
+
+  it.each([['monthly', true], ['manual', false]] as const)('%s run: stores the others and holds the contract whose period changed', async (_label, monthly) => {
+    const [a, b, c] = SITES
+    await splitMonth(b)
+    expect((await generate([b], monthly)).readyForPricing).toBe(1)
+    supplyStart.set(b.sp, '2026-09-01') // the supply start is corrected after the first underlay was finalized
+
+    const result = await generate([a, b, c], monthly)
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 1 })
+    expect(alreadyBilled(result)).toHaveLength(1)
+    expect(correctionHeld(result)).toHaveLength(0)
+    expect((await storedUnderlays()).map(u => [u.contract_id, u.total_kwh])).toEqual([[a.ct, '612.5'], [b.ct, '612.5'], [c.ct, '612.5']])
+  })
+
+  it('a manual run with a receipt holds the named contract and stores the others in one receipt', async () => {
+    const [a, b, c] = SITES
+    await splitMonth(b)
+    await generate([b])
+    supplyStart.set(b.sp, '2026-09-01')
+
+    const result = await generate([a, b, c], false, 'intent-r11')
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 1 })
+    expect(alreadyBilled(result)).toHaveLength(1)
+    const receipts = rpcCalls.filter(call => call.fn === 'gridex_store_underlay_generation_receipt_v1')
+    expect(receipts.map(call => (call.args.p_commands as Array<{ underlay: Row }>).map(({ underlay }) => underlay.contract_id)))
+      .toEqual([[a.ct, b.ct, c.ct], [a.ct, c.ct]])
+  })
+
+  it('a manual run with a receipt for one metering point holds a source correction instead of failing', async () => {
+    const [a] = SITES
+    await generate([a])
+    await correctSource(a, '700')
+    const result = await generate([a], false, 'intent-fk05')
+    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
+    expect(correctionHeld(result)).toHaveLength(1)
+  })
+
+  it('a receipt run still fails when the refusal names another company', async () => {
+    injectedReceiptError = { code: '23505', message: 'billing_meter_value_already_billed', details: JSON.stringify({ companyId: OTHER_COMPANY, contractId: SITES[0].ct }) }
+    await expect(generate(SITES.slice(0, 2), false, 'intent-foreign')).rejects.toMatchObject({ message: 'billing_meter_value_already_billed' })
+  })
+
+  it('the same value id billed by another company does not hold this company', async () => {
+    const [a] = SITES
+    const foreign = uuid(0x900)
+    await db.query('insert into public.billing_underlays(id, company_id, metering_point_id, contract_id) values($1,$2,$3,$4)', [foreign, OTHER_COMPANY, a.mp, uuid(0x901)])
+    await db.query('insert into public.billing_underlay_items(company_id,billing_underlay_id,metering_point_id,source_normalized_metering_value_id) values($1,$2,$3,$4)',
+      [OTHER_COMPANY, foreign, a.mp, a.nmv])
+    await db.query('insert into gridex_billing_source.underlay_bindings(underlay_id,company_id) values($1,$2)', [foreign, OTHER_COMPANY])
+    const result = await generate([a])
+    expect(result).toMatchObject({ readyForPricing: 1, needsReview: 0 })
   })
 })

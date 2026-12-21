@@ -15,7 +15,8 @@
 -- låses: bolag, mätpunkt, källa (normaliserat värde eller äldre mätvärde) och värdets ID.
 -- Primärnyckeln gör att samma värde bara kan låsas en gång per bolag och mätpunkt, även
 -- när två transaktioner försöker samtidigt. En krock stoppar låsningen med
--- billing_meter_value_already_billed (23505) och hela transaktionen rullas tillbaka.
+-- billing_meter_value_already_billed (23505) och hela transaktionen rullas tillbaka. Felets
+-- DETAIL namnger bolag och avtal, så att körningen kan hålla just det avtalet för granskning.
 --
 -- Befintliga data: alla redan låsta underlag förs in. Om något källvärde redan finns i
 -- två låsta underlag, eller en rad saknar mätpunkt, stoppar migreringen med antalen.
@@ -92,7 +93,8 @@ BEGIN
     FROM gridex_billing_source.underlay_meter_values_v1(NEW.company_id, NEW.underlay_id) v;
   EXCEPTION WHEN unique_violation THEN
     RAISE EXCEPTION 'billing_meter_value_already_billed' USING ERRCODE = '23505',
-      DETAIL = 'Ett mätvärde i underlaget finns redan i ett annat fakturerat underlag för samma mätpunkt.';
+      DETAIL = jsonb_build_object('companyId', NEW.company_id, 'contractId',
+        (SELECT u.contract_id FROM public.billing_underlays u WHERE u.id = NEW.underlay_id AND u.company_id = NEW.company_id))::text;
   END;
   RETURN NULL;
 END

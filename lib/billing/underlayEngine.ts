@@ -1048,6 +1048,18 @@ function isSourceCorrectionRefusal(error: unknown): boolean {
     (issue.code === "23514" && issue.message === "billing_underlay_qualified_source_mismatch");
 }
 
+const ALREADY_BILLED_WARNING =
+  "billing_meter_value_already_billed: Minst ett mätvärde i perioden ingår redan i ett annat fakturerat underlag för samma mätpunkt. " +
+  "Perioden faktureras inte igen och behöver granskas.";
+
+// The warning for a refusal that concerns exactly one store command, which is then
+// held for review while the others are stored; null for every other error.
+function singleCommandRefusalWarning(error: unknown): string | null {
+  if (isSourceCorrectionRefusal(error)) return SOURCE_CORRECTION_WARNING;
+  const issue = object(error);
+  return issue.code === "23505" && issue.message === "billing_meter_value_already_billed" ? ALREADY_BILLED_WARNING : null;
+}
+
 function refusedPriceBasisContract(error: unknown, companyId: string): string | null {
   return isPriceBasisRefusal(object(error)) ? scopedContract(error, companyId) : null;
 }
@@ -2026,14 +2038,15 @@ async function generateBillingUnderlaysOnce(
     });
   };
 
-  // FK-05: the store refuses a finalized underlay whose source changed without
-  // naming it, and the refusal rolls back the whole batch. Split the batch until
+  // FK-05: the store refuses a finalized underlay whose source changed, or a value
+  // already billed in another underlay, and the refusal rolls back the whole batch. Split the batch until
   // the refused command stands alone; every other half commits atomically.
   const storeIsolatingCorrections = async (stores: PendingStore[]): Promise<void> => {
     try {
       await storeBatch(stores);
     } catch (error) {
-      if (!isSourceCorrectionRefusal(error)) throw error;
+      const refusalWarning = singleCommandRefusalWarning(error);
+      if (!refusalWarning) throw error;
       if (stores.length === 1) {
         const [{ result }] = stores;
         settledStores.add(stores[0]);
@@ -2041,7 +2054,7 @@ async function generateBillingUnderlaysOnce(
           ...result,
           underlayId: null,
           status: "needs_review",
-          warnings: [...result.warnings, SOURCE_CORRECTION_WARNING],
+          warnings: [...result.warnings, refusalWarning],
         });
         return;
       }
@@ -2112,6 +2125,20 @@ async function generateBillingUnderlaysOnce(
               "billing_underlay_supply_contract_price_basis_required: Avtalets leverans-, avtals- eller prisunderlag täcker inte perioden. Underlaget behöver granskas.",
             ],
           });
+        }
+        continue;
+      }
+      // A run with a receipt stores everything in one transaction, so the batch is not
+      // split: hold the named contract, or the only command, and store the rest.
+      const refusalWarning = singleCommandRefusalWarning(error);
+      if (refusalWarning) {
+        const refusedContractId = scopedContract(error, input.companyId);
+        const refused = eligibleStores.length === 1 ? eligibleStores
+          : eligibleStores.filter(({ underlay }) => refusedContractId !== null && underlay.contract_id === refusedContractId);
+        if (refused.length === 0) throw error;
+        eligibleStores = eligibleStores.filter((store) => !refused.includes(store));
+        for (const { result } of refused) {
+          results.push({ ...result, underlayId: null, status: "needs_review", warnings: [...result.warnings, refusalWarning] });
         }
         continue;
       }
