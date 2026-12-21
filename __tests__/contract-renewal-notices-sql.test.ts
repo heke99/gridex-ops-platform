@@ -1,7 +1,7 @@
 // QB23 (owner request 2026-12-20): contract renewal and end notices.
-// Runs the real forward migration 20261219790000 in PostgreSQL (PGlite) over table columns
+// Runs the real forward migration 20261222790000 in PostgreSQL (PGlite) over table columns
 // from supabase/schema.sql, the real gridex_can_read_company, the binding-end functions of
-// migrations 20261219620000/20261219670000 and the existing fixed-term producer list
+// migrations 20261222620000/20261222670000 and the existing fixed-term producer list
 // (20261212530000). Proves: the 90..60 day window and the company's lead day, the optional
 // reminder and the renewal confirmation; no overlap with the existing fixed-term 11 § list;
 // a sent notice is final (idempotent, never downgraded) and audited; stale notices are
@@ -15,9 +15,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const migration = read('supabase/migrations/20261219790000_contract_renewal_notices.sql')
-const termSource = read('supabase/migrations/20261219620000_contract_term_single_source.sql')
-const bindingStart = read('supabase/migrations/20261219670000_contract_binding_from_supply_start.sql')
+const migration = read('supabase/migrations/20261222790000_contract_renewal_notices.sql')
+const termSource = read('supabase/migrations/20261222620000_contract_term_single_source.sql')
+const bindingStart = read('supabase/migrations/20261222670000_contract_binding_from_supply_start.sql')
 const endNoticeList = read('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs', 'customers', 'customer_contracts',
   'contract_price_snapshots', 'customer_legal_records', 'platform_table_classification']

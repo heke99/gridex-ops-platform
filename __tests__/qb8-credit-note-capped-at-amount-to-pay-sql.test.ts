@@ -11,12 +11,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migrations = [
   '20261207900000_single_invoice_credit_notes.sql',
-  '20261219282000_capway_credit_note_deduction_on_next_invoice.sql',
-  '20261219330000_capway_credit_partial_carry_forward.sql',
-  '20261219331000_capway_credit_release_on_cancel.sql',
-  '20261219332000_invoice_credit_deduction_amount_to_pay.sql',
+  '20261222282000_capway_credit_note_deduction_on_next_invoice.sql',
+  '20261222330000_capway_credit_partial_carry_forward.sql',
+  '20261222331000_capway_credit_release_on_cancel.sql',
+  '20261222332000_invoice_credit_deduction_amount_to_pay.sql',
 ].map(name => readFileSync(`supabase/migrations/${name}`, 'utf8'))
-const cap = readFileSync('supabase/migrations/20261219380000_credit_note_capped_at_amount_to_pay.sql', 'utf8')
+const cap = readFileSync('supabase/migrations/20261222380000_credit_note_capped_at_amount_to_pay.sql', 'utf8')
 
 function table(qualified: string) {
   const found = schema.match(new RegExp(`CREATE TABLE ${qualified.replace('.', '\\.')} \\([\\s\\S]*?\\n\\);`))?.[0]

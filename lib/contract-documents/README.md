@@ -61,9 +61,9 @@ stays required. Every template needs `villkor.accept`, a
 `anger.tidig_start` checkbox. `kvartspris`/`timpris` need their consent checkbox,
 and business templates need both fullmakt checkboxes.
 
-## Data model (migration `supabase/migrations/20261219730000_contract_document_templates.sql`)
+## Data model (migration `supabase/migrations/20261222730000_contract_document_templates.sql`)
 
-`20261219780000_contract_document_templates_portfoljpris.sql` adds `portfoljpris` to the
+`20261222780000_contract_document_templates_portfoljpris.sql` adds `portfoljpris` to the
 `product_key` CHECK constraint and to the product list in `save_draft` (owner request
 2026-12-20: 100 % portfolio contracts).
 
@@ -108,7 +108,7 @@ It uses `normalizeSwedishIdentityNumber(orgnr, 'organization')` in
 - `isSoleTraderOrganizationNumber` (third digit below 2), `lib/customers/poaSigningLinkModel.ts`;
 - `readSigningWithdrawalRight`, `lib/customer-contracts/onlineSigning.ts`;
 - `ContractWithdrawalRight`, `lib/customer-contracts/contractDocumentTerms.ts`;
-- SQL: `gridex_customer_withdrawal_right_v1` and `supabase/migrations/20261219190000_poa_signing_links.sql`.
+- SQL: `gridex_customer_withdrawal_right_v1` and `supabase/migrations/20261222190000_poa_signing_links.sql`.
 
 A template cannot switch `angerratt` on or off: it follows from the customer.
 

@@ -2,7 +2,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 
 /**
  * F-skatt per company (owner decision A, 2026-12-19). Stored on public.companies
- * (migration 20261219350000_company_f_tax_approval.sql). A workspace mirrors its legal owner in
+ * (migration 20261222350000_company_f_tax_approval.sql). A workspace mirrors its legal owner in
  * the database, so it is set on the legal entity only.
  *
  * Reads and writes are keyed by the company's own id through tenantDb(companyId): the companies

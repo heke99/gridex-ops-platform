@@ -1,6 +1,6 @@
 // masterplan: G2-ANGERFUNKTION, F005
 // Samlad åtgärdsplan 2026-12-19 §8.1 (ägarbeslut 1 och kö e): the forward
-// migration 20261219170000_withdrawal_fourteen_days_early_start.sql on the real
+// migration 20261222170000_withdrawal_fourteen_days_early_start.sql on the real
 // current DDL (supabase/schema.sql) in PGlite.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,7 +39,7 @@ const registerPortal = (db: PGlite, contract: string, receivedAt = '2026-12-10T0
   [A, consumer, contract, actor, receivedAt, JSON.stringify(portalDetails(receivedAt))])
 
 describe('the parallel migrations: a portal withdrawal is accepted again', () => {
-  it('red without 20261219170000: 20261219160000 dropped the portal keys; green with it', async () => {
+  it('red without 20261222170000: 20261222160000 dropped the portal keys; green with it', async () => {
     const before = await createPortalWithdrawalDb({ followUps: false })
     await before.exec(fs.readFileSync(PORTAL_WITHDRAWAL_FOLLOW_UPS[0], 'utf8'))
     await seedTenants(before)
@@ -52,7 +52,7 @@ describe('the parallel migrations: a portal withdrawal is accepted again', () =>
     await seedContract(after, { id: id(100), companyId: A, customerId: consumer, signedAt: '2026-12-05T10:00:00Z' })
     const { result } = (await registerPortal(after, id(100))).rows[0]
     expect(result).toMatchObject({ existing: false, details: { receivedOn: '2026-12-10', deadlineBasis: 'signing_time' } })
-    // The dynamic-price consent keys from 20261219160000 are kept.
+    // The dynamic-price consent keys from 20261222160000 are kept.
     const keys = (await after.query<{ keys: string[] }>(`SELECT public.gridex_customer_legal_allowed_keys_v1('dynamic_price_consent') keys`)).rows[0].keys
     expect(keys).toEqual(expect.arrayContaining(['riskInformationVersion', 'channel', 'offerVersion', 'attemptId']))
     await after.close()
@@ -143,7 +143,7 @@ describe('queue e: staff registration does not open a second withdrawal case', (
 
 describe('queue d: stored default templates', () => {
   it('a row that is exactly an old default gets the new text; an edited row is kept', async () => {
-    const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261219170000_withdrawal_fourteen_days_early_start.sql'), 'utf8')
+    const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261222170000_withdrawal_fourteen_days_early_start.sql'), 'utf8')
     const [, oldHtml, oldText] = migration.match(/AND \(\(t\.body_html = \$tpl\$(.*?)\$tpl\$ AND t\.body_text IS NOT DISTINCT FROM \$tpl\$(.*?)\$tpl\$/)!
     const db = await createPortalWithdrawalDb({ migrate: false })
     await seedTenants(db)

@@ -44,7 +44,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
           if (inserted) {
             const row = { ...inserted, power_of_attorney_reference: `poa_public_${state.rows.length + 1}` }
             state.rows.push(row)
-            // The database keeps a chosen period and fills the default 12 months otherwise (20261219420000, 20261219180000).
+            // The database keeps a chosen period and fills the default 12 months otherwise (20261222420000, 20261222180000).
             const stored = row as Record<string, unknown>
             return { data: { power_of_attorney_reference: row.power_of_attorney_reference, scope: stored.scope, evidence_payload: stored.evidence_payload,
               signed_scope_snapshot: stored.signed_scope_snapshot ?? [],
@@ -76,7 +76,7 @@ import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 import { partnerOpenApi } from '@/lib/partner-api/openApi'
 import { partnerPoaPurposes } from '@/lib/partner-api/poaScope'
 
-// What a switch fullmakt covers (owner decision 2026-12-19, 20261219570000).
+// What a switch fullmakt covers (owner decision 2026-12-19, 20261222570000).
 const SWITCH_PURPOSES = partnerPoaPurposes(['supplier_switch'])
 
 beforeEach(() => {

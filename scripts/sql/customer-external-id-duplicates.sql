@@ -1,7 +1,7 @@
 -- Read-only: customers that share one external_customer_id inside one company
 -- (samlad åtgärdsplan 2026-12-19, plan 4.3 punkt 4.5).
 --
--- Run before migration 20261219452000_customers_external_customer_id_unique.sql.
+-- Run before migration 20261222452000_customers_external_customer_id_unique.sql.
 -- That migration stops (and changes nothing) while any group below exists.
 -- Nothing here writes: the transaction is READ ONLY and ends with ROLLBACK.
 -- The output holds ids and counts only, no names or identity numbers; the

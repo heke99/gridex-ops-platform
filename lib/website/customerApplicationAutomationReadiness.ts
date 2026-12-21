@@ -30,7 +30,7 @@ const VERIFIED_SENDER_STATUSES = new Set(['verified', 'completed', 'active'])
 const MANDATORY_EMAIL_KEYS = new Set([
   'contract.application_received',
   // AVT-021: the summary and the full package are legal deliveries of their own
-  // beside the confirmation; seeded per company by 20261219611000.
+  // beside the confirmation; seeded per company by 20261222611000.
   'contract.summary_sent',
   'contract.package_sent',
   'contract.confirmation_sent',

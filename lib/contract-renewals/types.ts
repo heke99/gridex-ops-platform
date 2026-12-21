@@ -1,5 +1,5 @@
 // QB23 (owner request 2026-12-20): contract renewal and end notices. Shared types for the
-// rows of migration 20261219790000 (gridex_list_due_contract_renewal_notices_v1,
+// rows of migration 20261222790000 (gridex_list_due_contract_renewal_notices_v1,
 // gridex_get_contract_notice_source_v1, gridex_list_contract_term_overview_v1).
 
 export type ContractNoticeKind = 'binding_end_notice' | 'term_end_reminder' | 'renewal_confirmation' | 'fixed_term_end_notice'

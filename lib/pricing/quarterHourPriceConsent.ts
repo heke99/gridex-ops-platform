@@ -18,7 +18,7 @@
 // One rule for every channel (online signing link, website, partner API,
 // customer portal via its signing link, staff/manual contracts). The database
 // repeats it in public.gridex_requires_quarter_hour_price_consent_v1
-// (20261219700000); __tests__/quarter-hour-price-consent-*.test.ts pins the parity.
+// (20261222700000); __tests__/quarter-hour-price-consent-*.test.ts pins the parity.
 // Pure: safe in client components.
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 

@@ -28,7 +28,7 @@ export const INVOICE_SNAPSHOT_COLUMNS = {
   customer: ['id', 'customer_number', 'external_customer_id', 'customer_type', 'name', 'full_name', 'company_name',
     'first_name', 'last_name', 'org_number', 'personal_number', 'vat_number', 'email', 'phone', 'invoice_channel',
     'street', 'address_line_1', 'full_address', 'postal_code', 'city', 'country',
-    // FK-01 (20261219281000): the customer billing profile delivery is actually read from.
+    // FK-01 (20261222281000): the customer billing profile delivery is actually read from.
     'billing_street', 'billing_postal_code', 'billing_city', 'billing_country', 'invoice_email'],
   site: ['id', 'facility_id', 'street', 'postal_code', 'city', 'country', 'grid_area_code', 'annual_consumption_kwh'],
   metering_point: ['id', 'metering_point_id', 'ediel_metering_point_id', 'site_facility_id', 'grid_area_code',
@@ -37,7 +37,7 @@ export const INVOICE_SNAPSHOT_COLUMNS = {
     'confirmed_start_date', 'confirmed_start_at', 'starts_at', 'expected_start_at', 'ends_at', 'binding_months',
     'notice_months', 'auto_renew_enabled', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'markup_ore_per_kwh',
     'monthly_fee_sek',
-    // FK-01 (20261219281000): the contract's own recipient, e-mail, reference and billing address.
+    // FK-01 (20261222281000): the contract's own recipient, e-mail, reference and billing address.
     'invoice_recipient', 'invoice_email', 'invoice_reference', 'billing_street', 'billing_postal_code', 'billing_city',
     'billing_country', 'billing_address_same_as_site'],
   distribution: ['id', 'invoice_recipient', 'invoice_email', 'invoice_reference', 'invoice_address_snapshot'],

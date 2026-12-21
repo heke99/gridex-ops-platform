@@ -286,7 +286,7 @@ export const POA_DEFAULT_VALIDITY_MONTHS = POA_VALIDITY_DEFAULT_MONTHS
  * the acceptance (2027-01-15 -> 2028-01-14; 2028-02-29 -> 2029-02-27). The
  * same rule as an explicit 12-month validity choice (lastDayAfterMonths) and
  * the database trigger gridex_power_of_attorney_default_validity_v1
- * (20261219310000). Rows that got the earlier same-date rule keep their stored
+ * (20261222310000). Rows that got the earlier same-date rule keep their stored
  * end and validity_default marker.
  */
 export function defaultPowerOfAttorneyLastValidDay(acceptedAt: unknown): string | null {

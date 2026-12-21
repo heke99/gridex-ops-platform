@@ -1,6 +1,6 @@
 // Owner decision 2026-12-19: the staff register (Fullmakter) names what a partner
 // fullmakt covers, and that the partner declared the list for its own uploaded
-// document (20261219570000). Renders the real page over the real register loader.
+// document (20261222570000). Renders the real page over the real register loader.
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'

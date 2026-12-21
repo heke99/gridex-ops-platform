@@ -1,7 +1,7 @@
 // Fullmakt validity chosen through the customer-portal sync API (owner decision
-// 2026-12-19). Runs the actual forward migrations 20261219420000 and
-// 20261219510000 in PostgreSQL (PGlite) over the powers_of_attorney columns from
-// supabase/schema.sql, with the real validity functions of 20261219260000 and
+// 2026-12-19). Runs the actual forward migrations 20261222420000 and
+// 20261222510000 in PostgreSQL (PGlite) over the powers_of_attorney columns from
+// supabase/schema.sql, with the real validity functions of 20261222260000 and
 // gridex_poa_validity_end_v1. Two companies. Not hosted RLS or production
 // qualification.
 import fs from 'node:fs'
@@ -13,9 +13,9 @@ import { normalizePoaValidityChoice, resolvePoaValidity } from '@/lib/customers/
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const CHOICE_MIGRATION = read('supabase/migrations/20261219260000_poa_validity_choice.sql')
-const API_MIGRATION = read('supabase/migrations/20261219420000_poa_api_validity_choice.sql')
-const MIGRATION = read('supabase/migrations/20261219510000_poa_portal_sync_validity_choice.sql')
+const CHOICE_MIGRATION = read('supabase/migrations/20261222260000_poa_validity_choice.sql')
+const API_MIGRATION = read('supabase/migrations/20261222420000_poa_api_validity_choice.sql')
+const MIGRATION = read('supabase/migrations/20261222510000_poa_portal_sync_validity_choice.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001'
 const B = 'b0000000-0000-4000-8000-000000000001'
@@ -73,7 +73,7 @@ beforeAll(async () => {
   await db.exec(sliceBetween(schema, 'CREATE FUNCTION public.gridex_poa_validity_end_v1(', '\n$$;'))
   await db.exec(sliceBetween(CHOICE_MIGRATION, 'create function public.gridex_poa_validity_choice_v1(', 'end $$;'))
   await db.exec(sliceBetween(CHOICE_MIGRATION, 'create function public.gridex_poa_validity_resolve_v1(', 'end $$;'))
-  // 20261219420000 needs this function to exist; the sync never calls it.
+  // 20261222420000 needs this function to exist; the sync never calls it.
   await db.exec(`create function public.gridex_create_partner_contract_v1(p_company_id uuid, p_api_client_id uuid, p_payload jsonb)
     returns jsonb language sql as $$ select '{}'::jsonb $$;`)
   await db.exec(API_MIGRATION)
@@ -135,7 +135,7 @@ describe('customer-portal sync fullmakt validity in the database', () => {
     expect(await insertPoa(B, CUSTOMER_B, { valid_from: '2027-01-15', valid_to: '2027-03-31' }))
       .toMatchObject({ valid_from: '2027-01-15', valid_to: '2027-03-31' })
     expect(await insertPoa(B, CUSTOMER_B, { evidence_payload: withChoice(null) })).toMatchObject({ valid_from: null, valid_to: null })
-    // A website row stays with 20261219420000, which reads the same evidence key.
+    // A website row stays with 20261222420000, which reads the same evidence key.
     expect(await insertPoa(A, CUSTOMER_A, { source: 'website_api', evidence_payload: { validity_choice: sixMonths } }))
       .toMatchObject({ valid_from: '2027-02-01', valid_to: '2027-07-31' })
   })

@@ -81,7 +81,7 @@ export function singleCreditMaxCreditable(invoice: SingleCreditCap | null | unde
 
 /**
  * QB8-3: true when a single-invoice credit request certainly exceeds what the customer was charged on an
- * invoice with deducted credit notes. The database enforces the cap (20261219380000); only decidable cases
+ * invoice with deducted credit notes. The database enforces the cap (20261222380000); only decidable cases
  * are refused here (nothing left to credit, or the requested amounts ex. VAT alone exceed the maximum).
  */
 export function singleCreditExceedsAmountToPay(

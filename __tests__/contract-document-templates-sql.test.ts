@@ -1,5 +1,5 @@
 // Avtalsmallar step A (quality/audits/samlad-atgardsplan-20261219/avtalsmallar-plan.md), owner decision 1 (2026-12-20).
-// Runs the real forward migration 20261219730000 in PostgreSQL (PGlite), over table
+// Runs the real forward migration 20261222730000 in PostgreSQL (PGlite), over table
 // columns from supabase/schema.sql and the real gridex_can_read_company. Proves:
 // only an active company owner (through service_role) saves and publishes; the
 // server re-checks keys, required content and the validation hash computed in
@@ -22,7 +22,7 @@ import { COMPANY_A, COMPANY_B, starterSource } from './helpers/contractDocumentF
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const migration = read('supabase/migrations/20261219730000_contract_document_templates.sql')
+const migration = read('supabase/migrations/20261222730000_contract_document_templates.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs']
 
 const uid = (n: number) => `e0000000-0000-4000-8000-${String(n).padStart(12, '0')}`

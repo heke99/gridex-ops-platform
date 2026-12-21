@@ -6,7 +6,7 @@
 // list of purpose labels, printed by the fullmakt PDF, the confirmation mails,
 // the signing-link page, the contract PDF's fullmakt section and the staff
 // register. Earlier archived PDFs (layouts 1, 2 and 3) still verify byte for byte.
-// Owner decision 2026-12-19 (20261219590000): a move-out fullmakt lists the
+// Owner decision 2026-12-19 (20261222590000): a move-out fullmakt lists the
 // move-out and the same information purposes, with when the customer can move
 // instead of switch; never the switch. Layout 4 prints that; layout 3 is kept.
 import { createHash } from 'node:crypto'

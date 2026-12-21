@@ -61,7 +61,7 @@ tenant. The service role key is server-side only and never exposed to the browse
 One rule, in `lib/customers/poaPurposes.ts` and in the database
 (`gridex_protect_authorization_scope_coverage`,
 `gridex_authorization_scope_insert_coverage_v1`, last changed by
-`20261219590000`). The signed scope list gives:
+`20261222590000`). The signed scope list gives:
 
 | Signed scope | Grid-owner data (incl. anläggnings-id) | Current supplier's contract | Metering data | Supplier switch |
 |---|---|---|---|---|

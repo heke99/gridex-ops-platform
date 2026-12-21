@@ -158,7 +158,7 @@ function isUniqueViolation(error: unknown): boolean {
  * One task per contract and attempt day in the contract's company, whatever
  * happened to the e-mail. The company is stamped by tenantDb and the customer
  * must belong to it (customer_operation_tasks_customer_company_fk). A second
- * press the same day finds the first task (unique index 20261219610000).
+ * press the same day finds the first task (unique index 20261222610000).
  */
 async function recordLateAttemptTask(input: LateNoticeInput, state: WithdrawalLateNoticeState): Promise<void> {
   const { companyId, contract } = input

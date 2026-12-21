@@ -1,6 +1,6 @@
 // masterplan-free: plan 20261219 avtalsmallar step B (writer of the company settings the contract templates print).
-// Runs the real forward migrations 20261219730000 (owner rule), 20261219741000 (columns and
-// constraints) and 20261219750000 (the writer) in PostgreSQL (PGlite), over the table columns of
+// Runs the real forward migrations 20261222730000 (owner rule), 20261222741000 (columns and
+// constraints) and 20261222750000 (the writer) in PostgreSQL (PGlite), over the table columns of
 // companies, company_memberships and audit_logs from supabase/schema.sql. Two companies: only an
 // active owner (through service_role) changes the settings of their own company, the checks match
 // the column constraints, and every change writes one audit row with old and new values.
@@ -14,9 +14,9 @@ import { COMPANY_A, COMPANY_B } from './helpers/contractDocumentFixtures'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const templateMigration = read('supabase/migrations/20261219730000_contract_document_templates.sql')
-const columnsMigration = read('supabase/migrations/20261219741000_company_contract_document_settings.sql')
-const writerMigration = read('supabase/migrations/20261219750000_company_contract_document_settings_writer.sql')
+const templateMigration = read('supabase/migrations/20261222730000_contract_document_templates.sql')
+const columnsMigration = read('supabase/migrations/20261222741000_company_contract_document_settings.sql')
+const writerMigration = read('supabase/migrations/20261222750000_company_contract_document_settings_writer.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs']
 
 const uid = (n: number) => `e7500000-0000-4000-8000-${String(n).padStart(12, '0')}`

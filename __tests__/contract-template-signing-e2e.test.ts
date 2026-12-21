@@ -176,7 +176,7 @@ function rpc(name: string, args: Row): { data: unknown; error: { message: string
     case 'gridex_get_customer_contract_signature_receipt_v1':
       return { data: request && request.token_hash === args.p_token_hash ? receiptRow(Boolean(request.used_at)) : null, error: null }
     case 'gridex_signature_request_contract_document_v1':
-      // Mirrors 20261219770000: null for a request without a document.
+      // Mirrors 20261222770000: null for a request without a document.
       return { data: request && request.token_hash === args.p_token_hash && request.contract_document ? {
         request_id: REQUEST, company_id: A, contract_id: CONTRACT, document: request.contract_document,
         document_sha256: request.contract_document_sha256, template_version_id: request.contract_template_version_id,
@@ -186,7 +186,7 @@ function rpc(name: string, args: Row): { data: unknown; error: { message: string
       h.earlyStarts.push(args)
       return { data: { requested: args.p_requested, text_version: args.p_text_version, signature_request_id: REQUEST }, error: null }
     case 'gridex_finalize_customer_contract_signature_v3': {
-      // Mirrors 20261219771000: the ticked keys and the document hash go into the signature snapshot.
+      // Mirrors 20261222771000: the ticked keys and the document hash go into the signature snapshot.
       h.finalizeCalls.push(args)
       const document = request.contract_document as RenderedContractDocument
       const ticked = new Set(args.p_contract_checkboxes as string[])

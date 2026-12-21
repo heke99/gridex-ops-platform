@@ -4,7 +4,7 @@ import { ensureGridOwnerInformationRequest } from '@/lib/energy/gridOwnerRequest
 import { findValidPowerOfAttorney } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 
-// Owner decision 2026-12-20 (migration 20261219812000): a confirmed overwrite of a grid-owner
+// Owner decision 2026-12-20 (migration 20261222812000): a confirmed overwrite of a grid-owner
 // verified value that the grid owner has not confirmed resets the verification. The database
 // opens one follow-up per site (facility_data_quality_issues, needs_grid_owner_followup, the
 // existing operator issue kind) in the same transaction, so a reset is never silent. Here the

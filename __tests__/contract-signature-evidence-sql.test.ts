@@ -2,9 +2,9 @@
 // the contract stores the raw signer IP next to its HMAC and the personal
 // number in its identity snapshot, as the fullmakt does; the "Stämmer inte"
 // button stops the signing and records a staff follow-up in the same company.
-// Runs the real forward migrations 20261219480000 and 20261219481000 in
+// Runs the real forward migrations 20261222480000 and 20261222481000 in
 // PostgreSQL (PGlite) over table columns from supabase/schema.sql, after the
-// finalize body they change (20261219260000) and its predecessors. Two
+// finalize body they change (20261222260000) and its predecessors. Two
 // companies prove isolation. Not hosted RLS or production qualification.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -15,8 +15,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const EVIDENCE = read('supabase/migrations/20261219480000_contract_signature_raw_ip_and_identity.sql')
-const DISPUTE = read('supabase/migrations/20261219481000_contract_signature_identity_dispute.sql')
+const EVIDENCE = read('supabase/migrations/20261222480000_contract_signature_raw_ip_and_identity.sql')
+const DISPUTE = read('supabase/migrations/20261222481000_contract_signature_identity_dispute.sql')
 
 const tables = ['companies', 'customers', 'customer_sites', 'metering_points', 'customer_contracts', 'legal_bundle_versions',
   'legal_bundle_version_documents', 'powers_of_attorney', 'power_of_attorney_scopes', 'customer_authorization_documents',
@@ -132,23 +132,23 @@ beforeAll(async () => {
       from public.customer_contract_signature_requests r join public.customer_contracts c on c.id = r.customer_contract_id where r.token_hash = $1$$;
     create function public.gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamptz, text, jsonb, uuid, uuid, text)
       returns jsonb language sql as $$select '{}'::jsonb$$;`)
-  for (const file of ['20261219110000_poa_ended_state_and_signed_evidence_guard.sql', '20261219130000_freeze_poa_acceptance_parties.sql',
-    '20261219190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
+  for (const file of ['20261222110000_poa_ended_state_and_signed_evidence_guard.sql', '20261222130000_freeze_poa_acceptance_parties.sql',
+    '20261222190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
     await db.exec(read(`supabase/migrations/${file}`))
   }
-  // Bounded fixture of the v1 command that 20261219260000 wraps (not exercised here).
+  // Bounded fixture of the v1 command that 20261222260000 wraps (not exercised here).
   await db.exec(`create function public.gridex_queue_customer_contract_signature_command_v1(
       p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_recipient_email text,
       p_channel text, p_expires_in_hours double precision, p_command_id uuid, p_expected_request_id uuid, p_mail jsonb)
     returns jsonb language sql as $$select null::jsonb$$;`)
-  await db.exec(read('supabase/migrations/20261219260000_poa_validity_choice.sql'))
+  await db.exec(read('supabase/migrations/20261222260000_poa_validity_choice.sql'))
   await db.query(`insert into public.companies(id, name, legal_name, org_number, is_active, lifecycle_status)
     values ($1, 'Alpha El', 'Alpha El AB', '5599999984', true, 'active'), ($2, 'Beta El', 'Beta El AB', '5599999976', true, 'active')`, [A, B])
 })
 afterAll(async () => { await db.close() })
 
 describe('the forward migration replaces exactly the expected finalize body', () => {
-  it('starts from the 20261219260000 body, keeps the profile and grants, and refuses to run twice', async () => {
+  it('starts from the 20261222260000 body, keeps the profile and grants, and refuses to run twice', async () => {
     expect(await prosrcSha()).toBe('add96ef63ebd08a90a3cd78c9b42019214e34ca63b4dcb575acec4be417a96ca')
     const profile = async () => (await q(`select prosecdef, proconfig, proargnames, proacl::text as acl, proowner
       from pg_proc where oid = to_regprocedure($1)`, [FINALIZE_SIGNATURE]))[0]
@@ -281,7 +281,7 @@ describe('"Stämmer inte" stops the signing and records a staff follow-up in the
       from public.customer_contract_signature_requests order by token_hash`)
     expect(requests.filter((row) => row.company_id === A).every((row) => row.revoked)).toBe(true)
     expect(requests.find((row) => row.token_hash === tokenB)?.revoked).toBe(false)
-    // The 20261219481000 body only; 20261219500000 replaces it and moves the contract to signature_failed
+    // The 20261222481000 body only; 20261222500000 replaces it and moves the contract to signature_failed
     // (contract-signing-identity-dispute-signature-failed-sql.test.ts).
     expect(await q(`select status from public.customer_contracts where id = $1`, [TA.contract])).toEqual([{ status: 'pending_signature' }])
     expect(await q(`select company_id, action, entity_id from public.audit_logs`))

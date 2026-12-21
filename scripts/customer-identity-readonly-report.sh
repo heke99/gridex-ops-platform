@@ -7,7 +7,7 @@
 #
 # Output: ids, counts and reasons only (no names or identity numbers). The
 # exact-duplicate section lists the external ids that block migration
-# 20261219452000; it must be empty before that migration is applied.
+# 20261222452000; it must be empty before that migration is applied.
 set -euo pipefail
 
 if [[ -z "${DATABASE_URL:-}" ]]; then

@@ -114,7 +114,7 @@ const text = (value: unknown): string | null => typeof value === 'string' && val
 
 /**
  * Does this stored fullmakt make a new signing link for the site unnecessary?
- * The same rule as gridex_poa_signing_link_valid_poa_exists_v1 (20261219260000).
+ * The same rule as gridex_poa_signing_link_valid_poa_exists_v1 (20261222260000).
  * Company and customer must match exactly (poaCoversFacility).
  *  * Bound to this site: signed, not revoked, not past expires_at.
  *  * Customer-wide (no site and no metering point, owner decision 2026-12-19):

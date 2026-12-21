@@ -3,7 +3,7 @@
 // 01:00 (winter) or 02:00 (summer) a person born on the Stockholm day itself
 // got the previous century (the birth date looked like "tomorrow"), unlike the
 // SQL key customers.legal_identity_key (gridex_swedish_legal_identity_v1 with
-// the Stockholm date, used for matching since 20261219451000) and its
+// the Stockholm date, used for matching since 20261222451000) and its
 // TypeScript twin normalizeSwedishIdentityNumber. The century now follows the
 // Stockholm date. Every other input keeps its result: shown against the
 // previous implementation over a grid of inputs and instants: only a birth on
@@ -138,7 +138,7 @@ describe('the century agrees with the SQL legal identity key', () => {
   async function sqlKey(personal: string, instant: Date): Promise<string | null> {
     const spy = vi.spyOn(Date, 'now').mockReturnValue(instant.getTime())
     try {
-      // As 20261219451000 and the customers trigger: the Stockholm date of the statement.
+      // As 20261222451000 and the customers trigger: the Stockholm date of the statement.
       const { rows } = await db.query<{ key: string | null }>(`select public.gridex_swedish_legal_identity_v1(null, $1,
         (statement_timestamp() at time zone 'Europe/Stockholm')::date) as key`, [personal])
       return rows[0].key

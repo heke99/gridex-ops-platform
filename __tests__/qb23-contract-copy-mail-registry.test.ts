@@ -3,8 +3,8 @@
 // customer once. No existing mail event fits (contract.package_sent is the
 // AVT-021 delivery at signing, with the terms), so the copy has its own event,
 // contract.copy_sent: a Swedish default text, a rule and template per company
-// (migration 20261219760000, a company's saved template or rule is never
-// overwritten) and a row in the dispatch readiness view (20261219761000, same
+// (migration 20261222760000, a company's saved template or rule is never
+// overwritten) and a row in the dispatch readiness view (20261222761000, same
 // columns, security_invoker and grants). PGlite with the real DDL; two companies.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,9 +18,9 @@ import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 type Row = Record<string, unknown>
 const KEY = 'contract.copy_sent'
 const read = (name: string) => fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8')
-const SEED = read('20261219760000_seed_contract_copy_mail_template.sql')
-const VIEW_BEFORE = [read('20261219370000_legal_mail_platform_sender_readiness.sql'), read('20261219710000_email_readiness_contract_delivery_mails.sql')]
-const VIEW = read('20261219761000_email_readiness_contract_copy_mail.sql')
+const SEED = read('20261222760000_seed_contract_copy_mail_template.sql')
+const VIEW_BEFORE = [read('20261222370000_legal_mail_platform_sender_readiness.sql'), read('20261222710000_email_readiness_contract_delivery_mails.sql')]
+const VIEW = read('20261222761000_email_readiness_contract_copy_mail.sql')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
@@ -53,7 +53,7 @@ describe('the contract.copy_sent registry', () => {
   })
 })
 
-describe('migration 20261219760000 seeds the template and rule per company', () => {
+describe('migration 20261222760000 seeds the template and rule per company', () => {
   let db: PGlite
   const templates = async (companyId: string) => (await db.query<Row>(
     `select template_key, name, subject, body_html, body_text, language, is_active from company_email_templates where company_id = $1 and template_key = $2`, [companyId, KEY])).rows
@@ -94,7 +94,7 @@ describe('migration 20261219760000 seeds the template and rule per company', () 
   })
 })
 
-describe('migration 20261219761000 lists the copy in the dispatch readiness view', () => {
+describe('migration 20261222761000 lists the copy in the dispatch readiness view', () => {
   let db: PGlite
   let columnsBefore: Row[] = []
   let eventsBefore: string[] = []

@@ -13,10 +13,10 @@ vi.mock('server-only', () => ({}))
 // migrations run unchanged; the fixture's invoices are moved to the neutral file provider.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migrations = [
-  'supabase/migrations/20261219331000_capway_credit_release_on_cancel.sql',
-  'supabase/migrations/20261219332000_invoice_credit_deduction_amount_to_pay.sql',
-  'supabase/migrations/20261219381000_customer_credit_balance_read.sql',
-  'supabase/migrations/20261219641000_invoice_file_credit_deduction.sql',
+  'supabase/migrations/20261222331000_capway_credit_release_on_cancel.sql',
+  'supabase/migrations/20261222332000_invoice_credit_deduction_amount_to_pay.sql',
+  'supabase/migrations/20261222381000_customer_credit_balance_read.sql',
+  'supabase/migrations/20261222641000_invoice_file_credit_deduction.sql',
 ].map(path => readFileSync(path, 'utf8'))
 const filesTable = schema.match(/CREATE TABLE public\.invoice_export_files \([\s\S]*?\n\);/)![0]
 
@@ -60,7 +60,7 @@ async function toPay(invoice: string) {
     amount_to_pay_inc_vat::text as to_pay from public.customer_invoices where id = $1`, [invoice])).rows[0]
 }
 
-describe('20261219641000 invoice file credit deduction', () => {
+describe('20261222641000 invoice file credit deduction', () => {
   it('derives the same deduction as the Capway path and allocates it when the file is created', async () => {
     await setup()
     const raw = await deductions(nextInvoice)

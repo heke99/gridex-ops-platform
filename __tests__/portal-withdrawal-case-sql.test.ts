@@ -1,6 +1,6 @@
 // masterplan: G2-ANGERFUNKTION, F005
 // Avtalsgranskning 2026-12-17, AVT-047 and AVT-051: the forward migration
-// 20261219100000_portal_withdrawal_case.sql runs in PGlite on the real current
+// 20261222100000_portal_withdrawal_case.sql runs in PGlite on the real current
 // DDL (supabase/schema.sql). One open withdrawal per company and contract, also
 // across Swedish midnight; the portal registration stores the request and an
 // open withdrawal case plus the follow-up task that holds switches and starts.

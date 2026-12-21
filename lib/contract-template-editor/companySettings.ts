@@ -1,7 +1,7 @@
 /**
  * Reading and writing the company settings the contract templates print
  * (companySettingsRules.ts). Reads are bound to the one company; the write goes
- * through gridex_update_company_contract_document_settings_v1 (20261219750000),
+ * through gridex_update_company_contract_document_settings_v1 (20261222750000),
  * which checks the owner, the values and writes the audit row. Database
  * refusals become Swedish messages; raw database text never leaves this module.
  */

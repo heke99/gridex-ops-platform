@@ -1,5 +1,5 @@
 // QB23 renewal pricing (owner decision 2026-12-20): an expired fixed price must not continue.
-// Pure: no database, no clock. The decision rows are those of migration 20261219820000
+// Pure: no database, no clock. The decision rows are those of migration 20261222820000
 // (contract_renewal_price_decisions).
 //
 // Timing per contract (E = binding end, the first day after the binding; L = the company's notice

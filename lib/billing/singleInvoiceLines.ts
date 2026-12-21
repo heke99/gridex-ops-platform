@@ -1,7 +1,7 @@
 /**
  * FK-03: an issued single invoice stores the locked pricing lines as its invoice lines
  * (`customer_invoice_lines`). The database copies them when the invoice leaves draft
- * (migration 20261219280000) and refuses the issue when they do not reconcile on the öre.
+ * (migration 20261222280000) and refuses the issue when they do not reconcile on the öre.
  * This check applies the same rule before anything is sent, so a partner never accepts an
  * invoice whose lines cannot be stored.
  *

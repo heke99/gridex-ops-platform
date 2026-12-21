@@ -11,9 +11,9 @@ import { actor, companyA, companyB, customerA, id, item, KR1, KR2, KR_FOREIGN, l
 
 // QB8-2: staff see, per customer, the credit notes still to be deducted on the next invoice (remaining amount,
 // credit note and original invoice number, date) and on which invoice each part was deducted.
-const release = readFileSync('supabase/migrations/20261219331000_capway_credit_release_on_cancel.sql', 'utf8')
-const amountToPay = readFileSync('supabase/migrations/20261219332000_invoice_credit_deduction_amount_to_pay.sql', 'utf8')
-const balanceRead = readFileSync('supabase/migrations/20261219381000_customer_credit_balance_read.sql', 'utf8')
+const release = readFileSync('supabase/migrations/20261222331000_capway_credit_release_on_cancel.sql', 'utf8')
+const amountToPay = readFileSync('supabase/migrations/20261222332000_invoice_credit_deduction_amount_to_pay.sql', 'utf8')
+const balanceRead = readFileSync('supabase/migrations/20261222381000_customer_credit_balance_read.sql', 'utf8')
 
 let db: PGlite
 

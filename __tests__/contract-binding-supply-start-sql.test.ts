@@ -1,5 +1,5 @@
 // masterplan-free: QB22 (owner decision 2026-12-20): the binding starts at the supply start.
-// The real migration 20261219670000 runs on top of the real 20261219620000 guard and term
+// The real migration 20261222670000 runs on top of the real 20261222620000 guard and term
 // functions (which run on the real predecessor guard 20261028091248 and add-months helper
 // 20261203090000). Two companies.
 import { readFileSync, readdirSync } from 'node:fs'
@@ -15,8 +15,8 @@ import {
 import { resolveContractStartDate, type ContractDateFields } from '@/lib/customer-contracts/operationalDates'
 import { lastDayAfterMonths } from '@/lib/customers/poaValidity'
 
-const TERM_MIGRATION = readFileSync('supabase/migrations/20261219620000_contract_term_single_source.sql', 'utf8')
-const MIGRATION = readFileSync('supabase/migrations/20261219670000_contract_binding_from_supply_start.sql', 'utf8')
+const TERM_MIGRATION = readFileSync('supabase/migrations/20261222620000_contract_term_single_source.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261222670000_contract_binding_from_supply_start.sql', 'utf8')
 const companyA = 'a6700000-0000-4000-8000-00000000000a'
 const companyB = 'b6700000-0000-4000-8000-00000000000b'
 
@@ -128,7 +128,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await db?.close() })
 
-describe('20261219670000: existing contracts are not corrected', () => {
+describe('20261222670000: existing contracts are not corrected', () => {
   it('existing rows in both companies keep a NULL marker and every stored value', async () => {
     for (const before of Object.values(legacy)) {
       const after = await row(before.id)
@@ -161,7 +161,7 @@ describe('20261219670000: existing contracts are not corrected', () => {
   })
 })
 
-describe('20261219670000: a new contract binds from its supply start', () => {
+describe('20261222670000: a new contract binds from its supply start', () => {
   it('every new contract is marked, whatever the writer sends, and the marker never changes', async () => {
     const a = await insert({ company_id: companyA, starts_at: '2027-03-01', binding_months: 12, auto_renew_enabled: true })
     const b = await insert({ company_id: companyB, starts_at: '2027-03-01', binding_months: 12, auto_renew_enabled: true, binding_start_basis: null })
@@ -235,7 +235,7 @@ describe('20261219670000: a new contract binds from its supply start', () => {
   })
 })
 
-describe('20261219670000: binding lengths per contract', () => {
+describe('20261222670000: binding lengths per contract', () => {
   const lengths: Array<[string, number, string]> = [
     ['2027-01-31', 1, '2027-02-28'], ['2027-01-31', 3, '2027-04-30'], ['2027-01-15', 6, '2027-07-15'],
     ['2027-01-15', 12, '2028-01-15'], ['2028-02-29', 12, '2029-02-28'], ['2027-01-15', 24, '2029-01-15'],
@@ -280,7 +280,7 @@ describe('20261219670000: binding lengths per contract', () => {
   })
 })
 
-describe('20261219670000: grants, fail closed, re-apply', () => {
+describe('20261222670000: grants, fail closed, re-apply', () => {
   it('the binding functions are not callable by anon', async () => {
     const acl = await db.query<{ proname: string; acl: string }>(
       `select proname, proacl::text as acl from pg_proc where proname in ('gridex_contract_binding_start_v1','gridex_contract_binding_ends_on_v1') order by proname`)
@@ -298,7 +298,7 @@ describe('20261219670000: grants, fail closed, re-apply', () => {
     expect((await insert({ company_id: companyA, starts_at: '2027-01-15' })).binding_start_basis).toBe(BINDING_START_BASIS_SUPPLY_START)
   })
 
-  it('stops, writing nothing, when the guard or a term function is not the 20261219620000 body', async () => {
+  it('stops, writing nothing, when the guard or a term function is not the 20261222620000 body', async () => {
     for (const change of [
       (sql: string) => sql.replace("raise exception 'ends_at cannot be earlier than starts_at';", "raise exception 'changed';"),
       (sql: string) => sql.replace('ELSE (p_start + make_interval(months => p_binding_months))::date', 'ELSE (p_start + make_interval(months => p_binding_months))::date - 1'),

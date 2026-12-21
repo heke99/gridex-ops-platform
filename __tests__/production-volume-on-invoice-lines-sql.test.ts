@@ -16,7 +16,7 @@ beforeEach(async () => {
     create schema gridex_invoice_groups; create table public.companies(id uuid primary key);`)
   for (const name of ['public.customer_invoices', 'public.customer_invoice_lines', 'public.invoice_export_items',
     'public.pricing_runs', 'public.pricing_preview_lines']) await db.exec(tableDdl(name))
-  await db.exec(readMigration('20261219280000_issue_single_invoice_lines_at_dispatch.sql'))
+  await db.exec(readMigration('20261222280000_issue_single_invoice_lines_at_dispatch.sql'))
   await db.exec(`
     insert into public.companies(id) values ('${company}');
     insert into public.pricing_runs(id, company_id, billing_underlay_id, customer_id, status, locked_at, total_ex_vat, vat_amount, total_inc_vat)

@@ -1,4 +1,4 @@
-// Owner decision 2026-12-19 (20261219590000): a move-out fullmakt gives the
+// Owner decision 2026-12-19 (20261222590000): a move-out fullmakt gives the
 // information rights of a switch fullmakt in the operational check
 // (resolveAuthorizationForOperation): facility information from the grid owner,
 // and metering data when it also states facility lookup. It never authorizes the

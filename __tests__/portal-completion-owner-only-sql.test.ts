@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-const FIX = 'supabase/migrations/20261219460000_portal_completion_owner_only.sql'
+const FIX = 'supabase/migrations/20261222460000_portal_completion_owner_only.sql'
 const id = (n: number) => `f0130000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const companyA = id(1), companyB = id(2), customerA = id(3), customerB = id(4)
 const owner = id(10), billing = id(11), viewer = id(12), ownerB = id(13)

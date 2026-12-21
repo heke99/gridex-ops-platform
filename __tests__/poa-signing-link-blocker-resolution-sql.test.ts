@@ -1,6 +1,6 @@
 // Samlad åtgärdsplan 2026-12-19, row 3v: an archived signing-link fullmakt
 // closes the missing-fullmakt blockers it resolves, as a system actor, with one
-// audit row per blocker. Runs the forward migration 20261219600000 in
+// audit row per blocker. Runs the forward migration 20261222600000 in
 // PostgreSQL (PGlite) over the powers_of_attorney, customer_blockers,
 // customer_sites and audit_logs columns from supabase/schema.sql, with the real
 // gridex_poa_validity_end_v1. Two companies. Not hosted RLS.
@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261219600000_poa_signing_link_resolves_blockers.sql')
+const MIGRATION = read('supabase/migrations/20261222600000_poa_signing_link_resolves_blockers.sql')
 
 const A = 'a0000000-0000-4000-8000-000000000001', B = 'b0000000-0000-4000-8000-000000000001'
 const CUSTOMER_A = 'c0000000-0000-4000-8000-000000000001', CUSTOMER_B = 'c0000000-0000-4000-8000-000000000002'

@@ -1,6 +1,6 @@
 // Operator flow for customer match review cases: the real server action, page and
 // list run with the real guards (lib/admin/guards.ts) against the real SQL in
-// PGlite (decision migration 20261219120000 and the onboarding functions). Only the
+// PGlite (decision migration 20261222120000 and the onboarding functions). Only the
 // request ports are doubles: Supabase auth + canonical tenant context, the
 // membership lookup, cookies, Next's redirect/revalidation, the link component
 // and the page header. Review cases are opened by the real public intake.

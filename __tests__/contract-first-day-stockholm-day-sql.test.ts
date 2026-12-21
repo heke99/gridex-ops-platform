@@ -1,4 +1,4 @@
-// Follow-up to 20261219550000 (same bug class as 20261219540000): the first day
+// Follow-up to 20261222550000 (same bug class as 20261222540000): the first day
 // of a contract's price receipt (contract_price_snapshots.valid_from) and of a
 // one-off contract's offer was current_date, the UTC date in a Supabase
 // session, so between 00:00 and 01:00/02:00 Stockholm time it was the day
@@ -7,13 +7,13 @@
 // day. customer_contracts.starts_at/ends_at are date columns, so their ::date
 // casts are no-ops and stay.
 // Runs the production bodies (supabase/schema.sql; the signing core from
-// 20261219530000) of gridex_prepare_manual_contract_binding,
+// 20261222530000) of gridex_prepare_manual_contract_binding,
 // gridex_create_internal_customer_contract_v1,
 // gridex_edit_unsigned_customer_contract_v1,
 // gridex_prepare_signature_before_record_retention_v1 and
 // gridex_finalize_admin_imported_signed_agreement_v1 in PGlite with the
 // session in UTC and the database clock pinned to each instant (PGlite reads
-// Date.now), then applies the forward migration 20261219551000. Offer
+// Date.now), then applies the forward migration 20261222551000. Offer
 // storage, publication, permission, legal and event commands are finite
 // ports; a probe on the price receipt insert reports the first days and stops
 // the transaction. Two companies. Not hosted RLS or production qualification.
@@ -27,8 +27,8 @@ type Row = Record<string, unknown>
 const root = process.cwd()
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261219551000_contract_first_day_stockholm_day.sql')
-const SIGNING_CORE = read('supabase/migrations/20261219530000_contract_signature_retry_event.sql')
+const MIGRATION = read('supabase/migrations/20261222551000_contract_first_day_stockholm_day.sql')
+const SIGNING_CORE = read('supabase/migrations/20261222530000_contract_signature_retry_event.sql')
 const NORMALIZER = read('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql')
 const REVISIONS = read('supabase/migrations/20261029105939_edit_unsigned_customer_contract_atomic.sql')
 
@@ -343,7 +343,7 @@ const contractStatus = async (contract: string) => (await db.query<{ status: str
 
 // ---------------------------------------------------------------------------
 
-describe('before 20261219551000 the first days were the UTC date', () => {
+describe('before 20261222551000 the first days were the UTC date', () => {
   it.each(firstHour)('%s: every command wrote the day before the Stockholm day', async (_label, instant) => {
     const yesterday = utcDay(instant)
     const today = stockholmDateForInstant(instant)
@@ -366,7 +366,7 @@ describe('before 20261219551000 the first days were the UTC date', () => {
   })
 })
 
-describe('after 20261219551000 the first days are the Stockholm day', () => {
+describe('after 20261222551000 the first days are the Stockholm day', () => {
   beforeAll(async () => {
     await db.exec(MIGRATION)
   })

@@ -297,7 +297,7 @@ type ManualBindingInput = {
 };
 
 /**
- * Avtalsmallar step D (migration 20261219740000): the campaign length and the business
+ * Avtalsmallar step D (migration 20261222740000): the campaign length and the business
  * representative stored on the contract row. A column is only written when it has a value,
  * so an unchanged writer keeps working before the migration is deployed and an existing
  * value is never cleared by an omitted field.

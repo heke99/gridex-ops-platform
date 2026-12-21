@@ -3,7 +3,7 @@
 // bolag härleds ur kunden utan gissning, rader som inte kan härledas listas i
 // avvikelserapporten, mätpunkten får FK inom bolaget och återkallelse sätter
 // revoked_at och återkallar omfattningarna. Återställning prövas med spärren för
-// slutlägen (20261219110000) ovanpå. Syntetiska id, inga personuppgifter.
+// slutlägen (20261222110000) ovanpå. Syntetiska id, inga personuppgifter.
 import fs from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '..')
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261211000100_data_attribution_poa_company_point.sql'), 'utf8')
-const endedStateGuard = fs.readFileSync(path.join(root, 'supabase/migrations/20261219110000_poa_ended_state_and_signed_evidence_guard.sql'), 'utf8')
+const endedStateGuard = fs.readFileSync(path.join(root, 'supabase/migrations/20261222110000_poa_ended_state_and_signed_evidence_guard.sql'), 'utf8')
 
 const id = (n: number) => `9a000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const A = id(1), B = id(2)
@@ -177,7 +177,7 @@ describe('steg 9: återkallelse av fullmakt', () => {
   })
 
   // Samlad åtgärdsplan 2026-12-19, rad 3: återställningen i 20261211000100 är
-  // ersatt. Sedan 20261219110000 (gridex_power_of_attorney_terminal_guard_v1)
+  // ersatt. Sedan 20261222110000 (gridex_power_of_attorney_terminal_guard_v1)
   // stannar en återkallad fullmakt återkallad: statusen kan inte lämnas,
   // revoked_at nollställs eller flyttas aldrig och omfattningen förblir återkallad.
   it('en återkallad fullmakt kan inte återställas: revoked_at och omfattningen står kvar', async () => {

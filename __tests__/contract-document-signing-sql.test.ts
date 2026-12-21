@@ -1,7 +1,7 @@
 // Avtalsmallar step C: the filled contract template is frozen on the signing request
-// (20261219770000) and signed with its checkboxes (20261219771000).
+// (20261222770000) and signed with its checkboxes (20261222771000).
 // Runs the real forward migrations in PostgreSQL (PGlite) over table columns from
-// supabase/schema.sql, after the finalize body they change (20261219260000 + 20261219480000).
+// supabase/schema.sql, after the finalize body they change (20261222260000 + 20261222480000).
 // The v1 signature command is a bounded fixture (it inserts and revokes requests the way
 // gridex_prepare_customer_contract_signature_request_v1 does). Two companies prove isolation.
 // Not hosted RLS or production qualification.
@@ -19,8 +19,8 @@ import { COMPANY_B, starterSource, syntheticValues, templateInput } from './help
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const FREEZE = read('supabase/migrations/20261219770000_contract_document_signing_freeze.sql')
-const FINALIZE = read('supabase/migrations/20261219771000_contract_document_signing_finalize.sql')
+const FREEZE = read('supabase/migrations/20261222770000_contract_document_signing_freeze.sql')
+const FINALIZE = read('supabase/migrations/20261222771000_contract_document_signing_finalize.sql')
 const FINALIZE_SIGNATURE = 'public.gridex_finalize_customer_contract_signature_v2(text,text,text,text,boolean,text[],text)'
 
 const tables = ['companies', 'customers', 'customer_sites', 'metering_points', 'customer_contracts', 'legal_bundle_versions',
@@ -181,8 +181,8 @@ beforeAll(async () => {
     })
     await db.exec(`create table public.${name} (${columns.join(', ')})`)
   }
-  // Columns added after schema.sql was dumped (20261219620000, 20261219740000) and the template
-  // catalogue (20261219730000), reduced to what these functions read.
+  // Columns added after schema.sql was dumped (20261222620000, 20261222740000) and the template
+  // catalogue (20261222730000), reduced to what these functions read.
   await db.exec(`alter table public.customer_contracts add column notice_days integer,
       add column business_representative_name text, add column business_representative_personal_number text,
       add column discount_months integer;
@@ -203,8 +203,8 @@ beforeAll(async () => {
       from public.customer_contract_signature_requests r join public.customer_contracts c on c.id = r.customer_contract_id where r.token_hash = $1$$;
     create function public.gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamptz, text, jsonb, uuid, uuid, text)
       returns jsonb language sql as $$select '{}'::jsonb$$;`)
-  for (const file of ['20261219110000_poa_ended_state_and_signed_evidence_guard.sql', '20261219130000_freeze_poa_acceptance_parties.sql',
-    '20261219190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
+  for (const file of ['20261222110000_poa_ended_state_and_signed_evidence_guard.sql', '20261222130000_freeze_poa_acceptance_parties.sql',
+    '20261222190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
     await db.exec(read(`supabase/migrations/${file}`))
   }
   // Bounded fixture of the v1 signature command: revokes the earlier unused links, inserts the
@@ -231,8 +231,8 @@ beforeAll(async () => {
         where id = r.id;
       return jsonb_build_object('request', jsonb_build_object('request_id', r.id), 'replayed', false);
     end $$;`)
-  await db.exec(read('supabase/migrations/20261219260000_poa_validity_choice.sql'))
-  await db.exec(read('supabase/migrations/20261219480000_contract_signature_raw_ip_and_identity.sql'))
+  await db.exec(read('supabase/migrations/20261222260000_poa_validity_choice.sql'))
+  await db.exec(read('supabase/migrations/20261222480000_contract_signature_raw_ip_and_identity.sql'))
   await db.query(`insert into public.companies(id, name, legal_name, org_number, is_active, lifecycle_status)
     values ($1, 'Alpha El', 'Alpha El AB', '5599999984', true, 'active'), ($2, 'Beta El', 'Beta El AB', '5599999976', true, 'active')`, [A, B])
 })

@@ -1,8 +1,8 @@
 // Owner decision 2026-12-19 (multi-facility fullmakt), database preflight.
 // Runs the real forward migrations in PostgreSQL (PGlite) over the real table
-// DDL from supabase/schema.sql: 20261219110000 (terminal guard),
-// 20261219130000 (frozen acceptance parties), 20261219150000 (reservation
-// guard) and 20261219210000 (customer-wide fullmakt). Proves that a
+// DDL from supabase/schema.sql: 20261222110000 (terminal guard),
+// 20261222130000 (frozen acceptance parties), 20261222150000 (reservation
+// guard) and 20261222210000 (customer-wide fullmakt). Proves that a
 // customer-wide fullmakt reserves a send for facility A and for facility B of
 // the same customer, each bound to its own facility, and that everything else
 // stays refused. Not hosted RLS or production qualification.
@@ -51,8 +51,8 @@ let seq = 0
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(fixtureSql())
-  for (const name of ['20261219110000_poa_ended_state_and_signed_evidence_guard.sql', '20261219130000_freeze_poa_acceptance_parties.sql',
-    '20261219150000_manual_outbox_fullmakt_binding_guard.sql', '20261219210000_manual_outbox_customer_wide_fullmakt.sql']) {
+  for (const name of ['20261222110000_poa_ended_state_and_signed_evidence_guard.sql', '20261222130000_freeze_poa_acceptance_parties.sql',
+    '20261222150000_manual_outbox_fullmakt_binding_guard.sql', '20261222210000_manual_outbox_customer_wide_fullmakt.sql']) {
     await db.exec(migration(name))
   }
   await db.query(`insert into public.companies(id, name, legal_name, org_number) values ($1, 'Elbolaget AB', 'Elbolaget AB', '5599999984'), ($2, 'Annat AB', 'Annat AB', '5599999976')`, [CO, OTHER_CO])

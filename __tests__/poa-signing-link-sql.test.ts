@@ -1,7 +1,7 @@
 // masterplan: owner decisions D4 (B1) and D7 (AVT-043), 2026-12-19
-// Runs the actual forward migration 20261219190000 in PostgreSQL (PGlite), over
+// Runs the actual forward migration 20261222190000 in PostgreSQL (PGlite), over
 // table columns from supabase/schema.sql and the real acceptance-parties freeze
-// (20261219130000) and ended-state guard (20261219110000). Proves the token,
+// (20261222130000) and ended-state guard (20261222110000). Proves the token,
 // supersede, refusal, idempotency, tenant and audit rules of the separate
 // fullmakt signing link. Not hosted RLS, storage or production qualification.
 import { createHash } from 'node:crypto'
@@ -13,9 +13,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const migration = read('supabase/migrations/20261219190000_poa_signing_links.sql')
-const freeze = read('supabase/migrations/20261219130000_freeze_poa_acceptance_parties.sql')
-const ended = read('supabase/migrations/20261219110000_poa_ended_state_and_signed_evidence_guard.sql')
+const migration = read('supabase/migrations/20261222190000_poa_signing_links.sql')
+const freeze = read('supabase/migrations/20261222130000_freeze_poa_acceptance_parties.sql')
+const ended = read('supabase/migrations/20261222110000_poa_ended_state_and_signed_evidence_guard.sql')
 
 const tables = ['companies', 'customers', 'customer_sites', 'metering_points', 'customer_contracts', 'legal_bundle_versions',
   'legal_bundle_version_documents', 'powers_of_attorney', 'power_of_attorney_scopes', 'customer_authorization_documents',

@@ -1,8 +1,8 @@
 // Owner decision 2026-12-20 ("Alla kundmejl"): customer mail goes only from the company's own
-// verified sender. Migration 20261219801000 makes both readiness views say so and, through
+// verified sender. Migration 20261222801000 makes both readiness views say so and, through
 // can_send, the online-signature guard. PGlite with company_email_settings DDL from
 // supabase/schema.sql, minimal companies/rules/templates/signature-request tables, the previous
-// view migrations (20261219370000 for the guard function, 20261219792000 for the dispatch view (761000 plus the renewal notices),
+// view migrations (20261222370000 for the guard function, 20261222792000 for the dispatch view (761000 plus the renewal notices),
 // the event view as 20260616205000 left it) and the new one. "Gridex El AB" (A) is verified,
 // "gridex el 2" (B) is not and still allows the platform sender. Fixture data only.
 import { readFileSync } from 'node:fs'
@@ -10,10 +10,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const guard = readFileSync('supabase/migrations/20261219370000_legal_mail_platform_sender_readiness.sql', 'utf8')
-const previous = readFileSync('supabase/migrations/20261219792000_email_readiness_contract_renewal_mails.sql', 'utf8')
+const guard = readFileSync('supabase/migrations/20261222370000_legal_mail_platform_sender_readiness.sql', 'utf8')
+const previous = readFileSync('supabase/migrations/20261222792000_email_readiness_contract_renewal_mails.sql', 'utf8')
 const dispatcher = readFileSync('supabase/migrations/20260616205000_tenant_email_outbox_dispatcher.sql', 'utf8')
-const migration = readFileSync('supabase/migrations/20261219801000_verified_sender_customer_mail_readiness_views.sql', 'utf8')
+const migration = readFileSync('supabase/migrations/20261222801000_verified_sender_customer_mail_readiness_views.sql', 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
 const ISSUE = 'Kundmejl kräver verifierad avsändare: utskicket väntar tills bolagets domän är verifierad'

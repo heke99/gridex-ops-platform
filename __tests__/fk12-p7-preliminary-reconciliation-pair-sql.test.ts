@@ -41,7 +41,7 @@ beforeEach(async () => {
       return gridex_billing_source.gridex_store_billing_underlay_before_source_v2(p_company_id, p_underlay, '[]'::jsonb, p_actor_user_id);
     end $$;
   `)
-  await db.exec(readMigration('20261219340000_store_preliminary_reconciliation_pair.sql'))
+  await db.exec(readMigration('20261222340000_store_preliminary_reconciliation_pair.sql'))
   await db.exec(`
     insert into public.customers(id, company_id) values ('${customer}', '${companyA}');
     insert into public.metering_points(id, company_id) values ('${point}', '${companyA}');

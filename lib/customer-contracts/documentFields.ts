@@ -2,7 +2,7 @@
  * Plan 20261219 avtalsmallar, step D: the staff contract form fields the contract
  * templates need, parsed and validated on the server. The form (ContractForms.tsx) only
  * renders them; every rule is enforced here and again by the database where it can be
- * (customer_contracts check constraints, migration 20261219740000).
+ * (customer_contracts check constraints, migration 20261222740000).
  *
  *   discount_months                       whole months 1..120 (empty: none)
  *   notice_days                           whole days 0..3650 (empty: notice in months)

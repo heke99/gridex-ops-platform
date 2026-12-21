@@ -1,4 +1,4 @@
-// Same bug class as 20261219540000, in the contract catalog: in a UTC session
+// Same bug class as 20261222540000, in the contract catalog: in a UTC session
 // current_date is the UTC date and a date cast to timestamptz is UTC midnight,
 // so between 00:00 and 01:00/02:00 Stockholm time an offer's first Stockholm
 // day was not sellable and its last day was still sellable the day after.
@@ -7,7 +7,7 @@
 // customer_contracts_contract_availability) and
 // gridex_sync_internal_offer_to_canonical in PGlite with the session in UTC
 // and the database clock pinned to each instant (PGlite reads Date.now), then
-// applies the forward migration 20261219550000. Two companies. Legal module
+// applies the forward migration 20261222550000. Two companies. Legal module
 // and legal bundle materialization are finite ports. Not hosted RLS or
 // production qualification.
 import fs from 'node:fs'
@@ -19,7 +19,7 @@ import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockho
 type Row = Record<string, unknown>
 const root = process.cwd()
 const schema = fs.readFileSync(path.join(root, 'supabase', 'schema.sql'), 'utf8')
-const MIGRATION = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261219550000_contract_offer_window_stockholm_day.sql'), 'utf8')
+const MIGRATION = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261222550000_contract_offer_window_stockholm_day.sql'), 'utf8')
 const RESERVATIONS = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261010230000_one_off_offer_contract_binding.sql'), 'utf8')
 
 const A = '00000000-0000-4000-8000-0000000009a1', B = '00000000-0000-4000-8000-0000000009b1'
@@ -134,7 +134,7 @@ beforeAll(async () => {
 }, 30000)
 afterAll(async () => { await db?.close() })
 
-describe('before 20261219550000 the offer window followed the UTC date', () => {
+describe('before 20261222550000 the offer window followed the UTC date', () => {
   it.each(firstHour)('%s: an offer whose first Stockholm day has begun was paused and refused', async (_label, instant) => {
     const day = stockholmDateForInstant(instant)
     const id = await offer(A, day, null)
@@ -152,7 +152,7 @@ describe('before 20261219550000 the offer window followed the UTC date', () => {
   })
 })
 
-describe('after 20261219550000 the offer window follows the Stockholm day', () => {
+describe('after 20261222550000 the offer window follows the Stockholm day', () => {
   beforeAll(async () => {
     await db.exec(MIGRATION)
   })

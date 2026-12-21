@@ -1,10 +1,10 @@
 // Owner decision 2026-12-19: staff choose the fullmakt validity when they send a
 // fullmakt signing link or a contract with a fullmakt for online signing; the
 // choice is frozen with the send and decides valid_from/valid_to at signing.
-// Runs the actual forward migration 20261219260000 in PostgreSQL (PGlite) over
+// Runs the actual forward migration 20261222260000 in PostgreSQL (PGlite) over
 // table columns from supabase/schema.sql, after the real link migration
-// (20261219190000), its acceptance-parties freeze (20261219130000) and ended
-// guard (20261219110000), and the online-signing finalize it redefines
+// (20261222190000), its acceptance-parties freeze (20261222130000) and ended
+// guard (20261222110000), and the online-signing finalize it redefines
 // (20261028091248). The v1 signature command is a bounded fixture that inserts
 // the request the way the real command does. Not hosted RLS or production
 // qualification.
@@ -19,7 +19,7 @@ import { lastDayAfterMonths, normalizePoaValidityChoice, resolvePoaValidity, typ
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const MIGRATION = read('supabase/migrations/20261219260000_poa_validity_choice.sql')
+const MIGRATION = read('supabase/migrations/20261222260000_poa_validity_choice.sql')
 
 const tables = ['companies', 'customers', 'customer_sites', 'metering_points', 'customer_contracts', 'legal_bundle_versions',
   'legal_bundle_version_documents', 'powers_of_attorney', 'power_of_attorney_scopes', 'customer_authorization_documents',
@@ -96,8 +96,8 @@ beforeAll(async () => {
       from public.customer_contract_signature_requests r join public.customer_contracts c on c.id = r.customer_contract_id where r.token_hash = $1$$;
     create function public.gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamptz, text, jsonb, uuid, uuid, text)
       returns jsonb language sql as $$select '{}'::jsonb$$;`)
-  for (const file of ['20261219110000_poa_ended_state_and_signed_evidence_guard.sql', '20261219130000_freeze_poa_acceptance_parties.sql',
-    '20261219190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
+  for (const file of ['20261222110000_poa_ended_state_and_signed_evidence_guard.sql', '20261222130000_freeze_poa_acceptance_parties.sql',
+    '20261222190000_poa_signing_links.sql', '20261028091248_allow_contract_signature_before_supply_start.sql']) {
     await db.exec(read(`supabase/migrations/${file}`))
   }
   // Bounded fixture of the v1 signature command: inserts the request the way

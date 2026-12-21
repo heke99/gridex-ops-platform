@@ -372,7 +372,7 @@ function legalRoot(row: { id: string; legal_company_id?: string | null }) {
  * company outside this legal entity has it under verification or verified, this company cannot
  * start or complete a verification for it, so it can never adopt that company's verified provider
  * domain and send as its address. The database enforces the same rule
- * (20261219351000_company_email_sender_identity_guard.sql); this check gives the staff a message
+ * (20261222351000_company_email_sender_identity_guard.sql); this check gives the staff a message
  * before the provider is called.
  */
 export async function assertCompanyEmailDomainAvailable(companyId: string, domain: string) {

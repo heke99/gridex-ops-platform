@@ -86,7 +86,7 @@ describe('the masked personal number view-model', () => {
 })
 
 describe('"Stämmer inte" service', () => {
-  it('a replay (and a receipt from before 20261219500000) is accepted; the failed status is passed on when present', async () => {
+  it('a replay (and a receipt from before 20261222500000) is accepted; the failed status is passed on when present', async () => {
     h.rpc.mockResolvedValueOnce({ data: { ...okReceipt, replayed: true }, error: null })
     expect(await disputeSigningIdentity({ token, reasonCode: 'personal_number_wrong' }))
       .toMatchObject({ replayed: true, taskId: 'task-a', contractStatus: 'signature_failed' })

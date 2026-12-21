@@ -1,12 +1,12 @@
 // H20 remainder: contract permissions count only in the company of the handling.
-// Before 20261219461000 a permission held in company A also opened contract commands
+// Before 20261222461000 a permission held in company A also opened contract commands
 // in company B. Two companies, synthetic users; the permission helpers are stubbed
 // on one grants table, the migration under test is the real file.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-const MIGRATION = 'supabase/migrations/20261219461000_contract_permission_company_bound.sql'
+const MIGRATION = 'supabase/migrations/20261222461000_contract_permission_company_bound.sql'
 const companyA = 'a2000000-0000-4000-8000-00000000000a'
 const companyB = 'b2000000-0000-4000-8000-00000000000b'
 const publisherA = 'a2000000-0000-4000-8000-000000000001' // contracts.publish in A only, member of both

@@ -1,4 +1,4 @@
-// Plan 13 row 18v, same bug class as 20261219550000/551000: in a UTC session
+// Plan 13 row 18v, same bug class as 20261222550000/551000: in a UTC session
 // gridex_portal_relationship_state_v1 compared the date column
 // customer_contracts.ends_at (the contract's last day, inclusive, as in
 // lib/metering/contractMeteringResolution and the dashboard's
@@ -11,7 +11,7 @@
 //
 // Runs the body of 20261207110000 in PGlite with the session in UTC and the
 // database clock pinned to each instant (PGlite reads Date.now), then the
-// forward migration 20261219580000. Two companies. Not hosted RLS or
+// forward migration 20261222580000. Two companies. Not hosted RLS or
 // production qualification.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ type Row = Record<string, unknown>
 const root = process.cwd()
 const schema = fs.readFileSync(path.join(root, 'supabase', 'schema.sql'), 'utf8')
 const MODEL = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261207110000_portal_application_retention_model.sql'), 'utf8')
-const MIGRATION_PATH = path.join(root, 'supabase', 'migrations', '20261219580000_portal_relationship_last_day_stockholm.sql')
+const MIGRATION_PATH = path.join(root, 'supabase', 'migrations', '20261222580000_portal_relationship_last_day_stockholm.sql')
 
 const A = '00000000-0000-4000-8000-0000000018a1', B = '00000000-0000-4000-8000-0000000018b1'
 const CA = '00000000-0000-4000-8000-0000000018a2', CB = '00000000-0000-4000-8000-0000000018b2'
@@ -110,7 +110,7 @@ beforeEach(async () => {
   await db.exec('delete from public.customer_contracts; delete from public.customer_supply_periods;')
 })
 
-describe('before 20261219580000 the relationship followed UTC', () => {
+describe('before 20261222580000 the relationship followed UTC', () => {
   it.each(lastDays)('%s: a contract counted as ended at noon on its own last Stockholm day', async (_label, lastDay) => {
     await contractEnding(A, CA, lastDay)
     const noon = new Date(Date.parse(midnight(lastDay)) + 12 * 3_600_000).toISOString().replace('.000Z', 'Z')
@@ -126,7 +126,7 @@ describe('before 20261219580000 the relationship followed UTC', () => {
   })
 })
 
-describe('after 20261219580000 the last day counts through the end of the Stockholm day', () => {
+describe('after 20261222580000 the last day counts through the end of the Stockholm day', () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync(MIGRATION_PATH, 'utf8'))
   })

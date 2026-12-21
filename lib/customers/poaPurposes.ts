@@ -17,8 +17,8 @@
 // data for both.
 //
 // The coverage rule is the database rule (gridex_protect_authorization_scope_
-// coverage, 20260720110000, and the insert check 20261219520000, both extended
-// with move_out by 20261219590000): a purpose is named only when the signed
+// coverage, 20260720110000, and the insert check 20261222520000, both extended
+// with move_out by 20261222590000): a purpose is named only when the signed
 // scopes give it. Pure: no server or database access.
 
 export type PoaCoverage = {

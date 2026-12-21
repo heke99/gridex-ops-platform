@@ -3,7 +3,7 @@
  * customer kinds, checkboxes, conditions and signature blocks.
  *
  * Pure module: no server imports, usable in the editor, the signing page and
- * the server. The database (20261219730000, portfoljpris added by 20261219780000)
+ * the server. The database (20261222730000, portfoljpris added by 20261222780000)
  * holds the same product keys and customer kinds as CHECK constraints; keep them in step.
  */
 

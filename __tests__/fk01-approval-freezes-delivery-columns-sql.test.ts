@@ -1,6 +1,6 @@
 // finding: FK-01 (C1, N5)
 // The approval command compares every snapshot section with the locked rows. Migration
-// 20261219281000 adds the columns delivery is actually read from (customer billing profile and
+// 20261222281000 adds the columns delivery is actually read from (customer billing profile and
 // invoice e-mail, the contract's recipient/e-mail/reference/billing address, the site's country).
 // Real approval body from supabase/schema.sql (the post-image of 20261203100100) + the forward in PGlite.
 import fs from 'node:fs'
@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
 
-const MIGRATION = 'supabase/migrations/20261219281000_freeze_invoice_delivery_columns_at_approval.sql'
+const MIGRATION = 'supabase/migrations/20261222281000_freeze_invoice_delivery_columns_at_approval.sql'
 const PREDECESSOR_SHA256 = '38d1f68e4d72f790340886c29105b3b8be582be319b087d0cf069e3acf23c6b4'
 const SIG = `'public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)'::regprocedure`
 

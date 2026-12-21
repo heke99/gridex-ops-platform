@@ -421,7 +421,7 @@ export async function sendOnlineContractSignatureRequest(input: {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
   const poaValidity = normalizePoaValidityChoice(input.poaValidity);
-  // v3 = v2 plus the filled contract template frozen on the inserted request (20261219770000).
+  // v3 = v2 plus the filled contract template frozen on the inserted request (20261222770000).
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v3',
     args: Record<string, unknown>,

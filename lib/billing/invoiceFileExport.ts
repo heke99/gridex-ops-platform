@@ -276,7 +276,7 @@ export function invoiceFileCreditSection(raw: unknown, invoiceAmountIncVat: unkn
 }
 
 async function loadInvoiceFileCreditSection(companyId: string, invoiceId: string, invoiceAmountIncVat: unknown, provider: FileProvider) {
-  // QB21: the same derivation for the neutral file and Nordfin (20261219660000). Company-scoped by its
+  // QB21: the same derivation for the neutral file and Nordfin (20261222660000). Company-scoped by its
   // arguments and callable only by the service role. Not in the generated types yet.
   const db = tenantDb(companyId).unscoped()
   const rpc = db.rpc.bind(db) as unknown as (name: string, args: Row) =>
@@ -456,7 +456,7 @@ function buildReconciliation(underlay: Row): InvoiceFileReconciliation | null {
     preliminary_kwh: num(payload.preliminary_kwh),
     final_kwh: num(payload.final_kwh),
     difference_kwh: num(payload.difference_kwh),
-    // FK-10 N6: the credit leg names the preliminary invoice it credits (bound by 20261219340000).
+    // FK-10 N6: the credit leg names the preliminary invoice it credits (bound by 20261222340000).
     ...(role === 'credit_preliminary' && text(payload.credited_invoice_number)
       ? { credited_invoice_number: text(payload.credited_invoice_number) } : {}),
   }
@@ -968,7 +968,7 @@ async function prepareInvoiceFileRows(
     })
     // Row 4v / QB21: credit notes on earlier sent invoices of this customer and contract are deducted here, in
     // the neutral file and in Nordfin files. The database derives them and allocates them once when the file is
-    // created (20261219641000, 20261219660000).
+    // created (20261222641000, 20261222660000).
     const creditKey = invoiceFileCreditKey(context.invoice)
     if (creditKey && !deductedFor.has(creditKey)) {
       deductedFor.add(creditKey)

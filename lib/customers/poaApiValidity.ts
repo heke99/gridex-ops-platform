@@ -5,14 +5,14 @@
 // (poaValidity.ts), validated on the server. Without it the fullmakt is valid
 // from the acceptance day for 12 months, through the day before the same date.
 // The database repeats the rule when the row is written
-// (gridex_poa_api_validity_v1, migration 20261219420000). Pure.
+// (gridex_poa_api_validity_v1, migration 20261222420000). Pure.
 //
 // Owner decision 2026-12-19: a period that has already ended is refused. Ended
 // means the resolved last valid day is before today's Stockholm date (a period
 // ending today is accepted). The database repeats this against
-// (now() at time zone 'Europe/Stockholm')::date (migration 20261219560000).
+// (now() at time zone 'Europe/Stockholm')::date (migration 20261222560000).
 // The same applies to the default period without a choice: the acceptance day
-// and 12 months (defaultPowerOfAttorneyLastValidDay; migration 20261219561000).
+// and 12 months (defaultPowerOfAttorneyLastValidDay; migration 20261222561000).
 //
 // Replays keep their idempotency: an API first parses the choice with
 // { today: null } (shape and acceptance-day checks only), looks up its stored

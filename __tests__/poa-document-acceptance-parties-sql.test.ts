@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 type Row = Record<string, unknown>
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
-const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261219130000_freeze_poa_acceptance_parties.sql'), 'utf8')
+const migration = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261222130000_freeze_poa_acceptance_parties.sql'), 'utf8')
 
 function fixtureSql(): string {
   const statements = ['create role anon; create role authenticated; create role service_role;']

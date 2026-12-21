@@ -2,8 +2,8 @@
 // Avtalsgranskning 2026-12-17, AVT-031, AVT-045, AVT-046, AVT-047 and AVT-051:
 // submitPortalWithdrawal is called end to end. The Supabase transport is
 // replaced by a small PostgREST stand-in over PGlite with the real current DDL
-// and the forward migrations 20261219100000_portal_withdrawal_case.sql,
-// 20261219160000 and 20261219170000. Owner decision 2026-12-19: always 14 days
+// and the forward migrations 20261222100000_portal_withdrawal_case.sql,
+// 20261222160000 and 20261222170000. Owner decision 2026-12-19: always 14 days
 // from signing for consumers and sole traders; early start only on an explicit
 // request stored at signing.
 import type { PGlite } from '@electric-sql/pglite'

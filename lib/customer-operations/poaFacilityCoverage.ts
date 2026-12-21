@@ -8,11 +8,11 @@
 //
 // How the facility link of a powers_of_attorney row is read (one rule for the
 // manual mail selection, the final send check and the site process context;
-// the database guard 20261219210000 applies the same rule):
+// the database guard 20261222210000 applies the same rule):
 //
 //   * site_id and customer_site_id both set and different      -> contradictory
 //   * the frozen acceptance record (evidence_payload.acceptance_parties,
-//     20261219130000) names another facility than the row      -> contradictory
+//     20261222130000) names another facility than the row      -> contradictory
 //   * site_id or customer_site_id set (they agree)             -> that site only
 //   * no site link but a metering_point_id                      -> point-bound
 //     without a facility: not customer-wide, never used

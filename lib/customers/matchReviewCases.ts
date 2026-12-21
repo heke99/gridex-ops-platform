@@ -9,7 +9,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
  * personnummer or organisationsnummer already belongs to a customer). The public
  * intake never links automatically (matching_policy create_only); a person decides
  * here, and the decision re-runs the stored onboarding command in the database
- * (gridex_decide_customer_match_review_case_v1, migration 20261219120000).
+ * (gridex_decide_customer_match_review_case_v1, migration 20261222120000).
  *
  * Linking attaches a new application, site and contract to an existing customer.
  * It carries the same weight as a customer merge, so it uses the same permission

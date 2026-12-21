@@ -14,7 +14,7 @@
 // the reservation insert is stopped with a synthetic error, which marks that an
 // application got past the fullmakt check), evidence completion and the PDF
 // archive of a replayed fullmakt. The database repeats the check
-// (20261219560000, 20261219561000).
+// (20261222560000, 20261222561000).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 

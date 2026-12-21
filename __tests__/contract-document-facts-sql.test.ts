@@ -1,12 +1,12 @@
 // masterplan-free: plan 20261219 avtalsmallar step D (contract data for the templates).
-// The real migration 20261219740000 is applied to a minimal customer_contracts table in
+// The real migration 20261222740000 is applied to a minimal customer_contracts table in
 // PGlite. Two companies: constraints and the lock after signing hold per row, and an
 // update in one company never touches the other company's row.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-const MIGRATION = readFileSync('supabase/migrations/20261219740000_contract_document_facts.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261222740000_contract_document_facts.sql', 'utf8')
 const companyA = 'a7400000-0000-4000-8000-00000000000a'
 const companyB = 'b7400000-0000-4000-8000-00000000000b'
 
@@ -65,7 +65,7 @@ afterAll(async () => {
   await db.close()
 })
 
-describe('20261219740000 contract document facts columns', () => {
+describe('20261222740000 contract document facts columns', () => {
   it('adds nullable representative and discount-month columns that existing rows keep empty', async () => {
     const id = await insert({ company_id: companyA })
     expect(await row(id)).toEqual({
@@ -107,7 +107,7 @@ describe('20261219740000 contract document facts columns', () => {
   })
 })
 
-describe('20261219740000 lock after signing', () => {
+describe('20261222740000 lock after signing', () => {
   it('lets an unsigned contract set and clear the representative, discount months and notice days', async () => {
     const id = await insert({ company_id: companyA })
     await update(id, companyA, { business_representative_name: 'Anna Andersson', discount_months: 3, notice_days: 30 })

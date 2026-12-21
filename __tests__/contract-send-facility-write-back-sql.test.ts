@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-const MIGRATION = 'supabase/migrations/20261219810000_contract_send_facility_write_back.sql'
+const MIGRATION = 'supabase/migrations/20261222810000_contract_send_facility_write_back.sql'
 const A = 'a3000000-0000-4000-8000-00000000000a'
 const B = 'b3000000-0000-4000-8000-00000000000b'
 const staffA = 'a3000000-0000-4000-8000-000000000001'

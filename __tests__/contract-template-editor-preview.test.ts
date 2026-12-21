@@ -2,7 +2,7 @@
 // Pure modules only: the sample values render every starter template under every preview toggle,
 // the identity numbers in the samples are valid but invented, every value is escaped in the HTML,
 // a text with errors is refused with Swedish line-numbered messages, the help is built from the
-// registry, and the company settings checks agree with the column constraints (20261219741000).
+// registry, and the company settings checks agree with the column constraints (20261222741000).
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))

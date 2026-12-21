@@ -3,9 +3,9 @@
 // with Swedish defaults, rules, labels and variable contracts, and a new default for
 // contract.end_information with the price and notice period after the end. Every default
 // renders with all its facts and never with an empty fact; a saved earlier end_information
-// text still renders. Migration 20261219791000 seeds the templates and rules per company
+// text still renders. Migration 20261222791000 seeds the templates and rules per company
 // (never over a saved one) and moves only unchanged earlier end_information rows to the new
-// default; 20261219792000 lists the three events in the dispatch readiness view. PGlite with
+// default; 20261222792000 lists the three events in the dispatch readiness view. PGlite with
 // the real DDL; two companies.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,10 +27,10 @@ const ALL_KEYS = [...NEW_KEYS, 'contract.end_information'] as const
 const FACTS = ['term_end_date', 'contract_form_text', 'binding_text', 'after_term_text', 'price_after_term', 'notice_period_text',
   'termination_text', 'customer_service_contact'] as const
 const read = (name: string) => fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8')
-const SEED = read('20261219791000_seed_contract_renewal_mail_templates.sql')
-const VIEW_BEFORE = [read('20261219370000_legal_mail_platform_sender_readiness.sql'), read('20261219710000_email_readiness_contract_delivery_mails.sql'),
-  read('20261219761000_email_readiness_contract_copy_mail.sql')]
-const VIEW = read('20261219792000_email_readiness_contract_renewal_mails.sql')
+const SEED = read('20261222791000_seed_contract_renewal_mail_templates.sql')
+const VIEW_BEFORE = [read('20261222370000_legal_mail_platform_sender_readiness.sql'), read('20261222710000_email_readiness_contract_delivery_mails.sql'),
+  read('20261222761000_email_readiness_contract_copy_mail.sql')]
+const VIEW = read('20261222792000_email_readiness_contract_renewal_mails.sql')
 const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
 const A = 'a0000000-0000-4000-8000-00000000000a'
 const B = 'b0000000-0000-4000-8000-00000000000b'
@@ -102,7 +102,7 @@ describe('the renewal and end notice registry', () => {
   })
 })
 
-describe('migration 20261219791000 seeds the renewal templates and moves the earlier end_information default', () => {
+describe('migration 20261222791000 seeds the renewal templates and moves the earlier end_information default', () => {
   let db: PGlite
   const templates = async (companyId: string, key: string) => (await db.query<Row>(
     `select template_key, name, subject, body_html, body_text, language, is_active from company_email_templates
@@ -159,7 +159,7 @@ describe('migration 20261219791000 seeds the renewal templates and moves the ear
   })
 })
 
-describe('migration 20261219792000 lists the renewal mails in the dispatch readiness view', () => {
+describe('migration 20261222792000 lists the renewal mails in the dispatch readiness view', () => {
   let db: PGlite
   let columnsBefore: Row[] = []
   let eventsBefore: string[] = []

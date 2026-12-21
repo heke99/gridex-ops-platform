@@ -1,7 +1,7 @@
 // QB23 renewal pricing (owner decision 2026-12-20): an expired fixed price must not continue.
-// Runs the real forward migrations 20261219790000 and 20261219820000 in PostgreSQL (PGlite) over
+// Runs the real forward migrations 20261222790000 and 20261222820000 in PostgreSQL (PGlite) over
 // table columns from supabase/schema.sql, the real gridex_can_read_company and the binding-end
-// functions of 20261219620000/20261219670000. gridex_actor_has_company_permission is a stub
+// functions of 20261222620000/20261222670000. gridex_actor_has_company_permission is a stub
 // (active owner or admin membership = pricing.write); the hosted permission catalogue is not
 // exercised. The production insert triggers of contract_price_snapshots other than this
 // migration's origin guard are not installed here. Two companies.
@@ -17,10 +17,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 const schema = read('supabase/schema.sql')
-const noticesMigration = read('supabase/migrations/20261219790000_contract_renewal_notices.sql')
-const migration = read('supabase/migrations/20261219820000_contract_renewal_price_decisions.sql')
-const termSource = read('supabase/migrations/20261219620000_contract_term_single_source.sql')
-const bindingStart = read('supabase/migrations/20261219670000_contract_binding_from_supply_start.sql')
+const noticesMigration = read('supabase/migrations/20261222790000_contract_renewal_notices.sql')
+const migration = read('supabase/migrations/20261222820000_contract_renewal_price_decisions.sql')
+const termSource = read('supabase/migrations/20261222620000_contract_term_single_source.sql')
+const bindingStart = read('supabase/migrations/20261222670000_contract_binding_from_supply_start.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs', 'customers', 'customer_contracts', 'contract_price_snapshots',
   'customer_legal_records', 'platform_table_classification', 'contract_price_options', 'contract_price_option_area_prices',
   'billing_underlays', 'customer_invoices']

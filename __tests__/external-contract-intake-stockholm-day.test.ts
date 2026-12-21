@@ -3,7 +3,7 @@
 // (winter) or 02:00 (summer) Stockholm time that is the day before, so an
 // offer whose first Stockholm day had begun was refused and an offer whose
 // last Stockholm day was yesterday was still accepted. The offer window is
-// a Stockholm calendar window (same calendar as migration 20261219550000).
+// a Stockholm calendar window (same calendar as migration 20261222550000).
 // Two companies, each with its own offer row; synthetic ids, no personal data.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'

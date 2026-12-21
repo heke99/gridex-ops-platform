@@ -1,4 +1,4 @@
-// QB23 renewal pricing: the database calls of migration 20261219820000. Every write goes through
+// QB23 renewal pricing: the database calls of migration 20261222820000. Every write goes through
 // a SECURITY DEFINER function executable only by the service role; every returned row is
 // checked against the company and contract it was asked for.
 import { supabaseService } from '@/lib/supabase/service'
