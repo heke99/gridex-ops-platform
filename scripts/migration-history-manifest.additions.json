@@ -650,6 +650,10 @@
     "20261222820000_contract_renewal_price_decisions.sql": "2e55c97371ff53e76d264d12d6a01e38d9fa8a3cb9241dba3ba66c1b4e3927ab",
     "20261222812000_contract_facility_overwrite_resets_verification.sql": "9481958de7110164490f2f5863a789831318de77e76d7aa7e5908c1efa2154dd",
     "20261222840000_close_grid_owner_followup_on_confirmation.sql": "3475e5925248ad43a450ddf93454536b9891c5132b7bc8fe17b55ec4ffcd1746",
-    "20261222841000_facility_response_conflict_issue_severity.sql": "912277644cac5cf6e5cb46151f8d2c12a63725466636f9ef9d3a8d4143bf0aa1"
+    "20261222841000_facility_response_conflict_issue_severity.sql": "912277644cac5cf6e5cb46151f8d2c12a63725466636f9ef9d3a8d4143bf0aa1",
+    "20261222830000_public_application_keeps_existing_customer.sql": "c07722b76e469ca7f8c91acb1d9b61c93b57e3c11a716e86a043e6caa390720c",
+    "20261222831000_website_ambiguous_match_opens_review_case.sql": "eb900af31288975afd2893623026c9d08b6c0340fab8109bb13520d2ee7f58f7",
+    "20261222832000_customer_match_review_website_decision.sql": "0cda0d2df2ad4b93077e139217f45813c7b6c99b25b19371f409e8a9f30e0434",
+    "20261222833000_website_application_portal_claim.sql": "a4b9b63e789f1a274ea1f22839af71accdb0d2b184c5a44f35b109fe6e9e6bf9"
   }
 }
