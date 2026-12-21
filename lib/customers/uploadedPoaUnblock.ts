@@ -1,8 +1,11 @@
 import 'server-only'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { poaScopeAllows } from '@/lib/customer-operations/manualGridOwnerSendGuards'
-import { contractMatches, loadSiteSwitchJobs, poaStart, requeueHeldSwitchJob, touchedBefore } from './heldForPoa'
-import { powerOfAttorneyValidityHasEnded } from './poaReadiness'
+import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
+import {
+  contractMatches, jobContractId, jobHeldForPoaBeforeFacilityLookup, loadSiteSwitchJobs, poaStart, requeueHeldSwitchJob, touchedBefore,
+} from './heldForPoa'
+import { powerOfAttorneyValidityHasEnded, stockholmToday } from './poaReadiness'
 
 // Plan §11, owner decision 3 (2026-12-20): a signed fullmakt uploaded on the customer card
 // restarts work that waited for a fullmakt, like unblockWorkWaitingForPoaSigningLink does for
@@ -17,8 +20,13 @@ import { powerOfAttorneyValidityHasEnded } from './poaReadiness'
 //     missing it asks the grid owner through the fullmakt-based facility request
 //     (resumeCustomerIntake -> requestMissingFacilityInformation). An approved answer
 //     continues to the switch (facilityResponseOrchestrator);
-//   * otherwise a facility-information request held as blocked_missing_poa is resumed once
-//     through resumeCustomerIntake, which reuses the blocked row.
+//   * otherwise a facility-information request held as blocked_missing_poa, or a job the
+//     facility intake stopped for the fullmakt, is resumed once through resumeCustomerIntake,
+//     which reuses the blocked row.
+//
+// The two purposes are evaluated separately: the switch job needs a fullmakt that covers
+// supplier_switch (and the job's contract); the facility request needs one that covers
+// facility_information_lookup, for any contract of the facility (owner decision, plan 8.1).
 //
 // Idempotent: only work last touched before the upload is considered; at most one job per
 // facility is requeued, none while a switch job of the facility is already queued or
@@ -26,9 +34,11 @@ import { powerOfAttorneyValidityHasEnded } from './poaReadiness'
 // reuses an open request, so there are never two switch requests or two open lookups.
 //
 // The fullmakt must be the card upload (method pdf_upload), signed, not revoked, inside its
-// validity, covering supplier_switch, bound to exactly this facility, with an active
-// authorization document for the same fullmakt and facility. A fullmakt that starts on a
-// later day queues the job for the start of that Stockholm day and resumes nothing early.
+// validity, covering at least one of the purposes, bound to exactly this facility, with an
+// active authorization document for the same fullmakt and facility. A fullmakt that starts on
+// a later day queues the job for the start of that Stockholm day and resumes nothing early; a
+// held facility request without a job is resumed on that day by the scheduled follow-up
+// (runUploadedPoaStartsForCompany).
 
 type Row = Record<string, unknown>
 
@@ -59,6 +69,12 @@ export type UploadedPoaUnblockResult =
       contractId: string | null
       requeuedJobIds: string[]
       resumedFacilityRequestIds: string[]
+      /** Held switch jobs whose facility data is now requested, without starting the switch. */
+      facilityLookupJobIds: string[]
+      /** Facility work that waits for the first valid day and is resumed by the schedule. */
+      facilityWorkScheduled: boolean
+      /** False for a fullmakt that only gives facility information. */
+      coversSupplierSwitch: boolean
       /** Start of the fullmakt's first valid day when it lies ahead. */
       waitsUntil: string | null
     }
@@ -100,7 +116,9 @@ export async function unblockWorkWaitingForUploadedPoa(
   if (!same(poaSite, input.siteId) || (clean(row.customer_site_id) && clean(row.site_id) && !same(row.customer_site_id, row.site_id))) {
     return { status: 'not_usable', reason: 'poa_not_bound_to_site' }
   }
-  if (!poaScopeAllows(row, 'supplier_switch')) return { status: 'not_usable', reason: 'poa_scope_not_supplier_switch' }
+  const coversSupplierSwitch = poaScopeAllows(row, 'supplier_switch')
+  const coversFacilityInformation = poaScopeAllows(row, 'facility_information_lookup')
+  if (!coversSupplierSwitch && !coversFacilityInformation) return { status: 'not_usable', reason: 'poa_scope_not_covering' }
   if (powerOfAttorneyValidityHasEnded(row, now)) return { status: 'not_usable', reason: 'poa_validity_ended' }
   const linkedContracts = [clean(row.customer_contract_id), clean(row.contract_id)].filter((value): value is string => value !== null)
   if (linkedContracts.length === 2 && !same(linkedContracts[0], linkedContracts[1])) {
@@ -122,26 +140,95 @@ export async function unblockWorkWaitingForUploadedPoa(
   if (!start) return { status: 'not_usable', reason: 'poa_valid_from_invalid' }
 
   const result = { status: 'done' as const, contractId: poaContract, requeuedJobIds: [] as string[],
-    resumedFacilityRequestIds: [] as string[], waitsUntil: start.runAfter }
+    resumedFacilityRequestIds: [] as string[], facilityLookupJobIds: [] as string[], facilityWorkScheduled: false,
+    coversSupplierSwitch, waitsUntil: start.runAfter }
 
   const jobs = await loadSiteSwitchJobs(input)
-  result.requeuedJobIds = await requeueHeldSwitchJob({ ...input, jobs, contractId: poaContract, start, now })
+  if (coversSupplierSwitch) {
+    result.requeuedJobIds = await requeueHeldSwitchJob({ ...input, jobs, contractId: poaContract, start, now })
+  }
 
-  // The requeued (or already queued) job runs the facility intake itself; before the first
-  // valid day nothing is resumed.
-  if (start.startsLater || jobs.active.length || result.requeuedJobIds.length) return result
-  if (!poaScopeAllows(row, 'facility_information_lookup')) return result
+  // The requeued (or already queued) job runs the facility intake itself.
+  if (!coversFacilityInformation || jobs.active.length || result.requeuedJobIds.length) return result
   const requests = await tenantSelect(input.companyId, 'grid_owner_information_requests', 'id,customer_contract_id,updated_at,created_at')
     .eq('customer_id', input.customerId).eq('customer_site_id', input.siteId).eq('status', 'blocked_missing_poa')
     .order('created_at', { ascending: false }).limit(ROW_CAP)
   if (requests.error) throw requests.error
-  const held = ((requests.data ?? []) as Row[])
-    .filter((request) => touchedBefore(request, start.heldBeforeMs) && contractMatches(request.customer_contract_id, poaContract))
-  if (held.length > 0) {
-    const run = deps ?? await defaultDeps()
-    await run.resumeCustomerIntake({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId,
-      contractId: clean(held[0].customer_contract_id) ?? poaContract, actorUserId: input.actorUserId })
-    result.resumedFacilityRequestIds.push(...held.map((request) => String(request.id)))
+  const waiting = ((requests.data ?? []) as Row[]).filter((request) => touchedBefore(request, start.heldBeforeMs))
+  const own = waiting.filter((request) => contractMatches(request.customer_contract_id, poaContract))
+  // One open request per facility: the fullmakt's own contract first.
+  const held = own.length ? own : waiting.slice(0, 1)
+  const heldJob = held.length ? null : jobs.held.find((job) => touchedBefore(job, start.heldBeforeMs) && jobHeldForPoaBeforeFacilityLookup(job.result)) ?? null
+  if (!held.length && !heldJob) return result
+  if (start.startsLater) {
+    result.facilityWorkScheduled = true
+    return result
+  }
+  const run = deps ?? await defaultDeps()
+  await run.resumeCustomerIntake({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId,
+    contractId: (held.length ? clean(held[0].customer_contract_id) : heldJob && jobContractId(heldJob)) ?? poaContract, actorUserId: input.actorUserId })
+  result.resumedFacilityRequestIds.push(...held.map((request) => String(request.id)))
+  if (heldJob) {
+    // The job stays held for the switch; its version moves so a repeated run does not ask again.
+    const touched = await tenantUpdate(input.companyId, 'customer_operation_jobs', { updated_at: now.toISOString() })
+      .eq('id', String(heldJob.id)).eq('customer_id', input.customerId).eq('customer_site_id', input.siteId)
+      .eq('status', String(heldJob.status)).eq('updated_at', String(heldJob.updated_at)).select('id')
+    if (touched.error) throw touched.error
+    result.facilityLookupJobIds.push(String(heldJob.id))
+  }
+  return result
+}
+
+export type UploadedPoaStartsResult = {
+  companyId: string
+  ok: boolean
+  checked: number
+  outcomes: Array<{ powerOfAttorneyId: string; status: 'done' | 'not_usable' | 'failed' }>
+}
+
+/**
+ * Continues work that waited for the first valid day of an uploaded fullmakt, on that day (or
+ * the day after, when a run was missed). One company per call; every read is filtered on it.
+ * Idempotent: work touched since the start of the first valid day is left alone.
+ */
+export async function runUploadedPoaStartsForCompany(
+  input: { companyId: string; now?: Date; limit?: number },
+  unblock: typeof unblockWorkWaitingForUploadedPoa = unblockWorkWaitingForUploadedPoa,
+): Promise<UploadedPoaStartsResult> {
+  const now = input.now ?? new Date()
+  const today = stockholmToday(now)
+  const poas = await tenantSelect(input.companyId, 'powers_of_attorney', 'id,customer_id,customer_site_id,site_id,valid_from,created_at')
+    .eq('method', 'pdf_upload').eq('status', 'signed').is('revoked_at', null)
+    .in('valid_from', [addCalendarDays(today, -1), today]).order('created_at', { ascending: true }).limit(Math.max(1, Math.min(100, Math.trunc(input.limit ?? 50))))
+  if (poas.error) throw poas.error
+  const result: UploadedPoaStartsResult = { companyId: input.companyId, ok: true, checked: 0, outcomes: [] }
+  for (const row of (poas.data ?? []) as Row[]) {
+    const createdAt = clean(row.created_at)
+    const customerId = clean(row.customer_id)
+    const siteId = clean(row.customer_site_id) ?? clean(row.site_id)
+    // A fullmakt that was already valid when uploaded was handled at the upload.
+    if (!createdAt || !customerId || !siteId || stockholmDateForInstant(createdAt) >= String(row.valid_from).slice(0, 10)) continue
+    const powerOfAttorneyId = String(row.id)
+    result.checked += 1
+    try {
+      const document = await tenantSelect(input.companyId, 'customer_authorization_documents', 'id')
+        .eq('customer_id', customerId).eq('power_of_attorney_id', powerOfAttorneyId).eq('site_id', siteId)
+        .eq('document_type', 'power_of_attorney').in('status', ['active', 'signed']).order('created_at', { ascending: false }).limit(1)
+      if (document.error) throw document.error
+      const documentId = clean(((document.data ?? []) as Row[])[0]?.id)
+      if (!documentId) {
+        result.outcomes.push({ powerOfAttorneyId, status: 'not_usable' })
+        continue
+      }
+      const outcome = await unblock({ companyId: input.companyId, customerId, siteId, powerOfAttorneyId,
+        authorizationDocumentId: documentId, uploadedAt: createdAt, actorUserId: null }, undefined, now)
+      result.outcomes.push({ powerOfAttorneyId, status: outcome.status })
+    } catch (error) {
+      console.error('[uploaded-poa] start-day follow-up failed', { companyId: input.companyId, powerOfAttorneyId,
+        error: error instanceof Error ? error.message : String(error) })
+      result.ok = false
+      result.outcomes.push({ powerOfAttorneyId, status: 'failed' })
+    }
   }
   return result
 }

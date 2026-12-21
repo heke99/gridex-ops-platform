@@ -50,8 +50,13 @@ function uploadedPoaUnblockMessage(result: UploadedPoaUnblockResult | null): str
       ? 'Leverantörsbytet som väntade på fullmakt fortsätter automatiskt när fullmakten börjar gälla.'
       : 'Leverantörsbytet som väntade på fullmakt fortsätter automatiskt. Saknas anläggningsuppgifter begärs de från nätägaren med fullmakten.'
   }
-  if (result.resumedFacilityRequestIds.length) {
-    return 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Leverantörsbytet fortsätter när svaret är godkänt.'
+  if (result.facilityWorkScheduled) {
+    return 'Anläggningsuppgifterna begärs automatiskt från nätägaren när fullmakten börjar gälla.'
+  }
+  if (result.resumedFacilityRequestIds.length || result.facilityLookupJobIds.length) {
+    return result.coversSupplierSwitch
+      ? 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Leverantörsbytet fortsätter när svaret är godkänt.'
+      : 'Anläggningsuppgifterna begärs nu från nätägaren med fullmakten. Fullmakten gäller inte leverantörsbytet, så bytet behöver en egen fullmakt.'
   }
   return null
 }
@@ -545,13 +550,14 @@ export async function uploadCustomerAuthorizationDocumentAction(
     }
   }
 
-  // Plan §11 decision 3: a signed fullmakt for supplier switch restarts work of this
-  // facility that waited for a fullmakt (switch job, or the facility request). Not when the
+  // Plan §11 decision 3: a signed fullmakt restarts work of this facility that waited for a
+  // fullmakt: the switch job when it covers the switch, the facility request when it covers
+  // facility information (each purpose is checked in the unblock). Not when the
   // platform automation above already created a switch request. Best effort: the upload is
   // saved; a failure is shown and audited.
   let uploadedPoaUnblock: UploadedPoaUnblockResult | null = null
   let uploadedPoaUnblockError: string | null = null
-  if (markAsSigned && savedPowerOfAttorneyId && siteId && poaScopes.includes('supplier_switch') && !switchRequestId) {
+  if (markAsSigned && savedPowerOfAttorneyId && siteId && !switchRequestId) {
     try {
       uploadedPoaUnblock = await unblockWorkWaitingForUploadedPoa({
         companyId: actionContext.companyId,

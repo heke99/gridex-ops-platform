@@ -104,6 +104,12 @@ function jobContracts(job: Row): string[] {
   return [clean(payload.contract_id), clean(payload.customer_contract_id)].filter((value): value is string => value !== null)
 }
 
+/** The one contract the job names, or null. */
+export function jobContractId(job: Row): string | null {
+  const contracts = [...new Set(jobContracts(job).map((value) => value.toLowerCase()))]
+  return contracts.length === 1 ? contracts[0] : null
+}
+
 function jobMatchesContract(job: Row, poaContract: string | null): boolean {
   return jobContracts(job).every((contract) => contractMatches(contract, poaContract))
 }

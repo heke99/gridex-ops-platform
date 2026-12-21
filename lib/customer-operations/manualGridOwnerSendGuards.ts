@@ -149,8 +149,11 @@ export function manualPoaPurposeDecision(poa: JsonRecord | null | undefined, req
   const covered = listCovers(signedScopes, requiredScope)
   const contradictingList = lists.slice(1).some(([, list]) => listCovers(list, requiredScope) !== covered)
   const purposeKeys = PURPOSE_KEYS[requiredScope] ?? [requiredScope]
-  const deniedFlag = !Array.isArray(summary) && purposeKeys.some((key) => summaryRecord[key] === false)
   const grantedFlag = !Array.isArray(summary) && purposeKeys.some((key) => summaryRecord[key] === true)
+  // The purpose itself is denied, or nothing that gives it is granted. A fullmakt for
+  // facility information only says supplier_switch: false; that does not deny the information.
+  const deniedFlag = !Array.isArray(summary) && (summaryRecord[requiredScope] === false
+    || (!grantedFlag && purposeKeys.some((key) => summaryRecord[key] === false)))
   if (contradictingList || (covered && deniedFlag) || (!covered && grantedFlag)) {
     return { decision: 'review', reason: 'poa_scope_fields_contradict', signedScopes, source }
   }
