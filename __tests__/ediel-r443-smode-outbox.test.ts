@@ -52,7 +52,7 @@ vi.mock('@/lib/supabase/tenantDb', () => ({
 const { createOutboxItem } = await import('@/lib/ediel/outbox/createOutboxItem')
 const { resolveCanonicalEdielPolicy } = await import('@/lib/ediel/rulebook/canonicalEdielPolicy')
 const { EDIEL_ENERGY_SHARING_CAPABILITY, wireEdielCapability } = await import('@/lib/ediel/core/futureCapabilityPolicy')
-const { stockholmLocalToUtc } = await import('@/lib/time/stockholm')
+const { stockholmDateForInstant, stockholmLocalToUtc } = await import('@/lib/time/stockholm')
 const sMode = await import('@/lib/ediel/energySharing/sMode')
 
 const BEFORE = '2027-03-31T21:59:59Z' // 23:59:59 CEST 31 mars
@@ -119,25 +119,52 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_message_id: null })
   })
 
-  it('den befintliga förmågespärren avvisar vid och efter gränsen; ingen utkorgsrad skapas', async () => {
+  it.each([MIDNIGHT, AFTER])('den riktiga förmågespärren godkänner S19 vid %s med bolagets eget bevis', async now => {
     const entry = await ready('H-2')
     const message = await preparedMessage(db)
     const gate = vi.fn(resolveCanonicalEdielPolicy)
-    for (const now of [MIDNIGHT, AFTER]) {
-      // P 27.A-undertypen S19 finns inte i prodatSubtypeRegistry (P 26.A); spärren godkänner därför inte.
-      await expect(handOff(now, String(entry.id), message, gate)).rejects.toThrow('prodat_subtype_unknown:S19')
-    }
-    // Spärren får bolagets eget lagrade bevis, inte en flagga.
-    expect(gate.mock.calls[0][0].capabilityActivation).toMatchObject({ dgiRoleVerified: true, companyId: companyA, environment: 'test',
-      evidence: { companyId: companyA, environment: 'test', role: 'DGI', purpose: 'energy_sharing', quarterMeteringVerified: true,
-        testedAssociationCode: 'E2SE7A', effectiveFrom: '2027-04-01', revoked: false } })
+    const sent = await handOff(now, String(entry.id), message, gate)
+    expect(sent).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
+    // Spärren får bolagets eget lagrade bevis, inte en flagga, i renderarens provläge.
+    expect(gate.mock.calls[0][0]).toMatchObject({ subtypeOrReasonCode: 'S19', referenceDate: stockholmDateForInstant(now),
+      capabilityActivation: { dgiRoleVerified: true, companyId: companyA, environment: 'test',
+        evidence: { companyId: companyA, environment: 'test', role: 'DGI', purpose: 'energy_sharing', quarterMeteringVerified: true,
+          testedAssociationCode: 'E2SE7A', effectiveFrom: '2027-04-01', revoked: false } },
+      mode: 'catalog_evidence' })
+    const policy = gate.mock.results[0].value as ReturnType<typeof resolveCanonicalEdielPolicy>
+    expect(policy).toMatchObject({ subtype: 'S', transactionReasonCode: 'S19', code: 'Z13', businessResponses: ['PRODAT:Z14:S', 'PRODAT:Z14:N'] })
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+    // Utan explicit spärr används samma riktiga spärr; omkörning är idempotent.
+    expect((await handOff(now, String(entry.id), message)).result).toBe('existing')
+    expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
+  })
+
+  it('den riktiga spärren avvisar S19 utan bolagets eget bevis för dagen; ingen utkorgsrad skapas', async () => {
+    const entry = await ready('H-2b')
+    const message = await preparedMessage(db)
+    // Samma riktiga spärr, men med ett annat bolags (B:s) prövning av A:s bevis.
+    const borrowed = vi.fn((input: Parameters<typeof resolveCanonicalEdielPolicy>[0]) =>
+      resolveCanonicalEdielPolicy({ ...input, capabilityActivation: { ...input.capabilityActivation!, companyId: companyB } }))
+    await expect(handOff(AFTER, String(entry.id), message, borrowed)).rejects.toThrow('ediel_energy_sharing_activation_held:activation_evidence_missing')
+    const flagOnly = vi.fn((input: Parameters<typeof resolveCanonicalEdielPolicy>[0]) =>
+      resolveCanonicalEdielPolicy({ ...input, capabilityActivation: { dgiRoleVerified: true, companyId: companyA, environment: 'test' } }))
+    await expect(handOff(AFTER, String(entry.id), message, flagOnly)).rejects.toThrow('activation_evidence_missing')
+    const activationA = (testedAssociationCode: string, effectiveFrom: string) => ({ dgiRoleVerified: true, companyId: companyA, environment: 'test',
+      evidence: { activationId: 'x', companyId: companyA, environment: 'test', role: 'DGI', purpose: 'energy_sharing', quarterMeteringVerified: true,
+        testedFamilies: ['PRODAT', 'APERAK'], testedMessages: ['Z13', 'Z14', 'Z15', 'Z18'], testedAssociationCode, effectiveFrom, revoked: false } })
+    const z13 = (referenceDate: string, subtypeOrReasonCode: string, capabilityActivation: ReturnType<typeof activationA> | null, mode: 'send' | 'catalog_evidence') =>
+      () => resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate, subtypeOrReasonCode, mode,
+        requestedCapability: subtypeOrReasonCode === 'S19' ? 'energy_sharing' : null, applicationReference: '23-DGI-PRODAT', capabilityActivation })
+    // Januaribeviset (P26) öppnar inte S19: dagen före ikraftträdandet finns ingen S19, dagen efter saknas versionsprovet.
+    expect(z13('2027-03-31', 'S19', activationA('E2SE6A', '2027-01-15'), 'catalog_evidence')).toThrow('prodat_subtype_unknown:S19')
+    expect(z13('2027-04-02', 'S19', activationA('E2SE6A', '2027-01-15'), 'catalog_evidence')).toThrow('activation_evidence_missing')
+    expect(z13('2027-04-02', 'S19', null, 'catalog_evidence')).toThrow('ediel_energy_sharing_activation_held')
+    expect(z13('2027-04-02', 'S19', activationA('E2SE7A', '2027-04-01'), 'catalog_evidence')()).toMatchObject({ subtype: 'S', transactionReasonCode: 'S19' })
+    // Produktion: samma send-läge som renderaren; F321/F323 är trådbestämda och obestämda före tråden för S19 som för V.
+    expect(z13('2027-04-02', 'S19', activationA('E2SE7A', '2027-04-01'), 'send')).toThrow('prodat_dependent_condition_undetermined:Z13:321,Z13:323')
+    expect(z13('2027-04-02', 'V', null, 'send')).toThrow('prodat_dependent_condition_undetermined:Z13:321,Z13:323')
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
     expect(await request(entry.id)).toMatchObject({ status: 'ready', sent_at: null, outbox_item_id: null })
-    // Utan explicit spärr används samma riktiga spärr.
-    await expect(handOff(AFTER, String(entry.id), message)).rejects.toThrow('prodat_subtype_unknown:S19')
-    const held = vi.fn(() => { throw new Error('ediel_energy_sharing_activation_held:activation_evidence_missing') })
-    await expect(handOff(AFTER, String(entry.id), message, held as never)).rejects.toThrow('activation_held')
-    expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
   })
 
   it('utan bolagets aktiveringsbevis avvisar databasen före spärren', async () => {

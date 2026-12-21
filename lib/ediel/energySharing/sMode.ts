@@ -226,6 +226,9 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
     family: 'PRODAT', messageCode: 'Z13', direction: 'outbound', referenceDate: stockholmDateForInstant(now),
     requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: resolveApplicationReferenceForProcess('metering_permission'),
     capabilityActivation: sModeCapabilityActivation(activation, now, { companyId: input.companyId, environment: input.environment }),
+    // Samma läge som den befintliga PRODAT-renderaren (renderProdat): produktion = send, prov = catalog_evidence.
+    // I send är Z13 F321/F323 trådbestämda och obestämda före tråden för varje Z13, så produktion förblir stängd.
+    mode: input.environment === 'production' ? 'send' : 'catalog_evidence',
   })
   const outbox = await deps.createOutboxItem({
     actorUserId: input.actorUserId, message, status: 'queued', priority: 50, lockKey: String(request.queue_key),
@@ -234,4 +237,39 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
   if (typeof outbox?.id !== 'string') throw new Error('ediel_smode_outbox_item_missing')
   const confirmed = await call(deps.rpc, 'gridex_ediel_smode_outbox_confirm_v1', { ...base, p_outbox_id: outbox.id })
   return { result: confirmed.result as 'sent' | 'existing', request: confirmed.request as Record<string, unknown>, outbox }
+}
+
+/**
+ * Eget Z18S-avslut → befintlig Ediel-utkorg (D43.5). Samma spärrar som Z13S: datumgräns,
+ * bolagets aktiveringsbevis i databasen och den befintliga förmågespärren. Utkorgens lock_key
+ * är avslutets end_queue_key, så ett omförsök skapar aldrig en andra post. Bevakningen av
+ * uteblivet Z15S-svar ligger kvar i databasen (gridex_ediel_smode_overdue_end_monitors_v1).
+ */
+export async function handOffSModeEndToOutbox(deps: SModeOutboxDeps, input: {
+  companyId: string, actorUserId: string, environment: 'test' | 'production', relationId: string, preparedMessageId: string
+}) {
+  const now = deps.now()
+  if (!sModeEffectiveAt(now)) throw new Error('ediel_smode_before_effective_date')
+  const message = await deps.loadMessage(input.preparedMessageId, input.companyId)
+  if (!message || message.company_id !== input.companyId || message.environment !== input.environment
+    || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z18') {
+    throw new Error('ediel_smode_outbox_message_invalid')
+  }
+  const base = { p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment, p_relation_id: input.relationId }
+  const claimed = await call(deps.rpc, 'gridex_ediel_smode_z18s_outbox_claim_v1', { ...base, p_message_id: input.preparedMessageId })
+  const relation = claimed.relation as Record<string, unknown>
+  if (claimed.result === 'existing') return { result: 'existing' as const, relation }
+  ;(deps.capabilityGate ?? resolveCanonicalEdielPolicy)({
+    family: 'PRODAT', messageCode: 'Z18', direction: 'outbound', referenceDate: stockholmDateForInstant(now),
+    requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: resolveApplicationReferenceForProcess('metering_permission'),
+    capabilityActivation: sModeCapabilityActivation(claimed.activation as SModeActivationRow, now, { companyId: input.companyId, environment: input.environment }),
+    mode: input.environment === 'production' ? 'send' : 'catalog_evidence',
+  })
+  const outbox = await deps.createOutboxItem({
+    actorUserId: input.actorUserId, message, status: 'queued', priority: 50, lockKey: String(relation.end_queue_key),
+    payload: { sModeRelationId: relation.id, sModeEndQueueKey: relation.end_queue_key },
+  })
+  if (typeof outbox?.id !== 'string') throw new Error('ediel_smode_outbox_item_missing')
+  const confirmed = await call(deps.rpc, 'gridex_ediel_smode_z18s_outbox_confirm_v1', { ...base, p_outbox_id: outbox.id })
+  return { result: confirmed.result as 'sent' | 'existing', relation: confirmed.relation as Record<string, unknown>, outbox }
 }

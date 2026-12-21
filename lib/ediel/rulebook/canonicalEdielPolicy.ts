@@ -26,6 +26,7 @@ import {
   type CanonicalEdielBusinessFamily,
 } from '@/lib/ediel/rulebook/businessSemantics'
 import { canonicalProdatApplicationReferenceForProcessGroup } from '@/lib/ediel/rulebook/prodatApplicationReference'
+import { prodatEnergySharingSemantics, resolveProdatEnergySharingSubtype } from '@/lib/ediel/rulebook/prodatEnergySharingSubtype'
 import { getCanonicalProdatProfile } from '@/lib/ediel/rulebook/prodatRulebook'
 import {
   resolveProdatBusinessContext,
@@ -260,7 +261,12 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
     const bilateralCapabilityVerified = mode === 'catalog_evidence'
       ? true
       : input.bilateralCapabilityVerified
-    const subtype = resolveProdatSubtype({
+    // P 27.A energidelning (S19): bara i 27.A-guiden (utgående från registrets dag, mottaget med P 27-versionen)
+    // och med bolagets eget bevis för dagen. Under P 26-guiden prövar P 26-ägaren värdet oförändrat.
+    const energySharing = selectedGuide.guideRevision === '27-A' ? resolveProdatEnergySharingSubtype({
+      messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate, activation: input.capabilityActivation ?? null,
+    }) : null
+    const subtype = energySharing ?? resolveProdatSubtype({
       messageCode: code,
       subtypeOrReasonCode: input.subtypeOrReasonCode,
       bilateralCapabilityVerified,
@@ -269,16 +275,18 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
       throw new Error(subtype.reason ?? `canonical_ediel_prodat_subtype_invalid:${code}`)
     }
 
-    const contextual = resolveProdatBusinessContext({
+    const contextual = energySharing ? { bilateralRequired: false, customerStatusRequired: false } : resolveProdatBusinessContext({
       messageCode: code,
       subtypeOrReasonCode: subtype.subtype,
       businessContext: input.businessContext,
       allowUnknownContext: input.direction === 'inbound',
       bilateralCapabilityVerified,
     })
-    if (!contextual.ok) throw new Error(contextual.reason ?? `canonical_ediel_prodat_context_invalid:${code}:${subtype.subtype}`)
+    if ('ok' in contextual && !contextual.ok) throw new Error(contextual.reason ?? `canonical_ediel_prodat_context_invalid:${code}:${subtype.subtype}`)
 
-    const semantics = resolveCanonicalEdielBusinessSemantics({ family, code, subtype: subtype.subtype })
+    const sharingBase = energySharing ? resolveCanonicalEdielBusinessSemantics({ family, code, subtype: 'V' }) : null
+    const semantics = energySharing && sharingBase ? prodatEnergySharingSemantics(sharingBase, energySharing)
+      : resolveCanonicalEdielBusinessSemantics({ family, code, subtype: subtype.subtype })
     if (!semantics) throw new Error(`canonical_ediel_business_semantics_missing:${family}:${code}:${subtype.subtype}`)
 
     const expectedApplicationReference = canonicalProdatApplicationReferenceForProcessGroup(profile.processGroup)

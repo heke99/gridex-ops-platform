@@ -10,6 +10,7 @@ import {
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { SModeActivationForm } from './SModeActivationForm'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
@@ -101,6 +102,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart och DGI är fortfarande spärrade och görs inte automatiskt. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
+      {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
 
       <form action={registerEnergySharingCaseAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
         <h2 className="text-lg font-medium sm:col-span-2">Registrera anmälan</h2>
