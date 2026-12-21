@@ -937,18 +937,28 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
 
 async function syncAttachedOriginal(actorUserId: string, companyId: string, testRunId: string,
   testCaseCode: string, message: EdielMessageRow) {
-  const synced = await syncActorTestingForMessage({
-    actorUserId, edielMessage: message, explicitTestRunId: testRunId, explicitTestCaseCode: testCaseCode,
-    autoRespond: false, autoSend: false,
-  }).catch(() => null);
-  if (!synced || synced.companyId !== companyId || synced.testKey !== testCaseCode) {
-    await createEdielMessageEvent({
-      actorUserId, eventCompanyId: companyId, edielMessageId: message.id,
-      eventType: "manual_note", eventStatus: "warning",
-      message: "Kopplingen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
-      payload: { agt: true, testRunId, testCaseCode },
+  try {
+    const synced = await syncActorTestingForMessage({
+      actorUserId, edielMessage: message, explicitTestRunId: testRunId, explicitTestCaseCode: testCaseCode,
+      autoRespond: false, autoSend: false,
     });
-    throw Error("AGT-kopplingen är sparad men synkningen uteblev.");
+    if (!synced || synced.companyId !== companyId || synced.testKey !== testCaseCode) {
+      throw Error("AGT-synkningen bekräftade inte valt bolag och testfall.");
+    }
+  } catch (cause) {
+    try {
+      await createEdielMessageEvent({
+        actorUserId, eventCompanyId: companyId, edielMessageId: message.id,
+        eventType: "manual_note", eventStatus: "warning",
+        message: "Kopplingen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
+        payload: { agt: true, testRunId, testCaseCode },
+      });
+    } catch (auditError) {
+      throw new Error("Kopplingen är sparad men synkningen och varningsloggen misslyckades.", {
+        cause: new AggregateError([cause, auditError]),
+      });
+    }
+    throw new Error("AGT-kopplingen är sparad men synkningen uteblev.", { cause });
   }
 }
 

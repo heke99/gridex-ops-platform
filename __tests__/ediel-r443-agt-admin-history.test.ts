@@ -222,7 +222,9 @@ it.each([
   expect(io.sync).not.toHaveBeenCalled();
 });
 
-it.each(["manual","stored"])("audits a failed %s sync against the original company",async mode=>{
+it.each(["manual","stored"].flatMap(mode =>
+  ["throw", "missing", "company", "case", "audit"].map(failure => ({ mode, failure }))
+))("audits $mode sync failure ($failure) against the original company",async ({mode, failure})=>{
   const current={...active,test_case_code:"L2",business_code:"Z04"}
   io.runs.mockResolvedValue([current])
   const source={...parties,id:"source",company_id:"A",environment:"test",direction:"inbound",
@@ -232,12 +234,20 @@ it.each(["manual","stored"])("audits a failed %s sync against the original compa
   io.responses.mockResolvedValue([])
   io.attach.mockResolvedValue({company_id:"A",test_run_id:current.id,ediel_message_id:source.id,step_no:1,
     expected_direction:"inbound",expected_family:"PRODAT",expected_code:"Z04"})
-  io.sync.mockRejectedValue(new Error("internal details"))
+  if (failure === "throw") io.sync.mockRejectedValue(new Error("internal details"))
+  else if (failure === "company") io.sync.mockResolvedValue({companyId:"B",testKey:"L2"})
+  else if (failure === "case") io.sync.mockResolvedValue({companyId:"A",testKey:"L1"})
+  else io.sync.mockResolvedValue(null)
+  if (failure === "audit") io.event.mockImplementation(async event => {
+    if (event.eventStatus === "warning") throw Error("audit failed")
+  })
   const data=form(current.id)
   data.set("test_case_code","L2")
   data.set("raw_payload",original)
   data.set("source_message_id",source.id)
-  await expect(mode==="manual"?importRaw(data):attachExisting(data)).rejects.toThrow("synk")
+  await expect(mode==="manual"?importRaw(data):attachExisting(data)).rejects.toThrow(
+    failure === "audit" ? "Kopplingen är sparad men synkningen och varningsloggen misslyckades." : "AGT-kopplingen är sparad men synkningen uteblev."
+  )
   expect(io.event).toHaveBeenCalledWith(expect.objectContaining({eventCompanyId:"A",edielMessageId:source.id,
     eventStatus:"warning",payload:expect.objectContaining({testRunId:current.id})}))
   expect(JSON.stringify(io.event.mock.calls)).not.toContain("internal details")

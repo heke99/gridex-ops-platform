@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const io = vi.hoisted(() => ({ register: vi.fn(), load: vi.fn(), sync: vi.fn(), runtime: vi.fn(), event: vi.fn() }));
+const io = vi.hoisted(() => ({ register: vi.fn(), load: vi.fn(), sync: vi.fn(), runtime: vi.fn(), event: vi.fn(), attach: vi.fn(), autopilot: vi.fn() }));
+vi.mock("@/lib/ediel/testing/tgtAutopilot", () => ({
+  autoAttachImportedMessageToActiveTgtRun: io.attach, runTgtAutopilotForRun: io.autopilot,
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/ediel/actionAccess", () => ({ requireEdielWriteActionAccess: async () => ({ userId: "operator" }) }));
 vi.mock("@/lib/admin/guards", () => ({ isPlatformAdminContext: () => false }));
@@ -44,6 +47,30 @@ it("selects the supplier E66 package for an unambiguous inbound and binds the te
   expect(io.sync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ edielMessage: source, explicitTestRunId: "run",
     explicitTestCaseCode: "UL2", autoRespond: true, autoSend: false }));
   expect(io.event).not.toHaveBeenCalled();
+  expect(io.attach).not.toHaveBeenCalled();
+  expect(io.autopilot).not.toHaveBeenCalled();
+});
+it.each(["production_dry_run", "internal_test"])("never attaches %s to a test run", async mode => {
+  await register(form({ mode, agtTestCaseCode: "UL2" }));
+  expect(io.register).toHaveBeenCalledWith(expect.objectContaining({ mode, companyId: "A" }));
+  expect(io.runtime).not.toHaveBeenCalled();
+  expect(io.attach).not.toHaveBeenCalled();
+  expect(io.autopilot).not.toHaveBeenCalled();
+  expect(io.sync).not.toHaveBeenCalled();
+});
+it("routes TGT exclusively to the active scoped TGT run", async () => {
+  io.runtime.mockResolvedValue({ companyId: "A", testSuite: "TGT" });
+  io.attach.mockResolvedValue({ testRunId: "active-tgt" });
+  await register(form({ mode: "tgt", agtTestCaseCode: "UL2" }));
+  expect(io.runtime).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: "A", testSuite: "TGT" }));
+  expect(io.attach).toHaveBeenCalledExactlyOnceWith({ companyId: "A", edielMessage: source });
+  expect(io.autopilot).toHaveBeenCalledExactlyOnceWith({ actorUserId: "operator", companyId: "A", testRunId: "active-tgt" });
+  expect(io.sync).not.toHaveBeenCalled();
+});
+it("blocks AGT sync when the persisted original is missing", async () => {
+  io.load.mockResolvedValue(null);
+  await expect(register(form())).rejects.toThrow("matchar inte importen");
+  expect(io.sync).not.toHaveBeenCalled();
 });
 it.each(["UL3", "L2", "unknown"])("rejects selected case %s before persistence", async agtTestCaseCode => {
   await expect(register(form({ agtTestCaseCode }))).rejects.toThrow();
@@ -58,11 +85,12 @@ it.each([{ id: "other" }, { direction: "outbound" }, { company_id: "B" }, { stat
     await expect(register(form())).rejects.toThrow();
     expect(io.sync).not.toHaveBeenCalled();
   });
-it("retains a warning on the stored original if sync finds no eligible run", async () => {
-  io.sync.mockResolvedValue(null);
+it.each([null, { companyId: "B", testKey: "UL2" }, { companyId: "A", testKey: "UL3" }])(
+  "warns on the original if AGT sync does not confirm the requested scope %j", async result => {
+  io.sync.mockResolvedValue(result);
   await expect(register(form())).rejects.toThrow("synk");
   expect(io.event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    edielMessageId: "message", eventType: "manual_note", eventStatus: "warning",
+    eventCompanyId: "A", edielMessageId: "message", eventType: "manual_note", eventStatus: "warning",
   }));
 });
 it.each([["S02","UL4","agt_ddq_utilts_s02"], ["S03","UL1","agt_ddq_utilts_s03"], ["E31","UL6","agt_ddq_utilts_e31"]])(
@@ -82,4 +110,21 @@ it("retains a legitimate outbound import without applying an inbound response", 
   expect(io.runtime).toHaveBeenCalledWith(expect.objectContaining({ setupPackage: "agt_ddq_prodat_l" }));
   expect(io.register).toHaveBeenCalledWith(expect.objectContaining({ direction: "outbound" }));
   expect(io.sync).not.toHaveBeenCalled();
+});
+it("does not start TGT autopilot without an eligible attachment", async () => {
+  io.runtime.mockResolvedValue({ companyId: "A", testSuite: "TGT" });
+  io.attach.mockResolvedValue(null);
+  await register(form({ mode: "tgt" }));
+  expect(io.attach).toHaveBeenCalledOnce();
+  expect(io.autopilot).not.toHaveBeenCalled();
+  expect(io.sync).not.toHaveBeenCalled();
+});
+it.each([true,false])("returns a safe AGT error even on audit failure %s", async auditFails => {
+  io.sync.mockRejectedValueOnce(Error("private sync details"));
+  if (auditFails) io.event.mockRejectedValueOnce(Error("private audit details"));
+  await expect(register(form())).rejects.toMatchObject({ message: auditFails
+    ? "Filen är sparad men synkningen och varningsloggen misslyckades."
+    : "Filen är sparad men kunde inte synkas. Kontrollera vald AGT-körning." });
+  expect(io.event).toHaveBeenCalledOnce();
+  expect(JSON.stringify(io.event.mock.calls)).not.toContain("private");
 });

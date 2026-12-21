@@ -341,9 +341,6 @@ export async function registerEdielFileAction(formData: FormData) {
   });
 
   const createdMessage = await getEdielMessageById(message.id, { companyId });
-  if (mode === "agt" && (!createdMessage || !agt?.matches(createdMessage, message.id))) {
-    throw Error("Det sparade AGT-meddelandet matchar inte importen.");
-  }
   if (createdMessage) {
     if (mode === "tgt") {
       const testCompanyId = companyId;
@@ -365,8 +362,13 @@ export async function registerEdielFileAction(formData: FormData) {
         });
       }
     }
+  }
 
-    if (agt && direction === "inbound") {
+  if (mode === "agt") {
+    if (!createdMessage || !agt || !agt.matches(createdMessage, message.id)) {
+      throw Error("Det sparade AGT-meddelandet matchar inte importen.");
+    }
+    if (direction === "inbound") {
       try {
         const synced = await syncActorTestingForMessage({
           actorUserId: context.userId,
@@ -376,18 +378,26 @@ export async function registerEdielFileAction(formData: FormData) {
           autoRespond: true,
           autoSend: false,
         });
-        if (!synced) throw Error("Filen är sparad men kunde inte synkas. Kontrollera vald AGT-körning.");
-      } catch (error) {
-        await createEdielMessageEvent({
-          actorUserId: context.userId,
-          edielMessageId: createdMessage.id,
-          eventCompanyId: agt.runtime.companyId,
-          eventType: "manual_note",
-          eventStatus: "warning",
-          message: "Filen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
-          payload: { actorTesting: true, testCaseCode: agt.testCase.testCaseCode },
-        });
-        throw error;
+        if (!synced || synced.companyId !== agt.runtime.companyId || synced.testKey !== agt.testCase.testCaseCode) {
+          throw Error("Filen är sparad men kunde inte synkas. Kontrollera vald AGT-körning.");
+        }
+      } catch (cause) {
+        try {
+          await createEdielMessageEvent({
+            actorUserId: context.userId,
+            edielMessageId: createdMessage.id,
+            eventCompanyId: agt.runtime.companyId,
+            eventType: "manual_note",
+            eventStatus: "warning",
+            message: "Filen är sparad men aktörstestet kunde inte synkas. Kontrollera testkörningen.",
+            payload: { actorTesting: true, testCaseCode: agt.testCase.testCaseCode },
+          });
+        } catch (auditError) {
+          throw new Error("Filen är sparad men synkningen och varningsloggen misslyckades.", {
+            cause: new AggregateError([cause, auditError]),
+          });
+        }
+        throw new Error("Filen är sparad men kunde inte synkas. Kontrollera vald AGT-körning.", { cause });
       }
     }
   }
