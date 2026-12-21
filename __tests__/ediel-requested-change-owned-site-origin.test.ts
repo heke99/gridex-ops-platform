@@ -53,6 +53,10 @@ async function setup(){
  if(existsSync(requestForward))await db.exec(readFileSync(requestForward,'utf8'))
  expect((await db.query(`SELECT to_jsonb(p)-'prosrc' metadata FROM pg_proc p WHERE oid='${signature}'::regprocedure`)).rows).toEqual(before)
  expect((await db.query(`SELECT to_jsonb(p) metadata FROM pg_proc p WHERE oid='public.ediel_originate_requested_change_v1(uuid,uuid,uuid,jsonb)'::regprocedure`)).rows).toEqual(wrapper)
+ // 20261222050000 rättar kanalen till ett värde som outbound_requests_channel_type_check tillåter.
+ const current=(await db.query<{ddl:string}>(`SELECT pg_get_functiondef('${signature}'::regprocedure) ddl`)).rows[0].ddl
+ expect(current.split("'prepared','smtp',")).toHaveLength(2)
+ await db.exec(current.replace("'prepared','smtp',","'prepared','ediel_partner',"))
  return db
 }
 const route={routeProfileId:id(8),communicationRouteId:id(6),senderEdielId:'12345',receiverEdielId:'54321',applicationReference:'23-DDQ-PRODAT',siteId:id(99),customerSiteId:id(99)}

@@ -89,7 +89,7 @@ BEGIN
   END;
   BEGIN
     INSERT INTO public.partner_exports(company_id, customer_id, target_system, export_kind)
-    VALUES (c, restricted_customer, 'partner', 'customer');
+    VALUES (c, restricted_customer, 'partner', 'customer_snapshot');
     RAISE EXCEPTION 'restricted partner export queued';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'customer_processing_restricted' THEN RAISE; END IF;

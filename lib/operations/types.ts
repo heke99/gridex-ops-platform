@@ -28,12 +28,15 @@ export type CustomerBlockerRow = {
 export type PowerOfAttorneyScope =
   | "supplier_switch"
   | "meter_data"
-  | "billing_handoff";
+  | "billing_handoff"
+  | "move_out";
 
 export type PowerOfAttorneyStatus =
   | "draft"
   | "sent"
   | "signed"
+  // Kundens fångade godkännande innan fullmakten är verifierad.
+  | "pending_verification"
   | "expired"
   | "revoked";
 
@@ -103,13 +106,17 @@ export type CustomerOperationTaskStatus =
   | "in_progress"
   | "blocked"
   | "done"
+  // Skrivs av SQL-ägarna för uppsägning, nätavtal och behandlingsbegränsning.
+  | "action_required"
+  | "completed"
   | "cancelled";
 
 export type CustomerOperationTaskPriority =
   | "low"
   | "normal"
   | "high"
-  | "critical";
+  | "critical"
+  | "urgent";
 
 export type CustomerOperationTaskType =
   | "power_of_attorney_missing"
@@ -151,6 +158,8 @@ export type SupplierSwitchRequestType =
 export type SupplierSwitchRequestStatus =
   | "draft"
   | "queued"
+  // Z03 är renderat och bundet till bytet (ediel_bind_switch_original_v1).
+  | "prepared"
   | "submitted"
   | "accepted"
   | "rejected"

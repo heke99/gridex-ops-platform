@@ -153,6 +153,8 @@ export type PartnerExportStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // GDPR art. 18: hålls av gridex_queue_billing_export_run.
+  | 'restricted_review'
 
 export type PartnerExportRow = {
   id: string
@@ -245,6 +247,8 @@ export type OutboundRequestStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // Kvittens- och Z04L-bevakningen: utskicket kräver en handläggare.
+  | 'waiting_attention'
   // ACK and business-response statuses written by the inbound ACK/response paths.
   | 'syntax_accepted'
   | 'syntax_rejected'
