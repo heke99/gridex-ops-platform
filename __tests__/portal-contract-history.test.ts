@@ -39,12 +39,12 @@ const owned = Array.from({ length: 102 }, (_, index) => ({
   id: id(100 + index), company_id: companyId, customer_id: customerId, site_id: firstSiteId,
   contract_name: index === 0 ? oldName : `Historiskt elavtal ${index}`,
   contract_type: 'fixed', status: index === 0 ? 'active' : 'expired', created_at: time,
-  binding_months: null, notice_months: null,
+  binding_months: null, notice_months: null, notice_days: index === 101 ? 30 : null,
 })).reverse()
 const contractRows = [
   { ...owned[0], id: id(300), site_id: otherSiteId, contract_name: 'Andra anläggningens avtal' },
-  { ...owned[0], id: id(301), customer_id: anotherCustomerId, contract_name: 'Främmande kunds avtal' },
-  { ...owned[0], id: id(302), company_id: id(9), contract_name: 'Främmande bolags avtal' },
+  { ...owned[0], id: id(301), customer_id: anotherCustomerId, notice_days: 77, contract_name: 'Främmande kunds avtal' },
+  { ...owned[0], id: id(302), company_id: id(9), notice_days: 88, contract_name: 'Främmande bolags avtal' },
   ...owned,
 ]
 const siteRows = [
@@ -88,7 +88,10 @@ beforeEach(() => {
     const rows = contractRows.filter(row => row.company_id === companyId && row.customer_id === customerId
       && (!selectedSite || row.site_id === selectedSite) && (!boundId || row.id < boundId))
     const backendCap = url.searchParams.get('order')?.includes('id.desc') ? 69 : 100
-    return Response.json(rows.slice(0, Math.min(backendCap, Number(url.searchParams.get('limit')))))
+    // As the database: only the selected columns are returned.
+    const selected = url.searchParams.get('select')!.split(',')
+    return Response.json(rows.slice(0, Math.min(backendCap, Number(url.searchParams.get('limit'))))
+      .map(row => Object.fromEntries(Object.entries(row).filter(([column]) => selected.includes(column)))))
   })
 })
 
@@ -127,6 +130,13 @@ it('reaches the older active contract across timestamp ties in both site scopes'
   }
   expect(reads.every(url => url.searchParams.get('order') === 'created_at.desc,id.desc')).toBe(true)
   expect(reads.some(url => url.searchParams.get('limit') === '32')).toBe(true)
+})
+
+it('shows a notice period in days for the own contract only', async () => {
+  const page = await render({ site_id: firstSiteId })
+  expect(page).toContain('Historiskt elavtal 101')
+  expect(page.match(/<strong>30 dagar<\/strong>/g)).toHaveLength(1)
+  expect(page).not.toMatch(/77 dagar|88 dagar/)
 })
 
 it('keeps an unavailable site scoped and retains the bounded dashboard and status helper', async () => {
