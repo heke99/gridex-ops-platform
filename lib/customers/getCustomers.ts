@@ -2,7 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { LatestContractBucketFilter } from '@/lib/customer-contracts/db'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { protectedCustomerIds, restrictCustomerRow } from '@/lib/customers/protectedIdentity'
+import { maskProtectedCustomers, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { isMissingRelationError } from '@/lib/tenant/scope'
 import {
   CONTRACT_BILLING_SELECTION, hasUniformConsolidatedInvoice, readCompletePages,
@@ -390,7 +390,7 @@ async function loadPagedCustomerRows(params: {
 
   const rows = ((data ?? []) as unknown as RawCustomerRow[])
     .filter((row) => typeof row.id === 'string')
-    .map((row) => restrictCustomerRow(normalizeCustomerRow(row), restricted))
+    .map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
 
   return {
     rows: await hydrateDerivedCustomerData(rows, params.companyId),
@@ -417,7 +417,7 @@ async function loadCustomerRows(
   }
   // R19. Restricted before the text search, so a name or number cannot find the customer.
   const restricted = await protectedCustomerIds(companyId)
-  return read.rows.map((row) => restrictCustomerRow(normalizeCustomerRow(row), restricted))
+  return read.rows.map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
 }
 
 async function loadContractBillingSummaries(rows: CustomerListRow[], companyId: string | null): Promise<Map<string, ContractBillingSummary>> {
@@ -762,7 +762,7 @@ export async function listCustomersPageForCompany(options: {
     const search = (options.query ?? '').trim()
     const orderedRows = ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
       .filter(row => !search || !restricted.has(row.id) || row.customer_number === search)
-      .map(row => restrictCustomerRow(row, restricted))
+      .map(row => maskProtectedCustomers(row, restricted, { table: 'customers' }))
     if (total !== null) total -= byId.size - orderedRows.length
     rows = options.summaryOnly ? orderedRows : await hydrateDerivedCustomerData(orderedRows, options.companyId)
   }

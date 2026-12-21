@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { openProtectedCustomerInView } from '@/lib/customers/protectedCustomerMask'
 
 // R19 / G2-SKYDDAD-ID. Customers with protected population registration.
 // Source: Elmarknadshandboken 26B §1.2.1 and §4.1.4, PRODAT 26.A §2.6, EIFS 2025:1
@@ -9,8 +10,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 // No function here logs, and no error carries a value from the register.
 
 export const PROTECTED_IDENTITY_PERMISSION = 'customers.protected_identity.manage'
-/** Neutral on purpose: ordinary staff see that a handler is needed, not why. */
-export const RESTRICTED_CUSTOMER_LABEL = 'Begränsade uppgifter'
+export { RESTRICTED_CUSTOMER_LABEL, maskProtectedCustomers } from '@/lib/customers/protectedCustomerMask'
 
 export class ProtectedIdentityError extends Error {
   constructor(readonly code: string) { super(code) }
@@ -68,11 +68,35 @@ export async function revealProtectedIdentity(scope: ProtectedIdentityScope, bin
   return value.data.gridCustomerId
 }
 
-/** Asked before the ordinary customer card reads names, numbers or addresses. */
-export async function protectedCustomerAccess(scope: ProtectedIdentityScope & { customerId: string }): Promise<'none' | 'allowed' | 'denied'> {
-  const access = await call('gridex_protected_customer_access_v1',
-    { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_customer_id: scope.customerId })
+/**
+ * Asked before one customer's card, invoice or document is opened. The answer is logged. When
+ * the person holds the permission, the read mask lifts for this customer on this page only.
+ */
+export async function protectedCustomerAccess(scope: ProtectedIdentityScope & {
+  customerId: string; subject?: 'card' | 'case' | 'invoice' | 'document' | 'power_of_attorney'
+}): Promise<'none' | 'allowed' | 'denied'> {
+  const access = await call('gridex_protected_customer_access_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId,
+    p_customer_id: scope.customerId, p_subject: scope.subject ?? 'card' })
+  if (access === 'allowed') openProtectedCustomerInView(scope.customerId)
   return access === 'denied' || access === 'allowed' ? access : 'none'
+}
+
+export const RESTRICTED_CUSTOMER_MESSAGE = 'Kunden hanteras av behörig handläggare.'
+
+/**
+ * The same question for something known by its own id: an invoice, a signed agreement, a
+ * sent Ediel message or an archived source document. The database finds the customer.
+ */
+export async function customerFileAccess(guard: { companyId: string | null; userId: string }, fileId: string,
+  subject: 'document' | 'invoice' = 'document'): Promise<'none' | 'allowed' | 'denied'> {
+  const answer = z.object({ access: z.enum(['none', 'allowed', 'denied']), customerId: id.optional() }).safeParse(await call('gridex_protected_file_access_v1',
+    { p_company_id: guard.companyId, p_actor_user_id: guard.userId, p_file_id: fileId, p_subject: subject }))
+  if (!answer.success) throw new ProtectedIdentityError('protected_identity_unavailable')
+  if (answer.data.access === 'allowed' && answer.data.customerId) openProtectedCustomerInView(answer.data.customerId)
+  return answer.data.access
+}
+export async function requireCustomerFileAccess(guard: { companyId: string | null; userId: string }, fileId: string): Promise<void> {
+  if (await customerFileAccess(guard, fileId) === 'denied') throw new ProtectedIdentityError('protected_identity_permission_required')
 }
 
 /** The company's protected customers, or every company's when the platform list has no company. */
@@ -85,11 +109,4 @@ export async function protectedCustomerIds(companyId: string | null): Promise<Re
   // PostgREST returns at most 1000 rows. A list that may miss someone is not shown.
   if (rows.length >= 1000) throw new Error('protected_customer_scope_incomplete')
   return new Set(rows.map(row => row.customer_id))
-}
-
-const PERSONAL = ['first_name', 'last_name', 'company_name', 'email', 'phone', 'personal_number', 'org_number', 'apartment_number'] as const
-/** Applied before any text search, so a name or number never finds the row. */
-export function restrictCustomerRow<T extends { id: string }>(row: T, restricted: ReadonlySet<string>): T {
-  if (!restricted.has(row.id)) return row
-  return { ...row, ...Object.fromEntries(PERSONAL.filter(key => key in row).map(key => [key, null])), full_name: RESTRICTED_CUSTOMER_LABEL }
 }

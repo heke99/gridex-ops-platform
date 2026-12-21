@@ -4,7 +4,7 @@ import { maskIdentityNumber } from '@/lib/customer-service/identityChange'
 import { getCustomerRecordForCompany, STAFF_CUSTOMER_CHILD_LIMIT, type StaffCustomerRecord, type StaffCustomerDetail } from '@/lib/customers/getCustomerForCompany'
 import { publicReference, isPublicReference } from '@/lib/integrations/publicReferences'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
+import { protectedCustomerIds, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -24,7 +24,7 @@ export async function findStaffCustomer(companyId: string, reference: string): P
   if (typeof result.data !== 'string') throw new ApiInputError('Kunden hittades inte.', 'customer_not_found', 404)
   // R19. Protected customers are handled by named people in OPS, never through the staff API.
   if ((await protectedCustomerIds(companyId)).has(result.data)) {
-    throw new ApiInputError('Kunden hanteras av behörig handläggare.', 'customer_access_restricted', 403)
+    throw new ApiInputError(RESTRICTED_CUSTOMER_MESSAGE, 'customer_access_restricted', 403)
   }
   const customer = await getCustomerRecordForCompany(companyId, result.data)
   if (publicReference('customer', companyId, customer.id) !== reference) {

@@ -1,3 +1,4 @@
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextResponse } from 'next/server'
 import { internalApiError, traceApiError } from '@/lib/http/apiError'
 import { ApiInputError } from '@/lib/api/strictRequest'
@@ -29,6 +30,9 @@ export async function GET(request: Request, { params }: Props) {
     const companyId = await requireAdminReadableCompany(access.guard)
     const { data: item, error } = await supabaseService.from('invoice_export_items').select('*').eq('company_id', companyId).eq('id', id).single()
     if (error) throw error
+    // R19. The provider's answer carries the customer's name and address.
+    if (item.customer_id && await protectedCustomerAccess({ companyId, actorUserId: access.guard.userId, customerId: item.customer_id,
+      subject: 'invoice' }) === 'denied') return NextResponse.json({ error: RESTRICTED_CUSTOMER_MESSAGE }, { status: 403 })
     const invoiceGuid = typeof item.provider_invoice_guid === 'string' ? item.provider_invoice_guid : ''
     if (!invoiceGuid) return NextResponse.json({ error: 'Exportposten saknar Capway invoiceGuid.' }, { status: 400 })
 

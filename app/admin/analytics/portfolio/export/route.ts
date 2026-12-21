@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { getCustomerPortfolio, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
@@ -5,7 +6,7 @@ import { readPortfolioExportRange } from '@/lib/analytics/utils'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   const { companyId } = await requireAdminPageKeyAccess('analytics.workspace')
   if (!companyId) return NextResponse.json({ error: 'Bolag saknas.' }, { status: 400 })
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   const { from, month } = range
   const portfolio = await getCustomerPortfolio(companyId, from, month)
   return csvResponse(portfolioMonthsCsv(portfolio.months, portfolio.forecastMonths), `kundportfolj-${month.slice(0, 7)}.csv`)
-}
+})
 
 function csvResponse(body: string, filename: string) {
   return new NextResponse(`﻿${body}`, {

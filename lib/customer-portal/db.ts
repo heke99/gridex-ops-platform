@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { publicSupportStatus } from '@/lib/customer-service/supportConversation'
 import { customerMayReadPortalRecords, isPortalCompletionCase } from '@/lib/customer-portal/caseProjection'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -137,6 +138,8 @@ function monthLabel(monthKey: string): string {
 }
 
 export const getCustomerPortalContext = cache(async function getCustomerPortalContext(): Promise<CustomerPortalContext> {
+  // Signed-in customers read their own data here; a protected customer sees it in full.
+  showsCustomersOwnData()
   const supabase = await createSupabaseServerClient()
   const {
     data: { user },

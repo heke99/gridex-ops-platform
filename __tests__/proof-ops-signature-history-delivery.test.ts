@@ -7,6 +7,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, counts: true }))
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: vi.fn(async () => ({ userId: 'u' })), isPlatformAdminContext: () => false }))

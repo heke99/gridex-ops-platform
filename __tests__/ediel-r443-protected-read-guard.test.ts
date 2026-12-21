@@ -1,0 +1,151 @@
+// r443: R19, G2-SKYDDAD-ID
+// Vakt: en ny läsning av kundens namn eller adress får inte gå förbi den gemensamma maskningen.
+// Testet läser källkoden och schemat. Beteendet provas i ediel-r443-protected-read-mask.test.ts.
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { maskProtectedCustomers, protectedCustomerFetch, withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
+import { CUSTOMER_OWNED_TABLES } from '@/lib/customers/protectedCustomerTables'
+import reviewed from './fixtures/protected-customer-reads.json'
+
+const root = process.cwd()
+const files = (...directories: string[]) => directories.flatMap(directory => fs.readdirSync(path.join(root, directory), { recursive: true, encoding: 'utf8' })
+  .filter(name => /\.tsx?$/.test(name) && !name.endsWith('.d.ts')).map(name => `${directory}/${name}`)).sort()
+const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
+const application = files('app', 'lib', 'components')
+
+/** GET handlers that answer a person or another system without the mask, and why that is right. */
+const UNMASKED_ROUTES: readonly [RegExp, string][] = [
+  [/^app\/api\/(cron|webhooks|public|platform)\//, 'Jobb, webhookar och öppna uppgifter utan kunduppgifter i svaret.'],
+  [/^app\/api\/internal\/(.*\/)?(cron|process|dispatch|health)\/route\.ts$/, 'Schemalagda jobb med driftkvitto som svar.'],
+  [/^app\/api\/ediel\/outbox\/process(-company)?\/route\.ts$/, 'Schemalagt jobb med driftkvitto som svar.'],
+  [/^app\/api\/v1\/openapi\//, 'Publicerad API-beskrivning.'],
+  [/^app\/api\/v1\/(customer|customer-portal)\//, 'Kunden läser sina egna uppgifter.'],
+  [/^app\/(portal|auth|logout)\//, 'Kunden läser sina egna uppgifter, eller inloggning.'],
+  [/^app\/api\/v1\/(website|public-contracts|contracts|integration)\//, 'Avtalsutbud och den sökandes egen ansökan.'],
+  [/^app\/api\/v1\/events\/route\.ts$/, 'Publik händelse med bara referenser (buildPublicWebhookPayload).'],
+  [/^app\/api\/v1\/(staff|staff-onboarding)\//, 'withStaffApi maskerar hela anropet.'],
+  [/^app\/admin\/billing\/(export-center\/\[id\]\/download|invoice-files\/\[id\]|group-invoice-files\/\[id\])\/route\.ts$/, 'Fryst fil: kunden hålls utanför och en överlämnad fil lämnas inte ut igen.'],
+  [/^app\/admin\/(navigation-mode|gdpr\/ledger|agreements\/grid-owners\/documents)\/route\.ts$/, 'Inga kunduppgifter.'],
+  [/^app\/admin\/(platform|whitelabel)\/actor-testing\//, 'Bevis från aktörstest med testmeddelanden.'],
+  [/^app\/api\/admin\/ediel\/(route-readiness|supplier-contacts)\/export\/route\.ts$/, 'Motparter, inte kunder.'],
+  [/^app\/api\/admin\/mail-review\//, 'Plattformens ofördelade originalmejl. Kunden är inte känd.'],
+  [/^app\/api\/ediel\/(ai-purpose-sources|bilateral-prodat-sources|network-registry-sources|signed-brp-declarations)\//, 'Underlag om bolag och nät, inte om en kund.'],
+  [/^app\/api\/ediel\/(message-content-retention|decision-evidence-retention)\//, 'Bolagets gallringsbeslut.'],
+  [/^app\/api\/ediel\/beneficiary\//, 'Mätserier utan namn eller adress.'],
+  [/^app\/api\/internal\/billing\/(period-locks|requalify-single-e66)\/route\.ts$/, 'Periodlås och mätunderlag.'],
+  [/^app\/api\/internal\/contracts\/.*\/price-addenda\/.*\/review\/route\.ts$/, 'Avtalet läses med personens session, och radregeln döljer det.'],
+]
+/** One protected customer's file or original. It is opened only with the permission, and logged. */
+const GATES = /protectedCustomerAccess\(|[cC]ustomerFileAccess\(/
+
+const CORE = ['customers', 'customer_contacts', 'customer_addresses', 'customer_sites', 'powers_of_attorney']
+const PERSONAL = /\b(first_name|last_name|full_name|name|company_name|personal_number|org_number|identity_number|email|invoice_email|phone|street|street_1|postal_code|city|care_of|address|billing_street|signer_name|signer_identity_number|fullmakt_snapshot)\b|\*/
+/** Reads of the customer's own name, number, contact or address columns, per file. */
+function personalReads(source: string): number {
+  let found = 0
+  for (const match of source.matchAll(/(?:\.from\(\s*|tenantSelect\([^'"`]*?,\s*)(['"])(\w+)\1/g)) {
+    if (!CORE.includes(match[2])) continue
+    const after = source.slice(match.index + match[0].length, match.index + match[0].length + 700)
+    const columns = match[0].startsWith('.from') ? /^\s*\)(?:\s*as [^)]*\))?\s*\.select\(([\s\S]*?)\)\s*(?:\.|$|\n|,|;|\))/.exec(after)?.[1] : /^\s*(,[^)]*)?\)/.exec(after)?.[1] ?? '*'
+    if (columns === undefined) continue
+    if (PERSONAL.test(columns) || !/['"`]/.test(columns)) found += 1
+  }
+  return found
+}
+
+describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
+  it('alla databasklienter går genom den gemensamma maskningen', () => {
+    const creators = application.filter(file => /\bcreate(Server|Browser)?Client\s*\(/.test(read(file)))
+    // staff-api/tenantAuth checks a login token against another project and reads no table.
+    expect(creators).toEqual(['lib/staff-api/tenantAuth.ts', 'lib/supabase/server.ts', 'lib/supabase/service.ts'])
+    for (const file of ['lib/supabase/server.ts', 'lib/supabase/service.ts']) {
+      const source = read(file)
+      expect(source.match(/fetch: protectedCustomerFetch/g)?.length, file).toBe(source.match(/createClient\(url|createServerClient\(\s*url/g)?.length)
+    }
+    expect(application.filter(file => read(file).includes('/rest/v1/'))).toEqual(['lib/customers/protectedCustomerMask.ts'])
+  })
+
+  it('maskningen känner varje tabell och vy som bär en kund', () => {
+    const schema = read('supabase/schema.sql')
+    const tables = [...schema.matchAll(/^CREATE TABLE public\.(\w+) \(\n([\s\S]*?)^\);/gm)].filter(([, , body]) => /^ {4}customer_id /m.test(body)).map(([, name]) => name)
+    const views = [...schema.matchAll(/^CREATE VIEW public\.(\w+)(?: WITH \([^)]*\))? AS\n([\s\S]*?);\n/gm)]
+      .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
+    expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
+    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+  })
+
+  it('bara kundens egna sidor visar uppgifterna utan prövning', () => {
+    const uses = (name: string) => application.filter(file => read(file).includes(`${name}(`))
+    expect(uses('showsCustomersOwnData')).toEqual(['app/confirm/identity/[token]/page.tsx', 'app/sign/contract/[token]/page.tsx',
+      'lib/customer-portal/db.ts', 'lib/customers/protectedCustomerMask.ts'])
+    expect(uses('openProtectedCustomerInView')).toEqual(['lib/customers/protectedCustomerMask.ts', 'lib/customers/protectedIdentity.ts'])
+    expect(application.filter(file => file.startsWith('app/admin') && read(file).includes('getCustomerPortalContext'))).toEqual([])
+  })
+
+  it('varje GET-svar är maskerat, spärrat eller granskat', () => {
+    const open = application.filter(file => file.endsWith('/route.ts')).filter(file => {
+      const source = read(file)
+      if (!/export\s+(async\s+)?(function|const)\s+GET\b|export\s*\{[^}]*\bGET\b/.test(source)) return false
+      return !/export const GET = withProtectedCustomerMask\(/.test(source) && !GATES.test(source) && !UNMASKED_ROUTES.some(([pattern]) => pattern.test(file))
+    })
+    // The one gate that sits in the module the route calls.
+    expect(open, 'maskera med withProtectedCustomerMask, spärra med protectedCustomerAccess eller granska och för in i listan').toEqual(['app/api/admin/ediel/contract-originals/route.ts'])
+    expect(read('lib/ediel/production/contractOriginalSourceIntake.ts')).toMatch(/readContractOriginalSource\(artifactId:string\)\{uuid\(artifactId\);const c=await session\(\);await requireCustomerFileAccess/)
+    expect(read('lib/staff-api/http.ts')).toContain('const runMaskedStaffApi = withProtectedCustomerMask(runStaffApi)')
+  })
+
+  it('en ny läsning av namn eller adress måste granskas innan den räknas med', () => {
+    const now = Object.fromEntries(application.map(file => [file, personalReads(read(file))] as const).filter(([, count]) => count > 0))
+    expect(now, 'En sida maskeras av sig själv. Lämnar läsningen ut något från en route, server action, fil eller ett mejl? '
+      + 'Använd withProtectedCustomerMask eller protectedCustomerAccess och uppdatera sedan __tests__/fixtures/protected-customer-reads.json.').toEqual(reviewed)
+    // The guard itself sees a new read.
+    expect(personalReads(`await supabaseService.from('customers').select('id, full_name')`)).toBe(1)
+    expect(personalReads(`await tenantSelect(companyId, "customer_addresses")`)).toBe(1)
+    expect(personalReads(`await supabaseService.from('customers').select('id, status')`)).toBe(0)
+  })
+})
+
+describe('den gemensamma maskningen (R19)', () => {
+  const hidden = '7f000000-0000-4000-8000-000000000001', other = '7f000000-0000-4000-8000-000000000002'
+  const restricted = new Set([hidden])
+  const L = 'Begränsade uppgifter'
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('döljer namn, nummer, kontakt, adress, fritext och original men behåller id, status och datum', () => {
+    const row = { id: other, customer_id: hidden, status: 'open', customer_number: 'K-1', created_at: '2026-12-01', grid_owner_name: 'Nät AB', current_supplier_name: 'El AB',
+      title: 'Anna ringde', customers: { first_name: 'Anna', last_name: 'A', email: 'a@b.se' }, company: { name: 'ALFA' }, contact: { name: 'Anna' },
+      payload: { site: { street: 'Gatan 1', latitude: 59.1 }, flow: 'Z03', edifact: `UNH+1'NAD+UD+199001011239'` }, protected_identity: true, address_status: 'verified' }
+    expect(maskProtectedCustomers([row], restricted, { table: 'customer_cases', page: true })).toEqual([{ ...row, title: L,
+      customers: { first_name: L, last_name: null, email: L }, contact: { name: L }, payload: { site: { street: L, latitude: null }, flow: 'Z03', edifact: L }, protected_identity: null }])
+    expect(maskProtectedCustomers([{ ...row, customer_id: other }], restricted, { table: 'customer_cases' })[0].title).toBe('Anna ringde')
+  })
+
+  it('en rad som bara nämner kunden i metadata döljs, och i ett funktionssvar bara kundens egen del', () => {
+    expect(maskProtectedCustomers([{ id: other, metadata: { customer_id: hidden }, new_values: { street: 'Gatan 1' } }], restricted, { table: 'audit_logs' }))
+      .toEqual([{ id: other, metadata: { customer_id: hidden }, new_values: { street: null } }])
+    expect(maskProtectedCustomers({ companyName: 'ALFA', rows: [{ customerId: hidden, name: 'Anna' }, { customerId: other, name: 'Bo' }] }, restricted))
+      .toEqual({ companyName: 'ALFA', rows: [{ customerId: hidden, name: L }, { customerId: other, name: 'Bo' }] })
+  })
+
+  it('ber om kundens id, och en sökning på namn utesluter kunden även ur antalet', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
+    const asked: URL[] = []
+    vi.stubGlobal('fetch', async (input: URL) => {
+      asked.push(new URL(String(input)))
+      return Response.json(String(input).includes('customer_protected_identities') ? [{ id: other, customer_id: hidden }] : [{ full_name: 'Anna', gx_protected_owner: hidden }])
+    })
+    const get = withProtectedCustomerMask((query: string) => protectedCustomerFetch(`https://db.example.test/rest/v1/${query}`))
+    expect(await (await get('customers?select=full_name&or=(customer_number.eq.K-1,full_name.ilike.*anna*)')).json()).toEqual([{ full_name: L }])
+    expect(asked.at(-1)!.searchParams.get('select')).toBe('full_name,gx_protected_owner:id')
+    expect(asked.at(-1)!.searchParams.get('id')).toBe(`not.in.(${hidden})`)
+    await get('powers_of_attorney?select=status&signer_name=ilike.*anna*')
+    expect(asked.at(-1)!.searchParams.get('or')).toBe(`(customer_id.is.null,customer_id.not.in.(${hidden}))`)
+    await get('customers?select=full_name&customer_number=eq.K-1&email=not.is.null')
+    expect(asked.at(-1)!.searchParams.get('id')).toBeNull()
+    // Outside a page and outside the mask the request is untouched.
+    await protectedCustomerFetch('https://db.example.test/rest/v1/customers?select=full_name')
+    expect(asked.at(-1)!.search).toBe('?select=full_name')
+    vi.unstubAllEnvs()
+  })
+})

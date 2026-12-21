@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { internalApiError } from '@/lib/http/apiError'
@@ -23,7 +24,7 @@ type SupplierOption = {
 
 type OwnSupplierOption = SupplierOption | null
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   const customerId = request.nextUrl.searchParams.get('customerId')
 
   if (!customerId) {
@@ -93,4 +94,4 @@ export async function GET(request: NextRequest) {
     ownSupplierResolution:
       ownSupplierLookup.resolution as OwnElectricitySupplierResolution,
   })
-}
+})

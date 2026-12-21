@@ -1,3 +1,4 @@
+import { protectedCustomerIds, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { createHash } from 'node:crypto'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -66,6 +67,10 @@ export async function findStaffCase(companyId: string, reference: string): Promi
   const row = data as unknown as StaffCaseRow | null
   if (!row || row.company_id !== companyId || publicReference('support_case', companyId, row.id) !== reference) {
     throw new ApiInputError('Ärendet hittades inte.', 'support_case_not_found', 404)
+  }
+  // R19. Cases of protected customers are handled by named people in OPS, never through the staff API.
+  if ((await protectedCustomerIds(companyId)).has(row.customer_id)) {
+    throw new ApiInputError(RESTRICTED_CUSTOMER_MESSAGE, 'customer_access_restricted', 403)
   }
   return row
 }

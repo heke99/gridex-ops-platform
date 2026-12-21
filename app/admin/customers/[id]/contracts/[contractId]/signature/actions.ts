@@ -1,5 +1,6 @@
 'use server'
 
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import { redirect, unstable_rethrow } from 'next/navigation'
@@ -159,6 +160,10 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     const guard = await requireAdminActionAccess(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     const { companyId } = await loadCustomerTenantContext(customerId, guard)
     await assertContractTenant({ companyId, customerId, contractId })
+    // R19. The link opens the whole agreement, and the address can be typed in the form.
+    if (await protectedCustomerAccess({ companyId, actorUserId: guard.userId, customerId, subject: 'document' }) === 'denied') {
+      throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
+    }
     if (!isUuid(commandId) || (expectedRequestId && !isUuid(expectedRequestId))) {
       throw new Error('Formuläret har ändrats. Ladda om sidan innan du skickar en signeringslänk.')
     }

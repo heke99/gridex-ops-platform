@@ -117,7 +117,7 @@ export type BridgeRequest = { method: string; table: string; query: string; sql?
 
 /** A PostgREST-shaped fetch for supabase-js over PGlite, enough for the portal
  * reads under test: GET with a plain column select, eq/neq/in/is/lt/lte/gt/gte
- * filters (plus not.is.null), order and limit, executed as the table owner (service_role bypasses
+ * filters (plus not.is.null, not.in, ilike), aliases, order, limit and offset, executed as the table owner (service_role bypasses
  * RLS in Supabase); POST /rpc/<fn> runs the real function as service_role.
  * Writes (access logs) are acknowledged and recorded, not stored. Any other
  * grammar (embeds, or=, ranges) fails loudly so an unsupported read cannot pass. */
@@ -147,10 +147,10 @@ export function postgrestBridgeFetch(db: () => PGlite, log: BridgeRequest[] = []
     if (method !== 'GET') return new Response(null, { status: 201 })
     const values: unknown[] = []
     const where: string[] = []
-    let columns = '*', order = '', limit = ''
+    let columns = '*', order = '', limit = '', offset = ''
     for (const [key, raw] of url.searchParams) {
       if (key === 'select') {
-        columns = raw === '*' ? '*' : raw.split(',').map(ident).join(', ')
+        columns = raw === '*' ? '*' : raw.split(',').map(part => { const [alias, column] = part.split(':'); return column ? `${ident(column)} as ${ident(alias)}` : ident(alias) }).join(', ')
       } else if (key === 'order') {
         order = ` order by ${raw.split(',').map(part => {
           const [column, ...modifiers] = part.split('.')
@@ -158,17 +158,24 @@ export function postgrestBridgeFetch(db: () => PGlite, log: BridgeRequest[] = []
         }).join(', ')}`
       } else if (key === 'limit') {
         limit = ` limit ${Number(raw)}`
+      } else if (key === 'offset') {
+        offset = ` offset ${Number(raw)}`
+      } else if (key === 'or' && /^\(customer_id\.is\.null,customer_id\.not\.in\.\([0-9a-f,-]+\)\)$/.test(raw)) {
+        values.push(raw.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)!)
+        where.push(`(customer_id is null or customer_id::text <> all($${values.length}::text[]))`)
       } else {
         const [op, ...rest] = raw.split('.')
         const value = rest.join('.')
         if (op in operators) { values.push(value); where.push(`${ident(key)}::text ${operators[op]} $${values.length}::text`) }
         else if (op === 'in') { values.push(value.replace(/^\(|\)$/g, '').split(',').map(item => item.replace(/^"|"$/g, ''))); where.push(`${ident(key)}::text = any($${values.length}::text[])`) }
         else if (op === 'is' && value === 'null') where.push(`${ident(key)} is null`)
+        else if (op === 'not' && /^in\.\(.*\)$/.test(value)) { values.push(value.slice(4, -1).split(',')); where.push(`${ident(key)}::text <> all($${values.length}::text[])`) }
+        else if (op === 'ilike') { values.push(value.replaceAll('*', '%')); where.push(`${ident(key)}::text ilike $${values.length}`) }
         else if (op === 'not' && value === 'is.null') where.push(`${ident(key)} is not null`)
         else throw new Error(`Unsupported PostgREST filter ${key}=${raw}`)
       }
     }
-    entry.sql = `select ${columns} from ${ident(schema)}.${ident(path)}${where.length ? ` where ${where.join(' and ')}` : ''}${order}${limit}`
+    entry.sql = `select ${columns} from ${ident(schema)}.${ident(path)}${where.length ? ` where ${where.join(' and ')}` : ''}${order}${limit}${offset}`
     return serialized(async () => {
       try {
         const rows = (await db().query(entry.sql!, values)).rows

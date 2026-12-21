@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import {NextRequest,NextResponse} from 'next/server'
 import {ZodError} from 'zod'
 import {requireAdminApiAccess} from '@/lib/admin/apiGuards'
@@ -19,7 +20,7 @@ export async function POST(request:NextRequest){
  }
 }
 
-export async function GET(request:NextRequest){
+export const GET = withProtectedCustomerMask(async function GET(request:NextRequest){
  const access=await requireAdminApiAccess(['metering.read'])
  if(access.response)return access.response
  if(!access.guard.companyId)return NextResponse.json({error:'Välj ett behörigt bolag.'},{status:403,headers})
@@ -28,4 +29,4 @@ export async function GET(request:NextRequest){
   const result=await readEdielServiceAdministration({companyId:access.guard.companyId,actorUserId:access.guard.userId,assignmentId:request.nextUrl.searchParams.get('assignmentId')})
   return NextResponse.json(result,{headers})
  }catch(error){return NextResponse.json({error:error instanceof ZodError?'Ogiltigt uppdrags-ID.':'Uppdraget kunde inte auktoriseras eller läsas.'},{status:error instanceof ZodError?400:403,headers})}
-}
+})

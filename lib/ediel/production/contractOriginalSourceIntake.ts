@@ -1,3 +1,4 @@
+import {requireCustomerFileAccess} from '@/lib/customers/protectedIdentity'
 import {createHash} from 'node:crypto'
 import {requireAdminActionAccess} from '@/lib/admin/guards'
 import {requireCompanyOperationalForWrites} from '@/lib/tenant/governance'
@@ -38,7 +39,7 @@ export async function archiveContractOriginalSource(input:ContractOriginalSubmis
  if(!r||r.status!=='archived'||!isEvidenceUuid(r.artifactId)||r.kind!==input.kind||r.sourceHash!==createHash('sha256').update(original).digest('hex')||r.agreementHash!==createHash('sha256').update(pdf).digest('hex')||!hash(r.claimsHash)||!Array.isArray(r.missing))throw Error('contract_original_archive_result_invalid')
  return r as unknown as {status:'archived';artifactId:string;kind:ContractOriginalKind;sourceHash:string;agreementHash:string;claimsHash:string;missing:string[]}
 }
-export async function readContractOriginalSource(artifactId:string){uuid(artifactId);return artifact(await invoke(await session(),'ediel_read_contract_original_source_v1',{p_artifact_id:artifactId}),artifactId)}
+export async function readContractOriginalSource(artifactId:string){uuid(artifactId);const c=await session();await requireCustomerFileAccess({companyId:c.companyId,userId:c.actorUserId},artifactId);return artifact(await invoke(c,'ediel_read_contract_original_source_v1',{p_artifact_id:artifactId}),artifactId)}
 export async function listContractOriginalSources(contractId:string){uuid(contractId);const data=await invoke(await session(),'ediel_list_contract_original_sources_v1',{p_contract_id:contractId});if(!Array.isArray(data))throw Error('contract_original_list_result_invalid');return data.map(v=>artifact(v))}
 export async function reviewContractOriginalSource(input:ContractOriginalReview):Promise<ReviewResult>{uuid(input.artifactId);if(!hash(input.sourceHash)||!hash(input.agreementHash)||!hash(input.claimsHash)||!['approve','hold','reject'].includes(input.decision)||input.reason.length<1||input.reason.length>4000)throw Error('contract_original_review_invalid');const{artifactId,...review}=input,r=record(await invoke(await session(true,true),'ediel_review_contract_original_source_v1',{p_artifact_id:artifactId,p_review:review}));if(!r||r.artifactId!==artifactId||!kind(r.kind)||r.status==='authorized'&&!isEvidenceUuid(r.sourceId)||!['authorized','held','rejected'].includes(String(r.status))||r.status!=='authorized'&&!Array.isArray(r.missing))throw Error('contract_original_review_result_invalid');return r as unknown as ReviewResult}
 /** Re-read a native qualified source; the established producer reserves and

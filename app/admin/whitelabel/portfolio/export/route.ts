@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { getCustomerPortfolio, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
@@ -5,7 +6,7 @@ import { resolveWhiteLabelPortfolio, whiteLabelOverviewCsv } from '../scope'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
   const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)
   if (scope.state !== 'ready') {
@@ -30,4 +31,4 @@ export async function GET(request: NextRequest) {
       'cache-control': 'no-store',
     },
   })
-}
+})

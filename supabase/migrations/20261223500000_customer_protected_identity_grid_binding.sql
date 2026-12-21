@@ -265,20 +265,25 @@ END $$;
 REVOKE ALL ON FUNCTION public.gridex_reveal_protected_identity_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_reveal_protected_identity_v1(uuid,uuid,uuid) TO service_role;
 
--- The ordinary customer card asks this before it reads anything personal.
-CREATE FUNCTION public.gridex_protected_customer_access_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid) RETURNS text
+-- The customer card, an invoice, a case and every file with the customer's name ask this
+-- before anything personal is read. p_subject says in the audit log what was opened.
+CREATE FUNCTION public.gridex_protected_customer_access_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid,
+  p_subject text DEFAULT 'card') RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_id uuid; v_allowed boolean;
 BEGIN
+  IF p_subject IS NULL OR p_subject NOT IN ('card', 'case', 'invoice', 'document', 'power_of_attorney') THEN
+    RAISE EXCEPTION 'protected_identity_subject_unknown' USING ERRCODE = '22023';
+  END IF;
   SELECT p.id INTO v_id FROM public.customer_protected_identities p WHERE p.company_id = p_company_id AND p.customer_id = p_customer_id
     AND p.revoked_at IS NULL ORDER BY (p.grid_owner_id IS NULL) DESC, p.id LIMIT 1;
   IF v_id IS NULL THEN RETURN 'none'; END IF;
   v_allowed := public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'customers.protected_identity.manage') IS TRUE;
-  PERFORM public.gridex_protected_identity_audit_v1(p_company_id, p_actor_user_id, v_id, CASE WHEN v_allowed THEN 'card_viewed' ELSE 'card_denied' END);
+  PERFORM public.gridex_protected_identity_audit_v1(p_company_id, p_actor_user_id, v_id, p_subject || CASE WHEN v_allowed THEN '_viewed' ELSE '_denied' END);
   RETURN CASE WHEN v_allowed THEN 'allowed' ELSE 'denied' END;
 END $$;
-REVOKE ALL ON FUNCTION public.gridex_protected_customer_access_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_protected_customer_access_v1(uuid,uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_protected_customer_access_v1(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_protected_customer_access_v1(uuid,uuid,uuid,text) TO service_role;
 
 -- Ordinary staff cannot read the customer's name, number, contacts or address with
 -- their own session either. The set is read once per statement. The schema is not

@@ -1,3 +1,4 @@
+import { customerFileAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { EdielTransportJournalReadError, readEdielTransportCopies } from '@/lib/ediel/transport/copy'
@@ -20,6 +21,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ mes
   const scope = { companyId: access.guard.companyId, actorUserId: access.guard.userId, messageId }
   try {
     if (attemptId !== null) {
+      // R19. The sent message is an archived original and cannot be masked.
+      if (await customerFileAccess({ companyId: scope.companyId, userId: scope.actorUserId }, messageId) === 'denied') {
+        return NextResponse.json({ error: RESTRICTED_CUSTOMER_MESSAGE }, { status: 403, headers })
+      }
       const bytes = await readVerifiedEdielTransportCopy({ ...scope, attemptId })
       return new NextResponse(new Uint8Array(bytes), { headers: { ...headers, 'Content-Type': 'message/rfc822',
         'Content-Disposition': `attachment; filename="ediel-${messageId}-${attemptId}.eml"` } })

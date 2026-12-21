@@ -1,3 +1,4 @@
+import { isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
@@ -355,6 +356,10 @@ export async function createPartnerExport(input: {
 
   const companyId = requireContextCompanyId(context, 'Skapa partnerexport')
   await requireCompanyOperationalForWrites(companyId)
+  // The database refuses the row as well; asked here so the person gets a clear answer.
+  if (await isCustomerProcessingRestricted({ companyId, customerId: input.customerId, operation: 'partner_export' })) {
+    throw new Error('Exporten till faktureringspartnern hålls. Kunden hanteras av behörig handläggare eller har en begränsning av behandlingen.')
+  }
 
   const enrichedPayload = mergeJsonObjects(input.payload ?? {}, {
     company_id: companyId,

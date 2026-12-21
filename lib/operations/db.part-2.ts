@@ -1,4 +1,5 @@
 // Extracted from db.ts; keep public imports on the facade module.
+import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
@@ -112,7 +113,13 @@ export async function listSupplierSwitchCandidatePage(
           if (!customer || !data.some(row => row.customer_id === customer.id && row.company_id === customer.company_id)) throw new InvalidReadModelResponseError()
           customerLabels.set(customer.id, [customer.full_name, customer.first_name, customer.last_name, customer.company_name, customer.customer_number].filter(Boolean).join(' '))
         }
-        if (customerIds.some(id => !customerLabels.has(id))) throw new InvalidReadModelResponseError()
+        const missing = customerIds.filter(id => !customerLabels.has(id))
+        if (missing.length) {
+          // The row policies hide a protected customer. The request stays in the list but no name finds it.
+          const hidden = await protectedCustomerIds(input.companyId)
+          if (missing.some(id => !hidden.has(id))) throw new InvalidReadModelResponseError()
+          for (const id of missing) customerLabels.set(id, '')
+        }
       }
       return { rows: data as SupplierSwitchCandidate[], count: count as number }
     },

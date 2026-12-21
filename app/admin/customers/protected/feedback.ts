@@ -24,6 +24,14 @@ export const HISTORY_LABELS: Record<string, string> = {
   'protected_identity.value_viewed': 'Kund-id visat',
   'protected_identity.card_viewed': 'Kundkort öppnat',
   'protected_identity.card_denied': 'Kundkort nekat',
+  'protected_identity.case_viewed': 'Ärende öppnat',
+  'protected_identity.case_denied': 'Ärende öppnat utan kunduppgifter',
+  'protected_identity.invoice_viewed': 'Faktura öppnad',
+  'protected_identity.invoice_denied': 'Faktura nekad',
+  'protected_identity.document_viewed': 'Dokument öppnat',
+  'protected_identity.document_denied': 'Dokument nekat',
+  'protected_identity.power_of_attorney_viewed': 'Fullmakt öppnad',
+  'protected_identity.power_of_attorney_denied': 'Fullmakt nekad',
 }
 
 export function protectedErrorCode(error: unknown): string {

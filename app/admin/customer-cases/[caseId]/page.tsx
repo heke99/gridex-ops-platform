@@ -1,3 +1,4 @@
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import Link from 'next/link'
 import { canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { isPortalCompletionCase, readLinkedPortalCompletion, readPortalCaseSite } from '@/lib/customer-portal/caseProjection'
@@ -35,8 +36,11 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
   if (!scope.companyId) notFound()
   const { caseId } = await params
   if (!isUuid(caseId)) notFound()
-  const supportCase = await getCustomerCaseById(caseId, scope.companyId)
+  let supportCase = await getCustomerCaseById(caseId, scope.companyId)
   if (!supportCase || supportCase.id !== caseId || supportCase.company_id !== scope.companyId) notFound()
+  // R19. The person with the permission follows the case up here, logged. Others see neutral text.
+  if (await protectedCustomerAccess({ companyId: scope.companyId, actorUserId: context.userId, customerId: supportCase.customer_id,
+    subject: 'case' }) === 'allowed') supportCase = await getCustomerCaseById(caseId, scope.companyId) ?? supportCase
   const isSupport = isTenantSupportCase(supportCase)
   const isPortalCompletion = isPortalCompletionCase(supportCase.source, supportCase.reason_category)
   const portalCompletion = isPortalCompletion ? await readLinkedPortalCompletion({
