@@ -33,6 +33,11 @@ beforeEach(() => {
         rows = rows.filter((r) => r[k] !== v)
         return query
       },
+      is(k: string, v: null) {
+        expect(v).toBeNull()
+        rows = rows.filter((r) => r[k] === null || r[k] === undefined)
+        return query
+      },
       or(condition: string, options?: { referencedTable: string }) {
         if (options?.referencedTable === 'source') {
           expect(condition).toBe('resolved_company_id.is.null,resolved_company_id.eq.' + companyId)
@@ -43,7 +48,7 @@ beforeEach(() => {
           // PostgREST or=(and(col.op.value,...),and(...)): a row matches if one group matches.
           const groups = [...condition.matchAll(/and\(([^()]*)\)/g)].map(([, body]) =>
             body.split(',').map((part) => {
-              const [, column, op, value] = /^([a-z_]+)\.(gte|lte|lt|gt)\.(.+)$/.exec(part) ?? []
+              const [, column, op, value] = /^([a-z_]+)\.(gte|lte|lt|gt|neq|not\.is)\.(.+)$/.exec(part) ?? []
               expect(column, part).toBeTruthy()
               return { column, op, value }
             }),
@@ -51,7 +56,13 @@ beforeEach(() => {
           expect(groups.map((g) => g.map(({ column, op, value }) => `${column}.${op}.${value}`).join(','))
             .map((g) => `and(${g})`).join(',')).toBe(condition)
           const test = (cell: unknown, op: string, value: string) => {
+            // PostgREST: not.is.null is the only null test; neq never matches a null cell.
+            if (op === 'not.is') {
+              expect(value).toBe('null')
+              return cell !== null && cell !== undefined
+            }
             if (cell === null || cell === undefined) return false
+            if (op === 'neq') return String(cell) !== value
             const left = String(cell)
             const time = /T/.test(value)
             const [a, b] = time ? [Date.parse(left), Date.parse(value)] : [left, value]
@@ -415,4 +426,54 @@ it('keeps an unavailable contract source distinct from zero terminations', async
   const result = await readActivityMetrics('A', period)
   expect(result[terminations]).toBeNull()
   expect(result).toHaveProperty(terminations)
+})
+
+// Ägarbeslut 2026-12-21: en uppsägning eller ånger görs av kund eller leverantör.
+// Ett avvisat avtal eller ett avbrutet kundflöde (status cancelled utan ångerbegäran)
+// räknas i stället som avvisat eller avbrutet. Fälten motsvarar vad
+// gridex_register_customer_lifecycle_decision_v1 och gridex_archive_customer_v1 skriver.
+const rejectedOrCancelled = 'Avvisade och avbrutna avtal'
+
+it('räknar avvisade och avbrutna avtal separat och aldrig som uppsägningar', async () => {
+  tables.customer_contracts = [
+    // Avvisad ansökan (decision rejected): cancelled, rejected_reason, ingen ånger.
+    contract('r1', 'nekad', {
+      status: 'cancelled', termination_reason: 'other', rejected_reason: 'Kreditprövning', status_reason_code: 'rejected',
+      termination_notice_date: '2027-03-05',
+    }),
+    // Avbrutet kundflöde (decision cancelled).
+    contract('r2', 'avbruten', {
+      status: 'cancelled', termination_reason: 'customer_request', status_reason_code: 'cancelled', termination_notice_date: period.from,
+    }),
+    // Arkiverad kund: avtalsprocessen avbröts administrativt.
+    contract('r3', 'arkiverad', { status: 'cancelled', termination_reason: 'other', rejected_reason: 'Arkiverad', termination_notice_date: period.to }),
+    // Ånger: cancelled men med ångerbegäran räknas som uppsägning.
+    contract('w1', 'anger', {
+      status: 'cancelled', termination_reason: 'customer_withdrawal', status_reason_code: 'cancelled_by_customer',
+      withdrawal_requested_at: '2027-03-08T10:00:00Z', termination_notice_date: '2027-03-08',
+    }),
+    // Kundens uppsägning (avtalet löper ännu) och avslut vid flytt.
+    contract('t1', 'kund', { termination_notice_date: '2027-03-09' }),
+    contract('t2', 'flytt', { status: 'terminated', termination_reason: 'move_out', termination_notice_date: '2027-03-10' }),
+    // Avvisad utanför perioden.
+    contract('r4', 'sen', { status: 'cancelled', rejected_reason: 'Nekad', termination_notice_date: '2027-04-01' }),
+    contract('r5', 'tidig', { status: 'cancelled', rejected_reason: 'Nekad', termination_notice_date: '2027-02-28' }),
+    // Annat bolag räknas aldrig, varken avvisat eller ånger.
+    { ...contract('b1', 'nekad', { status: 'cancelled', rejected_reason: 'Nekad', termination_notice_date: '2027-03-05' }), company_id: 'B' },
+    { ...contract('b2', 'anger', { status: 'cancelled', withdrawal_requested_at: period.start, termination_notice_date: period.from }), company_id: 'B' },
+  ]
+  const result = await readActivityMetrics('A', period)
+  expect(result[terminations]).toBe(3)
+  expect(result[rejectedOrCancelled]).toBe(3)
+  expect(select.mock.calls.every(([id]) => id === 'A')).toBe(true)
+  expect((await readActivityMetrics('B', period))).toMatchObject({ [terminations]: 1, [rejectedOrCancelled]: 1 })
+})
+
+it('håller ett otillgängligt avtalsunderlag skilt från noll avvisade avtal', async () => {
+  tables.customer_contracts = [contract('r1', 'a', { status: 'cancelled', termination_notice_date: period.from })]
+  expect((await readActivityMetrics('A', period))[rejectedOrCancelled]).toBe(1)
+  failure = 'customer_contracts'
+  const result = await readActivityMetrics('A', period)
+  expect(result[rejectedOrCancelled]).toBeNull()
+  expect(result[terminations]).toBeNull()
 })
