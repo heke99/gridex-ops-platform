@@ -18,6 +18,7 @@ function from(table: string) {
   let columns = '*'
   let single = false
   let limit: number | null = null
+  let offset: number | null = null
   const run = async () => {
     const db = port.db as PGlite
     const params: unknown[] = []
@@ -37,7 +38,8 @@ function from(table: string) {
       await db.query(`UPDATE public.${table} SET ${sets}${where ? ` WHERE ${where}` : ''}`, params)
       return { data: null, error: null }
     }
-    const rows = (await db.query<Row>(`SELECT ${columns} FROM public.${table}${where ? ` WHERE ${where}` : ''}${limit ? ` LIMIT ${limit}` : ''}`, params)).rows
+    const page = offset === null ? '' : ` ORDER BY read_at DESC, id OFFSET ${offset}`
+    const rows = (await db.query<Row>(`SELECT ${columns} FROM public.${table}${where ? ` WHERE ${where}` : ''}${page}${limit ? ` LIMIT ${limit}` : ''}`, params)).rows
     const json = JSON.parse(JSON.stringify(rows)) as Row[]
     return { data: single ? json[0] ?? null : json, error: null }
   }
@@ -50,6 +52,7 @@ function from(table: string) {
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
+    range: (a: number, b: number) => { offset = a; limit = b - a + 1; return q },
     maybeSingle: () => { single = true; return run() },
     then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => run().then(resolve, reject),
   }
@@ -72,7 +75,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { MeteringValueRow } from '@/lib/cis/types'
-import { attachMeteringReportTimes, meteringValuesCsv, recordMeteringReportTime } from '@/lib/admin/meteringReportTimes'
+import { attachMeteringReportTimes, listCompanyMeteringValuesForExport, meteringValuesCsv, recordMeteringReportTime } from '@/lib/admin/meteringReportTimes'
 import { MeteringValuesTable } from '@/app/admin/metering/_components'
 import { GET } from '@/app/admin/metering/export/route'
 import MeteringBusinessView from '@/components/admin/customers/MeteringBusinessView'
@@ -84,6 +87,17 @@ const access = vi.hoisted(() => ({ permission: vi.fn(), scope: vi.fn(), list: vi
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: access.permission }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: access.scope }))
 vi.mock('@/lib/cis/db', () => ({ listAllMeteringValues: access.list }))
+const guard = vi.hoisted(() => ({ value: { userId: '', companyId: '' }, permissions: ['metering.write'] }))
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async (required: string[]) => {
+  if (!required.every(p => guard.permissions.includes(p))) throw new Error('Forbidden')
+  return guard.value
+} }))
+vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (companyId: string, g: { companyId: string }) => {
+  if (companyId !== g.companyId) throw new Error('Du saknar behörighet för valt bolag.')
+  return companyId
+} }))
+import { recordMeteringReportTimeAction } from '@/app/admin/metering/report-time-actions'
 
 const db = () => port.db as PGlite
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -101,8 +115,12 @@ beforeAll(async () => {
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
     CREATE TABLE public.metering_values (id uuid PRIMARY KEY, company_id uuid, read_at timestamptz, created_at timestamptz DEFAULT now());
     GRANT SELECT ON public.metering_values TO service_role;
+    CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY, company_id uuid NOT NULL, source_ediel_message_id uuid, source_transaction_reference text);
+    CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
+      entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
   `)
-  await db().exec(readFileSync('supabase/migrations/20261222200300_metering_value_report_times.sql', 'utf8'))
+  for (const file of ['20261222200300_metering_value_report_times', '20261222200600_metering_report_time_transaction_link'])
+    await db().exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO metering_values (id, company_id, read_at) VALUES ($1,$2,$5),($3,$4,$5),($6,$2,$5)`, [valueA, A, valueB, B, measured, valueA2])
   await recordMeteringReportTime({ companyId: A, meteringValueId: valueA, reportedAt: measured, source: 'nätägarens rapportlogg',
@@ -159,14 +177,15 @@ describe('PROV.A29 rapportögonblick i vy och export', () => {
   it('ordinarie export läser bolagets mätvärden och rapporttider genom behörighet och valt bolag', async () => {
     access.permission.mockResolvedValue({ userId: actor })
     access.scope.mockResolvedValue({ companyId: A })
-    access.list.mockResolvedValue([row(valueA), row(valueA2)])
     const response = await GET()
     expect(access.permission).toHaveBeenCalledWith('metering.read')
-    expect(access.list).toHaveBeenCalledWith({ query: '', companyId: A })
+    // Exporten läser själv bolagets alla mätvärden sida för sida, inte listan med 200 rader.
+    expect(access.list).not.toHaveBeenCalled()
     expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8')
     const lines = (await response.text()).replace(/^\ufeff/, '').split('\r\n')
-    expect(lines[1].split(';').slice(9)).toEqual([measured, '2027-07-01 12:00', 'nätägarens rapportlogg', 'RAPP-2027-07-01-1'])
-    expect(lines[2].split(';').slice(9)).toEqual(['', '', '', ''])
+    expect(lines[1].split(';')[0]).toBe(valueA)
+    expect(lines[1].split(';').slice(9)).toEqual(['2027-07-01T11:00:00+0100', '2027-07-01 12:00', 'nätägarens rapportlogg', 'RAPP-2027-07-01-1'])
+    expect(lines[2].split(';').slice(0, 1).concat(lines[2].split(';').slice(9))).toEqual([valueA2, '', '', '', ''])
     access.scope.mockResolvedValue({ companyId: null })
     expect((await GET()).status).toBe(400)
   })
@@ -204,5 +223,53 @@ describe('PROV.A29 rapporttid i bolagets ordinarie vy', () => {
     const html = view(await attachMeteringReportTimes(A, [row(valueB)]))
     expect(html).toContain('Rapporttid saknas')
     expect(html).not.toContain('rapportlogg B')
+  })
+})
+
+describe('PROV.A29 full export, exportlänk och registrering', () => {
+  const many = Array.from({ length: 250 }, (_, i) => id(1000 + i))
+  beforeAll(async () => {
+    await db().query(`INSERT INTO metering_values (id, company_id, read_at)
+      SELECT u.id, $2, timestamptz '2027-06-01T00:00:00Z' - make_interval(mins => u.n::int) FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, n)`, [many, A])
+  })
+  it('exporten tar med alla bolagets mätvärden över 200, i fast ordning och utan annat bolag', async () => {
+    access.permission.mockResolvedValue({ userId: actor })
+    access.scope.mockResolvedValue({ companyId: A })
+    const lines = (await (await GET()).text()).replace(/^\ufeff/, '').split('\r\n').filter(Boolean)
+    const ids = lines.slice(1).map(line => line.split(';')[0])
+    expect(ids).toHaveLength(252)
+    expect(new Set(ids).size).toBe(252)
+    expect(ids).not.toContain(valueB)
+    const paged = await listCompanyMeteringValuesForExport(A, 100)
+    expect(paged.map(value => value.id)).toEqual(ids)
+    // Rapporttiden läses även för mätvärden efter de första 200.
+    await recordMeteringReportTime({ companyId: A, meteringValueId: many[249], reportedAt: '2027-06-01T02:00:00+02:00', source: 'nätägarens rapportlogg',
+      sourceReference: 'RAPP-250', actorUserId: actor })
+    const withReports = await attachMeteringReportTimes(A, paged)
+    expect(withReports.find(value => value.id === many[249])?.report_time?.source_reference).toBe('RAPP-250')
+  })
+  it('bolagets vy har länken till den fullständiga exporten', () => {
+    const html = renderToStaticMarkup(createElement(MeteringBusinessView, { requests: [], values: [row(valueA)], query: '', businessData: { customers: [], sites: [], meters: [] } as never }))
+    expect(html).toContain('href="/admin/metering/export"')
+    expect(html).toContain('Exportera alla mätvärden med rapporttid (CSV)')
+  })
+  it('registreras genom åtgärden med behörighet, bolagsprövning och revisionsrad', async () => {
+    const form = (company: string, valueId: string) => { const data = new FormData(); for (const [k, v] of Object.entries({ company_id: company,
+      metering_value_id: valueId, reported_at: '2027-06-01T01:00:00+02:00', source: 'nätägarens rapportlogg', source_reference: 'RAPP-A' })) data.set(k, v); return data }
+    guard.value = { userId: actor, companyId: A }
+    await recordMeteringReportTimeAction(form(A, many[0]))
+    expect((await attachMeteringReportTimes(A, [row(many[0])]))[0].report_time).toEqual({ reported_at: '2027-06-01T01:00:00+02:00',
+      source: 'nätägarens rapportlogg', source_reference: 'RAPP-A' })
+    expect((await db().query(`SELECT actor_user_id, new_values->>'meteringValueId' value FROM audit_logs WHERE entity_type = 'metering_value_report_time'
+      AND new_values->>'sourceReference' = 'RAPP-A'`)).rows).toEqual([{ actor_user_id: actor, value: many[0] }])
+    // Annat bolags mätvärde och annat bolag än användarens.
+    await expect(recordMeteringReportTimeAction(form(A, valueB))).rejects.toThrow('metering_report_time_value_not_in_company')
+    await expect(recordMeteringReportTimeAction(form(B, valueB))).rejects.toThrow('Du saknar behörighet för valt bolag.')
+    guard.permissions = ['metering.read']
+    await expect(recordMeteringReportTimeAction(form(A, many[1]))).rejects.toThrow('Forbidden')
+    guard.permissions = ['metering.write']
+    const both = new FormData(); for (const [k, v] of Object.entries({ company_id: A, metering_value_id: many[2], transaction_reference: 'LI-1',
+      reported_at: '2027-06-01T01:00:00+02:00', source: 'logg', source_reference: 'X' })) both.set(k, v)
+    await expect(recordMeteringReportTimeAction(both)).rejects.toThrow('Välj ett mätvärde eller ange en mottagen transaktion.')
   })
 })

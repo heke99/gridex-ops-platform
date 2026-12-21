@@ -4,6 +4,7 @@ import { isPlatformAdminContext } from '@/lib/admin/guards'
 import { canOpenCustomerDetail, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import MeteringRequalificationForm from './MeteringRequalificationForm'
+import MeteringReportTimeForm from '@/components/admin/customers/MeteringReportTimeForm'
 import { attachMeteringReportTimes } from '@/lib/admin/meteringReportTimes'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 // app/admin/metering/page.tsx
@@ -64,6 +65,14 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
    </AdminDisclosurePanel>
  ) : null
 
+ // PROV.A29/R18: the separate report instant is recorded by users with metering.write.
+ const canRecordReportTime = isPlatformAdmin || hasPermissionRequirement(context.permissions, { allOf: ['metering.write'] })
+ const reportTimePanel = (rows: typeof values) => canRecordReportTime ? (
+   <AdminDisclosurePanel id="metering-report-time" title="Registrera rapporttid" className="mx-4 my-4 rounded-2xl border border-slate-200 bg-white p-4">
+     <MeteringReportTimeForm companyId={companyId} values={rows} />
+   </AdminDisclosurePanel>
+ ) : null
+
  if (!isPlatformAdmin) {
    // PROV.A29: the tenant view also reads the report instant within the same company.
    const [businessData, reportedValues] = await Promise.all([
@@ -72,7 +81,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
      }),
      attachMeteringReportTimes(companyId, values),
    ])
-   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{requalificationPanel}</div>
+   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{reportTimePanel(reportedValues)}{requalificationPanel}</div>
  }
 
  const customerCardIds = await readMeteringCustomerCardIds(companyId, requests.slice(0, METERING_REQUEST_ROW_LIMIT).map(row => row.customer_id))
@@ -97,6 +106,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  </section>
 
  <MeteringValuesTable values={reportedValues} />
+ {reportTimePanel(reportedValues)}
  {requalificationPanel}
  </div>
  </div>
