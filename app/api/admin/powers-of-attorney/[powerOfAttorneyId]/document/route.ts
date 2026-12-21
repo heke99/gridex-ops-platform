@@ -1,3 +1,4 @@
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest } from 'next/server'
 import { requireAdminApiAccess, jsonError } from '@/lib/admin/apiGuards'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
@@ -20,6 +21,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pow
   if (error) return internalApiError({ context: 'poa-document-read', error, code: 'poa_document_read_failed', message: 'Fullmakten kunde inte hämtas.' })
   if (!data?.company_id || !data.customer_id) return jsonError('Fullmakten hittades inte.', 404)
   try { await assertCompanyAccessForGuard(data.company_id, guard) } catch { return jsonError('Saknar behörighet till fullmakten.', 403) }
+  // R19. The signed power of attorney shows name and personal number and cannot be masked.
+  if (await protectedCustomerAccess({ companyId: data.company_id, actorUserId: guard.userId, customerId: data.customer_id,
+    subject: 'power_of_attorney' }) === 'denied') return jsonError(RESTRICTED_CUSTOMER_MESSAGE, 403)
   try {
     const document = await ensurePoaPdfArchive({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
     const disposition = request.nextUrl.searchParams.get('download') === '1' ? 'attachment' : 'inline'

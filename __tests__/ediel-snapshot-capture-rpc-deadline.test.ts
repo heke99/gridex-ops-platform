@@ -125,4 +125,22 @@ describe('capture-only snapshot RPCs use the server-bounded write deadline', () 
       fromDate: '2026-01-01', toDate: '2026-02-01' }, route as never)).rejects.toThrow('ai_list_source_history_read_unconfirmed')
     expect(seen.aborted).toBe(false)
   }, 15_000)
+
+  // r443: R19. The list has no field for the grid company's id, so nothing is read or exported.
+  it('AI list origination stops for a customer that only an authorised handler may handle', async () => {
+    const route = { environment: 'test', senderEdielId: 'S', receiverEdielId: 'N', route: { id: 'route-1' }, routeRuntime: { route_profile_id: 'profile-1' } }
+    io.party.mockResolvedValue({ environment: 'test', technicalSender: 'S', technicalReceiver: 'N', communicationRouteId: 'route-1', routeProfileId: 'profile-1' })
+    const tables: string[] = []
+    io.from.mockImplementation((table: string) => {
+      tables.push(table)
+      const result = { data: { id: 'site-1', grid_owner_id: null, protected_identity: true }, error: null }
+      const query = { select: () => query, eq: () => query, abortSignal: () => ({ maybeSingle: async () => result }) }
+      return query
+    })
+    const seen = snapshotRepliesAfter(1, () => ({ data: { status: 'authorized', decision: { purpose: 'ediel_list_export' } }, error: null }))
+    await expect(loadAiListOriginBasis({ companyId: C, actorUserId: R, intentId: M, environment: 'test', customerId: R, siteId: 'site-1',
+      fromDate: '2026-01-01', toDate: '2026-02-01' }, route as never)).rejects.toThrow('ai_list_authorised_handler_required')
+    expect(tables).toEqual(['customer_sites'])
+    expect(seen.aborted).toBeNull()
+  })
 })

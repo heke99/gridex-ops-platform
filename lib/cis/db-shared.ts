@@ -1,6 +1,7 @@
 import type {QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { selectProtectedGridIdentity, type ProtectedIdentityRow } from '@/lib/ediel/prodat/protectedGridIdentity'
 import type {
   CommunicationRouteRow,
   GridOwnerDataRequestRow,
@@ -107,11 +108,11 @@ function preferPrimaryContact(contacts: CustomerContactRow[]): CustomerContactRo
   )
 }
 
-async function getCustomerRow(customerId:string,companyId?:string):Promise<CustomerRow|null>{
+async function getCustomerRow(customerId:string,companyId?:string):Promise<{row:CustomerRow|null;protection:ProtectedIdentityRow[]}>{
  let q=supabaseService.from('customers').select('*').eq('id',customerId)
  if(companyId)q=q.eq('company_id',companyId)
  const {data,error}=await q.maybeSingle();if(error)throw error
- if(!data)return null
+ if(!data)return {row:null,protection:[]}
  // G2-SKYDDAD-ID: skyddad folkbokföring läses ur sin egen källa (samma bolag och kund);
  // PRODAT-identiteten väljs i resolveSwedishProdatCustomerIdentity.
  const row=data as CustomerRow&{company_id:string}
@@ -122,15 +123,15 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<Custo
    limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
  }
  const query = tenantDb(row.company_id).from('customer_protected_identities')
-   .select('grid_owner_customer_id,birth_date,revoked_at') as ProtectionQuery
- const protection = await query.eq('customer_id', row.id).is('revoked_at', null).limit(2)
+   .select('grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id') as ProtectionQuery
+ // One row for the protection and one per bound metering point.
+ const protection = await query.eq('customer_id', row.id).is('revoked_at', null).limit(500)
  if (protection.error) throw protection.error
  const active = protection.data
- if (!Array.isArray(active) || active.some(entry => entry?.revoked_at !== null)) {
+ if (!Array.isArray(active) || active.length >= 500 || active.some(entry => entry?.revoked_at !== null)) {
    throw new Error('customer_protected_identity_read_invalid')
  }
- if (active.length > 1) throw new Error('customer_protected_identity_ambiguous')
- return active.length ? { ...row, protected_identity: active[0] } as CustomerRow : row
+ return { row, protection: active as ProtectedIdentityRow[] }
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)
@@ -252,7 +253,7 @@ export async function getCustomerExportContext(params: {
     const { assertEdielTenantActor } = await import('@/lib/ediel/services/authorization')
     await assertEdielTenantActor({ companyId: scopedCompanyId, actorUserId: scopedActorUserId, permissionAnyOf: ['communication.write', 'ediel_testing.write'] })
   }
-  const [customer, contacts, site, meteringPoint, contract] = await Promise.all([
+  const [customerRead, contacts, site, meteringPoint, contract] = await Promise.all([
     getCustomerRow(params.customerId,scopedCompanyId),
     getCustomerContacts(params.customerId,scopedCompanyId),
     getSite(params.siteId,scopedCompanyId),
@@ -264,6 +265,11 @@ export async function getCustomerExportContext(params: {
     }),
   ])
 
+  // R19. The grid company's id is read for this metering point and its own grid company only.
+  const protectedIdentity = selectProtectedGridIdentity(customerRead.protection, {
+    gridOwnerId: meteringPoint?.grid_owner_id, meteringPointId: meteringPoint?.id })
+  const customer = customerRead.row && protectedIdentity
+    ? { ...customerRead.row, protected_identity: protectedIdentity } as CustomerRow : customerRead.row
   const tenant = resolveTenantConsistency({
     customer,
     site,
@@ -283,7 +289,8 @@ export async function getCustomerExportContext(params: {
     ? await readCustomerLifeEventExportProjection({ companyId: tenant.companyId, customerId: customer.id, actorUserId: scopedActorUserId, asOf: params.asOf ?? params.edielStructure?.periodStart })
     : null
 
-  const customerMasterdata=params.requireCustomerMasterdata&&scopedCompanyId&&scopedActorUserId&&customer?await prepareCustomerMasterdataSource({companyId:scopedCompanyId,customerId:customer.id,actorUserId:scopedActorUserId,asOf:params.asOf??params.edielStructure?.periodStart,environment:params.environment??params.edielStructure?.environment}):undefined
+  // The ordinary name, number and address are not copied into a new preparation for a protected customer.
+  const customerMasterdata=params.requireCustomerMasterdata&&!protectedIdentity&&scopedCompanyId&&scopedActorUserId&&customer?await prepareCustomerMasterdataSource({companyId:scopedCompanyId,customerId:customer.id,actorUserId:scopedActorUserId,asOf:params.asOf??params.edielStructure?.periodStart,environment:params.environment??params.edielStructure?.environment}):undefined
   return {
     ...(customerMasterdata?{customerMasterdata}:{}),
     ...(qualifiedStructure?{qualifiedStructure}:{}),
@@ -302,6 +309,16 @@ export function buildCustomerIdentityPayload(
   context: CustomerExportContext
 ): Record<string, unknown> {
   const customer = context.customer
+  // R19. Grid requests, outbound requests and partner exports are stored and shown
+  // to ordinary staff. A protected customer is identified there by the own number only.
+  if (customer && 'protected_identity' in customer && customer.protected_identity) {
+    return {
+      tenant: { company_id: context.companyId, issues: context.tenantIssues },
+      customer: { id: customer.id, customer_type: customer.customer_type ?? null, status: customer.status ?? null,
+        customer_number: customer.customer_number ?? null, restricted: true },
+      primary_contact: null,
+    }
+  }
   const primaryContact = preferPrimaryContact(context.contacts)
 
   return {
@@ -346,12 +363,14 @@ export function buildCustomerIdentityPayload(
 }
 
 export function buildSitePayload(site: CustomerSiteRow | null): Record<string, unknown> {
+  // R19. The register of protected customers sets this flag on every site of the customer.
+  const restricted = (site as { protected_identity?: boolean | null } | null)?.protected_identity === true
   return {
     site: site
       ? {
           id: site.id,
           customer_id: site.customer_id,
-          site_name: site.site_name,
+          site_name: restricted ? null : site.site_name,
           facility_id: site.facility_id ?? null,
           site_type: site.site_type,
           status: site.status,
@@ -361,10 +380,10 @@ export function buildSitePayload(site: CustomerSiteRow | null): Record<string, u
           annual_consumption_kwh: site.annual_consumption_kwh ?? null,
           current_supplier_name: site.current_supplier_name ?? null,
           current_supplier_org_number: site.current_supplier_org_number ?? null,
-          street: site.street ?? null,
-          care_of: site.care_of ?? null,
-          postal_code: site.postal_code ?? null,
-          city: site.city ?? null,
+          street: restricted ? null : site.street ?? null,
+          care_of: restricted ? null : site.care_of ?? null,
+          postal_code: restricted ? null : site.postal_code ?? null,
+          city: restricted ? null : site.city ?? null,
           country: site.country,
         }
       : null,

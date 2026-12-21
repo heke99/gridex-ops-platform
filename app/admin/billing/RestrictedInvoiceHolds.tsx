@@ -27,8 +27,8 @@ export default function RestrictedInvoiceHolds(props: {
     <section className="rounded-2xl border border-amber-200 bg-white p-5 text-sm shadow-sm" aria-labelledby="restricted-invoices-heading">
       <h2 id="restricted-invoices-heading" className="font-semibold text-slate-950">{INVOICE_RESTRICTED_REVIEW_LABEL} ({holds.length})</h2>
       <p className="mt-1 text-slate-600">
-        Fakturorna omfattas av en begränsning av behandling (GDPR art. 18) och ingår inte i fakturafiler eller utskick.
-        När begränsningen hävts eller ett undantag för fakturaexport dokumenterats kan fakturan släppas och exporteras separat.
+        Kunden omfattas av en begränsning av behandling (GDPR art. 18) eller hanteras av en behörig handläggare.
+        Fakturorna ingår inte i fakturafiler eller utskick. När spärren upphört kan fakturan släppas och exporteras separat.
       </p>
       <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
         {holds.map((hold) => (

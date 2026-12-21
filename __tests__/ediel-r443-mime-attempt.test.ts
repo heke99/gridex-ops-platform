@@ -228,6 +228,23 @@ it.each(['active','activated','unavailable','clear'])('rechecks ordinary custome
   expect(provider).toHaveBeenCalledTimes(fault==='clear'?1:0)
 })
 
+// R19. Z13, Z18 and the AI list carry the ordinary number and name but have no masterdata context.
+it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear'],['AI','active'],['AI','clear']] as const)('holds a queued %s for a protected customer: %s', async (code, fault) => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  protection.mockReset().mockResolvedValue(fault === 'active' ? {data:[{}]} : fault === 'unavailable' ? {data:null,error:{}} : {data:[],error:null})
+  av07.fence.mockReset()
+  const raw_payload = `UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+M'LIN+1'NAD+UD+199001011239:SE2:260++X'UNT+5+1'UNZ+1+I'`
+  const row = { id:'m',company_id:'a',customer_id:'customer',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+    ...(code === 'AI' ? {message_standard:'ai_list',message_family:'AI_LIST',message_code:'AI',raw_payload:'AI;synthetic'}
+      : {message_standard:'edifact',message_family:'PRODAT',message_code:code,raw_payload}) }
+  const sent = sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'})
+  if (fault === 'clear') await expect(sent).rejects.not.toThrow('prodat_protected_identity_source_required')
+  else await expect(sent).rejects.toThrow('prodat_protected_identity_source_required')
+  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
+  expect(av07.fence).not.toHaveBeenCalled()
+})
+
 describe('E48 outbound attempt names', () => {
   afterEach(() => { vi.useRealTimers() })
   it.each(['edi', 'xml'] as const)('survives MIME sanitisation and retries in the same instant for %s', extension => {

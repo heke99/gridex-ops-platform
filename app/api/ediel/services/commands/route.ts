@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import {NextRequest,NextResponse} from 'next/server'
 import {ZodError} from 'zod'
 import {requireAdminApiAccess} from '@/lib/admin/apiGuards'
@@ -23,7 +24,7 @@ export async function POST(request:NextRequest){
  }
 }
 
-export async function GET(request:NextRequest){
+export const GET = withProtectedCustomerMask(async function GET(request:NextRequest){
  const resource={resourceType:'ediel_service_assignment',resourceId:request.nextUrl.searchParams.get('assignmentId'),operation:'read'} as const
  const access=await requireAdminApiAccess(['metering.read'],{denialAudit:async()=>resource})
  if(access.response)return access.response
@@ -37,4 +38,4 @@ export async function GET(request:NextRequest){
   await logAccessDenied({...resource,actorUserId:access.guard.userId,companyId:access.guard.companyId,reason:accessDenialReason(error)})
   return NextResponse.json({error:'Uppdraget kunde inte auktoriseras eller läsas.'},{status:403,headers})
  }
-}
+})

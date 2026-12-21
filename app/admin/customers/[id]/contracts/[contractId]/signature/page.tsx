@@ -1,3 +1,5 @@
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
+import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
 import Link from 'next/link'
@@ -149,6 +151,9 @@ export default async function ContractSignatureAdminPage({
   const access = await requireAdminPageAccess({ anyOf: ['contracts.write', 'contracts.read'] })
   const { companyId } = await loadCustomerTenantContext(customerId, access)
   await assertContractTenant({ companyId, customerId, contractId })
+  if (await protectedCustomerAccess({ companyId, actorUserId: access.userId, customerId, subject: 'document' }) === 'denied') {
+    return <RestrictedCustomerNotice title="Avtalet är begränsat" backHref="/admin/customers" backLabel="← Till kundlistan" />
+  }
   const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
 
   const [{ data: customer, error: customerError }, { data: contract, error: contractError }, { data: requests, error: requestError }] =

@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
+import { protectedCustomerIds } from "@/lib/customers/protectedIdentity";
 import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -357,7 +358,7 @@ export async function findMatchingCustomersByColumn(params: {
   try {
     let query = supabaseService
       .from("customers")
-      .select("id, customer_number, full_name, company_name, email, phone")
+      .select("id, customer_number")
       .eq("company_id", params.companyId)
       .limit(5);
 
@@ -378,7 +379,7 @@ export async function findMatchingCustomersByColumn(params: {
       severity: params.severity,
       customerId: typeof row.id === "string" ? row.id : null,
       matchType: params.column,
-      message: `${params.label} matchar kund ${String(row.customer_number ?? row.full_name ?? row.company_name ?? row.email ?? row.id)} i detta bolag.`,
+      message: `${params.label} matchar kund ${String(row.customer_number ?? row.id)} i detta bolag.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
@@ -524,7 +525,7 @@ export async function findIntakeIdentityDuplicateMatches(
       orgNumber: params.orgNumber,
       email: params.email,
       phone: params.phone,
-      select: "id, customer_number, full_name, company_name, email, phone",
+      select: "id, customer_number",
     });
 
     return decision.candidates.map((candidate) => {
@@ -535,13 +536,28 @@ export async function findIntakeIdentityDuplicateMatches(
         severity: presentation.severity,
         customerId: typeof row.id === "string" ? row.id : null,
         matchType: presentation.matchType,
-        message: `${presentation.label} matchar kund ${String(row.customer_number ?? row.full_name ?? row.company_name ?? row.email ?? row.id)} i detta bolag.`,
+        message: `${presentation.label} matchar kund ${String(row.customer_number ?? row.id)} i detta bolag.`,
       } satisfies IntakeDuplicateMatch;
     });
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
     throw error;
   }
+}
+
+/**
+ * R19. A name, e-mail or phone number must not tell staff that a protected customer exists.
+ * A number that would create the same customer twice still stops, without saying who it is.
+ */
+async function withoutProtectedCustomers(companyId: string, matches: IntakeDuplicateMatch[]): Promise<IntakeDuplicateMatch[]> {
+  if (!matches.some((match) => match.customerId)) return matches;
+  const hidden = await protectedCustomerIds(companyId);
+  return matches.flatMap((match) => {
+    if (!match.customerId || !hidden.has(match.customerId)) return [match];
+    if (match.severity !== "critical") return [];
+    return [{ field: match.field, severity: match.severity, matchType: match.matchType, customerId: null,
+      message: "Uppgiften finns redan i bolaget. Kontakta behörig handläggare." }];
+  });
 }
 
 export async function findIntakeDuplicateMatches(
@@ -576,12 +592,12 @@ export async function findIntakeDuplicateMatches(
     meterPointId: params.meterPointId,
   });
 
-  const matches = [
+  const matches = await withoutProtectedCustomers(params.companyId, [
     ...personOrOrgMatches.flat(),
     ...nameMatches,
     ...siteMatches,
     ...pointMatches,
-  ];
+  ]);
 
   const unique = new Map<string, IntakeDuplicateMatch>();
   for (const match of matches) {

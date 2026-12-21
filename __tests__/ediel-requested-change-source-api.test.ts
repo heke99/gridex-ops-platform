@@ -1,6 +1,11 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {NextRequest,NextResponse} from 'next/server'
 const io=vi.hoisted(()=>({access:vi.fn(),archive:vi.fn(),read:vi.fn(),bytes:vi.fn(),review:vi.fn()}))
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('@/lib/admin/apiGuards',()=>({requireAdminApiAccess:io.access}))
 vi.mock('@/lib/ediel/production/requestedChangeIntake',()=>({REQUESTED_CHANGE_SOURCE_MAX_BYTES:8*1024*1024,archiveRequestedChangeSource:io.archive,readRequestedChangeArtifact:io.read,readRequestedChangeArtifactBytes:io.bytes,reviewRequestedChangeArtifact:io.review}))
 import {POST as archive} from '@/app/api/ediel/requested-change-sources/route'

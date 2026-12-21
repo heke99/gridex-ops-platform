@@ -210,6 +210,7 @@ describe('r443 grupp om 32: inga anrop till RPC:er som main saknar', () => {
     const multi = execSync(`grep -rPzo "\\.rpc\\(\\s*\\n\\s*['\\"][a-z0-9_]+['\\"]" lib app components scripts --include=*.ts --include=*.tsx || true`, { encoding: 'utf8' })
     for (const match of multi.split('\0')) { const name = /['"]([a-z0-9_]+)['"]/.exec(match)?.[1]; if (name) names.add(name) }
     const sources = fs.readFileSync('supabase/schema.sql', 'utf8') + RESOLVERS
+      + fs.readdirSync('supabase/migrations').filter((file) => file > '20261222').map((file) => fs.readFileSync(`supabase/migrations/${file}`, 'utf8')).join('\n')
     const missing = [...names].filter((name) => !new RegExp(`FUNCTION (public\\.)?"?${name}"?\\(`).test(sources))
     expect(missing).toEqual([])
   }, 60_000)

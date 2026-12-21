@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
@@ -125,7 +126,7 @@ async function requireIntentId(params: Props['params']) {
   return id.toLowerCase()
 }
 
-export async function GET(_request: NextRequest, { params }: Props) {
+export const GET = withProtectedCustomerMask(async function GET(_request: NextRequest, { params }: Props) {
   try {
     const access = await requireAdminApiAccess([permission])
     if (access.response) return withoutCache(access.response)
@@ -167,7 +168,7 @@ export async function GET(_request: NextRequest, { params }: Props) {
   } catch (error) {
     return routeFailure(error, 'read')
   }
-}
+})
 
 export async function POST(request: NextRequest, { params }: Props) {
   try {

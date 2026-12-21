@@ -1,3 +1,4 @@
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
@@ -71,6 +72,8 @@ export default async function ContractSigningPage({
   params: Promise<{ token: string }>
   searchParams?: Promise<{ error?: string }>
 }) {
+  // The holder of the personal link reads the agreement about themselves.
+  showsCustomersOwnData()
   const { token } = await params
   const errorParam = (searchParams ? await searchParams : {}).error
   const signError = errorParam === 'not_signed'

@@ -445,6 +445,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'customers.protected_identity.manage',
+    label: 'Hantera skyddad folkbokföring',
+    description: 'Kan registrera och följa kunder med skyddad folkbokföring och läsa nätföretagets kund-id. Ges till ett fåtal namngivna personer, aldrig till en roll.',
+    area: 'Kunder',
+    risk: 'high',
+  },
+  {
     key: 'customers.restriction.execute',
     label: 'Begränsa behandling av kunduppgifter (GDPR art. 18)',
     description: 'Handläggare, kundtjänstchef och administratörer tillämpar, omprövar och häver begränsning av behandling med dokumenterat beslut och underrättelse före hävning.',

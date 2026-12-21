@@ -607,6 +607,9 @@
     "20261223330000_ediel_certificate_renewal_cases.sql": "9513401cfe6321f55be8c81d18bdb24c7f6130a407cac78f0f9d84cb2f74368d",
     "20261223340000_ediel_held_packaging_contrl_release.sql": "d65488d2137a7073d3d2bdb1398f1ab14633b8a16471e4c60fdc03ae74370cd0",
     "20261223400000_ediel_grant_revocation_legal_time.sql": "ed79baaee211028c9e6e37eeea03ebcc640518041305cb82c95a8825a741e53e",
-    "20261223400100_manual_mail_attachment_decisions.sql": "d384b83a2e576fecb44b70df0726f8213aec39be6721238e4f0c0fa978b63e16"
+    "20261223400100_manual_mail_attachment_decisions.sql": "d384b83a2e576fecb44b70df0726f8213aec39be6721238e4f0c0fa978b63e16",
+    "20261223500000_customer_protected_identity_grid_binding.sql": "6cdf0b27a5ea9e75de493abf21af2804859456193560552f44cf0f98346d5894",
+    "20261223510000_ediel_e66_av10_peak_decision.sql": "aaa388adfe1b49ae59b381d421dedd0ca7fcd57c631455bd5b12a7e99efde263",
+    "20261223520000_protected_customer_read_and_partner_hold.sql": "fe03330720c5881b2ec7db630e57f70d375b32d8a89f20eff9f96eca90f873a0"
   }
 }

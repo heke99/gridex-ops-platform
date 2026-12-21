@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   apiErrorResponse,
@@ -15,7 +16,7 @@ import { internalApiError } from '@/lib/http/apiError'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   const customerId = request.nextUrl.searchParams.get('customerId')
 
   if (!customerId) {
@@ -73,4 +74,4 @@ export async function GET(request: NextRequest) {
     switchRequests,
     documentAuditLogs,
   })
-}
+})

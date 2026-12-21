@@ -436,8 +436,8 @@
    "expected": "error_page",
    "evidence": [
     "app/admin/billing/invoices/[id]/page.tsx:78#const companyId = scope.companyId",
-    "app/admin/billing/invoices/[id]/page.tsx:80#const detail = await getInvoiceReviewDetail({ companyId, inv",
-    "app/admin/billing/invoices/[id]/page.tsx:102#invoice.company_id === companyId && detail.item.company_id ="
+    "app/admin/billing/invoices/[id]/page.tsx:86#const detail = await getInvoiceReviewDetail({ companyId, inv",
+    "app/admin/billing/invoices/[id]/page.tsx:108#invoice.company_id === companyId && detail.item.company_id ="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -630,7 +630,7 @@
    "expected": "not_found_page",
    "evidence": [
     "app/admin/customer-cases/[caseId]/page.tsx:32#const context = await requireAdminPageKeyAccess('support.cas",
-    "app/admin/customer-cases/[caseId]/page.tsx:38#const supportCase = await getCustomerCaseById(caseId, scope.",
+    "app/admin/customer-cases/[caseId]/page.tsx:39#let supportCase = await getCustomerCaseById(caseId, scope.",
     "app/admin/customer-cases/[caseId]/page.tsx:39#if (!supportCase || supportCase.id !== caseId || supportCase"
    ],
    "coverage": "COVERED",
@@ -1020,7 +1020,7 @@
    "evidence": [
     "app/api/ediel/messages/[messageId]/transport-copy/route.ts:12#const access = await requireAdminApiAccess(['communication.r",
     "app/api/ediel/messages/[messageId]/transport-copy/route.ts:20#const scope = { companyId: access.guard.companyId, actorUser",
-    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:44#return NextResponse.json({ error: 'Transportkopian kunde int"
+    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:49#return NextResponse.json({ error: 'Transportkopian kunde int"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1482,9 +1482,9 @@
    "table": "invoice_export_items",
    "expected": "deny_500",
    "evidence": [
-    "app/api/internal/invoices/[id]/provider-status/route.ts:24#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:26#const companyId = await requireAdminReadableCompany(access.g",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:27#const { data: item, error } = await supabaseService.from('in"
+    "app/api/internal/invoices/[id]/provider-status/route.ts:28#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:30#const companyId = await requireAdminReadableCompany(access.g",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:31#const { data: item, error } = await supabaseService.from('in"
    ],
    "coverage": "COVERED",
    "tests": [

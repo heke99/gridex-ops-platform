@@ -16,6 +16,11 @@ const SITE = '00000000-0000-4000-8000-0000000000c4'
 const COMPLETION = '00000000-0000-4000-8000-0000000000c5'
 const io = vi.hoisted(() => ({ platform: false, reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }> }))
 
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async () => ({ userId: 'handler', email: 'handler@example.invalid', roles: ['operator'], isAdmin: true,

@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { InvoiceCorrectionSourceChanged, readInvoiceCorrectionPreparation } from '@/lib/billing/invoiceCorrectionPreparation'
@@ -10,7 +11,7 @@ type Props = { params: Promise<{ id: string }> }
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const headers = { 'Cache-Control': 'no-store' }
 
-export async function GET(request: NextRequest, { params }: Props) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest, { params }: Props) {
   try {
     const access = await requireAdminApiAccess(['billing_underlay.export'])
     if (access.response) {
@@ -54,4 +55,4 @@ export async function GET(request: NextRequest, { params }: Props) {
     response.headers.set('Cache-Control', 'no-store')
     return response
   }
-}
+})
