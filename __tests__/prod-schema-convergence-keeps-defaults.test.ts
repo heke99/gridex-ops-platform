@@ -1,6 +1,8 @@
 // r443: prod-konvergens behåller produktionens standardvärden
-// 20261221400300 får aldrig ta bort ett standardvärde i produktion: befintliga
-// skrivvägar (t.ex. TGT-testdataupserten utan data_key, kundnummer) förlitar sig på dem.
+// 20261221400300 tar inte bort produktionens standardvärden som befintliga skrivvägar
+// förlitar sig på (t.ex. TGT-testdataupserten utan data_key). Enda undantaget är
+// customers.customer_number: prods gridex_generate_customer_number()-default fylls före
+// BEFORE-triggern och hindrar mains per-bolagsnumrering (customers_assign_customer_number).
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, it } from 'vitest'
@@ -20,10 +22,36 @@ function migrationWith(labels: string[]) {
 }
 
 describe('prod-konvergens av kolumner behåller standardvärden', () => {
-  it('innehåller ingen DROP DEFAULT och räknar 98 poster', () => {
-    expect(sql).not.toMatch(/ALTER COLUMN \w+ DROP DEFAULT/)
-    expect(itemLines).toHaveLength(98)
-    expect(sql).toContain('col-exact=98')
+  it('tar bara bort standardvärdet för customers.customer_number och räknar 99 poster', () => {
+    expect(sql.match(/ALTER COLUMN \w+ DROP DEFAULT/g)).toEqual(['ALTER COLUMN customer_number DROP DEFAULT'])
+    expect(itemLines).toHaveLength(99)
+    expect(sql).toContain('col-exact=99')
+  })
+
+  it('customer_number: prods default tas bort så att per-bolagstriggern numrerar; funktionen behålls', async () => {
+    const db = new PGlite()
+    try {
+      await db.exec(`create sequence public.customer_number_seq;
+        create function public.gridex_generate_customer_number() returns text language plpgsql as $f$
+        begin return 'K' || lpad(nextval('public.customer_number_seq')::text, 8, '0'); end $f$;
+        create function public.gridex_next_customer_number(p uuid) returns text language sql as $f$ select 'B-' || left(p::text, 4) $f$;
+        create table public.customers (id serial primary key, company_id uuid not null,
+          customer_number text default public.gridex_generate_customer_number());
+        create function public.assign_nr() returns trigger language plpgsql as $f$
+        begin if new.customer_number is null or btrim(new.customer_number) = '' then
+          new.customer_number := public.gridex_next_customer_number(new.company_id); end if; return new; end $f$;
+        create trigger customers_assign_customer_number before insert on public.customers
+          for each row execute function public.assign_nr();`)
+      const nr = async () => (await db.query<{ n: string }>(`insert into public.customers (company_id)
+        values ('abcd0000-0000-4000-8000-000000000000') returning customer_number as n`)).rows[0].n
+      expect(await nr()).toBe('K00000001')
+      await db.exec(migrationWith(['public.customers.customer_number']))
+      expect(await nr()).toBe('B-abcd')
+      expect((await db.query(`select 1 from pg_proc where proname='gridex_generate_customer_number'`)).rows).toHaveLength(1)
+      await db.exec(migrationWith(['public.customers.customer_number']))
+    } finally {
+      await db.close()
+    }
   })
 
   it('sätter NOT NULL på ediel_tgt_test_data.data_key men behåller portal_payload, så upserten utan data_key fungerar', async () => {

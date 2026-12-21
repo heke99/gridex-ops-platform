@@ -571,7 +571,7 @@
     "20261221400000_prod_schema_convergence_policies.sql": "aca930dc61977197298d24007f0e73e35096bb9f696864258120b9a0b16a8b54",
     "20261221400100_prod_schema_convergence_grants.sql": "bf5e64eb8f2bc8bcf4368656f3b332ed93b6fad839636eae170aba3a477dc441",
     "20261221400200_prod_schema_convergence_constraints.sql": "bcf1bf920a29c7d018c474ed15b1bc5c93d7501025cda6bba1e55c9d5bb1c15c",
-    "20261221400300_prod_schema_convergence_columns.sql": "343cb15912e9c72c4d0d17f92dbdfac328d6155a6572149f835c434a37d6fbf7",
+    "20261221400300_prod_schema_convergence_columns.sql": "3c0d9db29392171ee0bdaa63a032b42e5ddf6e972758826bc0fa4ba412f36789",
     "20261221400400_prod_schema_convergence_functions.sql": "fad95ddfcbd9d7da6a783cbfd98135ac507c1c1a7fb1ea4a615e36fbe1fae464",
     "20261221500000_ediel_t26_channel_audit.sql": "d2fce4ca2f10e9b5151384c2b558ee028958ace1bed1e05f0f3dac5e668ae0aa",
     "20261221500100_customer_contract_termination_notice_received_at.sql": "c29051fd7bc073906e03c79832bdf58a8b7414a73b53a81998369f7e175a13b1"
