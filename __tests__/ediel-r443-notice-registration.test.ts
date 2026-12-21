@@ -32,16 +32,19 @@ async function page() {
   return renderToStaticMarkup(await LagkravPage({ searchParams: Promise.resolve({}) }))
 }
 function notice() {
-  // 00.05 söndag. Det verkliga beslutet kan t.ex. ha fattats 23.50 lördag.
-  // Varken faktisk beslutstid eller verifierad leverans finns i denna uppgift.
-  const registeredAt = '2027-01-03T00:05:00+01:00'
-  const plan = planGridTerminationNotice(registeredAt)!
+  // R10: leverantören sade upp uttagsavtalet 23.50 lördag; registreringen skedde 00.10 söndag.
+  // Fristen följer uppsägningsdagen. Ingen verifierad mottagningsväg finns i uppgiften.
+  const terminatedAt = '2027-01-02T23:50:00+01:00'
+  const registeredAt = '2027-01-03T00:10:00+01:00'
+  const plan = planGridTerminationNotice(terminatedAt)!
   return {
-    id: 'notice-1', task_type: 'grid_termination_notice', status: 'open', priority: 'high',
-    title: 'Anmäl uppsägningen till nätföretaget i dag', customer_id: 'customer-1',
-    due_at: plan.dueAt, metadata: { ...plan, registeredAt, anchor: 'UPPSAGNING_REGISTRERAD',
-      anchorAt: registeredAt, createdBy: 'termination_grid_notice', sourceEvent: 'terminated',
-      customerId: 'customer-1', contractId: 'contract-1' },
+    id: 'notice-1', task_type: 'grid_termination_notice', status: 'open', priority: 'urgent',
+    title: 'Anmäl leverantörens uppsägning till systemansvarig i dag – mottagningsvägen är inte verifierad', customer_id: 'customer-1',
+    due_at: plan.dueAt, metadata: { ...plan, terminatedAt, registeredAt, anchor: 'UPPSAGNING_GJORD',
+      anchorAt: terminatedAt, createdBy: 'supplier_termination_withdrawal', sourceEvent: 'supplier_termination_withdrawal',
+      customerId: 'customer-1', contractId: 'contract-1', meteringPointId: 'point-1', meteringPointReference: '735999999999990001',
+      gridOwnerId: 'owner-1', gridOwnerEdielId: '10001', gridOwnerName: 'Syntetisk nätägare',
+      channelStatus: 'unverified', escalatedAt: registeredAt, escalationReasons: ['channel_unverified'], externalCode: null },
   }
 }
 beforeEach(() => {
@@ -96,28 +99,37 @@ it('visar manuella kvittofält med skrivrätt och prövar kundkort separat', asy
   expect(io.send).not.toHaveBeenCalled()
 })
 
-it('skiljer faktisk uppsägning från intern bevakning efter svensk midnatt', async () => {
+it('R10/R20 visar uppsägningstid, registreringstid, systemansvarig och eskalerad kanalstatus', async () => {
   const row = notice()
-  expect(row.due_at).toBe('2027-01-03T22:59:59.999Z')
+  expect(row.due_at).toBe('2027-01-02T22:59:59.999Z')
   const html = await page()
-  expect(html).toContain('Registrerad i systemet ' + formatAdminDateTime(row.metadata.registeredAt))
-  expect(html).toContain('Intern frist ' + formatAdminDateTime(row.due_at))
+  expect(html).toContain('Uppsägning gjord</dt><dd>' + formatAdminDateTime(row.metadata.terminatedAt))
+  expect(html).toContain('Registrerad i systemet</dt><dd>' + formatAdminDateTime(row.metadata.registeredAt))
+  expect(html).toContain('Frist</dt><dd>' + formatAdminDateTime(row.due_at))
+  expect(html).toContain('Syntetisk nätägare · Ediel-ID 10001')
+  expect(html).toContain('735999999999990001')
+  expect(html).toContain('Mottagningsvägen är inte verifierad · eskalerad ' + formatAdminDateTime(row.metadata.escalatedAt))
+  expect(html).toContain('brådskande')
   expect(html).toContain('samma dag som leverantören säger upp avtalet')
+  expect(html).toContain('inte från registreringen')
   expect(html).toContain('Eskalera genast')
-  expect(html).toContain('leveransbevis')
-  expect(html).not.toContain('e-post till nätföretaget')
+  expect(html).not.toContain('Z08H')
 })
 
-it('visar osäker tid, prioritet och möjliga tidsval, utan att förväxla prioritet med en överträdelse', async () => {
+it('visar möjliga tidsval och mottagarfält, och erbjuder inget kvitto för en äldre uppgift utan uppsägningstid', async () => {
   io.write.mockResolvedValue(true)
-  io.limit.mockResolvedValueOnce({ data: [{ ...notice(), metadata: null, due_at: null, priority: 'urgent' }] })
   const html = await page()
-  expect(html).toContain('brådskande')
-  expect(html).toContain('Intern frist uppgift saknas')
-  expect(html).not.toContain('fristen har passerat')
+  expect(html).toContain('name="recipient_ediel_id"')
   expect(html).toContain('name="offset"')
   expect(html).toContain('value="60"')
   expect(html).toContain('value="120"')
+  io.limit.mockResolvedValueOnce({ data: [{ ...notice(), metadata: null, due_at: null, priority: 'high' }] })
+  const legacy = await page()
+  expect(legacy).toContain('Uppsägningstid saknas')
+  expect(legacy).toContain('Frist</dt><dd>uppgift saknas')
+  expect(legacy).toContain('Nätägare saknas · Ediel-ID saknas')
+  expect(legacy).not.toContain('<form')
+  expect(legacy).not.toContain('fristen har passerat')
 })
 
 it('presenterar inte tomma köer som resultat av ett läsfel', async () => {
@@ -130,7 +142,7 @@ it('presenterar inte tomma köer som resultat av ett läsfel', async () => {
 function receipt(offset = '') {
   const data = new FormData()
   for (const [key, value] of Object.entries({
-    task_id: taskId, channel: 'prov', receipt_reference: 'ref', notified_at: '2027-10-31T02:30', offset,
+    task_id: taskId, channel: 'prov', receipt_reference: 'ref', recipient_ediel_id: '10001', notified_at: '2027-10-31T02:30', offset,
   })) data.set(key, value)
   return registerGridTerminationNoticeReceiptAction(data)
 }
@@ -138,15 +150,17 @@ function receipt(offset = '') {
 it.each([
   ['120', '00:30', true, 'notice-within'],
   ['60', '01:30', false, 'notice-after'],
-] as const)('sparar korrekt UTC för offset %s och återger bara den interna jämförelsen', async (offset, time, onTime, code) => {
+] as const)('sparar korrekt UTC och mottagare för offset %s och återger jämförelsen mot uppsägningsdagen', async (offset, time, onTime, code) => {
   io.rpc.mockResolvedValue({ data: { taskId, contractId: 'contract', onTime }, error: null })
   await expect(receipt(offset)).rejects.toThrow('status=ok&message=' + code)
   expect(io.eq).toHaveBeenCalledWith('company_id', companyId)
-  expect(io.rpc).toHaveBeenCalledWith('gridex_complete_termination_grid_notice_v1', expect.objectContaining({
+  expect(io.rpc).toHaveBeenCalledWith('gridex_complete_termination_grid_notice_v2', expect.objectContaining({
     p_company_id: companyId, p_task_id: taskId, p_actor_user_id: 'operator', p_notified_at: '2027-10-31T' + time + ':00.000Z',
+    p_recipient_ediel_id: '10001',
   }))
+  expect(io.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ recipientEdielId: '10001' }) }))
   const html = renderToStaticMarkup(await LagkravPage({ searchParams: Promise.resolve({ status: 'ok', message: code }) }))
-  expect(html).toContain(onTime ? 'inom den interna fristen' : 'efter den interna fristen')
+  expect(html).toContain(onTime ? 'samma svenska kalenderdag som uppsägningen' : 'markerad som sen')
   expect(io.send).not.toHaveBeenCalled()
 })
 
@@ -156,6 +170,28 @@ it('nekar fel bolagsbehörighet och ospecificerad dubbel timme före skrivning',
   await expect(receipt()).rejects.toThrow('Välj sommartid eller vintertid')
   expect(io.rpc).not.toHaveBeenCalled()
   expect(io.audit).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['termination_notice_wrong_recipient', 'Mottagaren är inte uppgiftens systemansvariga'],
+  ['termination_notice_internal_queue', 'Ett internt köbesked är inget leveransbevis'],
+  ['termination_notice_recipient_unknown', 'Systemansvarig saknar Ediel-ID'],
+  ['termination_notice_before_termination', 'Anmälningstiden ligger före uppsägningstiden'],
+] as const)('R10/R20 visar databasens avslag %s och loggar inget kvitto', async (code, text) => {
+  io.rpc.mockResolvedValue({ data: null, error: { message: code } })
+  const redirected = await receipt('60').then(() => '', (error: Error) => error.message)
+  expect(redirected).toContain('status=error&message=' + text)
+  expect(io.audit).not.toHaveBeenCalled()
+  const message = redirected.split('message=')[1]
+  const html = renderToStaticMarkup(await LagkravPage({ searchParams: Promise.resolve({ status: 'error', message }) }))
+  expect(html).toContain(text)
+})
+
+it('kräver mottagare före skrivning', async () => {
+  const data = new FormData()
+  for (const [key, value] of Object.entries({ task_id: taskId, channel: 'prov', receipt_reference: 'ref', notified_at: '2027-01-02T23:59' })) data.set(key, value)
+  await expect(registerGridTerminationNoticeReceiptAction(data)).rejects.toThrow('Ange mottagare, kanal och kvittoreferens.')
+  expect(io.rpc).not.toHaveBeenCalled()
 })
 
 it('återger inte gamla påståenden om rätt tid från en länk', async () => {

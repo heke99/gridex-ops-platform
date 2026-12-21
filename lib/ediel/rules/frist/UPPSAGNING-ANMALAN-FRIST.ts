@@ -1,11 +1,13 @@
 // Anmälan av uppsägning till nätföretaget (G2-UPPSAGNING-2027, rättningsplanen steg 3).
 // Uppgiften och bevakningen i lib/customer-contracts/terminationGridNotice.ts kör regeln.
 // Regeln är data; utvärderaren `frist` i utvarderare/frist.ts kör den.
-// Fakta: anmaldAt (när anmälan till nätföretaget gjordes, med kvitto) och
-// kontrolleradAt (bevakningens tid). Ankaret (`at`) är när uppsägningen
-// registrerades i OPS. Langd 0 kalenderdagar = samma dag (Stockholm), utan helgflytt:
-// lagen säger samma dag. Kanal och format saknas (L27-01), så ingen Ediel-sändning sker;
-// läget är manuell enligt Svk37 (manuell rutin med kvitto och tidsstämpel).
+// Fakta: anmaldAt (när anmälan till systemansvarig gjordes, med kvitto) och
+// kontrolleradAt (bevakningens tid). Ankaret (`at`) är när leverantören faktiskt sade
+// upp avtalet i uttagspunkten (R44.3 J03, T26, B.Q28), inte när uppsägningen
+// registrerades i OPS; registreringstiden sparas separat. Langd 0 kalenderdagar =
+// samma dag (Stockholm), utan helgflytt: lagen säger samma dag. Kanal och format saknas
+// (L27-01), så ingen Ediel-sändning sker och ingen Z-kod (inte Z08H) väljs; läget är
+// manuell enligt Svk37 (manuell rutin med kvitto och tidsstämpel).
 import { defineRule } from '../defineRule'
 
 export default defineRule({
@@ -13,7 +15,7 @@ export default defineRule({
   namn: 'Anmälan av uppsägning samma dag',
   beskrivning:
     'Från 2027-01-01 ska en elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt anmäla uppsägningen samma dag (elmarknadslagen 12 kap. 12 §).',
-  gor: 'Räknar fram när anmälan senast ska vara gjord, räknat från när uppsägningen registrerades, och avgör om anmälan gjordes i tid, saknas efter fristen eller fortfarande kan göras.',
+  gor: 'Räknar fram när anmälan senast ska vara gjord, räknat från när leverantören sade upp avtalet, och avgör om anmälan gjordes i tid, saknas efter fristen eller fortfarande kan göras.',
   kategori: 'frist',
   steg: 'bevakning',
   scope: {
@@ -36,8 +38,8 @@ export default defineRule({
       params: {
         langd: 0,
         enhet: 'kalenderdagar',
-        ankare: 'UPPSAGNING_REGISTRERAD',
-        ankareSakerhet: 'HÄRLEDD',
+        ankare: 'UPPSAGNING_GJORD',
+        ankareSakerhet: 'KÄLLA',
       },
       sakerhet: 'KÄLLA',
       kalla: {

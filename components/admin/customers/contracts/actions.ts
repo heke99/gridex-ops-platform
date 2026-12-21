@@ -55,7 +55,8 @@ import {
 } from '@/lib/pricing/commercialModel'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
-import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { currentStockholmCalendarDate, stockholmDateTimeInputToUtc, strictIsoDate } from '@/lib/time/stockholm'
+import { SUPPLIER_TERMINATION_WITHDRAWAL_EVENT } from '@/lib/customer-contracts/terminationGridNotice'
 
 function manualContractVatRate(formData: FormData, contract?: CustomerContractRow): number | null {
   // Bound or frozen commercial terms keep their authoritative historic rate.
@@ -390,6 +391,33 @@ export async function logContractEventAction(formData: FormData) {
   const { companyId } = await loadCustomerTenantContext(customerId, guard)
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
+  if (eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
+    // J03/T26: leverantörens uppsägning kräver faktisk tid med klockslag (svensk tid).
+    // Registreringstiden sätts av servern och hålls separat från uppsägningstiden.
+    const terminatedAtInput = getString(formData, 'terminated_at')
+    if (!terminatedAtInput) throw new Error('Ange när leverantören sade upp avtalet (datum och klockslag).')
+    const terminatedAt = stockholmDateTimeInputToUtc(terminatedAtInput, getString(formData, 'terminated_at_offset') || null)
+    const supplyEndOn = getString(formData, 'supply_end_on')
+    if (supplyEndOn) strictIsoDate(supplyEndOn, 'Leveransens slutdag')
+    try {
+      await addCustomerContractEvent({
+        companyId,
+        customerContractId,
+        customerId,
+        eventType,
+        note,
+        happenedAt: terminatedAt,
+        metadata: supplyEndOn ? { supply_end_on: supplyEndOn } : null,
+        actorUserId: user.id,
+      })
+    } catch (error) {
+      throw new Error(supplierTerminationMessage(error))
+    }
+    revalidatePath(`/admin/customers/${customerId}`)
+    revalidatePath('/admin/operations/lagkrav')
+    return
+  }
+
   await addCustomerContractEvent({
     companyId,
     customerContractId,
@@ -401,6 +429,20 @@ export async function logContractEventAction(formData: FormData) {
   })
 
   revalidatePath(`/admin/customers/${customerId}`)
+}
+
+const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = [
+  ['supplier_termination_requires_withdrawal_contract', 'Leverantörens uppsägning enligt anmälningskravet gäller bara avtal om uttag (förbrukning).'],
+  ['supplier_termination_metering_point_required', 'Avtalet saknar mätpunkt i bolaget. Koppla uttagspunkten innan uppsägningen registreras.'],
+  ['supplier_termination_already_recorded', 'En annan uppsägningstid är redan registrerad för avtalet. Kontrollera den befintliga uppgiften.'],
+  ['supplier_termination_after_registration', 'Uppsägningstiden kan inte ligga efter registreringen.'],
+  ['supplier_termination_contract_not_in_company', 'Kundavtalet hittades inte för valt bolag.'],
+]
+
+function supplierTerminationMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : ''
+  return SUPPLIER_TERMINATION_MESSAGES.find(([code]) => text.includes(code))?.[1]
+    ?? 'Uppsägningen kunde inte registreras. Kontrollera avtalet och försök igen.'
 }
 
 export async function createContractFromOfferAction(formData: FormData) {

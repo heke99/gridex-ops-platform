@@ -18,7 +18,9 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Steg 8 rest: UTILTS-MOTT-203-UNIK (G2-UTILTS-DOKID-UNIK) och PRODAT- och UTILTS-MOTT-208-FEL-MOTTAGARE (E-FEL-MOTTAGARE-208).
 // DB176, U-K-132-1-13. E98 får en ny period 2026-10-01 för energiprodukternas tecken.
 // Endast regelns 14 förklaringar och 18 parameterutdata ändras i körningen.
-const FACIT = 'f92896cb1600711ecc0f195551d892cdd42b6beb3c0f672608aff19b0357ab8f'
+// T26/J03: UPPSAGNING-ANMALAN-FRIST ankras i den faktiska uppsägningen (UPPSAGNING_GJORD, KÄLLA);
+// endast regelns förklaringar och parametrarna ankare och ankareSakerhet ändras i körningen.
+const FACIT = '33ed9b87be79cd5926863f58ee4ebb8e74c0abbbe3116559fc1ce06eb85046b0'
 
 type Korning = {
   hash: string

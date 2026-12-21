@@ -954,6 +954,9 @@ export function EditContractForm({
               <option value="termination_notice_received">
                 Uppsägning mottagen
               </option>
+              <option value="supplier_termination_withdrawal">
+                Leverantören sade upp uttagsavtalet
+              </option>
               <option value="terminated">Avslutat</option>
               <option value="cancelled">Avbrutet</option>
             </select>
@@ -968,6 +971,39 @@ export function EditContractForm({
             />
           </Field>
         </div>
+
+        <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-3 md:grid-cols-3">
+          <legend className="px-1 text-sm font-semibold text-slate-800">
+            Leverantörens uppsägning av uttagsavtal
+          </legend>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
+            Anmälan till systemansvarig ska göras samma dag och följs upp under Lagkrav.
+          </p>
+          <Field label="Uppsägningstid (svensk tid)">
+            <input
+              type="datetime-local"
+              name="terminated_at"
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+          <Field label="Tidsval när klockslaget inträffar två gånger">
+            <select name="terminated_at_offset" defaultValue="" className={inputClassName()}>
+              <option value="">Automatiskt för entydig tid</option>
+              <option value="120">Sommartid (UTC+2)</option>
+              <option value="60">Vintertid (UTC+1)</option>
+            </select>
+          </Field>
+          <Field label="Leveransens slutdag (valfri)">
+            <input
+              type="date"
+              name="supply_end_on"
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+        </fieldset>
 
         <Field label="Notering">
           <textarea
