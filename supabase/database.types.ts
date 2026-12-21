@@ -19905,6 +19905,7 @@ export type Database = {
           tenant_communication_snapshot_sha256: string | null
           tenant_legal_party_snapshot: Json
           termination_notice_date: string | null
+          termination_notice_received_at: string | null
           termination_reason: string | null
           terms_signed_version: string | null
           terms_version: string | null
@@ -20040,6 +20041,7 @@ export type Database = {
           tenant_communication_snapshot_sha256?: string | null
           tenant_legal_party_snapshot?: Json
           termination_notice_date?: string | null
+          termination_notice_received_at?: string | null
           termination_reason?: string | null
           terms_signed_version?: string | null
           terms_version?: string | null
@@ -20175,6 +20177,7 @@ export type Database = {
           tenant_communication_snapshot_sha256?: string | null
           tenant_legal_party_snapshot?: Json
           termination_notice_date?: string | null
+          termination_notice_received_at?: string | null
           termination_reason?: string | null
           terms_signed_version?: string | null
           terms_version?: string | null

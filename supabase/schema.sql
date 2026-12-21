@@ -7075,6 +7075,7 @@ CREATE TABLE public.customer_contracts (
     withdrawal_information_sent_at timestamp with time zone,
     withdrawal_deadline_at timestamp with time zone,
     billing_blocked_by_case_id uuid,
+    termination_notice_received_at timestamp with time zone,
     CONSTRAINT customer_contracts_billing_identity_check CHECK (((billing_eligible_at IS NULL) OR ((contract_price_snapshot_id IS NOT NULL) AND (contract_product_version_id IS NOT NULL) AND (contract_publication_version_id IS NOT NULL) AND (price_area_used = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])) AND (NULLIF(snapshot_hash, ''::text) IS NOT NULL)))),
     CONSTRAINT customer_contracts_contract_type_check CHECK ((contract_type = ANY (ARRAY['fixed'::text, 'variable'::text, 'variable_spot'::text, 'variable_monthly'::text, 'variable_hourly'::text, 'variable_quarterly'::text, 'hourly_spot'::text, 'spot'::text, 'portfolio'::text, 'mixed'::text, 'manual_override'::text]))),
     CONSTRAINT customer_contracts_energy_direction_check CHECK ((energy_direction = ANY (ARRAY['consumption'::text, 'production'::text]))),
@@ -7090,6 +7091,12 @@ CREATE TABLE public.customer_contracts (
 --
 
 COMMENT ON COLUMN public.customer_contracts.energy_direction IS 'Canonical economic direction. Production uses credit/self-billing and must not create ordinary consumption supply/invoice flows.';
+
+--
+-- Name: COLUMN customer_contracts.termination_notice_received_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.customer_contracts.termination_notice_received_at IS 'First instant a customer termination notice (termination_notice_received) was recorded. Set only by gridex_record_customer_contract_event_v1; archiving or other closes never set it.';
 
 --
 -- Name: customer_supply_periods; Type: TABLE; Schema: public; Owner: -
@@ -75656,6 +75663,13 @@ BEGIN
     grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at
   ) VALUES (p_grid_owner_id, p_channel_type, v_address, v_evidence, p_actor_user_id, now())
   RETURNING * INTO approved;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, actor_type, entity_type, entity_id, action, new_values, metadata)
+  VALUES (NULL, p_actor_user_id, 'user', 'grid_owner_termination_notice_channel', approved.id::text,
+          'grid_owner_termination_notice_channel.approved', to_jsonb(approved),
+          jsonb_build_object('decision', 'approve', 'grid_owner_id', approved.grid_owner_id,
+            'channel_id', approved.id, 'channel_type', approved.channel_type, 'address', approved.address,
+            'evidence_reference', approved.evidence_reference, 'decided_at', approved.approved_at,
+            'decision_basis', 'agarbeslut-2026-12-21'));
   RETURN jsonb_build_object('result', 'created', 'channel', to_jsonb(approved));
 END;
 $_$;
@@ -129518,6 +129532,7 @@ begin
     set termination_notice_date = case
           when v_notice_override then v_notice_date
           else coalesce(termination_notice_date, v_notice_date) end,
+        termination_notice_received_at = coalesce(termination_notice_received_at, p_happened_at),
         ended_at = case when v_contract.status in ('terminated', 'cancelled', 'expired')
           then ended_at else coalesce(p_derived_ends_at, ended_at) end,
         updated_by = p_actor_user_id,
@@ -136776,6 +136791,14 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'termination_notice_channel_not_found' USING ERRCODE = 'P0002';
   END IF;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, actor_type, entity_type, entity_id, action, old_values, new_values, metadata)
+  VALUES (NULL, p_actor_user_id, 'user', 'grid_owner_termination_notice_channel', revoked.id::text,
+          'grid_owner_termination_notice_channel.revoked',
+          to_jsonb(revoked) || jsonb_build_object('revoked_at', NULL, 'revoked_by', NULL), to_jsonb(revoked),
+          jsonb_build_object('decision', 'revoke', 'grid_owner_id', revoked.grid_owner_id,
+            'channel_id', revoked.id, 'channel_type', revoked.channel_type, 'address', revoked.address,
+            'evidence_reference', revoked.evidence_reference, 'decided_at', revoked.revoked_at,
+            'decision_basis', 'agarbeslut-2026-12-21'));
   RETURN to_jsonb(revoked);
 END;
 $$;
