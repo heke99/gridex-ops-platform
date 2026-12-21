@@ -13,7 +13,7 @@ async function openRecords(companyId: string, customerId: string, kind: string):
   return (data ?? []) as RecordRow[]
 }
 
-async function isConsumer(companyId: string, customerId: string): Promise<boolean> {
+export async function isConsumer(companyId: string, customerId: string): Promise<boolean> {
   const { data, error } = await scopedSelect(companyId, 'customers', 'customer_type')
     .eq('id', customerId).maybeSingle()
   if (error) throw error
@@ -66,4 +66,11 @@ export async function socialServicesGaps(companyId: string, customerId: string, 
   // Mandat v1 saknar oberoende bevis för betalningsuppmaningen och
   // samtidig expediering. Uppgifterna på underrättelsen kan inte styrka sig själva.
   return ['betalningsuppmaning_ej_styrkt']
+}
+
+/** C01/C05: ärendet för samma omständighet är den enda öppna underrättelsens betalningsuppmaning. */
+export async function openNoticeMatter(companyId: string, customerId: string): Promise<string | null> {
+  const rows = await openRecords(companyId, customerId, 'social_services_notice')
+  const reference = rows.length === 1 ? rows[0].details?.paymentDemandReference : null
+  return typeof reference === 'string' && reference.trim() ? reference : null
 }

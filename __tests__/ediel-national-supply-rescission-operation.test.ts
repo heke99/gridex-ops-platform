@@ -6,7 +6,8 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
 const noticeGaps=vi.hoisted(()=>vi.fn<typeof import('@/lib/customer-legal/gates').socialServicesGaps>())
 const scopedSelect=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/customer-legal/db',()=>({scopedSelect}))
-vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps}))
+// C01/C05 review gate is proven in ediel-r443-disconnect-review-gate.test.ts.
+vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps,isConsumer:async()=>false,openNoticeMatter:async()=>null}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import type {CreateEdielMessageInput} from '@/lib/ediel/types'

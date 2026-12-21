@@ -93,6 +93,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -128,7 +129,8 @@ async function held(on:string,missing:string){
     const response=await POST(new NextRequest('https://example.invalid/queue',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),{params:Promise.resolve({artifactId:id(31)})})
     expect(calls).toEqual(['ediel_read_supply_rescission_artifact_v1','ediel_read_supply_rescission_mandate_v1'])
     expect(response.status).toBe(409)
-    expect(await response.json()).toEqual({status:'held',missing:[missing]})
+    // C01/C05: without a current dispute review the queue is also held on that basis.
+    expect(await response.json()).toEqual({status:'held',missing:[missing,'avbrottsprovning_saknas']})
     expect(clients.route).not.toHaveBeenCalled()
     expect(clients.queue).not.toHaveBeenCalled()
   } finally {port.rpcOverride=null}

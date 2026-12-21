@@ -120,6 +120,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
   await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
@@ -170,30 +171,30 @@ describe('hävning: socialnämnden före avbrott', () => {
   }
 
   it('håller konsumentärendet tills avtal, mätpunkt och rätt uppmaning kan styrkas', async () => {
-    expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad', 'avbrottsprovning_saknas'] })
     const record = await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-1', paymentDemandSentOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avvaktan' }, actorUserId: actor })
-    expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott', 'avbrottsprovning_saknas'] })
     await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE id = $1`, [record])
-    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker'] }
+    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker', 'avbrottsprovning_saknas'] }
     expect(await mandate()).toEqual(mismatch)
     for (const [k, m] of [[id(60), point], [contract, id(61)]]) {
       await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [k, m, record])
       expect(await mandate()).toEqual(mismatch)
     }
     await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [contract, point, record])
-    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt', 'avbrottsprovning_saknas'] })
     await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-02',
       contractId: contract, meteringPointId: point,
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-2', paymentDemandSentOn: '2027-02-02', protectedCustomer: false, chosenMeasure: 'avbrott' }, actorUserId: actor })
-    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser', 'avbrottsprovning_saknas'] })
   })
 
   it('bevarar företagsmandatet men godtar inte ett annat bolags företagskund', async () => {
     expect(await mandate(biz)).toMatchObject({ status: 'authorized', companyId: A, customerId: biz })
     await db().query("UPDATE customers SET customer_type='business' WHERE id=$1", [custB])
     try {
-      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad', 'avbrottsprovning_saknas'] })
     } finally {
       await db().query("UPDATE customers SET customer_type='private' WHERE id=$1", [custB])
     }

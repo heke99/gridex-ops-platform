@@ -1,7 +1,8 @@
 import {supabaseService} from '@/lib/supabase/service'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import type {resolveCanonicalOutboundContext} from '@/lib/ediel/core/kernel'
-import {socialServicesGaps} from '@/lib/customer-legal/gates'
+import {isConsumer,openNoticeMatter,socialServicesGaps} from '@/lib/customer-legal/gates'
+import {disconnectionReviewGaps} from '@/lib/customer-legal/disconnectionReview'
 
 export type SupplyRescissionBasis=Readonly<{status:'authorized';version:1;owner:'immutable-national-supply-rescission-mandate-v1';companyId:string;actorUserId:string;environment:'test'|'production';mandateId:string;periodId:string;rulePackId:string;customerId:string;siteId:string;pointId:string;contractId:string;contractHash:string;externalPoint:string;identityAgency:'9';gridArea:string;legalActorId:string;legalSenderId:string;legalReceiverId:string;balanceResponsibleId:string;sourceHash:string;sourceGrammarHash:string;effectiveAt:string;lineItemReference:string;documentReference:string;customerIdentity:Readonly<{id:string;qualifier:'SE1'|'SE2';agency:'260'}>}>
 export type SupplyRescissionHeld={status:'held';missing:string[]}
@@ -10,7 +11,7 @@ export function isQualifiedSupplyRescissionBasis(value:unknown):value is SupplyR
 
 /** IDs select an actual native operation. Only its protected read can bind the
  * draft; the native atomic original rechecks the same scope under graph locks. */
-export async function readSupplyRescissionMandate(input:{companyId:string;actorUserId:string;mandateId:string}):Promise<SupplyRescissionBasis|SupplyRescissionHeld>{
+export async function readSupplyRescissionMandate(input:{companyId:string;actorUserId:string;mandateId:string;now?:Date}):Promise<SupplyRescissionBasis|SupplyRescissionHeld>{
  const{data,error}=await (supabaseService.rpc.bind(supabaseService) as unknown as (name:'ediel_read_supply_rescission_mandate_v1',args:{p_company_id:string;p_actor_user_id:string;p_mandate_id:string})=>PromiseLike<{data:unknown;error:unknown}>)('ediel_read_supply_rescission_mandate_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_mandate_id:input.mandateId});if(error)throw error
  if(data===null)return {status:'held',missing:['actual_current_own_supply_and_authenticated_reviewed_legal_rescission_original']}
  const b=data as Partial<SupplyRescissionBasis>,identity=b.customerIdentity,hash=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value),text=(value:unknown,max=35)=>typeof value==='string'&&value.length>0&&value.length<=max&&value===value.trim()&&!/[\x00-\x1f\x7f]/.test(value)
@@ -23,7 +24,15 @@ export async function readSupplyRescissionMandate(input:{companyId:string;actorU
  const socialGaps = await socialServicesGaps(input.companyId, b.customerId as string, {
    contractId: b.contractId as string, pointId: b.pointId as string,
  })
- if (socialGaps.length) return { status: 'held', missing: socialGaps }
+ // C01/C05: a current complaint or out-of-court resolution for the same matter blocks
+ // the queue independently of the notice gaps above. A clear review never releases it.
+ const reviewGaps = await isConsumer(input.companyId, b.customerId as string)
+   ? await disconnectionReviewGaps(input.companyId, {
+     customerId: b.customerId as string, contractId: b.contractId as string, pointId: b.pointId as string,
+     actionAt: b.effectiveAt, matter: await openNoticeMatter(input.companyId, b.customerId as string),
+   }, input.now)
+   : []
+ if (socialGaps.length || reviewGaps.length) return { status: 'held', missing: [...socialGaps, ...reviewGaps] }
  const basis=Object.freeze({...b,customerIdentity:Object.freeze({...identity})}) as SupplyRescissionBasis;qualified.add(basis);return basis
 }
 

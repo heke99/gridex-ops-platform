@@ -30,6 +30,18 @@ function validDay(value: string) {
   try { return strictIsoDate(value) === value && value >= '2026-01-01' } catch { return false }
 }
 
+// C01/C05. The complaint and the out-of-court resolution, and the exception for each,
+// are assessed separately. Either one still active blocks on its own.
+export function disputeExceptions(facts: Pick<ConsumerReview, 'complaint' | 'resolution'
+  | 'complaintAbuseEstablished' | 'resolutionAbuseEstablished'>) {
+  return {
+    complaintClear: facts.complaint === 'none' || facts.complaint === 'answered'
+      || (facts.complaint === 'unanswered' && facts.complaintAbuseEstablished === true),
+    resolutionClear: facts.resolution === 'none' || facts.resolution === 'closed'
+      || (facts.resolution === 'pending' && facts.resolutionAbuseEstablished === true),
+  }
+}
+
 // C01–08. Internal triage only. An expired period never authorizes an action.
 export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerReview | null) {
   const change = '2027-01-01'
@@ -40,10 +52,7 @@ export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerRev
     || !keys.every(key => present(scope[key]) && scope[key] === facts.scope?.[key])
     || !/^\d{4}$/.test(scope.municipality)) return result('basis')
 
-  const complaintClear = facts.complaint === 'none' || facts.complaint === 'answered'
-    || (facts.complaint === 'unanswered' && facts.complaintAbuseEstablished === true)
-  const resolutionClear = facts.resolution === 'none' || facts.resolution === 'closed'
-    || (facts.resolution === 'pending' && facts.resolutionAbuseEstablished === true)
+  const { complaintClear, resolutionClear } = disputeExceptions(facts)
   if (!complaintClear || !resolutionClear) return result(actionRule)
 
   const remedyRule = facts.requestedOn < change ? 'C02' : 'C06'
