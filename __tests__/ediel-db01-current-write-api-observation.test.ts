@@ -117,6 +117,13 @@ const capturedAgtScopeSchema = '06ac24eef732247727011b7ce40846effe4154097d86d160
 const capturedE73MonthSchema = '2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c'
 const capturedBindingSchema = '98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7'
 const capturedNoticePrecisionSchema = '7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d'
+const capturedE33SettlementSchema = '048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2'
+const capturedT26G03Schema = '226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131'
+const capturedConvergenceSchema = 'b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404'
+// Capture 50842471794: T26 channel audit rows (20261221500000) and termination_notice_received_at (20261221500100).
+const capturedTerminationNoticeReceivedSchema = '3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0'
+// Capture 50849171315: command-only trigger guard for termination_notice_received_at (20261221500100).
+const capturedNoticeReceivedGuardSchema = '162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546'
 const capturedR15Schema = '5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e'
 const capturedApprovalSchema = 'd29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83'
 const capturedE66SeparateSchema = '23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2'
@@ -628,7 +635,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedNoticePrecisionSchema)
+    expect(schemaSha256).toBe(capturedNoticeReceivedGuardSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -797,6 +804,11 @@ def captures():
   '7285b38cd1a8c61d8808f770638f859b2a263152',
   '67216d9fa1c2a20b9ebf32ce3e8a5f7654b64b1d',
   'd1045f03725845a1e5dccf100c72d0059b9882db',
+  'eecc320158bf02d3164a461eced88722db633e97',
+  'f0e543c523c805a850867df123106d706160f4f5',
+  'c29cf5a2edc558dd7c296bc559dba5e7f6f1fdf9',
+  '9241307cbb755513d6255b525c1c9bfd66cc144a',
+  '69c91897389068f78adcdc421bdd5c73b61d44eb',
  ):
   if revision=='historical':yield historical
   elif revision=='current':yield current
@@ -818,9 +830,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    for key,body in catalog.items():
     if prior.get(key)==body:catalog[key]=prior[key]
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32=results
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32, s33, s34, s35, s36, s37=results
  successor=ac0048c2_result
- del results[-54:]
+ del results[-59:]
  def revoke_api_truncate(body):
   # 20261214100000: anon/authenticated keep every table privilege except TRUNCATE; other grantees are untouched.
   full='SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE'
@@ -1276,6 +1288,31 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's32Modified':[key for key in changed_objects(s31,s32) if tuple(key) in s31['catalog']],
    's32WriterUnchanged':all(s31[k]==s32[k] for k in ('definitions','names','acl')) and len(s32['names'])==259,
    's32ProfileUnchanged':namespace['current_write_api_schema_profile'](s31['schema'])==namespace['current_write_api_schema_profile'](s32['schema']),
+   's33Schema':s33['schema'],
+   's33ChangedList':changed_objects(s32,s33),
+   's33Modified':[key for key in changed_objects(s32,s33) if tuple(key) in s32['catalog']],
+   's33WriterUnchanged':all(s32[k]==s33[k] for k in ('definitions','names','acl')) and len(s33['names'])==259,
+   's33ProfileUnchanged':namespace['current_write_api_schema_profile'](s32['schema'])==namespace['current_write_api_schema_profile'](s33['schema']),
+   's34Schema':s34['schema'],
+   's34ChangedList':changed_objects(s33,s34),
+   's34Modified':[key for key in changed_objects(s33,s34) if tuple(key) in s33['catalog']],
+   's34WriterUnchanged':all(s33[k]==s34[k] for k in ('definitions','names','acl')) and len(s34['names'])==259,
+   's34ProfileUnchanged':namespace['current_write_api_schema_profile'](s33['schema'])==namespace['current_write_api_schema_profile'](s34['schema']),
+   's35Schema':s35['schema'],
+   's35ChangedList':changed_objects(s34,s35),
+   's35Modified':[key for key in changed_objects(s34,s35) if tuple(key) in s34['catalog']],
+   's35WriterUnchanged':all(s34[k]==s35[k] for k in ('definitions','names','acl')) and len(s35['names'])==259,
+   's35ProfileUnchanged':namespace['current_write_api_schema_profile'](s34['schema'])==namespace['current_write_api_schema_profile'](s35['schema']),
+   's36Schema':s36['schema'],
+   's36ChangedList':changed_objects(s35,s36),
+   's36Modified':[key for key in changed_objects(s35,s36) if tuple(key) in s35['catalog']],
+   's36WriterUnchanged':all(s35[k]==s36[k] for k in ('definitions','names','acl')) and len(s36['names'])==259,
+   's36ProfileUnchanged':namespace['current_write_api_schema_profile'](s35['schema'])==namespace['current_write_api_schema_profile'](s36['schema']),
+   's37Schema':s37['schema'],
+   's37ChangedList':changed_objects(s36,s37),
+   's37Modified':[key for key in changed_objects(s36,s37) if tuple(key) in s36['catalog']],
+   's37WriterUnchanged':all(s36[k]==s37[k] for k in ('definitions','names','acl')) and len(s37['names'])==259,
+   's37ProfileUnchanged':namespace['current_write_api_schema_profile'](s36['schema'])==namespace['current_write_api_schema_profile'](s37['schema']),
    's27Schema':s27['schema'],
    's27ChangedList':changed_objects(s26,s27),
    's27Modified':[key for key in changed_objects(s26,s27) if tuple(key) in s26['catalog']],
@@ -1330,7 +1367,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -2579,6 +2616,108 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     ],
     s32WriterUnchanged: true,
     s32ProfileUnchanged: true,
+    s33Schema: capturedE33SettlementSchema,
+    s33ChangedList: [
+      ['-', 'ACL', 'SCHEMA gridex_catalog_purge'],
+      ['-', 'SCHEMA', 'gridex_catalog_purge'],
+      ['gridex_catalog_purge', 'ACL', 'FUNCTION delete_authorized_v1(p_company_id uuid)'],
+      ['gridex_catalog_purge', 'COMMENT', 'TABLE active_runs'],
+      ['gridex_catalog_purge', 'CONSTRAINT', 'active_runs active_runs_pkey'],
+      ['gridex_catalog_purge', 'FUNCTION', 'delete_authorized_v1(uuid)'],
+      ['gridex_catalog_purge', 'TABLE', 'active_runs'],
+      ['gridex_utilts_binding', 'ACL', 'FUNCTION guard_settlement_recipient_v1()'],
+      ['gridex_utilts_binding', 'ACL', 'FUNCTION settlement_recipient_review_v1(p_raw text, p_code text)'],
+      ['gridex_utilts_binding', 'FUNCTION', 'guard_settlement_recipient_v1()'],
+      ['gridex_utilts_binding', 'FUNCTION', 'settlement_recipient_review_v1(text, text)'],
+      ['public', 'ACL', 'FUNCTION gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text)'],
+      ['public', 'ACL', 'FUNCTION gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text)'],
+      ['public', 'COMMENT', 'FUNCTION gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text)'],
+      ['public', 'COMMENT', 'FUNCTION gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text)'],
+      ['public', 'FUNCTION', 'gridex_capture_portfolio_monthly_price_history()'],
+      ['public', 'FUNCTION', 'gridex_guard_portfolio_estimate_history()'],
+      ['public', 'FUNCTION', 'gridex_lock_commercial_child()'],
+      ['public', 'FUNCTION', 'gridex_prevent_locked_portfolio_price_mutation()'],
+      ['public', 'FUNCTION', 'gridex_protect_closed_contract_delete()'],
+      ['public', 'FUNCTION', 'gridex_purge_unused_company_catalog_v1(uuid, text, text)'],
+      ['public', 'FUNCTION', 'gridex_purge_unused_company_catalog_v2(uuid, text, text)'],
+      ['public', 'TRIGGER', 'ediel_ack_transaction_results settlement_recipient_ack_guard'],
+      ['public', 'TRIGGER', 'meter_reading_series settlement_recipient_series_guard'],
+    ],
+    s33Modified: [
+      ['public', 'FUNCTION', 'gridex_capture_portfolio_monthly_price_history()'],
+      ['public', 'FUNCTION', 'gridex_guard_portfolio_estimate_history()'],
+      ['public', 'FUNCTION', 'gridex_lock_commercial_child()'],
+      ['public', 'FUNCTION', 'gridex_prevent_locked_portfolio_price_mutation()'],
+      ['public', 'FUNCTION', 'gridex_protect_closed_contract_delete()'],
+    ],
+    s33WriterUnchanged: true,
+    s33ProfileUnchanged: true,
+    s34Schema: capturedT26G03Schema,
+    s34ChangedList: [
+      ['gridex_ediel_ack_replay', 'FUNCTION', 'beneficiary_series_page_filtered_v2(uuid, uuid, uuid, bigint, text, uuid, text[], timestamp with time zone, timestamp with time zone, integer, timestamp with time zone, uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text)'],
+      ['public', 'FUNCTION', 'gridex_complete_termination_grid_notice_v2(uuid, uuid, timestamp with time zone, text, text, text, uuid, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_record_supplier_termination_withdrawal_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, uuid)'],
+      ['public', 'TABLE', 'customer_contract_events'],
+    ],
+    s34Modified: [
+      ['gridex_ediel_ack_replay', 'FUNCTION', 'beneficiary_series_page_filtered_v2(uuid, uuid, uuid, bigint, text, uuid, text[], timestamp with time zone, timestamp with time zone, integer, timestamp with time zone, uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text)'],
+      ['public', 'TABLE', 'customer_contract_events'],
+    ],
+    s34WriterUnchanged: true,
+    s34ProfileUnchanged: true,
+    s35Schema: capturedConvergenceSchema,
+    s35ChangedList: [
+      ['public', 'ACL', 'FUNCTION gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid)'],
+      ['public', 'ACL', 'TABLE grid_owner_termination_notice_channels'],
+      ['public', 'CONSTRAINT', 'grid_owner_termination_notice_channels grid_owner_termination_notice_channels_pkey'],
+      ['public', 'FK CONSTRAINT', 'grid_owner_termination_notice_channels grid_owner_termination_notice_channels_grid_owner_id_fkey'],
+      ['public', 'FUNCTION', 'gridex_approve_grid_owner_termination_notice_channel_v1(uuid, text, text, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_complete_termination_grid_notice_v2(uuid, uuid, timestamp with time zone, text, text, text, uuid, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_record_supplier_termination_withdrawal_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_revoke_grid_owner_termination_notice_channel_v1(uuid, uuid, uuid)'],
+      ['public', 'INDEX', 'grid_owner_termination_notice_channels_active_uidx'],
+      ['public', 'POLICY', 'grid_owner_termination_notice_channels grid_owner_termination_notice_channels_platform_read'],
+      ['public', 'ROW SECURITY', 'grid_owner_termination_notice_channels'],
+      ['public', 'TABLE', 'grid_owner_termination_notice_channels'],
+    ],
+    s35Modified: [
+      ['public', 'FUNCTION', 'gridex_complete_termination_grid_notice_v2(uuid, uuid, timestamp with time zone, text, text, text, uuid, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_record_supplier_termination_withdrawal_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, uuid)'],
+    ],
+    s35WriterUnchanged: true,
+    s35ProfileUnchanged: true,
+    s36Schema: capturedTerminationNoticeReceivedSchema,
+    s36ChangedList: [
+      ['public', 'COMMENT', 'COLUMN customer_contracts.termination_notice_received_at'],
+      ['public', 'FUNCTION', 'gridex_approve_grid_owner_termination_notice_channel_v1(uuid, text, text, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamp with time zone, text, jsonb, uuid, timestamp with time zone, text)'],
+      ['public', 'FUNCTION', 'gridex_revoke_grid_owner_termination_notice_channel_v1(uuid, uuid, uuid)'],
+      ['public', 'TABLE', 'customer_contracts'],
+    ],
+    s36Modified: [
+      ['public', 'FUNCTION', 'gridex_approve_grid_owner_termination_notice_channel_v1(uuid, text, text, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_record_customer_contract_event_v1(uuid, uuid, uuid, text, timestamp with time zone, text, jsonb, uuid, timestamp with time zone, text)'],
+      ['public', 'FUNCTION', 'gridex_revoke_grid_owner_termination_notice_channel_v1(uuid, uuid, uuid)'],
+      ['public', 'TABLE', 'customer_contracts'],
+    ],
+    s36WriterUnchanged: true,
+    s36ProfileUnchanged: true,
+    s37Schema: capturedNoticeReceivedGuardSchema,
+    s37ChangedList: [
+      ['public', 'ACL', 'FUNCTION gridex_guard_customer_contract_notice_received_v1()'],
+      ['public', 'FUNCTION', 'gridex_guard_customer_contract_notice_received_v1()'],
+      ['public', 'TRIGGER', 'customer_contracts customer_contracts_notice_received_command_only'],
+    ],
+    s37Modified: [],
+    s37WriterUnchanged: true,
+    s37ProfileUnchanged: true,
     s31WriterUnchanged: true,
     s31ProfileUnchanged: true,
     s27Schema: capturedApprovalSchema,

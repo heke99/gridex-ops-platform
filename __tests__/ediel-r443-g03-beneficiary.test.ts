@@ -84,6 +84,7 @@ async function setup(db: PGlite) {
     CREATE FUNCTION gridex_utilts_binding.stored_contract_v1(uuid,uuid,text) RETURNS jsonb LANGUAGE sql AS $$
       SELECT contract FROM gridex_utilts_binding.contracts WHERE company_id=$1 AND source_message_id=$2 AND transaction_id=$3 $$;
     ${routine('gridex_utilts_binding.wire_tokens_v1', '$_$;')}
+    ${routine('public.gridex_stockholm_next_day_boundary_v1')}
     CREATE SCHEMA gridex_service_administration;
     CREATE FUNCTION gridex_service_administration.permission_matches_assignment_v1(ediel_service_assignments,metering_permissions)
       RETURNS boolean LANGUAGE sql AS $$ SELECT ($1).customer_id=($2).customer_id AND ($1).company_id=($2).company_id $$;
@@ -155,7 +156,7 @@ it('G03 one owner series never grants a second tenant read or export via a share
       UPDATE metering_permissions SET status='approved',inbound_z14_message_id='${uid(17)}';
       CREATE TABLE metering_permission_sites AS SELECT '${uid(18)}'::uuid id,company_id,id metering_permission_id,
         customer_id,'point'::text facility_id,'approved'::text status,'2026-01-01'::timestamptz start_at,
-        NULL::timestamptz end_at,'{"source":"inbound_prodat_z14","edielMessageId":"${uid(17)}","mode":"S17","product":"product"}'::jsonb metadata
+        NULL::timestamptz end_at,NULL::timestamptz permission_end_at,'{"source":"inbound_prodat_z14","edielMessageId":"${uid(17)}","mode":"S17","product":"product"}'::jsonb metadata
         FROM metering_permissions;
     `)
     async function read(companyId:string,start='2026-01-01T00:00:00Z',end='2026-02-01T00:00:00Z') {

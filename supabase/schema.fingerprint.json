@@ -13,6 +13,7 @@
     "gridex_business_expectations",
     "gridex_capway_dispatch",
     "gridex_case_confirmation",
+    "gridex_catalog_purge",
     "gridex_certificate_trust",
     "gridex_contract_notice_receipts",
     "gridex_contract_source_intake",
@@ -94,12 +95,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 16586,
-      "sha256": "ad87d45319f13a01f9e29e923f32eb1b0b358615eded3a20cf2196b750ccb1e0"
+      "count": 16599,
+      "sha256": "fdf0b67364a243bc445a019622b78b0305a83afbf267cf2652af6fdc93517797"
     },
     "constraints": {
-      "count": 5767,
-      "sha256": "d85e434337cdcefe7ec7cdbd97458c07ca77d17d58da506d550d68bb74631571"
+      "count": 5775,
+      "sha256": "b0ad844e5d3e856e8da0fb17c3ce856d9052eed3ea3144366756cd342487e8a6"
     },
     "enums": {
       "count": 4,
@@ -110,41 +111,41 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 5211,
-      "sha256": "40d90ddf0e9a521717bad61f02dfba797b4c5d26ba610c75ad439230a41c5750"
+      "count": 5229,
+      "sha256": "f5d9f1fb890f189c78ebbcf9e30928b1e66539fb2f94a119658f57ac6e8a7770"
     },
     "functions": {
-      "count": 3095,
-      "sha256": "c6d04beb90614ffd0d825900582e10ec000059b53a9f767169c56129a89d7272"
+      "count": 3105,
+      "sha256": "690fc70003e7cb3c0e1a6e6a1b0d6d3db605b8fc2afc877923edd3026b2fc0fa"
     },
     "indexes": {
-      "count": 3450,
-      "sha256": "e94f10428f0addc7ccdab35f637ea5bbcdf3e4e02f382bdca252453321b65e2f"
+      "count": 3453,
+      "sha256": "9db34a0a494aec8900914ac04638e5b68ccc2d3d24815c253bea7dcd9226e072"
     },
     "policies": {
-      "count": 2718,
-      "sha256": "02b5edb499e72d49c169ac59bc76be37c449ec4feefcfc0e669343fe12f48f47"
+      "count": 2719,
+      "sha256": "883bb9e32c84207484f557b0e5b49fe2caa9e9c36d5a22a821fc9e39f40e580b"
     },
     "relation_grants": {
-      "count": 18293,
-      "sha256": "c75d355e5a2b47f24cb0c91e8a41a4b6c279e066185d2702aa91640396100aa5"
+      "count": 18311,
+      "sha256": "3de4211fa93a4201172604409f319fe7d8985a3cff373c0252a422389a0d04ce"
     },
     "relations": {
-      "count": 1199,
-      "sha256": "02b7132b090102f23d005f3fb7164bfd30fec066e9950bfba68c21f109320dc8"
+      "count": 1201,
+      "sha256": "e54aa625b72e6c907ffde0d402cbe7dc558e185d5d042deb668cfcc9d9bdea81"
     },
     "schema_grants": {
-      "count": 242,
-      "sha256": "b035df4cca4215019e46c642ea3a70eb884dfa87be1bdf39d0d85185c26734f5"
+      "count": 247,
+      "sha256": "3cb6bf08b9ee3cf0135c50ce8d528cb6cb701531420b8aa3bfd15768d6eaf66a"
     },
     "schemas": {
-      "count": 90,
-      "sha256": "106f97ceec06eacb22c1284bc1d4cedd27fcb0fcce5af24a7df4b7622cd173a0"
+      "count": 91,
+      "sha256": "49e02c5bf838ad2744640daf9ebaf16371e39847d34dc0f17cb1cbc17c8325a6"
     },
     "triggers": {
-      "count": 1917,
-      "sha256": "1f838c3aac8a57095d315c5a5f8439e7ff4209799319374f3577de606102ff5b"
+      "count": 1920,
+      "sha256": "d95742f4aae4b310fa7e17655332a84e16d3925e0d0b23fcb1ef4c3f8e00cd02"
     }
   },
-  "sha256": "8a1a04a0c57f5343a93a56a69ef9dc16743c2a4ef92604b75ed80f3d75262001"
+  "sha256": "1881b59d4a1481ed0d1ebae5e37c809120c4d4b56b65cae580dff7230b4f4bc0"
 }

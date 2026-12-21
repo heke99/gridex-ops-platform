@@ -19905,6 +19905,7 @@ export type Database = {
           tenant_communication_snapshot_sha256: string | null
           tenant_legal_party_snapshot: Json
           termination_notice_date: string | null
+          termination_notice_received_at: string | null
           termination_reason: string | null
           terms_signed_version: string | null
           terms_version: string | null
@@ -20040,6 +20041,7 @@ export type Database = {
           tenant_communication_snapshot_sha256?: string | null
           tenant_legal_party_snapshot?: Json
           termination_notice_date?: string | null
+          termination_notice_received_at?: string | null
           termination_reason?: string | null
           terms_signed_version?: string | null
           terms_version?: string | null
@@ -20175,6 +20177,7 @@ export type Database = {
           tenant_communication_snapshot_sha256?: string | null
           tenant_legal_party_snapshot?: Json
           termination_notice_date?: string | null
+          termination_notice_received_at?: string | null
           termination_reason?: string | null
           terms_signed_version?: string | null
           terms_version?: string | null
@@ -59525,6 +59528,106 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "tenant_website_readiness_v"
             referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      grid_owner_termination_notice_channels: {
+        Row: {
+          address: string
+          approved_at: string
+          approved_by: string
+          channel_type: string
+          evidence_reference: string
+          grid_owner_id: string
+          id: string
+          revoked_at: string | null
+          revoked_by: string | null
+        }
+        Insert: {
+          address: string
+          approved_at: string
+          approved_by: string
+          channel_type: string
+          evidence_reference: string
+          grid_owner_id: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Update: {
+          address?: string
+          approved_at?: string
+          approved_by?: string
+          channel_type?: string
+          evidence_reference?: string
+          grid_owner_id?: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "ediel_blocked_grid_owner_certificate_refresh_candidates_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "ediel_certificate_refresh_candidates_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owner_supplier_switch_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "grid_owners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_route_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_grid_owner_business_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_grid_owner_duplicate_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_route_materialization_readiness_v"
+            referencedColumns: ["grid_owner_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_termination_notice_channels_grid_owner_id_fkey"
+            columns: ["grid_owner_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_verified_grid_owners_v"
+            referencedColumns: ["grid_owner_id"]
           },
         ]
       }
@@ -107477,6 +107580,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      gridex_approve_grid_owner_termination_notice_channel_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_address: string
+          p_channel_type: string
+          p_evidence_reference: string
+          p_grid_owner_id: string
+        }
+        Returns: Json
+      }
       gridex_approve_invoice_export_item_v1: {
         Args: {
           p_actor_user_id: string
@@ -108481,6 +108594,19 @@ export type Database = {
           p_company_id: string
           p_notified_at: string
           p_receipt_reference: string
+          p_recorded_at: string
+          p_task_id: string
+        }
+        Returns: Json
+      }
+      gridex_complete_termination_grid_notice_v2: {
+        Args: {
+          p_actor_user_id: string
+          p_channel: string
+          p_company_id: string
+          p_notified_at: string
+          p_receipt_reference: string
+          p_recipient_ediel_id: string
           p_recorded_at: string
           p_task_id: string
         }
@@ -112422,6 +112548,14 @@ export type Database = {
         Args: { p_actor_user_id: string; p_dry_run: boolean; p_now?: string }
         Returns: Json
       }
+      gridex_purge_unused_company_catalog_v1: {
+        Args: { p_company_id: string; p_confirm: string; p_reason: string }
+        Returns: Json
+      }
+      gridex_purge_unused_company_catalog_v2: {
+        Args: { p_company_id: string; p_confirm: string; p_reason: string }
+        Returns: Json
+      }
       gridex_quality_lock_company_v1: {
         Args: { p_company: string }
         Returns: undefined
@@ -113408,6 +113542,24 @@ export type Database = {
         Args: { p_command: Json }
         Returns: Json
       }
+      gridex_record_supplier_termination_withdrawal_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_contract_id: string
+          p_customer_id: string
+          p_due_at: string
+          p_edition_hash: string
+          p_note: string
+          p_period_from: string
+          p_period_mode: string
+          p_registered_at: string
+          p_rule_id: string
+          p_supply_end_on: string
+          p_terminated_at: string
+        }
+        Returns: Json
+      }
       gridex_record_termination_grid_notice_task_v1: {
         Args: {
           p_company_id: string
@@ -114107,6 +114259,14 @@ export type Database = {
           p_company_id: string
           p_exception_id: string
           p_reason: string
+        }
+        Returns: Json
+      }
+      gridex_revoke_grid_owner_termination_notice_channel_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_channel_id: string
+          p_grid_owner_id: string
         }
         Returns: Json
       }

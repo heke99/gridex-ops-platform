@@ -3,13 +3,32 @@ export const QUARTERLY_FAILURE = 'Utskicket kunde inte bekräftas. Kontrollera u
 export const NOTICE_LOG_FAILURE = 'Kvittot har registrerats men loggningen kunde inte bekräftas. Registrera inte igen. Kontakta driftansvarig.'
 export const QUARTERLY_LOG_FAILURE = 'Informationen är köad men loggningen kunde inte bekräftas. Skicka inte igen. Kontakta driftansvarig.'
 const DENIED = 'Du saknar behörighet att utföra åtgärden.'
+// Kvittots avslag från databasen (T26, B.Q28). Uppgiften förblir öppen och eskalerad.
+export const NOTICE_WRONG_RECIPIENT = 'Mottagaren är inte uppgiftens systemansvariga. Ange systemansvarigs Ediel-ID som anmälan skickades till.'
+export const NOTICE_RECIPIENT_UNKNOWN = 'Systemansvarig saknar Ediel-ID. Komplettera mätpunktens nätägare och eskalera anmälan.'
+export const NOTICE_INTERNAL_QUEUE = 'Ett internt köbesked är inget leveransbevis. Ange faktisk kanal och kvitto från systemansvarig.'
+export const NOTICE_BEFORE_TERMINATION = 'Anmälningstiden ligger före uppsägningstiden. Kontrollera tiderna.'
+export const NOTICE_CHANNEL_NOT_APPROVED = 'Kanalen är inte godkänd för den här systemansvariga vid anmälningstiden. Välj Ediel eller en kanal som plattformsadministratören har godkänt för nätägaren.'
+export const NOTICE_CHANNEL_REQUIRED = 'Välj Ediel eller en godkänd kanal för nätägaren.'
+export const NOTICE_WITHOUT_TERMINATION = 'Uppgiften saknar uppsägningstid och kan inte stängas här. Registrera leverantörens uppsägning på avtalet.'
+
+const RECEIPT_REFUSALS: ReadonlyArray<readonly [string, string]> = [
+  ['termination_notice_wrong_recipient', NOTICE_WRONG_RECIPIENT],
+  ['termination_notice_recipient_unknown', NOTICE_RECIPIENT_UNKNOWN],
+  ['termination_notice_internal_queue', NOTICE_INTERNAL_QUEUE],
+  ['termination_notice_channel_not_approved', NOTICE_CHANNEL_NOT_APPROVED],
+  ['termination_notice_before_termination', NOTICE_BEFORE_TERMINATION],
+  ['termination_notice_task_without_termination_time', NOTICE_WITHOUT_TERMINATION],
+]
 
 // Only messages written for this page (and the guards' own Swedish denials) are
 // shown as they are; everything else, including database errors, gets the fallback.
 const DISPLAYABLE_MESSAGES = new Set([
   'Uppgiften saknas.',
   'Uppgiften kan inte ändras i det här bolaget.',
-  'Ange kanal och kvittoreferens.',
+  'Ange mottagare, kanal och kvittoreferens.',
+  NOTICE_WRONG_RECIPIENT, NOTICE_RECIPIENT_UNKNOWN, NOTICE_INTERNAL_QUEUE, NOTICE_BEFORE_TERMINATION, NOTICE_WITHOUT_TERMINATION,
+  NOTICE_CHANNEL_NOT_APPROVED, NOTICE_CHANNEL_REQUIRED,
   'Klockslaget inträffar två gånger. Välj sommartid eller vintertid.',
   'Det angivna klockslaget finns inte i svensk tid.',
   'Vald sommartid eller vintertid gäller inte för det angivna klockslaget.',
@@ -18,6 +37,13 @@ const DISPLAYABLE_MESSAGES = new Set([
   'Du saknar aktiv ändringsbehörighet för valt bolag.',
 ])
 
+/** Översätter databasens kända avslag för kvittot till text för sidan. */
+export function noticeReceiptRefusal(error: unknown): string | null {
+  const text = error instanceof Error ? error.message : ''
+  for (const [code, message] of RECEIPT_REFUSALS) if (text.includes(code)) return message
+  return null
+}
+
 export function safeMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error) || 'code' in error) return fallback
   if (error.message === 'Forbidden' || error.message === 'Unauthorized') return DENIED
@@ -25,8 +51,8 @@ export function safeMessage(error: unknown, fallback: string): string {
 }
 
 const results = new Map([
-  ['notice-within', 'Kvittot har registrerats. Anmälningstiden ligger inom den interna fristen.'],
-  ['notice-after', 'Kvittot har registrerats. Anmälningstiden ligger efter den interna fristen.'],
+  ['notice-within', 'Kvittot har registrerats. Anmälan gjordes samma svenska kalenderdag som uppsägningen.'],
+  ['notice-after', 'Kvittot har registrerats. Anmälan gjordes efter uppsägningsdagen och är markerad som sen.'],
   ['quarterly-next', 'Informationen är köad och nästa kvartal är schemalagt.'],
   ['quarterly-end', 'Informationen är köad. Ingen ny påminnelse schemalades.'],
 ])

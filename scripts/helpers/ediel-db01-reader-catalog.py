@@ -212,6 +212,21 @@ READER_SCOPE_BY_SCHEMA = {
     # T26 only changes deadline comparisons outside the reader scope.
     '7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # R44.3 E33 settlement recipient guard and catalog purge. Same reader scope.
+    '048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # T26 termination anchor and G03 beneficiary permission-end fence. Same reader scope.
+    '226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # T26 grid owner notice channels; production convergence is a clean-replay no-op. Same reader scope.
+    'b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # T26 channel audit rows and customer_contracts.termination_notice_received_at. Same reader scope.
+    '3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Command-only trigger guard for termination_notice_received_at. Same reader scope.
+    '162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

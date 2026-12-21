@@ -89,6 +89,12 @@ CREATE SCHEMA gridex_capway_dispatch;
 CREATE SCHEMA gridex_case_confirmation;
 
 --
+-- Name: gridex_catalog_purge; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA gridex_catalog_purge;
+
+--
 -- Name: gridex_certificate_trust; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -7069,6 +7075,7 @@ CREATE TABLE public.customer_contracts (
     withdrawal_information_sent_at timestamp with time zone,
     withdrawal_deadline_at timestamp with time zone,
     billing_blocked_by_case_id uuid,
+    termination_notice_received_at timestamp with time zone,
     CONSTRAINT customer_contracts_billing_identity_check CHECK (((billing_eligible_at IS NULL) OR ((contract_price_snapshot_id IS NOT NULL) AND (contract_product_version_id IS NOT NULL) AND (contract_publication_version_id IS NOT NULL) AND (price_area_used = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])) AND (NULLIF(snapshot_hash, ''::text) IS NOT NULL)))),
     CONSTRAINT customer_contracts_contract_type_check CHECK ((contract_type = ANY (ARRAY['fixed'::text, 'variable'::text, 'variable_spot'::text, 'variable_monthly'::text, 'variable_hourly'::text, 'variable_quarterly'::text, 'hourly_spot'::text, 'spot'::text, 'portfolio'::text, 'mixed'::text, 'manual_override'::text]))),
     CONSTRAINT customer_contracts_energy_direction_check CHECK ((energy_direction = ANY (ARRAY['consumption'::text, 'production'::text]))),
@@ -7084,6 +7091,12 @@ CREATE TABLE public.customer_contracts (
 --
 
 COMMENT ON COLUMN public.customer_contracts.energy_direction IS 'Canonical economic direction. Production uses credit/self-billing and must not create ordinary consumption supply/invoice flows.';
+
+--
+-- Name: COLUMN customer_contracts.termination_notice_received_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.customer_contracts.termination_notice_received_at IS 'First instant a customer termination notice (termination_notice_received) was recorded. Set only by gridex_record_customer_contract_event_v1; archiving or other closes never set it.';
 
 --
 -- Name: customer_supply_periods; Type: TABLE; Schema: public; Owner: -
@@ -9720,6 +9733,21 @@ CREATE FUNCTION gridex_case_confirmation.withdrawal_impact_v1(p_company uuid, p_
   ) rows
   WHERE c.company_id=p_company AND c.customer_id=p_customer AND c.id=p_contract
     AND (c.site_id IS NULL OR c.customer_site_id IS NULL OR c.site_id=c.customer_site_id);
+$$;
+
+--
+-- Name: delete_authorized_v1(uuid); Type: FUNCTION; Schema: gridex_catalog_purge; Owner: -
+--
+
+CREATE FUNCTION gridex_catalog_purge.delete_authorized_v1(p_company_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT p_company_id IS NOT NULL
+    AND coalesce(current_setting('gridex.catalog_purge', true), '') = p_company_id::text
+    AND EXISTS (
+      SELECT 1 FROM gridex_catalog_purge.active_runs r
+      WHERE r.txid = txid_current() AND r.company_id = p_company_id)
 $$;
 
 --
@@ -19335,7 +19363,7 @@ begin
  SELECT min(i.identifier_value) INTO dso_id FROM public.platform_actor_identifiers i WHERE i.actor_id=a.dso_actor_id AND lower(i.identifier_type) IN ('edielid','ediel_id') AND i.is_verified AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date);
  IF source_sender IS NULL OR source_sender IS DISTINCT FROM dso_id OR (SELECT count(*) FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(source_row.raw_payload)) t WHERE t->>'tag'='NAD' AND t#>>'{elements,1,0}'='MS')<>1 THEN RAISE EXCEPTION 'ediel_series_source_dso_not_qualified';END IF;
  if not exists(select 1 from public.ediel_messages z14 where z14.id=coalesce(p.inbound_z14_message_id,p.source_z14_message_id) and z14.company_id=g.company_id and z14.environment=a.environment and z14.direction='inbound' and z14.message_family='PRODAT' and z14.message_code='Z14') then raise exception 'ediel_permission_source_not_qualified'; end if;
- if not exists(select 1 from public.metering_permission_sites x where x.company_id=g.company_id and x.metering_permission_id=p.id and x.customer_id=a.customer_id and x.facility_id=s.external_metering_point_id and x.status in ('approved','active') and x.metadata->>'source'='inbound_prodat_z14' and x.metadata->>'edielMessageId'=coalesce(p.inbound_z14_message_id,p.source_z14_message_id)::text and x.metadata->>'mode'=case a.mode when 'V' then 'S17' else 'S18' end and x.metadata->>'product'=s.product_id and x.start_at is not null and p_start>=x.start_at and (x.end_at is null or p_end<=x.end_at)) then raise exception 'ediel_permission_object_not_approved'; end if;
+ if not exists(select 1 from public.metering_permission_sites x where x.company_id=g.company_id and x.metering_permission_id=p.id and x.customer_id=a.customer_id and x.facility_id=s.external_metering_point_id and x.status in ('approved','active') and x.metadata->>'source'='inbound_prodat_z14' and x.metadata->>'edielMessageId'=coalesce(p.inbound_z14_message_id,p.source_z14_message_id)::text and x.metadata->>'mode'=case a.mode when 'V' then 'S17' else 'S18' end and x.metadata->>'product'=s.product_id and x.start_at is not null and p_start>=x.start_at and (x.end_at is null or p_end<=x.end_at) and (x.permission_end_at is null or public.gridex_stockholm_next_day_boundary_v1(x.permission_end_at)>now())) then raise exception 'ediel_permission_object_not_approved'; end if;
  -- Field whitelist is the full projection: raw_transaction/metadata/raw EML are never returned.
  with page as (
   select v.id,v.reading_at,(select jsonb_object_agg(k,value) from jsonb_each(jsonb_build_object('reading_at',v.reading_at,'quantity',v.quantity::text,'unit',v.unit,'quality',v.quality,'qualifier',v.qualifier,'registration_date',s.registration_date,'resolution',s.resolution,'product_id',s.product_id)) as allowed(k,value) where k=any(p_fields)) as projected
@@ -52313,6 +52341,66 @@ CREATE FUNCTION gridex_utilts_binding.exact_keys_v1(v jsonb, k text) RETURNS boo
 $$;
 
 --
+-- Name: guard_settlement_recipient_v1(); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.guard_settlement_recipient_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+ sid uuid; series boolean:=TG_TABLE_NAME='meter_reading_series';
+ src_family text; src_direction text; src_code text; src_environment text; src_company uuid; raw text;
+BEGIN
+ IF series THEN
+  IF TG_OP='UPDATE' AND NEW.company_id IS NOT DISTINCT FROM OLD.company_id
+     AND NEW.source_ediel_message_id IS NOT DISTINCT FROM OLD.source_ediel_message_id
+     AND NEW.message_code IS NOT DISTINCT FROM OLD.message_code
+     AND (NEW.is_current IS NOT TRUE OR OLD.is_current IS TRUE) THEN RETURN NEW; END IF;
+  sid:=NEW.source_ediel_message_id;
+ ELSE
+  IF NEW.disposition IS DISTINCT FROM 'accepted'
+     AND NEW.planned_response_type IS DISTINCT FROM 'positive_aperak'
+     AND NEW.final_response_type IS DISTINCT FROM 'positive_aperak'
+     AND NEW.persisted_series_id IS NULL THEN RETURN NEW; END IF;
+  sid:=NEW.source_message_id;
+ END IF;
+ IF sid IS NOT NULL THEN
+  SELECT m.message_family, m.direction, m.message_code, m.environment, m.company_id
+    INTO src_family, src_direction, src_code, src_environment, src_company
+    FROM public.ediel_messages m WHERE m.id=sid;
+ END IF;
+ IF src_family IS DISTINCT FROM 'UTILTS' OR src_direction IS DISTINCT FROM 'inbound'
+    OR src_code IS NULL OR src_code NOT IN ('E31','S01') THEN
+  -- A settlement series must name its own E31/S01 original.
+  IF series THEN
+   IF NEW.message_code IN ('E31','S01') THEN
+    RAISE EXCEPTION 'utilts_source_binding_conflict' USING ERRCODE='P0U01';
+   END IF;
+  END IF;
+  RETURN NEW;
+ END IF;
+ -- NEW columns differ per table, so each comparison stays in its own branch.
+ IF src_company IS DISTINCT FROM NEW.company_id THEN
+  RAISE EXCEPTION 'utilts_source_binding_conflict' USING ERRCODE='P0U01';
+ END IF;
+ IF series THEN
+  IF NEW.message_code IS DISTINCT FROM src_code THEN
+   RAISE EXCEPTION 'utilts_source_binding_conflict' USING ERRCODE='P0U01';
+  END IF;
+ ELSIF NEW.environment IS DISTINCT FROM src_environment THEN
+  RAISE EXCEPTION 'utilts_source_binding_conflict' USING ERRCODE='P0U01';
+ END IF;
+ -- S01 L359 test-centre exercises are not reviewed (application parity).
+ IF src_code='S01' AND src_environment IS DISTINCT FROM 'production' THEN RETURN NEW; END IF;
+ SELECT m.raw_payload INTO raw FROM public.ediel_messages m WHERE m.id=sid FOR SHARE;
+ IF gridex_utilts_binding.settlement_recipient_review_v1(raw, src_code) IS NOT NULL THEN
+  RAISE EXCEPTION 'utilts_settlement_recipient_review' USING ERRCODE='P0U01';
+ END IF;
+ RETURN NEW;
+END $$;
+
+--
 -- Name: guard_source_v1(); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -53696,6 +53784,53 @@ BEGIN
  END LOOP;
  RETURN true;
 EXCEPTION WHEN OTHERS THEN RETURN false;
+END $$;
+
+--
+-- Name: settlement_recipient_review_v1(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.settlement_recipient_review_v1(p_raw text, p_code text) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+ tokens jsonb; seg jsonb; tag text;
+ allowed text[]; app text; msg_code text; roles text[]; open_msg boolean:=false; utilts boolean:=false; in_header boolean:=false;
+BEGIN
+ allowed:=CASE p_code
+  WHEN 'E31' THEN ARRAY['23-DDQ-E31-S','23-DDQ-E31-T','23-DDK-E31-S','23-DDK-E31-T','23-DEA-E31-T','23-DDX-E31-S','23-DDX-E31-T']
+  WHEN 'S01' THEN ARRAY['23-DDK-S01-S','23-DEA-S01-T']
+  ELSE NULL END;
+ IF allowed IS NULL OR p_raw IS NULL THEN RETURN NULL; END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(p_raw);
+ IF tokens IS NULL THEN RETURN NULL; END IF;
+ -- A sentinel closes the last message exactly like end of input in the application.
+ FOR seg IN SELECT value FROM jsonb_array_elements(tokens || jsonb_build_array(jsonb_build_object('tag','UNZ'))) LOOP
+  tag:=seg->>'tag';
+  IF tag IN ('UNB','UNH','UNZ','UNT') AND open_msg THEN
+   open_msg:=false;
+   IF utilts AND msg_code IS NOT DISTINCT FROM p_code AND nullif(app,'') IS NOT NULL AND app=ANY(allowed) THEN
+    roles:=roles || split_part(app,'-',2);
+    IF p_code='E31' AND right(app,2)='-T' AND roles && ARRAY['DDQ','DDK'] THEN RETURN 'E16'; END IF;
+    IF 'DDK'=ANY(roles) THEN RETURN 'E33'; END IF;
+   END IF;
+  END IF;
+  CASE tag
+   WHEN 'UNB' THEN app:=upper(btrim(coalesce(seg#>>'{elements,7,0}','')));
+   WHEN 'UNZ' THEN app:=NULL;
+   WHEN 'UNH' THEN
+    open_msg:=true; in_header:=true; roles:=ARRAY[]::text[]; msg_code:=NULL;
+    utilts:=seg#>>'{elements,2,0}' IS NOT DISTINCT FROM 'UTILTS';
+   WHEN 'BGM' THEN
+    IF in_header AND msg_code IS NULL THEN msg_code:=nullif(seg#>>'{elements,1,0}',''); END IF;
+   WHEN 'NAD' THEN
+    IF in_header THEN roles:=roles || upper(btrim(coalesce(seg#>>'{elements,1,0}',''))); END IF;
+   WHEN 'IDE' THEN in_header:=false;
+   ELSE NULL;
+  END CASE;
+ END LOOP;
+ RETURN NULL;
 END $$;
 
 --
@@ -75491,6 +75626,55 @@ end;
 $$;
 
 --
+-- Name: gridex_approve_grid_owner_termination_notice_channel_v1(uuid, text, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  v_address text := btrim(coalesce(p_address, ''));
+  v_evidence text := btrim(coalesce(p_evidence_reference, ''));
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
+  internal_queue constant text :=
+    '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_grid_owner_id IS NULL OR p_channel_type IS NULL OR p_channel_type NOT IN ('email','portal','other')
+     OR v_address = '' OR length(v_address) > 320 OR v_evidence = '' OR length(v_evidence) > 500
+     OR (p_channel_type = 'email' AND v_address !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$')
+     OR lower(v_address) ~ internal_queue THEN
+    RAISE EXCEPTION 'termination_notice_channel_invalid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.grid_owners g WHERE g.id = p_grid_owner_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_grid_owner_unknown' USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO approved FROM public.grid_owner_termination_notice_channels c
+    WHERE c.grid_owner_id = p_grid_owner_id AND c.channel_type = p_channel_type AND lower(c.address) = lower(v_address)
+      AND c.revoked_at IS NULL;
+  IF FOUND THEN
+    RETURN jsonb_build_object('result', 'existing', 'channel', to_jsonb(approved));
+  END IF;
+  INSERT INTO public.grid_owner_termination_notice_channels (
+    grid_owner_id, channel_type, address, evidence_reference, approved_by, approved_at
+  ) VALUES (p_grid_owner_id, p_channel_type, v_address, v_evidence, p_actor_user_id, now())
+  RETURNING * INTO approved;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, actor_type, entity_type, entity_id, action, new_values, metadata)
+  VALUES (NULL, p_actor_user_id, 'user', 'grid_owner_termination_notice_channel', approved.id::text,
+          'grid_owner_termination_notice_channel.approved', to_jsonb(approved),
+          jsonb_build_object('decision', 'approve', 'grid_owner_id', approved.grid_owner_id,
+            'channel_id', approved.id, 'channel_type', approved.channel_type, 'address', approved.address,
+            'evidence_reference', approved.evidence_reference, 'decided_at', approved.approved_at,
+            'decision_basis', 'agarbeslut-2026-12-21'));
+  RETURN jsonb_build_object('result', 'created', 'channel', to_jsonb(approved));
+END;
+$_$;
+
+--
 -- Name: gridex_approve_invoice_export_item_v1(uuid, uuid, uuid, jsonb, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -80410,6 +80594,14 @@ declare
   row_old jsonb;
   row_new jsonb;
 begin
+  -- catalog purge (20261219400000) begin
+  if tg_op='DELETE' and old.company_id is not null
+     and coalesce(current_setting('gridex.catalog_purge',true),'')=old.company_id::text then
+    if gridex_catalog_purge.delete_authorized_v1(old.company_id) then
+      return old;
+    end if;
+  end if;
+  -- catalog purge (20261219400000) end
   if tg_op = 'DELETE' then
     row_id := old.id;
     row_company_id := old.company_id;
@@ -84454,6 +84646,104 @@ BEGIN
   RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time);
 END;
 $$;
+
+--
+-- Name: gridex_complete_termination_grid_notice_v2(uuid, uuid, timestamp with time zone, text, text, text, uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  task public.customer_operation_tasks%ROWTYPE;
+  recipient text := btrim(coalesce(p_recipient_ediel_id, ''));
+  channel_key text := lower(btrim(coalesce(p_channel, '')));
+  expected text;
+  owner_id uuid;
+  approved public.grid_owner_termination_notice_channels%ROWTYPE;
+  on_time boolean;
+  -- Uttryckliga interna köbesked är aldrig ett leveransbevis.
+  internal_queue constant text :=
+    '(^|[^[:alnum:]])(intern[[:alpha:]]*[[:space:]_-]*(kö|queue)[[:alpha:]]*|internal[[:space:]_-]*queue[[:alpha:]]*|köbesked|köad|köat|queued|outbox|utkorg[[:alpha:]]*)([^[:alnum:]]|$)';
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_company_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_task_id IS NULL OR p_notified_at IS NULL OR p_recorded_at IS NULL
+     OR NOT isfinite(p_notified_at) OR NOT isfinite(p_recorded_at) OR p_notified_at > p_recorded_at
+     OR nullif(btrim(coalesce(p_channel, '')), '') IS NULL OR length(p_channel) > 200
+     OR nullif(btrim(coalesce(p_receipt_reference, '')), '') IS NULL OR length(p_receipt_reference) > 500
+     OR recipient = '' OR length(recipient) > 35 THEN
+    RAISE EXCEPTION 'termination_notice_receipt_invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO task FROM public.customer_operation_tasks t
+    WHERE t.company_id = p_company_id AND t.id = p_task_id AND t.task_type = 'grid_termination_notice'
+    FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_task_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  IF task.status IN ('completed','cancelled') THEN
+    RAISE EXCEPTION 'termination_notice_task_closed' USING ERRCODE = '55000';
+  END IF;
+  IF task.metadata->>'anchor' IS DISTINCT FROM 'UPPSAGNING_GJORD' OR task.metadata->>'terminatedAt' IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_task_without_termination_time' USING ERRCODE = '55000';
+  END IF;
+  IF lower(p_channel) ~ internal_queue OR lower(p_receipt_reference) ~ internal_queue THEN
+    RAISE EXCEPTION 'termination_notice_internal_queue' USING ERRCODE = '22023';
+  END IF;
+  IF p_notified_at < (task.metadata->>'terminatedAt')::timestamptz THEN
+    RAISE EXCEPTION 'termination_notice_before_termination' USING ERRCODE = '22023';
+  END IF;
+  expected := nullif(btrim(task.metadata->>'gridOwnerEdielId'), '');
+  IF expected IS NULL THEN
+    -- Systemansvarig kompletterad efter registreringen: läs mätpunkten i samma bolag.
+    SELECT coalesce(nullif(btrim(g.ediel_id), ''), nullif(btrim(mp.grid_owner_ediel_id), '')) INTO expected
+      FROM public.metering_points mp
+      LEFT JOIN public.grid_owners g ON g.id = mp.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+      WHERE mp.company_id = p_company_id AND mp.id = task.metering_point_id;
+  END IF;
+  IF expected IS NULL THEN
+    RAISE EXCEPTION 'termination_notice_recipient_unknown' USING ERRCODE = '55000';
+  END IF;
+  IF recipient IS DISTINCT FROM expected THEN
+    RAISE EXCEPTION 'termination_notice_wrong_recipient' USING ERRCODE = '22023';
+  END IF;
+  IF channel_key <> 'ediel' THEN
+    IF channel_key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+    IF task.metadata->>'gridOwnerId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      owner_id := (task.metadata->>'gridOwnerId')::uuid;
+    ELSE
+      SELECT g.id INTO owner_id FROM public.metering_points mp
+        JOIN public.grid_owners g ON g.id = mp.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+        WHERE mp.company_id = p_company_id AND mp.id = task.metering_point_id;
+    END IF;
+    -- Godkänd för exakt uppgiftens systemansvariga (gemensam eller i samma bolag) och
+    -- gällande vid anmälningstiden.
+    SELECT c.* INTO approved FROM public.grid_owner_termination_notice_channels c
+      JOIN public.grid_owners g ON g.id = c.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id)
+      WHERE c.id = channel_key::uuid AND c.grid_owner_id = owner_id
+        AND c.approved_at <= p_notified_at AND (c.revoked_at IS NULL OR c.revoked_at > p_notified_at);
+    IF owner_id IS NULL OR NOT FOUND THEN
+      RAISE EXCEPTION 'termination_notice_channel_not_approved' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  on_time := date_trunc('milliseconds', p_notified_at) <= task.due_at;
+  UPDATE public.customer_operation_tasks t
+    SET status = 'completed', resolved_at = p_recorded_at, updated_at = p_recorded_at, updated_by = p_actor_user_id,
+        metadata = t.metadata || jsonb_build_object('notifiedAt',p_notified_at,
+          'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,
+          'channelId',approved.id,'channelAddress',approved.address,'channelApprovedAt',approved.approved_at,
+          'channelApprovedBy',approved.approved_by,'channelEvidenceReference',approved.evidence_reference,
+          'receiptReference',btrim(p_receipt_reference),'recipientEdielId',recipient,'onTime',on_time,
+          'recordedAt',p_recorded_at,'recordedBy',p_actor_user_id)
+    WHERE t.company_id = p_company_id AND t.id = task.id;
+  RETURN jsonb_build_object('taskId',task.id,'contractId',task.metadata->>'contractId','onTime',on_time,
+    'channel',CASE WHEN channel_key = 'ediel' THEN 'ediel' ELSE approved.channel_type END,'channelId',approved.id);
+END;
+$_$;
 
 --
 -- Name: gridex_complete_unreferenced_internal_invoice_fee_tasks(); Type: FUNCTION; Schema: public; Owner: -
@@ -104667,6 +104957,25 @@ end;
 $$;
 
 --
+-- Name: gridex_guard_customer_contract_notice_received_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_guard_customer_contract_notice_received_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_catalog', 'pg_temp'
+    AS $$
+begin
+  if new.termination_notice_received_at is distinct from (case when tg_op = 'UPDATE' then old.termination_notice_received_at end)
+     and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on' then
+    raise exception using
+      errcode = '23514',
+      message = 'termination_notice_received_at_command_only';
+  end if;
+  return new;
+end
+$$;
+
+--
 -- Name: gridex_guard_customer_contract_termination_notice_v1(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -105141,6 +105450,14 @@ CREATE FUNCTION public.gridex_guard_portfolio_estimate_history() RETURNS trigger
     SET search_path TO 'public', 'pg_temp'
     AS $$
 begin
+  -- catalog purge (20261219400000) begin
+  if tg_op='DELETE' and old.company_id is not null
+     and coalesce(current_setting('gridex.catalog_purge',true),'')=old.company_id::text then
+    if gridex_catalog_purge.delete_authorized_v1(old.company_id) then
+      return old;
+    end if;
+  end if;
+  -- catalog purge (20261219400000) end
   if tg_op='DELETE' or old.is_current=false or new.is_current<>false
      or (to_jsonb(new)-'is_current')<>(to_jsonb(old)-'is_current') then
     raise exception using errcode='55000',message='portfolio_estimate_append_only';
@@ -109294,6 +109611,14 @@ declare
   v_repair boolean:=coalesce(
     current_setting('gridex.publication_graph_repair',true),'')='on';
 begin
+  -- catalog purge (20261219360000) begin
+  if tg_op='DELETE' and old.company_id is not null
+     and coalesce(current_setting('gridex.catalog_purge',true),'')=old.company_id::text then
+    if gridex_catalog_purge.delete_authorized_v1(old.company_id) then
+      return old;
+    end if;
+  end if;
+  -- catalog purge (20261219360000) end
   if not exists(
     select 1 from public.price_plan_versions version_row
     where version_row.id=v_price_plan_version_id
@@ -119008,6 +119333,14 @@ CREATE FUNCTION public.gridex_prevent_locked_portfolio_price_mutation() RETURNS 
     SET search_path TO 'public', 'pg_temp'
     AS $$
 begin
+  -- catalog purge (20261219400000) begin
+  if tg_op='DELETE' and old.company_id is not null
+     and coalesce(current_setting('gridex.catalog_purge',true),'')=old.company_id::text then
+    if gridex_catalog_purge.delete_authorized_v1(old.company_id) then
+      return old;
+    end if;
+  end if;
+  -- catalog purge (20261219400000) end
   if old.price_plan_version_id is not null and old.locked_at is not null then
     raise exception 'locked_portfolio_monthly_price_immutable';
   end if;
@@ -120319,6 +120652,14 @@ CREATE FUNCTION public.gridex_protect_closed_contract_delete() RETURNS trigger
     SET search_path TO 'public', 'pg_temp'
     AS $$
 begin
+  -- catalog purge (20261219360000) begin
+  if old.company_id is not null
+     and coalesce(current_setting('gridex.catalog_purge',true),'')=old.company_id::text then
+    if gridex_catalog_purge.delete_authorized_v1(old.company_id) then
+      return old;
+    end if;
+  end if;
+  -- catalog purge (20261219360000) end
   if old.lifecycle_status='closed' then
     raise exception using errcode='55000',message='contract_closed_terminal';
   end if;
@@ -123277,6 +123618,719 @@ BEGIN
   RETURN jsonb_build_object('mode', 'execute', 'due', v_due, 'legalHold', v_held, 'deleted', v_due);
 END
 $$;
+
+--
+-- Name: gridex_purge_unused_company_catalog_v1(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_offers uuid[];
+  v_pco uuid[];
+  v_cpv uuid[];
+  v_options uuid[];
+  v_books uuid[];
+  v_lines uuid[];
+  v_plans uuid[];
+  v_versions uuid[];
+  v_purge_plans uuid[];
+  v_purge_versions uuid[];
+  v_usage jsonb := '{}'::jsonb;
+  v_foreign jsonb := '{}'::jsonb;
+  v_deleted jsonb := '{}'::jsonb;
+  v_retained jsonb;
+  v_count bigint;
+  v_n_pco bigint;
+  v_n_cpv bigint;
+  v_n_offers bigint;
+  v_prev_pricing text := coalesce(current_setting('gridex.pricing_version_write', true), '');
+  v_prev_offer text := coalesce(current_setting('gridex.public_offer_write', true), '');
+  v_prev_transition text := coalesce(current_setting('gridex.version_transition', true), '');
+  v_audit_id uuid;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_COMPANY_REQUIRED';
+  END IF;
+  IF p_confirm IS DISTINCT FROM ('RADERA KATALOG ' || p_company_id::text) THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_CONFIRMATION_MISMATCH';
+  END IF;
+  IF v_reason IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_REASON_REQUIRED';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id = p_company_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'CATALOG_PURGE_COMPANY_NOT_FOUND';
+  END IF;
+  IF coalesce(current_setting('gridex.catalog_purge', true), '') <> ''
+     OR EXISTS (SELECT 1 FROM gridex_catalog_purge.active_runs r WHERE r.txid = txid_current()) THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_ALREADY_ACTIVE';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('gridex_catalog_purge:' || p_company_id::text, 0));
+
+  -- Scope and row locks (FOR UPDATE blocks concurrent FK inserts that would reference the rows).
+  v_offers := ARRAY(SELECT o.id FROM public.contract_offers o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_pco := ARRAY(SELECT o.id FROM public.public_contract_offers o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_cpv := ARRAY(
+    SELECT v.id FROM public.contract_publication_versions v
+    WHERE v.contract_publication_id IN (
+      SELECT p.id FROM public.contract_publications p
+      JOIN public.tenant_contract_assignments a ON a.id = p.assignment_id
+      WHERE a.company_id = p_company_id)
+    ORDER BY v.id FOR UPDATE);
+  v_options := ARRAY(SELECT o.id FROM public.contract_price_options o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_books := ARRAY(SELECT b.id FROM public.price_books b WHERE b.company_id = p_company_id ORDER BY b.id FOR UPDATE);
+  v_lines := ARRAY(SELECT l.id FROM public.price_book_lines l WHERE l.price_book_id = ANY (v_books) ORDER BY l.id FOR UPDATE);
+  v_plans := ARRAY(SELECT p.id FROM public.price_plans p WHERE p.company_id = p_company_id ORDER BY p.id FOR UPDATE);
+  v_versions := ARRAY(SELECT v.id FROM public.price_plan_versions v WHERE v.company_id = p_company_id ORDER BY v.id FOR UPDATE);
+
+  -- Usage evidence: any row refuses the whole purge.
+  SELECT count(*) INTO v_count FROM public.customer_contracts t
+  WHERE t.company_id = p_company_id OR t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_contracts', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_contract_acceptances t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_contract_acceptances', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.website_contract_quotes t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('website_contract_quotes', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.website_customer_applications t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.price_book_id = ANY (v_books) OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('website_customer_applications', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.external_contract_intakes t
+  WHERE t.company_id = p_company_id OR t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('external_contract_intakes', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_price_snapshots t
+  WHERE t.company_id = p_company_id OR t.public_contract_offer_id = ANY (v_pco) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('contract_price_snapshots', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.billing_underlays t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('billing_underlays', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.billing_underlay_items t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books) OR t.price_book_line_id = ANY (v_lines)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('billing_underlay_items', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_invoices t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_invoices', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_invoice_lines t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_invoice_lines', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.portfolio_monthly_settlements t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('portfolio_monthly_settlements', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM gridex_billing_source.test_price_addendum_applications t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('test_price_addendum_applications', v_count); END IF;
+
+  -- Tabellen kan saknas i miljöer där 20261029105939 inte körts; då finns inga rader att räkna.
+  v_count := 0;
+  IF to_regclass('gridex_unsigned_contract_revision.price_revisions') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM gridex_unsigned_contract_revision.price_revisions t
+      WHERE t.company_id = $1 OR t.price_plan_version_id = ANY ($2)'
+      INTO v_count USING p_company_id, v_versions;
+  END IF;
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('unsigned_contract_price_revisions', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM gridex_one_off_offer_binding.reservations t
+  WHERE t.offer_id = ANY (v_offers) AND (t.intended_contract_id IS NOT NULL OR t.consumed_contract_id IS NOT NULL);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('one_off_offer_reservations', v_count); END IF;
+
+  IF v_usage <> '{}'::jsonb THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_USAGE_EVIDENCE', DETAIL = v_usage::text;
+  END IF;
+
+  -- Catalog rows outside the company's purge set that point into it.
+  SELECT count(*) INTO v_count FROM public.contract_offers t
+  WHERE NOT (t.id = ANY (v_offers))
+    AND (t.copied_from_contract_offer_id = ANY (v_offers) OR t.supersedes_offer_id = ANY (v_offers));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_offers', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.public_contract_offers t
+  WHERE NOT (t.id = ANY (v_pco))
+    AND (t.source_contract_offer_id = ANY (v_offers) OR t.supersedes_offer_id = ANY (v_pco)
+      OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('public_contract_offers', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_publication_versions t
+  WHERE NOT (t.id = ANY (v_cpv))
+    AND (t.legacy_public_contract_offer_id = ANY (v_pco) OR t.price_book_id = ANY (v_books));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_publication_versions', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_price_options t
+  WHERE NOT (t.id = ANY (v_options)) AND t.contract_publication_version_id = ANY (v_cpv);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_price_options', v_count); END IF;
+
+  IF v_foreign <> '{}'::jsonb THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_FOREIGN_REFERENCE', DETAIL = v_foreign::text;
+  END IF;
+
+  -- Price plans are purged per plan, only when nothing that stays behind still uses the plan or its versions.
+  v_purge_plans := ARRAY(
+    SELECT p.id FROM public.price_plans p
+    WHERE p.id = ANY (v_plans)
+      AND NOT EXISTS (SELECT 1 FROM public.contract_product_versions t
+        WHERE t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+      AND NOT EXISTS (SELECT 1 FROM public.portfolio_monthly_prices t
+        WHERE t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+      AND NOT EXISTS (SELECT 1 FROM public.portfolio_price_estimates t
+        WHERE t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+      AND NOT EXISTS (SELECT 1 FROM public.contract_pricing_migration_reviews t
+        WHERE t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+      AND NOT EXISTS (SELECT 1 FROM public.contract_publication_versions t
+        WHERE NOT (t.id = ANY (v_cpv)) AND (t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id)))
+      AND NOT EXISTS (SELECT 1 FROM public.public_contract_offers t
+        WHERE NOT (t.id = ANY (v_pco)) AND (t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id)))
+      AND NOT EXISTS (SELECT 1 FROM public.contract_offers t
+        WHERE NOT (t.id = ANY (v_offers)) AND (t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id)))
+      AND NOT EXISTS (SELECT 1 FROM public.price_books t
+        WHERE NOT (t.id = ANY (v_books)) AND (t.price_plan_id = p.id
+           OR t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id)))
+      AND NOT EXISTS (SELECT 1 FROM public.contract_price_options t
+        WHERE NOT (t.id = ANY (v_options))
+          AND t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+      AND NOT EXISTS (SELECT 1 FROM public.contract_price_option_area_prices t
+        WHERE t.company_id <> p_company_id
+          AND t.price_plan_version_id IN (SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = p.id))
+    ORDER BY p.id);
+  v_purge_versions := ARRAY(
+    SELECT v.id FROM public.price_plan_versions v WHERE v.price_plan_id = ANY (v_purge_plans) ORDER BY v.id);
+
+  -- Authorise the guarded deletes for this company and this transaction only.
+  INSERT INTO gridex_catalog_purge.active_runs(txid, company_id) VALUES (txid_current(), p_company_id);
+  PERFORM set_config('gridex.catalog_purge', p_company_id::text, true);
+  PERFORM set_config('gridex.pricing_version_write', 'on', true);
+  PERFORM set_config('gridex.public_offer_write', 'on', true);
+  PERFORM set_config('gridex.version_transition', 'on', true);
+
+  DELETE FROM public.contract_offer_versions t WHERE t.contract_offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_offer_versions', v_count);
+
+  DELETE FROM public.contract_lifecycle_backfill_issues t
+  WHERE t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_lifecycle_backfill_issues', v_count);
+
+  DELETE FROM public.pricing_component_rules t WHERE t.contract_offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('pricing_component_rules', v_count);
+
+  DELETE FROM gridex_one_off_offer_binding.reservations t WHERE t.offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('one_off_offer_reservations', v_count);
+
+  DELETE FROM gridex_one_off_offer_binding.publish_authorizations t WHERE t.offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('one_off_offer_publish_authorizations', v_count);
+
+  DELETE FROM public.contract_price_option_area_prices t WHERE t.company_id = p_company_id;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_price_option_area_prices', v_count);
+
+  DELETE FROM public.contract_price_options t WHERE t.id = ANY (v_options);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_price_options', v_count);
+
+  -- One statement: the circular RESTRICT references are checked when the statement ends.
+  WITH d_pco AS (
+    DELETE FROM public.public_contract_offers t WHERE t.id = ANY (v_pco) RETURNING 1
+  ), d_cpv AS (
+    DELETE FROM public.contract_publication_versions t WHERE t.id = ANY (v_cpv) RETURNING 1
+  ), d_offers AS (
+    DELETE FROM public.contract_offers t WHERE t.id = ANY (v_offers) RETURNING 1
+  )
+  SELECT (SELECT count(*) FROM d_pco), (SELECT count(*) FROM d_cpv), (SELECT count(*) FROM d_offers)
+  INTO v_n_pco, v_n_cpv, v_n_offers;
+  v_deleted := v_deleted || jsonb_build_object('public_contract_offers', v_n_pco,
+    'contract_publication_versions', v_n_cpv, 'contract_offers', v_n_offers);
+
+  DELETE FROM public.price_book_lines t WHERE t.id = ANY (v_lines);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_book_lines', v_count);
+
+  DELETE FROM public.price_books t WHERE t.id = ANY (v_books);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_books', v_count);
+
+  DELETE FROM public.price_components t WHERE t.price_plan_version_id = ANY (v_purge_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_components', v_count);
+
+  DELETE FROM public.base_price_components t WHERE t.price_plan_version_id = ANY (v_purge_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('base_price_components', v_count);
+
+  DELETE FROM public.price_plan_versions t WHERE t.id = ANY (v_purge_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_plan_versions', v_count);
+
+  DELETE FROM public.price_plans t WHERE t.id = ANY (v_purge_plans);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_plans', v_count);
+
+  v_retained := jsonb_build_object(
+    'price_plans', (SELECT count(*) FROM public.price_plans p WHERE p.company_id = p_company_id),
+    'price_plan_versions', (SELECT count(*) FROM public.price_plan_versions v WHERE v.company_id = p_company_id),
+    'contract_publications', (SELECT count(*) FROM public.contract_publications p
+      JOIN public.tenant_contract_assignments a ON a.id = p.assignment_id WHERE a.company_id = p_company_id),
+    'pricing_component_rules_without_offer', (SELECT count(*) FROM public.pricing_component_rules r
+      WHERE r.company_id = p_company_id AND r.contract_offer_id IS NULL));
+
+  -- Close the authorisation before anything else in the caller's transaction can run.
+  DELETE FROM gridex_catalog_purge.active_runs r WHERE r.txid = txid_current();
+  PERFORM set_config('gridex.catalog_purge', '', true);
+  PERFORM set_config('gridex.pricing_version_write', v_prev_pricing, true);
+  PERFORM set_config('gridex.public_offer_write', v_prev_offer, true);
+  PERFORM set_config('gridex.version_transition', v_prev_transition, true);
+
+  INSERT INTO public.audit_logs(company_id, actor_user_id, actor_type, system_actor, entity_type, entity_id, action,
+    old_values, new_values, metadata, request_id, correlation_id, resource_type, resource_id, previous_status, new_status)
+  VALUES (p_company_id, NULL, 'system', 'catalog_purge', 'company_contract_catalog', p_company_id::text,
+    'contract_catalog.purged', NULL, NULL,
+    jsonb_build_object('reason', v_reason, 'deleted', v_deleted, 'retained', v_retained,
+      'source', 'gridex_purge_unused_company_catalog_v1'),
+    gen_random_uuid()::text, 'catalog-purge:' || p_company_id::text,
+    'company_contract_catalog', p_company_id::text, NULL, 'purged')
+  RETURNING id INTO v_audit_id;
+
+  RETURN jsonb_build_object('company_id', p_company_id, 'deleted', v_deleted, 'retained', v_retained,
+    'audit_log_id', v_audit_id);
+END
+$_$;
+
+--
+-- Name: FUNCTION gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text) IS 'Raderar ett bolags oanvända avtalskatalog i en transaktion; vägrar vid användningsbevis. Endast service_role (20261219360000).';
+
+--
+-- Name: gridex_purge_unused_company_catalog_v2(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_offers uuid[];
+  v_pco uuid[];
+  v_cpv uuid[];
+  v_options uuid[];
+  v_books uuid[];
+  v_lines uuid[];
+  v_plans uuid[];
+  v_versions uuid[];
+  v_products uuid[];
+  v_product_versions uuid[];
+  v_assignments uuid[];
+  v_publications uuid[];
+  v_legal uuid[];
+  v_portfolio_prices uuid[];
+  v_estimates uuid[];
+  v_reviews uuid[];
+  v_rules uuid[];
+  v_usage jsonb := '{}'::jsonb;
+  v_foreign jsonb := '{}'::jsonb;
+  v_deleted jsonb := '{}'::jsonb;
+  v_retained jsonb;
+  v_count bigint;
+  v_n_pco bigint;
+  v_n_cpv bigint;
+  v_n_offers bigint;
+  v_prev_pricing text := coalesce(current_setting('gridex.pricing_version_write', true), '');
+  v_prev_offer text := coalesce(current_setting('gridex.public_offer_write', true), '');
+  v_prev_transition text := coalesce(current_setting('gridex.version_transition', true), '');
+  v_audit_id uuid;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_COMPANY_REQUIRED';
+  END IF;
+  IF p_confirm IS DISTINCT FROM ('RADERA KATALOG ' || p_company_id::text) THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_CONFIRMATION_MISMATCH';
+  END IF;
+  IF v_reason IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CATALOG_PURGE_REASON_REQUIRED';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id = p_company_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'CATALOG_PURGE_COMPANY_NOT_FOUND';
+  END IF;
+  IF coalesce(current_setting('gridex.catalog_purge', true), '') <> ''
+     OR EXISTS (SELECT 1 FROM gridex_catalog_purge.active_runs r WHERE r.txid = txid_current()) THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_ALREADY_ACTIVE';
+  END IF;
+
+  -- Same key as v1: v1 and v2 runs for one company serialise.
+  PERFORM pg_advisory_xact_lock(hashtextextended('gridex_catalog_purge:' || p_company_id::text, 0));
+
+  -- Scope and row locks (FOR UPDATE blocks concurrent FK inserts that would reference the rows).
+  v_offers := ARRAY(SELECT o.id FROM public.contract_offers o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_pco := ARRAY(SELECT o.id FROM public.public_contract_offers o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_assignments := ARRAY(SELECT a.id FROM public.tenant_contract_assignments a WHERE a.company_id = p_company_id ORDER BY a.id FOR UPDATE);
+  v_publications := ARRAY(SELECT p.id FROM public.contract_publications p WHERE p.assignment_id = ANY (v_assignments) ORDER BY p.id FOR UPDATE);
+  v_cpv := ARRAY(SELECT v.id FROM public.contract_publication_versions v
+    WHERE v.contract_publication_id = ANY (v_publications) ORDER BY v.id FOR UPDATE);
+  v_options := ARRAY(SELECT o.id FROM public.contract_price_options o WHERE o.company_id = p_company_id ORDER BY o.id FOR UPDATE);
+  v_books := ARRAY(SELECT b.id FROM public.price_books b WHERE b.company_id = p_company_id ORDER BY b.id FOR UPDATE);
+  v_lines := ARRAY(SELECT l.id FROM public.price_book_lines l WHERE l.price_book_id = ANY (v_books) ORDER BY l.id FOR UPDATE);
+  v_plans := ARRAY(SELECT p.id FROM public.price_plans p WHERE p.company_id = p_company_id ORDER BY p.id FOR UPDATE);
+  v_versions := ARRAY(SELECT v.id FROM public.price_plan_versions v WHERE v.company_id = p_company_id ORDER BY v.id FOR UPDATE);
+  v_products := ARRAY(SELECT p.id FROM public.contract_products p WHERE p.company_id = p_company_id ORDER BY p.id FOR UPDATE);
+  v_product_versions := ARRAY(SELECT v.id FROM public.contract_product_versions v
+    WHERE v.contract_product_id = ANY (v_products) ORDER BY v.id FOR UPDATE);
+  v_legal := ARRAY(SELECT l.id FROM public.legal_bundle_versions l
+    WHERE l.company_id = p_company_id AND l.contract_product_version_id = ANY (v_product_versions) ORDER BY l.id FOR UPDATE);
+  v_portfolio_prices := ARRAY(SELECT t.id FROM public.portfolio_monthly_prices t
+    WHERE t.company_id = p_company_id AND (t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions))
+    ORDER BY t.id FOR UPDATE);
+  v_estimates := ARRAY(SELECT t.id FROM public.portfolio_price_estimates t
+    WHERE t.company_id = p_company_id AND t.price_plan_version_id = ANY (v_versions) ORDER BY t.id FOR UPDATE);
+  v_reviews := ARRAY(SELECT t.id FROM public.contract_pricing_migration_reviews t
+    WHERE t.company_id = p_company_id AND t.price_plan_version_id = ANY (v_versions) ORDER BY t.id FOR UPDATE);
+  v_rules := ARRAY(SELECT t.id FROM public.pricing_component_rules t WHERE t.company_id = p_company_id ORDER BY t.id FOR UPDATE);
+
+  -- Usage evidence: any row refuses the whole purge.
+  SELECT count(*) INTO v_count FROM public.customer_contracts t
+  WHERE t.company_id = p_company_id OR t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+     OR t.contract_product_id = ANY (v_products) OR t.contract_product_version_id = ANY (v_product_versions)
+     OR t.legal_bundle_version_id = ANY (v_legal);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_contracts', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_contract_acceptances t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_contract_acceptances', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.website_contract_quotes t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+     OR t.contract_product_id = ANY (v_products) OR t.contract_product_version_id = ANY (v_product_versions)
+     OR t.legal_bundle_version_id = ANY (v_legal);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('website_contract_quotes', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.website_customer_applications t
+  WHERE t.company_id = p_company_id OR t.contract_publication_version_id = ANY (v_cpv) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.price_book_id = ANY (v_books) OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+     OR t.contract_product_id = ANY (v_products) OR t.contract_product_version_id = ANY (v_product_versions)
+     OR t.legal_bundle_version_id = ANY (v_legal);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('website_customer_applications', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.external_contract_intakes t
+  WHERE t.company_id = p_company_id OR t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('external_contract_intakes', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_price_snapshots t
+  WHERE t.company_id = p_company_id OR t.public_contract_offer_id = ANY (v_pco) OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('contract_price_snapshots', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.billing_underlays t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('billing_underlays', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.billing_underlay_items t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books) OR t.price_book_line_id = ANY (v_lines)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('billing_underlay_items', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_invoices t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_invoices', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.customer_invoice_lines t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_invoice_lines', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.portfolio_monthly_settlements t WHERE t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('portfolio_monthly_settlements', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM gridex_billing_source.test_price_addendum_applications t
+  WHERE t.company_id = p_company_id OR t.price_book_id = ANY (v_books)
+     OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('test_price_addendum_applications', v_count); END IF;
+
+  -- Tabellen kan saknas i miljöer där 20261029105939 inte körts; då finns inga rader att räkna.
+  v_count := 0;
+  IF to_regclass('gridex_unsigned_contract_revision.price_revisions') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM gridex_unsigned_contract_revision.price_revisions t
+      WHERE t.company_id = $1 OR t.price_plan_version_id = ANY ($2)'
+      INTO v_count USING p_company_id, v_versions;
+  END IF;
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('unsigned_contract_price_revisions', v_count); END IF;
+
+  -- Kan saknas i en miljö som inte har onboardingtransaktionen; då finns inga rader att räkna.
+  v_count := 0;
+  IF to_regclass('public.customer_onboarding_legal_snapshots') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public.customer_onboarding_legal_snapshots t
+      WHERE t.legal_bundle_version_id = ANY ($1)'
+      INTO v_count USING v_legal;
+  END IF;
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('customer_onboarding_legal_snapshots', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM gridex_one_off_offer_binding.reservations t
+  WHERE t.offer_id = ANY (v_offers) AND (t.intended_contract_id IS NOT NULL OR t.consumed_contract_id IS NOT NULL);
+  IF v_count > 0 THEN v_usage := v_usage || jsonb_build_object('one_off_offer_reservations', v_count); END IF;
+
+  IF v_usage <> '{}'::jsonb THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_USAGE_EVIDENCE', DETAIL = v_usage::text;
+  END IF;
+
+  -- Rows outside the company's purge set that point into it (a cascade or SET NULL would change them).
+  SELECT count(*) INTO v_count FROM public.contract_offers t
+  WHERE NOT (t.id = ANY (v_offers))
+    AND (t.copied_from_contract_offer_id = ANY (v_offers) OR t.supersedes_offer_id = ANY (v_offers)
+      OR t.price_book_id = ANY (v_books) OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.contract_product_id = ANY (v_products) OR t.contract_product_version_id = ANY (v_product_versions)
+      OR t.legal_bundle_version_id = ANY (v_legal));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_offers', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.public_contract_offers t
+  WHERE NOT (t.id = ANY (v_pco))
+    AND (t.source_contract_offer_id = ANY (v_offers) OR t.supersedes_offer_id = ANY (v_pco)
+      OR t.contract_publication_version_id = ANY (v_cpv) OR t.price_book_id = ANY (v_books)
+      OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.contract_product_id = ANY (v_products) OR t.contract_product_version_id = ANY (v_product_versions)
+      OR t.legal_bundle_version_id = ANY (v_legal));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('public_contract_offers', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_publication_versions t
+  WHERE NOT (t.id = ANY (v_cpv))
+    AND (t.legacy_public_contract_offer_id = ANY (v_pco) OR t.price_book_id = ANY (v_books)
+      OR t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.contract_product_version_id = ANY (v_product_versions) OR t.legal_bundle_version_id = ANY (v_legal));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_publication_versions', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_price_options t
+  WHERE NOT (t.id = ANY (v_options))
+    AND (t.contract_publication_version_id = ANY (v_cpv) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.contract_product_version_id = ANY (v_product_versions));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_price_options', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_price_option_area_prices t
+  WHERE t.company_id <> p_company_id
+    AND (t.price_plan_version_id = ANY (v_versions) OR t.contract_price_option_id = ANY (v_options));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_price_option_area_prices', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.price_books t
+  WHERE NOT (t.id = ANY (v_books)) AND (t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('price_books', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_product_versions t
+  WHERE NOT (t.id = ANY (v_product_versions))
+    AND (t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.supersedes_contract_product_version_id = ANY (v_product_versions));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_product_versions', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.tenant_contract_assignments t
+  WHERE NOT (t.id = ANY (v_assignments)) AND t.contract_product_version_id = ANY (v_product_versions);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('tenant_contract_assignments', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.legal_bundle_versions t
+  WHERE NOT (t.id = ANY (v_legal)) AND t.contract_product_version_id = ANY (v_product_versions);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('legal_bundle_versions', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.portfolio_monthly_prices t
+  WHERE NOT (t.id = ANY (v_portfolio_prices))
+    AND (t.price_plan_id = ANY (v_plans) OR t.price_plan_version_id = ANY (v_versions)
+      OR t.supersedes_id = ANY (v_portfolio_prices));
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('portfolio_monthly_prices', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.portfolio_price_estimates t
+  WHERE NOT (t.id = ANY (v_estimates)) AND t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('portfolio_price_estimates', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.contract_pricing_migration_reviews t
+  WHERE NOT (t.id = ANY (v_reviews)) AND t.price_plan_version_id = ANY (v_versions);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('contract_pricing_migration_reviews', v_count); END IF;
+
+  SELECT count(*) INTO v_count FROM public.pricing_component_rules t
+  WHERE NOT (t.id = ANY (v_rules)) AND t.contract_offer_id = ANY (v_offers);
+  IF v_count > 0 THEN v_foreign := v_foreign || jsonb_build_object('pricing_component_rules', v_count); END IF;
+
+  IF v_foreign <> '{}'::jsonb THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'CATALOG_PURGE_FOREIGN_REFERENCE', DETAIL = v_foreign::text;
+  END IF;
+
+  -- Authorise the guarded deletes for this company and this transaction only.
+  INSERT INTO gridex_catalog_purge.active_runs(txid, company_id) VALUES (txid_current(), p_company_id);
+  PERFORM set_config('gridex.catalog_purge', p_company_id::text, true);
+  PERFORM set_config('gridex.pricing_version_write', 'on', true);
+  PERFORM set_config('gridex.public_offer_write', 'on', true);
+  PERFORM set_config('gridex.version_transition', 'on', true);
+
+  DELETE FROM public.contract_offer_versions t WHERE t.contract_offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_offer_versions', v_count);
+
+  DELETE FROM public.contract_lifecycle_backfill_issues t
+  WHERE t.contract_offer_id = ANY (v_offers) OR t.public_contract_offer_id = ANY (v_pco);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_lifecycle_backfill_issues', v_count);
+
+  DELETE FROM public.pricing_component_rules t WHERE t.id = ANY (v_rules);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('pricing_component_rules', v_count);
+
+  DELETE FROM gridex_one_off_offer_binding.reservations t WHERE t.offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('one_off_offer_reservations', v_count);
+
+  DELETE FROM gridex_one_off_offer_binding.publish_authorizations t WHERE t.offer_id = ANY (v_offers);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('one_off_offer_publish_authorizations', v_count);
+
+  DELETE FROM public.contract_price_option_area_prices t WHERE t.company_id = p_company_id;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_price_option_area_prices', v_count);
+
+  DELETE FROM public.contract_price_options t WHERE t.id = ANY (v_options);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_price_options', v_count);
+
+  -- One statement: the circular RESTRICT references are checked when the statement ends.
+  WITH d_pco AS (
+    DELETE FROM public.public_contract_offers t WHERE t.id = ANY (v_pco) RETURNING 1
+  ), d_cpv AS (
+    DELETE FROM public.contract_publication_versions t WHERE t.id = ANY (v_cpv) RETURNING 1
+  ), d_offers AS (
+    DELETE FROM public.contract_offers t WHERE t.id = ANY (v_offers) RETURNING 1
+  )
+  SELECT (SELECT count(*) FROM d_pco), (SELECT count(*) FROM d_cpv), (SELECT count(*) FROM d_offers)
+  INTO v_n_pco, v_n_cpv, v_n_offers;
+  v_deleted := v_deleted || jsonb_build_object('public_contract_offers', v_n_pco,
+    'contract_publication_versions', v_n_cpv, 'contract_offers', v_n_offers);
+
+  DELETE FROM public.price_book_lines t WHERE t.id = ANY (v_lines);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_book_lines', v_count);
+
+  DELETE FROM public.price_books t WHERE t.id = ANY (v_books);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_books', v_count);
+
+  DELETE FROM public.contract_pricing_migration_reviews t WHERE t.id = ANY (v_reviews);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_pricing_migration_reviews', v_count);
+
+  DELETE FROM public.portfolio_price_estimates t WHERE t.id = ANY (v_estimates);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('portfolio_price_estimates', v_count);
+
+  -- One statement: supersedes_id stays inside the set; the price history follows by cascade.
+  DELETE FROM public.portfolio_monthly_prices t WHERE t.id = ANY (v_portfolio_prices);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('portfolio_monthly_prices', v_count);
+
+  DELETE FROM public.legal_bundle_version_documents t WHERE t.legal_bundle_version_id = ANY (v_legal);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('legal_bundle_version_documents', v_count);
+
+  DELETE FROM public.legal_bundle_versions t WHERE t.id = ANY (v_legal);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('legal_bundle_versions', v_count);
+
+  DELETE FROM public.tenant_contract_channels t WHERE t.assignment_id = ANY (v_assignments);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('tenant_contract_channels', v_count);
+
+  DELETE FROM public.contract_publications t WHERE t.id = ANY (v_publications);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_publications', v_count);
+
+  DELETE FROM public.tenant_contract_assignments t WHERE t.id = ANY (v_assignments);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('tenant_contract_assignments', v_count);
+
+  -- One statement: supersedes_contract_product_version_id stays inside the set.
+  DELETE FROM public.contract_product_versions t WHERE t.id = ANY (v_product_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_product_versions', v_count);
+
+  DELETE FROM public.contract_products t WHERE t.id = ANY (v_products);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('contract_products', v_count);
+
+  DELETE FROM public.price_components t WHERE t.price_plan_version_id = ANY (v_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_components', v_count);
+
+  DELETE FROM public.base_price_components t WHERE t.price_plan_version_id = ANY (v_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('base_price_components', v_count);
+
+  DELETE FROM public.price_plan_versions t WHERE t.id = ANY (v_versions);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_plan_versions', v_count);
+
+  DELETE FROM public.price_plans t WHERE t.id = ANY (v_plans);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  v_deleted := v_deleted || jsonb_build_object('price_plans', v_count);
+
+  v_retained := jsonb_build_object(
+    'price_plans', (SELECT count(*) FROM public.price_plans p WHERE p.company_id = p_company_id),
+    'price_plan_versions', (SELECT count(*) FROM public.price_plan_versions v WHERE v.company_id = p_company_id),
+    'contract_products', (SELECT count(*) FROM public.contract_products p WHERE p.company_id = p_company_id),
+    'tenant_contract_assignments', (SELECT count(*) FROM public.tenant_contract_assignments a WHERE a.company_id = p_company_id),
+    'pricing_component_rules', (SELECT count(*) FROM public.pricing_component_rules r WHERE r.company_id = p_company_id),
+    'legal_bundle_versions', (SELECT count(*) FROM public.legal_bundle_versions l WHERE l.company_id = p_company_id),
+    'portfolio_monthly_prices', (SELECT count(*) FROM public.portfolio_monthly_prices t WHERE t.company_id = p_company_id),
+    'contract_pricing_migration_reviews', (SELECT count(*) FROM public.contract_pricing_migration_reviews t
+      WHERE t.company_id = p_company_id));
+
+  -- Close the authorisation before anything else in the caller's transaction can run.
+  DELETE FROM gridex_catalog_purge.active_runs r WHERE r.txid = txid_current();
+  PERFORM set_config('gridex.catalog_purge', '', true);
+  PERFORM set_config('gridex.pricing_version_write', v_prev_pricing, true);
+  PERFORM set_config('gridex.public_offer_write', v_prev_offer, true);
+  PERFORM set_config('gridex.version_transition', v_prev_transition, true);
+
+  INSERT INTO public.audit_logs(company_id, actor_user_id, actor_type, system_actor, entity_type, entity_id, action,
+    old_values, new_values, metadata, request_id, correlation_id, resource_type, resource_id, previous_status, new_status)
+  VALUES (p_company_id, NULL, 'system', 'catalog_purge', 'company_contract_catalog', p_company_id::text,
+    'contract_catalog.purged', NULL, NULL,
+    jsonb_build_object('reason', v_reason, 'deleted', v_deleted, 'retained', v_retained, 'version', 2,
+      'source', 'gridex_purge_unused_company_catalog_v2'),
+    gen_random_uuid()::text, 'catalog-purge:' || p_company_id::text,
+    'company_contract_catalog', p_company_id::text, NULL, 'purged')
+  RETURNING id INTO v_audit_id;
+
+  RETURN jsonb_build_object('company_id', p_company_id, 'version', 2, 'deleted', v_deleted, 'retained', v_retained,
+    'audit_log_id', v_audit_id);
+END
+$_$;
+
+--
+-- Name: FUNCTION gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text) IS 'Raderar ett bolags hela avtals- och priskatalog inklusive prisplaner, avtalsprodukter och publiceringar i en transaktion; vägrar vid användningsbevis eller främmande referens. Endast service_role (20261219400000).';
 
 --
 -- Name: gridex_quality_lock_company_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -128497,6 +129551,7 @@ begin
     set termination_notice_date = case
           when v_notice_override then v_notice_date
           else coalesce(termination_notice_date, v_notice_date) end,
+        termination_notice_received_at = coalesce(termination_notice_received_at, p_happened_at),
         ended_at = case when v_contract.status in ('terminated', 'cancelled', 'expired')
           then ended_at else coalesce(p_derived_ends_at, ended_at) end,
         updated_by = p_actor_user_id,
@@ -129745,6 +130800,145 @@ BEGIN
  UPDATE public.company_invitations SET invited_user_id=d.actor_user_id,metadata=metadata||jsonb_build_object('provider_delivery_status','sent','tenant_staff_delivery_id',d.id),updated_at=now() WHERE id=i.id;
  RETURN jsonb_build_object('actor_user_id',b.actor_user_id,'binding_id',b.id,'binding_version',b.version);
 END $$;
+
+--
+-- Name: gridex_record_supplier_termination_withdrawal_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, text, text, date, text, date, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  contract record;
+  point record;
+  owner record;
+  prior public.customer_contract_events%ROWTYPE;
+  event public.customer_contract_events%ROWTYPE;
+  task_id uuid;
+  termination_day date;
+  owner_id uuid;
+  owner_ediel text;
+  owner_name text;
+  reasons jsonb;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'supplier_termination_company_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_customer_contract_id IS NULL OR p_customer_id IS NULL OR p_terminated_at IS NULL OR p_registered_at IS NULL
+     OR NOT isfinite(p_terminated_at) OR NOT isfinite(p_registered_at) OR p_terminated_at > p_registered_at
+     OR length(coalesce(p_note, '')) > 2000 THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  termination_day := (p_terminated_at AT TIME ZONE 'Europe/Stockholm')::date;
+  IF p_due_at IS NOT NULL THEN
+    -- Fristen (ur regelregistret) ligger på uppsägningens svenska kalenderdag, aldrig på
+    -- en senare registreringsdag.
+    IF p_due_at < date_trunc('milliseconds', p_terminated_at)
+       OR (p_due_at AT TIME ZONE 'Europe/Stockholm')::date IS DISTINCT FROM termination_day
+       OR p_rule_id IS DISTINCT FROM 'UPPSAGNING-ANMALAN-FRIST'
+       OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
+       OR p_period_from IS NULL OR termination_day < p_period_from
+       OR p_period_mode IS NULL OR p_period_mode NOT IN ('logg','aktiv','manuell') THEN
+      RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+    END IF;
+  ELSIF p_rule_id IS NOT NULL OR p_edition_hash IS NOT NULL OR p_period_from IS NOT NULL OR p_period_mode IS NOT NULL
+     OR termination_day >= date '2027-01-01' THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  IF p_supply_end_on IS NOT NULL AND p_supply_end_on < termination_day THEN
+    RAISE EXCEPTION 'supplier_termination_invalid_input' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT c.id, c.company_id, c.customer_id, c.energy_direction, c.metering_point_id INTO contract
+    FROM public.customer_contracts c
+    WHERE c.company_id = p_company_id AND c.id = p_customer_contract_id AND c.customer_id = p_customer_id
+    FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'supplier_termination_contract_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  IF contract.energy_direction IS DISTINCT FROM 'consumption' THEN
+    RAISE EXCEPTION 'supplier_termination_requires_withdrawal_contract' USING ERRCODE = '23514';
+  END IF;
+  SELECT mp.id, mp.site_id, mp.grid_owner_id, nullif(btrim(mp.grid_owner_ediel_id), '') AS ediel_id,
+         nullif(btrim(mp.grid_owner_name), '') AS name,
+         coalesce(nullif(btrim(mp.meter_point_id), ''), nullif(btrim(mp.metering_point_id), '')) AS reference INTO point
+    FROM public.metering_points mp
+    WHERE mp.company_id = p_company_id AND mp.id = contract.metering_point_id;
+  IF contract.metering_point_id IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION 'supplier_termination_metering_point_required' USING ERRCODE = '23514';
+  END IF;
+  -- Systemansvarig: nätägaren på mätpunkten, gemensam eller i samma bolag.
+  SELECT g.id, nullif(btrim(g.ediel_id), '') AS ediel_id, nullif(btrim(g.name), '') AS name INTO owner
+    FROM public.grid_owners g
+    WHERE g.id = point.grid_owner_id AND (g.company_id IS NULL OR g.company_id = p_company_id);
+  IF FOUND THEN
+    owner_id := owner.id;
+    owner_ediel := coalesce(owner.ediel_id, point.ediel_id);
+    owner_name := coalesce(owner.name, point.name);
+  ELSE
+    owner_ediel := point.ediel_id;
+    owner_name := point.name;
+  END IF;
+
+  SELECT * INTO prior FROM public.customer_contract_events e
+    WHERE e.company_id = p_company_id AND e.customer_contract_id = contract.id
+      AND e.event_type = 'supplier_termination_withdrawal'
+    ORDER BY e.created_at, e.id LIMIT 1;
+  IF FOUND THEN
+    IF prior.happened_at IS DISTINCT FROM p_terminated_at THEN
+      RAISE EXCEPTION 'supplier_termination_already_recorded' USING ERRCODE = '23514';
+    END IF;
+    SELECT t.id INTO task_id FROM public.customer_operation_tasks t
+      WHERE t.company_id = p_company_id AND t.task_type = 'grid_termination_notice' AND t.metadata->>'eventId' = prior.id::text;
+    RETURN jsonb_build_object('result', CASE WHEN task_id IS NULL THEN 'not_applicable' ELSE 'existing' END,
+      'event', to_jsonb(prior), 'taskId', task_id);
+  END IF;
+
+  INSERT INTO public.customer_contract_events (
+    company_id, customer_contract_id, customer_id, event_type, happened_at, note, metadata, actor_user_id
+  ) VALUES (
+    p_company_id, contract.id, contract.customer_id, 'supplier_termination_withdrawal', p_terminated_at,
+    nullif(btrim(p_note), ''),
+    jsonb_build_object('legalRule','J03','deadlineRule','T26','supplierCompanyId',p_company_id,'energyDirection','consumption',
+      'terminatedAt',p_terminated_at,'registeredAt',p_registered_at,'terminationDay',termination_day,'supplyEndOn',p_supply_end_on,
+      'meteringPointId',point.id,'meteringPointReference',point.reference,'gridOwnerId',owner_id,'gridOwnerEdielId',owner_ediel),
+    p_actor_user_id
+  ) RETURNING * INTO event;
+  IF p_due_at IS NULL THEN
+    RETURN jsonb_build_object('result', 'not_applicable', 'event', to_jsonb(event), 'taskId', NULL);
+  END IF;
+
+  reasons := jsonb_build_array('channel_unverified')
+    || CASE WHEN owner_ediel IS NULL THEN jsonb_build_array('system_operator_unknown') ELSE '[]'::jsonb END;
+  INSERT INTO public.customer_operation_tasks (
+    company_id, customer_id, site_id, metering_point_id, task_type, status, priority, title, description, due_at,
+    created_by, updated_by, metadata
+  ) VALUES (
+    p_company_id, contract.customer_id, point.site_id, point.id, 'grid_termination_notice', 'open', 'urgent',
+    'Anmäl leverantörens uppsägning till systemansvarig i dag – mottagningsvägen är inte verifierad',
+    format('Leverantören sade upp uttagsavtalet %s den %s svensk tid (registrerat %s). Anmäl uppsägningen till %s (Ediel-ID %s) senast %s svensk tid via Ediel eller en kanal som godkänts för nätägaren. Registrera mottagare, kanal och kvitto. Ett internt köbesked räcker inte. Ingen Z-kod väljs.',
+      contract.id, to_char(p_terminated_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
+      to_char(p_registered_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS'),
+      coalesce(owner_name, 'systemansvarig saknas'), coalesce(owner_ediel, 'saknas'),
+      to_char(p_due_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI:SS')),
+    p_due_at, p_actor_user_id, p_actor_user_id,
+    jsonb_build_object('createdBy','supplier_termination_withdrawal','contractId',contract.id,'customerId',contract.customer_id,
+      'eventId',event.id,'sourceEvent','supplier_termination_withdrawal','terminatedAt',p_terminated_at,'registeredAt',p_registered_at,
+      'supplyEndOn',p_supply_end_on,'anchor','UPPSAGNING_GJORD','anchorAt',p_terminated_at,'dueAt',p_due_at,'ruleId',p_rule_id,
+      'editionHash',p_edition_hash,'periodFrom',p_period_from,'lage',p_period_mode,'meteringPointId',point.id,
+      'meteringPointReference',point.reference,
+      'gridOwnerId',owner_id,'gridOwnerEdielId',owner_ediel,'gridOwnerName',owner_name,'channelStatus','unverified',
+      'escalatedAt',p_registered_at,'escalationReasons',reasons,'externalCode',NULL)
+  ) ON CONFLICT (company_id, ((metadata->>'contractId'))) WHERE task_type = 'grid_termination_notice' DO NOTHING
+  RETURNING id INTO task_id;
+  IF task_id IS NULL THEN
+    -- En äldre uppgift för avtalet finns redan; händelsen rullas tillbaka med felet.
+    RAISE EXCEPTION 'supplier_termination_already_recorded' USING ERRCODE = '23514';
+  END IF;
+  RETURN jsonb_build_object('result', 'created', 'event', to_jsonb(event), 'taskId', task_id);
+END;
+$_$;
 
 --
 -- Name: gridex_record_termination_grid_notice_task_v1(uuid, uuid, timestamp with time zone, timestamp with time zone, text, text, date, text, text); Type: FUNCTION; Schema: public; Owner: -
@@ -135594,6 +136788,39 @@ BEGIN
       'operation', e.operation, 'ground', e.ground));
   RETURN jsonb_build_object('exceptionId', e.id, 'revoked', true);
 END $$;
+
+--
+-- Name: gridex_revoke_grid_owner_termination_notice_channel_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  revoked public.grid_owner_termination_notice_channels%ROWTYPE;
+BEGIN
+  IF p_actor_user_id IS NULL OR public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'termination_notice_channel_approval_forbidden' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.grid_owner_termination_notice_channels c
+    SET revoked_at = greatest(now(), c.approved_at), revoked_by = p_actor_user_id
+    WHERE c.id = p_channel_id AND c.grid_owner_id = p_grid_owner_id AND c.revoked_at IS NULL
+    RETURNING * INTO revoked;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'termination_notice_channel_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, actor_type, entity_type, entity_id, action, old_values, new_values, metadata)
+  VALUES (NULL, p_actor_user_id, 'user', 'grid_owner_termination_notice_channel', revoked.id::text,
+          'grid_owner_termination_notice_channel.revoked',
+          to_jsonb(revoked) || jsonb_build_object('revoked_at', NULL, 'revoked_by', NULL), to_jsonb(revoked),
+          jsonb_build_object('decision', 'revoke', 'grid_owner_id', revoked.grid_owner_id,
+            'channel_id', revoked.id, 'channel_type', revoked.channel_type, 'address', revoked.address,
+            'evidence_reference', revoked.evidence_reference, 'decided_at', revoked.revoked_at,
+            'decision_basis', 'agarbeslut-2026-12-21'));
+  RETURN to_jsonb(revoked);
+END;
+$$;
 
 --
 -- Name: gridex_revoke_invoice_due_day_deviation_v1(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -150752,6 +151979,22 @@ CREATE TABLE gridex_case_confirmation.withdrawal_provider_entries (
 );
 
 --
+-- Name: active_runs; Type: TABLE; Schema: gridex_catalog_purge; Owner: -
+--
+
+CREATE TABLE gridex_catalog_purge.active_runs (
+    txid bigint NOT NULL,
+    company_id uuid NOT NULL,
+    started_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+);
+
+--
+-- Name: TABLE active_runs; Type: COMMENT; Schema: gridex_catalog_purge; Owner: -
+--
+
+COMMENT ON TABLE gridex_catalog_purge.active_runs IS 'Aktiv katalogrensning per transaktion. Skrivs och töms endast av public.gridex_purge_unused_company_catalog_v1 (20261219360000) och _v2 (20261219400000).';
+
+--
 -- Name: authority_versions; Type: TABLE; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -164121,7 +165364,7 @@ CREATE TABLE public.customer_contract_events (
     metadata jsonb DEFAULT '{}'::jsonb,
     actor_user_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT customer_contract_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'signature_requested'::text, 'signature_failed'::text, 'signature_retry_requested'::text, 'signed'::text, 'activated'::text, 'updated'::text, 'termination_notice_received'::text, 'terminated'::text, 'cancelled'::text, 'note'::text])))
+    CONSTRAINT customer_contract_events_event_type_check CHECK ((event_type = ANY (ARRAY['created'::text, 'signature_requested'::text, 'signature_failed'::text, 'signature_retry_requested'::text, 'signed'::text, 'activated'::text, 'updated'::text, 'termination_notice_received'::text, 'terminated'::text, 'cancelled'::text, 'note'::text, 'supplier_termination_withdrawal'::text])))
 );
 
 --
@@ -170657,6 +171900,27 @@ CREATE TABLE public.grid_owner_monthly_metrics (
     actual_kwh numeric DEFAULT 0,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
+);
+
+--
+-- Name: grid_owner_termination_notice_channels; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grid_owner_termination_notice_channels (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    grid_owner_id uuid NOT NULL,
+    channel_type text NOT NULL,
+    address text NOT NULL,
+    evidence_reference text NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone NOT NULL,
+    revoked_by uuid,
+    revoked_at timestamp with time zone,
+    CONSTRAINT grid_owner_termination_notice_channels_address_check CHECK (((address = btrim(address)) AND ((length(address) >= 1) AND (length(address) <= 320)))),
+    CONSTRAINT grid_owner_termination_notice_channels_email_check CHECK (((channel_type <> 'email'::text) OR (address ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'::text))),
+    CONSTRAINT grid_owner_termination_notice_channels_evidence_check CHECK (((evidence_reference = btrim(evidence_reference)) AND ((length(evidence_reference) >= 1) AND (length(evidence_reference) <= 500)))),
+    CONSTRAINT grid_owner_termination_notice_channels_revocation_check CHECK ((((revoked_at IS NULL) = (revoked_by IS NULL)) AND ((revoked_at IS NULL) OR (revoked_at >= approved_at)))),
+    CONSTRAINT grid_owner_termination_notice_channels_type_check CHECK ((channel_type = ANY (ARRAY['email'::text, 'portal'::text, 'other'::text])))
 );
 
 --
@@ -180427,6 +181691,13 @@ ALTER TABLE ONLY gridex_case_confirmation.withdrawal_provider_entries
     ADD CONSTRAINT withdrawal_provider_entries_pkey PRIMARY KEY (company_id, outbox_id, lock_token);
 
 --
+-- Name: active_runs active_runs_pkey; Type: CONSTRAINT; Schema: gridex_catalog_purge; Owner: -
+--
+
+ALTER TABLE ONLY gridex_catalog_purge.active_runs
+    ADD CONSTRAINT active_runs_pkey PRIMARY KEY (txid);
+
+--
 -- Name: authority_versions authority_versions_company_id_environment_receiver_ediel_id_key; Type: CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -188215,6 +189486,13 @@ ALTER TABLE ONLY public.grid_owner_monthly_metrics
     ADD CONSTRAINT grid_owner_monthly_metrics_pkey PRIMARY KEY (id);
 
 --
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grid_owner_termination_notice_channels
+    ADD CONSTRAINT grid_owner_termination_notice_channels_pkey PRIMARY KEY (id);
+
+--
 -- Name: grid_owner_verification_reviews grid_owner_verification_reviews_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -194725,6 +196003,12 @@ COMMENT ON INDEX public.grid_owner_information_requests_work_queue_idx IS 'Speed
 --
 
 CREATE UNIQUE INDEX grid_owner_monthly_metrics_company_owner_month_uidx ON public.grid_owner_monthly_metrics USING btree (company_id, COALESCE(grid_owner_id, '00000000-0000-0000-0000-000000000000'::uuid), month);
+
+--
+-- Name: grid_owner_termination_notice_channels_active_uidx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX grid_owner_termination_notice_channels_active_uidx ON public.grid_owner_termination_notice_channels USING btree (grid_owner_id, channel_type, lower(address)) WHERE (revoked_at IS NULL);
 
 --
 -- Name: grid_owner_verification_reviews_grid_owner_issue_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -208440,6 +209724,12 @@ CREATE TRIGGER customer_contracts_lock_signed BEFORE DELETE OR UPDATE ON public.
 CREATE TRIGGER customer_contracts_lock_tenant_snapshot BEFORE INSERT OR UPDATE OF company_id, contract_publication_version_id, price_plan_version_id, legal_bundle_version_id, signed_at ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_lock_customer_contract_tenant_snapshot();
 
 --
+-- Name: customer_contracts customer_contracts_notice_received_command_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER customer_contracts_notice_received_command_only BEFORE INSERT OR UPDATE OF termination_notice_received_at ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_customer_contract_notice_received_v1();
+
+--
 -- Name: customer_contracts customer_contracts_open_estate_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -212742,6 +214032,18 @@ CREATE TRIGGER retained_smime_request_content BEFORE UPDATE OF response_payload 
 --
 
 CREATE TRIGGER retention_payload_guard BEFORE INSERT OR UPDATE ON public.ediel_message_payloads FOR EACH ROW EXECUTE FUNCTION gridex_ediel_retention.payload_guard_v1();
+
+--
+-- Name: ediel_ack_transaction_results settlement_recipient_ack_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_recipient_ack_guard BEFORE INSERT OR UPDATE OF company_id, environment, source_message_id, disposition, planned_response_type, final_response_type, persisted_series_id ON public.ediel_ack_transaction_results FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.guard_settlement_recipient_v1();
+
+--
+-- Name: meter_reading_series settlement_recipient_series_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_recipient_series_guard BEFORE INSERT OR UPDATE OF company_id, source_ediel_message_id, message_code, is_current ON public.meter_reading_series FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.guard_settlement_recipient_v1();
 
 --
 -- Name: spot_price_daily_summaries spot_price_daily_locked_immutable; Type: TRIGGER; Schema: public; Owner: -
@@ -226104,6 +227406,13 @@ ALTER TABLE ONLY public.grid_owner_monthly_metrics
     ADD CONSTRAINT grid_owner_monthly_metrics_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 --
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_grid_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grid_owner_termination_notice_channels
+    ADD CONSTRAINT grid_owner_termination_notice_channels_grid_owner_id_fkey FOREIGN KEY (grid_owner_id) REFERENCES public.grid_owners(id) ON DELETE RESTRICT;
+
+--
 -- Name: grid_owner_verification_reviews grid_owner_verification_reviews_grid_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -235949,6 +237258,18 @@ ALTER TABLE public.grid_owner_information_requests ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.grid_owner_monthly_metrics ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: grid_owner_termination_notice_channels; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.grid_owner_termination_notice_channels ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: grid_owner_termination_notice_channels grid_owner_termination_notice_channels_platform_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY grid_owner_termination_notice_channels_platform_read ON public.grid_owner_termination_notice_channels FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: grid_owner_verification_reviews; Type: ROW SECURITY; Schema: public; Owner: -
@@ -251351,6 +252672,14 @@ GRANT USAGE ON SCHEMA gridex_brp_sources TO gridex_ediel_retention_owner;
 GRANT USAGE ON SCHEMA gridex_business_expectations TO service_role;
 
 --
+-- Name: SCHEMA gridex_catalog_purge; Type: ACL; Schema: -; Owner: -
+--
+
+GRANT USAGE ON SCHEMA gridex_catalog_purge TO anon;
+GRANT USAGE ON SCHEMA gridex_catalog_purge TO authenticated;
+GRANT USAGE ON SCHEMA gridex_catalog_purge TO service_role;
+
+--
 -- Name: SCHEMA gridex_certificate_trust; Type: ACL; Schema: -; Owner: -
 --
 
@@ -253094,6 +254423,15 @@ REVOKE ALL ON FUNCTION gridex_case_confirmation.withdrawal_impact_receipt_v1(p_c
 --
 
 REVOKE ALL ON FUNCTION gridex_case_confirmation.withdrawal_impact_v1(p_company uuid, p_customer uuid, p_contract uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION delete_authorized_v1(p_company_id uuid); Type: ACL; Schema: gridex_catalog_purge; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_catalog_purge.delete_authorized_v1(p_company_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_catalog_purge.delete_authorized_v1(p_company_id uuid) TO anon;
+GRANT ALL ON FUNCTION gridex_catalog_purge.delete_authorized_v1(p_company_id uuid) TO authenticated;
+GRANT ALL ON FUNCTION gridex_catalog_purge.delete_authorized_v1(p_company_id uuid) TO service_role;
 
 --
 -- Name: FUNCTION actor_authorized_v2(p_actor uuid, p_company_id uuid); Type: ACL; Schema: gridex_certificate_trust; Owner: -
@@ -260432,6 +261770,12 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.esco_local_time_v1(value text, offs
 REVOKE ALL ON FUNCTION gridex_utilts_binding.exact_keys_v1(v jsonb, k text) FROM PUBLIC;
 
 --
+-- Name: FUNCTION guard_settlement_recipient_v1(); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.guard_settlement_recipient_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION guard_source_v1(); Type: ACL; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -260550,6 +261894,12 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.s01_l359_area_identity_v1(tokens js
 --
 
 REVOKE ALL ON FUNCTION gridex_utilts_binding.s01_l359_item_matches_v1(tokens jsonb, item jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION settlement_recipient_review_v1(p_raw text, p_code text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.settlement_recipient_review_v1(p_raw text, p_code text) FROM PUBLIC;
 
 --
 -- Name: FUNCTION source_context_v1(s public.ediel_messages); Type: ACL; Schema: gridex_utilts_binding; Owner: -
@@ -264193,6 +265543,13 @@ REVOKE ALL ON FUNCTION public.gridex_approve_first_production_send(p_company_id 
 GRANT ALL ON FUNCTION public.gridex_approve_first_production_send(p_company_id uuid, p_actor_setting_id uuid, p_actor_user_id uuid, p_reason text) TO service_role;
 
 --
+-- Name: FUNCTION gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_approve_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_type text, p_address text, p_evidence_reference text, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_approve_invoice_export_item_v1(p_company_id uuid, p_export_item_id uuid, p_actor_user_id uuid, p_expected_context jsonb, p_review_hash text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -265119,7 +266476,13 @@ GRANT ALL ON FUNCTION public.gridex_complete_online_signature_poa_archive_v1(p_c
 --
 
 REVOKE ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v1(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) TO service_role;
+
+--
+-- Name: FUNCTION gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_complete_termination_grid_notice_v2(p_company_id uuid, p_task_id uuid, p_notified_at timestamp with time zone, p_channel text, p_receipt_reference text, p_recipient_ediel_id text, p_actor_user_id uuid, p_recorded_at timestamp with time zone) TO service_role;
 
 --
 -- Name: FUNCTION gridex_complete_unreferenced_internal_invoice_fee_tasks(); Type: ACL; Schema: public; Owner: -
@@ -267333,6 +268696,13 @@ REVOKE ALL ON FUNCTION public.gridex_guard_company_white_label_platform() FROM P
 GRANT ALL ON FUNCTION public.gridex_guard_company_white_label_platform() TO service_role;
 
 --
+-- Name: FUNCTION gridex_guard_customer_contract_notice_received_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_guard_customer_contract_notice_received_v1() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_guard_customer_contract_notice_received_v1() TO service_role;
+
+--
 -- Name: FUNCTION gridex_guard_customer_contract_termination_notice_v1(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -269393,6 +270763,20 @@ REVOKE ALL ON FUNCTION public.gridex_purge_unattributed_anomalies_v1(p_actor_use
 GRANT ALL ON FUNCTION public.gridex_purge_unattributed_anomalies_v1(p_actor_user_id uuid, p_dry_run boolean, p_now timestamp with time zone) TO service_role;
 
 --
+-- Name: FUNCTION gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_purge_unused_company_catalog_v1(p_company_id uuid, p_reason text, p_confirm text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_purge_unused_company_catalog_v2(p_company_id uuid, p_reason text, p_confirm text) TO service_role;
+
+--
 -- Name: FUNCTION gridex_quality_lock_company_v1(p_company uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -270192,11 +271576,17 @@ REVOKE ALL ON FUNCTION public.gridex_record_staff_identity_delivery_v1(p_command
 GRANT ALL ON FUNCTION public.gridex_record_staff_identity_delivery_v1(p_command jsonb) TO service_role;
 
 --
+-- Name: FUNCTION gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_record_supplier_termination_withdrawal_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_terminated_at timestamp with time zone, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_supply_end_on date, p_note text, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_record_termination_grid_notice_task_v1(p_company_id uuid, p_customer_contract_id uuid, p_registered_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text, p_source_event text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_record_utilts_source_validation_v1(p_company_id uuid, p_environment text, p_source_message_id uuid, p_source_payload_hash text, p_facts_text text, p_transaction_facts_text text); Type: ACL; Schema: public; Owner: -
@@ -270864,6 +272254,13 @@ GRANT ALL ON FUNCTION public.gridex_review_test_contract_price_addendum_v1(p_com
 
 REVOKE ALL ON FUNCTION public.gridex_revoke_customer_restriction_exception_v1(p_company_id uuid, p_exception_id uuid, p_actor_user_id uuid, p_reason text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_revoke_customer_restriction_exception_v1(p_company_id uuid, p_exception_id uuid, p_actor_user_id uuid, p_reason text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_revoke_grid_owner_termination_notice_channel_v1(p_grid_owner_id uuid, p_channel_id uuid, p_actor_user_id uuid) TO service_role;
 
 --
 -- Name: FUNCTION gridex_revoke_invoice_due_day_deviation_v1(p_company_id uuid, p_actor_user_id uuid, p_deviation_id uuid, p_reason text); Type: ACL; Schema: public; Owner: -
@@ -275300,6 +276697,13 @@ GRANT ALL ON TABLE public.grid_owner_information_requests TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_monthly_metrics TO service_role;
+
+--
+-- Name: TABLE grid_owner_termination_notice_channels; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO authenticated;
+GRANT SELECT ON TABLE public.grid_owner_termination_notice_channels TO service_role;
 
 --
 -- Name: TABLE grid_owner_verification_reviews; Type: ACL; Schema: public; Owner: -

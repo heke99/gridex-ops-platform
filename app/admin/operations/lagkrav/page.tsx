@@ -5,7 +5,9 @@ import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
-import { GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE, listTerminationNoticeChannels, type TerminationNoticeChannel,
+} from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
@@ -25,6 +27,16 @@ type Task = {
 }
 
 const OPEN = ['open', 'in_progress', 'blocked']
+
+const textOf = (metadata: Record<string, unknown> | null, key: string): string | null => {
+  const value = metadata?.[key]
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+const CHANNEL_TYPE_LABELS: Record<string, string> = { email: 'E-post', portal: 'Portal', other: 'Annan kanal' }
+
+/** Uppgifter utan uppsägningstid skapades av den äldre vägen som ankrade i registreringen. */
+const hasTerminationTime = (task: Task) => textOf(task.metadata, 'anchor') === 'UPPSAGNING_GJORD' && !!textOf(task.metadata, 'terminatedAt')
 
 export default async function LagkravPage({ searchParams }: { searchParams: Promise<{ status?: string; message?: string }> }) {
   const access = await requireAdminPageKeyAccess('operations.tasks')
@@ -47,6 +59,14 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   const tasks = (data ?? []) as Task[]
   const terminations = tasks.filter((task) => task.task_type === GRID_TERMINATION_NOTICE_TASK_TYPE)
   const assigned = tasks.filter((task) => task.task_type === ASSIGNED_SUPPLY_INFO_TASK_TYPE)
+  // Godkända alternativa kanaler läses bara för nätägare som bolagets egna uppgifter pekar på.
+  // Vid läsfel erbjuds bara Ediel; databasen prövar ändå varje kvitto.
+  const ownerIds = terminations.filter(hasTerminationTime).map((task) => textOf(task.metadata, 'gridOwnerId')).filter((id): id is string => !!id)
+  const channelRead: TerminationNoticeChannel[] | null = canWrite
+    ? await listTerminationNoticeChannels(ownerIds).catch(() => null)
+    : []
+  const channels = channelRead ?? []
+  const channelsUnavailable = channelRead === null
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -71,24 +91,48 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           <li>Spara leveransbeviset med mottagare, tid och använd kanal. Ett internt köbesked räcker inte. Pröva hävning separat.</li>
         </ol>
         <p className="text-sm text-slate-700">
-          Systemet jämför anmälningstiden med en intern frist som utgår från registreringen.
-          Kontrollera alltid anmälan mot den faktiska uppsägningsdagen.
+          Fristen räknas från den faktiska uppsägningstiden, inte från registreringen. Ediel är standardkanal. En annan kanal
+          godtas för en systemansvarig först när plattformsadministratören uttryckligen har godkänt den för just den nätägaren,
+          och godkännandet måste ha gällt vid anmälningstiden. Varje uppgift är eskalerad tills ett kvitto med rätt mottagare är registrerat.
+          Systemet skickar ingen anmälan och väljer ingen Z-kod.
         </p>
         {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar i det visade urvalet.</p>}
-        {terminations.map((task) => (
+        {terminations.map((task) => {
+          const metadata = task.metadata
+          const withTime = hasTerminationTime(task)
+          const ownerEdielId = textOf(metadata, 'gridOwnerEdielId')
+          const escalatedAt = textOf(metadata, 'escalatedAt')
+          const ownerId = textOf(metadata, 'gridOwnerId')
+          const ownerChannels = ownerId ? channels.filter((channel) => channel.grid_owner_id === ownerId) : []
+          return (
           <article key={task.id} className="rounded border border-slate-300 p-4">
-            <h3 className="font-medium">Kontrollera uppsägningen{task.priority === 'urgent' ? ' · brådskande' : ''}</h3>
-            <p className="text-sm">
-              Registrerad i systemet {formatAdminDateTime(String(task.metadata?.registeredAt ?? ''), 'uppgift saknas')}
-              {' · '}Intern frist {formatAdminDateTime(task.due_at, 'uppgift saknas')}
-            </p>
-            {canWrite && (
+            <h3 className="font-medium">Anmäl uppsägningen till systemansvarig{task.priority === 'urgent' ? ' · brådskande' : ''}</h3>
+            <dl className="mt-1 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+              <dt className="font-medium">Uppsägning gjord</dt>
+              <dd>{withTime ? formatAdminDateTime(textOf(metadata, 'terminatedAt'), 'uppgift saknas') : 'Uppsägningstid saknas (äldre uppgift)'}</dd>
+              <dt className="font-medium">Registrerad i systemet</dt>
+              <dd>{formatAdminDateTime(textOf(metadata, 'registeredAt'), 'uppgift saknas')}</dd>
+              <dt className="font-medium">Frist</dt>
+              <dd>{formatAdminDateTime(task.due_at, 'uppgift saknas')}</dd>
+              <dt className="font-medium">Systemansvarig</dt>
+              <dd>{textOf(metadata, 'gridOwnerName') ?? 'Nätägare saknas'} · Ediel-ID {ownerEdielId ?? 'saknas – komplettera mätpunktens nätägare'}</dd>
+              <dt className="font-medium">Mätpunkt</dt>
+              <dd>{textOf(metadata, 'meteringPointReference') ?? textOf(metadata, 'meteringPointId') ?? 'saknas'}</dd>
+              <dt className="font-medium">Kanalstatus</dt>
+              <dd>{textOf(metadata, 'channelStatus') === 'unverified'
+                ? `Mottagningsvägen är inte verifierad · eskalerad ${formatAdminDateTime(escalatedAt, 'uppgift saknas')}`
+                : 'Okänd · eskalera'}</dd>
+            </dl>
+            {canWrite && withTime && (
               <p id={`kvitto-${task.id}`} className="mt-2 text-sm text-slate-700">
                 Registrera kvittot först när du har kontrollerat leveransbeviset. Formuläret stänger uppgiften utan att skicka någon anmälan.
-                Om anmälan gjordes före registreringen, eskalera ärendet och bevara den verkliga tiden.
+                Ange den systemansvariga som faktiskt tog emot anmälan. En anmälan efter uppsägningen men före registreringen registreras med sin verkliga tid.
               </p>
             )}
-            {canWrite ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
+            {canWrite && !withTime && (
+              <p className="mt-2 text-sm text-slate-700">Uppgiften saknar uppsägningstid. Registrera leverantörens uppsägning på avtalet och eskalera.</p>
+            )}
+            {canWrite && withTime ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Faktisk anmälningstid (svensk tid)
                 <input required type="datetime-local" name="notified_at" className="mt-1 block w-full rounded border border-slate-400 p-2" />
@@ -100,17 +144,35 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                   <option value="60">Vintertid (UTC+1)</option>
                 </select>
               </label>
-              <label className="text-sm">Använd kanal
-                <input required name="channel" maxLength={200} className="mt-1 block w-full rounded border border-slate-400 p-2" />
+              <label className="text-sm">Mottagare (systemansvarigs Ediel-ID)
+                <input required name="recipient_ediel_id" maxLength={35} autoComplete="off" className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
-              <label className="text-sm sm:col-span-2">Kvittoreferens
+              <label className="text-sm">Använd kanal
+                <select required name="channel" defaultValue={EDIEL_TERMINATION_NOTICE_CHANNEL} aria-describedby={`kanal-${task.id}`} className="mt-1 block w-full rounded border border-slate-400 p-2">
+                  <option value={EDIEL_TERMINATION_NOTICE_CHANNEL}>Ediel (standardkanal)</option>
+                  {ownerChannels.map((channel) => (
+                    <option key={channel.id} value={channel.id}>
+                      {`${CHANNEL_TYPE_LABELS[channel.channel_type] ?? 'Annan kanal'}: ${channel.address} (godkänd ${formatAdminDateTime(channel.approved_at, 'tid saknas')})`}
+                    </option>
+                  ))}
+                </select>
+                <span id={`kanal-${task.id}`} className="mt-1 block text-xs text-slate-600">
+                  {channelsUnavailable
+                    ? 'Godkända kanaler kunde inte läsas. Bara Ediel kan väljas just nu.'
+                    : ownerChannels.length
+                      ? 'Andra kanaler visas bara när de är godkända för den här nätägaren. Ett godkännande efter anmälningstiden godtas inte.'
+                      : 'Ingen annan kanal är godkänd för den här nätägaren. Använd Ediel eller eskalera.'}
+                </span>
+              </label>
+              <label className="text-sm sm:col-span-2">Kvittoreferens från systemansvarig
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera kvitto och stäng uppgiften</button></div>
             </form> : null}
             {task.customer_id && canOpenCustomer ? <Link href={`/admin/customers/${task.customer_id}`} className="mt-2 inline-flex text-sm font-semibold text-emerald-800 underline">Öppna kundkortet</Link> : null}
           </article>
-        ))}
+          )
+        })}
       </section>
 
       <section aria-labelledby="anvisad" className="space-y-3">

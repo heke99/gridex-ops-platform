@@ -300,7 +300,9 @@ export type CustomerContractEventType =
   | "termination_notice_received"
   | "terminated"
   | "cancelled"
-  | "note";
+  | "note"
+  // Leverantörens egen uppsägning av ett uttagsavtal (J03, T26).
+  | "supplier_termination_withdrawal";
 
 export type CustomerContractEventRow = {
   id: string;

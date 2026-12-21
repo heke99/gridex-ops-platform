@@ -280,3 +280,16 @@ vara godkända i coverage.json innan nästa par påbörjas. Allt dokumenteras f�
 
 ## 2026-12-06 — Mätvärde timmen före marknadsstart (BILLNEG/native billing gate)
 Ägarbeslut (bekräftat av ägaren 2026-12-06): ett timvärde vars civila timme ligger före leveransperiodens marknadsstart lagras `pending_match` med orsak `supply_period_missing`; ingesten fullföljs ändå med alla 24 värden. Bevis: `scripts/billing-gate-unqualified-supply-source-native.test.ts` (#1308).
+
+
+## 2026-12-21 — Ägarbeslut inför nästa R44.3-leverans
+- Aktörsimporten omfattar nätägare, elleverantörer och balansansvariga. Systemleverantörer och övriga roller importeras inte och befintliga rader lämnas orörda.
+- 92825 är Trafexa Nordic AB (systemet Grid Core) och 92300 är Tieto; granskat och bekräftat av ägaren.
+- Rad 93–95 (M15–M17) är ej tillämpliga: skyldigheten ligger hos systemansvarig (Svenska kraftnät), inte hos elleverantör, systemleverantör eller ombud.
+- Rad 286 (R09): Gridex ska även agera ombud, också för elproducenter. Z13 och Z18 är fortsatt spärrade utan styrkt DGI-roll.
+- Rad 127, 132 och 270: inget bolag deltar i energidelning som DGI ännu. Funktionen byggs klart men hålls stängd per bolag tills bevis finns.
+- Leverans sker utan externt bevis där det inte behövs för produktion. En rad kallas aldrig slutverifierad utan sitt bevis.
+- Produktionsobjekt behålls; ingen allmän borttagning. NOT NULL och standardvärden i produktion försvagas inte utan separat beslut.
+
+## 2026-12-21 — T26-kanal och uppsägningsstatistik (R44.3)
+Ägarbeslut 2026-12-21: (1) T26 anmäls via Ediel som standard. En annan kanal används bara om den är förhandsgodkänd för den nätägaren. Godkännande och återkallelse loggas i `audit_logs` med `company_id` NULL (20261221500000). (2) Avvisningar och avbrutna avtal är inte uppsägningar. De räknas i måttet "Avvisade och avbrutna avtal", och ett avtal räknas i högst ett av måtten. (3) En leverantörs egen uppsägning räknas från uppsägningsdagen. (4) Ett avtal som arkiveras efter kundens uppsägning räknas bara som uppsägning. Det bygger på `customer_contracts.termination_notice_received_at` och backfill (20261221500100), och kolumnen kan bara skrivas av kommandot. Bevis: `__tests__/ediel-r443-t26-channel-audit.test.ts`, `__tests__/ediel-t26-supplier-termination-action.test.ts`, `__tests__/analytics-activity-metrics.test.ts`, `__tests__/r443-statistik-uppsagning-arkiverad.test.ts`.

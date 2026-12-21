@@ -13,7 +13,10 @@ import type {
   ContractEnergyDirection,
 } from "./types";
 import { deriveContractEndsAt } from "./lifecycle";
-import { ensureGridTerminationNoticeTask, isGridTerminationNoticeEvent } from "./terminationGridNotice";
+import {
+  SUPPLIER_TERMINATION_WITHDRAWAL_EVENT,
+  registerSupplierTerminationWithdrawal,
+} from "./terminationGridNotice";
 
 export class ContractReadModelError extends Error {
   readonly code: string;
@@ -1359,6 +1362,24 @@ export async function addCustomerContractEvent(input: {
   if (!input.companyId) {
     throw new Error("Bolag krävs för att registrera en avtalslivscykelhändelse.");
   }
+  // G2-UPPSAGNING-2027 (J03, T26): leverantörens uppsägning i en uttagspunkt har en
+  // egen atomisk väg. Den kräver faktisk uppsägningstid med klockslag och skapar
+  // anmälan till systemansvarig med fristen ankrad i uppsägningen.
+  if (input.eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
+    const registration = await registerSupplierTerminationWithdrawal({
+      companyId: input.companyId,
+      customerContractId: input.customerContractId,
+      customerId: input.customerId,
+      terminatedAt: input.happenedAt ?? "",
+      supplyEndOn:
+        typeof input.metadata?.supply_end_on === "string"
+          ? input.metadata.supply_end_on
+          : null,
+      note: input.note ?? null,
+      actorUserId: input.actorUserId ?? null,
+    });
+    return registration.event;
+  }
   const eventPayload = {
     company_id: input.companyId,
     customer_contract_id: input.customerContractId,
@@ -1432,15 +1453,7 @@ export async function addCustomerContractEvent(input: {
   if (!result?.event?.id) {
     throw new Error("Kanoniskt avtalsevent saknas i RPC-svaret.");
   }
-  // G2-UPPSAGNING-2027: en registrerad uppsägning ska anmälas till nätföretaget
-  // samma dag. Fristen kommer ur regelregistret; uppgiften är idempotent per avtal.
-  if (isGridTerminationNoticeEvent(input.eventType)) {
-    await ensureGridTerminationNoticeTask({
-      companyId: input.companyId,
-      contractId: input.customerContractId,
-      sourceEvent: input.eventType,
-      registeredAt: result.event.created_at || new Date().toISOString(),
-    });
-  }
+  // Kundens uppsägning, avslut och slutdag startar ingen anmälan till
+  // systemansvarig (J03); den kräver leverantörens egen uppsägning ovan.
   return result.event;
 }

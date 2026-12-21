@@ -264,6 +264,13 @@
       "bodyMD5": "4d653e223a6111e641c4e1c54c1b84e9"
     },
     {
+      "name": "customer_contracts_notice_received_command_only",
+      "ddl": "CREATE TRIGGER customer_contracts_notice_received_command_only BEFORE INSERT OR UPDATE OF termination_notice_received_at ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_guard_customer_contract_notice_received_v1()",
+      "enabled": "O",
+      "function": "public.gridex_guard_customer_contract_notice_received_v1()",
+      "bodyMD5": "761b744bb18b7f33e0422964b365db71"
+    },
+    {
       "name": "customer_contracts_open_estate_guard",
       "ddl": "CREATE TRIGGER customer_contracts_open_estate_guard BEFORE INSERT ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_block_contract_for_open_estate_v1()",
       "enabled": "O",

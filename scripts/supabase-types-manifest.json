@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T01:57:10.931183+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50710083873",
-  "sha256": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-  "latest_migration": "20261221000001_ediel_notice_precision.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 compares termination grid notice registration, notification and overdue deadlines at millisecond precision while retaining original timestamps.",
+  "generated_at": "2026-12-21T21:30:04.389326+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50901347094",
+  "sha256": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
+  "latest_migration": "20261221500100_customer_contract_termination_notice_received_at.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 T26 audits grid owner termination notice channel approval and revocation in audit_logs; customer_contracts.termination_notice_received_at records the first customer termination notice instant via gridex_record_customer_contract_event_v1, enforced command-only by the customer_contracts_notice_received_command_only trigger.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "eaa4ff79b652db6e837441893031ec96624e399d",
-    "source_tree": "6439b09137c29d380a0ddd1d64199c69a0160704",
+    "source_head": "b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
+    "source_tree": "47edf17ea49c53be60bbc86990e22d06ef2d3a8a",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50710083873,
-    "workflow_job_id": 156478409517,
+    "workflow_run_id": 50901347094,
+    "workflow_job_id": 157122349104,
     "attempt": 1,
-    "artifact_id": 17400625678,
-    "artifact_name": "staff-schema-capture-eaa4ff79b652db6e837441893031ec96624e399d",
-    "artifact_archive_sha256": "bb970b3109023c0fae7ffbd3fa5fc481fcccf6e19a146cc2c833fd953078d286",
-    "artifact_archive_bytes": 2453471,
-    "capture_receipt_sha256": "1ac1217c4123abf74d0d67160a2353b362bc605f5b3c9f0653df18e5724a72fc",
+    "artifact_id": 17481054369,
+    "artifact_name": "staff-schema-capture-b73720bc89a28c658f7a5026c4ff80bb99ca81d6",
+    "artifact_archive_sha256": "d0617676a1ea0e32e4bff7160faffc5e3a417f4a0f565328241e20a3ec325c02",
+    "artifact_archive_bytes": 2464041,
+    "capture_receipt_sha256": "83ac2d2202d707876b93626237d16e0a1227e63a1284260422e38d0479de9668",
     "raw_output_sha256": {
-      "schema.sql": "7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d",
-      "database.types.ts": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-      "schema.fingerprint.json": "64e3812d15e318992e45afc321ba8060577b872c99d618dca87a823e7355fc46"
+      "schema.sql": "162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546",
+      "database.types.ts": "9593faa4945c2d8f0ae5f0b7b15c503df0d3bd45d2d1757510b79595a94f407e",
+      "schema.fingerprint.json": "1c3c6cb8099740b89625a60a17368b40de9c3fb161906a86b6d809cedae69e16"
     },
-    "schema_fingerprint": "8a1a04a0c57f5343a93a56a69ef9dc16743c2a4ef92604b75ed80f3d75262001",
-    "actual_capture_completed_at": "2026-12-21T01:57:10.931183+00:00",
+    "schema_fingerprint": "1881b59d4a1481ed0d1ebae5e37c809120c4d4b56b65cae580dff7230b4f4bc0",
+    "actual_capture_completed_at": "2026-12-21T21:30:04.389326+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1932,
-      "sha256": "451e3cbf37cded338047fc956d3ff12cdc17a837a06f30c5860065a84a00be00"
+      "count": 1947,
+      "sha256": "35482360401b93fd6cb134d8cdcba0703586685732366223e8c5a69dfffad492"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
