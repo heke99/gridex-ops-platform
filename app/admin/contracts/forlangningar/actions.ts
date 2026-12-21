@@ -100,13 +100,15 @@ export async function registerNoticeSentByPostAction(formData: FormData): Promis
     const contractId = text(formData, 'contract_id')
     const kind = text(formData, 'kind')
     const postedOn = text(formData, 'posted_on')
+    const priceStated = text(formData, 'price_stated')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(postedOn)) throw new ContractNoticeStaffError('posted_on_invalid', 'Ange dagen brevet skickades.')
     if (taskId) {
       if (!isTaskId(taskId)) throw new ContractNoticeStaffError('invalid', 'Uppgiften saknas.')
       await registerContractNoticeSentByPost({ companyId, actorUserId: actor.userId, today: currentStockholmCalendarDate(), postedOn, taskId })
     } else {
       if (!isUuid(contractId) || !isContractNoticeKind(kind)) throw new ContractNoticeStaffError('invalid', 'Välj avtal och besked.')
-      await registerContractNoticeSentByPost({ companyId, actorUserId: actor.userId, today: currentStockholmCalendarDate(), postedOn, contractId, kind })
+      await registerContractNoticeSentByPost({ companyId, actorUserId: actor.userId, today: currentStockholmCalendarDate(), postedOn, contractId, kind,
+        statesRenewalPrice: priceStated === 'yes' ? true : priceStated === 'no' ? false : null })
     }
     destination = target(companyId, 'ok', 'Brevet är registrerat som skickat.')
   } catch (error) {

@@ -21,7 +21,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { getContractNoticeSource, listDueContractNotices, recordContractNotice } from './db'
 import { buildContractNoticeFacts } from './facts'
-import { loadLockedRenewalPrice, usesRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
+import { loadLockedRenewalPrice, statedRenewalPrice, usesRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
 import { getRenewalPriceDecision, lockRenewalPrice } from './renewalPriceDb'
 import { CONTRACT_END_NOTICE_TASK_TYPE, closeContractNoticeTask } from './operatorTask'
 import { companySenderVerified, loadNoticeTemplate, sendContractNoticeEmail } from './send'
@@ -159,6 +159,7 @@ export async function sendContractNoticeNow(input: {
       reasons: [], price_model: ready.facts.priceModel, sent_by_staff: true,
       channel_evidence: agreedEmailChannel(due).agreed ? 'price_snapshot.invoice_delivery_method=email' : 'staff_confirmed',
       renewal_term_confirmed_by_staff: input.renewalTermConfirmed === true,
+      ...statedRenewalPrice(renewalPrice),
     },
   })
   if (due.operator_task_id) await deps.closeTask(input.companyId, due.operator_task_id, input.actorUserId)
@@ -286,6 +287,8 @@ export async function registerContractNoticeSentByPost(input: {
   taskId?: string | null
   contractId?: string | null
   kind?: ContractNoticeKind | null
+  /** Staff's answer whether the letter stated the locked price after the binding period; required when that matters. */
+  statesRenewalPrice?: boolean | null
 }, deps: ContractNoticeStaffDeps = defaultContractNoticeStaffDeps): Promise<void> {
   const today = strictIsoDate(input.today, 'today')
   const postedOn = strictIsoDate(input.postedOn, 'postedOn')
@@ -304,11 +307,23 @@ export async function registerContractNoticeSentByPost(input: {
   if (notice?.status === 'sent') refuse('already_sent', 'Beskedet är redan registrerat som skickat.')
   const dueBy = notice?.due_by ?? (kind === 'binding_end_notice' ? addCalendarDays(contract.term_end_on, -60)
     : kind === 'renewal_confirmation' ? addCalendarDays(contract.term_end_on, 30) : addCalendarDays(contract.term_end_on, -1))
+  // Only a price the customer was told may be billed, and a sent row is never changed again: staff
+  // must say whether the letter stated the locked price. A letter posted before the lock cannot have.
+  let renewalPrice: LockedRenewalPrice | null = null
+  if (kind === 'binding_end_notice' && usesRenewalPrice(contract)) {
+    if (typeof input.statesRenewalPrice !== 'boolean') refuse('renewal_price_answer_required', 'Ange om brevet innehöll det låsta priset efter bindningstiden.')
+    if (input.statesRenewalPrice) {
+      const decision = deps.loadRenewalPrice ? await deps.loadRenewalPrice(contract.company_id, contract.contract_id) : null
+      renewalPrice = decision?.locked_on && decision.locked_on <= postedOn
+        ? await loadLockedRenewalPrice(async () => decision, { ...contract, kind }) : null
+      if (!renewalPrice) refuse('renewal_price_not_locked', 'Det fanns inget låst pris den dag brevet skickades. Kontrollera datumet och priset under Priser efter bindningstiden.')
+    }
+  }
   await deps.recordNotice({
     companyId: input.companyId, customerId: contract.customer_id, contractId: contract.contract_id, kind: kind as ContractNoticeKind,
     termEndOn: contract.term_end_on, dueBy, status: 'sent', channel: 'post', actorUserId: input.actorUserId,
     details: {
-      posted_on: postedOn, reasons: [],
+      posted_on: postedOn, reasons: [], ...statedRenewalPrice(renewalPrice),
       ...(kind === 'binding_end_notice'
         ? { posted_outside_window: postedOn < addCalendarDays(contract.term_end_on, -90) || postedOn > addCalendarDays(contract.term_end_on, -60) }
         : {}),

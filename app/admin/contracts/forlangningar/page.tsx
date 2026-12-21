@@ -69,6 +69,15 @@ function sendableKinds(row: ContractRenewalOverview, today: string): Array<'bind
   return kinds
 }
 
+/** A letter posted in time may be registered up to 14 days later (registerContractNoticeSentByPost). */
+function postableKinds(row: ContractRenewalOverview, today: string): Array<'binding_end_notice' | 'renewal_confirmation'> {
+  const kinds = sendableKinds(row, today)
+  const notice = row.notices.find((candidate) => candidate.kind === 'binding_end_notice')
+  const late = row.source === 'renewing' && row.state !== 'terminated' && notice?.status !== 'sent' && notice?.status !== 'cancelled' &&
+    today > row.noticeWindow.by && today <= addCalendarDays(row.noticeWindow.by, 14)
+  return late ? ['binding_end_notice', ...kinds] : kinds
+}
+
 /** Main's task for a fixed-term 11 § notice, when it is waiting for staff. */
 function fixedTermTaskId(row: ContractRenewalOverview): string | null {
   if (row.source !== 'fixed_term' || row.state === 'terminated' || row.noticeState === 'sent') return null
@@ -78,9 +87,10 @@ function fixedTermTaskId(row: ContractRenewalOverview): string | null {
 
 function RowActions({ row, companyId, today }: { row: ContractRenewalOverview; companyId: string; today: string }) {
   const kinds = sendableKinds(row, today)
+  const postable = postableKinds(row, today)
   const taskId = fixedTermTaskId(row)
   const termConflict = row.auto_renew_term_months !== null && row.binding_months !== null && row.auto_renew_term_months !== row.binding_months
-  if (kinds.length === 0 && !taskId) return null
+  if (postable.length === 0 && !taskId) return null
   return (
     <details className="mt-2 text-sm">
       <summary className="cursor-pointer text-emerald-800">Skicka eller registrera</summary>
@@ -110,20 +120,29 @@ function RowActions({ row, companyId, today }: { row: ContractRenewalOverview; c
             <button type="submit" className={button}>Skicka förberett besked</button>
           </form>
         )}
-        {(kinds.length > 0 || taskId) && (
+        {(postable.length > 0 || taskId) && (
           <form action={registerNoticeSentByPostAction} className="space-y-1 rounded border border-slate-200 p-2">
             <input type="hidden" name="company_id" value={companyId} />
             {taskId ? <input type="hidden" name="task_id" value={taskId} /> : (
               <>
                 <input type="hidden" name="contract_id" value={row.contract_id} />
                 <label className="block">Besked
-                  <select name="kind" className={input} defaultValue={kinds[0]}>
-                    {kinds.map((kind) => <option key={kind} value={kind}>{CONTRACT_NOTICE_KIND_LABELS[kind]}</option>)}
+                  <select name="kind" className={input} defaultValue={postable[0]}>
+                    {postable.map((kind) => <option key={kind} value={kind}>{CONTRACT_NOTICE_KIND_LABELS[kind]}</option>)}
                   </select>
                 </label>
               </>
             )}
             <label className="block">Brevet skickades<input required type="date" name="posted_on" defaultValue={today} max={today} className={input} /></label>
+            {!taskId && row.contract_type === 'fixed' && postable.includes('binding_end_notice') && (
+              <label className="block">Angav brevet det låsta priset efter bindningstiden? (gäller informationen inför bindningstidens slut)
+                <select name="price_stated" defaultValue="" className={input}>
+                  <option value="">Välj</option>
+                  <option value="yes">Ja, exakt det låsta priset och månadsavgiften</option>
+                  <option value="no">Nej (det nya priset kan då inte faktureras)</option>
+                </select>
+              </label>
+            )}
             <button type="submit" className={button}>Registrera skickat per brev</button>
           </form>
         )}

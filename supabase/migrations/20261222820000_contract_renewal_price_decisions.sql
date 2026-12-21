@@ -27,13 +27,23 @@
 --      marked is_default among several);
 --   3. else the decision is blocked: a blocking operator task (raised on the lock day, at
 --      least 65 days before E) and the customer notice is not sent with an unknown price.
---   A default is never applied when the customer notice for E was already sent without the
---   price (it was sent before this migration): that contract is blocked for a decision by staff.
+-- The customer notice decides whether a price may be locked at all (12 kap. 11 §, SFS 2026:1281:
+-- the customer is told at least 60 days before E). A choice or default is lockable only when
+--   (a) the binding_end_notice for E is not sent and today is E - 60 or earlier, so the notice
+--       can carry the price; or
+--   (b) the notice was sent (e-mail) or posted (letter) on E - 60 or earlier and stated exactly
+--       this price and monthly fee (contract_renewal_notices.details.renewal_price).
+--   Otherwise the decision is blocked ('notice_deadline_passed' or 'notice_sent_without_price'),
+--   no price version is written and the choice function refuses a new choice with the same code.
+--   What the customer then pays is not decided here (owner question).
 -- Billing: the successor price version takes effect on E. Already invoiced periods are never
 -- changed: a lock is refused (blocked) when an exported or locked billing underlay or a
 -- customer invoice of the contract covers a day on or after E. Until the successor exists the
 -- existing engine rule (lib/billing/underlayContractCoverage.ts fixedPriceBindingEndedReview)
 -- keeps holding every billing segment on or after E that is priced by the old fixed price.
+-- A locked successor prices a segment only when the customer notice was sent in time with exactly
+-- that price (gridex_check_contract_renewal_price_notice_v1, read by the billing engine); a notice
+-- that got stuck holds the period for review instead of billing the new price.
 -- A successor price version with source 'contract_renewal_price_v1' can only be inserted by
 -- the lock function of this migration (insert-origin trigger, same pattern as the unsigned
 -- revision origin), so the billing engine can trust it as a renewal successor.
@@ -84,7 +94,7 @@ create table public.contract_renewal_price_decisions (
   reminder_communication_log_id uuid,
   blocking_task_id uuid,
   blocked_reason text check (blocked_reason is null or blocked_reason in ('no_default_price', 'area_product_ambiguous',
-    'price_area_unknown', 'notice_sent_without_price', 'invoiced_after_effective_date', 'price_version_after_effective_date_exists')),
+    'price_area_unknown', 'notice_sent_without_price', 'notice_deadline_passed', 'invoiced_after_effective_date', 'price_version_after_effective_date_exists')),
   decided_at timestamptz,
   decided_by_user_id uuid,
   locked_at timestamptz,
@@ -220,6 +230,67 @@ begin
 end
 $body$;
 
+-- The customer notice (binding_end_notice) for a binding end, judged against one price: its
+-- status, the Swedish day it was sent (e-mail) or posted (letter), and whether it was sent at
+-- least 60 days before the binding end stating exactly this price and monthly fee.
+create function public.gridex_contract_renewal_price_notice_v1(
+  p_company_id uuid, p_contract_id uuid, p_effective_on date, p_fixed_price_ore_per_kwh numeric, p_monthly_fee_sek numeric)
+returns jsonb
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+set timezone to 'Europe/Stockholm'
+as $body$
+  select coalesce((
+    select jsonb_build_object('notice_status', n.status, 'notice_sent_on', d.sent_on,
+             'notice_in_time', coalesce(d.sent_on <= p_effective_on - 60, false),
+             'notice_stated', coalesce(d.sent_on <= p_effective_on - 60 and d.price = p_fixed_price_ore_per_kwh
+                                       and d.fee = coalesce(p_monthly_fee_sek, 0), false))
+      from public.contract_renewal_notices n
+      cross join lateral (select
+        case when n.status <> 'sent' then null
+             when n.channel = 'post' and n.details->>'posted_on' ~ '^\d{4}-\d{2}-\d{2}$' then (n.details->>'posted_on')::date
+             else (n.sent_at at time zone 'Europe/Stockholm')::date end as sent_on,
+        case when jsonb_typeof(n.details#>'{renewal_price,fixed_price_ore_per_kwh}') = 'number'
+             then (n.details#>>'{renewal_price,fixed_price_ore_per_kwh}')::numeric end as price,
+        case when jsonb_typeof(n.details#>'{renewal_price,monthly_fee_sek}') = 'number'
+             then (n.details#>>'{renewal_price,monthly_fee_sek}')::numeric else 0 end as fee) d
+     where n.company_id = p_company_id and n.contract_id = p_contract_id
+       and n.kind = 'binding_end_notice' and n.term_end_on = p_effective_on),
+    jsonb_build_object('notice_status', null, 'notice_sent_on', null, 'notice_in_time', false, 'notice_stated', false))
+$body$;
+
+-- Why a price (null: no choice yet) cannot be locked on a day because of the customer notice,
+-- or null when it can. See the header.
+create function public.gridex_contract_renewal_price_notice_block_v1(
+  p_company_id uuid, p_contract_id uuid, p_effective_on date, p_today date, p_fixed_price_ore_per_kwh numeric, p_monthly_fee_sek numeric)
+returns text
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $body$
+  select case
+           when (f.notice->>'notice_stated')::boolean then null
+           when f.notice->>'notice_status' = 'sent' and (f.notice->>'notice_in_time')::boolean then 'notice_sent_without_price'
+           when f.notice->>'notice_status' = 'sent' or p_today > p_effective_on - 60 then 'notice_deadline_passed'
+         end
+    from (select public.gridex_contract_renewal_price_notice_v1(p_company_id, p_contract_id, p_effective_on,
+                   p_fixed_price_ore_per_kwh, p_monthly_fee_sek) as notice) f
+$body$;
+
+-- Billing: the customer notice of the locked decision behind a renewal successor price version.
+-- Null when the version has no locked decision in the company (the caller then holds).
+create function public.gridex_check_contract_renewal_price_notice_v1(p_company_id uuid, p_snapshot_id uuid)
+returns jsonb
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $body$
+  select public.gridex_contract_renewal_price_notice_v1(d.company_id, d.contract_id, d.effective_on,
+           d.fixed_price_ore_per_kwh, d.monthly_fee_sek)
+         || jsonb_build_object('company_id', d.company_id, 'contract_id', d.contract_id,
+              'snapshot_id', d.successor_snapshot_id, 'effective_on', d.effective_on)
+    from public.contract_renewal_price_decisions d
+   where d.company_id = p_company_id and d.successor_snapshot_id = p_snapshot_id and d.status = 'locked'
+$body$;
+
 -- The work list: renewing fixed-price contracts from their reminder day whose decision is not
 -- locked or cancelled (with p_include_settled: every decision, for the admin page), up to a
 -- year after the binding end.
@@ -240,12 +311,19 @@ as $body$
            coalesce(nullif(btrim(cu.full_name), ''), nullif(btrim(cu.company_name), '')) as customer_name,
            dc.id as decision_id, dc.status as decision_status, dc.choice, dc.decided_by, dc.fixed_price_ore_per_kwh,
            dc.monthly_fee_sek, dc.product_name, dc.reminder_sent_at, dc.reminder_task_id, dc.blocking_task_id,
-           dc.blocked_reason, dc.locked_on, dc.successor_snapshot_id
+           dc.blocked_reason, dc.locked_on, dc.successor_snapshot_id,
+           (sc.scope->>'effective_on')::date - 60 as last_choice_on, nt.notice->>'notice_status' as notice_status,
+           (nt.notice->>'notice_sent_on')::date as notice_sent_on, (nt.notice->>'notice_stated')::boolean as notice_stated,
+           case when dc.status is distinct from 'locked' and dc.status is distinct from 'cancelled' then
+             public.gridex_contract_renewal_price_notice_block_v1(c.company_id, c.id, (sc.scope->>'effective_on')::date, p_today,
+               dc.fixed_price_ore_per_kwh, dc.monthly_fee_sek) end as notice_block
       from public.customer_contracts c
       cross join lateral (select public.gridex_contract_renewal_price_scope_v1(c.company_id, c.id) as scope) sc
       join public.customers cu on cu.id = c.customer_id and cu.company_id = c.company_id
       left join public.contract_renewal_price_decisions dc
         on dc.company_id = c.company_id and dc.contract_id = c.id and dc.effective_on = (sc.scope->>'effective_on')::date
+      cross join lateral (select public.gridex_contract_renewal_price_notice_v1(c.company_id, c.id,
+        (sc.scope->>'effective_on')::date, dc.fixed_price_ore_per_kwh, dc.monthly_fee_sek) as notice) nt
      where (p_company_id is null or c.company_id = p_company_id)
        and c.contract_type = 'fixed' and c.ends_at is null and c.auto_renew_enabled
        and sc.scope is not null
@@ -256,14 +334,17 @@ as $body$
      limit greatest(1, least(coalesce(p_limit, 200), 1000))) d
 $body$;
 
--- The decision for the contract's current binding end (the notice facts read its locked price).
+-- The decision for the contract's current binding end (the notice facts read its locked price),
+-- with notice_stated: the customer notice was sent in time with exactly this price.
 create function public.gridex_get_contract_renewal_price_decision_v1(p_company_id uuid, p_contract_id uuid)
 returns jsonb
 language sql stable security definer
 set search_path = pg_catalog, pg_temp
 set timezone to 'Europe/Stockholm'
 as $body$
-  select to_jsonb(d) from public.contract_renewal_price_decisions d
+  select to_jsonb(d) || public.gridex_contract_renewal_price_notice_v1(d.company_id, d.contract_id, d.effective_on,
+           d.fixed_price_ore_per_kwh, d.monthly_fee_sek)
+    from public.contract_renewal_price_decisions d
     join public.customer_contracts c on c.company_id = d.company_id and c.id = d.contract_id
    where d.company_id = p_company_id and d.contract_id = p_contract_id
      and d.effective_on = public.gridex_contract_binding_ends_on_v1(c)
@@ -342,10 +423,11 @@ $body$;
 
 -- The company's choice: (a) new_prices or (b) area_product. Needs the pricing.write permission
 -- in the company. Allowed until the decision is locked (a locked price is in the customer
--- notice). A blocked decision is resolved by a choice.
+-- notice) and only while the customer notice can still carry the price, or already stated
+-- exactly it. A decision blocked for another reason is resolved by a choice.
 create function public.gridex_choose_contract_renewal_price_v1(
   p_company_id uuid, p_actor_user_id uuid, p_contract_id uuid, p_effective_on date, p_choice text,
-  p_fixed_price_ore_per_kwh numeric, p_monthly_fee_sek numeric, p_price_option_id uuid)
+  p_fixed_price_ore_per_kwh numeric, p_monthly_fee_sek numeric, p_price_option_id uuid, p_today date)
 returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, pg_temp
@@ -357,11 +439,12 @@ declare
   v_row public.contract_renewal_price_decisions%rowtype;
   v_product jsonb;
   v_effective date;
+  v_block text;
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception using errcode = '42501', message = 'contract_renewal_price_service_role_required';
   end if;
-  if p_company_id is null or p_actor_user_id is null or p_contract_id is null or p_effective_on is null then
+  if p_company_id is null or p_actor_user_id is null or p_contract_id is null or p_effective_on is null or p_today is null then
     raise exception using errcode = '22023', message = 'contract_renewal_price_scope_required';
   end if;
   if public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'pricing.write') is not true then
@@ -411,6 +494,12 @@ begin
   if v_before.status in ('locked', 'cancelled') then
     raise exception using errcode = '55000', message = 'contract_renewal_price_locked';
   end if;
+  v_block := public.gridex_contract_renewal_price_notice_block_v1(p_company_id, p_contract_id, v_effective, p_today,
+    case when p_choice = 'new_prices' then p_fixed_price_ore_per_kwh else (v_product->>'fixed_price_ore_per_kwh')::numeric end,
+    case when p_choice = 'new_prices' then p_monthly_fee_sek end);
+  if v_block is not null then
+    raise exception using errcode = '55000', message = 'contract_renewal_price_' || v_block;
+  end if;
 
   update public.contract_renewal_price_decisions
      set status = 'decided', choice = p_choice, decided_by = 'company',
@@ -436,8 +525,9 @@ end
 $body$;
 
 -- Locks the decision and writes the successor price version (valid_from = the binding end).
--- Without a choice on or after the lock day the default applies (see the header); without a
--- default the decision is blocked with p_blocking_task_id. Idempotent: a locked decision is
+-- Never when the customer notice cannot carry, or did not state, the price (see the header).
+-- Without a choice on or after the lock day the default applies; without a default the
+-- decision is blocked with p_blocking_task_id. Idempotent: a locked decision is
 -- returned unchanged; a blocked decision is retried (a product may have been published).
 create function public.gridex_lock_contract_renewal_price_v1(
   p_company_id uuid, p_contract_id uuid, p_effective_on date, p_today date, p_blocking_task_id uuid,
@@ -500,12 +590,13 @@ begin
     if p_today < (v_scope->>'lock_on')::date then
       raise exception using errcode = '55000', message = 'contract_renewal_price_not_due';
     end if;
-    -- The default. Never applied when the customer was already told the end without a price.
-    if exists (select 1 from public.contract_renewal_notices n
-                where n.company_id = p_company_id and n.contract_id = p_contract_id and n.kind = 'binding_end_notice'
-                  and n.term_end_on = p_effective_on and n.status = 'sent') then
-      v_block := 'notice_sent_without_price';
-    elsif v_area is null then
+  end if;
+
+  -- The customer notice first: without it no price, chosen or default, may start to apply.
+  v_block := public.gridex_contract_renewal_price_notice_block_v1(p_company_id, p_contract_id, p_effective_on, p_today,
+    v_row.fixed_price_ore_per_kwh, v_row.monthly_fee_sek);
+  if v_block is null and v_row.choice is null then
+    if v_area is null then
       v_block := 'price_area_unknown';
     else
       v_product := public.gridex_resolve_contract_renewal_area_product_v1(p_company_id, v_area, p_effective_on,
@@ -769,12 +860,17 @@ $body$;
 revoke all on function public.gridex_contract_renewal_price_scope_v1(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.gridex_contract_renewal_area_product_candidates_v1(uuid, text, date, text) from public, anon, authenticated, service_role;
 revoke all on function public.gridex_resolve_contract_renewal_area_product_v1(uuid, text, date, text, uuid) from public, anon, authenticated;
+revoke all on function public.gridex_contract_renewal_price_notice_v1(uuid, uuid, date, numeric, numeric)
+  from public, anon, authenticated, service_role;
+revoke all on function public.gridex_contract_renewal_price_notice_block_v1(uuid, uuid, date, date, numeric, numeric)
+  from public, anon, authenticated, service_role;
+revoke all on function public.gridex_check_contract_renewal_price_notice_v1(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.gridex_list_contract_renewal_price_work_v1(date, integer, uuid, boolean) from public, anon, authenticated;
 revoke all on function public.gridex_get_contract_renewal_price_decision_v1(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.gridex_audit_contract_renewal_price_v1(public.contract_renewal_price_decisions, text, uuid, jsonb, text)
   from public, anon, authenticated, service_role;
 revoke all on function public.gridex_open_contract_renewal_price_decision_v1(uuid, uuid, date, uuid, uuid) from public, anon, authenticated;
-revoke all on function public.gridex_choose_contract_renewal_price_v1(uuid, uuid, uuid, date, text, numeric, numeric, uuid)
+revoke all on function public.gridex_choose_contract_renewal_price_v1(uuid, uuid, uuid, date, text, numeric, numeric, uuid, date)
   from public, anon, authenticated;
 revoke all on function public.gridex_lock_contract_renewal_price_v1(uuid, uuid, date, date, uuid, uuid) from public, anon, authenticated;
 revoke all on function public.gridex_contract_renewal_price_snapshot_origin_v1() from public, anon, authenticated;
@@ -783,8 +879,9 @@ revoke all on function public.gridex_update_contract_renewal_price_settings_v1(u
 grant execute on function public.gridex_resolve_contract_renewal_area_product_v1(uuid, text, date, text, uuid) to service_role;
 grant execute on function public.gridex_list_contract_renewal_price_work_v1(date, integer, uuid, boolean) to service_role;
 grant execute on function public.gridex_get_contract_renewal_price_decision_v1(uuid, uuid) to service_role;
+grant execute on function public.gridex_check_contract_renewal_price_notice_v1(uuid, uuid) to service_role;
 grant execute on function public.gridex_open_contract_renewal_price_decision_v1(uuid, uuid, date, uuid, uuid) to service_role;
-grant execute on function public.gridex_choose_contract_renewal_price_v1(uuid, uuid, uuid, date, text, numeric, numeric, uuid)
+grant execute on function public.gridex_choose_contract_renewal_price_v1(uuid, uuid, uuid, date, text, numeric, numeric, uuid, date)
   to service_role;
 grant execute on function public.gridex_lock_contract_renewal_price_v1(uuid, uuid, date, date, uuid, uuid) to service_role;
 grant execute on function public.gridex_cancel_stale_contract_renewal_price_decisions_v1(date, integer) to service_role;

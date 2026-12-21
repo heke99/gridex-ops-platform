@@ -159,7 +159,7 @@ export const NOTICE_REASON_LABELS: Record<NoticeReason, string> = {
   follow_on_terms_unknown: 'produkt och pris efter bindningstiden eller avtalets slut är inte angivna i inställningarna',
   price_unknown: 'priset efter bindningstiden kan inte läsas från avtalets frysta pris',
   notice_period_unknown: 'uppsägningstiden är okänd',
-  renewal_price_unresolved: 'priset efter bindningstidens slut är inte låst (bolagets val eller standardpris saknas)',
+  renewal_price_unresolved: 'priset efter bindningstidens slut är inte låst (bolagets val eller standardpris saknas) eller har inte meddelats kunden i tid',
   email_channel_not_agreed: 'kunden har inte valt e-post som kommunikationssätt',
   customer_email_missing: 'kunden saknar e-postadress för fakturor',
   verified_sender_required: 'väntar på verifierad avsändare',

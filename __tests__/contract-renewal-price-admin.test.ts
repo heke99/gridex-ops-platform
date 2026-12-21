@@ -73,7 +73,8 @@ function work(overrides: Record<string, unknown> = {}) {
     preferred_option_id: null, contract_name: 'Fast pris 12 mån', contract_number: 'AV-1', customer_contract_reference: null,
     customer_name: 'Anna Exempel', decision_id: 'd-1', decision_status: 'awaiting_company', choice: null, decided_by: null,
     fixed_price_ore_per_kwh: null, monthly_fee_sek: null, product_name: null, reminder_sent_at: '2026-11-16T05:00:00Z',
-    reminder_task_id: null, blocking_task_id: null, blocked_reason: null, locked_on: null, successor_snapshot_id: null, ...overrides,
+    reminder_task_id: null, blocking_task_id: null, blocked_reason: null, locked_on: null, successor_snapshot_id: null,
+    last_choice_on: '2026-12-31', notice_status: null, notice_sent_on: null, notice_stated: false, notice_block: null, ...overrides,
   }
 }
 
@@ -135,6 +136,34 @@ describe('page', () => {
     expect(html).toContain('Standardvalet ändras av bolagets ägare.')
   })
 
+  it('shows the last day to choose and that the area product means no monthly fee', async () => {
+    mocks.rows = [work()]
+    const html = await render()
+    expect(html).toContain('Sista dag att välja: 31 december 2026')
+    expect(html).toContain('Produktens månadsavgift följer inte med: månadsavgiften blir 0 kr från 1 mars 2027')
+    expect(html).toContain('Med standardprodukten blir månadsavgiften 0 kr')
+  })
+
+  it('a choice refused because of the customer notice shows why and no form', async () => {
+    mocks.today = '2027-01-05'
+    mocks.rows = [work({ decision_status: 'blocked', blocked_reason: 'notice_deadline_passed', notice_block: 'notice_deadline_passed' })]
+    const html = await render()
+    expect(html).toContain('Det går inte att välja pris: sista dagen för att meddela kunden ett nytt pris (60 dagar före bindningstidens slut) har passerat')
+    expect(html).toContain('Faktureringen från 1 mars 2027 hålls för granskning')
+    expect(html).not.toContain('name="choice"')
+  })
+
+  it('a locked price shows whether the customer has been told', async () => {
+    const locked = { decision_status: 'locked', choice: 'new_prices', decided_by: 'company', fixed_price_ore_per_kwh: '89.5', monthly_fee_sek: null }
+    mocks.rows = [work(locked)]
+    expect(await render()).toContain('Beskedet måste skickas senast 31 december 2026')
+    mocks.rows = [work({ ...locked, notice_status: 'sent', notice_sent_on: '2026-12-16', notice_stated: true })]
+    expect(await render()).toContain('Kunden har fått besked om priset 16 december 2026.')
+    mocks.today = '2027-01-05'
+    mocks.rows = [work(locked)]
+    expect(await render()).toContain('Det nya priset faktureras inte')
+  })
+
   it('without pricing.write no choice form; the owner gets the default form', async () => {
     mocks.rows = [work()]
     mocks.canChoose = false
@@ -153,7 +182,7 @@ describe('choice action', () => {
     const url = await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '89,5', monthly_fee_sek: '39' })))
     expect(mocks.operational).toHaveBeenCalledWith(COMPANY, { allOf: ['contracts.read', 'pricing.write'] })
     expect(mocks.choose).toHaveBeenCalledWith({ companyId: COMPANY, actorUserId: 'user-1', contractId: CONTRACT, effectiveOn: '2027-03-01',
-      choice: 'new_prices', fixedPriceOrePerKwh: 89.5, monthlyFeeSek: 39, priceOptionId: null })
+      choice: 'new_prices', fixedPriceOrePerKwh: 89.5, monthlyFeeSek: 39, priceOptionId: null, today: '2026-12-01' })
     expect(mocks.lock).not.toHaveBeenCalled()
     expect(url).toContain('status=ok&message=Priset är valt. Det låses när kundbeskedet förbereds.')
   })
@@ -168,6 +197,18 @@ describe('choice action', () => {
       actorUserId: 'user-1', blockingTaskId: blocked })
     expect(mocks.closeTasks).toHaveBeenCalledWith(COMPANY, [renewalPriceTaskId('choice', COMPANY, CONTRACT, '2027-03-01'), blocked], 'user-1')
     expect(url).toContain('Priset är valt och låst')
+  })
+
+  it('a choice the notice rule refuses, or a lock it blocks, changes no price and says why', async () => {
+    mocks.today = '2027-01-05'
+    mocks.choose.mockRejectedValueOnce(new ContractNoticeDbError({ code: '55000', message: 'contract_renewal_price_notice_deadline_passed' }))
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '90' }))))
+      .toContain('senast 60 dagar före bindningstidens slut och den dagen har passerat. Inget pris har ändrats.')
+    expect(mocks.lock).not.toHaveBeenCalled()
+    mocks.lock.mockResolvedValue({ ...work(), status: 'blocked', blocked_reason: 'notice_sent_without_price' })
+    expect(await redirectOf(chooseRenewalPriceAction(form({ ...base, choice: 'new_prices', fixed_price_ore_per_kwh: '90' }))))
+      .toContain('priset kunde inte låsas: kunden har redan fått beskedet')
+    expect(mocks.closeTasks).not.toHaveBeenCalled()
   })
 
   it('refuses bad input and a refused guard before any write; database codes become Swedish', async () => {

@@ -26,7 +26,7 @@ import {
 } from './db'
 import { buildContractNoticeFacts } from './facts'
 import { closeContractNoticeTask, ensureContractNoticeTask } from './operatorTask'
-import { loadLockedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
+import { loadLockedRenewalPrice, statedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
 import { getRenewalPriceDecision } from './renewalPriceDb'
 import { runContractRenewalPriceStep, type RenewalPriceStepResult } from './renewalPriceRunner'
 import { companySenderVerified, loadNoticeTemplate, sendContractNoticeEmail, type NoticeSendOutcome } from './send'
@@ -186,10 +186,12 @@ export async function processDueContractNotice(deps: ContractRenewalRunnerDeps, 
     price_model: facts.ok ? facts.facts.priceModel : null,
     channel_evidence: channel.agreed ? channel.evidence : null,
   }
+  // The price a sent notice stated: only then may the locked price start to apply and be billed.
+  const sentDetails = { ...details, ...statedRenewalPrice(renewalPrice) }
   switch (verdict.action) {
     case 'send': {
       const outcome = await deps.sendNotice({ ...base(row), to: verdict.to, variables: variables as Record<string, string>, actorUserId: null })
-      return afterSend(deps, row, today, outcome, details, variables as Record<string, string>)
+      return afterSend(deps, row, today, outcome, outcome.outcome === 'sent' ? sentDetails : details, variables as Record<string, string>)
     }
     case 'hold':
       await deps.recordNotice({ ...base(row), status: 'held_unverified_sender', heldReason: verdict.reasons[0], details: { ...details, reasons: verdict.reasons } })

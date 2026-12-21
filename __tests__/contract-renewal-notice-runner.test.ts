@@ -110,7 +110,13 @@ describe('runner: send, hold, task or skip', () => {
     expect(sent[0].variables.after_term_text).toContain('Det tidigare fasta priset gäller inte efter bindningstiden')
     expect(sent[0].variables.after_term_text).not.toContain('Rörligt månadspris')
     expect(sent[0].variables.terms_summary_text).toContain('Pris efter bindningstiden: Fast elpris: fast elpris 99,5 öre/kWh')
-    expect(recorded[0]).toMatchObject({ status: 'sent', details: expect.objectContaining({ price_model: 'renewal_price' }) })
+    expect(recorded[0]).toMatchObject({ status: 'sent', details: expect.objectContaining({ price_model: 'renewal_price',
+      renewal_price: { fixed_price_ore_per_kwh: 99.5, monthly_fee_sek: 39 } }) })
+    // A notice that did not go out has stated nothing.
+    const failed = deps([dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision: lockedDecision(),
+      send: async () => ({ outcome: 'failed', error: 'provider' }) })
+    await runContractRenewalNotices({ today: TODAY, limit: 50 }, failed.d)
+    expect(failed.recorded[0].details).not.toHaveProperty('renewal_price')
   })
 
   it('runs the price step before the notices and counts its failures', async () => {
@@ -166,7 +172,7 @@ describe('runner: send, hold, task or skip', () => {
 
   it('the renewal confirmation of a fixed-price contract states the locked area product and its price', async () => {
     const decision = lockedDecision({ choice: 'area_product', decided_by: 'default_area_product', fixed_price_ore_per_kwh: '95', monthly_fee_sek: null,
-      product_name: 'Fast pris tills vidare', price_option_id: 'option-1' })
+      product_name: 'Fast pris tills vidare', price_option_id: 'option-1', notice_stated: true })
     const { d, sent } = deps([dueRow({ kind: 'renewal_confirmation', due_by: '2027-03-31', contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision })
     expect(await runContractRenewalNotices({ today: '2027-03-01', limit: 50 }, d)).toMatchObject({ sent: 1 })
     expect(sent[0].variables.after_term_text).toBe('Avtalet gäller nu tills vidare som Fast pris tills vidare med det nya priset, utan ny bindningstid.')

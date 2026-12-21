@@ -25,6 +25,7 @@ const tables: Record<string, Row[]> = {}
 const rpcCalls: Array<{ fn: string; args: Row }> = []
 const storeErrors: Row[] = []
 const effectivePriceTimelines = new Map<string, { data: unknown; error: Row | null }>()
+const renewalNotices = new Map<string, Row>()
 let projectAutomationStores = false
 let invalidAutomationProjection: 'missing' | 'different' | null = null
 const effectiveTimelineRpc = 'gridex_read_effective_contract_price_timeline_v1'
@@ -82,6 +83,9 @@ vi.mock('@/lib/supabase/service', () => ({
       rpcCalls.push({ fn, args })
       if (fn === effectiveTimelineRpc) {
         return Promise.resolve(effectivePriceTimelines.get(String(args.p_contract_id)) ?? { data: { kind: 'legacy' }, error: null })
+      }
+      if (fn === 'gridex_check_contract_renewal_price_notice_v1') {
+        return Promise.resolve({ data: renewalNotices.get(`${args.p_company_id}:${args.p_snapshot_id}`) ?? null, error: null })
       }
       const error = fn === 'gridex_store_billing_underlay_batch' ? storeErrors.shift() : undefined
       if (error) return Promise.resolve({ data: null, error })
@@ -160,6 +164,7 @@ function seedEngine(withValues: boolean) {
   projectAutomationStores = false
   invalidAutomationProjection = null
   effectivePriceTimelines.clear()
+  renewalNotices.clear()
   tables.normalized_metering_values = withValues ? [meteringValue] : []
   tables.customer_supply_periods = [{
     id: SP, company_id: C, customer_id: CU, metering_point_id: MP, contract_id: CT, site_id: SITE, customer_site_id: SITE,
@@ -618,6 +623,7 @@ describe('signed addendum effective price periods in ordinary underlay generatio
       base_price_components_snapshot: [{ source_type: 'fixed', label: 'Fast pris', weight_percent: 100, fixed_price_sek_per_kwh: 0.995, price_area: 'SE3' }],
     }
     putFee(successor, successorFees)
+    renewalNotices.set(`${C}:${laterPriceId}`, { company_id: C, contract_id: CT, snapshot_id: laterPriceId, notice_stated: true })
     tables.contract_price_snapshots = [original, successor]
     tables.normalized_metering_values = [
       { ...meteringValue, period_end: cutover, quantity_kwh: '336' },
@@ -645,6 +651,24 @@ describe('signed addendum effective price periods in ordinary underlay generatio
         payload: { contract_price_timeline: { snapshotIds: [SNAP, laterPriceId] } } })
     }
     expect(original).toStrictEqual(frozen)
+  })
+
+  it.each([
+    ['no notice was sent in time with the price', { company_id: C, contract_id: CT, snapshot_id: laterPriceId, notice_stated: false }],
+    ['the price version has no locked decision', null],
+    ['the answer belongs to another company', { company_id: uuid(90), contract_id: CT, snapshot_id: laterPriceId, notice_stated: true }],
+    ['the answer belongs to another contract', { company_id: C, contract_id: uuid(90), snapshot_id: laterPriceId, notice_stated: true }],
+  ])('QB25: the new price is not billed when %s; the time before the binding end still is', async (_label, notice) => {
+    seedRenewalSuccessor([zeroInvoiceFee])
+    renewalNotices.clear()
+    if (notice) renewalNotices.set(`${C}:${laterPriceId}`, notice)
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1 })
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    const commands = store?.args.p_commands as Array<{ underlay: Row }>
+    expect(commands.map(({ underlay }) => [underlay.contract_price_snapshot_id, underlay.readiness_status])).toEqual([[SNAP, 'ready'], [laterPriceId, 'blocked']])
+    expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset')
   })
 
   it('QB23: a renewal successor with a monthly fee keeps the straddling month under review', async () => {

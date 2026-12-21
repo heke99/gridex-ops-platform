@@ -8,7 +8,8 @@
 // Proves: the reminder, choice and lock days; (a) new prices and (b) the area product; the
 // explicit default (configured product, else the only area product) and the blocked case; the
 // successor price version from the binding end with a full audit; idempotency; never after an
-// invoiced period; only the lock function writes a renewal successor; tenant isolation.
+// invoiced period; only the lock function writes a renewal successor; tenant isolation; no price is
+// chosen, locked or billed unless the customer is told exactly that price 60 days before the binding end.
 import fs from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -90,11 +91,29 @@ const work = (today: string, company: string | null = null, settled = false) =>
 const open = (contract: string, today: string, company = A, task: string | null = null) =>
   rpc<Decision>('gridex_open_contract_renewal_price_decision_v1', [company, contract, today, task, null])
 const choose = (args: { contract: string; choice: string; price?: number | null; fee?: number | null; option?: string | null;
-  company?: string; actor?: string; effectiveOn?: string }) =>
+  company?: string; actor?: string; effectiveOn?: string; today?: string }) =>
   rpc<Decision>('gridex_choose_contract_renewal_price_v1', [args.company ?? A, args.actor ?? OWNER_A, args.contract,
-    args.effectiveOn ?? E, args.choice, args.price ?? null, args.fee ?? null, args.option ?? null])
+    args.effectiveOn ?? E, args.choice, args.price ?? null, args.fee ?? null, args.option ?? null, args.today ?? REMINDER_ON])
 const lock = (contract: string, today: string, company = A, task: string | null = TASK) =>
   rpc<Decision>('gridex_lock_contract_renewal_price_v1', [company, contract, E, today, task, null])
+/** Records the customer notice as sent: by letter (posted_on) or e-mail (sent_at), with the price it stated. */
+const notice = async (contract: string, day: string, stated: { price: number; fee?: number } | null,
+  args: { channel?: 'post' | 'email'; company?: string; customer?: string } = {}) => {
+  const company = args.company ?? A
+  const channel = args.channel ?? 'post'
+  const id = uid(9000 + Number(contract.slice(-3)))
+  await db.query(`insert into public.contract_renewal_notices(id, company_id, customer_id, contract_id, kind, term_end_on, due_by, status, channel, communication_log_id, sent_at, details)
+    values ($1, $2, $3, $4, 'binding_end_notice', $5, '2026-12-31', 'sent', $6, case when $6 = 'email' then gen_random_uuid() end, $7, $8)`,
+  [id, company, args.customer ?? CUSTOMER_A, contract, E, channel,
+    // A letter is judged by the day it was posted, not the day it was registered.
+    channel === 'post' ? '2027-01-08T09:00:00Z' : `${day}T09:00:00Z`,
+    JSON.stringify({ ...(channel === 'post' ? { posted_on: day } : {}),
+      ...(stated ? { renewal_price: { fixed_price_ore_per_kwh: stated.price, monthly_fee_sek: stated.fee ?? 0 } } : {}) })])
+}
+const billingCheck = (snapshot: string | null, company = A) =>
+  rpc<Row | null>('gridex_check_contract_renewal_price_notice_v1', [company, snapshot])
+const successors = (contract: string) => q<{ id: string }>(
+  `select id from public.contract_price_snapshots where contract_id = $1 and source = 'contract_renewal_price_v1'`, [contract])
 const audits = (action: string) => q<{ company_id: string; entity_id: string; old_values: Row | null; new_values: Row; actor_user_id: string | null }>(
   `select * from public.audit_logs where action = $1 order by created_at, id`, [action])
 
@@ -339,9 +358,9 @@ describe('the lock day and the successor price version', () => {
   it('no product for the area: blocked (no_default_price) until the company chooses new prices', async () => {
     await asService(async () => {
       expect(await lock(C3, LOCK_ON)).toMatchObject({ status: 'blocked', blocked_reason: 'no_default_price' })
-      expect(await work('2027-01-10', A)).toEqual(expect.arrayContaining([expect.objectContaining({ contract_id: C3, decision_status: 'blocked' })]))
+      expect(await work('2026-12-31', A)).toEqual(expect.arrayContaining([expect.objectContaining({ contract_id: C3, decision_status: 'blocked' })]))
       expect(await choose({ contract: C3, choice: 'new_prices', price: 105 })).toMatchObject({ status: 'decided', blocked_reason: null })
-      expect(await lock(C3, '2027-01-10')).toMatchObject({ status: 'locked', decided_by: 'company' })
+      expect(await lock(C3, '2026-12-31')).toMatchObject({ status: 'locked', decided_by: 'company' })
       expect((await work('2027-01-10', A)).some((row) => row.contract_id === C3)).toBe(false)
       expect((await work('2027-01-10', A, true)).find((row) => row.contract_id === C3)).toMatchObject({ decision_status: 'locked' })
     })
@@ -349,8 +368,7 @@ describe('the lock day and the successor price version', () => {
 
   it('never applies a default when the customer notice was already sent without the price', async () => {
     await asService(async () => {
-      await rpc('gridex_record_contract_renewal_notice_v1', [A, CUSTOMER_A, C4, 'binding_end_notice', E, '2026-12-31', 'sent', 'post',
-        null, null, null, {}, null])
+      await notice(C4, '2026-12-05', null)
       expect(await lock(C4, LOCK_ON)).toMatchObject({ status: 'blocked', blocked_reason: 'notice_sent_without_price' })
     })
   })
@@ -383,6 +401,73 @@ describe('the lock day and the successor price version', () => {
       expect(await lock(C5, '2026-12-17')).toMatchObject({ status: 'blocked', blocked_reason: 'invoiced_after_effective_date' })
       await db.exec(`update public.customer_invoices set status = 'cancelled'`)
       expect(await lock(C5, '2026-12-18')).toMatchObject({ status: 'locked', choice: 'new_prices' })
+    })
+  })
+})
+
+describe('the customer notice decides whether a price may start to apply', () => {
+  it('60 days before the binding end is the last day to choose and lock; after it nothing changes', async () => {
+    await asService(async () => {
+      await choose({ contract: C1, choice: 'new_prices', price: 99, today: '2026-12-31' })
+      expect(await lock(C1, '2026-12-31')).toMatchObject({ status: 'locked' })
+      // Chosen in time but not locked in time (the cron did not run): blocked, also after the binding end.
+      await choose({ contract: C5, choice: 'new_prices', price: 99 })
+      for (const today of ['2027-01-01', '2027-02-09', '2027-03-10']) {
+        expect(await lock(C5, today)).toMatchObject({ status: 'blocked', blocked_reason: 'notice_deadline_passed', successor_snapshot_id: null })
+        expect(await failure(choose({ contract: C5, choice: 'new_prices', price: 120, today }))).toContain('contract_renewal_price_notice_deadline_passed')
+        expect(await failure(choose({ contract: C4, choice: 'area_product', option: P1, today }))).toContain('contract_renewal_price_notice_deadline_passed')
+      }
+      // The default never applies after the last day either.
+      expect(await lock(C4, '2027-01-01')).toMatchObject({ status: 'blocked', blocked_reason: 'notice_deadline_passed', choice: null })
+      expect([...await successors(C4), ...await successors(C5)]).toEqual([])
+      expect(await audits('customer_contract.renewal_price_applied')).toHaveLength(1)
+    })
+  })
+
+  it('a notice already sent allows only the price it stated in time', async () => {
+    await asService(async () => {
+      await notice(C1, '2026-12-05', { price: 99, fee: 39 })
+      for (const wrong of [{ price: 98, fee: 39 }, { price: 99 }, { price: 99, fee: 40 }]) {
+        expect(await failure(choose({ contract: C1, choice: 'new_prices', ...wrong }))).toContain('contract_renewal_price_notice_sent_without_price')
+      }
+      await choose({ contract: C1, choice: 'new_prices', price: 99, fee: 39, today: '2027-01-20' })
+      const locked = await lock(C1, '2027-01-20')
+      expect(locked).toMatchObject({ status: 'locked' })
+      expect(await billingCheck(locked.successor_snapshot_id)).toMatchObject({ company_id: A, contract_id: C1, notice_stated: true, notice_sent_on: '2026-12-05' })
+      // Sent in time without a price: the default is not applied and nothing can be chosen.
+      await notice(C4, '2026-12-05', null, { channel: 'email' })
+      expect(await failure(choose({ contract: C4, choice: 'new_prices', price: 99 }))).toContain('contract_renewal_price_notice_sent_without_price')
+      // Sent too late with the right price.
+      await notice(C5, '2027-01-01', { price: 99 }, { channel: 'email' })
+      expect(await failure(choose({ contract: C5, choice: 'new_prices', price: 99 }))).toContain('contract_renewal_price_notice_deadline_passed')
+    })
+  })
+
+  it('billing: a locked price counts as told only after a notice in time with exactly that price', async () => {
+    await asService(async () => {
+      await choose({ contract: C1, choice: 'new_prices', price: 99 })
+      const { successor_snapshot_id: snapshot } = await lock(C1, LOCK_ON)
+      expect(await billingCheck(snapshot)).toMatchObject({ notice_stated: false, notice_status: null })
+      for (const [day, price, stated] of [['2027-01-01', 99, false], ['2026-12-20', 98, false], ['2026-12-31', 99, true]] as const) {
+        await db.exec('delete from public.contract_renewal_notices')
+        await notice(C1, day, { price })
+        expect(await billingCheck(snapshot)).toMatchObject({ notice_status: 'sent', notice_stated: stated })
+      }
+      // Another company gets no answer for this price version, and an unknown version has none.
+      expect(await billingCheck(snapshot, B)).toBeNull()
+      expect(await billingCheck(ORIGINAL_C1)).toBeNull()
+    })
+  })
+
+  it("the work list shows the last day and the refusal; another company's notice never counts", async () => {
+    await asService(async () => {
+      await notice(CB, '2026-12-05', { price: 80 }, { company: B, customer: CUSTOMER_B })
+      const row = async (today: string, contract: string, company = A) =>
+        (await work(today, company)).find((entry) => entry.contract_id === contract)
+      expect(await row('2026-12-31', C1)).toMatchObject({ last_choice_on: '2026-12-31', notice_status: null, notice_block: null })
+      expect(await row('2027-01-01', C1)).toMatchObject({ notice_block: 'notice_deadline_passed' })
+      expect(await row('2026-12-20', CB, B)).toMatchObject({ notice_status: 'sent', notice_sent_on: '2026-12-05', notice_block: 'notice_sent_without_price' })
+      expect(await lock(C1, LOCK_ON)).toMatchObject({ status: 'locked' })
     })
   })
 })

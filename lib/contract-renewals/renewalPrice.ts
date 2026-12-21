@@ -9,6 +9,10 @@
 //   lockOn      = E - L       the default applies (or the decision is blocked), the price is locked
 //                             and the successor price version is written; the customer notice of
 //                             the same run states the locked price.
+//   lastChoiceOn = E - 60     the last day a price may be locked: the customer notice (12 kap. 11 §)
+//                             must be sent that day at the latest, with the price. After it, or when
+//                             the notice was sent without exactly this price, the decision is blocked
+//                             and no price changes (what then applies is an open owner question).
 // The customer notice is never sent with an unknown price: without a locked decision a renewing
 // fixed-price contract's notice facts carry 'renewal_price_unresolved' (lib/contract-renewals/facts.ts).
 
@@ -20,10 +24,18 @@ export type RenewalPriceBlockedReason =
   | 'area_product_ambiguous'
   | 'price_area_unknown'
   | 'notice_sent_without_price'
+  | 'notice_deadline_passed'
   | 'invoiced_after_effective_date'
   | 'price_version_after_effective_date_exists'
 
 type Numeric = number | string | null
+
+/** The block reasons that come from the customer notice: a new choice cannot resolve them. */
+export type RenewalPriceNoticeBlock = Extract<RenewalPriceBlockedReason, 'notice_sent_without_price' | 'notice_deadline_passed'>
+
+export function isRenewalPriceNoticeBlock(reason: RenewalPriceBlockedReason | null | undefined): reason is RenewalPriceNoticeBlock {
+  return reason === 'notice_sent_without_price' || reason === 'notice_deadline_passed'
+}
 
 /** gridex_get_contract_renewal_price_decision_v1 / the lock and choose functions. */
 export type RenewalPriceDecision = {
@@ -47,6 +59,8 @@ export type RenewalPriceDecision = {
   reminder_task_id?: string | null
   successor_snapshot_id: string | null
   locked_on: string | null
+  /** The customer notice was sent at least 60 days before the binding end with exactly this price. */
+  notice_stated?: boolean
 }
 
 /** One row of gridex_list_contract_renewal_price_work_v1. */
@@ -78,6 +92,13 @@ export type RenewalPriceWorkRow = {
   blocked_reason: RenewalPriceBlockedReason | null
   locked_on: string | null
   successor_snapshot_id: string | null
+  /** The last day a price may be locked (60 days before the binding end). */
+  last_choice_on: string
+  notice_status: string | null
+  notice_sent_on: string | null
+  notice_stated: boolean
+  /** Why no price can be chosen or locked today because of the customer notice; null when it can. */
+  notice_block: RenewalPriceNoticeBlock | null
 }
 
 export type RenewalPriceAction = 'remind' | 'lock' | 'wait'
@@ -131,13 +152,23 @@ export function usesRenewalPrice(row: { source: string; contract_type: string | 
   return row.source === 'renewing' && row.contract_type === 'fixed'
 }
 
-/** The locked price for the notice's binding end, or null (never another binding end's price). */
+/** A sent notice's record of the price it stated; the database compares it with the locked price. */
+export function statedRenewalPrice(price: LockedRenewalPrice | null): { renewal_price?: { fixed_price_ore_per_kwh: number; monthly_fee_sek: number } } {
+  return price ? { renewal_price: { fixed_price_ore_per_kwh: price.fixedPriceOrePerKwh, monthly_fee_sek: price.monthlyFeeSek ?? 0 } } : {}
+}
+
+/**
+ * The locked price for the notice's binding end, or null (never another binding end's price).
+ * The 11 § notice (binding_end_notice) announces it; every other kind (the reminder, the
+ * confirmation after the binding end) may only repeat a price that notice already stated.
+ */
 export async function loadLockedRenewalPrice(
   loader: ((companyId: string, contractId: string) => Promise<RenewalPriceDecision | null>) | undefined,
-  row: { source: string; contract_type: string | null; company_id: string; contract_id: string; term_end_on: string },
+  row: { source: string; contract_type: string | null; company_id: string; contract_id: string; term_end_on: string; kind?: string },
 ): Promise<LockedRenewalPrice | null> {
   if (!usesRenewalPrice(row) || !loader) return null
   const decision = await loader(row.company_id, row.contract_id)
+  if (decision && row.kind !== undefined && row.kind !== 'binding_end_notice' && decision.notice_stated !== true) return null
   return decision && decision.company_id === row.company_id && decision.contract_id === row.contract_id &&
     decision.effective_on === row.term_end_on ? lockedRenewalPrice(decision) : null
 }
@@ -146,7 +177,8 @@ export const RENEWAL_PRICE_BLOCKED_LABELS: Record<RenewalPriceBlockedReason, str
   no_default_price: 'bolaget har ingen aktiv fastprisprodukt för elområdet och inget standardval',
   area_product_ambiguous: 'bolaget har flera fastprisprodukter för elområdet och ingen är vald som standard',
   price_area_unknown: 'avtalets elområde är okänt',
-  notice_sent_without_price: 'kunden fick beskedet före prisvalet, så inget standardpris används automatiskt',
+  notice_sent_without_price: 'kunden har redan fått beskedet inför bindningstidens slut utan det här priset, så priset får inte ändras',
+  notice_deadline_passed: 'sista dagen för att meddela kunden ett nytt pris (60 dagar före bindningstidens slut) har passerat, så priset får inte ändras',
   invoiced_after_effective_date: 'perioden efter bindningstidens slut är redan fakturerad',
   price_version_after_effective_date_exists: 'det finns redan en prisversion från bindningstidens slut',
 }

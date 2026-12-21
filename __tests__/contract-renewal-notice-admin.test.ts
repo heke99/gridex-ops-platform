@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: unknown[] }>,
   rows: [] as unknown[],
   settings: null as unknown,
+  today: '2026-12-15',
   verified: true,
   owner: false,
   canAct: true,
@@ -54,7 +55,7 @@ vi.mock('@/lib/contract-renewals/staff', async (importOriginal) => ({
 }))
 vi.mock('@/lib/time/stockholm', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/time/stockholm')>(),
-  currentStockholmCalendarDate: () => '2026-12-15',
+  currentStockholmCalendarDate: () => mocks.today,
 }))
 
 import ContractRenewalsPage from '@/app/admin/contracts/forlangningar/page'
@@ -104,6 +105,7 @@ beforeEach(() => {
   mocks.calls.length = 0
   mocks.rows = [overviewRow()]
   mocks.settings = DEFAULT_CONTRACT_RENEWAL_SETTINGS
+  mocks.today = '2026-12-15'
   mocks.verified = true
   mocks.owner = false
   mocks.canAct = true
@@ -141,6 +143,17 @@ describe('page', () => {
     expect(html).toContain('Information inför bindningstidens slut (60–90 dagar före):</span> Väntar på verifierad avsändare')
     expect(html).toContain('Skicka förberett besked')
     expect(html).toContain(`name="task_id" value="${TASK_V8}"`)
+  })
+
+  it('after the last day a letter posted in time can still be registered for 14 days, but nothing can be sent', async () => {
+    mocks.today = '2027-01-05'
+    mocks.rows = [overviewRow({ contract_type: 'fixed' })]
+    const html = await render()
+    expect(html).not.toContain('Skicka nu')
+    expect(html).toContain('Registrera skickat per brev')
+    expect(html).toContain('name="price_stated"')
+    mocks.today = '2027-01-15'
+    expect(await render()).not.toContain('Registrera skickat per brev')
   })
 
   it('hides actions without the permission and the settings form from anyone but the owner', async () => {

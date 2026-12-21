@@ -20,7 +20,8 @@ import { chooseRenewalPriceAction, updateRenewalPriceSettingsAction } from './ac
 // Before a renewing fixed-price contract's binding ends the company chooses (a) new prices or
 // (b) its fixed-price product for the contract's elområde. Without a choice the default applies
 // on the lock day; without a default the contract is blocked and billing after the binding end
-// is held. The customer notice states the locked price.
+// is held. The customer notice states the locked price and must be sent 60 days before the
+// binding end at the latest: after that day no price can be chosen or locked.
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +39,22 @@ function contractLabel(row: RenewalPriceWorkRow): string {
 function statusText(row: RenewalPriceWorkRow, today: string): string {
   if (!row.decision_status) return today >= row.reminder_on ? 'Bolaget påminns i dag' : 'Inte påmint ännu'
   const label = RENEWAL_PRICE_STATUS_LABELS[row.decision_status]
-  return row.decision_status === 'blocked' && row.blocked_reason ? `${label}: ${RENEWAL_PRICE_BLOCKED_LABELS[row.blocked_reason]}` : label
+  return row.decision_status === 'blocked' && row.blocked_reason && !choiceRefusal(row) ? `${label}: ${RENEWAL_PRICE_BLOCKED_LABELS[row.blocked_reason]}` : label
+}
+
+/** Why no price can be chosen today, in plain Swedish; null when a choice is possible. */
+function choiceRefusal(row: RenewalPriceWorkRow): string | null {
+  if (!row.notice_block || row.decision_status === 'locked' || row.decision_status === 'cancelled') return null
+  return `Det går inte att välja pris: ${RENEWAL_PRICE_BLOCKED_LABELS[row.notice_block]}. Faktureringen från ${swedishLongDate(row.effective_on)} hålls för granskning.`
+}
+
+/** What a locked price still waits for: the customer notice that states it. */
+function lockedNoticeText(row: RenewalPriceWorkRow, today: string): string | null {
+  if (row.decision_status !== 'locked') return null
+  if (row.notice_stated) return `Kunden har fått besked om priset${row.notice_sent_on ? ` ${swedishLongDate(row.notice_sent_on)}` : ''}.`
+  return today <= row.last_choice_on && row.notice_status !== 'sent'
+    ? `Kunden har inte fått besked om priset ännu. Beskedet måste skickas senast ${swedishLongDate(row.last_choice_on)}, annars hålls faktureringen från ${swedishLongDate(row.effective_on)}.`
+    : `Kunden har inte fått besked om priset i tid (senast ${swedishLongDate(row.last_choice_on)}). Det nya priset faktureras inte; perioden från ${swedishLongDate(row.effective_on)} hålls för granskning.`
 }
 
 function priceText(row: RenewalPriceWorkRow): string | null {
@@ -63,6 +79,7 @@ function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; co
             <input required inputMode="decimal" name="fixed_price_ore_per_kwh" className={input} placeholder="Till exempel 89,5" /></label>
           <label className="block">Månadsavgift, kr/mån exkl. moms (valfri)
             <input inputMode="decimal" name="monthly_fee_sek" className={input} /></label>
+          <p className="text-slate-600">Lämnas fältet tomt blir månadsavgiften 0 kr från {swedishLongDate(row.effective_on)}.</p>
           <button type="submit" className={button}>Spara nya priser</button>
         </form>
         <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
@@ -78,6 +95,7 @@ function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; co
             </select>
           </label>
           <p className="text-slate-600">Bolagets aktuella pris för elområdet {row.price_area ?? '(okänt)'} på {swedishLongDate(row.effective_on)} används.</p>
+          <p className="font-medium text-amber-900">Produktens månadsavgift följer inte med: månadsavgiften blir 0 kr från {swedishLongDate(row.effective_on)}. Välj (a) om avtalet ska ha en månadsavgift.</p>
           <button type="submit" className={button}>Välj produkten</button>
         </form>
       </div>
@@ -128,7 +146,9 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
             <tbody>
               {rows.map((row) => {
                 const price = priceText(row)
-                const editable = canChoose && row.decision_status !== 'locked' && row.decision_status !== 'cancelled'
+                const refusal = choiceRefusal(row)
+                const noticeText = lockedNoticeText(row, today)
+                const editable = canChoose && !refusal && row.decision_status !== 'locked' && row.decision_status !== 'cancelled'
                 return (
                   <tr key={`${row.contract_id}:${row.effective_on}`} className="border-b border-slate-200 align-top">
                     <td className="p-2">
@@ -137,10 +157,13 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
                       <div className="text-slate-600">Elområde {row.price_area ?? 'okänt'}</div>
                     </td>
                     <td className="p-2">{swedishLongDate(row.effective_on)}<div className="text-slate-600">Nytt pris gäller från denna dag</div></td>
-                    <td className="p-2">{swedishLongDate(row.choice_due_by)}<div className="text-slate-600">Standard används {swedishLongDate(row.lock_on)}</div></td>
+                    <td className="p-2">{swedishLongDate(row.choice_due_by)}<div className="text-slate-600">Standard används {swedishLongDate(row.lock_on)}</div><div className="text-slate-600">Sista dag att välja: {swedishLongDate(row.last_choice_on)}</div></td>
                     <td className="p-2">
                       <div className="font-medium">{statusText(row, today)}</div>
-                      {price && <div>{price}</div>}
+                      {refusal && <div className="text-red-800">{refusal}</div>}
+                      {price && <div>{row.decision_status === 'blocked' ? 'Gäller inte: ' : ''}{price}</div>}
+                      {price && Number(row.monthly_fee_sek ?? 0) === 0 && <div className="text-amber-900">Månadsavgiften blir 0 kr.</div>}
+                      {noticeText && <div className="text-slate-700">{noticeText}</div>}
                       {row.decided_by && <div className="text-slate-600">{RENEWAL_PRICE_DECIDED_BY_LABELS[row.decided_by]}</div>}
                       {editable && <ChoiceForm row={row} companyId={companyId} products={products} />}
                     </td>
@@ -154,7 +177,8 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
 
       <section id="standard" className="space-y-3 rounded border border-slate-200 p-4">
         <h2 className="text-lg font-semibold">Standard om bolaget inte väljer</h2>
-        <p className="text-sm text-slate-700">Utan val används produkten nedan. Är ingen vald används bolagets enda aktiva fastprisprodukt för avtalets elområde (eller den som är markerad som standard). Finns ingen blockeras avtalet: en uppgift skapas och faktureringen efter bindningstidens slut hålls tills ett pris är valt.</p>
+        <p className="text-sm text-slate-700">Utan val används produkten nedan. Är ingen vald används bolagets enda aktiva fastprisprodukt för avtalets elområde (eller den som är markerad som standard). Finns ingen blockeras avtalet: en uppgift skapas och faktureringen efter bindningstidens slut hålls. Kunden måste få besked om priset senast 60 dagar före bindningstidens slut; efter den dagen kan inget nytt pris väljas eller låsas.</p>
+        <p className="text-sm font-medium text-amber-900">Med standardprodukten blir månadsavgiften 0 kr efter bindningstiden, även om produkten eller avtalet har en månadsavgift i dag. Välj nya priser för avtalet om det ska ha en månadsavgift.</p>
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <dt className="text-slate-600">Standardprodukt</dt><dd>{defaultProduct?.name ?? (settings.priceOptionId ? 'Produkten är inte längre aktiv' : 'Ingen vald')}</dd>
           <dt className="text-slate-600">Bolaget påminns</dt><dd>{settings.choiceLeadDays} dagar före kundbeskedet</dd>

@@ -197,6 +197,7 @@ describe('renewing contract notice sent by staff', () => {
     expect(chosen.d.lockRenewalPrice).toHaveBeenCalledWith({ companyId: COMPANY, contractId: noticeRow().contract_id, effectiveOn: ENDS,
       today: '2026-12-05', blockingTaskId: null, actorUserId: USER })
     expect(chosen.sent[0].variables.price_after_term).toContain('fast elpris 92,5 öre/kWh')
+    expect(chosen.recorded[0].details).toMatchObject({ renewal_price: { fixed_price_ore_per_kwh: 92.5, monthly_fee_sek: 0 } })
 
     stored = { ...base, status: 'awaiting_company', successor_snapshot_id: null, locked_on: null }
     const none = deps({ due: fixedDue })
@@ -213,5 +214,30 @@ describe('renewing contract notice sent by staff', () => {
     const { d, recorded } = deps({ source })
     await registerContractNoticeSentByPost({ companyId: COMPANY, actorUserId: USER, today: '2026-12-15', postedOn: '2026-12-15', contractId: noticeRow().contract_id, kind: 'binding_end_notice' }, d)
     expect(recorded[0]).toMatchObject({ kind: 'binding_end_notice', status: 'sent', channel: 'post', dueBy: '2026-12-31', details: expect.objectContaining({ posted_outside_window: false }) })
+  })
+
+  it('a posted notice of a fixed price records the locked price only when staff say the letter stated it', async () => {
+    const source = { ...noticeRow(), contract_type: 'fixed', status: 'active', auto_renew_enabled: true, termination_notice_date: null, notices: [], end_notice_records: [] }
+    const locked = { id: 'decision-1', company_id: COMPANY, customer_id: noticeRow().customer_id, contract_id: noticeRow().contract_id, effective_on: ENDS,
+      price_area: 'SE3', status: 'locked' as const, choice: 'new_prices' as const, decided_by: 'company' as const, fixed_price_ore_per_kwh: '92.5', monthly_fee_sek: null,
+      price_option_id: null, product_name: null, choice_due_by: '2026-12-15', lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null,
+      successor_snapshot_id: 'snap-2', locked_on: '2026-12-16' }
+    const register = async (statesRenewalPrice: boolean | null, postedOn: string) => {
+      const { d, recorded } = deps({ source })
+      d.loadRenewalPrice = vi.fn(async (companyId: string) => companyId === COMPANY ? locked : null)
+      const run = registerContractNoticeSentByPost({ companyId: COMPANY, actorUserId: USER, today: '2027-01-05', postedOn,
+        contractId: noticeRow().contract_id, kind: 'binding_end_notice', statesRenewalPrice }, d)
+      return { run, recorded }
+    }
+    const stated = await register(true, '2026-12-30')
+    await stated.run
+    expect(stated.recorded[0].details).toMatchObject({ posted_on: '2026-12-30', posted_outside_window: false,
+      renewal_price: { fixed_price_ore_per_kwh: 92.5, monthly_fee_sek: 0 } })
+    const without = await register(false, '2026-12-30')
+    await without.run
+    expect(without.recorded[0].details).not.toHaveProperty('renewal_price')
+    const unanswered = await register(null, '2026-12-30')
+    expect(await refusal(unanswered.run)).toBe('renewal_price_answer_required')
+    expect(unanswered.recorded).toHaveLength(0)
   })
 })

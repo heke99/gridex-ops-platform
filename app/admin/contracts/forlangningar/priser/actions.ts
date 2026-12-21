@@ -6,11 +6,12 @@
 // owner (settings) again, and audit every change.
 import { redirect } from 'next/navigation'
 import { requireCompanyOperationalActionAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
-import type { RenewalPriceChoice } from '@/lib/contract-renewals/renewalPrice'
+import { swedishLongDate } from '@/lib/contract-renewals/facts'
+import { RENEWAL_PRICE_BLOCKED_LABELS, type RenewalPriceChoice } from '@/lib/contract-renewals/renewalPrice'
 import { chooseRenewalPrice, lockRenewalPrice, updateRenewalPriceSettings } from '@/lib/contract-renewals/renewalPriceDb'
 import { closeRenewalPriceTasks, renewalPriceTaskId } from '@/lib/contract-renewals/renewalPriceRunner'
 import { userFacingMessage } from '@/lib/http/userMessage'
-import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
 const PAGE = '/admin/contracts/forlangningar/priser'
@@ -35,6 +36,8 @@ const KNOWN_DB_ERRORS: Record<string, string> = {
   contract_renewal_price_effective_date_mismatch: 'Bindningstidens slut har ändrats. Ladda om sidan.',
   contract_renewal_price_locked: 'Priset är redan låst och kan inte ändras här.',
   contract_renewal_price_cancelled: 'Prisvalet är avbrutet eftersom avtalet inte längre förlängs med fast pris.',
+  contract_renewal_price_notice_deadline_passed: 'Priset kan inte väljas: kunden måste få besked om ett nytt pris senast 60 dagar före bindningstidens slut och den dagen har passerat. Inget pris har ändrats.',
+  contract_renewal_price_notice_sent_without_price: 'Priset kan inte väljas: kunden har redan fått beskedet inför bindningstidens slut utan det här priset. Inget pris har ändrats.',
   contract_renewal_price_choice_invalid: 'Välj nya priser eller en fastprisprodukt.',
   contract_renewal_price_fixed_price_invalid: 'Ange elpriset i öre/kWh, större än 0 och högst 1 000.',
   contract_renewal_price_monthly_fee_invalid: 'Ange månadsavgiften i kronor, 0–10 000.',
@@ -72,15 +75,16 @@ export async function chooseRenewalPriceAction(formData: FormData): Promise<void
     }
     const priceOptionId = text(formData, 'price_option_id')
     if (choice === 'area_product' && priceOptionId !== '' && !isUuid(priceOptionId)) throw new PriceActionError('Välj produkt.')
+    const today = currentStockholmCalendarDate()
     const decided = await chooseRenewalPrice({
       companyId, actorUserId: actor.userId, contractId, effectiveOn, choice: choice as RenewalPriceChoice,
       fixedPriceOrePerKwh: choice === 'new_prices' ? decimal(text(formData, 'fixed_price_ore_per_kwh'), 'elpriset') : null,
       monthlyFeeSek: choice === 'new_prices' ? decimal(text(formData, 'monthly_fee_sek'), 'månadsavgiften') : null,
       priceOptionId: choice === 'area_product' && priceOptionId ? priceOptionId : null,
+      today,
     })
     // From the lock day (or for a blocked decision) the choice is locked at once, so billing and
     // the customer notice can use it; before that the daily step locks it on the lock day.
-    const today = currentStockholmCalendarDate()
     let locked = false
     if (today >= decided.lock_on) {
       const result = await lockRenewalPrice({ companyId, contractId, effectiveOn, today, actorUserId: actor.userId,
@@ -92,11 +96,13 @@ export async function chooseRenewalPriceAction(formData: FormData): Promise<void
           renewalPriceTaskId('blocked', companyId, contractId, effectiveOn),
         ], actor.userId)
       } else {
-        throw new PriceActionError('Valet är sparat men priset kunde inte låsas. Se orsaken i listan.')
+        throw new PriceActionError(result.blocked_reason
+          ? `Valet är sparat men priset kunde inte låsas: ${RENEWAL_PRICE_BLOCKED_LABELS[result.blocked_reason]}.`
+          : 'Valet är sparat men priset kunde inte låsas. Se orsaken i listan.')
       }
     }
     destination = target(companyId, 'ok', locked
-      ? 'Priset är valt och låst. Det gäller från bindningstidens slut och anges i kundbeskedet.'
+      ? `Priset är valt och låst. Det gäller från bindningstidens slut om kunden får beskedet med priset senast ${swedishLongDate(addCalendarDays(effectiveOn, -60))}. Kontrollera utskicket under Förlängningar.`
       : 'Priset är valt. Det låses när kundbeskedet förbereds.')
   } catch (error) {
     destination = target(companyId, 'error', failureMessage(error, 'Prisvalet kunde inte sparas.'))

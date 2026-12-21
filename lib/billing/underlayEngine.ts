@@ -42,7 +42,8 @@ import {
 } from "./underlayIntervals";
 
 import { loadSupplyEndCaps } from "./supplyEndCaps";
-import { hasRenewalSuccessor, renewalEffectivePriceVersions } from "@/lib/contract-renewals/renewalPrice";
+import { hasRenewalSuccessor, renewalEffectivePriceVersions, RENEWAL_PRICE_SNAPSHOT_SOURCE } from "@/lib/contract-renewals/renewalPrice";
+import { renewalPriceNoticeStated } from "@/lib/contract-renewals/renewalPriceDb";
 import {
   contractCoversSegment,
   fixedPriceBindingEndedReview,
@@ -1520,6 +1521,16 @@ async function generateBillingUnderlaysOnce(
       }
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
+      // 12 kap. 11 §: a new price after the binding period is billed only when the customer was
+      // told exactly that price at least 60 days before. What applies otherwise is not decided
+      // here, so the period is held.
+      const renewalSnapshotId = text(snapshot?.source) === RENEWAL_PRICE_SNAPSHOT_SOURCE ? text(snapshot?.id) : null;
+      const renewalNoticeReview = renewalSnapshotId &&
+        !(contractId && await renewalPriceNoticeStated(input.companyId, contractId, renewalSnapshotId))
+        ? "renewal_price_notice_not_sent: Kunden har inte fått besked om det nya priset senast 60 dagar före bindningstidens slut. " +
+          "Det nya priset faktureras inte; perioden behöver granskas."
+        : null;
+
       const rowsByDirection = new Map<EnergyDirection, JsonRecord[]>();
       for (const clippedRow of clippedRows) {
         const normalizedRow = normalizedBillingRow(clippedRow);
@@ -1581,6 +1592,7 @@ async function generateBillingUnderlaysOnce(
         }
         const bindingReview = fixedPriceBindingEndedReview(contract, snapshot, entry.end);
         if (bindingReview) warnings.push(bindingReview);
+        if (renewalNoticeReview) warnings.push(renewalNoticeReview);
         if (contract && !snapshot) {
           warnings.push(
             "Prissnapshot saknas för avtalet och fakturasegmentet.",

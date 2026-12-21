@@ -11,13 +11,15 @@
 //      only area product); without one the decision is blocked and a blocking operator task is
 //      raised (billing of the period after the binding end stays held by the billing engine's
 //      fixed_price_binding_ended rule until a price is locked). A blocked decision is retried
-//      every day, so a product published later or a late company choice resolves it.
+//      every day, so a product published later or a company choice resolves it, until 60 days
+//      before the binding end. After that, or when the customer notice was sent without the
+//      price, no price can be locked: the task says so and nothing changes for the customer.
 // Each contract is isolated: one failure never stops the rest.
 import { createHash } from 'node:crypto'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { stockholmDayEndUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { swedishLongDate } from './facts'
-import { RENEWAL_PRICE_BLOCKED_LABELS, renewalPriceAction, type RenewalPriceDecision, type RenewalPriceWorkRow } from './renewalPrice'
+import { isRenewalPriceNoticeBlock, RENEWAL_PRICE_BLOCKED_LABELS, renewalPriceAction, type RenewalPriceDecision, type RenewalPriceWorkRow } from './renewalPrice'
 import { cancelStaleRenewalPriceDecisions, listRenewalPriceWork, lockRenewalPrice, openRenewalPriceDecision } from './renewalPriceDb'
 
 export const RENEWAL_PRICE_TASK_TYPE = 'contract_renewal_price_choice'
@@ -53,11 +55,18 @@ export function renewalPriceTaskDescription(kind: RenewalPriceTaskKind, row: Ren
       `(a) nya priser som avtalet automatiskt får från ${end}, eller`,
       `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris.`,
       'Gör bolaget inget val används standardvalet i inställningarna, annars bolagets enda aktiva fastprisprodukt för elområdet. Finns inget sådant pris blockeras avtalet och faktureringen efter bindningstidens slut hålls.',
-      `Kunden får sedan beskedet enligt 12 kap. 11 § ellagen med det valda priset, ${swedishLongDate(row.lock_on)} eller kort därefter.`,
+      `Kunden får sedan beskedet enligt 12 kap. 11 § elmarknadslagen med det valda priset, ${swedishLongDate(row.lock_on)} eller kort därefter.`,
+      `Sista dagen ett pris kan låsas är ${swedishLongDate(row.last_choice_on)}, eftersom kunden måste få beskedet med priset senast då. Därefter går det inte att välja ett nytt pris.`,
+    ]
+    : isRenewalPriceNoticeBlock(blockedReason) ? [
+      `Inget nytt pris kan börja gälla vid bindningstidens slut (${end}) för ${contractLabel(row)}: ${RENEWAL_PRICE_BLOCKED_LABELS[blockedReason]}.`,
+      `Kunden måste få besked om det nya priset senast 60 dagar före bindningstidens slut, det vill säga senast ${swedishLongDate(row.last_choice_on)}.`,
+      'Priset har inte ändrats och går inte att välja på sidan. Faktureringen från bindningstidens slut hålls för granskning tills ansvarig på bolaget har beslutat vad som ska gälla.',
     ]
     : [
       `Priset efter bindningstidens slut (${end}) för ${contractLabel(row)} kunde inte bestämmas: ${blockedReason ? RENEWAL_PRICE_BLOCKED_LABELS[blockedReason] : 'okänd orsak'}.`,
       `Välj nya priser eller en fastprisprodukt för elområdet på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}).`,
+      `Sista dagen att välja är ${swedishLongDate(row.last_choice_on)}, eftersom kunden måste få beskedet med priset senast då.`,
       'Fakturering av perioden efter bindningstidens slut hålls och kundbeskedet skickas inte förrän priset är låst.',
     ]
   return lines.join(' ')
@@ -120,7 +129,7 @@ export async function ensureRenewalPriceTask(kind: RenewalPriceTaskKind, row: Re
   return id
 }
 
-/** Closes the open tasks of a contract once its price is locked. */
+/** Closes the open tasks of a contract once its price is locked or can no longer be chosen. */
 export async function closeRenewalPriceTasks(companyId: string, taskIds: readonly string[], actorUserId: string | null): Promise<void> {
   if (taskIds.length === 0) return
   const now = new Date().toISOString()
@@ -167,6 +176,10 @@ export async function processRenewalPriceRow(deps: RenewalPriceStepDeps, row: Re
   const decision = await deps.lock({ companyId: row.company_id, contractId: row.contract_id, effectiveOn: row.effective_on, today, blockingTaskId })
   if (decision.status === 'blocked') {
     await deps.ensureTask('blocked', row, decision.blocked_reason)
+    // No choice is possible any more: the open "choose a price" task is replaced by the blocked one.
+    if (isRenewalPriceNoticeBlock(decision.blocked_reason)) {
+      await deps.closeTasks(row.company_id, [renewalPriceTaskId('choice', row.company_id, row.contract_id, row.effective_on)], null)
+    }
     return 'blocked'
   }
   if (decision.status === 'locked') {

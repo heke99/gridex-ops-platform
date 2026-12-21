@@ -29,7 +29,8 @@ function work(overrides: Partial<RenewalPriceWorkRow> = {}): RenewalPriceWorkRow
     customer_type: 'private', preferred_option_id: null, contract_name: 'Fast pris 12 mån', contract_number: 'AV-1',
     customer_contract_reference: null, customer_name: 'Anna Exempel', decision_id: null, decision_status: null, choice: null,
     decided_by: null, fixed_price_ore_per_kwh: null, monthly_fee_sek: null, product_name: null, reminder_sent_at: null,
-    reminder_task_id: null, blocking_task_id: null, blocked_reason: null, locked_on: null, successor_snapshot_id: null, ...overrides,
+    reminder_task_id: null, blocking_task_id: null, blocked_reason: null, locked_on: null, successor_snapshot_id: null,
+    last_choice_on: '2026-12-31', notice_status: null, notice_sent_on: null, notice_stated: false, notice_block: null, ...overrides,
   }
 }
 
@@ -78,6 +79,16 @@ describe('locked renewal price', () => {
     expect(await loadLockedRenewalPrice(loader, { ...row, contract_type: 'variable_monthly' })).toBeNull()
     expect(await loadLockedRenewalPrice(loader, { ...row, source: 'fixed_term' })).toBeNull()
     expect(loader).not.toHaveBeenCalled()
+  })
+
+  it('only the 11 § notice announces the price; the reminder and the confirmation repeat a price it stated', async () => {
+    const row = { source: 'renewing', contract_type: 'fixed', company_id: A, contract_id: work().contract_id, term_end_on: '2027-03-01' }
+    const untold = async () => decision({ notice_stated: false })
+    expect(await loadLockedRenewalPrice(untold, { ...row, kind: 'binding_end_notice' })).toMatchObject({ fixedPriceOrePerKwh: 89.9 })
+    for (const kind of ['term_end_reminder', 'renewal_confirmation']) {
+      expect(await loadLockedRenewalPrice(untold, { ...row, kind })).toBeNull()
+      expect(await loadLockedRenewalPrice(async () => decision({ notice_stated: true }), { ...row, kind })).toMatchObject({ fixedPriceOrePerKwh: 89.9 })
+    }
   })
 })
 
@@ -140,6 +151,7 @@ describe('daily price step', () => {
     const text = renewalPriceTaskDescription('choice', work())
     expect(text).toContain('löper ut 1 mars 2027')
     expect(text).toContain('Välj senast 15 december 2026')
+    expect(text).toContain('Sista dagen ett pris kan låsas är 31 december 2026')
     expect(text).toContain('(a) nya priser')
     expect(text).toContain('(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet SE3')
     expect(text).toContain('faktureringen efter bindningstidens slut hålls')
@@ -167,6 +179,17 @@ describe('daily price step', () => {
     expect(await processRenewalPriceRow(d, work(), '2026-12-16')).toBe('blocked')
     expect(d.ensureTask).toHaveBeenCalledWith('blocked', work(), 'area_product_ambiguous')
     expect(d.closeTasks).not.toHaveBeenCalled()
+  })
+
+  it.each(['notice_deadline_passed', 'notice_sent_without_price'] as const)('%s: staff are told that nothing changes, and the choice task is closed', async (reason) => {
+    const d = stepDeps([], () => decision({ status: 'blocked', blocked_reason: reason, successor_snapshot_id: null, locked_on: null }))
+    expect(await processRenewalPriceRow(d, work(), '2027-01-05')).toBe('blocked')
+    expect(d.ensureTask).toHaveBeenCalledWith('blocked', work(), reason)
+    expect(d.closeTasks).toHaveBeenCalledExactlyOnceWith(A, [renewalPriceTaskId('choice', A, work().contract_id, '2027-03-01')], null)
+    const text = renewalPriceTaskDescription('blocked', work(), reason)
+    expect(text).toContain('Priset har inte ändrats')
+    expect(text).toContain('senast 31 december 2026')
+    expect(text).not.toContain('Välj nya priser')
   })
 
   it('two companies: every call is bound to the row company, one failure never stops the other', async () => {

@@ -45,6 +45,17 @@ export async function getRenewalPriceDecision(companyId: string, contractId: str
   return decisionFor(data, companyId, contractId)
 }
 
+/**
+ * Billing: whether the customer was told, at least 60 days before the binding end, exactly the
+ * price of this renewal price version. Any missing or mismatching answer is "no" (the period is held).
+ */
+export async function renewalPriceNoticeStated(companyId: string, contractId: string, snapshotId: string): Promise<boolean> {
+  const { data, error } = await rpc('gridex_check_contract_renewal_price_notice_v1', { p_company_id: companyId, p_snapshot_id: snapshotId })
+  if (error) fail(error)
+  const row = data as { company_id?: unknown; contract_id?: unknown; snapshot_id?: unknown; notice_stated?: unknown } | null
+  return row?.company_id === companyId && row.contract_id === contractId && row.snapshot_id === snapshotId && row.notice_stated === true
+}
+
 export async function openRenewalPriceDecision(input: {
   companyId: string; contractId: string; today: string; reminderTaskId: string | null; communicationLogId: string | null
 }): Promise<RenewalPriceDecision & { created: boolean }> {
@@ -68,6 +79,7 @@ export async function chooseRenewalPrice(input: {
   fixedPriceOrePerKwh: number | null
   monthlyFeeSek: number | null
   priceOptionId: string | null
+  today: string
 }): Promise<RenewalPriceDecision> {
   const { data, error } = await rpc('gridex_choose_contract_renewal_price_v1', {
     p_company_id: input.companyId,
@@ -78,6 +90,7 @@ export async function chooseRenewalPrice(input: {
     p_fixed_price_ore_per_kwh: input.fixedPriceOrePerKwh,
     p_monthly_fee_sek: input.monthlyFeeSek,
     p_price_option_id: input.priceOptionId,
+    p_today: strictIsoDate(input.today, 'today'),
   })
   if (error) fail(error)
   return decisionFor(data, input.companyId, input.contractId)
