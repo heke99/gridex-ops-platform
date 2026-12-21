@@ -39,7 +39,7 @@ export async function exportActivity(mode: ActivityMode, params: URLSearchParams
     'Föregående till': previous.to,
   }))
   const csv = format === 'csv'
-  const body = csv ? '\uFEFF' + buildCsv(headers, rows) : new Uint8Array(buildXlsxWorkbook(headers, rows))
+  const body = csv ? '\uFEFF' + buildCsv(headers, rows) : new Uint8Array(buildXlsxWorkbook(headers, rows, 'Verksamhetsstatistik'))
   return new Response(body, {
     headers: {
       'content-type': csv
