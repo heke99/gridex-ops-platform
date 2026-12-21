@@ -117,11 +117,11 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en fast 
 | **Avtalstid** | Tills vidare |
 {{/om}}
 {{#om tidsbestamt}}
-| **Avtalstid** | {{avtal.bindning_manader}} månader |
+| **Bindningstid** | {{avtal.bindning_manader}} månader |
 {{/om}}
 | **Leveransstart** | {{avtal.leveransstart}} |
 {{#om tidsbestamt}}
-| **Avtalets slutdatum** | {{avtal.slutdatum}} |
+| **Bindningstidens slut** | {{avtal.slutdatum}} |
 {{/om}}
 | **Fast andel** | {{pris.fast_andel}} % |
 | **Rörlig andel** | {{pris.rorlig_andel}} % |
@@ -151,7 +151,7 @@ Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 
-Kampanjen påverkar inte den avtalstid som uttryckligen valts i avsnitt 2.
+Kampanjen påverkar inte den bindningstid som uttryckligen valts i avsnitt 2.
 {{/om}}
 
 ## 3. Prisberäkning och inköpskostnader
@@ -225,15 +225,15 @@ Den rörliga prisandelen kan medföra såväl högre som lägre elhandelskostnad
 
 ## 4. Pris- och villkorsändringar
 
-Vid tidsbestämda avtal gäller det fasta elpriset, avtalade andelar, fasta påslag och månadsavgifter under hela den avtalade löptiden.
+Vid avtal med bindningstid gäller det fasta elpriset, avtalade andelar, fasta påslag och månadsavgifter under hela bindningstiden.
 
-Vid tillsvidareavtal gäller det fasta elpriset under de första tolv månaderna från leveransstart.
+Vid avtal utan bindningstid gäller det fasta elpriset under de första tolv månaderna från leveransstart.
 
 Därefter får {{bolag.kortnamn}} justera den fasta prisdelen vid respektive årsdag utifrån dokumenterade förändringar i kostnaden för motsvarande tolv månaders prissäkring inom aktuellt elområde.
 
 Om ändring inte meddelas i föreskriven tid fortsätter tidigare fastpris att gälla ytterligare en tolvmånadersperiod.
 
-Vid tillsvidareavtal får {{bolag.kortnamn}} justera påslaget på den rörliga prisandelen och månadsavgiften med anledning av förändrade inköpskostnader, administrativa kostnader, finansieringskostnader, balansansvar, myndighetsbeslut eller andra kostnadsförändringar som inte redan har beaktats genom övriga priskomponenter.
+Vid avtal utan bindningstid, och efter bindningstidens slut, får {{bolag.kortnamn}} justera påslaget på den rörliga prisandelen och månadsavgiften med anledning av förändrade inköpskostnader, administrativa kostnader, finansieringskostnader, balansansvar, myndighetsbeslut eller andra kostnadsförändringar som inte redan har beaktats genom övriga priskomponenter.
 
 Ändrade priser och avgifter framgår av nästkommande faktura avseende berörd leveransperiod.
 
@@ -241,7 +241,7 @@ Förändringar av spotpriser och rörliga inköpskostnader enligt avtalad prisbe
 
 Meddelanden om villkorsändringar får lämnas som särskild bilaga i samband med fakturering och ska ske enligt tillämplig lagstiftning, inklusive regler om underrättelse, motivering och uppsägningsrätt.
 
-## 5. Leverans, avtalstid och förtida upphörande
+## 5. Leverans, bindningstid och förtida upphörande
 
 ### 5.1 Leveransstart
 
@@ -251,15 +251,19 @@ Kunden ansvarar för att tidigare avtal kan avslutas och för att lämnade kund-
 
 Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 
-### 5.2 Avtalstid
+### 5.2 Bindningstid och bindningstidens slut
 
-Avtalet gäller enligt avsnitt 2 och kan tecknas tills vidare, under 12 månader eller under 24 månader.
+Avtalet gäller tills vidare. Det kan tecknas utan bindningstid eller med en bindningstid på 12 eller 24 månader, som då anges i avsnitt 2. Styckena nedan gäller avtal med bindningstid.
 
-Vid tidsbestämt avtal informerar {{bolag.kortnamn}} Kunden om avtalets upphörande enligt gällande lagstiftning.
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya fasta elpriset för den fasta andelen och Kundens rätt att avsluta avtalet utan avgift.
 
-Om Kunden inte träffat annat avtal och {{bolag.kortnamn}} fortsatt ansvarar för leveransen efter avtalstidens utgång övergår hela förbrukningen till {{bolag.kortnamn}} Rörligt Månadspris tills vidare.
+Om Kunden inte säger upp avtalet fortsätter avtalet automatiskt att gälla tills vidare med ett nytt fast elpris för den fasta andelen. Det nya fasta elpriset är antingen ett pris som {{bolag.kortnamn}} bestämmer för avtalet eller priset i {{bolag.kortnamn}} fastprisprodukt för Kundens elområde. Det tillämpas från det att bindningstiden har gått ut.
 
-Tidigare påslag för den rörliga andelen tillämpas då på hela förbrukningen. Tidigare månadsavgift fortsätter att gälla.
+Det tidigare fasta elpriset gäller inte efter bindningstidens slut.
+
+Den fasta och den rörliga andelen, påslaget och månadsavgiften ändras inte av att bindningstiden går ut.
+
+Ingen ny bindningstid uppstår. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
 
 ### 5.3 Uppsägning
 
@@ -267,19 +271,19 @@ Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}
 
 Ett tidigare genomfört leverantörsbyte eller definitivt upphörande av Kundens uttag beaktas enligt tillämplig lagstiftning.
 
-Vid tillsvidareavtal utgår ingen särskild uppsägningsavgift.
+Vid avtal utan bindningstid, och efter bindningstidens slut, utgår ingen särskild uppsägningsavgift.
 
-Vid förtida upphörande av tidsbestämt avtal gäller avsnitt 5.4.
+Vid förtida upphörande under bindningstiden gäller avsnitt 5.4.
 
 ### 5.4 Ersättning vid förtida upphörande
 
-**Vid förtida upphörande av ett tidsbestämt avtal har {{bolag.kortnamn}} rätt att debitera Kunden en skälig brytavgift avseende den fasta prisandelen.**
+**Vid upphörande före bindningstidens slut har {{bolag.kortnamn}} rätt att debitera Kunden en skälig brytavgift avseende den fasta prisandelen.**
 
 Brytavgiften ska motsvara den direkta ekonomiska nettoförlust som {{bolag.kortnamn}} kan styrka har uppkommit till följd av det förtida upphörandet.
 
 Beräkningen grundas på följande.
 
-- Återstående avtalstid.
+- Återstående bindningstid.
 - Avtalad fast prisandel.
 - Kundens historiska eller prognostiserade förbrukning.
 - Faktiskt prissäkrad återstående elvolym.

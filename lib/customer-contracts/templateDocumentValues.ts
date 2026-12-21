@@ -12,7 +12,8 @@
  *   - pris.kampanjperiod "{start} – {end}" with Swedish dates, or
  *                        "{n} månader från leveransstart" while the dates are unknown
  * The term (tills vidare or a number of months) and the end date go into
- * avtal.bindning_manader and avtal.slutdatum; the template prints the words.
+ * avtal.bindning_manader and avtal.slutdatum; the template prints the words. A contract that
+ * runs on after its binding has both only for products whose template must state the binding.
  *
  * The customer kind is facts.customer.kind. A business customer is a sole trader or a
  * company: the renderer decides angerratt/enskild_firma from the organisation number,
@@ -43,6 +44,7 @@ import { addVat, formatKronorSwedish, formatFixedSwedish, formatTrimmedSwedish, 
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { ContractDocumentRenderError } from '@/lib/contract-documents/render'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { contractBindingEnd } from './contractTerm'
 import type { ContractDocumentAddress, ContractDocumentAddressParts, ContractDocumentFacts } from './documentFacts'
 
 /** A value the document needs but the contract does not have, in Swedish for staff. */
@@ -207,6 +209,14 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   const productKey = facts.contract.product.key
   const vat = vatRate(facts)
   const timeLimited = facts.contract.termKind === 'tidsbestamt'
+  // Fixed-price products print the binding also when the contract runs on after it (no end date in
+  // the contract store): the fixed price ends with the binding (owner decision 2026-12-20, §11.2.5).
+  const { bindingMonths } = facts.contract
+  const printsBinding = productKey !== null && kind !== null
+    && contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['avtal.bindning_manader'], productKey, kind)
+  const runsOnAfterBinding = !timeLimited && printsBinding && (bindingMonths ?? 0) > 0
+  const bindingEndsOn = runsOnAfterBinding
+    ? contractBindingEnd(facts.contract.actualStartOn ?? facts.contract.plannedStartOn, bindingMonths) : null
   const company = facts.company
   const customer = facts.customer
   const site = facts.site
@@ -249,8 +259,8 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
       nummer: facts.contract.contractNumber ?? '',
       avtalsdatum: currentStockholmCalendarDate(issuedAt),
       leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
-      bindning_manader: timeLimited ? facts.contract.bindingMonths : null,
-      slutdatum: timeLimited ? facts.contract.endsOn : null,
+      bindning_manader: timeLimited || runsOnAfterBinding ? bindingMonths : null,
+      slutdatum: timeLimited ? facts.contract.endsOn : bindingEndsOn,
       uppsagningstid: facts.contract.notice,
       betalningsvillkor: company.paymentTermsDays,
       betalningssatt: company.betalningssatt,

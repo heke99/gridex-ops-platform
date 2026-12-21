@@ -94,6 +94,8 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
 8. **Avtalstid är villkorad.** Där källan hade "Avtalstid XXX" visar mallen "Tills vidare"
    (`{{#om tillsvidare}}`) eller "{{avtal.bindning_manader}} månader" och avtalets slutdatum
    (`{{#om tidsbestamt}}`). Raden "Avtalets slutdatum" visas bara för tidsbestämda avtal.
+   Fastpris och Mixpris Fast visar i stället "Bindningstid" och "Bindningstidens slut", eftersom
+   avtalet löper vidare efter bindningstiden (se avsnitt 5 och 6).
 9. **Frivilliga kunduppgifter är villkorade.** Kundens telefon (`kund_telefon`), avvikande
    fakturaadress (`faktura_avvikande`) och beräknad årsförbrukning (`arsforbrukning`) visas
    bara när de finns. Validering kräver att frivilliga fält står inom sitt villkor.
@@ -195,6 +197,15 @@ Källan (`Gridex_Ma_nad_b2b`) var ett ifyllt avtal, inte en mall. Rättat:
   stod på två rader i utdraget och är en rad.
 - **Mixpris Fast:** de avslutande kryssrutorna är `villkor.accept`, `bekraftelse.fast_andel`
   och `anger.tidig_start`.
+- **Mixpris Fast, efter bindningstiden (ägarbeslut 2026-12-20, plan §11.2 punkt 5; privat 5 och
+  företag 5.2):** källan sade att hela förbrukningen övergår till Rörligt Månadspris. Nu meddelar
+  bolaget 60–90 dagar innan bindningstiden går ut det nya fasta elpriset för den fasta andelen, och
+  avtalet fortsätter automatiskt tills vidare med det priset (ett pris som bolaget bestämmer eller
+  priset i bolagets fastprisprodukt för elområdet). Det tidigare fasta priset fortsätter aldrig.
+  Andelarna, påslaget och månadsavgiften ändras inte. Kunden kan avsluta till bindningstidens slut
+  och därefter med uppsägningstiden, utan avgift. "Tidsbestämt avtal" och "tillsvidareavtal" blev
+  "avtal med bindningstid" och "avtal utan bindningstid" i avsnitt 4 och 5
+  (**ändrad text – granskas av ägaren**).
 - **Mixpris Förvaltat:** de avslutande kryssrutorna är `villkor.accept`,
   `bekraftelse.forvaltning` och `anger.tidig_start`.
 - **Kvartspris:** samtycket är `samtycke.kvartspris` med `[[underskrift:kund]]`.
@@ -211,18 +222,18 @@ Bygger på Mixpris Fast privat (avsnitt 1, 6–10) med nya avsnitt 2–5 och 11.
 
 | Avsnitt | Innehåll | Juridisk punkt |
 |---|---|---|
-| 2. Beställning och pris | Fast elpris, månadsavgift, avtalstid och slutdatum (`tidsbestamt`), kampanjrader och 2.1 Kampanjvillkor (`kampanj`). | Avtalstid och pris anges tydligt före avtalet. |
+| 2. Beställning och pris | Fast elpris, månadsavgift, bindningstid och bindningstidens slut (`tidsbestamt`), kampanjrader och 2.1 Kampanjvillkor (`kampanj`). | Bindningstid och pris anges tydligt före avtalet. |
 | 3. Pris, möjligheter, kostnader och risker | 3.1 vad det fasta priset omfattar, 3.2 månadsavgift, 3.3 möjligheter (förutsägbarhet), kostnader och risker (följer inte marknadspriset, ingen kostnadsgräns, brytavgift, ingen garanti). | 12 kap. 23 §: information om möjligheter, kostnader och risker. |
-| 4. Pris- och villkorsändringar | Priset ligger fast under avtalstiden; villkorsändring meddelas senast två månader i förväg med rätt att säga upp. | Ändringsmeddelande och uppsägningsrätt. |
-| 5. Leverans, avtalstid och förtida upphörande | Avtalstid 12, 24 eller 36 månader eller annan överenskommen tid. 5.1 uppsägning; 5.2 meddelande tidigast 90 och senast 60 dagar före avtalstidens slut, övergång till Rörligt Månadspris tills vidare utan ny bindningstid; 5.3 flytt; 5.4 brytavgift. | 12 kap. 11 §: meddelande 60–90 dagar före avtalstidens slut. 12 kap. 8 §: brytavgiften får bara motsvara den direkta ekonomiska förlusten; ingen avgift vid ångerrätt eller utan förlust; redovisning på begäran. |
+| 4. Pris- och villkorsändringar | Priset ligger fast under bindningstiden; villkorsändring meddelas senast två månader i förväg med rätt att säga upp. | Ändringsmeddelande och uppsägningsrätt. |
+| 5. Leverans, bindningstid och förtida upphörande | Bindningstid 12, 24 eller 36 månader eller annan överenskommen tid. 5.1 uppsägning; 5.2 meddelande tidigast 90 och senast 60 dagar innan bindningstiden går ut med det nya fasta priset, avtalet fortsätter automatiskt tills vidare med det nya fasta priset (ett pris som bolaget bestämmer eller bolagets fastprisprodukt för elområdet; ägarbeslut 2026-12-20, plan §11.2 punkt 5), utan ny bindningstid och med rätt att avsluta utan avgift; 5.3 flytt; 5.4 brytavgift. | 12 kap. 11 §: meddelande 60–90 dagar före bindningstidens slut. 12 kap. 8 §: brytavgiften får bara motsvara den direkta ekonomiska förlusten; ingen avgift vid ångerrätt eller utan förlust; redovisning på begäran. |
 | 8. Ångerrätt | Som i övriga privatmallar, med återbetalning och prissäkring. | Distansavtal: 14 dagars ångerrätt, tidig start med proportionell betalning. |
-| 11. Avtalets ingående och underskrift | `villkor.accept`, `bekraftelse.fast_pris` ("Kunden bekräftar att Kunden tagit del av avtalstiden, det fasta priset och villkoren för förtida upphörande"), `anger.tidig_start`. | Inget samtycke till dynamiskt pris (produkten är inte dynamisk). |
+| 11. Avtalets ingående och underskrift | `villkor.accept`, `bekraftelse.fast_pris` ("Kunden bekräftar att Kunden tagit del av bindningstiden, det fasta priset och villkoren för förtida upphörande"), `anger.tidig_start`. | Inget samtycke till dynamiskt pris (produkten är inte dynamisk). |
 
 ### `fastpris.business.md` – nyskriven text – granskas av ägaren
 
 Avsnitt 1 är företagsmallarnas avsnitt 1 med fullmakt. Avsnitt 2–5 är nya och motsvarar
-privatmallen (5.1 leveransstart, 5.2 avtalstid och avtalstidens slut med meddelande 60–90 dagar
-före och övergång till Rörligt Månadspris tills vidare utan ny bindningstid, 5.3 uppsägning,
+privatmallen (5.1 leveransstart, 5.2 bindningstid och bindningstidens slut med meddelande 60–90
+dagar före och automatisk fortsättning tills vidare med ett nytt fast pris utan ny bindningstid, 5.3 uppsägning,
 5.4 ersättning vid förtida upphörande begränsad till den direkta ekonomiska förlust bolaget kan
 styrka, 5.5 betalningsansvar). Avsnitt 6–9 följer Mixpris Fast företag. Ångerrätt för enskild
 firma inom `{{#om angerratt}}`. Under UNDERSKRIFTER: `villkor.accept`, `bekraftelse.fast_pris`

@@ -186,7 +186,7 @@ function consistencyIssues(
       'avtal.slutdatum'))
   }
   if (productKey === 'fastpris' && !conditions.tidsbestamt) {
-    issues.push(issue('fastpris_kraver_avtalstid', 'Ett fastprisavtal måste ha en avtalstid och ett slutdatum.', 'avtal.bindning_manader'))
+    issues.push(issue('fastpris_kraver_avtalstid', 'Ett fastprisavtal måste ha en bindningstid och ett slutdatum för den.', 'avtal.bindning_manader'))
   }
   if (has('pris.kampanjperiod') && !conditions.kampanj) {
     issues.push(issue('kampanj_ofullstandig', 'En kampanjperiod kräver att kampanjen eller rabatten är angiven.', 'pris.kampanj'))
