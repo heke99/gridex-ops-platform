@@ -1,5 +1,5 @@
 import { inflateRawSync, inflateSync } from 'node:zlib'
-import { importNoticeColumn } from '@/lib/customers/importNotice'
+import { importNoticeColumn, setImportCell } from '@/lib/customers/importNotice'
 
 export type ParsedCustomerImport = {
   rows: Array<Record<string, string>>
@@ -225,7 +225,7 @@ export function parseDelimitedCustomerRows(raw: string): ParsedCustomerImport {
 
     headers.forEach((header, index) => {
       if (!header) return
-      row[header] = String(cols[index] ?? '').trim()
+      setImportCell(row, header, String(cols[index] ?? '').trim())
     })
 
     return row
@@ -354,7 +354,7 @@ export function parseXlsxCustomerRows(buffer: Buffer): ParsedCustomerImport {
     const row: Record<string, string> = {}
     headers.forEach((header, index) => {
       if (!header) return
-      row[header] = String(cols[index] ?? '').trim()
+      setImportCell(row, header, String(cols[index] ?? '').trim())
     })
     return row
   })
@@ -568,7 +568,7 @@ function parsePdfPipeOrWhitespaceTable(text: string): ParsedCustomerImport | nul
       .map((cols) => {
         const row: Record<string, string> = {}
         headerParts.forEach((header, index) => {
-          if (header) row[header] = String(cols[index] ?? '').trim()
+          if (header) setImportCell(row, header, String(cols[index] ?? '').trim())
         })
         return row
       })
@@ -587,6 +587,22 @@ function extractLabeledValue(text: string, labels: string[]): string {
     if (match?.[1]?.trim()) return match[1].trim().replace(/\s{2,}.*/, '').trim()
   }
   return ''
+}
+
+/** Every "Uppsägningstid …:" label, by the same column rules as a table header (importNoticeColumn). */
+function extractLabeledNotice(text: string): Record<string, string> {
+  const row: Record<string, string> = {}
+  const seen = new Set<string>()
+  // More words only before a colon and without digits, so "Uppsägningstid 1-3 månader" is no label.
+  for (const match of text.matchAll(/upps[äa]gningstid(?:((?: ?[^\s:\d]+){1,4})\s*:|\s*[:-])[^\S\n\r]*([^\n\r]+)/gi)) {
+    // As extractLabeledValue: the value ends at the first wide gap.
+    const value = match[2].replace(/\s{2,}.*/, '').trim()
+    const column = normalizeHeader(`Uppsägningstid ${match[1] ?? ''}`)
+    if (!value || seen.has(`${column}:${value}`)) continue
+    seen.add(`${column}:${value}`)
+    setImportCell(row, column, value)
+  }
+  return row
 }
 
 function normalizeAuthorizationStatus(value: string): string {
@@ -682,7 +698,7 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
   const contractOfferName = extractLabeledValue(text, ['Avtalsform', 'Avtal', 'Contract'])
   const bindingMonths = extractLabeledValue(text, ['Bindningstid'])
   // Kept as written: the unit is read by readImportNotice, never guessed.
-  const noticePeriod = extractLabeledValue(text, ['Uppsägningstid', 'Uppsagningstid'])
+  const notice = extractLabeledNotice(text)
   const expectedStartDate = extractLabeledValue(text, ['Förväntat startdatum', 'Startdatum', 'Avtalsstart'])
   const authStatus = normalizeAuthorizationStatus(extractLabeledValue(text, ['Fullmakt', 'Fullmaktsstatus']))
   const customerConfirmation = extractLabeledValue(text, ['Kundbekräftelse', 'Kundbekraftelse'])
@@ -720,7 +736,7 @@ export function parsePdfCustomerRows(buffer: Buffer): ParsedCustomerImport {
     campaign_name: campaignName,
     contract_offer_name: contractOfferName,
     binding_months: bindingMonths.replace(/\D/g, ''),
-    notice_period: noticePeriod,
+    ...notice,
     expected_start_date: expectedStartDate,
     authorization_status: authStatus,
     customer_confirmation_status: customerConfirmation ? 'confirmed' : '',

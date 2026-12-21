@@ -3,7 +3,7 @@ import { MAX_NOTICE_DAYS } from '@/lib/customer-contracts/contractTerm'
 /**
  * The notice period of an imported customer row. The unit is read, never guessed or converted:
  * - `notice_months` / `notice_days`: the column itself states the unit, a plain number is enough;
- * - `notice_period`: the column has no unit ("Uppsägningstid"), so the value must state it.
+ * - `notice_period`: the column has no single unit ("Uppsägningstid", "Uppsägningstid (mån/dagar)"), so the value must state it.
  * Anything else is a `problem` for manual review, and neither days nor months are returned.
  */
 export type ImportNotice = { days: number | null; months: number | null; problem: string | null }
@@ -19,8 +19,18 @@ export function importNoticeColumn(header: string): 'notice_days' | 'notice_mont
   if (rest === '') return 'notice_period'
   if (/^(i )?(antal )?man(ad(er)?)?$/.test(rest)) return 'notice_months'
   if (/^(i )?(antal )?(dag(ar)?|dgr)$/.test(rest)) return 'notice_days'
-  // A header that names both units states neither.
-  return /\bman/.test(rest) && /\bda?g/.test(rest) ? 'notice_period' : null
+  // Every other header (both units, "enhet", "antal", free words) states no single unit: the value decides, or the row is reviewed.
+  return 'notice_period'
+}
+
+/**
+ * Puts a cell in the row. Several columns may state the notice period ("antal" and "enhet", or two
+ * periods): their texts are joined, so a second column never overwrites the first. "30" and
+ * "dagar" read as "30 dagar"; two periods cannot be read and are reviewed.
+ */
+export function setImportCell(row: Record<string, string>, header: string, value: string): void {
+  const joins = header === 'notice_period' || header === 'notice_months' || header === 'notice_days'
+  row[header] = joins && row[header] ? `${row[header]} ${value}`.trim() : value
 }
 
 function read(text: string, columnUnit: Unit | null): { unit: Unit; value: number } | null {
