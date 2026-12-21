@@ -173,12 +173,20 @@ export const customerSiteInputSchema = z.object({
 
 export type CustomerSiteInput = z.infer<typeof customerSiteInputSchema>;
 
+// r443: prod håller metering_points.metering_point_id NOT NULL; en mätpunkt sparas
+// bara med sitt mätpunkts-id (skrivs i båda identitetsfälten).
+export const METER_POINT_ID_REQUIRED_MESSAGE =
+  "Mätpunkts-ID måste anges. En mätpunkt kan inte sparas utan sitt mätpunkts-ID.";
+
 export const meteringPointInputSchema = z.object({
   id: z.string().uuid().optional(),
   company_id: z.string().uuid(),
   customer_id: z.string().uuid(),
   site_id: z.string().uuid(),
-  meter_point_id: nullableTrimmedString,
+  meter_point_id: z.preprocess(
+    (value) => (value === null || value === undefined ? "" : value),
+    z.string().trim().min(1, METER_POINT_ID_REQUIRED_MESSAGE),
+  ),
   site_facility_id: nullableTrimmedString,
   ediel_reference: nullableTrimmedString,
   status: meteringPointStatusSchema.default("draft"),
