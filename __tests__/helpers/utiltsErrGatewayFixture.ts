@@ -14,6 +14,7 @@ export function utiltsErrGatewayFixture(params: {
   transactions: UtiltsAckFixtureTransaction[]
   date?: '2026-09-30' | '2026-10-01'
   receiver?: string
+  issuer?: string
 }): EdielMessageRow {
   const date = params.date ?? '2026-10-01'
   const base = date === '2026-09-30'
@@ -24,7 +25,13 @@ export function utiltsErrGatewayFixture(params: {
   const end = lines.findIndex(line => line.startsWith('UNT+'))
   const template = lines.slice(start, end)
   const receiver = params.receiver ?? '21660'
-  const wire = lines.slice(0, start).map(line => line.replaceAll('21660', receiver)
+  const issuer = params.issuer ?? '91100'
+  // Bind the envelope and the two party segments before appending IDEs.
+  // Never substitute party digits in transaction or document references.
+  const wire = lines.slice(0, start).map(line => line
+    .replace('UNB+UNOC:3+91100:ZZ+21660:ZZ+', () => `UNB+UNOC:3+${issuer}:ZZ+${receiver}:ZZ+`)
+    .replace("NAD+MS+91100:SVK:260'", () => `NAD+MS+${issuer}:SVK:260'`)
+    .replace("NAD+MR+21660:SVK:260'", () => `NAD+MR+${receiver}:SVK:260'`)
     // This prospective harness is a physical test interchange: request at
     // UNB0031 and test indicator UNB0035 are separate service elements.
     .replace(/^(UNB\+.*)\+\+1'$/, "$1++1++1'"))
@@ -45,7 +52,7 @@ export function utiltsErrGatewayFixture(params: {
   return {
     ...base,
     raw_payload: wire.join('\n'),
-    sender_ediel_id: '91100',
+    sender_ediel_id: issuer,
     receiver_ediel_id: receiver,
   }
 }

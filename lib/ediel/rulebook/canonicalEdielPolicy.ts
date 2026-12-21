@@ -1,4 +1,4 @@
-import { assertEdielFutureCapabilityHeld, wireEdielCapability, type EdielCapabilityActivation, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { assertEdielFutureCapabilityHeld, prodatWireHold, type EdielCapabilityActivation, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
@@ -221,7 +221,8 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const mode = policyMode(input)
   // Energidelning hålls av förmågan också när den bara syns på tråden (S19, Z13S–Z18S ur registret).
   assertEdielFutureCapabilityHeld(input.requestedCapability ?? (family === 'PRODAT'
-    ? wireEdielCapability({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate }) : null), referenceDate,
+    ? prodatWireHold({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate,
+        receivedAssociation: input.direction === 'inbound' ? () => input.associationAssignedCode ?? null : undefined }) : null), referenceDate,
   // Steg 13: släpps bara med bolagets verifierade DGI-roll som anroparen har belagt; utan den hålls förmågan.
   input.capabilityActivation ?? null)
   if (!code) throw new Error(`canonical_ediel_message_code_required:${family}`)

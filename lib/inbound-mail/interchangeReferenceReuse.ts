@@ -3,11 +3,13 @@
 // med negativ CONTRL (T 24.A r7 s. 13, 24), inte med APERAK 103 som gäller
 // BGM/1004 (P 26.A r4 s. 95). Kontrollen görs innan bolaget är känt.
 import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 
 export async function findInterchangeReferenceReuse(input: {
   requireOwnReception?: boolean
   requireSuccessfulRead?: boolean
+  allowUnindexedSource?: boolean
   requireStoredMatch?: boolean
   inboundEmailMessageId: string
   environment: 'test' | 'production'
@@ -19,19 +21,64 @@ export async function findInterchangeReferenceReuse(input: {
     throw new Error('interchange_reception_scope_required')
   }
   if (!input.senderEdielId || !input.interchangeReference) return []
-  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: överföringens UNB/0020 prövas på ombudsnivå innan bolaget är känt; bara id läses.
-  const { data, error } = await supabaseService.from('inbound_email_messages').select('id')
-    .eq('environment', input.environment)
-    .eq('sender_ediel_id', input.senderEdielId)
-    .eq('interchange_reference', input.interchangeReference)
-    .limit(2)
-  if ((input.requireSuccessfulRead || requireOwn) && (error || !Array.isArray(data) ||
-      (requireOwn && !data.some(row => row?.id === input.inboundEmailMessageId)) ||
-      data.some(row => typeof row?.id !== 'string' || !row.id.trim()))) {
-    throw new Error('interchange_reception_unproven')
+  const sender = input.senderEdielId
+  const reference = input.interchangeReference
+  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: UNB/0020 på ombudsnivå. Läs endast teknisk identitet och mottagningstid med tidskälla.
+  const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) =>
+    supabaseService.from('inbound_email_messages').select(columns)
+      .eq('environment', input.environment)
+  const receipts = () => mail('id,received_at,received_at_source')
+    .eq('sender_ediel_id', sender)
+    .eq('interchange_reference', reference)
+  const { data, error } = await receipts().limit(3)
+  const strict = input.requireSuccessfulRead || requireOwn
+  if (error || !Array.isArray(data) || data.some(row => typeof row?.id !== 'string' || !row.id.trim())) {
+    if (strict) throw new Error('interchange_reception_unproven')
+    return []
   }
-  if (error || !Array.isArray(data)) return []
-  const earlier = (data as Array<{ id?: unknown }>).some(row => typeof row.id === 'string' && row.id !== input.inboundEmailMessageId)
+  let candidates = data
+  if (data.length === 3) {
+    // The sample may omit the first arrival or a receipt whose clock cannot
+    // be compared. Check the complete scope before using a bounded pair.
+    const uncertain = await receipts().or('received_at_source.is.null,received_at_source.neq.imap_internal_date').limit(1)
+    if (uncertain.error || uncertain.data?.length !== 0) throw new Error('interchange_reception_unproven')
+    const pair = await receipts().order('received_at', { ascending: true, nullsFirst: true }).limit(2)
+    if (pair.error || pair.data?.length !== 2) throw new Error('interchange_reception_unproven')
+    candidates = pair.data
+  }
+  let own = candidates.find(row => row.id === input.inboundEmailMessageId)
+  if (!own && data.length === 3) {
+    const match = await receipts().eq('id', input.inboundEmailMessageId).limit(1)
+    if (match.error || match.data?.length !== 1 || match.data[0]?.id !== input.inboundEmailMessageId) {
+      throw new Error('interchange_reception_unproven')
+    }
+    own = match.data[0]
+  }
+  if (!own && requireOwn) throw new Error('interchange_reception_unproven')
+  if (!own && strict && !input.allowUnindexedSource) {
+    // A linked IMAP original must still exist in the same scope in S2.
+    // Split and manual originals can lack physical cleartext UNB keys.
+    const linked = await mail('id,imap_uid,split_parent_id').eq('id', input.inboundEmailMessageId).maybeSingle()
+    const source = linked.data
+    if (linked.error || !source || source.id !== input.inboundEmailMessageId ||
+        (source.imap_uid != null && !source.split_parent_id)) throw new Error('interchange_reception_unproven')
+  }
+  const earlier = candidates.some(row => row.id !== input.inboundEmailMessageId)
+  // Two workers can start after both mail rows have arrived. Neither query
+  // order nor the first job to finish establishes the physical original.
+  const requireClock = requireOwn || (strict && !input.allowUnindexedSource)
+  if (earlier && own && (requireClock || candidates.some(row => row.received_at_source != null))) {
+    const instant = (row: typeof data[number]) => {
+      const at = parseSourceReceiptInstant(row.received_at)
+      if (!row.id || at === null || row.received_at_source !== 'imap_internal_date') throw new Error('interchange_reception_unproven')
+      return at
+    }
+    const [a, b] = candidates
+    const t1 = instant(a), t2 = instant(b), at = instant(own)
+    if (a.id === b.id || t1 === t2) throw new Error('interchange_reception_unproven')
+    if ((t1 < t2 ? a : b).id === own.id) return []
+    if (at <= (t1 < t2 ? t1 : t2)) throw new Error('interchange_reception_unproven')
+  }
   return earlier ? [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',
     message: 'UNB/0020 har redan tagits emot från samma avsändare i samma miljö.', syntaxErrorCode: '26' })] : []
 }

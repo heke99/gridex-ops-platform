@@ -50,6 +50,26 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
   rpc: async (name: string) => { io.rpcs.push(name); return { data: null, error: null } },
 } }))
+// A first reception has no stored CONTRL plan. Require the scoped lookup
+// before returning an empty history, including in the test environment.
+vi.mock('@/lib/supabase/tenantQuery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/supabase/tenantQuery')>(),
+  tenantSelect(companyId: string, table: string) {
+    expect(companyId).toBe(COMPANY)
+    expect(table).toBe('inbound_ediel_parse_results')
+    return {
+      eq(column: string, value: string) {
+        expect([column, value]).toEqual(['inbound_email_message_id', 'mail-1'])
+        return this
+      },
+      order() { return this },
+      async limit(n: number) {
+        expect(n).toBe(1)
+        return { data: [], error: null }
+      },
+    }
+  },
+}))
 vi.mock('@/lib/supabase/tenantDb', () => {
   const from = () => {
     const query: Record<string, unknown> = {}

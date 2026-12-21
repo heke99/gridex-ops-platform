@@ -416,6 +416,18 @@ function reviewedProducerFixture(file: string, bytes: Buffer) {
   if (file === 'scripts/fixtures/ediel-service-evidence-native.ts') {
     const originalDigest = "136758c6742f4f8896fb5bc81a14eebfaf8902458b0b46f0275af72f8de890b0"
     if (sha256(bytes) === originalDigest) return bytes
+    // Reconstruct the prior bytes only for this historical fixture. Never
+    // rewrite the current message or treat this replay as new producer evidence.
+    if (sha256(bytes) === '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4') {
+      const current = "receiver:sender,issuer:receiver,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!"
+      const previous = "receiver:sender,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('91100',receiver)"
+      const source = bytes.toString('utf8')
+      if (source.split(current).length !== 2) throw Error('fixture_reviewed_esco_issuer_inverse_not_exact')
+      bytes = Buffer.from(source.replace(current, previous))
+      if (sha256(bytes) !== 'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261') {
+        throw Error('fixture_reviewed_esco_issuer_inverse_digest_mismatch')
+      }
+    }
     // Historical replay only. Restore both exact E66 mailbox edits before
     // applying the existing Z13 inverse. Never accept these bytes as native proof.
     if (sha256(bytes) === 'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261') {
@@ -1105,7 +1117,8 @@ it.each([
 
 it('historical ESCO finite port restores only the reviewed fixture transformations', () => {
   const source = readFileSync('scripts/fixtures/ediel-service-evidence-native.ts')
-  expect(['a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
+  expect(['47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
+    'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
     '09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
     '5987a7db027c99efd353dd56a810d3c4fc96d3af1b4628a9fe1b50d25e1993e8',
     '7b80b1fcd3555d7261e2fcdabd310eddc9c937d7b25a921ec4c23ed0a0efeb71',
@@ -1116,6 +1129,7 @@ it('historical ESCO finite port restores only the reviewed fixture transformatio
 
 it.each([
   ['unknown suffix', (source: string) => source + '\n// unknown source\n'],
+  ['changed issuer', (source: string) => source.replace('issuer:receiver,transactions:', 'issuer:sender,transactions:')],
   ['changed mailbox reuse', (source: string) => source.replace('reuseCompanyMailbox:true', 'reuseCompanyMailbox:false')],
   ['changed reception owner', (source: string) => source.replace('...mail,companyId:ids.company', '...mail,companyId:ids.beneficiary')],
   ['changed default role', (source: string) => source.replace("'energy_service_company'", "'grid_owner'")],
