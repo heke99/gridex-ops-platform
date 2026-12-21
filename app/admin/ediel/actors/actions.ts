@@ -5,7 +5,8 @@ import { revalidatePath } from 'next/cache'
 import {diffRegistryRecord,readRegistryPreviewSnapshot,type RegistrySnapshot} from '@/lib/actor-registry/registrySnapshotDiff'
 import {parseActorRegistryTxt} from '@/lib/actor-registry/parseActorRegistryTxt'
 import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
-import { xmlRegistryOrgNumber, applyActorRegistryRecords, carryForwardTxtRegistryFacts, decodeRegistryUpload, readActorRegistryPriorResult } from '@/lib/actor-registry/importActorRegistry'
+import { xmlRegistryOrgNumber, applyActorRegistryRecords, carryForwardTxtRegistryFacts, decodeRegistryUpload, readActorRegistryPriorResult, recordActorImportApplyRun, scopeActorRegistryImport } from '@/lib/actor-registry/importActorRegistry'
+import type { ActorImportRoleScope } from '@/lib/actor-registry/importRoleScope'
 import { applyGridOwnerReconciliation, planGridOwnerReconciliation, type GridOwnerApplyResult, type GridOwnerReconciliationPlan } from '@/lib/actor-registry/gridOwnerReconciliation'
 import { createSupabaseGridOwnerPort } from '@/lib/actor-registry/gridOwnerSupabasePort'
 import type { ParsedActorRegistryActor } from '@/lib/actor-registry/types'
@@ -96,8 +97,11 @@ function normalizeActorRole(role: string | null | undefined): string {
   return raw || 'other'
 }
 
-function parseCompaniesXml(xml: string): ActorImportRecord[] {
-  return parseActorRegistryXml(xml).map(actor => ({
+const parseCompaniesXml = (xml: string) => parseActorRegistryXml(xml)
+
+/** Preview projection of one parsed XML record (the fields the diff reads). */
+function xmlPreviewRecord(actor: ParsedActorRegistryActor): ActorImportRecord {
+  return {
     market: actor.market,
     countryCode:actor.countryCode,
     sourceRecord:actor.raw,
@@ -121,7 +125,17 @@ function parseCompaniesXml(xml: string): ActorImportRecord[] {
       interchangeIdQualifier: route.interchangeIdQualifier ?? null,
       applicationReference: route.applicationReference,
     })),
-  }))
+  }
+}
+
+/** Preview projection of a TXT or CSV record, as before the role scope. */
+function previewRecord(actor: ParsedActorRegistryActor): ActorImportRecord {
+  return {name:actor.name,market:actor.market,countryCode:actor.countryCode,sourceRecord:actor.raw,orgNumber:actor.orgNumber??null,edielId:actor.edielId??null,svkId:actor.svkId??null,eic:actor.eic??null,roles:actor.roles,routes:actor.routes.map(route=>({...route,subaddress:route.subaddress??null,communicationType:route.communicationType??null,communicationAddress:route.communicationAddress??null,ediCharset:route.ediCharset??null,ediSyntax:route.ediSyntax??null,partyId:route.partyId??null,partyIdQualifier:route.partyIdQualifier??null,partyIdResponsible:route.partyIdResponsible??null,interchangePartyId:route.interchangePartyId??null,interchangeIdQualifier:route.interchangeIdQualifier??null}))}
+}
+
+function csvSourceActor(record: ActorImportRecord): ParsedActorRegistryActor {
+  return { name: record.name, legalName: record.name, market: record.market, countryCode: record.countryCode, orgNumber: record.orgNumber, edielId: record.edielId, svkId: record.svkId, eic: record.eic,
+    roles: record.roles as ParsedActorRegistryActor['roles'], routes: record.routes.map(route => ({ ...route, market: record.market, environment: 'production' as const })), certificates: [], raw: record.sourceRecord ?? { ...record, sourceKind: 'csv' } }
 }
 
 function splitDelimitedLine(line: string, delimiter: string): string[] {
@@ -200,7 +214,10 @@ type ActorImportPreviewIssue = {
 }
 
 type ActorImportPreviewSummary = {
+  /** Records inside the import scope; exactly the records the apply sends. */
   recordsSeen: number
+  sourceRecords: number
+  importRoleScope: ActorImportRoleScope
   newActors: number
   existingActors: number
   changedActors: number
@@ -222,10 +239,25 @@ type ActorImportPreviewSummary = {
 
 const readSnapshotFor=(records:Array<{edielId?:string|null}>,actorUserId:string)=>readRegistryPreviewSnapshot(actorUserId,records.flatMap(r=>r.edielId?[r.edielId]:[]))
 
-async function buildActorImportPreview(records: ActorImportRecord[],actorUserId:string,knownSnapshot?:RegistrySnapshot): Promise<ActorImportPreviewSummary> {
-  const snapshot=knownSnapshot??await readSnapshotFor(records,actorUserId)
+type PreparedActorImport = { snapshot: RegistrySnapshot; actors: ParsedActorRegistryActor[]; records: ActorImportRecord[]; scope: ActorImportRoleScope }
+
+/** One source, one snapshot, one role scope. Preview, apply and the replay check
+ * all use this, so the records previewed are exactly the records applied. */
+async function prepareActorImport(importType: string, textContent: string, actorUserId: string): Promise<PreparedActorImport> {
+  const source = importType === 'companies_txt' ? parseActorRegistryTxt(textContent)
+    : importType === 'csv' ? parseActorCsv(textContent).map(csvSourceActor) : parseCompaniesXml(textContent)
+  if (source.length === 0) throw new Error('Importfilen innehöll inga aktörer som kunde läsas.')
+  const snapshot = await readSnapshotFor(source, actorUserId)
+  const { actors, scope } = scopeActorRegistryImport(importType === 'companies_txt' ? carryForwardTxtRegistryFacts(source, snapshot.actors) : source)
+  return { snapshot, actors, scope, records: actors.map(importType === 'companies_xml' ? xmlPreviewRecord : previewRecord) }
+}
+
+function buildActorImportPreview(prepared: PreparedActorImport): ActorImportPreviewSummary {
+  const { snapshot, records, scope } = prepared
   const summary: ActorImportPreviewSummary = {
     recordsSeen: records.length,
+    sourceRecords: scope.sourceRecords,
+    importRoleScope: scope,
     newActors: 0,
     existingActors: 0,
     changedActors: 0,
@@ -328,8 +360,10 @@ async function buildActorImportPreview(records: ActorImportRecord[],actorUserId:
       recordName: 'Importfilen',
       issueType: 'ediel_registry_zero_routes_source_held',
       severity: 'blocking',
-      message: 'Importen saknar routes. Kontrollera originalfilens format och kommunikationsuppgifter; importen kan inte tillämpas som lyckad.',
-      metadata: { recordsSeen: summary.recordsSeen, routesSeen: 0 },
+      message: records.length === 0 && scope.outOfScopeCount > 0
+        ? 'Ingen rad i filen är nätägare, elleverantör eller balansansvarig. Inget importeras; raderna visas som utanför importens omfattning.'
+        : 'Importen saknar routes. Kontrollera originalfilens format och kommunikationsuppgifter; importen kan inte tillämpas som lyckad.',
+      metadata: { recordsSeen: summary.recordsSeen, routesSeen: 0, outOfScope: scope.outOfScopeCount },
     })
   }
 
@@ -340,12 +374,11 @@ async function createActorImportPreviewRun(input: {
   fileName: string
   source: string
   importType: string
-  parsed: ActorImportRecord[]
   userId: string
   gridOwnerPlan?: GridOwnerReconciliationPlan | null
-  rejectedPreview?: ActorImportPreviewSummary
+  preview: ActorImportPreviewSummary
 }) {
-  const preview = input.rejectedPreview ?? await buildActorImportPreview(input.parsed, input.userId)
+  const preview = input.preview
   const run = await supabaseService
     .from('platform_actor_import_runs')
     .insert({
@@ -418,7 +451,9 @@ function summarizeGridOwnerPlan(plan: GridOwnerReconciliationPlan) {
 }
 
 /** Grid-owner reconciliation input: XML carries roles/OrgNo; TXT relies on roles
- * already registered on the platform actor and never links or creates. */
+ * already registered on the platform actor and never links or creates. It reads
+ * the full source so its flags can name a non-grid-owner Ediel ID; it writes only
+ * grid_owners rows for Netowner records, which are all inside the import scope. */
 async function gridOwnerSourceFor(importType: string, textContent: string, actorUserId: string) {
   if (importType === 'companies_xml') return { actors: parseActorRegistryXml(textContent), knownRoles: undefined }
   if (importType !== 'companies_txt') return null
@@ -427,20 +462,16 @@ async function gridOwnerSourceFor(importType: string, textContent: string, actor
   return { actors, knownRoles: new Map(snapshot.actors.map(actor => [String(actor.edielId), actor.roles])) }
 }
 
-async function recordGridOwnerApply(uiRunId: string, result: GridOwnerApplyResult | null, registry: Record<string, unknown>) {
-  const current = await supabaseService.from('platform_actor_import_runs').select('metadata').eq('id', uiRunId).maybeSingle()
-  if (current.error) throw current.error
-  const metadata = current.data?.metadata && typeof current.data.metadata === 'object' && !Array.isArray(current.data.metadata) ? current.data.metadata as Record<string, unknown> : {}
-  const update = await supabaseService.from('platform_actor_import_runs').update({ metadata: { ...metadata, mode: 'apply', result: registry, ...(result ? { gridOwnerResult: result } : {}) } }).eq('id', uiRunId)
-  if (update.error) throw update.error
+async function recordApplyRun(uiRunId: string, result: GridOwnerApplyResult | null, registry: Record<string, unknown>, scope?: ActorImportRoleScope) {
+  await recordActorImportApplyRun(uiRunId, { result: registry, ...(scope ? { importRoleScope: scope } : {}), ...(result ? { gridOwnerResult: result } : {}) })
 }
 
 async function assertApplicablePreview(
-  input: Pick<Parameters<typeof createActorImportPreviewRun>[0], 'fileName' | 'source' | 'importType' | 'parsed' | 'userId'>,
+  input: Pick<Parameters<typeof createActorImportPreviewRun>[0], 'fileName' | 'source' | 'importType' | 'userId'>,
   preview: ActorImportPreviewSummary,
 ) {
   if (preview.routesSeen !== 0 && preview.conflicts === 0) return
-  await createActorImportPreviewRun({ ...input, rejectedPreview: preview })
+  await createActorImportPreviewRun({ ...input, preview })
   revalidatePath('/admin/ediel/actors')
   if (preview.routesSeen === 0) {
     throw new Error('ediel_registry_zero_routes_source_held: Importen saknar routes. Granska originalfilens format och kommunikationsuppgifter innan tillämpning.')
@@ -468,14 +499,11 @@ export async function importPlatformActorsAction(formData: FormData) {
       // The registry batch is immutable and replayed, but grid_owners may have
       // drifted since; reconciliation is idempotent and runs again when requested.
       const replayText = syncGridOwners ? decodeRegistryUpload(sourceBytes, importType) : null
-      if (replayText !== null && importType === 'companies_xml') {
-        const parsed = parseCompaniesXml(replayText)
-        const preview = await buildActorImportPreview(parsed, context.userId)
-        await assertApplicablePreview({ fileName, source, importType, parsed, userId: context.userId }, preview)
-      }
+      const replay = replayText !== null && importType === 'companies_xml' ? await prepareActorImport(importType, replayText, context.userId) : null
+      if (replay) await assertApplicablePreview({ fileName, source, importType, userId: context.userId }, buildActorImportPreview(replay))
       const gridSource = replayText !== null ? await gridOwnerSourceFor(importType, replayText, context.userId) : null
       const gridOwnerResult=gridSource?await applyGridOwnerReconciliation({...gridSource,sourceKind:importType as GridOwnerReconciliationPlan['sourceKind'],port:createSupabaseGridOwnerPort(context.userId)}):null
-      if(syncGridOwners)await recordGridOwnerApply(prior.uiRunId,gridOwnerResult,prior)
+      if(syncGridOwners)await recordApplyRun(prior.uiRunId,gridOwnerResult,prior,replay?.scope)
       await logAdminActionAndUsage({companyId:null,actorUserId:context.userId,entityType:'platform_actor_import_run',entityId:prior.uiRunId,
         action:'actor_import.reused',label:'Registerimportens tidigare resultat läst',billable:false,billingUnit:'actor_import',metadata:{source,fileName,result:prior,activation:prior.activation,gridOwnerResult}})
       revalidatePath('/admin/ediel/actors');revalidatePath('/admin/ediel/auto-readiness');revalidatePath('/admin/customers/intake')
@@ -483,10 +511,8 @@ export async function importPlatformActorsAction(formData: FormData) {
     }
   }
   const textContent=decodeRegistryUpload(sourceBytes,importType)
-  const txtActors=importType==='companies_txt'?parseActorRegistryTxt(textContent):null
-  const parsed:ActorImportRecord[] = txtActors ? txtActors.map(actor=>({name:actor.name,market:actor.market,countryCode:actor.countryCode,sourceRecord:actor.raw,orgNumber:actor.orgNumber??null,edielId:actor.edielId??null,svkId:actor.svkId??null,eic:actor.eic??null,roles:actor.roles,routes:actor.routes.map(route=>({...route,subaddress:route.subaddress??null,communicationType:route.communicationType??null,communicationAddress:route.communicationAddress??null,ediCharset:route.ediCharset??null,ediSyntax:route.ediSyntax??null,partyId:route.partyId??null,partyIdQualifier:route.partyIdQualifier??null,partyIdResponsible:route.partyIdResponsible??null,interchangePartyId:route.interchangePartyId??null,interchangeIdQualifier:route.interchangeIdQualifier??null}))}))
-    : importType==='csv'?parseActorCsv(textContent):parseCompaniesXml(textContent)
-  if (parsed.length === 0) throw new Error('Importfilen innehöll inga aktörer som kunde läsas.')
+  const prepared = await prepareActorImport(importType, textContent, context.userId)
+  const preview = buildActorImportPreview(prepared)
 
   if (mode !== 'apply') {
     const gridSource = syncGridOwners ? await gridOwnerSourceFor(importType, textContent, context.userId) : null
@@ -495,7 +521,7 @@ export async function importPlatformActorsAction(formData: FormData) {
       fileName,
       source,
       importType,
-      parsed,
+      preview,
       userId: context.userId,
       gridOwnerPlan,
     })
@@ -508,19 +534,17 @@ export async function importPlatformActorsAction(formData: FormData) {
     throw new Error('Skriv IMPORTERA för att godkänna att säkra fält uppdateras och osäkra ändringar läggs i granskning.')
   }
 
-  const snapshot = await readSnapshotFor(parsed, context.userId)
-  const preview = await buildActorImportPreview(parsed,context.userId,snapshot)
-  await assertApplicablePreview({ fileName, source, importType, parsed, userId: context.userId }, preview)
+  await assertApplicablePreview({ fileName, source, importType, userId: context.userId }, preview)
 
-  const applied = await applyActorRegistryRecords({ xmlSnapshot: snapshot, sourceBytes, sourceKind: importType as 'companies_xml' | 'companies_txt' | 'csv', sourceFilename: fileName, actorUserId: context.userId,
-    actors: txtActors?carryForwardTxtRegistryFacts(txtActors,snapshot.actors):(importType === 'companies_xml' ? parseActorRegistryXml(textContent) : parsed.map(record => ({ name: record.name, legalName: record.name, market: record.market, countryCode: record.countryCode, orgNumber: record.orgNumber, edielId: record.edielId, svkId: record.svkId, eic: record.eic,
-      roles: record.roles as ParsedActorRegistryActor['roles'], routes: record.routes.map(route => ({ ...route, market: record.market, environment: 'production' as const })), certificates: [], raw: record.sourceRecord ?? { ...record, sourceKind: 'csv' } }))) })
+  const applied = await applyActorRegistryRecords({ xmlSnapshot: prepared.snapshot, sourceBytes, sourceKind: importType as 'companies_xml' | 'companies_txt' | 'csv', sourceFilename: fileName, actorUserId: context.userId, actors: prepared.actors })
   const gridSource = syncGridOwners ? await gridOwnerSourceFor(importType, textContent, context.userId) : null
   const gridOwnerResult = gridSource ? await applyGridOwnerReconciliation({ ...gridSource, sourceKind: importType as GridOwnerReconciliationPlan['sourceKind'], port: createSupabaseGridOwnerPort(context.userId) }) : null
-  if (syncGridOwners) await recordGridOwnerApply(applied.uiRunId, gridOwnerResult, applied)
+  // Skipped rows are never conflicts. The audit event always carries their
+  // counts; the UI run keeps the list whenever its metadata is merged.
+  if (syncGridOwners) await recordApplyRun(applied.uiRunId, gridOwnerResult, applied, applied.reusedExistingRun ? undefined : prepared.scope)
   await logAdminActionAndUsage({ companyId: null, actorUserId: context.userId, entityType: 'platform_actor_import_run', entityId: applied.uiRunId,
     action: 'actor_import.completed', label: 'Aktörsimport atomärt tillämpad', billable: !applied.reusedExistingRun, billingUnit: 'actor_import',
-    metadata: { source, fileName, atomicApplyVersion: 1, result: applied, activation: applied.activation, gridOwnerResult } })
+    metadata: { source, fileName, atomicApplyVersion: 1, result: applied, activation: applied.activation, gridOwnerResult, importRoleScope: { sourceRecords: prepared.scope.sourceRecords, inScope: prepared.scope.inScope, outOfScopeCount: prepared.scope.outOfScopeCount, narrowedCount: prepared.scope.narrowedCount } } })
 
   revalidatePath('/admin/ediel/actors')
   revalidatePath('/admin/ediel/auto-readiness')

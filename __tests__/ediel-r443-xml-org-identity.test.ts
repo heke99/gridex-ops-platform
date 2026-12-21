@@ -78,7 +78,7 @@ it.each(['preview', 'apply'])(
       select: () => ({ single: async () => ({ data: { id: 'preview' } }) }),
     }))
     const form = new FormData()
-    form.set('actorImportFile', new File([source('123456-7890')], 'companies.xml'))
+    form.set('actorImportFile', new File([source('123456-7890').replace('<Identifiers>', '<Roles><Role>PowerSupplier</Role></Roles><Identifiers>')], 'companies.xml'))
     form.set('importMode', mode)
     form.set('confirmApply', 'IMPORTERA')
     if (mode === 'apply') await expect(importPlatformActorsAction(form)).rejects.toThrow('konflikt')
