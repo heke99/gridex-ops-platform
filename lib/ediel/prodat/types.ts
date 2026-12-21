@@ -7,6 +7,7 @@ import type { ProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import type { EdielAckStatus } from '@/lib/ediel/types'
 import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import type { ProdatBusinessContext } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
+import type { EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
 
 export type ProdatEngineCode =
   | 'Z01'
@@ -119,6 +120,9 @@ export type ProdatEngineProductionContext = ProdatDateInputs & Omit<ProdatMeterR
   businessContext?: ProdatBusinessContext | null
   /** Tenant/counterparty capability evidence for bilateral-only PRODAT variants. */
   bilateralCapabilityVerified?: boolean | null
+  /** Energidelning (S19, P 27.A): bolagets eget aktiveringsbevis; utan det hålls förmågan. */
+  requestedCapability?: 'energy_sharing' | null
+  capabilityActivation?: EdielCapabilityActivation | null
   /**
    * Factual inputs for every official PRODAT D cell. Production rendering fails
    * closed when the central condition engine cannot determine a D condition.

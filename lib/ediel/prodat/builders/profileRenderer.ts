@@ -169,6 +169,8 @@ function rendererPolicy(input: {
     referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
+    requestedCapability: input.context.requestedCapability ?? undefined,
+    capabilityActivation: input.context.capabilityActivation ?? undefined,
     prodatDependentFacts: {
       market: 'electricity',
       ...resolveProdatRegisterConditionFacts(input.context.dependentConditionFacts,input.portalSnapshot),

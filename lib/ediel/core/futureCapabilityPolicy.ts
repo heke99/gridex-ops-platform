@@ -70,10 +70,50 @@ export function prodatWireHold(input: {
     ? wireEdielCapability({ ...transaction, referenceDate: original.giltigFran }) : active
 }
 
-/** Förmågespärren (steg 13): energidelning som DGI släpps först när bolagets
- * DGI-roll är verifierad och ikraftträdandet har passerats. Utan verifierad
- * roll gäller spärren som förut; datumet ensamt släpper aldrig. */
-export type EdielCapabilityActivation = { dgiRoleVerified: boolean }
+/** Bolagets lagrade aktiveringsbevis (public.ediel_energy_sharing_s_activations), läst per
+ * bolag och miljö av lib/ediel/energySharing/sMode.ts. Roll, ändamål, kvartsmätning,
+ * individuellt prov för PRODAT och APERAK (Z13, Z14, Z15, Z18), provad version (UNH-kod)
+ * och giltighetsdag. */
+export type EdielEnergySharingEvidence = Readonly<{
+  activationId: string
+  companyId: string
+  environment: string
+  role: string
+  purpose: string
+  quarterMeteringVerified: boolean
+  testedFamilies: readonly string[]
+  testedMessages: readonly string[]
+  testedAssociationCode: string
+  effectiveFrom: string
+  revoked: boolean
+}>
+
+/** Förmågespärren (steg 13): energidelning som DGI släpps först när ikraftträdandet har
+ * passerats och det bolag och den miljö som prövas har ett eget gällande aktiveringsbevis.
+ * En flagga utan bolagets bevis, eller ett annat bolags bevis, släpper aldrig. */
+export type EdielCapabilityActivation = {
+  dgiRoleVerified: boolean
+  /** Bolaget och miljön som anroparen prövar för. */
+  companyId?: string | null
+  environment?: string | null
+  evidence?: EdielEnergySharingEvidence | null
+}
+
+/** Sant endast när bolagets eget bevis gäller vid datumet (svensk kalenderdag). */
+export function edielEnergySharingEvidenceOpens(activation: EdielCapabilityActivation | null | undefined, admissionDate: string): boolean {
+  const e = activation?.evidence
+  if (activation?.dgiRoleVerified !== true || !e || e.revoked !== false) return false
+  if (!activation.companyId || e.companyId !== activation.companyId || !activation.environment || e.environment !== activation.environment) return false
+  if (e.role !== 'DGI' || e.purpose !== 'energy_sharing' || e.quarterMeteringVerified !== true) return false
+  if (!['PRODAT', 'APERAK'].every(family => e.testedFamilies.includes(family))) return false
+  // Provet omfattar varje meddelande som energidelningsregeln gäller (PRODAT-ENERGIDELNING-FORMAGA).
+  if (!['Z13', 'Z14', 'Z15', 'Z18'].every(code => e.testedMessages.includes(code))) return false
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.effectiveFrom) || e.effectiveFrom > admissionDate) return false
+  let versions: readonly string[]
+  // Provet gäller den version som registret anger för dagen (PRODAT-VERSION-SAND).
+  try { versions = param('PRODAT-VERSION-SAND', 'versioner', `${admissionDate}T12:00:00Z`) as readonly string[] } catch { return false }
+  return versions.includes(e.testedAssociationCode)
+}
 
 export function assertEdielFutureCapabilityHeld(
   capability: EdielRequestedCapability | null | undefined,
@@ -82,7 +122,7 @@ export function assertEdielFutureCapabilityHeld(
 ): void {
   if (capability !== 'energy_sharing') return
   const beforeEffective = admissionDate < EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom
-  if (!beforeEffective && activation?.dgiRoleVerified === true) return
+  if (!beforeEffective && edielEnergySharingEvidenceOpens(activation, admissionDate)) return
   const reason = beforeEffective ? 'before_effective_date' : 'activation_evidence_missing'
   // No metadata flag or passage of time can substitute for those separate
   // legal/process/register owners. New national reason codes remain undefined.
