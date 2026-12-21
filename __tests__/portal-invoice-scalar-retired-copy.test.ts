@@ -307,7 +307,8 @@ describe('actual invoice scalar reads retain history while exact copies retire',
     io.tables.customer_invoices[0].pdf_url = null; io.tables.customer_invoices[0].pdf_path = null
     const html = await page()
     expect(html).not.toContain('Öppna faktura-PDF')
-    expect(html).toContain('Ingen PDF-kopia kan visas här just nu')
+    // FK-07: without a stored copy the customer downloads a copy built from the frozen invoice instead.
+    expect(html).toContain('Ladda ner faktura (PDF)')
     expect(html).not.toContain('Ingen PDF finns')
   })
 
@@ -401,7 +402,8 @@ describe('actual invoice scalar reads retain history while exact copies retire',
       document(uuid(21), { company_id: uuid(100) }),
     ]
     const html = await page()
-    expect(html).toContain('Ingen PDF-kopia kan visas här just nu')
+    // FK-07: the frozen-data copy, never a foreign or unqualified document.
+    expect(html).toContain('Ladda ner faktura (PDF)')
     expect(html).not.toContain('Ingen PDF finns')
     expect(html).not.toContain('Öppna faktura-PDF')
     expect(html).not.toContain(retiredUrl)

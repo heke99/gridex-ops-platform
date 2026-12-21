@@ -1,5 +1,6 @@
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { buildActorTestingEvidencePackage, renderActorTestingEvidenceCsv } from '@/lib/ediel/actorTestingEngine'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
   const { companyId } = await context.params
   const pkg = await buildActorTestingEvidencePackage(companyId)
   const csv = renderActorTestingEvidenceCsv(pkg)
-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.csv`
+  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.csv`
   return new Response(csv, {
     headers: {
       'content-type': 'text/csv; charset=utf-8',

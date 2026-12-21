@@ -779,10 +779,6 @@ function contractCustomerPreview(
       `${formatNumber(offer.variable_fee_ore_per_kwh)} öre/kWh`,
     ],
     ["Månadsavgift", `${formatNumber(offer.monthly_fee_sek)} kr/mån`],
-    [
-      "Fakturaavgift",
-      `${formatNumber(offer.invoice_fee_sek ?? null)} kr/faktura`,
-    ],
     ["Rabatt", discount],
     [
       "Bindning / uppsägning",
@@ -807,7 +803,6 @@ function contractVersionDiff(
     ["spot_markup_ore_per_kwh", "Spotpåslag"],
     ["variable_fee_ore_per_kwh", "Rörlig avgift"],
     ["monthly_fee_sek", "Månadsavgift"],
-    ["invoice_fee_sek", "Fakturaavgift"],
     ["discount_value", "Rabatt"],
     ["discount_months", "Rabattperiod"],
     ["default_binding_months", "Bindningstid"],

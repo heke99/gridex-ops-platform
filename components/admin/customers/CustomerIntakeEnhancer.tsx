@@ -18,7 +18,6 @@ type IntakeOffer = {
   spot_markup_ore_per_kwh: number | null;
   variable_fee_ore_per_kwh: number | null;
   monthly_fee_sek: number | null;
-  invoice_fee_sek: number | null;
   start_fee_sek: number | null;
   admin_fee_sek: number | null;
   break_fee_sek: number | null;
@@ -85,7 +84,6 @@ const OFFER_PREFILL_FIELDS = [
   "spotMarkupOrePerKwh",
   "variableFeeOrePerKwh",
   "monthlyFeeSek",
-  "invoiceFeeSek",
   "startFeeSek",
   "adminFeeSek",
   "breakFeeSek",
@@ -341,12 +339,6 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
       "monthlyFeeSek",
       selectedOffer.monthly_fee_sek !== null
         ? String(selectedOffer.monthly_fee_sek)
-        : "",
-    );
-    setFieldValue(
-      "invoiceFeeSek",
-      selectedOffer.invoice_fee_sek !== null
-        ? String(selectedOffer.invoice_fee_sek)
         : "",
     );
     setFieldValue(

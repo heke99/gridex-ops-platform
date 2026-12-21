@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   status: 'issued', amount: 950 as number | null, paidAt: null as string | null, providerStatus: null as string | null,
   credited: 0 as number | null, remaining: 950 as number | null,
   deducted: undefined as number | undefined, toPay: undefined as number | undefined,
+  notes: [] as Array<{ creditNumber: string; originalInvoiceNumber: string; amountIncVat: number; released: boolean }>,
 }))
 
 vi.mock('next/link', () => ({
@@ -27,7 +28,7 @@ vi.mock('@/lib/customer-portal/db', () => ({
       source_system: 'file_export', amount_inc_vat: fixture.amount, amount_ex_vat: 760,
       vat_amount: 190, issued_at: '2026-11-01', paid_at: fixture.paidAt,
       credited_amount: fixture.credited, remaining_amount: fixture.remaining,
-      credit_deducted_amount: fixture.deducted, amount_to_pay: fixture.toPay,
+      credit_deducted_amount: fixture.deducted, amount_to_pay: fixture.toPay, deducted_credit_notes: fixture.notes,
     },
     lines: [], documents: [], invoiceFileAvailability: null, providerStatus: fixture.providerStatus,
   }),
@@ -78,14 +79,29 @@ describe('portal invoice credit line', () => {
   // against; the read model keeps remaining_amount at the invoice's own amount to pay.
   it('shows no credit line and the full amount to pay on a partly credited original', async () => {
     const html = await renderCredited(200, 950)
-    expect(html).not.toContain('invoice-credit-line')
+    expect(html).not.toContain('invoice-deduction-summary')
     expect(html).not.toMatch(/Krediterat|Kvar att betala/)
     expect(html).toContain('>Att betala<')
     expect(html).toMatch(/text-3xl font-bold text-slate-950">950,00\u00a0kr</)
   })
   it('shows the deducted credit notes and amount to pay on the invoice where they were deducted', async () => {
+    fixture.notes = [{ creditNumber: 'KR-000001', originalInvoiceNumber: 'F-1001', amountIncVat: 200, released: false }]
     const html = await renderCredited(0, 750, 'sent', { deducted: 200, toPay: 750 })
-    expect(html).toMatch(/data-testid="invoice-credit-line"[^>]*>Avdragna kreditnotor: 200,00\s*kr · Att betala: 750,00\s*kr</)
+    fixture.notes = []
+    expect(html).toMatch(/data-testid="invoice-deduction-summary"/)
+    expect(html).toMatch(/Avdrag kreditnota KR-000001 \(faktura F-1001\): −200,00\s*kr/)
+    expect(html).toMatch(/<div>Avdragna kreditnotor: 200,00\s*kr · Att betala: 750,00\s*kr<\/div>/)
+    // The headline is the amount to pay; the summary keeps the invoice's own total.
+    expect(html).toContain('>Att betala<')
+    expect(html).toMatch(/text-3xl font-bold text-slate-950">750,00\u00a0kr</)
+    expect(html).toMatch(/Totalt<\/span><strong>950,00\u00a0kr</)
+  })
+  it('keeps the neutral label and the total when deductions leave nothing to pay', async () => {
+    const html = await renderCredited(0, 0, 'sent', { deducted: 950, toPay: 0 })
+    expect(html).not.toContain('>Att betala<')
+    expect(html).toContain('>Fakturabelopp<')
+    expect(html).toMatch(/text-3xl font-bold text-slate-950">950,00\u00a0kr</)
+    expect(html).toMatch(/Avdragna kreditnotor: 950,00\s*kr · Att betala: 0,00\s*kr/)
   })
   it.each([[0, 950], [null, null]])('shows no credit line when credited_amount is %s', async (credited, remaining) => {
     expect(await renderCredited(credited, remaining)).not.toContain('Krediterat:')

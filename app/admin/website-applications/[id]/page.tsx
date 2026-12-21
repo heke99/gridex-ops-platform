@@ -26,6 +26,7 @@ import {
   energyResolutionStatusLabel,
 } from '@/lib/customers/statusLabels'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { matchReviewCaseHref } from '@/lib/customers/matchReviewCaseLink'
 import { listGridOwners } from '@/lib/masterdata/db'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
@@ -326,7 +327,12 @@ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: Web
   if (item.source_table === 'external_contract_intakes') {
     return (
       <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
-        Den här ansökan kan inte ändras här. Fortsätt granskningen på kundkortet om en kund är kopplad, eller kontakta supporten.
+        Den här ansökan kan inte ändras här. Fortsätt granskningen på kundkortet om en kund är kopplad.
+        {item.customer_match_review_case_id ? (
+          <> Liknar uppgifterna en kund ni redan har avgörs det under{' '}
+            <Link href={`/admin/customers/match-reviews#arende-${item.customer_match_review_case_id}`} className="font-semibold underline">Kontrollera kund</Link>.
+          </>
+        ) : null}
       </div>
     )
   }
@@ -566,7 +572,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
         {item.customer_info_request_id ? <ChainCard title="Kopplad uppgiftsbegäran" row={chain.customerInfoRequest} fields={[
           ['Status', 'status'], ['Typ', 'request_type'], ['Behöver kompletteras', 'blocker_reason'],
         ]} /> : null}
-        {item.customer_match_review_case_id ? <ChainCard title="Dubblettgranskning" row={chain.matchReviewCase} fields={[
+        {item.customer_match_review_case_id ? <ChainCard title="Dubblettgranskning" href={matchReviewCaseHref(chain.matchReviewCase) ?? `/admin/customers/match-reviews#arende-${item.customer_match_review_case_id}`} row={chain.matchReviewCase} fields={[
           ['Status', 'status'], ['Granskningsnotering', 'resolution_note'],
         ]} /> : null}
         {item.customer_operation_task_id ? <ChainCard title="Kopplat driftärende" row={chain.operationTask} fields={[

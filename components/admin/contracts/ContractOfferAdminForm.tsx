@@ -292,13 +292,6 @@ export default function ContractOfferAdminForm({
   const monthlyFeeDefault =
     offer?.monthly_fee_sek ??
     snapshotComponentAmount(offer, ["monthly_fee"]);
-  const invoiceFeeDefault =
-    offer?.invoice_fee_sek ??
-    snapshotComponentAmount(offer, [
-      "invoice_fee",
-      "invoice_administration_fee",
-    ]) ??
-    0;
   const initialGreenFeeValue =
     offer?.green_fee_value ??
     snapshotComponentAmount(offer, ["green_energy_fee", "green_fee"]);
@@ -482,6 +475,11 @@ export default function ContractOfferAdminForm({
         <summary className="cursor-pointer text-sm font-black text-slate-800">
           Beskrivning och kampanj (valfritt)
         </summary>
+        <p className="mt-3 text-xs leading-5 text-slate-700">
+          Kampanjnamn och kampanjkod märker erbjudandets rabatt och blir namnet på rabattraden på fakturan.
+          De ändrar inte priset. Ett erbjudande med kampanjnamn eller kampanjkod måste ha en rabatt med
+          rabattperiod (steg 4). Kampanjversionen ensam är ingen kampanj.
+        </p>
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
           <input aria-label="Kampanjnamn" name="campaign_name" defaultValue={offer?.campaign_name ?? ""} placeholder="Kampanjnamn" className={controlClass} />
           <input aria-label="Kampanjkod" name="campaign_code" defaultValue={offer?.campaign_code ?? ""} placeholder="Kampanjkod" className={controlClass} />
@@ -673,8 +671,9 @@ export default function ContractOfferAdminForm({
         </p>
         <h3 className="mt-1 font-black text-sky-950">Avgifter</h3>
         <p className="mt-1 text-xs leading-5 text-sky-900">
-          För ett normalt avtal räcker månadsavgiften. Fakturaavgiften är
-          alltid 0 kr. Övriga avgifter ligger under valfria inställningar.
+          För ett normalt avtal räcker månadsavgiften. Elavtal har ingen
+          fakturaavgift (9 kap. 27 § ellagen); en fast avgift läggs in som
+          månadsavgift. Övriga avgifter ligger under valfria inställningar.
         </p>
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
           <WebsitePricingField
@@ -691,23 +690,6 @@ export default function ContractOfferAdminForm({
             min={0}
             step={0.01}
             helpText="Lämna tomt om avtalet saknar månadsavgift. Ange 0 om nollbeloppet ska vara uttryckligt."
-          />
-          <WebsitePricingField
-            name="invoice_fee_sek"
-            label="Fakturaavgift, kr per faktura"
-            placeholder="Ange 0 om avgiftsfritt"
-            visibilityName="show_invoice_fee_on_website"
-            defaultValue={invoiceFeeDefault}
-            defaultVisible={asBoolean(
-              snapshotValue(offer, "show_invoice_fee_on_website"),
-              true,
-            )}
-            required
-            type="number"
-            min={0}
-            max={0}
-            step={0.01}
-            helpText="Elavtal får inte ha någon avgift för fakturan. Fältet ska vara 0. En fast avgift läggs in som månadsavgift."
           />
         </div>
 

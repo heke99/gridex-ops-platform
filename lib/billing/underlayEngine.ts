@@ -42,6 +42,7 @@ import {
 } from "./underlayIntervals";
 
 import { loadSupplyEndCaps } from "./supplyEndCaps";
+import { hasRenewalSuccessor, renewalEffectivePriceVersions } from "@/lib/contract-renewals/renewalPrice";
 import {
   contractCoversSegment,
   fixedPriceBindingEndedReview,
@@ -1269,6 +1270,9 @@ async function generateBillingUnderlaysOnce(
       let windows: PriceWindow[] | null = null;
       let priceTimeline: PriceTimeline | null = null;
       let authorityHeld = authority.kind === "held";
+      // QB23 renewal pricing: a renewal successor (written only by the audited lock function,
+      // insert-guarded) ends the earlier open version at the binding end for this segment.
+      let renewalSuccessor = false;
       if (authority.kind === "legacy") {
         const { snapshots, controlledRevision } = await loadSnapshotTimeline(
           input.companyId, contractId, entry.start, entry.end, contract, customerId,
@@ -1276,7 +1280,12 @@ async function generateBillingUnderlaysOnce(
         // A later raw row might appear between the authority read and this
         // legacy query. Only the effective native receipt may apply it.
         authorityHeld = snapshots.some(({ source }) => source === SIGNED_PRICE_ADDENDUM_SOURCE);
-        if (!authorityHeld) windows = planPriceWindows(entry, snapshots);
+        renewalSuccessor = !authorityHeld && !controlledRevision && hasRenewalSuccessor(snapshots);
+        if (!authorityHeld) {
+          windows = planPriceWindows(entry, renewalSuccessor
+            ? renewalEffectivePriceVersions(snapshots, stockholmCivilDate(entry.start))
+            : snapshots);
+        }
         if (!authorityHeld && !controlledRevision && snapshots.length) {
           priceTimeline = { from: entry.start, until: entry.end, snapshotIds: snapshots.map((snapshot) => String(snapshot.id)) };
         }
@@ -1301,7 +1310,7 @@ async function generateBillingUnderlaysOnce(
       } else if (windows === null) {
         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
       } else if (windows.length > 1) {
-        const verifiedTimeline = authority.kind === "ready";
+        const verifiedTimeline = authority.kind === "ready" || renewalSuccessor;
         if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
             text(contract?.energy_direction) !== "consumption") {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";

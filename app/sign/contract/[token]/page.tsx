@@ -1,13 +1,14 @@
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
 import {
   frozenPriceSummary,
+  loadOnlineSignaturePriceConsent,
   loadOnlineSignatureReceipt,
   loadOnlineSignaturePoaTerms,
   loadOnlineSignaturePoaValidity,
   loadSignedReceiptChoices,
   loadSigningEarlyStartOffer,
+  ONLINE_POA_SCOPES,
   ONLINE_POA_TERMS_VERSION,
 } from '@/lib/customer-contracts/onlineSigning'
 import { EARLY_START_REQUEST_TEXT, EARLY_START_TEXT_VERSION } from '@/lib/customer-legal/portalWithdrawal'
@@ -16,9 +17,17 @@ import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureRecei
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
+import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, SigningIdentityStopped } from './SigningIdentityCheck'
+import { loadSigningIdentityView } from '@/lib/customer-contracts/signingIdentity'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 import { poaValidityCustomerText } from '@/lib/customers/poaValidity'
+import { POA_PURPOSE_INTRO, poaPurposeLabels } from '@/lib/customers/poaPurposes'
+import { QUARTER_HOUR_PRICE_CONSENT_HEADING, QUARTER_HOUR_PRICE_CONSENT_LABEL } from '@/lib/pricing/quarterHourPriceConsent'
+import { quarterHourPriceConsentSummary } from '@/lib/customer-contracts/contractDocumentTerms'
+import { ContractDocumentView } from '@/components/contract-documents/ContractDocumentView'
+import { loadSigningPageContractDocument, type SigningPageContractDocument } from '@/lib/customer-contracts/signingPageContractDocument'
+import { templateSigningErrorText } from '@/lib/customer-contracts/templateSigningChoices'
 
 const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
@@ -87,17 +96,26 @@ export default async function ContractSigningPage({
   searchParams,
 }: {
   params: Promise<{ token: string }>
-  searchParams?: Promise<{ error?: string }>
+  searchParams?: Promise<{ error?: string | string[]; identity?: string | string[]; reason?: string | string[]; checkbox?: string | string[] }>
 }) {
   const { token } = await params
-  const errorParam = (searchParams ? await searchParams : {}).error
+  const query: { error?: string | string[]; identity?: string | string[]; reason?: string | string[]; checkbox?: string | string[] } = searchParams ? await searchParams : {}
+  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
+  const errorParam = first(query.error)
+  const identityParam = first(query.identity)
   const signError = errorParam === 'not_signed'
   const outcomeUnknown = errorParam === 'outcome_unknown'
+  // A box the customer must tick, or a changed document (the sign action stored nothing).
+  const checkboxError = errorParam === 'contract_checkbox'
+    ? templateSigningErrorText(first(query.reason), first(query.checkbox)) ?? 'Avtalet kunde inte signeras. Kontrollera kryssrutorna och försök igen.'
+    : null
 
   let receipt: Awaited<ReturnType<typeof loadOnlineSignatureReceipt>> | null = null
   try {
     receipt = await loadOnlineSignatureReceipt(token)
   } catch (error) {
+    // 6B: the customer stopped this link with "Stämmer inte" (the read proves it is revoked).
+    if (showsSigningIdentityStop(identityParam, error)) return <SigningIdentityStopped />
     const rejectedLink = isRejectedSignatureLink(error)
     return (
       <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-950">
@@ -137,10 +155,69 @@ export default async function ContractSigningPage({
   const poaTerms = signed || !poaValidity?.read ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
   const signedChoices = signed ? await optional(() => loadSignedReceiptChoices(receipt)) : null
   const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
+  // 6B: only the masked personal number reaches the page; unreadable shows nothing.
+  const identityView = await optional(() => loadSigningIdentityView(receipt))
+  // Owner decision 2026-12-20: every contract priced or settled per quarter-hour (or hour), whatever
+  // its type, is signed only with the consent; the signed receipt shows it (version and time).
+  // Not optional before signing: an unread requirement must not hide the checkbox.
+  const priceConsent = await loadOnlineSignaturePriceConsent(receipt)
+  const priceConsentSummary = quarterHourPriceConsentSummary(priceConsent.consent)
+  // The company's contract template frozen on this link (plan 20261219 avtalsmallar, step C).
+  // Unreadable: no document, no claim about its boxes and no signing button (fail closed).
+  const contractDocument: SigningPageContractDocument | { status: 'read_failed' } = await loadSigningPageContractDocument(token, receipt)
+    .catch(() => ({ status: 'read_failed' as const }))
+  const templateDocument = contractDocument.status !== 'none'
+  // The document replaces the receipt summary only where it is shown.
+  const documentShown = contractDocument.status === 'unsigned' || contractDocument.status === 'signed'
   const acceptedIds = signedChoices
     ? new Set([...signedChoices.sections.accepted, ...signedChoices.sections.information,
         ...(signedChoices.sections.powerOfAttorney?.document ? [signedChoices.sections.powerOfAttorney.document] : [])].map((version) => version.id))
     : null
+
+  const legalSection = (
+    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h2 className="text-lg font-semibold">Villkor och juridiska dokument</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-700">
+        {signed ? 'Det här är villkoren du godkände och informationen du fick när du tecknade avtalet.' : 'Det här är villkoren som hör till ditt avtal.'}
+      </p>
+      {signed && signedChoices?.sections.powerOfAttorney?.choice === 'not_given' ? (
+        <p className="mt-2 text-sm leading-6 text-slate-700">Du lämnade ingen fullmakt när du tecknade avtalet.</p>
+      ) : null}
+      {signed && !signedChoices ? (
+        <p role="status" className="mt-2 text-sm leading-6 text-slate-700">Vilka villkor du godkände kunde inte visas just nu. Avtalsbekräftelsen visar dem.</p>
+      ) : null}
+      <div className="mt-4 space-y-3">
+        {legalVersions.filter((version) => {
+          // After signing, only what the customer accepted or received is listed;
+          // a declined fullmakt is not among the terms.
+          if (!signed) return true
+          if (!acceptedIds) return stringValue(version.module_key) !== 'power_of_attorney'
+          return acceptedIds.has(stringValue(version.id ?? version.legal_bundle_version_document_id))
+        }).map((version, index) => {
+          const id = stringValue(
+            version.id ?? version.legal_bundle_version_document_id,
+          )
+          const moduleKey = stringValue(version.module_key)
+          const title = stringValue(version.title) || (isCanonicalLegalModule(moduleKey) ? canonicalLegalModuleLabel(moduleKey) : '') || `Dokument ${index + 1}`
+          const body = stringValue(version.body ?? version.rendered_body)
+          const hash = stringValue(version.document_sha256 ?? version.body_sha256)
+          return (
+            <details key={id || `${title}-${index}`} className="rounded-2xl border border-slate-200 p-4">
+              <summary className="cursor-pointer font-medium">{title}</summary>
+              {body ? (
+                <div className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                  {body}
+                </div>
+              ) : null}
+              {hash ? (
+                <div className="mt-3 break-all text-xs text-slate-500">Kontrollkod: {hash}</div>
+              ) : null}
+            </details>
+          )
+        })}
+      </div>
+    </section>
+  )
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -157,6 +234,7 @@ export default async function ContractSigningPage({
           </p>
         </header>
 
+        {documentShown ? null : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Avtal</h2>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
@@ -194,56 +272,35 @@ export default async function ContractSigningPage({
             </div>
           </dl>
         </section>
+        )}
 
+        {identityView ? (
+          <SigningIdentityCheck token={token} view={identityView} notice={signingIdentityNotice(identityParam)} />
+        ) : null}
+
+        {documentShown ? null : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Pris som gäller för avtalet</h2>
           <p className="mt-3 text-sm leading-6 text-slate-800">
             {frozenPriceSummary(receipt.pricing_snapshot)}
           </p>
         </section>
+        )}
 
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold">Villkor och juridiska dokument</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-700">
-            {signed ? 'Det här är villkoren du godkände och informationen du fick när du tecknade avtalet.' : 'Det här är villkoren som hör till ditt avtal.'}
-          </p>
-          {signed && signedChoices?.sections.powerOfAttorney?.choice === 'not_given' ? (
-            <p className="mt-2 text-sm leading-6 text-slate-700">Du lämnade ingen fullmakt när du tecknade avtalet.</p>
-          ) : null}
-          {signed && !signedChoices ? (
-            <p role="status" className="mt-2 text-sm leading-6 text-slate-700">Vilka villkor du godkände kunde inte visas just nu. Avtalsbekräftelsen visar dem.</p>
-          ) : null}
-          <div className="mt-4 space-y-3">
-            {legalVersions.filter((version) => {
-              // After signing, only what the customer accepted or received is listed;
-              // a declined fullmakt is not among the terms.
-              if (!signed) return true
-              if (!acceptedIds) return stringValue(version.module_key) !== 'power_of_attorney'
-              return acceptedIds.has(stringValue(version.id ?? version.legal_bundle_version_document_id))
-            }).map((version, index) => {
-              const id = stringValue(
-                version.id ?? version.legal_bundle_version_document_id,
-              )
-              const moduleKey = stringValue(version.module_key)
-              const title = stringValue(version.title) || (isCanonicalLegalModule(moduleKey) ? canonicalLegalModuleLabel(moduleKey) : '') || `Dokument ${index + 1}`
-              const body = stringValue(version.body ?? version.rendered_body)
-              const hash = stringValue(version.document_sha256 ?? version.body_sha256)
-              return (
-                <details key={id || `${title}-${index}`} className="rounded-2xl border border-slate-200 p-4">
-                  <summary className="cursor-pointer font-medium">{title}</summary>
-                  {body ? (
-                    <div className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                      {body}
-                    </div>
-                  ) : null}
-                  {hash ? (
-                    <div className="mt-3 break-all text-xs text-slate-500">Kontrollkod: {hash}</div>
-                  ) : null}
-                </details>
-              )
-            })}
-          </div>
-        </section>
+        {contractDocument.status === 'signed' ? (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="sr-only">Ditt signerade avtal</h2>
+            <ContractDocumentView html={contractDocument.html} label="Ditt signerade avtal" />
+          </section>
+        ) : null}
+        {signed && templateDocument && contractDocument.status !== 'signed' ? (
+          <section role="status" className="rounded-3xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700 shadow-sm">
+            Det signerade avtalet kunde inte visas just nu. Signeringen är giltig, och avtalet skickas till dig som PDF.
+          </section>
+        ) : null}
+
+        {/* An unsigned template document is shown first, inside the signing form, with the terms after it. */}
+        {contractDocument.status === 'unsigned' ? null : legalSection}
 
         {signed ? (
           <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6">
@@ -272,12 +329,71 @@ export default async function ContractSigningPage({
             <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
               Gå till Mina sidor
             </a>
+            {priceConsentSummary ? (
+              <p className="mt-3 text-sm leading-6 text-emerald-900">{priceConsentSummary}</p>
+            ) : null}
             {receipt.signature_snapshot_sha256 ? (
               <p className="mt-3 break-all text-xs text-emerald-800">
                 Kontrollkod för signeringen: {receipt.signature_snapshot_sha256}
               </p>
             ) : null}
           </section>
+        ) : templateDocument ? (
+          <form action={signContractAction} className="space-y-5">
+            <input type="hidden" name="token" value={token} />
+            {contractDocument.status === 'unsigned' ? (
+              <>
+                <input type="hidden" name="contract_document_sha256" value={contractDocument.documentSha256} />
+                {contractDocument.dynamicPriceConsent ? (
+                  <section className="rounded-3xl border border-amber-300 bg-amber-50 p-6 text-sm leading-6 text-amber-950">
+                    <h2 className="text-lg font-semibold">{QUARTER_HOUR_PRICE_CONSENT_HEADING} – risker</h2>
+                    <ul className="mt-3 list-disc space-y-1 pl-5">
+                      {DYNAMIC_PRICE_RISK_INFORMATION.map((line) => <li key={line}>{line}</li>)}
+                    </ul>
+                    <p className="mt-3">Rutan för ditt särskilda samtycke till dynamiskt elpris finns i avtalet nedan.</p>
+                  </section>
+                ) : null}
+                <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+                  <h2 className="sr-only">Avtalet att signera</h2>
+                  <ContractDocumentView html={contractDocument.html} label="Avtalet att signera" />
+                </section>
+                {legalSection}
+              </>
+            ) : null}
+            <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
+              {contractDocument.status === 'unsigned' ? (
+                <p className="text-sm leading-6 text-slate-200">
+                  När du trycker på Teckna elavtal ingår du avtalet ovan och betalar för elen enligt det pris och de villkor som står i det, med de val du har gjort i kryssrutorna. Vi sparar signeringens tidpunkt, IP-adress, webbläsaruppgifter, dina val och kontrollkoder som bevis.
+                </p>
+              ) : null}
+              {checkboxError ? (
+                <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">{checkboxError}</p>
+              ) : null}
+              {signError ? (
+                <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
+                  Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
+                </p>
+              ) : null}
+              {outcomeUnknown ? (
+                <div role="status" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                  <p>Vi kunde inte bekräfta om signeringen sparades. Läs in sidan igen med samma länk innan du signerar på nytt. Om avtalet redan är signerat visas det då.</p>
+                  <a className="mt-2 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                    Läs in avtalet igen
+                  </a>
+                </div>
+              ) : null}
+              {contractDocument.status !== 'unsigned' || !poaTerms || (poaTerms.required && !poaTerms.available) ? (
+                <div role="alert" className="mt-4 text-sm leading-6">
+                  <p>{contractDocument.status === 'unsigned'
+                    ? 'Fullmaktsvillkoren kunde inte verifieras. Försök igen eller kontakta din elhandlare.'
+                    : 'Avtalet kunde inte hämtas eller kontrolleras just nu, så det kan inte signeras. Försök igen med samma länk eller kontakta din elhandlare.'}</p>
+                  <a className="mt-3 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                    Försök igen med samma länk
+                  </a>
+                </div>
+              ) : <div className="mt-5"><SignSubmitButton /></div>}
+            </section>
+          </form>
         ) : (
           <section className="rounded-3xl border border-slate-900 bg-slate-950 p-6 text-white shadow-sm">
             <p className="text-sm leading-6 text-slate-200">
@@ -299,16 +415,16 @@ export default async function ContractSigningPage({
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
-              {isDynamicPriceContract(receipt.contract_type) ? (
+              {priceConsent.required ? (
                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-                  <legend className="px-1 font-semibold">Avtal med dynamiskt elpris – risker</legend>
+                  <legend className="px-1 font-semibold">{QUARTER_HOUR_PRICE_CONSENT_HEADING} – risker</legend>
                   <input type="hidden" name="dynamic_price_risk_version" value={DYNAMIC_PRICE_RISK_VERSION} />
                   <ul className="list-disc space-y-1 pl-5">
                     {DYNAMIC_PRICE_RISK_INFORMATION.map((line) => <li key={line}>{line}</li>)}
                   </ul>
                   <label className="mt-3 flex items-start gap-3">
                     <input type="checkbox" name="dynamic_price_consent" value="yes" required className="mt-1 size-4 shrink-0" />
-                    <span>Jag har tagit del av informationen om riskerna och samtycker särskilt till ett avtal med dynamiskt elpris.</span>
+                    <span>{QUARTER_HOUR_PRICE_CONSENT_LABEL}</span>
                   </label>
                 </fieldset>
               ) : null}
@@ -332,7 +448,10 @@ export default async function ContractSigningPage({
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
                     className="mt-1 size-4 shrink-0" />
-                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal att hämta anläggnings-, mät- och avtalsuppgifter från nätägare och nuvarande elhandlare samt genomföra leverantörsbytet enligt avtalet och fullmaktstexten ovan. {poaValidityCustomerText(poaValidity?.value ?? null)} Fullmakten kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
+                  <span>Jag ger {receipt.company_name} fullmakt för anläggningen som hör till detta avtal enligt avtalet och fullmaktstexten ovan. {POA_PURPOSE_INTRO}
+                    {/* Phrasing content only inside the label: one line per purpose. */}
+                    {poaPurposeLabels(ONLINE_POA_SCOPES).map((purpose) => <span key={purpose} className="block pl-3">– {purpose}</span>)}
+                    {poaValidityCustomerText(poaValidity?.value ?? null)} Fullmakten kan återkallas. {poaTerms.required ? 'Fullmakt krävs för detta avtal.' : 'Fullmakten är valfri; du kan signera avtalet utan att markera rutan.'}</span>
                 </label>
               ) : null}
               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (

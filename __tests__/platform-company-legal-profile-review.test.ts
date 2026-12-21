@@ -80,6 +80,8 @@ vi.mock('@/lib/tenant/legalDefaults', () => ({
 }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/app/admin/companies/[id]/TenantPlatformControls', () => ({ default: () => null }))
+// The held-mail banner is an async server component with its own behaviour test.
+vi.mock('@/components/admin/email/VerifiedSenderRequiredBanner', () => ({ default: () => null }))
 vi.mock('@/app/admin/companies/[id]/ediel-actions', () => ({ saveCompanyBrpAction: vi.fn(), saveCompanyEdielActorAction: vi.fn() }))
 vi.mock('@/app/admin/companies/[id]/email-actions', () => ({
   checkCompanyDomainVerificationAction: vi.fn(), resetEmailTemplateAction: vi.fn(), saveCompanyEmailSettingsAction: vi.fn(),

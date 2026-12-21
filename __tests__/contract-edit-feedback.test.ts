@@ -23,7 +23,10 @@ describe('recoverable contract fee save with existing authorized business comman
  it('allows entering customer-specific fee revisions on an unsigned agreement before its next signature',()=>{
   const row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00'} as unknown as CustomerContractRow
   const html=renderToStaticMarkup(React.createElement(EditContractForm,{contract:row,customerId:'customer-a',siteOptions:[{id:'site-a',label:'Synthetic site'}],meteringPointOptions:[]}))
-  for(const name of ['variable_fee_ore_per_kwh','invoice_fee_sek','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).not.toContain('readOnly=""')
+  for(const name of ['variable_fee_ore_per_kwh','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).not.toContain('readOnly=""')
+  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): no invoice fee field; an absent field keeps the stored value.
+  expect(html).not.toContain('name="invoice_fee_sek"')
+  expect(html).not.toContain('Fakturaavgift')
   expect(html).toContain('name="expected_updated_at"')
   expect(html).toContain('name="edit_request_id"')
  })
@@ -118,7 +121,8 @@ describe('recoverable contract fee save with existing authorized business comman
  it('keeps signed bound pricing readonly while retaining all original fee values in submissions',()=>{
   const row={...base(),contract_offer_id:'offer-a',status:'signed',signed_at:'2026-10-01T10:00:00Z'} as unknown as CustomerContractRow
   const html=renderToStaticMarkup(React.createElement(EditContractForm,{contract:row,customerId:'customer-a',siteOptions:[],meteringPointOptions:[]}))
-  for(const name of ['variable_fee_ore_per_kwh','invoice_fee_sek','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).toContain('readOnly=""')
+  for(const name of ['variable_fee_ore_per_kwh','start_fee_sek','admin_fee_sek','break_fee_sek'])expect(html.match(new RegExp('<input[^>]*name="'+name+'"[^>]*>'))?.[0]).toContain('readOnly=""')
+  expect(html).not.toContain('name="invoice_fee_sek"')
   expect(html).toContain('ny avtalsversion')
  })
 })

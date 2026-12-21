@@ -1,6 +1,7 @@
 import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import { buildActorTestingEvidencePackage } from '@/lib/ediel/actorTestingEngine'
 import { userCanManageActorTestingForCompany } from '@/lib/ediel/actorTesting'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
   if (!allowed) return new Response('Forbidden', { status: 403 })
 
   const pkg = await buildActorTestingEvidencePackage(companyId)
-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.json`
+  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.json`
   return Response.json(pkg, {
     headers: {
       'content-disposition': `attachment; filename="${filename}"`,

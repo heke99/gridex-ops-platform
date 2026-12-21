@@ -137,6 +137,13 @@ describe('company settings action feedback and permission UI', () => {
     expect(html.match(/Sparar ändringar/g)).toHaveLength(2)
   })
 
+  it('links to the page for sender and F-tax and says customer mail waits until verification', async () => {
+    const html = await renderPage()
+    expect(html.match(/href="\/admin\/company-settings\/avsandare-och-f-skatt"/g)).toHaveLength(2)
+    expect(html).toContain('Tills domänen är verifierad skickas inga kundmejl, inte heller juridiska. De väntar och skickas från bolagets avsändare när domänen är verifierad.')
+    expect(html).not.toContain('från plattformens avsändare')
+  })
+
   it('does not mount any mutation form when the selected company is missing', async () => {
     fixture.guard.companyId = null
     const html = await renderPage()

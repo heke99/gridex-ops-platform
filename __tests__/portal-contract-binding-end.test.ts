@@ -35,3 +35,10 @@ it('shows no binding end for a contract without binding', async () => {
   rows.list = [{ ...base, binding_months: 0 }]
   expect(await render()).not.toContain('Bindning till')
 })
+
+it('shows no invoice fee on Mina sidor, even for a contract stored with one (owner decision 2026-12-19, 9 kap. 27 § ellagen)', async () => {
+  rows.list = [{ ...base, binding_months: 12, invoice_fee_sek: 19 } as typeof base]
+  const html = await render()
+  expect(html).toContain('Månadsavgift')
+  expect(html).not.toContain('Fakturaavgift')
+})

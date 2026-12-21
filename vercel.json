@@ -144,6 +144,10 @@
     {
       "path": "/api/cron/customers/poa-signing-link-follow-up",
       "schedule": "23 * * * *"
+    },
+    {
+      "path": "/api/cron/contracts/renewal-notices",
+      "schedule": "39 5 * * *"
     }
   ]
 }

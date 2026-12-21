@@ -105,13 +105,16 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/billing/settings': { kind: 'requirement', via: 'requireAnyPermissionServer', requirement: { anyOf: ['billing_underlay.read', 'billing.settings.manage'] } },
   '/admin/companies': platform,
   '/admin/company-settings': pageKey('company.settings'),
+  '/admin/company-settings/avtalsmallar': pageKey('company.settings'),
   '/admin/contracts': anyOf('contracts.read'),
   '/admin/contracts/villkorsandring': pageKey('contracts.catalog'),
+  '/admin/contracts/forlangningar': pageKey('contracts.catalog'),
   '/admin/customer-cases': pageKey('support.cases'),
   '/admin/customer-info-requests': pageKey('customer.info_requests'),
   '/admin/customer-login': pageKey('company.settings'),
   '/admin/customers': pageKey('customers.list'),
   '/admin/customers/intake': pageKey('customers.intake'),
+  '/admin/customers/match-reviews': pageKey('customers.list'),
   '/admin/data-quality': pageKey('operations.integrity'),
   '/admin/ediel': platform,
   '/admin/ediel/actors': platform,
@@ -310,14 +313,17 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/billing/settings': row('x x x x x x . x . . x x x . . x'),
   '/admin/companies': row('. . . . . . . . . . . . . . . x'),
   '/admin/company-settings': row('x x . . x . x . . . x . x x . x'),
+  '/admin/company-settings/avtalsmallar': row('x x . . x . x . . . x . x x . x'),
   '/admin/contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH read contracts
   '/admin/contracts/villkorsandring': row('x x . . x x x . x x x x x . . x'),
+  '/admin/contracts/forlangningar': row('x x . . x x x . x x x x x . . x'),
   '/admin/customer-cases': row('x x . . x x x . . . x . . . . x'), // B14: DC, DH answer cases
   '/admin/customer-info-requests': row('x x x x x x x x x . x x x . . x'),
   '/admin/customer-login': row('x x . . x . x . . . x . x x . x'),
   '/admin/customers': row('x x x x x x x x x . x x x . . x'),
   // H38: the page uses its page key customers.intake (customers.write); KT, PN and EF lack it.
   '/admin/customers/intake': row('x x x x x . x . . . . . . . . x'),
+  '/admin/customers/match-reviews': row('x x x x x x x x x . x x x . . x'),
   '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
@@ -414,6 +420,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'customers.list': row('x x x x x x x x x . x x x . . x'),
   'powers_of_attorney': row('x x x x x x x x x . x x x . . x'),
   'customer_applications': row('x x x x x x x x x . x x x . . x'),
+  'customer_match_reviews': row('x x x x x x x x x . x x x . . x'),
   'customers.intake': row('x x x x x . x . . . . . . . . x'),
   'info_requests': row('x x x x x x x x x . x x x . . x'),
   'facility_requests': row('x x x x x x x x . . x x x . . x'),
@@ -434,6 +441,8 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'certificate_trust': row('. . . . . . . . . . . . . . . x'),
   'certificate_crl_sources': row('. . . . . . . . . . . . . . . x'),
   'contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH
+  'contract_templates': row('x x . . x . x . . . x . x x . x'),
+  'contracts.forlangningar': row('x x . . x x x . x x x x x . . x'),
   'market_sources': row('x x . . . . . . x x . . . . . x'), // B1/B13
   'company_settings': row('x x . . x . x . . . x . x x . x'),
   'customer_login': row('x x . . x . x . . . x . x x . x'),

@@ -2,6 +2,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
+import { isVerifiedSenderRequiredError } from "@/lib/email/verifiedSenderRule";
 import { supabaseService } from "@/lib/supabase/service";
 
 /**
@@ -23,6 +24,18 @@ export const SIGNING_LINK_DRAFT_MESSAGE =
   "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.";
 export const SIGNING_LINK_SITE_REQUIRED_MESSAGE =
   'Avtalet behöver en verifierad koppling till kundens anläggning. Välj och spara anläggningen på kundkortets avtal innan signeringslänken skickas.';
+/** Owner decision 2026-12-20 ("Alla kundmejl"): customer mail only from the company's verified domain. */
+export const SIGNING_LINK_SENDER_UNVERIFIED_MESSAGE =
+  'Avtalet skapades, men signeringslänken skickas inte förrän bolagets avsändardomän är verifierad. Kundmejl skickas bara från bolagets verifierade domän. Verifiera domänen under Avsändare och F-skatt och skicka sedan länken från avtalets signeringssida.';
+export const SIGNING_LINK_SENDER_HELD_MESSAGE =
+  'Avtalet skapades. Signeringslänken väntar på att bolagets avsändardomän verifieras och skickas sedan automatiskt om länken fortfarande gäller.';
+
+/** The sender rule stopped the signing link: thrown by the sender resolution or the database guard. */
+function isSenderUnverified(error: unknown) {
+  if (isVerifiedSenderRequiredError(error)) return true;
+  const message = error instanceof Error ? error.message : typeof (error as { message?: unknown })?.message === "string" ? String((error as { message: string }).message) : "";
+  return message.includes("online_signature_tenant_legal_email_not_ready");
+}
 
 /** No customer-wide/first-site fallback: a signing request uses the contract's
  * own unambiguous site, verified inside the exact tenant and customer. */
@@ -135,6 +148,7 @@ export async function autoSendSigningLinkAfterCreate(
   deps: Partial<AutoSendSigningLinkDeps> = {},
 ): Promise<AutoSendSigningLinkResult> {
   const d = { ...defaultDeps, ...deps };
+  let recipient = "";
   try {
     const contract = await d.loadContract(input);
     if (!contract) return { status: "skipped", reason: "contract_not_found", message: null };
@@ -149,6 +163,7 @@ export async function autoSendSigningLinkAfterCreate(
     if (!email) {
       return { status: "skipped", reason: "no_email", message: SIGNING_LINK_NO_EMAIL_MESSAGE };
     }
+    recipient = email;
     if (!input.actorCanWriteContracts) {
       return { status: "skipped", reason: "not_permitted", message: SIGNING_LINK_NOT_PERMITTED_MESSAGE };
     }
@@ -173,9 +188,17 @@ export async function autoSendSigningLinkAfterCreate(
     if (delivery.deliveryStatus === 'queued' || delivery.deliveryStatus === 'processing') {
       return { status: 'queued', email, message: `Signeringslänken är köad för utskick till ${email}.` };
     }
+    // The outbox worker held the link: the company's sender was not verified at send time.
+    if (delivery.deliveryStatus === 'blocked_tenant_state') {
+      return { status: 'needs_review', email, message: SIGNING_LINK_SENDER_HELD_MESSAGE };
+    }
     return { status: 'needs_review', email,
       message: 'Avtalet skapades. Signeringslänkens leverans behöver granskas; skapa inget nytt utskick innan det befintliga utfallet har kontrollerats.' };
   } catch (error) {
+    if (isSenderUnverified(error)) {
+      // Not a failure: nothing was queued and the contract stays pending until the domain is verified.
+      return { status: "needs_review", email: recipient, message: SIGNING_LINK_SENDER_UNVERIFIED_MESSAGE };
+    }
     const message = error instanceof Error ? error.message : String(error);
     d.logError("[contracts] automatic signing link send failed", {
       companyId: input.companyId,

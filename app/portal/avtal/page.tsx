@@ -343,6 +343,19 @@ export default async function PortalContractsPage({
               <ContractStatusBadge status={contract.status} />
             </div>
 
+            {/* QB23: the archived signed contract, ended contracts included. The route
+                serves only the customer's own contract in this company after the hash
+                check, and says so in Swedish when no archive exists. */}
+            {contract.signed_at ? (
+              <a
+                href={`/portal/avtal/${encodeURIComponent(contract.id)}/pdf`}
+                download
+                className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline underline-offset-4"
+              >
+                Ladda ner avtal (PDF)
+              </a>
+            ) : null}
+
             {right ? (
               <WithdrawalSection
                 contract={contract}
@@ -372,10 +385,6 @@ export default async function PortalContractsPage({
               <div>
                 Månadsavgift:{" "}
                 <strong>{formatSek(contract.monthly_fee_sek)}</strong>
-              </div>
-              <div>
-                Fakturaavgift:{" "}
-                <strong>{formatSek(contract.invoice_fee_sek)}</strong>
               </div>
               <div>
                 Påslag:{" "}

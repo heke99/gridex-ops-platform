@@ -31,6 +31,7 @@ import type { PowerOfAttorneyRow, CustomerAuthorizationDocumentRow, CustomerBloc
 import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
+import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
 import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
@@ -45,6 +46,7 @@ import CustomerContractOfferEligibilityCard from "@/components/admin/customers/C
 import CustomerOperationsReadinessStrip from "@/components/admin/customers/CustomerOperationsReadinessStrip"
 import CustomerPortalDataChainCard from "@/components/admin/customers/CustomerPortalDataChainCard"
 import CustomerLegalReadinessCard from "@/components/admin/customers/CustomerLegalReadinessCard"
+import { uploadContractOptions } from "@/components/admin/customers/document-card/uploadContractOptions"
 import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerFacilityWorkflowCard"
 import CustomerBusinessActionsCard from "@/components/admin/customers/CustomerBusinessActionsCard"
 import CustomerAuthorizationDocumentsCard from "@/components/admin/customers/CustomerAuthorizationDocumentsCard"
@@ -75,6 +77,7 @@ import type { CustomerPageProps, CustomerWorkspaceTab, PowerOfAttorneyScopeRow }
 import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowCustomerWorkspaceTab, customerTabHref, customerTypeLabel, formatCustomerName, getBestContactEmail, getBestContactPhone, getCustomer, identityPrimaryLabel, identityPrimaryValue, identitySecondaryLabel, identitySecondaryValue, normalizeCustomerType, normalizeWorkspaceTab, statusTone } from './page.part-1'
 import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
 import { CustomerCommunicationSection } from './page.part-3'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export async function CustomerAdminDetailPage({
   params,
@@ -86,6 +89,9 @@ export async function CustomerAdminDetailPage({
   const canReadContracts = isPlatformAdmin || access.permissions.includes("contracts.read");
   const canResendCustomerEmail = isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_EMAIL_RESEND);
   const canWriteContracts = isPlatformAdmin || access.permissions.includes("contracts.write");
+  // Plan §11 decision 4: company staff with masterdata.write upload fullmakter on the card;
+  // the upload action checks the permission again in the customer's own company.
+  const canUploadAuthorizationDocuments = isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE);
 
   const { id } = await params;
   const resolvedSearchParams = await searchParams;
@@ -100,6 +106,7 @@ export async function CustomerAdminDetailPage({
     requestedTab,
     isPlatformAdmin,
     canReadContracts,
+    canUploadAuthorizationDocuments,
   )
     ? requestedTab
     : "overview";
@@ -386,7 +393,7 @@ export async function CustomerAdminDetailPage({
       ? await getCustomerAnalytics(
           customerCompanyId,
           id,
-          new Date().toISOString().slice(0, 10),
+          currentStockholmCalendarDate(),
         )
       : null;
 
@@ -713,7 +720,7 @@ export async function CustomerAdminDetailPage({
       })
     : undefined;
 
-  const workspaceGroups = (isPlatformAdmin ? platformWorkspaceGroups : tenantWorkspaceGroups)((tab) => canShowCustomerWorkspaceTab(tab, isPlatformAdmin, canReadContracts));
+  const workspaceGroups = (isPlatformAdmin ? platformWorkspaceGroups : tenantWorkspaceGroups)((tab) => canShowCustomerWorkspaceTab(tab, isPlatformAdmin, canReadContracts, canUploadAuthorizationDocuments));
   const canReadSupport = canPresentAdminLink(access, getAdminPageRequirement("support.cases"));
   const canRegisterContact = !isPlatformAdmin && canReadSupport && hasPermissionRequirement(access.permissions, { anyOf: ["cases.write"] });
   const canEditCustomer = !isPlatformAdmin && hasPermissionRequirement(access.permissions, { anyOf: ["masterdata.write"] });
@@ -917,6 +924,7 @@ export async function CustomerAdminDetailPage({
             snapshot={customerCardSnapshot}
             powersOfAttorney={poaRows as unknown as Array<Record<string, unknown>>}
             isPlatformAdmin={isPlatformAdmin}
+            canUploadPowerOfAttorney={canUploadAuthorizationDocuments}
             customerIdentity={customer.personal_number ?? customer.org_number ?? null}
           />
         </SectionAnchor>
@@ -1009,11 +1017,13 @@ export async function CustomerAdminDetailPage({
         </SectionAnchor>
       ) : null}
 
-      {isPlatformAdmin && activeTab === "authorization-documents" ? (
+      {canUploadAuthorizationDocuments && activeTab === "authorization-documents" ? (
         <SectionAnchor
           id="authorization-documents"
-          title="Fullmakt och komplett avtal"
-          description="Ladda upp dokument och begär uppgifter från nätägaren och nuvarande leverantör."
+          title={isPlatformAdmin ? "Fullmakt och komplett avtal" : "Fullmakt"}
+          description={isPlatformAdmin
+            ? "Ladda upp dokument och begär uppgifter från nätägaren och nuvarande leverantör."
+            : "Ladda upp kundens signerade fullmakt. Ett leverantörsbyte som väntar på fullmakt fortsätter automatiskt."}
         >
           <CustomerAuthorizationDocumentsCard
             customerId={id}
@@ -1021,17 +1031,21 @@ export async function CustomerAdminDetailPage({
             meteringPoints={meteringPoints}
             documents={documentRows}
             powersOfAttorney={poaRows}
+            companyStaff={!isPlatformAdmin}
+            contracts={uploadContractOptions(customerContracts as CustomerContractRow[])}
           />
-          <div className="mt-6">
-            <PowerOfAttorneyScopesSection
-              customerId={id}
-              sites={sites}
-              meteringPoints={meteringPoints}
-              contracts={customerContracts as CustomerContractRow[]}
-              powersOfAttorney={poaRows}
-              scopes={poaScopeRows}
-            />
-          </div>
+          {isPlatformAdmin ? (
+            <div className="mt-6">
+              <PowerOfAttorneyScopesSection
+                customerId={id}
+                sites={sites}
+                meteringPoints={meteringPoints}
+                contracts={customerContracts as CustomerContractRow[]}
+                powersOfAttorney={poaRows}
+                scopes={poaScopeRows}
+              />
+            </div>
+          ) : null}
         </SectionAnchor>
       ) : null}
 
@@ -1088,20 +1102,23 @@ export async function CustomerAdminDetailPage({
           title="Fakturering"
           description="Status för mätvärden, fakturaunderlag och fakturapartner."
         >
-          <CustomerBillingMeteringCard
-            customerId={id}
-            canReadBilling={canReadBilling}
-            billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
-            meterImportOutcomes={meterImportOutcomes}
-            sites={sites}
-            meteringPoints={meteringPoints}
-            gridOwners={gridOwners}
-            dataRequests={dataRequests}
-            meteringValues={meteringValues}
-            billingUnderlays={billingUnderlays}
-            outboundRequests={outboundRequests}
-            isPlatformAdmin={isPlatformAdmin}
-          />
+          <div className="space-y-6">
+            <CustomerBillingMeteringCard
+              customerId={id}
+              canReadBilling={canReadBilling}
+              billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
+              meterImportOutcomes={meterImportOutcomes}
+              sites={sites}
+              meteringPoints={meteringPoints}
+              gridOwners={gridOwners}
+              dataRequests={dataRequests}
+              meteringValues={meteringValues}
+              billingUnderlays={billingUnderlays}
+              outboundRequests={outboundRequests}
+              isPlatformAdmin={isPlatformAdmin}
+            />
+            <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
+          </div>
         </SectionAnchor>
       ) : null}
 

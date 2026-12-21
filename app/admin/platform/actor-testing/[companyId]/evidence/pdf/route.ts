@@ -1,5 +1,6 @@
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { buildActorTestingEvidencePackage, renderActorTestingEvidencePdf } from '@/lib/ediel/actorTestingEngine'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export async function GET(_request: Request, context: { params: Promise<{ compan
   const { companyId } = await context.params
   const pkg = await buildActorTestingEvidencePackage(companyId)
   const pdf = renderActorTestingEvidencePdf(pkg)
-  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${new Date().toISOString().slice(0, 10)}.pdf`
+  const filename = `actor-testing-evidence-${evidenceSlug(pkg.company.name, companyId)}-${currentStockholmCalendarDate()}.pdf`
   return new Response(toResponseBody(pdf), {
     headers: {
       'content-type': 'application/pdf',

@@ -13,6 +13,7 @@ import {
   listPriceAreas,
 } from "@/lib/masterdata/db";
 import { listContractOffers } from "@/lib/customer-contracts/db";
+import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from "@/lib/admin/actionPresentation";
@@ -126,7 +127,6 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
     variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,
     monthly_fee_sek: offer.monthly_fee_sek,
-    invoice_fee_sek: offer.invoice_fee_sek ?? null,
     start_fee_sek: offer.start_fee_sek ?? null,
     admin_fee_sek: offer.admin_fee_sek ?? null,
     break_fee_sek: offer.break_fee_sek ?? null,
@@ -135,6 +135,11 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     default_binding_months: offer.default_binding_months,
     default_notice_months: offer.default_notice_months,
     optional_fee_lines: offer.optional_fee_lines,
+    // Owner decision 2026-12-20: the offer's price or settlement per quarter-hour needs the consent.
+    quarter_hour_price_consent_required: requiresQuarterHourPriceConsent({
+      contractType: offer.contract_type,
+      pricingSnapshots: [offer.commercial_snapshot ?? null, offer.version_snapshot?.pricing_snapshot ?? null],
+    }),
   }));
 
   return (

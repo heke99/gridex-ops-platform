@@ -599,6 +599,72 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(rpcCalls.some(({ fn }) => fn === 'gridex_store_billing_underlay_batch')).toBe(false)
   })
 
+  // QB23 renewal pricing (patch 36): the audited renewal successor ends the open fixed price at
+  // the binding end; an energy-only month is split there, a period fee goes to review.
+  function seedRenewalSuccessor(successorFees: Row[]) {
+    seedEngine(true)
+    tables.customer_contracts = tables.customer_contracts.map(contract => ({
+      ...contract, contract_type: 'fixed', starts_at: '2025-09-15', confirmed_start_date: '2025-09-15', binding_months: 12,
+    }))
+    tables.customer_supply_periods = tables.customer_supply_periods.map(period => ({ ...period, start_date: '2025-09-15' }))
+    const original = {
+      ...tables.contract_price_snapshots[0], customer_id: CU, pricing_model: 'fixed', valid_from: '2025-09-15', valid_to: null,
+      source: 'signature_prepare', snapshot_json: originalPricing, base_price_components_snapshot: [], price_components_snapshot: [],
+    }
+    const successor = {
+      ...original, id: laterPriceId, source: 'contract_renewal_price_v1', snapshot_schema_version: 'gridex_contract_renewal_price_v1',
+      valid_from: '2026-09-15', valid_to: null,
+      snapshot_json: { ...originalPricing, fixed_price_ore_per_kwh: 99.5, renewal_decision_id: uuid(34), previous_price_snapshot_id: SNAP },
+      base_price_components_snapshot: [{ source_type: 'fixed', label: 'Fast pris', weight_percent: 100, fixed_price_sek_per_kwh: 0.995, price_area: 'SE3' }],
+    }
+    putFee(successor, successorFees)
+    tables.contract_price_snapshots = [original, successor]
+    tables.normalized_metering_values = [
+      { ...meteringValue, period_end: cutover, quantity_kwh: '336' },
+      { ...meteringValue, id: uuid(33), period_start: cutover, quantity_kwh: '384' },
+    ]
+    return { original, successor }
+  }
+
+  it('QB23: splits an energy-only month at the binding end onto the renewal successor, original row unchanged', async () => {
+    const { original } = seedRenewalSuccessor([zeroInvoiceFee])
+    const frozen = structuredClone(original)
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    expect(result.results.flatMap(entry => entry.warnings).some(warning => warning.startsWith('fixed_price_binding_ended:'))).toBe(false)
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    const commands = store?.args.p_commands as Array<{ underlay: Row; items: Row[] }>
+    expect(commands.map(command => [command.underlay.contract_price_snapshot_id, command.underlay.billing_period_start,
+      command.underlay.billing_period_end, command.underlay.total_kwh, command.underlay.readiness_status])).toEqual([
+      [SNAP, meteringValue.period_start, cutover, '336', 'ready'],
+      [laterPriceId, cutover, meteringValue.period_end, '384', 'ready'],
+    ])
+    for (const command of commands) {
+      expect(command.underlay).toMatchObject({ billing_block_reason: 'price_timeline_invoice_review_required',
+        payload: { contract_price_timeline: { snapshotIds: [SNAP, laterPriceId] } } })
+    }
+    expect(original).toStrictEqual(frozen)
+  })
+
+  it('QB23: a renewal successor with a monthly fee keeps the straddling month under review', async () => {
+    seedRenewalSuccessor([{ ...zeroInvoiceFee, component_code: 'fixed_monthly_fee', component_type: 'fixed_monthly',
+      calculation_type: 'monthly', unit: 'sek_month', amount: 39, metadata: { lifecycle: 'monthly' } }])
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
+    expect(result.results[0].warnings).toContainEqual(expect.stringMatching(/^billing_price_version_period_charges_require_review:/))
+  })
+
+  it('QB23: a forged successor without the renewal decision is not split', async () => {
+    const { successor } = seedRenewalSuccessor([zeroInvoiceFee])
+    successor.snapshot_json = { ...successor.snapshot_json, renewal_decision_id: '' }
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
+    expect(result.results[0].warnings).toContainEqual(expect.stringMatching(/^billing_price_snapshot_segment_incomplete:/))
+  })
+
   function seedSignedFixedBaseOnly() {
     const { original, later } = seedEffectiveTimeline()
     const snapshot = original as Row

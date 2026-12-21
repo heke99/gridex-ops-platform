@@ -30,7 +30,7 @@ import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocume
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -243,6 +243,27 @@ export async function uploadCustomerIntakeDocuments(params: {
         documentType: "complete_agreement",
       },
     });
+
+    // QB23: the customer gets one copy of exactly the archived signed bytes. The
+    // key is contract + document hash, so the contract-create upload and a
+    // retried intake never send twice. A refused or failed copy is logged and
+    // can be resent from the customer card; it never fails the intake. Loaded
+    // lazily so the action facade keeps no server-only import at module load.
+    if (params.contractId) {
+      try {
+        const { sendSignedContractCopy } = await import("@/lib/customer-contracts/signedContractCopy");
+        const copy = await sendSignedContractCopy({
+          companyId: params.companyId,
+          contractId: params.contractId,
+          customerId: params.customerId,
+          source: "signed_upload",
+          actorUserId: params.actorUserId,
+        });
+        if (!copy.ok) console.error("[customer-intake] signed contract copy not sent", { contractId: params.contractId, code: copy.code });
+      } catch (error) {
+        console.error("[customer-intake] signed contract copy failed", { contractId: params.contractId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
   }
 
   if (params.gridInvoiceFile) {
@@ -802,9 +823,14 @@ export async function createCustomerGraph(
     : params.contractStatus === "draft" ? "draft" : "pending_signature";
   const contractStatus = requestedStatus;
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
-  // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
+  // G2-DYNPRIS-SAMTYCKE (owner decision 2026-12-20): an uploaded signed agreement
+  // priced or settled per quarter-hour (or hour), whatever its type, needs the
   // staff confirmation before anything is created.
-  if (hasSignedAgreement && hasContract && isDynamicPriceContract(contractType) && params.dynamicPriceConsentConfirmed !== true) {
+  const quarterHourPriceConsentRequired = requiresQuarterHourPriceConsent({
+    contractType,
+    pricingSnapshots: [offer?.commercial_snapshot ?? null, offer?.version_snapshot?.pricing_snapshot ?? null],
+  });
+  if (hasSignedAgreement && hasContract && quarterHourPriceConsentRequired && params.dynamicPriceConsentConfirmed !== true) {
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
   const signedScopes = params.signedPowerOfAttorneyFile
@@ -1104,6 +1130,7 @@ export async function createCustomerGraph(
     companyId: params.companyId,
     customerId: result.customer_id,
     siteId: result.site_id,
+    contractId: result.contract_id,
     actorUserId: params.actorUserId,
   });
 

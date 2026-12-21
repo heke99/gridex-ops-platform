@@ -14,6 +14,7 @@ import { getActorTestingSummary, getActorTestingStatusLabel, getProductionReadin
 import { loadTenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
 import { getCompanyActorConfiguration, type CompanyActorConfiguration, type EdielConfigRow } from '@/lib/ediel/companyActorConfiguration'
 import { CopyButton, CopyDnsRecordsButton } from '@/components/admin/email/CopyButtons'
+import VerifiedSenderRequiredBanner from '@/components/admin/email/VerifiedSenderRequiredBanner'
 import { getCompanyEmailSettings, getEffectiveSender, type CompanyEmailSettings } from '@/lib/email/companyEmailSettings'
 import { getCompanyDnsRecords, type CompanyEmailDnsRecord } from '@/lib/email/dnsRecords'
 import { getEmailEventRules, type EmailEventRule } from '@/lib/email/emailEvents'
@@ -32,7 +33,6 @@ import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './com
 import {
   checkCompanyDomainVerificationAction,
   resetEmailTemplateAction,
-  saveCompanyEmailSettingsAction,
   seedDefaultCompanyEmailAction,
   sendCompanyTestEmailAction,
   startCompanyDomainVerificationAction,
@@ -1141,11 +1141,12 @@ function CompanyEmailSection({
 
   return (
     <section id="email" className="space-y-5">
+      <VerifiedSenderRequiredBanner companyId={company.id} verificationHref="#email-domänverifiering" />
       <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
         <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-900">E-post</p>
         <h2 className="mt-2 text-2xl font-black text-slate-950">E-postinställningar för elbolag</h2>
         {effectiveSender ? <p className="mt-2 text-sm font-semibold leading-6 text-emerald-900">
-          Aktiv avsändare: {effectiveSender.from}. Reply-to: {effectiveSender.replyTo ?? 'saknas'}. Sender mode: {effectiveSender.mode === 'verified_domain' ? 'Verifierad domän' : 'Fallback via plattformens avsändare'}.
+          Aktiv avsändare: {effectiveSender.from}. Reply-to: {effectiveSender.replyTo ?? 'saknas'}. Sender mode: {effectiveSender.mode === 'verified_domain' ? 'Verifierad domän' : 'Ej verifierad – kundmejl väntar tills domänen är verifierad'}.
         </p> : <p className="mt-2 text-sm font-semibold text-red-900">Avsändaren är inte konfigurerad för utskick. Aktivera en tillåten avsändare eller verifiera bolagets domän.</p>}
         {effectiveSender?.sendReady === false ? (
           <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-900">
@@ -1167,15 +1168,15 @@ function CompanyEmailSection({
 
       <section id="email-avsändare" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 className="text-lg font-black text-slate-950">1. Avsändare</h3>
-        <form action={saveCompanyEmailSettingsAction} className="mt-5 grid gap-4 md:grid-cols-2">
-          <input type="hidden" name="company_id" value={company.id} />
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarnamn</span><input name="sender_name" defaultValue={settings?.sender_name ?? company.name} required className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Avsändarmail</span><input name="sender_email" type="email" defaultValue={settings?.sender_email ?? ''} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Reply-to</span><input name="reply_to_email" type="email" defaultValue={settings?.reply_to_email ?? ''} placeholder="kontakt@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1"><span className="text-xs font-bold text-slate-700">Kontaktmail för kundkommunikation</span><input name="support_email" type="email" defaultValue={settings?.support_email ?? company.primary_contact_email ?? ''} className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <label className="grid gap-1 md:col-span-2"><span className="text-xs font-bold text-slate-700">Domän</span><input name="domain" defaultValue={settings?.domain ?? ''} placeholder="bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3" /></label>
-          <div className="md:col-span-2"><button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Spara</button></div>
-        </form>
+        <p className="mt-3 text-sm font-semibold leading-6 text-slate-700">
+          Avsändarnamn, avsändaradress, svarsadress och domän ändras på sidan Avsändare och F-skatt. Sidan gäller det bolag som är valt i bolagsväljaren.
+        </p>
+        <p className="mt-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm font-semibold text-sky-950">
+          Tills domänen är verifierad skickas inga kundmejl, inte heller juridiska. De väntar och skickas från bolagets avsändare när domänen är verifierad.
+        </p>
+        <Link href="/admin/company-settings/avsandare-och-f-skatt" className="mt-4 inline-flex rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">
+          Öppna Avsändare och F-skatt
+        </Link>
       </section>
 
       <section id="email-domänverifiering" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1188,7 +1189,7 @@ function CompanyEmailSection({
         <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
           {settingStatus === 'verified'
             ? 'Domänen är verifierad för sändning. Juridiskt viktiga utskick skickas från bolagets egen avsändare.'
-            : 'Domänen är inte verifierad för sändning ännu. Juridiska och kritiska kundmail blockeras tills bolagets domän är verifierad. Icke-kritiska testutskick kan använda plattformens fallback-avsändare om den är konfigurerad och tillåten.'}
+            : 'Domänen är inte verifierad för sändning ännu. Inga kundmejl skickas förrän bolagets domän är verifierad; de väntar och skickas när domänen är verifierad. Plattformens avsändare används bara för interna testutskick.'}
         </p>
         {notes.length > 0 ? (
           <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950">
@@ -1228,7 +1229,7 @@ function CompanyEmailSection({
 
       <section id="email-testmail" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <h3 className="text-lg font-black text-slate-950">4. Testmail</h3>
-        {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens fallback-avsändare eftersom bolagets domän inte är verifierad.</p> : null}
+        {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens avsändare eftersom bolagets domän inte är verifierad. Kundmejl väntar tills domänen är verifierad.</p> : null}
         <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
           <input type="hidden" name="company_id" value={company.id} />
           <input name="to" type="email" required placeholder="namn@exempel.se" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
@@ -1583,7 +1584,7 @@ export default async function CompanyDetailPage({
           </div>
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
             <p>Avsändare: {tenantEventMailReadiness?.sender_name ?? company.name} &lt;{tenantEventMailReadiness?.sender_email ?? 'saknas'}&gt;</p>
-            <p>Status: {tenantEventMailReadiness?.sender_verification_status ?? 'saknas'} · fallback {tenantEventMailReadiness?.fallback_allowed ? 'tillåten' : 'ej tillåten'}</p>
+            <p>Status: {tenantEventMailReadiness?.sender_verification_status ?? 'saknas'} · plattformsavsändare för interna utskick {tenantEventMailReadiness?.fallback_allowed ? 'tillåten' : 'ej tillåten'} (gäller aldrig kundmejl)</p>
             {(tenantEventMailReadiness?.blockers ?? []).length > 0 ? <p className="mt-2 text-red-700">Blockerare: {(tenantEventMailReadiness?.blockers ?? []).join(', ')}</p> : <p className="mt-2 text-emerald-800">Mail-readiness ser klar ut.</p>}
           </div>
         </section>

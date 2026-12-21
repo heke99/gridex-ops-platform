@@ -1,6 +1,7 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
   ContractOfferRow,
@@ -184,7 +185,7 @@ function CampaignVersionFields({
   return (
     <SectionCard
       title="Kampanj och prisversion"
-      description={readOnly ? "Kampanj- och versionsuppgifter kommer från avtalsmallen. Byt mall för att ändra dem." : "Här kopplas avtalet till kampanj, prisversion och villkor så att kundkort och fakturering använder rätt underlag."}
+      description={readOnly ? "Kampanj- och versionsuppgifter kommer från avtalsmallen. Byt mall för att ändra dem." : "Kampanjnamn, kampanjkod och kampanjversion märker avtalets rabatt och syns på rabattraden på fakturan. De ändrar inte priset: rabatten och hur många månader den gäller anges under Tillägg, rabatter och moms. Prisversion och villkorsversion är referenser."}
     >
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Kampanjnamn">
@@ -296,6 +297,24 @@ function ExtraPriceFields({ contract }: { contract?: CustomerContractRow }) {
             <option value="ore_per_kwh">öre/kWh</option>
             <option value="percent">Procent</option>
           </select>
+        </Field>
+
+        <Field label="Rabattens längd (hela månader)">
+          <input
+            name="discount_months"
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            readOnly={readOnly || Boolean(contract && usesAtomicUnsignedEdit(contract))}
+            defaultValue={(contract as { discount_months?: number | null } | undefined)?.discount_months ?? ""}
+            placeholder="Ex. 12"
+            aria-describedby="discount-months-help"
+            className={inputClassName()}
+          />
+          <span id="discount-months-help" className="mt-1 block text-xs text-slate-600">
+            Krävs när avtalet har rabatt. Räknas i hela fakturamånader från leveransstart.
+          </span>
         </Field>
 
         <Field label="Startavgift (SEK)">
@@ -426,7 +445,12 @@ function LifecycleSummaryBox({ contract }: { contract: CustomerContractRow }) {
   return (
     <div className="rounded-2xl bg-white px-4 py-3 text-xs text-slate-700 ">
       <div>Bindningstid: {contract.binding_months ?? "—"} mån</div>
-      <div>Uppsägningstid: {contract.notice_months ?? "—"} mån</div>
+      <div>
+        Uppsägningstid:{" "}
+        {contract.notice_days != null
+          ? `${contract.notice_days} dagar`
+          : `${contract.notice_months ?? "—"} mån`}
+      </div>
       <div>
         Nuvarande avtalsperiod: {formatDateOnly(lifecycle.currentTermStart)} →{" "}
         {formatDateOnly(lifecycle.currentTermEnd)}
@@ -666,6 +690,18 @@ function CoreContractFields({
             className={inputClassName()}
           />
         </Field>
+
+        <Field label="Uppsägningstid (dagar, ersätter månader)">
+          <input
+            name="notice_days"
+            type="number"
+            min={0}
+            max={3650}
+            step={1}
+            defaultValue={contract.notice_days ?? ""}
+            className={inputClassName()}
+          />
+        </Field>
       </div>
     </SectionCard>
   );
@@ -712,14 +748,6 @@ function PriceFields({ contract }: { contract: CustomerContractRow }) {
           />
         </Field>
 
-        <Field label="Fakturaavgift (SEK/faktura)">
-          <input
-            readOnly={readOnly}
-            name="invoice_fee_sek"
-            defaultValue={contract.invoice_fee_sek ?? ""}
-            className={inputClassName()}
-          />
-        </Field>
       </div>
     </SectionCard>
   );
@@ -775,7 +803,8 @@ function ManualCoreFields({
           >
             <option value="fixed">Fast</option>
             <option value="variable_monthly">Rörlig månad</option>
-            <option value="variable_hourly">Rörlig tim</option>
+            <option value="variable_hourly">Timpris (rörlig tim)</option>
+            <option value="variable_quarterly">Kvartspris (rörlig kvart)</option>
             <option value="portfolio">Portfölj</option>
             <option value="mixed">Mix</option>
           </select>
@@ -795,6 +824,17 @@ function ManualCoreFields({
 
         <Field label="Uppsägningstid (mån)">
           <input name="notice_months" className={inputClassName()} />
+        </Field>
+
+        <Field label="Uppsägningstid (dagar, ersätter månader)">
+          <input
+            name="notice_days"
+            type="number"
+            min={0}
+            max={3650}
+            step={1}
+            className={inputClassName()}
+          />
         </Field>
       </div>
     </SectionCard>
@@ -821,9 +861,6 @@ function ManualPriceFields() {
           <input name="monthly_fee_sek" className={inputClassName()} />
         </Field>
 
-        <Field label="Fakturaavgift (SEK/faktura)">
-          <input name="invoice_fee_sek" className={inputClassName()} />
-        </Field>
       </div>
     </SectionCard>
   );
@@ -1016,7 +1053,6 @@ export function CreateFromOfferForm({
         <div>Prisversion: {offer.price_version ?? "—"}</div>
         <div>Villkor: {offer.terms_version ?? "—"}</div>
         <div>Månadsavgift: {offer.monthly_fee_sek ?? "—"} SEK</div>
-        <div>Fakturaavgift: {offer.invoice_fee_sek ?? "—"} SEK/faktura</div>
         <div>Fast pris: {offer.fixed_price_ore_per_kwh ?? "—"} öre/kWh</div>
         <div>Påslag: {offer.spot_markup_ore_per_kwh ?? "—"} öre/kWh</div>
         <div>
@@ -1116,7 +1152,15 @@ export function CreateFromOfferForm({
 
         <SectionCard title="Grunduppgifter">
           <div className="grid gap-4 md:grid-cols-2">
-            <SigningMethodFieldset contractType={offer.contract_type} />
+            <SigningMethodFieldset
+              contractType={offer.contract_type}
+              offerFieldName="contract_offer_id"
+              // Owner decision 2026-12-20: the offer's price or settlement per quarter-hour needs the consent.
+              offerPriceConsent={{ [offer.id]: requiresQuarterHourPriceConsent({
+                contractType: offer.contract_type,
+                pricingSnapshots: [offer.commercial_snapshot ?? null, offer.version_snapshot?.pricing_snapshot ?? null],
+              }) }}
+            />
 
             <Field label="Anläggning">
               <select
@@ -1190,14 +1234,72 @@ export function CreateFromOfferForm({
   );
 }
 
+type PortfolioOption = { id: string; label: string };
+
+// Avtalsmallar step D: the shares of a mixed or portfolio contract. The server derives the
+// variable (spot) share as the rest and checks the portfolio belongs to the company
+// (lib/customer-contracts/documentFields.parseContractMixShares).
+function ManualMixFields({ portfolioOptions }: { portfolioOptions: PortfolioOption[] }) {
+  return (
+    <SectionCard
+      title="Mix och portfölj"
+      description="Fylls bara i för avtalstyp Mix eller Portfölj. Den rörliga andelen är det som återstår upp till 100 procent. Ett portföljavtal är 100 procent förvaltat."
+    >
+      <div className="grid gap-4 md:grid-cols-3">
+        <Field label="Fast andel (%)">
+          <input name="fixed_share_percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder="0" className={inputClassName()} />
+        </Field>
+        <Field label="Förvaltad andel (%)">
+          <input name="managed_share_percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder="0" className={inputClassName()} />
+        </Field>
+        <Field label="Portfölj">
+          <select name="portfolio_id" defaultValue="" className={inputClassName()}>
+            <option value="">{portfolioOptions.length ? "Välj portfölj" : "Bolaget har ingen aktiv portfölj"}</option>
+            {portfolioOptions.map((portfolio) => (
+              <option key={portfolio.id} value={portfolio.id}>
+                {portfolio.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+    </SectionCard>
+  );
+}
+
+// Owner decision (avtalsmallar section 6): a business contract names its representative;
+// the personal number is optional and there is no BankID or ID check.
+function BusinessRepresentativeFields() {
+  return (
+    <SectionCard
+      title="Företrädare"
+      description="Den som tecknar avtalet för företaget. Namnet krävs innan avtalet skickas. Personnumret är frivilligt. Ingen BankID- eller ID-kontroll görs."
+    >
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label="Företrädarens namn">
+          <input name="business_representative_name" autoComplete="off" maxLength={200} className={inputClassName()} />
+        </Field>
+        <Field label="Företrädarens personnummer (frivilligt)">
+          <input name="business_representative_personal_number" autoComplete="off" inputMode="numeric" placeholder="ÅÅÅÅMMDD-NNNN" className={inputClassName()} />
+        </Field>
+      </div>
+    </SectionCard>
+  );
+}
+
 export function CreateManualContractForm({
   customerId,
   siteOptions,
   meteringPointOptions,
+  customerKind = null,
+  portfolioOptions = [],
 }: {
   customerId: string;
   siteOptions: SiteOption[];
   meteringPointOptions: MeteringPointOption[];
+  /** Avtalsmallar step D: business customers get the representative fields. */
+  customerKind?: "private" | "business" | null;
+  portfolioOptions?: PortfolioOption[];
 }) {
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm ">
@@ -1214,7 +1316,9 @@ export function CreateManualContractForm({
         />
         <CampaignVersionFields />
         <ManualPriceFields />
+        <ManualMixFields portfolioOptions={portfolioOptions} />
         <ExtraPriceFields />
+        {customerKind === "business" ? <BusinessRepresentativeFields /> : null}
         <TerminationFields />
         <AutoRenewFields />
 
@@ -1241,7 +1345,12 @@ export function CreateManualContractForm({
 
 // Required staff choice of how a new contract is signed. The server validates
 // the choice, the PDF and the date (resolveContractSigningChoice).
-function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?: string | null; typeFieldNames?: string[] }) {
+function SigningMethodFieldset({ contractType, typeFieldNames, offerFieldName, offerPriceConsent }: {
+  contractType?: string | null;
+  typeFieldNames?: string[];
+  offerFieldName?: string;
+  offerPriceConsent?: Record<string, boolean>;
+}) {
   const today = todayInStockholm();
   return (
     <fieldset className="space-y-2 text-sm md:col-span-2">
@@ -1266,7 +1375,7 @@ function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?
           <span className="text-slate-700">Signeringsdatum</span>
           <input type="date" name="signed_date" defaultValue={today} max={today} className={inputClassName()} />
         </label>
-        <DynamicPriceConsentField name="dynamic_price_consent" contractType={contractType} typeFieldNames={typeFieldNames} />
+        <DynamicPriceConsentField name="dynamic_price_consent" contractType={contractType} typeFieldNames={typeFieldNames} offerFieldName={offerFieldName} offerPriceConsent={offerPriceConsent} />
         <p className="text-xs text-slate-600 md:col-span-2">
           Fil och datum krävs endast när kunden redan har signerat. &quot;Skicka avtal för signering&quot; skickar signeringslänken automatiskt till kundens e-post.
         </p>

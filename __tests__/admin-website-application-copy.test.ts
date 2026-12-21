@@ -208,3 +208,11 @@ it.each([false, true])('keeps raw application payloads restricted to platform=%s
     expect(text).not.toContain('internal-contract-id')
   }
 })
+
+it('links a duplicate review to Kontrollera kund instead of sending staff to support', async () => {
+  io.item = application({ source_table: 'external_contract_intakes', customer_match_review_case_id: 'synthetic-case' } as Partial<WebsiteApplicationAdminRow>)
+  const html = renderToStaticMarkup(await ApplicationDetailPage({ params: Promise.resolve({ id: io.item.id }) }))
+  expect(html.match(/href="\/admin\/customers\/match-reviews#arende-synthetic-case"/g)?.length).toBeGreaterThanOrEqual(1)
+  expect(visibleText(html)).toContain('Kontrollera kund')
+  expect(visibleText(html)).not.toContain('kontakta supporten')
+})

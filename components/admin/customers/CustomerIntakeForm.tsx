@@ -42,12 +42,13 @@ type ContractOfferOption = {
   spot_markup_ore_per_kwh: number | null;
   variable_fee_ore_per_kwh: number | null;
   monthly_fee_sek: number | null;
-  invoice_fee_sek: number | null;
   start_fee_sek: number | null;
   admin_fee_sek: number | null;
   break_fee_sek: number | null;
   green_fee_mode: "none" | "sek_month" | "ore_per_kwh";
   green_fee_value: number | null;
+  /** Owner decision 2026-12-20: the offer is priced or settled per quarter-hour (or hour). */
+  quarter_hour_price_consent_required?: boolean;
   default_binding_months: number | null;
   default_notice_months: number | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
@@ -106,11 +107,13 @@ const SIGNING_METHOD_HINTS: Record<(typeof SIGNING_METHOD_ORDER)[number], string
 function ContractSigningMethodFields({
   state,
   offerTypes,
+  offerPriceConsent,
   customerEmail,
   canUploadSigned,
 }: {
   state: IntakeActionState;
   offerTypes: Record<string, string>;
+  offerPriceConsent?: Record<string, boolean>;
   customerEmail: string;
   canUploadSigned: boolean;
 }) {
@@ -192,6 +195,7 @@ function ContractSigningMethodFields({
             typeFieldNames={["contractTypeOverride"]}
             offerFieldName="contractOfferId"
             offerTypes={offerTypes}
+            offerPriceConsent={offerPriceConsent}
             error={state.fieldErrors.dynamicPriceConsent ?? null}
           />
         </div>
@@ -220,7 +224,6 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
     ...(offer.spot_markup_ore_per_kwh !== null ? [["Påslag", formatAmount(offer.spot_markup_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
     ...(offer.variable_fee_ore_per_kwh !== null ? [["Rörlig avgift", formatAmount(offer.variable_fee_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
     ["Månadsavgift", formatAmount(offer.monthly_fee_sek, "kr")],
-    ["Fakturaavgift", formatAmount(offer.invoice_fee_sek, "kr/faktura")],
     ["Bindningstid", offer.default_binding_months !== null ? `${offer.default_binding_months} mån` : "Ingen"],
     ["Uppsägningstid", offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–"],
   ];
@@ -1121,6 +1124,7 @@ export default function CustomerIntakeForm({
                 customerEmail={customerEmail}
                 canUploadSigned={nextStepAccess.canUploadSignedContract === true}
                 offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))}
+                offerPriceConsent={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.quarter_hour_price_consent_required === true]))}
               />
             </>
           ) : null}
@@ -1217,7 +1221,6 @@ export default function CustomerIntakeForm({
               <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
-              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number" placeholder="0" />
               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />

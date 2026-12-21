@@ -24,6 +24,7 @@ import {
 } from "@/lib/customer-contracts/signingMethod"
 
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
+import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
 import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
 
 
@@ -882,6 +883,12 @@ export function validateCreateCustomerParams(
     if (value !== null && value < 0) {
       errors[field] = `${label} kan inte vara negativ.`;
     }
+  }
+
+  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): the form no longer has an invoice fee field.
+  // Refuse a positive fee at validation, before any customer, site or contract is written.
+  if (invoiceFeeSek !== null && invoiceFeeSek > 0) {
+    errors.invoiceFeeSek = ELECTRICITY_INVOICE_FEE_FORBIDDEN;
   }
 
   if (params.consolidatedInvoice && !normalizeInvoiceDeliveryMethod(params.invoiceDeliveryMethod)) {

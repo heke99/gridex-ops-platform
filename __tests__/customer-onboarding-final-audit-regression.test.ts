@@ -73,12 +73,14 @@ function load(file: string) {
     if (name === '@/components/admin/customers/CustomerBulkImportPanel') return { default: () => React.createElement('form', { 'data-intake': 'bulk' }) }
     if (name === '@/components/admin/customers/CustomerIntakeWorkspace') return { default: ({ manual, bulk }: { manual: React.ReactNode; bulk: React.ReactNode }) => React.createElement('section', null, manual, bulk) }
     if (name === '@/lib/masterdata/db') return { listElectricitySuppliers: async () => [], listGridOwners: async () => [], listPriceAreas: async () => [] }
-    if (name === '@/lib/customer-contracts/db') return { listContractOffers: async () => [] }
+    if (name === '@/lib/customer-contracts/db') return { listContractOffers: async () => [], getCustomerContractById: async () => ({ id: 'contract-a', customer_id: 'customer-a' }) }
     if (name === '@/lib/ediel/platformGoLive') return { getCompanyGoLiveSetupSummary: async () => null }
     if (name === '@/lib/customer-contracts/signingMethod') return load('lib/customer-contracts/signingMethod.ts')
     if (name === './CustomerActionsMenu') return { default: ({ children }: { children: React.ReactNode }) => children }
     if (name === '@/components/admin/customers/CustomerIntakeEnhancer') return { default: () => null }
     if (name === '@/components/admin/customers/DynamicPriceConsentField') return { DynamicPriceConsentField: () => null }
+    // Patch 24: the intake page marks offers that need the quarter-hour price consent.
+    if (name === '@/lib/pricing/quarterHourPriceConsent') return { requiresQuarterHourPriceConsent: () => false }
     if (name === '@/app/admin/customers/actions') return { createCustomerAction: inertAction }
     if (name === '@/app/admin/customers/[id]/actions') return { createCustomerDataRequestPackageAction: inertAction }
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
@@ -86,6 +88,10 @@ function load(file: string) {
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/components/admin/customers/PoaValidityFields') return { default: () => null }
     if (name === '@/lib/time/stockholm') return { currentStockholmCalendarDate: () => '2026-12-19' }
+    // A contract without a published contract template (plan 20261219 avtalsmallar, step C; patch 31).
+    if (name === '@/lib/customer-contracts/contractTemplateStaff') return { loadContractTemplateStaffView: async () => ({ status: 'no_template' }) }
+    if (name === '@/components/admin/customers/contracts/ContractTemplateSendPanel') return { ContractTemplateSendPanel: () => null }
+    if (name === '@/components/admin/customers/contracts/ContractSendFacilityFields') return { ContractSendFacilityFields: () => null }
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })

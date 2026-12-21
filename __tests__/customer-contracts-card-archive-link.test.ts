@@ -23,6 +23,9 @@ const href = (documentId: string) => `/api/admin/customer-contract-documents/${d
 let documents: CustomerContractDocumentRow[]
 let signedHash: string | null
 let withdrawalDeadlineAt: string | null = null
+let contractStatus = 'signed'
+const poaCalls: Array<[string, string, string[]]> = []
+let poaRows: Map<string, Array<{ id: string; reference: string | null; status: string | null; signedAt: string | null }>> | 'error' = new Map()
 const MAX_POSTGREST_ROWS = 1000
 const documentPageSizes: number[] = []
 const download = vi.fn(async (path: string) => {
@@ -41,7 +44,7 @@ vi.mock('@/lib/customer-contracts/db', () => ({
     expect([scope.companyId, customerId]).toEqual([ids.company, ids.customer])
     return [{
       id: ids.contract, company_id: ids.company, customer_id: ids.customer,
-      site_id: ids.site, metering_point_id: ids.meter, status: 'signed',
+      site_id: ids.site, metering_point_id: ids.meter, status: contractStatus,
       contract_name: 'Syntetiskt avtal', signed_at: signedAt, starts_at: marketStart,
       document_sha256: signedHash, withdrawal_deadline_at: withdrawalDeadlineAt,
     }]
@@ -52,7 +55,24 @@ vi.mock('@/lib/masterdata/db', () => ({
   listMeteringPointsBySiteIds: async () => [{ id: ids.meter, site_id: ids.site, meter_point_id: 'Syntetisk mätpunkt' }],
 }))
 vi.mock('@/lib/operations/db', () => ({ listSupplierSwitchRequestsByCustomerId: async () => [] }))
+// QB23: the fullmakt PDFs per contract and the "Skicka kopia till kunden" form.
+vi.mock('@/lib/customer-contracts/signedContractAccess', () => ({
+  listContractPowerOfAttorneyDocuments: async (companyId: string, customerId: string, contractIds: string[]) => {
+    poaCalls.push([companyId, customerId, contractIds])
+    if (poaRows === 'error') throw new Error('poa read failed')
+    return poaRows
+  },
+}))
+vi.mock('@/components/admin/customers/contracts/SendSignedContractCopyForm', () => ({
+  default: ({ customerId, contractId, requestKey }: { customerId: string; contractId: string; requestKey: string }) =>
+    `[send-copy customer=${customerId} contract=${contractId} key=${requestKey}]`,
+}))
 vi.mock('@/components/admin/customers/CustomerContractCreatePanel', () => ({ default: () => null }))
+// Patch 28: staff who may change contracts also load the manual form options (portfolios).
+vi.mock('@/lib/customer-contracts/documentFields', async (load) => ({
+  ...await load<typeof import('@/lib/customer-contracts/documentFields')>(),
+  loadManualContractFormOptions: async () => ({ customerKind: null, portfolioOptions: [] }),
+}))
 vi.mock('@/components/admin/customers/contracts/ContractForms', () => ({
   CreateFromOfferForm: () => null, CreateManualContractForm: () => null, EditContractForm: () => null,
 }))
@@ -154,6 +174,8 @@ async function card() {
   const html = renderToStaticMarkup(await CustomerContractsCard({ companyId: ids.company, customerId: ids.customer }))
   expect(html).toContain('Syntetisk anläggning')
   expect(html).toContain('Syntetiskt avtal')
+  // Owner decision 2026-12-19 (9 kap. 27 § ellagen): the contract card shows no invoice fee.
+  expect(html).not.toContain('kr/faktura')
   return html
 }
 
@@ -164,6 +186,9 @@ function archiveLinks(html: string) {
 beforeEach(() => {
   signedHash = digest(signedPdf)
   withdrawalDeadlineAt = null
+  contractStatus = 'signed'
+  poaCalls.length = 0
+  poaRows = new Map()
   documents = [archive(ids.original, originalPdf, '2026-11-01T13:00:00Z'), archive(ids.bound, signedPdf, signedAt)]
   download.mockClear()
   documentPageSizes.length = 0
@@ -238,5 +263,57 @@ describe('signed contract PDF in Staff customer history', () => {
     const html = await card()
     expect(html).toContain('Ångerfrist t.o.m.: 2026-11-09')
     expect(html).not.toContain('2026-11-07')
+  })
+})
+
+// QB23 (avtalsmallar-plan avsnitt 7): every contract, ended ones included,
+// shows "Signerat avtal (PDF)" and the fullmakt PDF archived for it; staff
+// who may change contracts can send the customer a copy of the archived bytes.
+describe('signed contract access on the customer card', () => {
+  const poaHref = (id: string) => `/api/admin/powers-of-attorney/${id}/document?download=1`
+  const fullmakt = { id: '95050000-0000-4000-8000-000000000008', reference: 'POA-1', status: 'signed', signedAt: signedAt }
+  const editable = async () => renderToStaticMarkup(await CustomerContractsCard({ companyId: ids.company, customerId: ids.customer, canEdit: true }))
+
+  it('labels the archived contract "Signerat avtal (PDF)" and links the contract\'s fullmakt PDF, for an ended contract too', async () => {
+    contractStatus = 'terminated'
+    poaRows = new Map([[ids.contract, [fullmakt]]])
+    const html = await card()
+    expect(html).toContain(`href="${href(ids.bound)}"`)
+    expect(html).toContain('Signerat avtal (PDF)</a>')
+    expect(html).toContain(`href="${poaHref(fullmakt.id).replace('&', '&amp;')}"`)
+    expect(html).toContain('Fullmakt (PDF)</a>')
+    expect(poaCalls).toEqual([[ids.company, ids.customer, [ids.contract]]])
+  })
+
+  it('names each fullmakt by reference when a contract has more than one', async () => {
+    poaRows = new Map([[ids.contract, [fullmakt, { ...fullmakt, id: '95050000-0000-4000-8000-000000000009', reference: 'POA-2' }]]])
+    const html = await card()
+    expect(html).toContain('Fullmakt (PDF) POA-1</a>')
+    expect(html).toContain('Fullmakt (PDF) POA-2</a>')
+  })
+
+  it('shows the send-copy form only to staff who may change contracts, with a fresh request key per render', async () => {
+    expect(await card()).not.toContain('[send-copy')
+    const first = (await editable()).match(/\[send-copy customer=([^ ]+) contract=([^ ]+) key=([0-9a-f-]{36})\]/)
+    const second = (await editable()).match(/key=([0-9a-f-]{36})\]/)
+    expect(first?.slice(1, 3)).toEqual([ids.customer, ids.contract])
+    expect(first?.[3]).not.toBe(second?.[1])
+  })
+
+  it('offers no copy without the archive bound to the contract hash (missing archive or legacy contract)', async () => {
+    documents = documents.filter((document) => document.id !== ids.bound)
+    expect(await editable()).not.toContain('[send-copy')
+    documents = [archive(ids.original, originalPdf, '2026-11-01T13:00:00Z')]
+    signedHash = null
+    const legacy = await editable()
+    expect(legacy).toContain(`href="${href(ids.original)}"`)
+    expect(legacy).not.toContain('[send-copy')
+  })
+
+  it('keeps the card when the fullmakt read fails and says so', async () => {
+    poaRows = 'error'
+    const html = await card()
+    expect(html).toContain(`href="${href(ids.bound)}"`)
+    expect(html).toContain('Fullmakts-PDF kunde inte hämtas.')
   })
 })

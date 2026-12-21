@@ -210,6 +210,16 @@ export type CustomerPortalContractRow = {
   created_at: string
   /** Ångerfristens sista tidpunkt, satt vid signering (G2-ANGERFUNKTION). */
   withdrawal_deadline_at?: string | null
+  /** QB22: the supply start the binding runs from (contractCommitment → contractBindingEndsOn). */
+  binding_start_basis?: string | null
+  actual_start_date?: string | null
+  actual_start_at?: string | null
+  confirmed_start_date?: string | null
+  confirmed_start_at?: string | null
+  grid_owner_confirmed_start_at?: string | null
+  ediel_confirmed_start_at?: string | null
+  expected_start_at?: string | null
+  requested_start_date?: string | null
 }
 
 export type CustomerPortalCaseRow = {

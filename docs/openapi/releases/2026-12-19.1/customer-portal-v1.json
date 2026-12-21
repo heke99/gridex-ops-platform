@@ -17679,10 +17679,11 @@
               "type": "string",
               "enum": [
                 "supplier_switch",
-                "facility_information_lookup"
+                "facility_information_lookup",
+                "move_out"
               ]
             },
-            "description": "Present only on a signed power of attorney: the signed scopes."
+            "description": "Present only on a signed power of attorney: the signed scopes. move_out is an additive value (move-out fullmakt); clients must ignore unknown values."
           },
           "status": {
             "type": [

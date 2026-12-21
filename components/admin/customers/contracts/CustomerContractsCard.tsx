@@ -1,4 +1,5 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
+import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 
 const CONTRACT_EVENT_LABELS: Record<string, string> = {
@@ -24,6 +25,9 @@ import {
 } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { listCustomerContractDocuments } from '@/lib/customer-contracts/documents'
+import { loadManualContractFormOptions } from '@/lib/customer-contracts/documentFields'
+import { listContractPowerOfAttorneyDocuments, type ContractPowerOfAttorneyDocument } from '@/lib/customer-contracts/signedContractAccess'
+import SendSignedContractCopyForm from './SendSignedContractCopyForm'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import { listCustomerSitesByCustomerId, listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import { listSupplierSwitchRequestsByCustomerId } from '@/lib/operations/db'
@@ -161,7 +165,7 @@ export default async function CustomerContractsCard({
  listOutboundRequestsByCustomerId(customerId, { companyId }),
  ])
 
- const [meteringPoints, contractDocuments] = await Promise.all([
+ const [meteringPoints, contractDocuments, manualFormOptions, powerOfAttorneyDocuments] = await Promise.all([
  listMeteringPointsBySiteIds(
  supabase,
  sites.map((site) => site.id),
@@ -171,6 +175,11 @@ export default async function CustomerContractsCard({
  contracts.map((contract) => contract.id),
  { companyId },
  ),
+ canEdit ? loadManualContractFormOptions({ companyId, customerId }) : Promise.resolve({ customerKind: null, portfolioOptions: [] }),
+ // QB23: the fullmakt PDF archived for each contract, ended contracts included.
+ companyId
+ ? listContractPowerOfAttorneyDocuments(companyId, customerId, contracts.map((contract) => contract.id)).catch(() => null)
+ : Promise.resolve(new Map<string, ContractPowerOfAttorneyDocument[]>()),
  ])
  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
  const documentsByContractId = new Map(
@@ -375,6 +384,10 @@ export default async function CustomerContractsCard({
  const situation = getContractSituation(contract)
  const recommendations = getContractUiRecommendations(contract, customerId)
  const archivedDocument = documentsByContractId.get(contract.id) ?? null
+ const contractPowersOfAttorney = powerOfAttorneyDocuments?.get(contract.id) ?? []
+ // A copy needs the archive bound to the contract's own hash (no legacy fallback).
+ const copyable = Boolean(archivedDocument?.storage_path && contract.document_sha256
+ && /^[a-f0-9]{64}$/.test(contract.document_sha256) && archivedDocument.document_sha256 === contract.document_sha256)
 
  return (
  <details key={contract.id} id={`contract-${contract.id}`} className="group scroll-mt-32 p-4">
@@ -421,7 +434,6 @@ export default async function CustomerContractsCard({
  <div>Påslag: {formatNumber(contract.spot_markup_ore_per_kwh)} öre/kWh</div>
  <div>Rörlig avgift: {formatNumber(contract.variable_fee_ore_per_kwh)} öre/kWh</div>
  <div>Månadsavgift: {formatNumber(contract.monthly_fee_sek)} kr</div>
- <div>Faktura: {formatNumber(contract.invoice_fee_sek)} kr/faktura</div>
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 ">
@@ -464,23 +476,44 @@ export default async function CustomerContractsCard({
  </div>
  </div>
 
- {(contract.offer_reference || contract.signature_snapshot_sha256 || contract.withdrawal_deadline_at || contract.public_contract_offer_id || archivedDocument) ? (
+ {(contract.offer_reference || contract.signature_snapshot_sha256 || contract.withdrawal_deadline_at || contract.public_contract_offer_id || archivedDocument || contractPowersOfAttorney.length > 0) ? (
  <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-xs text-slate-700">
  <div className="flex flex-wrap items-center justify-between gap-3">
  <div className="font-semibold text-slate-900">Signeringsbevis</div>
+ <div className="flex flex-wrap items-center gap-2">
  {archivedDocument?.storage_path ? (
  <Link
  href={`/api/admin/customer-contract-documents/${archivedDocument.id}`}
+ prefetch={false}
  className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100"
  >
- Ladda ner verifierad avtals-PDF
+ Signerat avtal (PDF)
  </Link>
  ) : contract.signed_at ? (
  <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800">
  Arkiverad PDF saknas
  </span>
  ) : null}
+ {contractPowersOfAttorney.map((powerOfAttorney) => (
+ <Link
+ key={powerOfAttorney.id}
+ href={`/api/admin/powers-of-attorney/${powerOfAttorney.id}/document?download=1`}
+ prefetch={false}
+ className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100"
+ >
+ {contractPowersOfAttorney.length > 1 && powerOfAttorney.reference ? `Fullmakt (PDF) ${powerOfAttorney.reference}` : 'Fullmakt (PDF)'}
+ </Link>
+ ))}
  </div>
+ </div>
+ {powerOfAttorneyDocuments === null ? (
+ <p role="status" className="mt-2 text-amber-800">Fullmakts-PDF kunde inte hämtas. Ladda om sidan för att försöka igen.</p>
+ ) : null}
+ {canEdit && copyable ? (
+ <div className="mt-3">
+ <SendSignedContractCopyForm customerId={customerId} contractId={contract.id} requestKey={randomUUID()} />
+ </div>
+ ) : null}
  <div className="mt-2 grid gap-2 md:grid-cols-2">
  <div>Erbjudandereferens: <span className="break-all font-mono">{valueOrDash(contract.offer_reference)}</span></div>
  <div>Publicerat erbjudande: <span className="break-all font-mono">{valueOrDash(contract.public_contract_offer_id)}</span></div>
@@ -572,7 +605,7 @@ export default async function CustomerContractsCard({
  name: offer.name,
  form: <CreateFromOfferForm customerId={customerId} offer={offer} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} />,
  }))}
- manual={<CreateManualContractForm customerId={customerId} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} />}
+ manual={<CreateManualContractForm customerId={customerId} siteOptions={siteOptions} meteringPointOptions={meteringPointOptions} customerKind={manualFormOptions.customerKind} portfolioOptions={manualFormOptions.portfolioOptions} />}
  />
  </div>
  </details>

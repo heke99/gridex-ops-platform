@@ -29,6 +29,10 @@ vi.mock('@/lib/opsMaster/readiness', () => ({ getTenantWebsiteReadiness: async (
 vi.mock('@/lib/tenant/legalDefaults', () => ({ getTenantLegalDefaultStatus: async () => null }))
 vi.mock('@/lib/contracts/canonical', () => ({ getCanonicalTenantContractReadiness: async () => null, getTenantLegalProfile: async () => null }))
 vi.mock('@/app/admin/companies/[id]/TenantPlatformControls', () => ({ default: () => null }))
+// The held-mail banner is an async server component with its own behaviour test.
+vi.mock('@/components/admin/email/VerifiedSenderRequiredBanner', () => ({
+  default: ({ companyId, verificationHref }: { companyId: string; verificationHref?: string }) => `[banner ${companyId} ${verificationHref}]`,
+}))
 vi.mock('@/app/admin/companies/[id]/ediel-actions', () => ({ saveCompanyBrpAction: vi.fn(), saveCompanyEdielActorAction: vi.fn() }))
 vi.mock('@/app/admin/companies/[id]/company-profile-actions', () => ({ reviewCompanyLegalProfileAction: vi.fn(), saveCompanyProfileAction: vi.fn() }))
 vi.mock('@/app/admin/companies/[id]/email-actions', () => ({ checkCompanyDomainVerificationAction: vi.fn(), resetEmailTemplateAction: vi.fn(), saveCompanyEmailSettingsAction: vi.fn(), seedDefaultCompanyEmailAction: vi.fn(), sendCompanyTestEmailAction: vi.fn(), startCompanyDomainVerificationAction: vi.fn(), updateEmailEventRuleAction: vi.fn(), updateEmailTemplateAction: vi.fn() }))
@@ -60,8 +64,30 @@ describe('company detail reads disabled sender configuration without dispatching
     expect(html).toContain('Avsändaren är inte konfigurerad för utskick')
     expect(html).not.toContain('Testmail skickas via plattformens fallback')
     expect(html).not.toContain('Aktiv avsändare:')
-    expect(html).toContain('Avsändarnamn')
+    expect(html).toContain('href="/admin/company-settings/avsandare-och-f-skatt"')
+    expect(html).not.toContain('name="sender_email"')
     expect(ports.sender).not.toHaveBeenCalled()
+  })
+  // Owner decision 2026-12-20 ("Alla kundmejl") replaces the QB9 text: customer mail waits for the verified domain.
+  it('links to Avsändare och F-skatt and says customer mail waits until the domain is verified', async () => {
+    ports.settings.mockResolvedValue({ sender_mode: 'fallback_platform_sender', fallback_allowed: true, is_active: true, verification_status: 'pending_dns' })
+    ports.sender.mockResolvedValue({ from: 'Synthetic via plattformen <noreply@example.invalid>', senderEmail: 'noreply@example.invalid', mode: 'fallback_platform_sender', sendReady: true })
+    const html = renderToStaticMarkup(findEmail(await load())!)
+    expect(html).toContain('href="/admin/company-settings/avsandare-och-f-skatt"')
+    expect(html).toContain('Tills domänen är verifierad skickas inga kundmejl, inte heller juridiska. De väntar och skickas från bolagets avsändare när domänen är verifierad.')
+    expect(html).toContain('Inga kundmejl skickas förrän bolagets domän är verifierad')
+    expect(html).not.toContain('från plattformens avsändare med bolagets namn')
+    expect(html).not.toContain('blockeras tills bolagets domän är verifierad')
+    expect(html).not.toContain('name="sender_name"')
+  })
+  it('shows the held-mail banner for the company, linked to domain verification (2026-12-20)', async () => {
+    ports.settings.mockResolvedValue({ sender_mode: 'verified_domain', is_active: true, verification_status: 'pending_dns' })
+    ports.sender.mockResolvedValue({ from: 'Synthetic via plattformen <noreply@example.invalid>', senderEmail: 'noreply@example.invalid', mode: 'fallback', sendReady: false })
+    const html = renderToStaticMarkup(findEmail(await load())!)
+    expect(html).toContain('[banner synthetic-company #email-domänverifiering]')
+    expect(html).toContain('id="email-domänverifiering"')
+    expect(html).toContain('Inga kundmejl skickas förrän bolagets domän är verifierad')
+    expect(html).not.toContain('Fallback via plattformens avsändare')
   })
   it('preserves enabled verified sender display', async () => {
     ports.settings.mockResolvedValue({ sender_mode: 'verified_domain', is_active: true, verification_status: 'verified' })

@@ -28,6 +28,8 @@ vi.mock('@/lib/customer-contracts/signingIdentity', () => ({
   loadSigningIdentityView: vi.fn(async () => ({ maskedPersonalNumber: null, canDispute: false })),
 }))
 vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractConfirmationState: io.state }))
+// Links without a frozen contract template document (plan 20261219 avtalsmallar, step C; patch 31).
+vi.mock('@/lib/customer-contracts/signingPageContractDocument', () => ({ loadSigningPageContractDocument: async () => ({ status: 'none' }) }))
 vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
 
 import ContractSigningPage from '@/app/sign/contract/[token]/page'

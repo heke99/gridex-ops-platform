@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel";
 import AdminHeader from "@/components/admin/AdminHeader";
 import CompanyUserInviteForm from "@/components/admin/companies/CompanyUserInviteForm";
@@ -94,7 +95,18 @@ export default async function CompanySettingsPage() {
               <a href="#company-details" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Bolagsuppgifter</a>
               <a href="#company-team" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Användare</a>
               <a href="#legal-profile" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Juridisk status</a>
+              <Link href="/admin/company-settings/avsandare-och-f-skatt" className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-50">Avsändare och F-skatt</Link>
             </nav>
+            <section id="sender-and-f-tax" aria-labelledby="sender-and-f-tax-heading" className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h2 id="sender-and-f-tax-heading" className="text-lg font-semibold text-slate-950">Avsändare och F-skatt</h2>
+              <p className="mt-1 text-sm text-slate-700">
+                Bolagets egen avsändare för kundmejl, domänverifiering och uppgiften om F-skatt på fakturor.
+                Tills domänen är verifierad skickas inga kundmejl, inte heller juridiska. De väntar och skickas från bolagets avsändare när domänen är verifierad.
+              </p>
+              <Link href="/admin/company-settings/avsandare-och-f-skatt" className="mt-3 inline-flex rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
+                Öppna Avsändare och F-skatt
+              </Link>
+            </section>
               <div id="legal-profile" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status</p>
                 <h2 className="mt-1 text-base font-semibold text-slate-950">

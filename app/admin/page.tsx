@@ -12,6 +12,7 @@ import { getEdielSummary, type EdielSummary } from '@/lib/ediel/summary'
 import { getActiveEdielActorSettings } from '@/lib/ediel/config'
 import { getCompanyDashboardSummary } from '@/lib/performance/companySummaries'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -243,12 +244,11 @@ export default async function AdminDashboardPage() {
  // Keep companyId for actor/tenant-profile display; metrics use summaryCompanyId.
  const summaryCompanyId = isPlatformAdmin ? null : companyId
  const todayDate = new Date()
- const inThirtyDaysDate = new Date(todayDate)
- inThirtyDaysDate.setUTCDate(inThirtyDaysDate.getUTCDate() + 30)
  const latestMeteringSinceDate = new Date(todayDate)
  latestMeteringSinceDate.setUTCDate(latestMeteringSinceDate.getUTCDate() - 7)
- const today = todayDate.toISOString().slice(0, 10)
- const inThirtyDays = inThirtyDaysDate.toISOString().slice(0, 10)
+ // Contract last days (ends_at) are Stockholm calendar days (plan 13 row 19v).
+ const today = currentStockholmCalendarDate(todayDate)
+ const inThirtyDays = addCalendarDays(today, 30)
  const latestMeteringSince = latestMeteringSinceDate.toISOString()
  const dashboardSummary = await getCompanyDashboardSummary(supabase, summaryCompanyId)
 

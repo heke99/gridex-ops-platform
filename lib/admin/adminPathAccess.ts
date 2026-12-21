@@ -68,8 +68,15 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   // requireAdminPageAccess, then every company role is redirected to /admin.
   '/admin/company-actor-status': platform,
   '/admin/company-settings': key('company.settings'),
+  '/admin/company-settings/avsandare-och-f-skatt': key('company.settings'),
+  // Contract templates (avtalsmallar): everyone with the company settings reads; the page and
+  // the database let only the company's active owner edit and publish.
+  '/admin/company-settings/avtalsmallar': key('company.settings'),
+  '/admin/company-settings/avtalsmallar/[product]/[kind]': key('company.settings'),
   '/admin/contracts': anyOf('contracts.read'),
+  '/admin/contracts/forlangningar/priser': key('contracts.catalog'),
   '/admin/contracts/villkorsandring': key('contracts.catalog'),
+  '/admin/contracts/forlangningar': key('contracts.catalog'),
   '/admin/controltower': key('operations.control_tower'),
   '/admin/customer-applications': redirectTo('/admin/website-applications'),
   '/admin/customer-cases': key('support.cases'),
@@ -80,6 +87,10 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/customers': key('customers.list'),
   '/admin/customers/[id]': customerCard,
   // The customer layout guard also applies to every page below the card.
+  '/admin/customers/[id]/contracts/[contractId]/facility-values': {
+    kind: 'requirement',
+    requirements: [CUSTOMER_DETAIL_LAYOUT_READ, { anyOf: ['contracts.write', 'contracts.read'] }],
+  },
   '/admin/customers/[id]/contracts/[contractId]/signature': {
     kind: 'requirement',
     requirements: [CUSTOMER_DETAIL_LAYOUT_READ, { anyOf: ['contracts.write', 'contracts.read'] }],

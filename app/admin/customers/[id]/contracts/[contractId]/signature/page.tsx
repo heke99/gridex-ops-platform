@@ -14,6 +14,10 @@ import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import PoaValidityFields from '@/components/admin/customers/PoaValidityFields'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { getCustomerContractById } from '@/lib/customer-contracts/db'
+import { loadContractTemplateStaffView, type ContractTemplateStaffView } from '@/lib/customer-contracts/contractTemplateStaff'
+import { ContractTemplateSendPanel } from '@/components/admin/customers/contracts/ContractTemplateSendPanel'
+import { ContractSendFacilityFields } from '@/components/admin/customers/contracts/ContractSendFacilityFields'
 
 export const dynamic = 'force-dynamic'
 
@@ -197,6 +201,21 @@ export default async function ContractSignatureAdminPage({
     .eq('customer_contract_id', contractId).is('revoked_at', null).is('used_at', null).limit(2) : null
   const canSend = canPrepare && !previous?.error && Boolean(previous?.data && previous.data.length <= 1)
   const expectedRequestId = previous?.data?.[0]?.id
+  // The company's published contract template (plan 20261219 avtalsmallar, step C): previewed and
+  // adjusted here, frozen on the signing link by the send. Unreadable: no send (fail closed).
+  let templateView: ContractTemplateStaffView = { status: 'no_template' }
+  let templateReadFailed = false
+  if (canAttemptSend) {
+    try {
+      const fullContract = await getCustomerContractById(contractId, { companyId })
+      if (fullContract && fullContract.customer_id === customerId) templateView = await loadContractTemplateStaffView({ companyId, contract: fullContract })
+      else templateReadFailed = true
+    } catch {
+      templateReadFailed = true
+    }
+  }
+  const templateFacility = templateView.status === 'ready' || templateView.status === 'missing_values' ? templateView.facility : null
+  const templateBlocked = templateView.status === 'missing_values' && !templateView.facilityCompletableAtSend
 
   const customerName = customer.full_name ?? customer.company_name ?? customer.email ?? customer.customer_number
 
@@ -247,16 +266,26 @@ export default async function ContractSignatureAdminPage({
           {SIGNING_LINK_SITE_REQUIRED_MESSAGE}
         </div>
       ) : null}
+      <ContractTemplateSendPanel view={templateView} customerId={customerId} contractId={contractId} canWrite={canWrite} />
+      {canSend && (templateReadFailed || templateBlocked) ? (
+        <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          {templateReadFailed
+            ? 'Avtalsmallen kunde inte läsas just nu. Ladda om sidan innan du skickar signeringslänken.'
+            : 'Signeringslänken kan skickas när avtalsdokumentet ovan kan fyllas i. Komplettera uppgifterna som saknas.'}
+        </p>
+      ) : null}
       {canPrepare && !canSend ? (
         <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           Det går inte att fastställa vilken signeringslänk som kan ersättas. Kontrollera signeringshistoriken innan du fortsätter.
         </p>
       ) : null}
-      {canSend ? (
+      {canSend && (templateReadFailed || templateBlocked) ? null : canSend ? (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Skicka signeringslänk</h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Kunden får en säker engångslänk. På signeringssidan visas den frysta pris- och villkorsversionen och kunden signerar genom att trycka på en enda knapp.
+            {templateFacility
+              ? 'Kunden får en säker engångslänk. Avtalsdokumentet ovan fryses på länken när den skickas; kunden läser det, kryssar i rutorna och signerar.'
+              : 'Kunden får en säker engångslänk. På signeringssidan visas den frysta pris- och villkorsversionen och kunden signerar genom att trycka på en enda knapp.'}
           </p>
           <form action={sendContractSignatureLinkAction} className="mt-5 space-y-4">
             <input type="hidden" name="customer_id" value={customerId} />
@@ -277,6 +306,7 @@ export default async function ContractSignatureAdminPage({
               <PoaValidityFields today={currentStockholmCalendarDate()} />
               <p className="text-xs text-slate-500">Gäller fullmakten som kunden lämnar när avtalet signeras.</p>
             </div>
+            {templateFacility ? <ContractSendFacilityFields facility={templateFacility} /> : null}
             <button className="w-full rounded-2xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800">
               {contract.status === 'pending_signature' ? 'Skicka ny signeringslänk' : 'Skicka signeringslänk'}
             </button>

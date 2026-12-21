@@ -20,6 +20,7 @@ import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import { powerOfAttorneyEndedState } from '@/lib/customers/poaReadiness'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { checkPostedPoaScopes } from '@/lib/customers/poaPurposes'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -104,10 +105,18 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const signerName = formValue(formData, 'signer_name') || null
   const signerIdentityNumber = formValue(formData, 'signer_identity_number') || null
   const signedDate = normalizeDateOrNull(formValue(formData, 'signed_date'))
-  const selectedPoaScopes = formData
-    .getAll('poa_scope')
-    .map((value) => String(value).trim())
-    .filter(Boolean)
+  // Plan row 21v: only the known scope values may be stored; an unknown value
+  // is refused before any bytes are written.
+  const postedPoaScopes = checkPostedPoaScopes(formData.getAll('poa_scope'))
+  if (!postedPoaScopes.ok) {
+    return {
+      status: 'error',
+      message: `Okänd fullmaktsomfattning: ${postedPoaScopes.unknown.join(', ')}. Välj leverantörsbyte, anläggningsuppgifter eller utflyttning.`,
+      documentId: null,
+      duplicateDocumentId: null,
+    }
+  }
+  const selectedPoaScopes: string[] = postedPoaScopes.scopes
   const poaScopes = selectedPoaScopes.length > 0 ? selectedPoaScopes : ['supplier_switch', 'facility_information_lookup']
   const setAsActive = toBoolean(formData, 'set_as_active')
   const archivePreviousActive = toBoolean(formData, 'archive_previous_active')
