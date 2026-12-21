@@ -4,6 +4,7 @@ import type { ActorRegistryImportSummary, ParsedActorRegistryActor, ActorRegistr
 import { cleanString, normalizeEdielId, normalizeEic, normalizeOrgNumber } from '@/lib/actor-registry/normalizeActor'
 import { readRegistryPreviewSnapshot, type RegistrySnapshot } from '@/lib/actor-registry/registrySnapshotDiff'
 import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+import { applyActorImportRoleScope, type ActorImportRoleScope } from '@/lib/actor-registry/importRoleScope'
 
 function certificateSource(certificate: ActorRegistryCertificate) {
   // Preserve actual PEM boundaries; display normalization corrupts X509 bytes.
@@ -91,6 +92,22 @@ export function holdAmbiguousSecondaryIdentifiers(actors: ParsedActorRegistryAct
     if (!Object.keys(held).length) return actor
     return { ...actor, ...(held.eic ? { eic: null } : {}), ...(held.svkId ? { svkId: null } : {}), raw: { ...actor.raw, heldAmbiguousSecondaryIdentifiers: held } }
   })
+}
+
+/** Admin import scope (owner decision 2026-12-21): hold ambiguous EIC/SvKId on
+ * the full source first, then keep grid owners and electricity suppliers only.
+ * Preview and apply both call this on the same source, so they always agree. */
+export function scopeActorRegistryImport(actors: ParsedActorRegistryActor[]): { actors: ParsedActorRegistryActor[]; scope: ActorImportRoleScope } {
+  return applyActorImportRoleScope(holdAmbiguousSecondaryIdentifiers(actors))
+}
+
+/** Merges apply facts into the UI run the atomic owner created; never replaces them. */
+export async function recordActorImportApplyRun(uiRunId: string, patch: Record<string, unknown>): Promise<void> {
+  const current = await supabaseService.from('platform_actor_import_runs').select('metadata').eq('id', uiRunId).maybeSingle()
+  if (current.error) throw current.error
+  const metadata = current.data?.metadata && typeof current.data.metadata === 'object' && !Array.isArray(current.data.metadata) ? current.data.metadata as Record<string, unknown> : {}
+  const update = await supabaseService.from('platform_actor_import_runs').update({ metadata: { ...metadata, mode: 'apply', ...patch } }).eq('id', uiRunId)
+  if (update.error) throw update.error
 }
 
 /** The actual admin and API producers share one atomic database apply. Source

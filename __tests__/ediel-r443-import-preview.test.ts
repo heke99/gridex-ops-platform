@@ -40,7 +40,7 @@ function company(id: string, routeCount = 0, owner = false) {
   ).join('')
   return `<Company><Name>Example ${id}</Name><Identifiers><Key Type="EdielId">${id}</Key>` +
     `<Key Type="OrgNo">${owner ? '123456-7890' : '123456-7891'}</Key></Identifiers>` +
-    (owner ? '<Roles><Role>Netowner</Role></Roles>' : '') + routes + '</Company>'
+    (owner ? '<Roles><Role>Netowner</Role></Roles>' : '<Roles><Role>PowerSupplier</Role></Roles>') + routes + '</Company>'
 }
 const xml = '<Market Code="EL" Country="SE">' +
   Array.from({ length: 205 }, (_, i) => company(String(40000 + i))).join('') +
