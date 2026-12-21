@@ -5,6 +5,8 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: guard }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: db }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/inbound-mail/manualMailReviewQueue', () => ({ getManualMailReviewQueue: queue, getManualMailReviewDetail: detail, getManualMailReviewNames: async () => ({ companies: new Map(), customers: new Map() }), formatManualMailTime: (v: string) => v, manualMailReviewReasons: () => ['Behöver granskas'], object: (v: unknown) => v && typeof v === 'object' ? v : {} }))
+vi.mock('@/lib/inbound-mail/mailAttachmentDecisions', () => ({ listMailAttachmentDecisions: async () => [] }))
+vi.mock('@/lib/tenant/activeCompanies', () => ({ listActiveCompanies: async () => [{ id: 'company-a', name: 'Bolag A' }] }))
 import Page from '@/app/admin/mail-review/page'
 import Detail from '@/app/admin/mail-review/[id]/page'
 beforeEach(() => {

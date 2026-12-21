@@ -3,6 +3,7 @@ import { requireAdminApiAccess, jsonError } from '@/lib/admin/apiGuards'
 import { logAccessDenied } from '@/lib/audit/accessDenial'
 import { supabaseService } from '@/lib/supabase/service'
 import { object } from '@/lib/inbound-mail/manualMailReviewQueue'
+import { originalAttachmentResponse } from '@/lib/inbound-mail/originalAttachmentResponse'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -42,6 +43,5 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   } catch {
     return jsonError('Åtkomsten kunde inte loggas. Försök igen senare.', 503)
   }
-  const filename = (typeof a.filename === 'string' ? a.filename : `bilaga-${part}`).replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120) || `bilaga-${part}`
-  return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${filename}"`, 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } })
+  return originalAttachmentResponse(bytes, typeof a.filename === 'string' ? a.filename : '', `bilaga-${part}`)
 }
