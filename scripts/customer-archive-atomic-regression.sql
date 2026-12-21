@@ -24,8 +24,8 @@ BEGIN
   VALUES(site,c,customer,'Site','consumption','active','SE');
   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,metering_point_id,reading_frequency,measurement_type,is_settlement_relevant,status)
   VALUES(mp,c,customer,site,'735999999999999990','monthly','consumption',true,'active');
-  INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status)
-  VALUES(c,customer,site,mp,'switch','draft') RETURNING id INTO sw;
+  INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status,incoming_supplier_name)
+  VALUES(c,customer,site,mp,'switch','draft',(SELECT name FROM public.companies WHERE id=c)) RETURNING id INTO sw;
 
   -- Only service_role may call the command.
   PERFORM set_config('request.jwt.claims', '{"role":"authenticated"}', true);
@@ -73,8 +73,8 @@ BEGIN
     IF SQLERRM NOT LIKE '%is archived%' THEN RAISE; END IF;
   END;
   BEGIN
-    INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status)
-    VALUES(c,customer,site,mp,'switch','draft');
+    INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,request_type,status,incoming_supplier_name)
+    VALUES(c,customer,site,mp,'switch','draft',(SELECT name FROM public.companies WHERE id=c));
     RAISE EXCEPTION 'switch insert allowed for archived customer';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM NOT LIKE '%is archived%' THEN RAISE; END IF;

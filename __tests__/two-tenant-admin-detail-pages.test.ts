@@ -107,8 +107,8 @@ insert into public.pricing_runs(id, company_id) values ('${pricingRunA}', '${com
 insert into public.billing_underlays(id, company_id, customer_id) values ('${underlayA}', '${companyA}', '${customerA}');
 insert into public.invoice_export_items(id, company_id, export_run_id, billing_underlay_id, customer_id, customer_contract_id, pricing_run_id)
   values ('${itemA}', '${companyA}', '${id(0xa9)}', '${underlayA}', '${customerA}', '${contractA}', '${pricingRunA}');
-insert into public.customer_invoices(id, company_id, customer_id, invoice_reference, invoice_export_item_id)
-  values ('${invoiceA}', '${companyA}', '${customerA}', 'SYN-A', '${itemA}');
+insert into public.customer_invoices(id, company_id, customer_id, invoice_reference, invoice_export_item_id, partner_invoice_reference)
+  values ('${invoiceA}', '${companyA}', '${customerA}', 'SYN-A', '${itemA}', 'SYN-A');
 insert into public.communication_logs(id, company_id, customer_id, contract_id, recipient_email, event_key)
   values ('${logA}', '${companyA}', '${customerA}', '${contractA}', 'a@example.test', 'contract.signature_requested');
 set session_replication_role = origin;`)

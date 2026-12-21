@@ -14,7 +14,7 @@ import { followupSection } from './helpers/restrictionDueDateFollowupSections'
 const id = (n: number) => `3a000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2), handler = id(3)
 const eva = id(10), olle = id(11)
-const meteringPoint = id(40), poaDocument = id(41), site = id(42)
+const meteringPoint = id(40), poaDocument = id(41), site = id(42), evaSite = id(43)
 const escoActor = id(50), gridActor = id(51), supplierActor = id(52)
 const GRID = '7359991000001', SUPPLIER = '7359992000001', ESCO = '7359993000001'
 const PAYLOAD = `UNH+1+PRODAT:D:97A:UN:E5SE1B'BGM+Z13'NAD+FR+${ESCO}'NAD+DO+${GRID}'LIN+1'UNT+5+1'`
@@ -139,8 +139,10 @@ beforeEach(async () => {
     await db.query(`insert into public.customers(id, company_id, customer_number, name, full_name, customer_type, status)
       values($1, $2, $3, 'Kund', 'Kund', 'private', 'active')`, [customerId, company, number])
   }
-  await db.query('insert into public.metering_points(id, company_id, customer_id) values ($1, $2, $3)', [meteringPoint, company, eva])
-  await db.query('insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)', [site, company, olle])
+  // Evas mätpunkt ligger på hennes egen anläggning och har sitt mätpunkts-ID; Olles anläggning är en annan.
+  await db.query('insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3), ($4, $2, $5)', [site, company, olle, evaSite, eva])
+  await db.query(`insert into public.metering_points(id, company_id, customer_id, site_id, metering_point_id)
+    values ($1, $2, $3, $4, '735999100000000040')`, [meteringPoint, company, eva, evaSite])
   await db.query(`insert into public.actor_readiness_status values
     ($1, $4, true, false, true, true, array['grid_owner']), ($2, $5, false, true, true, true, array['electricity_supplier']),
     ($3, $6, false, false, true, true, array['energy_service_company'])`, [gridActor, supplierActor, escoActor, GRID, SUPPLIER, ESCO])

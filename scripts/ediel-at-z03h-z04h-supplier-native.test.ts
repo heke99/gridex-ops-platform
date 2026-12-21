@@ -258,8 +258,8 @@ function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
   expect(envelope).toMatchObject({ sender: f.sender, receiver: f.receiver, applicationReference: '23-DDQ-PRODAT' })
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.communication_routes WHERE company_id=${literal(f.companyId)}
     AND route_scope='ediel_ack' AND environment_type='bilateral_test' AND is_active`)).toBe(0)
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email)
-    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic prospective H ACK route','ediel_ack','bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic prospective H ACK route','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
       sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,
       transport_security_mode,smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port)

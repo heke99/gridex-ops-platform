@@ -50,8 +50,8 @@ async function seedCustomer(database: PGlite, customer: string, number: string, 
       byte_size, sha256, storage_path, visibility, uploaded_by_kind)
     values($1, $2, gen_random_uuid(), $3, 'id-kort.pdf', 10, repeat('a', 64), $4, 'internal', 'staff')`,
   [company, customer, `support_attachment_${customer.replaceAll('-', '')}`, `${company}/${customer}/id-kort.pdf`])
-  await database.query(`insert into public.customer_invoices(company_id, customer_id, invoice_reference, invoice_number, status, amount_ex_vat, issued_at, paid_at)
-    values($1, $2, $3, $4, 'paid', 100, $5::timestamptz, $5::timestamptz)`, [company, customer, `INV-${number}`, `F-${number}`, archivedAt])
+  await database.query(`insert into public.customer_invoices(company_id, customer_id, invoice_reference, invoice_number, status, amount_ex_vat, issued_at, paid_at, partner_invoice_reference)
+    values($1, $2, $3, $4, 'paid', 100, $5::timestamptz, $5::timestamptz, $3)`, [company, customer, `INV-${number}`, `F-${number}`, archivedAt])
 }
 
 const lastYear = `${new Date().getUTCFullYear() - 1}-06-30`

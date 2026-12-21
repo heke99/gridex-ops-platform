@@ -77,16 +77,21 @@ async function seed(db: PGlite, table: string, values: Record<string, unknown>) 
   await db.query(sql, params)
 }
 
+// Prod håller metering_points.metering_point_id NOT NULL och unikt per bolag: varje kunds mätpunkt
+// får sitt eget id, och fakturan bär partnerns fakturareferens (NOT NULL i prod).
+let meterSequence = 0
+
 async function customerGraph(db: PGlite, customer: string, company: string, flagged: boolean) {
   const site = uuid()
   const point = uuid()
   const contract = uuid()
   await seed(db, 'public.customers', { id: customer, company_id: company, is_test_data: flagged, first_name: 'Test', last_name: 'Person', email: `${customer}@example.test`, personal_number: `1990010198${(++uuidCounter % 100).toString().padStart(2, '0')}` })
   await seed(db, 'public.customer_sites', { id: site, company_id: company, customer_id: customer })
-  await seed(db, 'public.metering_points', { id: point, company_id: company, customer_id: customer, site_id: site })
+  await seed(db, 'public.metering_points', { id: point, company_id: company, customer_id: customer, site_id: site,
+    metering_point_id: `7359990000${String(++meterSequence).padStart(8, '0')}` })
   await seed(db, 'public.customer_contracts', { id: contract, company_id: company, customer_id: customer, customer_site_id: site })
   await seed(db, 'public.customer_legal_acceptances', { company_id: company, customer_id: customer, acceptance_type: 'terms', source: 'website' })
-  await seed(db, 'public.customer_addresses', { company_id: company, customer_id: customer })
+  await seed(db, 'public.customer_addresses', { company_id: company, customer_id: customer, street_1: 'Testgatan 1' })
   await seed(db, 'public.customer_contacts', { company_id: company, customer_id: customer })
   await seed(db, 'public.customer_billing_profile_revisions', { company_id: company, customer_id: customer, revision: 1 })
   await seed(db, 'public.customer_supply_periods', { company_id: company, customer_id: customer, metering_point_id: point })
@@ -108,7 +113,7 @@ async function customerGraph(db: PGlite, customer: string, company: string, flag
     values ('customer_site', $1, 'update', $2, $3)`, [site,
     JSON.stringify({ id: site, customer_id: customer, address_line_1: 'Gatan 1', postal_code: '11122', city: 'Stad', contact_name: 'Test Person', phone: '+4670' }),
     JSON.stringify({ id: site, customer_id: customer, address_line_1: 'Gatan 2', grid_area_code: 'ABC' })])
-  await seed(db, 'public.customer_invoices', { company_id: company, customer_id: customer, pdf_path: `companies/${company}/invoices/${customer}.pdf`, metadata: { bucket: 'customer-invoices' }, invoice_reference: `INV-${customer}` })
+  await seed(db, 'public.customer_invoices', { company_id: company, customer_id: customer, pdf_path: `companies/${company}/invoices/${customer}.pdf`, metadata: { bucket: 'customer-invoices' }, invoice_reference: `INV-${customer}`, partner_invoice_reference: `INV-${customer}` })
   return { site, point, contract }
 }
 
@@ -396,6 +401,9 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
         // snapshot but not the power of attorney, and each RESTRICTs the other's delete.
         // As in production, the sanctioned customer has no power of attorney (its delete function requires that).
         await db.query(`delete from public.powers_of_attorney where customer_id = $1`, [SANCTIONED])
+        // En fullmakt utan customer_id är en historisk rad som prods NOT NULL (r443) inte längre tar
+        // emot; som company_id-fallen nedan modelleras den i transaktionen.
+        await db.exec('alter table public.powers_of_attorney alter column customer_id drop not null')
         await seed(db, 'public.powers_of_attorney', { id: poa, company_id: B3AD, customer_id: null, customer_site_id: site })
         await seed(db, 'public.customer_onboarding_legal_snapshots', { id: snapshot, company_id: B3AD, customer_id: C423, power_of_attorney_id: poa })
         await db.query(`update public.powers_of_attorney set legal_snapshot_id = $1 where id = $2`, [snapshot, poa])

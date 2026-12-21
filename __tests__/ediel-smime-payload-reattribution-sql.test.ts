@@ -17,7 +17,8 @@ const ADMIN = id('ad', 1), USER = id('ee', 1), COMPANY_ADMIN = id('ca', 1), GLOB
 const SHARED = id('5b', 1), OWN = id('5b', 2)
 const ORIGINAL = id('0a', 1), DECISION = id('de', 1), DSN = id('d5', 1)
 // Families main attributed by the UNB receiver; each unbound and bound to a sent original of A.
-const UNB_FAMILIES = { contrl: ['CONTRL', null], aperak: ['APERAK', null], utiltsErr: ['UTILTS_ERR', null], errCode: ['UTILTS', 'ERR'], other: ['OTHER', null] } as const
+// message_code är NOT NULL i prod: koden som inkommande post lagrar för familjen (OTHER: t.ex. DELFOR).
+const UNB_FAMILIES = { contrl: ['CONTRL', 'CONTRL'], aperak: ['APERAK', 'APERAK'], utiltsErr: ['UTILTS_ERR', 'ERR'], errCode: ['UTILTS', 'ERR'], other: ['OTHER', 'DELFOR'] } as const
 const ACK_CASES = Object.keys(UNB_FAMILIES).flatMap(family => [`${family}Unbound`, `${family}Bound`]) as Array<`${keyof typeof UNB_FAMILIES}${'Unbound' | 'Bound'}`>
 const CASES = ['moved', 'ambiguous', 'aiBi', 'correct', 'upper', 'nullRaw', 'mailUnverified', 'custody', 'mixedNull', ...ACK_CASES, 'ownMailbox', 'decryptFailed'] as const
 type Case = typeof CASES[number]
@@ -113,7 +114,7 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
         mailbox_id: name === 'ownMailbox' ? OWN : SHARED, ai_processing_decision_id: name === 'aiBi' ? DECISION : null })
     }
     const message = (mail: Case | null, company: string | null, extra: Record<string, unknown> = {}) => seed(db, 'public.ediel_messages', {
-      company_id: company, direction: 'inbound', environment: 'production', message_family: 'PRODAT',
+      company_id: company, direction: 'inbound', environment: 'production', message_family: 'PRODAT', message_code: 'Z04',
       inbound_email_message_id: mail ? MAIL[mail] : null, ...extra })
     await message('moved', A)
     await message('moved', C, { direction: 'outbound' }) // outbound rows never decide

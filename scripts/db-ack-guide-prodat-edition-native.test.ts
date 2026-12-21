@@ -62,8 +62,8 @@ function bindTechnical():string {
  const company=randomUUID(),message=randomUUID()
  return `SET LOCAL session_replication_role = replica;
   INSERT INTO public.companies(id,name,status) VALUES(${literal(company)},'Synthetic ack guide','active');
-  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,raw_payload)
-  VALUES(${literal(message)},${literal(company)},'test','inbound','UTILTS','UNA:+.? ''');
+  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,raw_payload,message_code)
+  VALUES(${literal(message)},${literal(company)},'test','inbound','UTILTS','UNA:+.? ''','E66');
   SET LOCAL session_replication_role = origin;
   SELECT gridex_ediel_ack_guide.bind_source_before_registered_scope_v1(m,'technical',
    jsonb_build_object('companyId',${literal(company)},'observedAt',clock_timestamp()))

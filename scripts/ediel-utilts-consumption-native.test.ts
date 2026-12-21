@@ -77,7 +77,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
    INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${lit(ids.company)},e,${lit(ids.actor)},'EdielId',${lit(ediel)},clock_timestamp()-interval '1 day' FROM unnest(ARRAY['test','production']) e;
    INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) SELECT ${lit(ids.company)},e,${lit(ids.actor)},'electricity_supplier',clock_timestamp()-interval '1 day' FROM unnest(ARRAY['test','production']) e;
    INSERT INTO public.customers(id,company_id,customer_number,name,customer_type) VALUES(${lit(ids.customer)},${lit(ids.company)},${lit(ids.customer)},'Synthetic','private');
-   INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status) VALUES(${lit(ids.grid)},${lit(ids.company)},${lit(ids.grid)},${lit(ids.issuer)},'test',true,'active');
+   INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${lit(ids.grid)},${lit(ids.company)},${lit(ids.grid)},${lit(ids.issuer)},'test',true,'active',${lit(ids.issuer)});
    INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,facility_id,grid_owner_id) VALUES(${lit(ids.site)},${lit(ids.company)},${lit(ids.customer)},'Synthetic','consumption','active','SE','735999260731000007',${lit(ids.grid)});
    INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,grid_owner_id) VALUES(${lit(ids.point)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.site)},'735999260731000007','735999260731000007',${lit(ids.grid)});
    ${withDataRequest ? `INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${lit(ids.request)},${lit(ids.company)},${lit(ids.customer)},${lit(ids.site)},${lit(ids.point)},${lit(ids.grid)},'billing_underlay');` : ''}`)
@@ -796,7 +796,8 @@ it('full processor identical retry after underlay insert preserves row identity 
 it.each(['point-grid', 'point-site', 'point-customer-site', 'site-grid', 'request-grid'])('real downstream writers reject %s drift after persistence', async kind => {
   const f = await seed(), rows = await persistUtiltsTransactionResults(await f.prepare())
   if (kind === 'point-grid') sql(`UPDATE public.metering_points SET grid_owner_id=NULL WHERE id=${lit(f.ids.point)}`)
-  if (kind === 'point-site') sql(`UPDATE public.metering_points SET site_id=NULL,customer_site_id=NULL WHERE id=${lit(f.ids.point)}`)
+  // A point always has a site (NOT NULL in production): site drift moves it to another site.
+  if (kind === 'point-site') { const driftSite = randomUUID(); sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,grid_owner_id) VALUES(${lit(driftSite)},${lit(f.ids.company)},${lit(f.ids.customer)},'Drift synthetic','consumption','active','SE',${lit(f.ids.grid)}); UPDATE public.metering_points SET site_id=${lit(driftSite)},customer_site_id=${lit(driftSite)} WHERE id=${lit(f.ids.point)}`) }
   if (kind === 'point-customer-site') {
     const site = randomUUID()
     sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,grid_owner_id) VALUES(${lit(site)},${lit(f.ids.company)},${lit(f.ids.customer)},'Other synthetic','consumption','active','SE',${lit(f.ids.grid)}); UPDATE public.metering_points SET customer_site_id=${lit(site)} WHERE id=${lit(f.ids.point)}`)
@@ -1536,7 +1537,8 @@ it.each([false, true])('R4 real permission/no-request processor holds failed wri
   effects.meter.mockImplementation(async input => {
     if (ordinal++ === (sibling ? 1 : 0)) {
       expect(sql(`SELECT count(*) FROM gridex_utilts_binding.contracts WHERE source_message_id=${lit(source.id)}`)).toBe(1)
-      sql(`UPDATE public.metering_points SET site_id=NULL,customer_site_id=NULL WHERE id=${lit(f.ids.point)}`)
+      const driftSite = randomUUID() // the point moves to another site; it never loses its site
+      sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,grid_owner_id) VALUES(${lit(driftSite)},${lit(f.ids.company)},${lit(f.ids.customer)},'Drift synthetic','consumption','active','SE',${lit(f.ids.grid)}); UPDATE public.metering_points SET site_id=${lit(driftSite)},customer_site_id=${lit(driftSite)} WHERE id=${lit(f.ids.point)}`)
     }
     return actual.normalizeAndStoreMeteringValue(input)
   })

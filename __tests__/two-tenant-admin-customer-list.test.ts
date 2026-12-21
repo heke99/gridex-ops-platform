@@ -20,7 +20,7 @@ import { seedTwoTenants, type BridgeRequest, type NativeCall } from './helpers/t
 
 const id = (n: number) => `1d000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = id(0xa), companyB = id(0xb), adminA = id(0xa1), adminB = id(0xb1)
-const customerA = id(0xa2), siteA = id(0xa3), contractA = id(0xa4), switchA = id(0xa5)
+const customerA = id(0xa2), siteA = id(0xa3), contractA = id(0xa4), switchA = id(0xa5), pointA = id(0xa6)
 const customerB = id(0xb2)
 
 type Returned = { table: string; query: string; rows: Array<Record<string, unknown>> }
@@ -95,8 +95,12 @@ insert into public.customer_sites(id, company_id, customer_id, site_name, status
 alter table public.customer_contracts disable trigger e035_process_after_write;
 insert into public.customer_contracts(id, company_id, customer_id, status) values ('${contractA}', '${companyA}', '${customerA}', 'active');
 alter table public.customer_contracts enable always trigger e035_process_after_write;
-insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, request_type, status)
-  values ('${switchA}', '${companyA}', '${customerA}', '${siteA}', 'switch', 'draft');
+alter table public.metering_points disable trigger e035_process_after_write;
+insert into public.metering_points(id, company_id, customer_id, site_id, meter_point_id, metering_point_id)
+  values ('${pointA}', '${companyA}', '${customerA}', '${siteA}', '735999999999990001', '735999999999990001');
+alter table public.metering_points enable always trigger e035_process_after_write;
+insert into public.supplier_switch_requests(id, company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, request_type, status)
+  values ('${switchA}', '${companyA}', '${customerA}', '${siteA}', '${pointA}', 'Synthetic Supplier A', 'switch', 'draft');
 alter table public.customer_sites enable always trigger e035_process_after_write;
 alter table public.supplier_switch_requests enable always trigger e035_process_after_write;
 set session_replication_role = origin;`)

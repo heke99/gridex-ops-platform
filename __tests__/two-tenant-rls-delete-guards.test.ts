@@ -54,7 +54,7 @@ beforeAll(async () => {
   await db.exec('set session_replication_role = replica')
   await db.query(`insert into public.customers(id, company_id, full_name, status) values ($1, $2, 'Synthetic A', 'active'), ($3, $4, 'Synthetic B', 'active')`,
     [rows.customers.a, companyA, rows.customers.b, companyB])
-  await db.query(`insert into public.customer_invoices(id, company_id, customer_id, invoice_reference) values ($1, $2, $3, 'SYN-A'), ($4, $5, $6, 'SYN-B')`,
+  await db.query(`insert into public.customer_invoices(id, company_id, customer_id, invoice_reference, partner_invoice_reference) values ($1, $2, $3, 'SYN-A', 'SYN-A'), ($4, $5, $6, 'SYN-B', 'SYN-B')`,
     [rows.customer_invoices.a, companyA, rows.customers.a, rows.customer_invoices.b, companyB, rows.customers.b])
   await db.query(`insert into public.audit_logs(id, company_id, actor_user_id, actor_type, entity_type, entity_id, action,
       request_id, correlation_id, resource_type, resource_id)

@@ -894,22 +894,35 @@ it('unrelated process volume does not exhaust a linked UTILTS subject budget',as
   FROM generate_series(1,1001);`)
  // Events carry only a request ID. Their immutable request owner must be
  // resolved before the process budget, including at actual inbound execution.
- sql(`INSERT INTO public.supplier_switch_requests(company_id,customer_id,request_type,status)
-  SELECT ${literal(f.ids.company)},${literal(otherCustomer)},'switch','draft'
-  FROM generate_series(1,1001);`)
+ // A switch request always has its site, metering point and incoming supplier (NOT NULL in
+ // production); one open request per site, so each unrelated request gets its own.
+ sql(`WITH sites AS (
+   INSERT INTO public.customer_sites(company_id,customer_id,site_name)
+   SELECT ${literal(f.ids.company)},${literal(otherCustomer)},'Unrelated volume site '||n FROM generate_series(1,1001) n
+   RETURNING id,site_name
+  ),points AS (
+   INSERT INTO public.metering_points(company_id,customer_id,site_id,metering_point_id,meter_point_id)
+   SELECT ${literal(f.ids.company)},${literal(otherCustomer)},id,'7359992607'||lpad(split_part(site_name,' ',4),8,'0'),
+    '7359992607'||lpad(split_part(site_name,' ',4),8,'0') FROM sites
+   RETURNING id,site_id
+  )
+  INSERT INTO public.supplier_switch_requests(company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status)
+  SELECT ${literal(f.ids.company)},${literal(otherCustomer)},site_id,id,(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft' FROM points;`)
  sql(`INSERT INTO public.supplier_switch_events(company_id,switch_request_id,event_type)
   SELECT ${literal(f.ids.company)},id,'native_unrelated'
   FROM public.supplier_switch_requests WHERE company_id=${literal(f.ids.company)}
    AND customer_id=${literal(otherCustomer)};`)
- const otherPoint=randomUUID(),otherSwitch=randomUUID(),otherEvent=randomUUID()
- sql(`INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,
+ const otherPoint=randomUUID(),otherSwitch=randomUUID(),otherEvent=randomUUID(),otherSite=randomUUID()
+ sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name)
+  VALUES(${literal(otherSite)},${literal(f.ids.company)},${literal(f.ids.customer)},'Other point site');
+  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,
    metering_point_id,meter_point_id,reading_frequency,measurement_type,is_settlement_relevant,grid_owner_id)
   VALUES(${literal(otherPoint)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(f.ids.site)},${literal(f.ids.site)},'735999260731000009','735999260731000009',
+   ${literal(otherSite)},${literal(otherSite)},'735999260731000009','735999260731000009',
    'hourly','consumption',true,${literal(f.ids.grid)});
-  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,metering_point_id,request_type,status)
+  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status)
   VALUES(${literal(otherSwitch)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(otherPoint)},'switch','draft');
+   ${literal(otherSite)},${literal(otherPoint)},(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(otherEvent)},${literal(f.ids.company)},${literal(otherSwitch)},'native_other_point');`)
  const relevantEvent=randomUUID()
@@ -917,16 +930,25 @@ it('unrelated process volume does not exhaust a linked UTILTS subject budget',as
   VALUES(${literal(relevantEvent)},${literal(f.ids.company)},${literal(f.ids.switch)},'native_relevant');`)
  const movedCustomerSwitch=randomUUID(),movedPointSwitch=randomUUID()
  const movedCustomerEvent=randomUUID(),movedPointEvent=randomUUID()
- sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,metering_point_id,request_type,status)
+ const movedCustomerSite=randomUUID(),movedPointSite=randomUUID(),targetSite=randomUUID(),targetPoint=randomUUID()
+ sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name)
+  VALUES(${literal(movedCustomerSite)},${literal(f.ids.company)},${literal(f.ids.customer)},'Moved customer switch site'),
+   (${literal(movedPointSite)},${literal(f.ids.company)},${literal(f.ids.customer)},'Moved point switch site'),
+   (${literal(targetSite)},${literal(f.ids.company)},${literal(otherCustomer)},'Move target site');
+  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,metering_point_id,meter_point_id)
+  VALUES(${literal(targetPoint)},${literal(f.ids.company)},${literal(otherCustomer)},${literal(targetSite)},'735999260731000010','735999260731000010');
+  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status)
   VALUES(${literal(movedCustomerSwitch)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(f.ids.point)},'switch','draft'),
+   ${literal(movedCustomerSite)},${literal(f.ids.point)},(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft'),
    (${literal(movedPointSwitch)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(f.ids.point)},'switch','draft');
+   ${literal(movedPointSite)},${literal(f.ids.point)},(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(movedCustomerEvent)},${literal(f.ids.company)},${literal(movedCustomerSwitch)},'native_moved_customer'),
    (${literal(movedPointEvent)},${literal(f.ids.company)},${literal(movedPointSwitch)},'native_moved_point');`)
  const beforeMove=sql<string>('SELECT to_jsonb(clock_timestamp())')
- sql(`UPDATE public.supplier_switch_requests SET customer_id=${literal(otherCustomer)},metering_point_id=NULL
+ // The request moves to the other customer's own site and point (a point is never removed).
+ sql(`UPDATE public.supplier_switch_requests SET customer_id=${literal(otherCustomer)},site_id=${literal(targetSite)},
+   metering_point_id=${literal(targetPoint)}
   WHERE id=${literal(movedCustomerSwitch)};
   UPDATE public.supplier_switch_requests SET metering_point_id=${literal(otherPoint)}
   WHERE id=${literal(movedPointSwitch)};
@@ -1709,16 +1731,19 @@ it('isolates nested JSON subtraction precedence without changing the published o
 })
 
 it('keeps a deleted switch event in its historical customer and point receipts at both cutoffs',async()=>{
- const f=await seed(),pointId=randomUUID(),requestId=randomUUID(),eventId=randomUUID()
+ const f=await seed(),pointId=randomUUID(),requestId=randomUUID(),eventId=randomUUID(),requestSite=randomUUID()
  const point='735999260925000001'
- sql(`INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,
+ // The request has its own site (one open request per site), metering point and incoming supplier.
+ sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name)
+  VALUES(${literal(requestSite)},${literal(f.ids.company)},${literal(f.ids.customer)},'Historical delete site');
+  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,
    metering_point_id,meter_point_id,reading_frequency,measurement_type,is_settlement_relevant,grid_owner_id)
   VALUES(${literal(pointId)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(f.ids.site)},${literal(f.ids.site)},${literal(point)},${literal(point)},
+   ${literal(requestSite)},${literal(requestSite)},${literal(point)},${literal(point)},
    'hourly','consumption',true,${literal(f.ids.grid)});
-  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,metering_point_id,request_type,status)
+  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status)
   VALUES(${literal(requestId)},${literal(f.ids.company)},${literal(f.ids.customer)},
-   ${literal(pointId)},'switch','draft');
+   ${literal(requestSite)},${literal(pointId)},(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(eventId)},${literal(f.ids.company)},${literal(requestId)},'native_historical_delete');`)
  const cutoff=sql<string>('SELECT to_jsonb(clock_timestamp())')
@@ -1738,14 +1763,16 @@ it('keeps a deleted switch event in its historical customer and point receipts a
  expect(current.facts.filter(fact=>fact.rowId===pointId).map(fact=>fact.operation)).toEqual(['INSERT','DELETE'])
 })
 it('keeps a cross-customer switch request and event with their actual point subject',async()=>{
- const f=await seed(),incomingCustomer=randomUUID(),requestId=randomUUID(),eventId=randomUUID()
+ const f=await seed(),incomingCustomer=randomUUID(),requestId=randomUUID(),eventId=randomUUID(),incomingSite=randomUUID()
  const point=sql<string>(`SELECT to_jsonb(meter_point_id) FROM public.metering_points WHERE id=${literal(f.ids.point)}`)
  sql(`INSERT INTO public.customers(id,company_id,customer_number,name,customer_type)
   VALUES(${literal(incomingCustomer)},${literal(f.ids.company)},${literal(`E035-INCOMING-${incomingCustomer}`)},
    'Synthetic incoming customer','private');
-  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,metering_point_id,request_type,status)
+  INSERT INTO public.customer_sites(id,company_id,customer_id,site_name)
+  VALUES(${literal(incomingSite)},${literal(f.ids.company)},${literal(incomingCustomer)},'Incoming customer site');
+  INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status)
   VALUES(${literal(requestId)},${literal(f.ids.company)},${literal(incomingCustomer)},
-   ${literal(f.ids.point)},'switch','draft');
+   ${literal(incomingSite)},${literal(f.ids.point)},(SELECT name FROM public.companies WHERE id=${literal(f.ids.company)}),'switch','draft');
   INSERT INTO public.supplier_switch_events(id,company_id,switch_request_id,event_type)
   VALUES(${literal(eventId)},${literal(f.ids.company)},${literal(requestId)},'native_cross_customer_point');`)
  const cutoff=sql<string>('SELECT to_jsonb(clock_timestamp())')
