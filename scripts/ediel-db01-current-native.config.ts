@@ -48,8 +48,8 @@ if (receipt.root_path !== root || receipt.checkout_sha !== head || receipt.base_
   throw new Error('db01_native_source_identity_mismatch')
 }
 const producerPath = 'lib/ediel/testing/agtEngine.ts'
-const producerHash = '4e6583ad2e18be4e368a5087dd9fa368fc54378ef6505938468a0aba11bad67b'
-const producerOid = '9b8488da0a2e5a38f25948529e5a092e0aa416ce'
+const producerHash = 'e517ffc2e690d340650ec31b7c0f8d54b65f463bbdd0de85dc912f28c7bb1842'
+const producerOid = 'a8afd9c7eddf538094a0b91a9ff31035f48f5466'
 const dependencies = ['lib/ediel/core/kernel.ts', 'lib/ediel/core/kernelLegacy.ts', 'lib/ediel/core/outboundOwnerWitness.ts',
   'lib/ediel/rulebook/canonicalEdielFacade.ts', 'lib/ediel/testing/tgtCanonicalDraftRoute.ts',
   'lib/ediel/testing/agtRuntime.ts', 'lib/ediel/testing/agtRegistry.ts',
@@ -84,7 +84,7 @@ for (const [revision, oid, digest] of [
   [agtRevision + '^', 'eaf3f28312e2d90131c4edaae5ed2cb70823194e', '3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'],
   [agtRevision, '0877d54985f0c06a8461e63c252a4658fb18174e', 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'],
   [replyRevision + '^', '0877d54985f0c06a8461e63c252a4658fb18174e', 'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'],
-  [replyRevision, producerOid, producerHash],
+  [replyRevision, '9b8488da0a2e5a38f25948529e5a092e0aa416ce', '4e6583ad2e18be4e368a5087dd9fa368fc54378ef6505938468a0aba11bad67b'],
 ]) {
   const entry = execFileSync('git', ['ls-tree', revision, '--', producerPath], {cwd: root, encoding: 'utf8'}).trim()
   const bytes = execFileSync('git', ['show', revision + ':' + producerPath], {cwd: root})
@@ -94,6 +94,29 @@ for (const [revision, oid, digest] of [
   const outbound = bytes.toString('utf8').split('\n').slice(0, 910).join('\n') + '\n'
   if (createHash('sha256').update(outbound).digest('hex') !== '38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51') {
     throw Error('db01_agt_outbound_source_changed')
+  }
+}
+// Keep all historical checks above and bind the successor to the same outbound command.
+const outboundCommand = execFileSync('git', ['show', replyRevision + ':' + producerPath], {cwd: root, encoding: 'utf8'})
+  .split('\n').slice(630, 910).join('\n') + '\n'
+if (!readFileSync(resolve(root, producerPath), 'utf8').includes(outboundCommand)) throw Error('db01_agt_outbound_command_changed')
+const agtSupport: Record<string, GitInput> = {
+  "lib/ediel/systemTestPackages.ts": {
+    "mode": "100644",
+    "git_blob_oid": "e762427582cc644378dcc544589b94fd55261236",
+    "sha256": "07c40f145f1db31fc1075c04ad6bc4441490ebc5a123a460e9edcd29d7185209"
+  },
+  "lib/time/instantMicros.ts": {
+    "mode": "100644",
+    "git_blob_oid": "330902bfff25237ec1db0581e2cbbd29b987388f",
+    "sha256": "3db18ee4c5428b0f5f3c47ee433492e0c2d5f703755ae79926276aa47c910794"
+  }
+}
+for (const [path, expected] of Object.entries(agtSupport)) {
+  const entry = execFileSync('git', ['ls-tree', head, '--', path], {cwd: root, encoding: 'utf8'}).trim()
+  if (entry !== '100644 blob ' + expected.git_blob_oid + '\t' + path ||
+      !sameInput(receipt.root_source.blobs[path], expected) || fileHash(resolve(root, path)) !== expected.sha256) {
+    throw Error('db01_agt_support_source_changed')
   }
 }
 const kernelPath = 'lib/ediel/core/kernel.ts'
@@ -138,6 +161,7 @@ for (const path of dependencies) {
   const exactPair = path === kernelPath ? sameInput(baseInput, expectedBaseKernel) && sameInput(rootInput, expectedCurrentKernel)
     : path === kernelLegacyPath ? sameInput(baseInput, expectedBaseKernelLegacy) && sameInput(rootInput, expectedCurrentKernelLegacy)
     : path === canonicalFacadePath ? sameInput(baseInput, expectedBaseFacade) && sameInput(rootInput, expectedCurrentFacade)
+    : path === 'lib/ediel/testing/agtRegistry.ts' ? sameInput(baseInput, {'mode': '100644', 'git_blob_oid': 'cda67118a91ae5910b93ce9935341668a596671b', 'sha256': '08f9eb2894eccafe751ce2d332fd9fbc685ac66dbf6f0a442d0cbd4b83017996'}) && sameInput(rootInput, {'mode': '100644', 'git_blob_oid': '14eaa44a57c6b3f69cdda4aa0920382f01523587', 'sha256': 'b201ea1263b77346d16ad8b5fd68840e682f00f765cf990f07776df5fa9c114a'})
     : sameInput(baseInput, rootInput)
   if (!input || !sameInput(input.base, baseInput) || !sameInput(input.root, rootInput) || !exactPair ||
       baseInput?.mode !== '100644' || !receipt.required_input_paths.includes(path) || !receipt.required_base_input_paths.includes(path) ||

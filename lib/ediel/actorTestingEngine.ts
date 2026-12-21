@@ -1,3 +1,4 @@
+import { matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { Buffer } from 'node:buffer'
@@ -176,15 +177,19 @@ async function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly 
     .eq('test_suite', params.testCase.suite)
     .eq('role_code', 'supplier')
     .eq('test_case_code', params.testCase.key)
-    .eq('environment', 'test')
-    .eq('environment_type', 'agt_test')
-    .eq('actor_role', definition.roleCode)
-    .eq('message_family', definition.messageFamily)
-    .eq('business_code', definition.messageCode)
-    .eq('rulebook_version', version)
-    .eq('is_stale', false)
-  // A manual selection belongs to the admin case, not a second run from
-  // the automation module. Keep closed successors in the query.
+  // For UTILTS check eligibility after selecting the newest supplier case.
+  // A stale successor or another package must not revive an older run.
+  if (definition.suite !== 'UTILTS') {
+    query.eq('environment', 'test')
+      .eq('environment_type', 'agt_test')
+      .eq('actor_role', definition.roleCode)
+      .eq('message_family', definition.messageFamily)
+      .eq('business_code', definition.messageCode)
+      .eq('rulebook_version', version)
+      .eq('is_stale', false)
+  }
+  // An explicitly selected admin run must remain in the admin generation
+  // through attachment, response creation and the subsequent result sync.
   if (params.explicitTestRunId !== undefined) query.eq('approval_version', definition.approvalVersion)
   const { data: candidates, error } = await query.order('created_at', { ascending: false }).limit(2)
   if (error) throw error
@@ -197,7 +202,7 @@ async function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly 
       throw new Error('agt_run_scope_mismatch')
     }
   }
-  const data = latest && !latest.completed_at &&
+  const data = latest && latest.is_stale === false && !latest.completed_at &&
     (latest.status === 'draft' || latest.status === 'running') ? latest : null
   if (params.explicitTestRunId !== undefined &&
       (!data || data.id !== params.explicitTestRunId || data.approval_version !== definition.approvalVersion)) return null
@@ -223,7 +228,11 @@ async function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly 
       direction: params.testCase.direction,
     }),
   })
-  if (run.company_id !== params.companyId || run.role_code !== definition.roleCode ||
+  // Validate the selected (or newly created) run before any evidence read or write.
+  // Filtering setup_package in SQL would resurrect a superseded run on mismatch.
+  if (!matchesSupplierAgtSetupPackage(definition, run.setup_package) ||
+      (definition.suite === 'UTILTS' && (run.completed_at || instantMicros(run.created_at) === null)) ||
+      run.company_id !== params.companyId || run.role_code !== definition.roleCode ||
       run.test_suite !== definition.suite || run.test_case_code !== definition.testCaseCode ||
       run.actor_role !== definition.roleCode || run.message_family !== definition.messageFamily ||
       run.business_code !== definition.messageCode || run.message_variant !== definition.messageVariant ||

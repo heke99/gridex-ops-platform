@@ -1,6 +1,7 @@
 "use server";
 
 import { parseSourceReceiptInstant } from "@/lib/ediel/utilts/receivedSourceInventory";
+import { matchesSupplierAgtSetupPackage } from "@/lib/ediel/systemTestPackages";
 import { instantMicros } from "@/lib/time/instantMicros";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 
@@ -197,7 +198,7 @@ function activeAdminRun(run: EdielTestRunRow): run is EdielTestRunRow & {
     (run.status === "running" || run.status === "draft");
 }
 
-function currentAdminRun(runs: EdielTestRunRow[], requestedId?: string | null) {
+function currentAdminRun(testCase: EdielAgtTestCaseDefinition, runs: EdielTestRunRow[], requestedId?: string | null) {
   // listEdielTestRuns is newest first. A completed successor must not
   // silently reactivate its predecessor, even when a stale form posts its id.
   const newest = runs[0];
@@ -206,6 +207,10 @@ function currentAdminRun(runs: EdielTestRunRow[], requestedId?: string | null) {
     const earlier = instantMicros(run.created_at);
     return earlier === null || earlier >= time;
   }))) throw new Error("AGT-körningen kan inte tidsbestämmas entydigt.");
+  // Check the newest generation before reuse so an invalid package cannot revive an older run.
+  if (newest && !matchesSupplierAgtSetupPackage(testCase, newest.setup_package)) {
+    throw new Error("AGT-körningen har fel testpaket. Starta en ny körning.");
+  }
   const current = newest && activeAdminRun(newest) ? newest : null;
   if (requestedId && current?.id !== requestedId) {
     throw new Error("AGT-körningen är inte aktiv för valt bolag och testfall.");
@@ -220,7 +225,7 @@ async function ensureAgtRunForCase(params: {
   testRunId?: string | null;
 }): Promise<EdielTestRunRow> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId: params.companyId });
-  const activeRun = currentAdminRun(adminCaseRuns(runs, params.companyId, params.testCase), params.testRunId);
+  const activeRun = currentAdminRun(params.testCase, adminCaseRuns(runs, params.companyId, params.testCase), params.testRunId);
   if (activeRun) return activeRun;
 
   return createEdielTestRun({
@@ -244,7 +249,7 @@ async function attachExpectedAgtMessage(params: {
   testCase: EdielAgtTestCaseDefinition;
   message: EdielMessageRow;
 }): Promise<EdielAgtExpectedStep | null> {
-  const run = currentAdminRun(adminCaseRuns(
+  const run = currentAdminRun(params.testCase, adminCaseRuns(
     await listEdielTestRuns({ scope: "tenant", companyId: params.companyId }), params.companyId, params.testCase,
   ), params.testRunId);
   if (!run || !isCurrentInbound(params.message, parseSourceReceiptInstant(run.started_at ?? run.created_at)) ||
@@ -728,7 +733,7 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
   for (const run of adminCaseRuns(runs, companyId, testCase)) {
-    if (activeAdminRun(run)) {
+    if (activeAdminRun(run) && matchesSupplierAgtSetupPackage(testCase, run.setup_package)) {
       await updateEdielTestRunStatus({
         actorUserId,
         companyId,
@@ -780,7 +785,7 @@ export async function createAgtSupplierOutboundCommandAction(
 
   const testCase = await getAgtCaseOrThrow(testCaseCode);
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  const current = currentAdminRun(adminCaseRuns(runs, companyId, testCase), testRunId);
+  const current = currentAdminRun(testCase, adminCaseRuns(runs, companyId, testCase), testRunId);
   if (!current) throw new Error("AGT-körningen måste startas innan ett utkast kan skapas.");
 
   const message = await createEdielSupplierAgtOutboundCommand({
@@ -1096,12 +1101,12 @@ export async function cleanupAgtCaseUnsentMessagesAction(formData: FormData) {
 
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
   const sameCaseRuns = adminCaseRuns(runs, companyId, testCase);
-  if (!keepRunId || !currentAdminRun(sameCaseRuns, keepRunId)) {
+  if (!keepRunId || !currentAdminRun(testCase, sameCaseRuns, keepRunId)) {
     throw new Error("AGT-körningen som ska behållas måste vara aktiv.");
   }
 
   for (const run of sameCaseRuns) {
-    if (run.id === keepRunId || !activeAdminRun(run)) continue;
+    if (run.id === keepRunId || !activeAdminRun(run) || !matchesSupplierAgtSetupPackage(testCase, run.setup_package)) continue;
     const links = await listEdielTestRunMessages({ companyId, testRunId: run.id });
     const linkedIds = new Set(links
       .filter(link => link.company_id === companyId && link.test_run_id === run.id)

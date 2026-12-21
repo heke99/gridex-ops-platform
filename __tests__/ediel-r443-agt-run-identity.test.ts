@@ -61,6 +61,53 @@ it.each([{ testSuite: 'UTILTS' }, { messageFamily: 'UTILTS' }, { businessCode: '
     expect(calls.run).not.toHaveBeenCalled()
   },
 )
+
+// Model only the setup_package predicate of canonical_bind_test_run_active_configuration
+// (20260815095427). All rows already match the same tenant, suite, role and environment.
+function activeUtiltsPackages(packages: string[]) {
+  calls.run.mockImplementationOnce(payload => ({
+    select: () => ({ single: async () => {
+      const requested = payload.setup_package?.trim()
+      const matches = packages.filter(key =>
+        !requested || requested.toUpperCase() === payload.test_suite.toUpperCase() || key === requested)
+      if (matches.length !== 1) {
+        return { error: new Error(matches.length
+          ? 'active_role_scoped_test_configuration_ambiguous'
+          : 'active_role_scoped_test_configuration_required') }
+      }
+      return { data: { ...payload, id: 'run', setup_package: matches[0], configuration_snapshot_id: 'snapshot-' + matches[0] } }
+    } }),
+  }))
+}
+
+it.each([
+  ['UL1', 'agt_ddq_utilts_s03', 'agt_ddq_utilts_s02'],
+  ['UL4', 'agt_ddq_utilts_s02', 'agt_ddq_utilts_s03'],
+] as const)('selects the exact %s snapshot with both supplier packages active', async (testCaseCode, expected, other) => {
+  activeUtiltsPackages([other, expected])
+  const run = await createEdielTestRun({ ...input, testSuite: 'UTILTS', testCaseCode })
+  expect(run).toMatchObject({ setup_package: expected, configuration_snapshot_id: 'snapshot-' + expected })
+  expect(calls.step).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['UL1', 'agt_ddq_utilts_s02'],
+  ['UL4', 'agt_ddq_utilts_s03'],
+] as const)('does not bind %s to the only active package when it belongs to another code', async (testCaseCode, other) => {
+  activeUtiltsPackages([other])
+  await expect(createEdielTestRun({ ...input, testSuite: 'UTILTS', testCaseCode }))
+    .rejects.toThrow('active_role_scoped_test_configuration_required')
+  expect(calls.step).not.toHaveBeenCalled()
+})
+
+it('rejects an explicit S02 package on an S03 run before taking a snapshot', async () => {
+  await expect(createEdielTestRun({
+    ...input, testSuite: 'UTILTS', testCaseCode: 'UL1', setupPackage: 'agt_ddq_utilts_s02',
+  })).rejects.toThrow('agt_supplier_case_identity_mismatch')
+  expect(calls.rpc).not.toHaveBeenCalled()
+  expect(calls.run).not.toHaveBeenCalled()
+})
+
 it('does not silently retry without required supplier identity columns', async () => {
   calls.run.mockReturnValueOnce({ select: () => ({ single: async () => ({ error: { code: '42703' } }) }) })
   await expect(createEdielTestRun(input)).rejects.toMatchObject({ code: '42703' })

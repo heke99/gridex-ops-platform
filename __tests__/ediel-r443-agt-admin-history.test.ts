@@ -252,3 +252,40 @@ it.each(["manual","stored"].flatMap(mode =>
     eventStatus:"warning",payload:expect.objectContaining({testRunId:current.id})}))
   expect(JSON.stringify(io.event.mock.calls)).not.toContain("internal details")
 })
+
+it.each([
+  ["UL1", "S03", "agt_ddq_utilts_s03", "agt_ddq_utilts_s02"],
+  ["UL4", "S02", "agt_ddq_utilts_s02", "agt_ddq_utilts_s03"],
+])("requires the exact package before reusing or cancelling %s", async (code, business, expected, swapped) => {
+  const current = { ...active, test_suite: "UTILTS", message_family: "UTILTS", test_case_code: code,
+    business_code: business, setup_package: expected };
+  const previous = { ...current, id: older.id, created_at: older.created_at };
+  const selection = (id: string) => {
+    const data = form(id);
+    data.set("test_case_code", code);
+    return data;
+  };
+
+  for (const setup_package of [null, "UTILTS", swapped]) {
+    io.runs.mockResolvedValue([{ ...current, setup_package }, previous]);
+    for (const id of ["current", "older", ""]) {
+      await expect(poll(selection(id))).rejects.toThrow("AGT-körningen");
+    }
+    await expect(attachExisting(selection("current"))).rejects.toThrow("AGT-körningen");
+  }
+  expect(io.create).not.toHaveBeenCalled();
+  expect(io.poll).not.toHaveBeenCalled();
+  expect(io.attach).not.toHaveBeenCalled();
+  expect(io.responses).not.toHaveBeenCalled();
+
+  io.runs.mockResolvedValue([current, { ...previous, setup_package: swapped }]);
+  await expect(poll(selection(""))).rejects.toThrow(`/admin/ediel/agt/${code}`);
+  expect(io.poll).toHaveBeenCalledWith(expect.objectContaining({
+    unreadProgressScope: JSON.stringify(["agt", "A", "current", null]),
+  }));
+  await expect(cleanup(selection("current"))).rejects.toThrow(`/admin/ediel/agt/${code}`);
+  expect(io.links).not.toHaveBeenCalled();
+  await start(selection("current"));
+  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["current"]);
+  expect(io.create).toHaveBeenCalledTimes(1);
+});

@@ -65,6 +65,7 @@ function currentRun() {
     id: 'run', company_id: 'A', test_case_code: caseCode, test_suite: family,
     role_code: 'supplier', actor_role: 'supplier', status: 'running', is_stale: false,
     approval_version: '2026A', rulebook_version: 'rulebook-2026A',
+    setup_package: family === 'UTILTS' ? 'agt_ddq_utilts_s03' : 'agt_ddq_prodat_l',
     message_family: family, business_code: caseCode === 'L1' ? 'Z03' : caseCode === 'UL1' ? 'S03' : 'Z04',
     message_variant: null, environment: 'test', environment_type: 'agt_test',
     configuration_snapshot_id: 'snapshot', configuration_hash: 'hash',
@@ -359,4 +360,105 @@ it('rejects a mismatched explicit case before attaching a file to a run', async 
   expect(port.event).not.toHaveBeenCalled()
   expect(port.respond).not.toHaveBeenCalled()
   expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it.each(['agt_ddq_utilts_s02', 'UTILTS', null, ''])(
+  'never reuses an older S03 run behind a newer UL1 with package %j',
+  async setup_package => {
+    caseCode = 'UL1'
+    const latest = { ...currentRun(), id: 'later', created_at: '2026-12-19T12:01:00Z', setup_package }
+    candidates = [latest, currentRun()]
+    const message = { ...original, message_family: 'UTILTS', message_code: 'S03' }
+    given([message])
+    const incoming = { actorUserId: 'operator', edielMessage: message as unknown as EdielMessageRow, autoSend: false }
+    await expect(syncActorTestingForMessage(incoming)).rejects.toThrow('agt_run_scope_mismatch')
+    await expect(syncActorTestingForMessage({ ...incoming, explicitTestRunId: latest.id }))
+      .rejects.toThrow('agt_run_scope_mismatch')
+    await expect(syncActorTestingForMessage({ ...incoming, explicitTestRunId: 'run' })).resolves.toBeNull()
+    await expect(syncActorTestResultFromExistingMessages({ ...input, testKey: caseCode }))
+      .rejects.toThrow('agt_run_scope_mismatch')
+    for (const effect of [port.create, port.links, port.messages, port.attach, port.respond, port.rpc]) {
+      expect(effect).not.toHaveBeenCalled()
+    }
+  },
+)
+
+it('rejects a newly returned S02 snapshot for UL1 before reading evidence', async () => {
+  caseCode = 'UL1'
+  candidates = []
+  port.create.mockResolvedValue({ ...currentRun(), setup_package: 'agt_ddq_utilts_s02' })
+  await expect(syncActorTestResultFromExistingMessages({ ...input, testKey: caseCode }))
+    .rejects.toThrow('agt_run_scope_mismatch')
+  expect(port.create).toHaveBeenCalledOnce()
+  expect(port.links).not.toHaveBeenCalled()
+  expect(port.attach).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+})
+
+it('links the current S03 run even when an older UL1 used an incompatible package', async () => {
+  caseCode = 'UL1'
+  candidates = [currentRun(), { ...currentRun(), id: 'older', created_at: '2026-12-19T11:59:00Z', setup_package: 'agt_ddq_utilts_s02' }]
+  const message = { ...original, message_family: 'UTILTS', message_code: 'S03' }
+  given([message])
+  await expect(syncActorTestingForMessage({ ...arrival, edielMessage: message as unknown as EdielMessageRow }))
+    .resolves.toMatchObject({ companyId: 'A', testKey: 'UL1', status: 'running' })
+  expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run', edielMessageId: 'source' }))
+  expect(port.create).not.toHaveBeenCalled()
+})
+
+it.each([
+  { is_stale: true }, { is_stale: null }, { status: 'cancelled' },
+  { completed_at: '2026-12-19T12:02:00Z' },
+])('holds automatic and explicit UL1 after an inactive successor %j', async patch => {
+  caseCode = 'UL1'
+  candidates = [
+    { ...currentRun(), id: 'later', created_at: '2026-12-19T12:00:00.000001Z', ...patch },
+    currentRun(),
+  ]
+  const message = { ...original, message_family: 'UTILTS', message_code: 'S03' }
+  given([message])
+  const incoming = { actorUserId: 'operator', edielMessage: message as unknown as EdielMessageRow }
+  await expect(syncActorTestingForMessage(incoming)).resolves.toBeNull()
+  await expect(syncActorTestingForMessage({ ...incoming, explicitTestRunId: 'run' })).resolves.toBeNull()
+  for (const effect of [port.create, port.links, port.messages, port.attach, port.respond, port.rpc]) {
+    expect(effect).not.toHaveBeenCalled()
+  }
+})
+
+it.each([
+  { environment: 'production' }, { environment_type: 'tgt_test' },
+  { actor_role: 'energy_service_company' }, { message_family: 'PRODAT' },
+  { business_code: 'S02' }, { rulebook_version: null },
+])('validates UL1 snapshot scope only after selecting the latest run %j', async patch => {
+  caseCode = 'UL1'
+  candidates = [
+    { ...currentRun(), id: 'later', created_at: '2026-12-19T12:01:00Z', ...patch },
+    currentRun(),
+  ]
+  const message = { ...original, message_family: 'UTILTS', message_code: 'S03' }
+  given([message])
+  const incoming = { actorUserId: 'operator', edielMessage: message as unknown as EdielMessageRow }
+  await expect(syncActorTestingForMessage(incoming)).rejects.toThrow('agt_run_scope_mismatch')
+  await expect(syncActorTestingForMessage({ ...incoming, explicitTestRunId: 'run' })).resolves.toBeNull()
+  for (const effect of [port.create, port.links, port.messages, port.attach, port.respond, port.rpc]) {
+    expect(effect).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false, true])('keeps explicit S03 admin sync separate from a younger actor generation (stale=%s)', async stale => {
+  caseCode = 'UL1'
+  candidates = [
+    { ...currentRun(), id: 'later', created_at: '2026-12-19T12:00:00.000001Z',
+      approval_version: 'AGT 2026A · UL1', is_stale: stale },
+    currentRun(),
+  ]
+  const message = { ...original, message_family: 'UTILTS', message_code: 'S03' }
+  given([message])
+  const incoming = { ...arrival, edielMessage: message as unknown as EdielMessageRow }
+  if (stale) await expect(syncActorTestingForMessage(incoming)).resolves.toBeNull()
+  await expect(syncActorTestingForMessage({ ...incoming, explicitTestRunId: 'run' }))
+    .resolves.toMatchObject({ companyId: 'A', testKey: 'UL1', status: 'running' })
+  expect(port.attach).toHaveBeenCalledOnce()
+  expect(port.attach).toHaveBeenCalledWith(expect.objectContaining({ testRunId: 'run', edielMessageId: 'source' }))
+  expect(port.create).not.toHaveBeenCalled()
 })

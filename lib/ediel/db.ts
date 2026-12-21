@@ -1,3 +1,4 @@
+import { getSupplierAgtUtiltsSetupPackage, matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { readBusinessAckStatus, readBusinessAckStatusForDisplay } from '@/lib/ediel/inbound/businessAckReadModel'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { prodatReferenceEntries } from '@/lib/ediel/prodat/prodatReferenceFields'
@@ -1096,9 +1097,12 @@ export async function createEdielTestRun(
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
   const supplierCase = findSupplierAgtRun(input.testCaseCode)
+  const supplierPackage = supplierCase?.messageFamily === 'UTILTS'
+    ? getSupplierAgtUtiltsSetupPackage(supplierCase.messageCode) : null
   if (supplierCase && (input.roleCode !== supplierCase.roleCode
     || (input.environmentType ?? 'agt_test') !== 'agt_test'
     || input.testSuite !== supplierCase.suite
+    || !matchesSupplierAgtSetupPackage(supplierCase, input.setupPackage ?? supplierPackage)
     || (input.actorRole != null && !['supplier', 'electricity_supplier'].includes(input.actorRole))
     || (input.messageFamily != null && input.messageFamily !== supplierCase.messageFamily)
     || (input.businessCode != null && input.businessCode !== supplierCase.messageCode)
@@ -1129,7 +1133,7 @@ export async function createEdielTestRun(
     engine_version: 'actor-testing-evidence-v2',
     environment: 'test',
     message_variant: supplierCase?.messageVariant ?? input.messageVariant ?? null,
-    setup_package: input.setupPackage ?? input.testSuite,
+    setup_package: supplierPackage ?? input.setupPackage ?? input.testSuite,
     approval_version: input.approvalVersion ?? null,
     role_code: input.roleCode,
     test_suite: input.testSuite,
@@ -1187,6 +1191,9 @@ export async function createEdielTestRun(
 
   if (result.error) throw result.error
   const row = result.data as EdielTestRunRow
+  if (supplierCase && !matchesSupplierAgtSetupPackage(supplierCase, row?.setup_package)) {
+    throw new Error('agt_supplier_case_identity_mismatch')
+  }
 
   const rulebookCase = findRulebookTestCase(input.testCaseCode)
   if (rulebookCase) {

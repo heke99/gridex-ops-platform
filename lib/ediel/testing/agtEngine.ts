@@ -1,3 +1,5 @@
+import { matchesSupplierAgtSetupPackage } from '../systemTestPackages'
+import { instantMicros } from '../../time/instantMicros'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // lib/ediel/agtEngine.ts
@@ -327,8 +329,37 @@ function findStep(definition: EdielAgtTestCaseDefinition, params: {
 async function findActiveAgtRunForDefinition(
   companyId: string,
   definition: EdielAgtTestCaseDefinition,
+  requestedId?: string | null,
 ): Promise<EdielTestRunRow | null> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId })
+  if (definition.suite === 'UTILTS') {
+    // Admin actions select the newest bare approval version. Automatic
+    // actor runs have a display label and must not supersede that selection.
+    const manual = requestedId != null && runs.some(row =>
+      row.id === requestedId && row.company_id === companyId && row.approval_version === definition.approvalVersion)
+    const [run, previous] = runs.filter(row =>
+      row.company_id === companyId && row.test_suite === definition.suite &&
+      row.role_code === definition.roleCode && row.test_case_code === definition.testCaseCode &&
+      row.environment === 'test' && 'environment_type' in row && row.environment_type === 'agt_test' &&
+      row.rulebook_version === `rulebook-${definition.approvalVersion}` &&
+      row.actor_role === definition.roleCode && row.message_family === definition.messageFamily &&
+      row.business_code === definition.messageCode &&
+      (!manual || (row.approval_version === definition.approvalVersion &&
+        row.message_variant === definition.messageVariant &&
+        row.configuration_snapshot_id?.trim() && row.configuration_hash?.trim())))
+    // Check eligibility after ordering. Never revive a predecessor by
+    // filtering out a mismatched package, closed or stale successor.
+    if (!run || (requestedId != null && requestedId !== run.id) ||
+        !isEdielAgtRunApprovalVersion(run.approval_version) ||
+        !matchesSupplierAgtSetupPackage(definition, run.setup_package) ||
+        run.is_stale !== false || run.completed_at || (run.status !== 'running' && run.status !== 'draft') ||
+        run.message_variant !== definition.messageVariant ||
+        !run.configuration_snapshot_id?.trim() || !run.configuration_hash?.trim()) return null
+    const newest = instantMicros(run.created_at)
+    const earlier = previous ? instantMicros(previous.created_at) : null
+    if (newest === null || (previous && (earlier === null || earlier >= newest))) return null
+    return run
+  }
   return runs.find((run) =>
     isEdielAgtRunApprovalVersion(run.approval_version) &&
     (run.status === 'running' || run.status === 'draft') &&
@@ -362,6 +393,8 @@ export async function autoAttachImportedMessageToActiveAgtRun(params: {
 
   if (!definition) return null
 
+  if (upper(params.edielMessage.message_family) === 'UTILTS' &&
+      (definition.suite !== 'UTILTS' || upper(params.edielMessage.message_code) !== definition.messageCode)) return null
   const activeRun = await findActiveAgtRunForDefinition(params.companyId, definition)
   if (!activeRun) return null
 
@@ -948,11 +981,21 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
     throw new Error('Det finns inget AGT-svar att skapa för detta meddelande. CONTRL ska inte kvitteras, och okänd familj saknar AGT-regel.')
   }
 
-  const activeRun = params.testRunId
-    ? await getActiveRunById(params.companyId, params.testRunId)
-    : definition
-      ? await findActiveAgtRunForDefinition(params.companyId, definition)
-      : null
+  let activeRun: EdielTestRunRow | null
+  if (upper(sourceMessage.message_family) === 'UTILTS' || definition?.suite === 'UTILTS') {
+    if (definition?.suite !== 'UTILTS') throw new Error('agt_run_scope_mismatch')
+    activeRun = await findActiveAgtRunForDefinition(params.companyId, definition, params.testRunId)
+    if (!activeRun) {
+      throw new Error('agt_run_unavailable')
+    }
+  } else {
+    activeRun = params.testRunId
+      ? await getActiveRunById(params.companyId, params.testRunId)
+      : definition
+        ? await findActiveAgtRunForDefinition(params.companyId, definition)
+        : null
+    if (activeRun?.test_suite === 'UTILTS') throw new Error('agt_run_scope_mismatch')
+  }
 
   // Check every persisted reply before linking any step or creating a draft.
   // The lookup is per original, but distinct transaction references can yield
