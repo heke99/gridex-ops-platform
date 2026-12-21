@@ -73,6 +73,7 @@ export async function decideWebsitePortalClaimAction(formData: FormData) {
       actorUserId: admin.userId,
       reason: field(formData, 'reason'),
       identityChecked: formData.get('identityChecked') === 'yes',
+      loginUserId: field(formData, 'loginUserId'),
     })
     notice = `klart=portal_${outcome.decision}`
     if (outcome.customerId) revalidatePath(`/admin/customers/${outcome.customerId}`)

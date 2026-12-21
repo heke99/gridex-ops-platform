@@ -43,7 +43,9 @@ function builder(table: string) {
   return api
 }
 
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => builder(table) } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => builder(table),
+  // No site here comes from a public application.
+  rpc: async (name: string) => (name === 'gridex_unproven_portal_site_ids_v1' ? { data: [], error: null } : { data: null, error: { message: `Undeclared RPC ${name}` } }) } }))
 vi.mock('@/lib/integrations/apiAuth', () => ({
   requireIntegrationApiAccess: async () => ({ ok: true, client: { id: 'client-a', company_id: COMPANY_A }, context: { companyId: COMPANY_A } }),
   logIntegrationApiRequest: async () => undefined,

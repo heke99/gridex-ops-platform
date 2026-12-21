@@ -3,17 +3,24 @@
 // process, the portal identity and link code, the public answer and the SQL
 // (PGlite, with the application triggers) are real. Ports: see
 // helpers/websiteApplicationProcessHarness.ts. Synthetic data.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { syntheticPersonnummer } from './helpers/customerMatchReviewDatabase'
-import { installPortalAccess, portalAccess } from './helpers/portalAccessDatabase'
+import { syntheticFacilityId, syntheticPersonnummer } from './helpers/customerMatchReviewDatabase'
+import { installPortalAccess, PORTAL_WRITE_PRIVILEGE_MIGRATION, portalAccess } from './helpers/portalAccessDatabase'
 import { createWebsiteOnboardingDatabase, KEEP_CUSTOMER_MIGRATION, publishWebsiteOffer } from './helpers/websiteOnboardingDatabase'
 import * as harness from './helpers/websiteApplicationProcessHarness'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => ({ supabaseService: (await import('./helpers/websiteApplicationProcessHarness')).supabaseServicePort }))
 vi.mock('@/lib/customer-numbers/customerNumbers', () => ({ reserveApplicationNumber: async () => `ANS-${harness.nextRequestKey()}` }))
-vi.mock('@/lib/energy/canonicalEnergyEvents', () => ({ recordCanonicalEnergyEvent: async () => undefined }))
+// The first step after the onboarding transaction: a test can act or fail there.
+const between = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }))
+vi.mock('@/lib/energy/canonicalEnergyEvents', () => ({ recordCanonicalEnergyEvent: async () => { const run = between.run; between.run = null; await run?.() } }))
+const session = vi.hoisted(() => ({ user: null as null | { id: string; email: string } }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: session.user } }) } }) }))
+vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
 vi.mock('@/lib/website/publicContracts', async (original) => ({ ...await original<Record<string, unknown>>(),
   resolvePublicContractOffer: async (input: { client: { company_id: string } }) => harness.offer(input.client.company_id) }))
 vi.mock('@/lib/pricing/websiteQuotes', async (original) => ({ ...await original<Record<string, unknown>>(),
@@ -41,8 +48,11 @@ vi.mock('@/lib/api/strictRequest', async (original) => ({ ...await original<Reco
 
 import { NextRequest } from 'next/server'
 import { POST as syncPortal } from '@/app/api/v1/customer-portal/sync/route'
+import { claimPortalCustomerAction } from '@/lib/customer-portal/claim'
 import { resolvePortalCustomer } from '@/lib/customer-portal/customerResolver'
 import { applicationMailRecipient, eventVariables } from '@/lib/website/customerApplicationCommunication'
+import { listWaitingWebsitePortalClaims } from '@/lib/customers/websitePortalClaims'
+import { applicationDetailsWithheld } from '@/lib/website/portalAccess'
 import { processWebsiteCustomerApplication } from '@/lib/website/customerApplicationProcess'
 import { publicWebsiteCustomerApplicationData } from '@/lib/website/publicCustomerApplication'
 
@@ -77,7 +87,7 @@ async function sync(login: string, body: Row) {
   return ((await response.json()) as { data: Row }).data
 }
 const staff = '00000000-0000-4000-8000-0000000091f1'
-const decide = (claimId: unknown, decision: string, company = COMPANY) => db.query<{ r: Row }>(`SELECT public.gridex_decide_website_portal_claim_v1($1, $2, $3, $4, 'Ringt kunden.') AS r`, [company, claimId, decision, staff]).then(({ rows }) => rows[0].r)
+const decide = (claimId: unknown, decision: string, company = COMPANY, login: string | null = null) => db.query<{ r: Row }>(`SELECT public.gridex_decide_website_portal_claim_v1($1, $2, $3, $4, 'Ringt kunden.', $5) AS r`, [company, claimId, decision, staff, login]).then(({ rows }) => rows[0].r)
 const reads = (identifiers: Row, mode: 'read' | 'link' = 'read') => resolvePortalCustomer({ client: harness.apiClient(COMPANY), identifiers, mode })
 
 beforeAll(async () => {
@@ -89,7 +99,7 @@ beforeAll(async () => {
   await publishWebsiteOffer(db, OTHER_COMPANY)
 }, 60000)
 afterAll(async () => { await db?.close() })
-beforeEach(() => harness.resetPorts())
+beforeEach(() => { harness.resetPorts(); between.run = null; session.user = null })
 
 describe('an application with the personnummer of a stored customer', () => {
   it('is accepted but gives the applicant\'s login no access; staff get a pending claim', async () => {
@@ -120,8 +130,10 @@ describe('an application with the personnummer of a stored customer', () => {
     const customer = await storedCustomer()
     const { data } = await apply(customer.personalNumber, { login: uuid() })
     const answer = publicWebsiteCustomerApplicationData(data, COMPANY)
-    expect(answer).toMatchObject({ customer_number: null, status: 'accepted', contract_number: expect.any(String), warnings: expect.arrayContaining(['customer_portal_access_pending_review']) })
+    expect(answer).toMatchObject({ customer_number: null, status: 'accepted', contract_number: null, checkout: { agreement: { contract_number: null } }, warnings: expect.arrayContaining(['customer_portal_access_pending_review']) })
+    expect(data.contract_number).toContain(customer.number)
     expect(JSON.stringify(answer)).not.toMatch(/Sparad Kund|sparad-/)
+    expect(JSON.stringify(answer)).not.toContain(customer.number)
   })
 
   it('stays pending when a failed application is resumed with the same key', async () => {
@@ -148,9 +160,205 @@ describe('the other way in: portal sync', () => {
     expect(await sync(uuid(), { customer_number: customer.number, facility_id: facts.facility_id })).toMatchObject({ access_granted: false })
     expect((await portalAccess(db, COMPANY, customer.id)).identities.filter((row) => row.status === 'active')).toEqual([])
     // A site the customer had before still counts, and so does the stored address of a login.
-    await db.query(`UPDATE public.customer_portal_claims SET installation_matched = true WHERE matched_site_id = $1`, [data.customer_site_id])
+    await db.query(`UPDATE public.customer_onboarding_operations SET result_snapshot = result_snapshot || '{"existing_site_kept":true}' WHERE result_snapshot->>'site_id' = $1`, [data.customer_site_id])
     expect(await sync(uuid(), facts)).toMatchObject({ access_granted: true })
     expect(await sync(uuid(), { personal_number: customer.personalNumber, email: customer.email })).toMatchObject({ access_granted: true })
+  })
+})
+
+describe('the applicant\'s own site before there is a decision', () => {
+  const claimsOf = async (customer: { id: string }) => (await portalAccess(db, COMPANY, customer.id)).claims
+  const refused = { status: 'pending_review', access_granted: false }
+
+  it('is refused between the onboarding transaction and the later steps, where the claim already waits', async () => {
+    const customer = await storedCustomer()
+    const login = uuid()
+    const payload = await harness.websitePayload(db, COMPANY, { first_name: 'Annan', last_name: 'Person', email: 'annan@example.invalid', personal_number: customer.personalNumber })
+    let during: unknown
+    between.run = async () => { during = [await claimsOf(customer), await sync(login, { personal_number: customer.personalNumber, facility_id: (payload.site as Row).facility_id })] }
+    const applied = await apply(customer.personalNumber, { payload })
+    expect(during).toMatchObject([[{ status: 'pending', user_id: null }], refused])
+    expect(applied.data).toMatchObject({ customer_portal_access: 'pending_review' })
+    expect(await reads({ authUserId: login, customerPortalUserId: login })).toMatchObject({ ok: false })
+  })
+
+  it('is refused after the first later step failed', async () => {
+    const customer = await storedCustomer()
+    between.run = async () => { throw new Error('synthetic failure') }
+    const { result, payload } = await apply(customer.personalNumber)
+    expect(result.ok).toBe(false)
+    expect(await claimsOf(customer)).toMatchObject([{ status: 'pending' }])
+    expect(await sync(uuid(), { personal_number: customer.personalNumber, facility_id: (payload.site as Row).facility_id })).toMatchObject(refused)
+  })
+
+  it('is refused after a failed application was resumed, also when its claim is missing', async () => {
+    const customer = await storedCustomer()
+    harness.ports.signatureError = new Error('synthetic failure')
+    const first = await apply(customer.personalNumber)
+    expect(first.result.ok).toBe(false)
+    harness.resetPorts()
+    await db.query('DELETE FROM public.customer_portal_claims WHERE customer_id = $1', [customer.id])
+    const resumed = await apply(customer.personalNumber, { key: first.request.idempotencyKey, payload: first.payload })
+    expect(resumed.data).toMatchObject({ customer_portal_access: 'pending_review' })
+    expect(await claimsOf(customer)).toMatchObject([{ status: 'pending' }])
+    expect(await sync(uuid(), { personal_number: customer.personalNumber, facility_id: (first.payload.site as Row).facility_id })).toMatchObject(refused)
+  })
+
+  it('is refused for a saved application without a claim, also one from before the results were extended', async () => {
+    const customer = await storedCustomer()
+    const { data, payload } = await apply(customer.personalNumber)
+    const facts = { personal_number: customer.personalNumber, facility_id: (payload.site as Row).facility_id }
+    await db.query('DELETE FROM public.customer_portal_claims WHERE customer_id = $1', [customer.id])
+    expect(await sync(uuid(), facts)).toMatchObject(refused)
+    await db.query(`UPDATE public.customer_onboarding_operations SET result_snapshot = result_snapshot - 'existing_site_kept' WHERE idempotency_key = $1`, [`website:${data.application_id}`])
+    expect(await sync(uuid(), facts)).toMatchObject(refused)
+    await db.query('DELETE FROM public.customer_onboarding_operations WHERE idempotency_key = $1', [`website:${data.application_id}`])
+    expect(await sync(uuid(), facts)).toMatchObject(refused)
+  })
+
+  it('is refused when it came through the external contract form', async () => {
+    const customer = await storedCustomer()
+    serial += 1
+    const facility = syntheticFacilityId(70000 + serial)
+    const onboard = (id: string, personalNumber: string, facilityId: string) => db.query<{ r: Row }>('SELECT public.canonical_onboard_customer_graph($1::jsonb) AS r', [JSON.stringify({
+      company_id: COMPANY, channel: 'external_contract', idempotency_key: `external_contract:${id}`, matching_policy: 'link_unique', update_existing: true,
+      customer: { customer_type: 'private', status: 'active', first_name: 'Annan', last_name: 'Person', full_name: 'Annan Person', email: 'annan@example.invalid', personal_number: personalNumber },
+      contact: null, address: null, metering_point: null, contract: null,
+      site: { site_name: 'Anläggning', facility_id: facilityId, site_type: 'consumption', status: 'active', street: 'Gatan 1', postal_code: '11122', city: 'Stad' },
+      application: { source_record_type: 'external_contract_intake', source_record_id: id, status: 'pending_review' } })]).then(({ rows }) => rows[0].r)
+    expect(await onboard(uuid(), customer.personalNumber, facility)).toMatchObject({ customer_id: customer.id, created_new_customer: false })
+    expect(await sync(uuid(), { personal_number: customer.personalNumber, facility_id: facility })).toMatchObject(refused)
+    // A customer the form created keeps their own site as proof.
+    const [ownNumber, ownFacility] = [syntheticPersonnummer('19860606', String(serial)), syntheticFacilityId(80000 + serial)]
+    expect(await onboard(uuid(), ownNumber, ownFacility)).toMatchObject({ created_new_customer: true })
+    expect(await sync(uuid(), { personal_number: ownNumber, facility_id: ownFacility })).toMatchObject({ access_granted: true })
+  })
+
+  it('is no proof in the self-service form either, even with an address the application once added', async () => {
+    const customer = await storedCustomer()
+    const { payload } = await apply(customer.personalNumber)
+    await db.query(`INSERT INTO public.customer_contacts(company_id, customer_id, type, name, email) VALUES ($1, $2, 'primary', 'Annan Person', 'annan@example.invalid')`, [COMPANY, customer.id])
+    session.user = { id: uuid(), email: 'annan@example.invalid' }
+    const form = new FormData()
+    for (const [key, value] of Object.entries({ personal_number: customer.personalNumber, full_name: 'Annan Person', installation_id: String((payload.site as Row).facility_id) })) form.set(key, value)
+    expect(await claimPortalCustomerAction({ ok: false, message: '' }, form)).toMatchObject({ ok: false })
+    expect((await portalAccess(db, COMPANY, customer.id)).accounts).toEqual([])
+  })
+
+  it('counts once staff approved the login, only in that company', async () => {
+    const customer = await storedCustomer()
+    const { payload, data } = await apply(customer.personalNumber)
+    const unproven = (company: string) => db.query<{ ids: string[] }>('SELECT public.gridex_unproven_portal_site_ids_v1($1, ARRAY[$2]::uuid[]) AS ids', [company, data.customer_site_id]).then(({ rows }) => rows[0].ids)
+    expect(await unproven(COMPANY)).toEqual([data.customer_site_id])
+    expect(await unproven(OTHER_COMPANY)).toEqual([])
+    await decide((await claimsOf(customer))[0].id, 'approve')
+    expect(await unproven(COMPANY)).toEqual([])
+    expect(await sync(uuid(), { personal_number: customer.personalNumber, facility_id: (payload.site as Row).facility_id })).toMatchObject({ access_granted: true })
+  })
+})
+
+describe('a login that came to the website account after the application', () => {
+  async function waiting() {
+    const customer = await storedCustomer()
+    const { payload, data } = await apply(customer.personalNumber)
+    const login = uuid()
+    await sync(login, { external_customer_id: payload.external_customer_id, personal_number: customer.personalNumber, email: 'annan@example.invalid' })
+    return { customer, login, data, payload, claim: (await portalAccess(db, COMPANY, customer.id)).claims[0] }
+  }
+
+  it('is shown to staff, who approve exactly that one', async () => {
+    const { customer, login, claim } = await waiting()
+    expect((await listWaitingWebsitePortalClaims(COMPANY)).find((row) => row.id === claim.id)).toMatchObject({ hasLogin: false, waitingLogin: { userId: login, email: 'annan@example.invalid' } })
+    expect((await listWaitingWebsitePortalClaims(OTHER_COMPANY)).find((row) => row.id === claim.id)).toBeUndefined()
+    await expect(decide(claim.id, 'approve')).rejects.toThrow('portal_claim_login_changed')
+    await expect(decide(claim.id, 'approve', COMPANY, uuid())).rejects.toThrow('portal_claim_login_changed')
+    expect(await portalAccess(db, COMPANY, customer.id)).toMatchObject({ accounts: [], claims: [{ status: 'pending' }] })
+    expect(await decide(claim.id, 'approve', COMPANY, login)).toMatchObject({ status: 'approved' })
+    expect(await portalAccess(db, COMPANY, customer.id)).toMatchObject({ accounts: [{ portal_user_id: login, is_active: true }], identities: [{ auth_user_id: login, status: 'active' }], claims: [{ status: 'approved', user_id: login }] })
+    expect(await reads({ authUserId: login, customerPortalUserId: login })).toMatchObject({ ok: true, customer: { customer_id: customer.id } })
+  })
+
+  it('does not show the stored address as the login\'s when none was sent', async () => {
+    const customer = await storedCustomer()
+    const { payload } = await apply(customer.personalNumber)
+    await sync(uuid(), { external_customer_id: payload.external_customer_id, personal_number: customer.personalNumber, facility_id: (payload.site as Row).facility_id })
+    const claim = (await portalAccess(db, COMPANY, customer.id)).claims[0]
+    expect((await listWaitingWebsitePortalClaims(COMPANY)).find((row) => row.id === claim.id)?.waitingLogin).toMatchObject({ email: null })
+  })
+
+  it('is not moved when it is active on another customer', async () => {
+    const { customer, login, claim } = await waiting()
+    const other = await storedCustomer()
+    await db.query('INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id) VALUES ($1, $2, $3)', [COMPANY, other.id, login])
+    await expect(decide(claim.id, 'approve', COMPANY, login)).rejects.toThrow('portal_claim_login_linked_elsewhere')
+    expect(await portalAccess(db, COMPANY, customer.id)).toMatchObject({ accounts: [], claims: [{ status: 'pending' }] })
+    expect(await portalAccess(db, COMPANY, other.id)).toMatchObject({ accounts: [{ portal_user_id: login, is_active: true }] })
+  })
+})
+
+describe('what is told while the claim waits', () => {
+  it('has no contract number in the status or in the events, also before the application is finished', async () => {
+    const customer = await storedCustomer()
+    between.run = async () => { throw new Error('synthetic failure') }
+    await apply(customer.personalNumber)
+    const application = (await db.query<Row>('SELECT id, contract_number FROM public.website_customer_applications WHERE customer_id = $1', [customer.id])).rows[0]
+    expect(application.contract_number).toContain(customer.number)
+    const input = { companyId: COMPANY, applicationId: String(application.id), answer: {} }
+    expect(await applicationDetailsWithheld(input)).toBe(true)
+    expect(await applicationDetailsWithheld({ ...input, companyId: OTHER_COMPANY })).toBe(false)
+    await decide((await portalAccess(db, COMPANY, customer.id)).claims[0].id, 'approve')
+    expect(await applicationDetailsWithheld({ ...input, answer: { customer_portal_access: 'pending_review' } })).toBe(false)
+  })
+})
+
+describe('after the customer was merged', () => {
+  it('the decision still reaches the application', async () => {
+    const [source, survivor] = [await storedCustomer(), await storedCustomer()]
+    const { data } = await apply(source.personalNumber, { login: uuid() })
+    const claim = (await portalAccess(db, COMPANY, source.id)).claims[0]
+    // What gridex_merge_customers_v1 does to these tables: claims are in its table list, applications are not.
+    await db.query('UPDATE public.customer_portal_claims SET customer_id = $1 WHERE customer_id = $2', [survivor.id, source.id])
+    await db.query(`UPDATE public.customers SET merged_into_customer_id = $1, status = 'archived' WHERE id = $2`, [survivor.id, source.id])
+    expect(await decide(claim.id, 'approve')).toMatchObject({ customer_id: survivor.id })
+    const stored = (await db.query<{ answer: Row }>('SELECT response_payload AS answer FROM public.website_customer_applications WHERE id = $1', [data.application_id])).rows[0].answer
+    expect(stored).toMatchObject({ customer_portal_access: 'approved', customer_portal_linked: true, customer_portal_link_pending: false })
+  })
+})
+
+describe('the tables behind portal access', () => {
+  it('cannot be written with a staff session, only read', async () => {
+    const customer = await storedCustomer()
+    await apply(customer.personalNumber, { login: uuid() })
+    const schema = readFileSync('supabase/schema.sql', 'utf8')
+    const tables = ['customer_portal_accounts', 'customer_portal_claims', 'customer_portal_identities', 'tenant_portal_customer_links']
+    await db.exec(`BEGIN;
+      CREATE FUNCTION public.gridex_user_is_platform_admin() RETURNS boolean LANGUAGE sql AS 'SELECT false';
+      CREATE FUNCTION public.gridex_is_current_session_allowed() RETURNS boolean LANGUAGE sql AS 'SELECT true';
+      CREATE FUNCTION public.gridex_user_company_ids() RETURNS SETOF uuid LANGUAGE sql AS $f$ SELECT '${COMPANY}'::uuid $f$;
+      CREATE FUNCTION public.gridex_can_read_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
+      CREATE FUNCTION public.gridex_can_write_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
+      GRANT USAGE ON SCHEMA public TO authenticated;`)
+    try {
+      for (const table of tables) {
+        await db.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`)
+        for (const statement of schema.match(new RegExp(String.raw`^(CREATE POLICY \S+ ON public\.${table} .*|GRANT .* ON TABLE public\.${table} TO authenticated);$`, 'gm')) ?? []) await db.exec(statement)
+      }
+      const asStaff = async (sql: string) => {
+        await db.exec('SAVEPOINT staff; SET LOCAL ROLE authenticated;')
+        try { return (await db.query<Row>(sql)).affectedRows } catch (error) { return (error as Error).message } finally { await db.exec('ROLLBACK TO SAVEPOINT staff; RESET ROLE;') }
+      }
+      const approve = `UPDATE public.customer_portal_claims SET status = 'approved' WHERE customer_id = '${customer.id}'`
+      const link = `INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id) VALUES ('${COMPANY}', '${customer.id}', '${uuid()}')`
+      // The hole: the policies alone let every member with write access do this.
+      expect(await asStaff(approve)).toBe(1)
+      expect(await asStaff(link)).toBe(1)
+      await db.exec(readFileSync(`supabase/migrations/${PORTAL_WRITE_PRIVILEGE_MIGRATION}`, 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''))
+      expect(await asStaff(approve)).toContain('permission denied')
+      expect(await asStaff(link)).toContain('permission denied')
+      for (const table of tables) expect(await asStaff(`DELETE FROM public.${table}`)).toContain('permission denied')
+      await db.exec('SET LOCAL ROLE authenticated')
+      expect((await db.query<Row>(`SELECT status FROM public.customer_portal_claims WHERE customer_id = '${customer.id}'`)).rows).toEqual([{ status: 'pending' }])
+    } finally { await db.exec('ROLLBACK') }
   })
 })
 
@@ -210,15 +418,15 @@ describe('the staff decision', () => {
 describe('mail about the application', () => {
   const customer = { id: 'c', customer_number: 'K-1', full_name: 'Sparad Kund', company_name: null, email: 'sparad@example.invalid' } as Parameters<typeof applicationMailRecipient>[0]['customer']
   const variables = (email: string, storedDetailsWithheld: boolean) => eventVariables({ companyName: 'Bolaget', rawCustomer: { customer_type: 'private', first_name: 'Annan', last_name: 'Person', email } as never,
-    ...applicationMailRecipient({ customer, customerNumber: 'K-1', email, storedDetailsWithheld }) })
+    ...applicationMailRecipient({ customer, customerNumber: 'K-1', contractNumber: 'AVT-K-1-3', email, storedDetailsWithheld }) })
 
   it('shows an unproven applicant only what they wrote', () => {
     const shown = variables('annan@example.invalid', true)
-    expect(shown).toMatchObject({ customer_name: 'Annan Person', customer_email: 'annan@example.invalid', customer_number: 'lämnas av kundservice' })
+    expect(shown).toMatchObject({ customer_name: 'Annan Person', customer_email: 'annan@example.invalid', customer_number: 'lämnas av kundservice', contract_number: 'lämnas av kundservice' })
     expect(JSON.stringify(shown)).not.toMatch(/Sparad|sparad|K-1/)
   })
   it('is unchanged to the customer\'s own address and for a proven login', () => {
-    expect(variables('sparad@example.invalid', true)).toMatchObject({ customer_name: 'Sparad Kund', customer_number: 'K-1' })
+    expect(variables('sparad@example.invalid', true)).toMatchObject({ customer_name: 'Sparad Kund', customer_number: 'K-1', contract_number: 'AVT-K-1-3' })
     expect(variables('annan@example.invalid', false)).toMatchObject({ customer_number: 'K-1' })
   })
 })

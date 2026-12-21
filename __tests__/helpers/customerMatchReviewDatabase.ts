@@ -201,7 +201,11 @@ class Query implements PromiseLike<Result> {
   update(values: Row) { this.mode = 'update'; this.values = values; return this }
   upsert(values: Row, options: { onConflict: string }) { this.mode = 'upsert'; this.values = values; this.conflict = options.onConflict; return this }
   not(column: string, operator: string, value: null) { assert.deepEqual([operator, value], ['is', null]); this.filters.push({ sql: `t.${quoteIdent(column)} IS NOT NULL` }); return this }
-  eq(column: string, value: unknown) { this.filters.push({ sql: `t.${quoteIdent(column)}::text = $?::text`, value: String(value) }); return this }
+  eq(column: string, value: unknown) {
+    const [, name, key] = /^([a-z_]+)(?:->>([a-z_]+))?$/.exec(column)!
+    this.filters.push({ sql: `(t.${quoteIdent(name)}${key ? `->>'${key}'` : ''})::text = $?::text`, value: String(value) })
+    return this
+  }
   in(column: string, values: unknown[]) {
     this.filters.push({ sql: `t.${quoteIdent(column)}::text = ANY(ARRAY(SELECT jsonb_array_elements_text($?::jsonb)))`, value: JSON.stringify(values.map(String)) })
     return this
@@ -320,6 +324,8 @@ export function createServiceClient(db: PGlite, staticTables: StaticTables = {})
       const keys = Object.keys(args)
       const params = keys.map((key) => {
         const value = args[key]
+        // The Data API casts a list of ids to uuid[]; other objects are jsonb.
+        if (name === 'gridex_unproven_portal_site_ids_v1' && Array.isArray(value)) return `{${value.join(',')}}`
         return value !== null && typeof value === 'object' ? JSON.stringify(value) : value
       })
       try {
