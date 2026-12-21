@@ -79,6 +79,7 @@ import { bilateralProdatOutboundDraftQualified, qualifyPersistedBilateralProdatO
 import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator'
 import { POST as queuePost } from '@/app/api/ediel/supply-rescission-sources/[artifactId]/queue/route'
 import { POST as recordPost } from '@/app/api/admin/customer-legal/disconnection/route'
+import { disconnectionBody, disconnectionGapText, type DisconnectionChoice } from '@/app/admin/ediel/supply-rescission-sources/disconnection-form'
 
 const clients = vi.hoisted(() => ({ auth: vi.fn(), queue: vi.fn(), route: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc, auth: { getUser: async () => ({ data: { user: { id: id(3) } }, error: null }) } }) }))
@@ -391,5 +392,58 @@ describe('C06/C07/C08 från 2027-01-01 och över årsskiftet', () => {
     await expect(validateRulebookMessageWithRegistry({ mode: 'send', direction: 'outbound', family: 'PRODAT', code: 'Z08', rawPayload: raw,
       companyId: A, environment: 'test', messageRow: queued, executionActorUserId: executor, admissionAt: '2026-12-10T09:00:00Z' } as never))
       .rejects.toThrow('C02_vasentlighet_ej_styrkt')
+  })
+})
+
+describe('formuläret på sidan för hävningsunderlag till kön', () => {
+  const choices: DisconnectionChoice[] = [{ key: 'k1', customerId: cust, contractId: contract, meteringPointId: point, label: '735123456789012345' }]
+  const form = (fields: Record<string, string>) => { const data = new FormData(); data.set('scope', 'k1'); for (const [k, v] of Object.entries(fields)) data.set(k, v); return data }
+  const submit = (kind: Parameters<typeof disconnectionBody>[0], fields: Record<string, string>, company = A) => record(disconnectionBody(kind, form(fields), choices), company)
+  const reviewFields = (day: string, extra: Record<string, string> = {}) => ({ matter: 'D1', municipalityCode: '0180', actionOn: day, assessedOn: day,
+    source: 'ärende KL-17', applicableLawReviewed: 'yes', complaint: 'none', resolution: 'none', cause: 'payment', material: 'yes',
+    requestedOn: '2026-11-01', remedyBy: '2026-11-20', individualPeriodVerified: 'yes', remedied: 'no', seriousHarmRisk: 'no', firstWarning: 'yes',
+    unpaid: 'yes', disputed: 'no', lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', decision: 'proceed', ...extra })
+
+  it('prövning, uppmaning och delgivning från formulärets fält låter kön gå vidare; obesvarade val stoppar', async () => {
+    await notice('2026-11-23')
+    expect((await submit('review', reviewFields('2026-12-16'))).status).toBe(201)
+    expect(await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z')).toEqual(['betalningsuppmaning_ej_styrkt'])
+    // Utan uppmaningens id används den enda öppna underrättelsen för samma uppmaning.
+    expect((await submit('payment_demand', { demandReference: 'D1', dispatchedOn: '2026-11-23', dispatchReference: 'utskick U-9',
+      includesDisconnectionInformation: 'yes', includesAlternativesInformation: 'yes' })).status).toBe(201)
+    expect((await submit('payment_demand_service', { demandReference: 'D1', servedOn: '2026-11-24', serviceReference: 'delgivning DG-2' })).body.result).toBe(true)
+    expect(await submit('payment_demand_service', { demandReference: 'D1', servedOn: '2026-11-24', serviceReference: 'delgivning DG-2' }))
+      .toMatchObject({ status: 201, body: { result: false } })
+    expect(await both('2026-12-16')).toEqual(['queued', 'qualified'])
+    // Betalningsfakta skickas inte för annan orsak, och ett obesvarat ja/nej-val är ingen bedömning.
+    expect(disconnectionBody('review', form(reviewFields('2026-12-16', { cause: 'other' })), choices)).not.toHaveProperty('unpaid')
+    await submit('review', reviewFields('2026-12-16', { disputed: '' }))
+    expect(await both('2026-12-16')).toEqual([['C03_fordran_tvistig'], ['C03_fordran_tvistig']])
+    await submit('review', reviewFields('2026-12-16', { material: '' }))
+    const held = await queue('2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z') as string[]
+    expect(held).toEqual(['C02_vasentlighet_ej_styrkt'])
+    expect(disconnectionGapText(held)).toBe('Avtalsbrottet är inte bedömt som väsentligt.')
+    const audit = (await db().query<{ entity_type: string }>(`SELECT DISTINCT entity_type FROM audit_logs WHERE company_id=$1 AND actor_user_id=$2`, [A, actor])).rows
+    expect(audit.map(row => row.entity_type).sort()).toEqual(['customer_disconnection_review', 'customer_legal_record', 'customer_payment_demand'])
+  })
+
+  it('formuläret kan inte peka ut annat bolags eller ett oklart ärende', async () => {
+    // Ingen öppen underrättelse: uppmaningen registreras inte.
+    expect(await submit('payment_demand', { demandReference: 'D1', dispatchedOn: '2026-11-23', dispatchReference: 'utskick',
+      includesDisconnectionInformation: 'yes', includesAlternativesInformation: 'yes' })).toMatchObject({ status: 409 })
+    await notice('2026-11-23')
+    // Annan referens än underrättelsens.
+    expect((await submit('payment_demand', { demandReference: 'D9', dispatchedOn: '2026-11-23', dispatchReference: 'utskick',
+      includesDisconnectionInformation: 'yes', includesAlternativesInformation: 'yes' })).status).toBe(409)
+    // B:s användare ser inte A:s underrättelse eller uppmaning.
+    expect((await submit('payment_demand', { demandReference: 'D1', dispatchedOn: '2026-11-23', dispatchReference: 'utskick',
+      includesDisconnectionInformation: 'yes', includesAlternativesInformation: 'yes' }, B)).status).toBe(409)
+    await submit('payment_demand', { demandReference: 'D1', dispatchedOn: '2026-11-23', dispatchReference: 'utskick',
+      includesDisconnectionInformation: 'yes', includesAlternativesInformation: 'yes' })
+    expect((await submit('payment_demand_service', { demandReference: 'D1', servedOn: '2026-11-24', serviceReference: 'B' }, B)).status).toBe(409)
+    expect((await submit('review', reviewFields('2026-12-16'), B)).status).toBe(403)
+    expect((await db().query(`SELECT 1 FROM customer_payment_demands WHERE served_on IS NOT NULL`)).rows).toHaveLength(0)
+    expect((await db().query(`SELECT 1 FROM customer_disconnection_reviews`)).rows).toHaveLength(0)
+    expect(() => disconnectionBody('review', new FormData(), choices)).toThrow('Välj kundens anläggning och avtal.')
   })
 })

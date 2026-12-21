@@ -1,13 +1,14 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
 import Link from 'next/link'
+import {disconnectionGapText} from './disconnection-form'
 export type RescissionChoice={periodId:string;rulePackId:string;environment:'test'|'production';label:string}
 type Artifact={artifactId:string;status:'archived'|'held'|'rejected'|'authorized';mandateId?:string;sourceHash:string;scopeHash:string;sourceReference:string;sourceVersion:string;byteLength:number|null;missing:string[];scope:{effectiveAt:string;externalPoint:string;environment:string}}
 const control='mt-1 w-full rounded border border-gray-400 bg-white p-2 text-black disabled:bg-gray-100'
 const button='rounded bg-blue-700 px-4 py-2 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50'
 async function originalBase64(file:File){if(!file.size||file.size>8*1024*1024)throw Error('Välj ett originalunderlag på högst 8 MB.');const bytes=new Uint8Array(await file.arrayBuffer());let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value)}
 async function responseBody(response:Response){const result=await response.json();if(!response.ok&&result.status!=='held')throw Error(result.error??'Åtgärden kunde inte genomföras.');return result}
-function missingText(missing:string[]){if(missing.some(m=>/cutoff/.test(m)))return 'Tidsgränsen för den begärda hävningsdagen har passerat.';if(missing.some(m=>/issuer|legal.*prerequisites/.test(m)))return 'Ett autentiskt rättsligt intyg från behörig utfärdare och styrkta rättsliga förutsättningar saknas.';if(missing.some(m=>/separate.*review/.test(m)))return 'En annan behörig granskare måste granska originalet.';if(missing.length)return 'Underlaget behöver kompletteras. Kontrollera originalet, egen leverans, avtal, källprofil och aktuella behörigheter.';return ''}
+function missingText(missing:string[]){if(missing.some(m=>/cutoff/.test(m)))return 'Tidsgränsen för den begärda hävningsdagen har passerat.';if(missing.some(m=>/issuer|legal.*prerequisites/.test(m)))return 'Ett autentiskt rättsligt intyg från behörig utfärdare och styrkta rättsliga förutsättningar saknas.';if(missing.some(m=>/separate.*review/.test(m)))return 'En annan behörig granskare måste granska originalet.';const disconnection=disconnectionGapText(missing);if(disconnection)return disconnection;if(missing.length)return 'Underlaget behöver kompletteras. Kontrollera originalet, egen leverans, avtal, källprofil och aktuella behörigheter.';return ''}
 export default function SupplyRescissionWorkspace({choices,initialArtifactId,canArchive,canReview,canQueue}:{choices:RescissionChoice[];initialArtifactId:string;canArchive:boolean;canReview:boolean;canQueue:boolean}){
  const [artifactId,setArtifactId]=useState(initialArtifactId),[artifact,setArtifact]=useState<Artifact|null>(null),[selected,setSelected]=useState(choices[0]?`${choices[0].periodId}:${choices[0].rulePackId}`:''),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState('')
  const choice=choices.find(c=>`${c.periodId}:${c.rulePackId}`===selected)

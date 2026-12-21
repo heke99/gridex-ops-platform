@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requestedChangeHttp, requestedChangeHeaders, readRequestedChangeJson } from '@/lib/ediel/production/requestedChangeHttp'
 import { recordDisconnectionReview, recordPaymentDemand, recordPaymentDemandService } from '@/lib/customer-legal/disconnectionReview'
+import { openNotice, paymentDemandEvidence } from '@/lib/customer-legal/gates'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,10 +22,16 @@ const body = z.discriminatedUnion('kind', [
     disputed: z.boolean().optional(), lastDayRule: z.enum(['shift', 'unchanged', 'unknown']).optional(),
     municipalResponse: z.enum(['no_undertaking', 'written_undertaking', 'unknown']).optional(),
     decision: z.enum(['proceed', 'hold']).optional() }).strict(),
-  z.object({ kind: z.literal('payment_demand'), ...scope, demandReference: text(64), noticeRecordId: uuid, dispatchedOn: day,
+  // Utan noticeRecordId används kundens enda öppna underrättelse; databasen prövar att den gäller samma uppmaning.
+  z.object({ kind: z.literal('payment_demand'), ...scope, demandReference: text(64), noticeRecordId: uuid.optional(), dispatchedOn: day,
     dispatchReference: text(200), includesDisconnectionInformation: z.boolean(), includesAlternativesInformation: z.boolean() }).strict(),
-  z.object({ kind: z.literal('payment_demand_service'), demandId: uuid, servedOn: day, serviceReference: text(200) }).strict(),
+  // Delgivningen anges med uppmaningens id eller med samma kund, avtal, mätpunkt och referens.
+  z.object({ kind: z.literal('payment_demand_service'), demandId: uuid.optional(), customerId: uuid.optional(), contractId: uuid.optional(),
+    meteringPointId: uuid.optional(), demandReference: text(64).optional(), servedOn: day, serviceReference: text(200) }).strict()
+    .refine(v => Boolean(v.demandId) !== Boolean(v.customerId && v.contractId && v.meteringPointId && v.demandReference)
+      && (v.demandId ? !v.customerId && !v.contractId && !v.meteringPointId && !v.demandReference : true)),
 ])
+const unresolved = (error: string) => NextResponse.json({ status: 'held', error }, { status: 409, headers: requestedChangeHeaders })
 
 /**
  * C01–C08: an authorised user of the selected company records the documented disconnection
@@ -35,10 +42,26 @@ export async function POST(request: NextRequest) {
   return requestedChangeHttp(['contracts.write', 'customers.read'], async guard => {
     const input = body.parse(await readRequestedChangeJson(request, 8192))
     const companyId = guard.companyId!, actorUserId = guard.userId
-    const { kind, ...rest } = input
-    const id = kind === 'review' ? await recordDisconnectionReview({ ...(rest as Omit<Extract<typeof input, { kind: 'review' }>, 'kind'>), companyId, actorUserId })
-      : kind === 'payment_demand' ? await recordPaymentDemand({ ...(rest as Omit<Extract<typeof input, { kind: 'payment_demand' }>, 'kind'>), companyId, actorUserId })
-      : await recordPaymentDemandService({ ...(rest as Omit<Extract<typeof input, { kind: 'payment_demand_service' }>, 'kind'>), companyId, actorUserId })
-    return NextResponse.json({ status: 'recorded', kind, result: id }, { status: 201, headers: requestedChangeHeaders })
+    let result: string | boolean
+    if (input.kind === 'review') {
+      const review: Omit<typeof input, 'kind'> & { kind?: string } = { ...input }
+      delete review.kind
+      result = await recordDisconnectionReview({ ...review, companyId, actorUserId })
+    } else if (input.kind === 'payment_demand') {
+      const { noticeRecordId, ...rest } = input
+      const demand: Omit<typeof rest, 'kind'> & { kind?: string } = { ...rest }
+      delete demand.kind
+      const notice = noticeRecordId ? null : await openNotice(companyId, demand.customerId)
+      if (!noticeRecordId && (!notice || notice.reference !== demand.demandReference || notice.contractId !== demand.contractId
+        || notice.pointId !== demand.meteringPointId)) return unresolved('Kunden har ingen entydig öppen underrättelse för samma betalningsuppmaning.')
+      result = await recordPaymentDemand({ ...demand, noticeRecordId: noticeRecordId ?? notice!.id, companyId, actorUserId })
+    } else {
+      const evidence = input.demandId ? null : await paymentDemandEvidence(companyId, input.customerId!, {
+        contractId: input.contractId!, pointId: input.meteringPointId!, reference: input.demandReference! })
+      const demandId = input.demandId ?? evidence?.id
+      if (!demandId) return unresolved('Betalningsuppmaningen är inte registrerad för kunden, avtalet och anläggningen.')
+      result = await recordPaymentDemandService({ demandId, servedOn: input.servedOn, serviceReference: input.serviceReference, companyId, actorUserId })
+    }
+    return NextResponse.json({ status: 'recorded', kind: input.kind, result }, { status: 201, headers: requestedChangeHeaders })
   })
 }
