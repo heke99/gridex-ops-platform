@@ -217,7 +217,9 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     }),
     matching_policy: input.existingCustomerId ? "link_selected" : "link_unique",
     existing_customer_id: input.existingCustomerId ?? null,
-    update_existing: true,
+    // The applicant is not proven to be the existing customer: link, never overwrite.
+    // The database enforces the same for this channel (20261222830000).
+    update_existing: false,
     customer: {
       customer_type: customer.customer_type,
       status: "active",

@@ -908,6 +908,12 @@ export async function processWebsiteCustomerApplication(input: {
     meteringPoint = canonicalGraph.meteringPoint;
     contract = canonicalGraph.contract;
     canonicalPowerOfAttorneyId = canonicalGraph.result.power_of_attorney_id;
+    // The applicant is not proven to be the existing customer, so nothing they
+    // wrote may change a customer, site or metering point that already existed.
+    // Staff see the differences as a task and on the application page.
+    const customerKept = !resolvedCustomerResult.created;
+    const siteKept = customerKept && canonicalGraph.result.existing_site_kept !== false;
+    const meteringPointKept = customerKept && canonicalGraph.result.existing_metering_point_kept !== false;
 
     if (contract?.id) {
       await recordCanonicalEnergyEvent({
@@ -958,6 +964,7 @@ export async function processWebsiteCustomerApplication(input: {
           companyId: input.client.company_id,
           meteringPointId: meteringPoint!.id,
           resolution: energyResolution.resolution,
+          readOnly: meteringPointKept,
         }),
       );
       if (contextPatch.needsReview) {
@@ -993,6 +1000,7 @@ export async function processWebsiteCustomerApplication(input: {
     const siteAddress = body.site;
     if (
       site?.id &&
+      !siteKept &&
       siteAddress?.street &&
       siteAddress.postal_code &&
       siteAddress.city
@@ -1047,13 +1055,15 @@ export async function processWebsiteCustomerApplication(input: {
       );
     }
 
-    await stage("customer_intake_update", () =>
-      updateCustomerIntakeStatus(
-        input.client.company_id,
-        resolvedCustomerResult.customer.id,
-        readiness,
-      ),
-    );
+    if (!customerKept) {
+      await stage("customer_intake_update", () =>
+        updateCustomerIntakeStatus(
+          input.client.company_id,
+          resolvedCustomerResult.customer.id,
+          readiness,
+        ),
+      );
+    }
 
     const identity = await stage("portal_identity_create", () =>
       upsertPortalIdentity({
