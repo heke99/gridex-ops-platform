@@ -110,7 +110,8 @@ export function parseActorRegistryXml(xml:string):ParsedActorRegistryActor[]{
         const rawMarket=marketConflict?null:marketContext??companyMarket,market=rawMarket==='EL'||rawMarket==='GAS'?rawMarket:null
         const name=field(c,['Name','CompanyName','OrganisationName','OrganizationName','LegalName'])??attr(c,['name','companyName','legalName'])
         const edielId=normalizeEdielId(keys.EdielId??field(c,['EdielId','EdielID','EDIELID','Ediel','PartyId'])??attr(c,['edielId','edielID','partyId']))
-        const orgNumber=normalizeOrgNumber(keys.OrgNo??field(c,['OrgNo','OrgNumber','OrganizationNumber','OrganisationNumber','CompanyRegistrationNumber'])??attr(c,['orgNo','orgNumber','organizationNumber']))
+        const declaredOrgNumber=keys.OrgNo??field(c,['OrgNo','OrgNumber','OrganizationNumber','OrganisationNumber','CompanyRegistrationNumber'])??attr(c,['orgNo','orgNumber','organizationNumber'])
+        const orgNumber=normalizeOrgNumber(declaredOrgNumber)
         const eic=normalizeEic(keys.EIC??field(c,['EIC','EicCode'])??attr(c,['eic','eicCode']))
         if(!name&&!edielId&&!orgNumber&&!eic)throw new Error(`actor_registry_xml_identity_required:record_${actors.length+1}`)
         const rawRoles=descendants(c,['Role','ActorRole','MarketRole']).map(value=>field(node(value),['Code','Name','Value'])??text(value)).filter((role):role is string=>Boolean(role))
@@ -126,7 +127,7 @@ export function parseActorRegistryXml(xml:string):ParsedActorRegistryActor[]{
         if(!countryCode)parsedRoutes.diagnostics.push({code:'actor_registry_source_country_required',missingFields:['countryCode']})
         actors.push({name:name??edielId??orgNumber??'Okänd aktör',market,svkId:cleanString(keys.SvKId),legalName:field(c,['LegalName','RegisteredName']),edielId,orgNumber,eic,
           countryCode,roles:roles.length?roles:['other'],routes:parsedRoutes.routes,certificates:certificates(c),
-          raw:{sourceFragment:fragment,sourceFragmentLength:fragment?.length??null,originalMarket:rawMarket,originalCountry:countryCode,originalParentMarket:marketContext,originalCompanyMarket:companyMarket,originalParentCountry:countryContext,originalCompanyCountry:companyCountry,originalPostalCountries:postalCountries,originalRoles:rawRoles,registryDiagnostics:parsedRoutes.diagnostics,extractedWith:'fast_xml_parser_5_11_2_no_entities'}})
+          raw:{declaredOrgNumber,sourceFragment:fragment,sourceFragmentLength:fragment?.length??null,originalMarket:rawMarket,originalCountry:countryCode,originalParentMarket:marketContext,originalCompanyMarket:companyMarket,originalParentCountry:countryContext,originalCompanyCountry:companyCountry,originalPostalCountries:postalCountries,originalRoles:rawRoles,registryDiagnostics:parsedRoutes.diagnostics,extractedWith:'fast_xml_parser_5_11_2_no_entities'}})
       }
     }
   }
