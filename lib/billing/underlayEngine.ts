@@ -1346,9 +1346,27 @@ async function generateBillingUnderlaysOnce(
         }
         if (gapEstimate) {
           // G2-PRELFAKT-8M: uppskattningen är preliminär förbrukning; bevaka 8-månadersgränsen.
-          const preliminary = customerId
-            ? await trackPreliminaryBilling({ companyId: input.companyId, customerId, meteringPointId, periodStart: entry.start })
+          const supplyPeriodId = text(period.id);
+          const marketStart = text(period.market_start_at);
+          const marketStartAt = marketStart && instantMicros(marketStart);
+          const segmentStart = instantMicros(entry.start);
+          const verifiedStart = !marketStart || (typeof marketStartAt === "bigint" && segmentStart !== null && segmentStart >= marketStartAt);
+          const marketEnd = text(period.market_end_at);
+          const marketEndAt = marketEnd && instantMicros(marketEnd);
+          const segmentEnd = instantMicros(entry.end);
+          const verifiedEnd = !marketEnd || (typeof marketEndAt === "bigint" && segmentEnd !== null && segmentEnd <= marketEndAt);
+          const preliminary = customerId && contractId && supplyPeriodId && contract &&
+            text(contract.id) === contractId && text(contract.customer_id) === customerId &&
+            contractCoversSegment(contract, entry.start, entry.end) && verifiedStart && verifiedEnd &&
+            segmentRows.every(row => text(row.customer_id) === customerId && text(row.supply_period_id) === supplyPeriodId)
+            ? await trackPreliminaryBilling({
+                companyId: input.companyId, customerId, meteringPointId, contractId, supplyPeriodId,
+                periodStart: entry.start, periodEnd: entry.end,
+              })
             : null;
+          if (!preliminary) {
+            warnings.push("preliminary_billing_watch_scope_missing: Kund, avtal och leveransperiod behöver styrkas för bevakningen.");
+          }
           results.push({
             underlayId: null,
             status: "needs_review",
