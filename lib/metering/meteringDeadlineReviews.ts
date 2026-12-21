@@ -7,7 +7,7 @@
 //
 // M14 har ett eget flöde (E73 mot registrerat avtal). M15–M17 är systemansvarigs beräkningar.
 import { z } from 'zod'
-import { meteringDay, reviewMetering, type MeteringEvent, type MeteringScope } from '@/lib/ediel/operations/meteringDeadlines'
+import { reviewMetering, type MeteringEvent, type MeteringScope } from '@/lib/ediel/operations/meteringDeadlines'
 import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import { actOnRuleReview, recordRuleReview, reviewRpc, type RuleReviewReceipt, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
 import { readQualifiedCustomerStructure } from '@/lib/ediel/sources/qualifiedCustomerStructure'

@@ -492,6 +492,6 @@ describe('T25, T05 och KQ7 från nätföretagets styrkta mottagning', () => {
     const before = await request(id)
     await watch('2027-01-20T09:00:00Z')
     expect(await request(id)).toEqual(before)
-    for (const row of Object.values(await reviews(id))) expect(row.outcome).toMatchObject({ canSend: false, grantAccess: false })
+    for (const row of Object.values(await reviews(id) as Record<string, Row>)) expect(row.outcome).toMatchObject({ canSend: false, grantAccess: false })
   })
 })

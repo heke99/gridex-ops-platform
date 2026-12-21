@@ -117,7 +117,7 @@ it.each([
   ['ännu inte giltigt', { validFrom: '2027-02-11' }, 'producer_mandate_not_yet_valid'],
   ['slut före den begärda dagen', { validTo: '2027-02-28' }, 'producer_mandate_expired'],
   ['utan avslut i omfattningen', { operations: ['start'] }, 'producer_mandate_operation_not_allowed', { operation: 'end' }],
-])('ansökan stoppas när mandatet är %s', async (_name, patch, message, application = {}) => {
+])('ansökan stoppas när mandatet är %s', async (_name, patch, message, application: Row = {}) => {
   const id = await register(patch)
   expect((await failure(apply(id, application))).message).toBe(message)
   expect(await cases()).toEqual([])
