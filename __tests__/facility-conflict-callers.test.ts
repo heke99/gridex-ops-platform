@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, complete: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => io.db.client.from(table) } }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${decodeURIComponent(url)}`) }, unstable_rethrow: () => undefined }))
