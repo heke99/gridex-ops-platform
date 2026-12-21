@@ -126,7 +126,7 @@ Priset fastställs månadsvis i efterhand och varierar mellan leveransperioderna
 {{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -260,7 +260,7 @@ Den beräknade årsförbrukningen om {{anlaggning.arsforbrukning}} kWh utgör en
 
 ### 5.3 Uppsägning
 
-Kunden har rätt att säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden har rätt att säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 {{#om bolag_telefon}}
 Uppsägning kan lämnas via e-post, telefon eller brev till {{bolag.kortnamn}} kundservice.

@@ -12,6 +12,7 @@ import { stockholmDateForInstant } from "@/lib/time/stockholm";
 import { isUuid } from "@/lib/validation/uuid";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
+import { contractNoticePeriod, noticePeriodLabel } from "@/lib/customer-contracts/contractTerm";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
 import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
 import { portalContractStatus, portalContractTypeLabel } from "@/lib/customer-portal/labels";
@@ -47,6 +48,13 @@ function ContractStatusBadge({ status }: { status: string | null }) {
       {label}
     </span>
   );
+}
+
+/** "30 dagar" or "1 mån", in the unit the contract states; "—" without a stated notice period. */
+function portalNoticeText(contract: { notice_days?: number | null; notice_months: number | null }): string {
+  const period = contractNoticePeriod({ noticeDays: contract.notice_days, noticeMonths: contract.notice_months });
+  if (!period) return "—";
+  return period.unit === "days" ? noticePeriodLabel(period) : `${period.months} mån`;
 }
 
 function siteLabel(site: CustomerPortalSiteRow) {
@@ -421,7 +429,7 @@ export default async function PortalContractsPage({
               <div>
                 Uppsägningstid:{" "}
                 <strong>
-                  {contract.notice_months === null ? "—" : `${contract.notice_months} mån`}
+                  {portalNoticeText(contract)}
                 </strong>
               </div>
             </div>

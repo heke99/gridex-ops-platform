@@ -135,7 +135,7 @@ Produkten innebär att Kundens faktiska elförbrukning fördelas mellan en rörl
 {{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -283,7 +283,7 @@ Den förvaltade prisandelen upphör vid den tidsbestämda avtalsperiodens utgån
 
 ### 5.3 Uppsägning
 
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid, även under en tidsbestämd avtalsperiod.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, även under en tidsbestämd avtalsperiod.
 
 {{#om bolag_telefon}}
 Uppsägning kan lämnas via e-post, telefon eller brev.

@@ -1,3 +1,4 @@
+import { offerNoticeText } from "@/lib/contracts/offerNotice";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -782,7 +783,7 @@ function contractCustomerPreview(
     ["Rabatt", discount],
     [
       "Bindning / uppsägning",
-      `${offer.default_binding_months ?? 0} / ${offer.default_notice_months ?? 0} mån`,
+      `${offer.default_binding_months ?? 0} mån / ${offerNoticeText(offer) ?? "0 mån"}`,
     ],
     ["Automatisk förlängning", renewal],
     ["Fullmakt", poa],
@@ -806,7 +807,6 @@ function contractVersionDiff(
     ["discount_value", "Rabatt"],
     ["discount_months", "Rabattperiod"],
     ["default_binding_months", "Bindningstid"],
-    ["default_notice_months", "Uppsägningstid"],
     ["automatic_renewal", "Automatisk förlängning"],
     ["power_of_attorney_mode", "Fullmaktsregel"],
     ["valid_from", "Giltig från"],
@@ -819,6 +819,11 @@ function contractVersionDiff(
       ? []
       : [`${label}: ${String(before ?? "—")} → ${String(after ?? "—")}`];
   });
+  const noticeBefore = offerNoticeText(previous) ?? "—";
+  const noticeAfter = offerNoticeText(current) ?? "—";
+  if (noticeBefore !== noticeAfter) {
+    changes.push(`Uppsägningstid: ${noticeBefore} → ${noticeAfter}`);
+  }
   if (
     JSON.stringify(previous.optional_fee_lines ?? []) !==
     JSON.stringify(current.optional_fee_lines ?? [])
@@ -1523,8 +1528,8 @@ export default async function AdminContractsPage({
                       </td>
 
                       <td className="px-6 py-4 text-slate-700 ">
-                        {offer.default_binding_months ?? "—"} /{" "}
-                        {offer.default_notice_months ?? "—"} mån
+                        {offer.default_binding_months ?? "—"} mån /{" "}
+                        {offerNoticeText(offer) ?? "—"}
                       </td>
 
                       <td className="px-6 py-4">

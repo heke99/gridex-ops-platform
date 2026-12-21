@@ -68,7 +68,7 @@ export type ContractDocumentConditionKey = (typeof CONTRACT_DOCUMENT_CONDITION_K
 
 /** How each condition is decided. The renderer derives every condition from the values; callers never set them. */
 export const CONTRACT_DOCUMENT_CONDITIONS: Readonly<Record<ContractDocumentConditionKey, string>> = Object.freeze({
-  tidsbestamt: 'Avtalet är tidsbestämt: avtal.bindning_manader har ett värde.',
+  tidsbestamt: 'Avtalet är tidsbestämt, eller ett avtal med fast pris som har en bindningstid: avtal.bindning_manader har ett värde.',
   tillsvidare: 'Avtalet gäller tills vidare: avtal.bindning_manader saknar värde.',
   kampanj: 'Avtalet har en kampanj eller rabatt: pris.kampanj har ett värde.',
   angerratt: 'Kunden har ångerrätt: en privatperson, eller ett företag som är en enskild firma (enskild näringsidkare).',

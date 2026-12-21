@@ -226,6 +226,7 @@ export function getLifecycleSummary(contract: CustomerContractRow) {
     endsAt: contract.ends_at,
     bindingMonths: contract.binding_months,
     noticeMonths: contract.notice_months,
+    noticeDays: contract.notice_days,
     terminationNoticeDate: contract.termination_notice_date,
     terminationReason: contract.termination_reason,
     autoRenewEnabled: contract.auto_renew_enabled,

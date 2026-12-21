@@ -12,7 +12,8 @@
  *   - pris.kampanjperiod "{start} – {end}" with Swedish dates, or
  *                        "{n} månader från leveransstart" while the dates are unknown
  * The term (tills vidare or a number of months) and the end date go into
- * avtal.bindning_manader and avtal.slutdatum; the template prints the words.
+ * avtal.bindning_manader and avtal.slutdatum; the template prints the words. A contract that
+ * runs on after its binding has both only for products whose template must state the binding.
  *
  * The customer kind is facts.customer.kind. A business customer is a sole trader or a
  * company: the renderer decides angerratt/enskild_firma from the organisation number,
@@ -20,6 +21,9 @@
  *
  * Nothing here names a product: which fields a product needs comes from the field
  * registry (requiredIn/appliesTo), so a new product key in the registry works unchanged.
+ * The notice period is passed on in the unit the contract froze (days or months); it is never
+ * converted, because the printed text is binding.
+ * The delivery start is optional too: an unknown start prints the ordinary agreement's text.
  * The facility id, area id and price area are optional (owner decision 2026-12-20, plan
  * §11.1): the template prints the registry's fallback text without them. The facility
  * address must have street, postnummer and ort (contractFacilityAddressReason).
@@ -40,6 +44,7 @@ import { addVat, formatKronorSwedish, formatFixedSwedish, formatTrimmedSwedish, 
 import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import { ContractDocumentRenderError } from '@/lib/contract-documents/render'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { contractBindingEnd } from './contractTerm'
 import type { ContractDocumentAddress, ContractDocumentAddressParts, ContractDocumentFacts } from './documentFacts'
 
 /** A value the document needs but the contract does not have, in Swedish for staff. */
@@ -190,16 +195,6 @@ function campaignPeriodText(facts: ContractDocumentFacts): string | null {
   return null
 }
 
-function noticeDays(facts: ContractDocumentFacts): { days: number | null; reason: string | null } {
-  const notice = facts.contract.notice
-  if (!notice) return { days: null, reason: facts.missing['contract.notice'] ?? 'Uppsägningstid saknas.' }
-  if (notice.unit === 'days') return { days: notice.days, reason: null }
-  return {
-    days: null,
-    reason: `Uppsägningstiden är angiven som ${notice.months} ${notice.months === 1 ? 'månad' : 'månader'}, men avtalsmallen anger kalenderdagar. Ange uppsägningstiden i dagar.`,
-  }
-}
-
 /**
  * Maps the contract facts onto template field values. `issuedAt` (an ISO instant)
  * is the document's issue time; avtal.avtalsdatum is its Stockholm calendar date.
@@ -213,8 +208,15 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   const business = kind === 'business'
   const productKey = facts.contract.product.key
   const vat = vatRate(facts)
-  const notice = noticeDays(facts)
   const timeLimited = facts.contract.termKind === 'tidsbestamt'
+  // Fixed-price products print the binding also when the contract runs on after it (no end date in
+  // the contract store): the fixed price ends with the binding (owner decision 2026-12-20, §11.2.5).
+  const { bindingMonths } = facts.contract
+  const printsBinding = productKey !== null && kind !== null
+    && contractFieldRequiredIn(CONTRACT_DOCUMENT_FIELDS['avtal.bindning_manader'], productKey, kind)
+  const runsOnAfterBinding = !timeLimited && printsBinding && (bindingMonths ?? 0) > 0
+  const bindingEndsOn = runsOnAfterBinding
+    ? contractBindingEnd(facts.contract.actualStartOn ?? facts.contract.plannedStartOn, bindingMonths) : null
   const company = facts.company
   const customer = facts.customer
   const site = facts.site
@@ -256,10 +258,10 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
     avtal: {
       nummer: facts.contract.contractNumber ?? '',
       avtalsdatum: currentStockholmCalendarDate(issuedAt),
-      leveransstart: facts.contract.plannedStartOn,
-      bindning_manader: timeLimited ? facts.contract.bindingMonths : null,
-      slutdatum: timeLimited ? facts.contract.endsOn : null,
-      uppsagningstid: notice.days,
+      leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
+      bindning_manader: timeLimited || runsOnAfterBinding ? bindingMonths : null,
+      slutdatum: timeLimited ? facts.contract.endsOn : bindingEndsOn,
+      uppsagningstid: facts.contract.notice,
       betalningsvillkor: company.paymentTermsDays,
       betalningssatt: company.betalningssatt,
     },
@@ -288,16 +290,16 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   if (productKey && kind) {
     for (const definition of Object.values(CONTRACT_DOCUMENT_FIELDS)) {
       // Derived and signing fields are the renderer's; a conditional field is optional
-      // (the renderer checks the term and campaign rules it implies).
-      if (definition.derived || definition.signing || definition.condition) continue
+      // (the renderer checks the term and campaign rules it implies), and a field with a
+      // fallback text prints that text (an unknown delivery start).
+      if (definition.derived || definition.signing || definition.condition || definition.fallback !== undefined) continue
       if (!contractFieldAppliesTo(definition, productKey, kind) || !contractFieldRequiredIn(definition, productKey, kind)) continue
       if (hasContractFieldValue(values, definition.key)) continue
-      const reason = definition.key === 'avtal.uppsagningstid' ? notice.reason
-        : definition.key === 'anlaggning.adress' && !facts.missing.site ? contractFacilityAddressReason(site.addressParts)
-          : null
+      const reason = definition.key === 'anlaggning.adress' && !facts.missing.site ? contractFacilityAddressReason(site.addressParts) : null
       add(definition.key, reason ?? firstFactReason(facts, definition.key) ?? `${definition.label} saknas.`)
     }
-    if (timeLimited && (values.avtal.bindning_manader == null || !values.avtal.slutdatum)) {
+    // Without a known start the end date is unknown too: the template prints the fallback text.
+    if (timeLimited && (values.avtal.bindning_manader == null || (!values.avtal.slutdatum && values.avtal.leveransstart))) {
       add(values.avtal.bindning_manader == null ? 'avtal.bindning_manader' : 'avtal.slutdatum',
         'Ett tidsbestämt avtal behöver både avtalstid i månader och slutdatum.')
     }

@@ -1,4 +1,5 @@
 import type {CustomerContractRow} from './types'
+import {MAX_NOTICE_DAYS} from './contractTerm'
 import {ELECTRICITY_INVOICE_FEE_FORBIDDEN} from '@/lib/pricing/electricityInvoiceFee'
 
 type EditableContract = CustomerContractRow & {
@@ -40,6 +41,28 @@ const textFields = ['contract_name','contract_type','campaign_name','campaign_co
   'green_fee_mode','discount_unit','starts_at','ends_at','site_id','metering_point_id','override_reason'] as const
 const noncommercial = new Set(['site_id','metering_point_id','override_reason'])
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+type NoticePatch = {notice_days?: number | null; notice_months?: number | null}
+/**
+ * The submitted notice period, when the form states it in days. A contract has one notice
+ * period in one unit: days replace the months, and emptying the days field leaves the months
+ * (the command then clears the stored days). The patch is built from the form alone, so a
+ * resent command stays identical after its first response was lost. `months` is the already
+ * checked months value, undefined when the form does not send it.
+ */
+function submittedNotice(contract: EditableContract, form: FormData, months: number | null | undefined, current: boolean):
+  {ok: true; patch: NoticePatch} | {ok: false; field: string; message: string} {
+  const raw = String(form.get('notice_days') ?? '').trim()
+  if (!raw) return {ok:true, patch: months ? {} : {notice_days:null}}
+  if (!/^\d+$/.test(raw) || Number(raw) > MAX_NOTICE_DAYS) {
+    return {ok:false, field:'notice_days', message:`Uppsägningstiden i dagar ska vara ett heltal mellan 0 och ${MAX_NOTICE_DAYS}.`}
+  }
+  // Prefilled, unchanged months give way to the days. Changed months next to days are ambiguous.
+  if (current && months != null && months !== (contract.notice_months ?? null)) {
+    return {ok:false, field:'notice_months', message:'Ange uppsägningstiden antingen i dagar eller i månader. Töm fältet för dagar om den ska anges i månader. Inga ändringar har sparats.'}
+  }
+  return {ok:true, patch:{notice_days:Number(raw), notice_months:null}}
+}
+
 export type UnsignedEditPreparation =
   | {ok: false; field?: string; message: string}
   | {ok: true; editId: string; expectedUpdatedAt: string; patch: Record<string, string | number | boolean | null>; acknowledgeCurrentTerms: boolean; commercialChange: boolean}
@@ -56,6 +79,13 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
   }
   const patch: Record<string,string | number | boolean | null> = {}
   let commercialChange = false
+  const storedDiscountMonths = contract.discount_months ?? null
+  if (form.has('discount_months')) {
+    const raw = String(form.get('discount_months') ?? '').trim()
+    if ((raw ? Number(raw) : null) !== (storedDiscountMonths === null ? null : Number(storedDiscountMonths))) {
+      return {ok:false, field:'discount_months', message:'Rabattens längd ändras genom avtalsmallen. Inga ändringar har sparats.'}
+    }
+  }
   for (const field of numericFields) {
     if (!form.has(field)) continue
     const raw = String(form.get(field) ?? '').trim().replace(',', '.')
@@ -70,7 +100,15 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
       return {ok:false, field, message: ELECTRICITY_INVOICE_FEE_FORBIDDEN}
     }
     patch[field] = next
-    if (next !== (current === null ? null : Number(current))) commercialChange = true
+    if (field !== 'notice_months' && next !== (current === null ? null : Number(current))) commercialChange = true
+  }
+  if (form.has('notice_days')) {
+    const notice = submittedNotice(contract, form, patch.notice_months as number | null | undefined, expectedUpdatedAt === contract.updated_at)
+    if (!notice.ok) return notice
+    Object.assign(patch, notice.patch)
+  }
+  for (const field of ['notice_months','notice_days'] as const) {
+    if (Object.hasOwn(patch, field) && patch[field] !== (contract[field] ?? null)) commercialChange = true
   }
   for (const field of textFields) {
     if (!form.has(field)) continue

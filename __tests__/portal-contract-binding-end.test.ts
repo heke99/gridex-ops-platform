@@ -36,6 +36,16 @@ it('shows no binding end for a contract without binding', async () => {
   expect(await render()).not.toContain('Bindning till')
 })
 
+it('shows the notice period in the unit the contract states, days or months', async () => {
+  rows.list = [{ ...base, notice_months: null, notice_days: 30 }]
+  const days = await render()
+  expect(days).toMatch(/Uppsägningstid:\s*<strong>30 dagar<\/strong>/)
+  rows.list = [{ ...base, notice_months: 1, notice_days: null }]
+  expect(await render()).toMatch(/Uppsägningstid:\s*<strong>1 mån<\/strong>/)
+  rows.list = [{ ...base, notice_months: null, notice_days: null } as unknown as typeof base]
+  expect(await render()).toMatch(/Uppsägningstid:\s*<strong>—<\/strong>/)
+})
+
 it('shows no invoice fee on Mina sidor, even for a contract stored with one (owner decision 2026-12-19, 9 kap. 27 § ellagen)', async () => {
   rows.list = [{ ...base, binding_months: 12, invoice_fee_sek: 19 } as typeof base]
   const html = await render()

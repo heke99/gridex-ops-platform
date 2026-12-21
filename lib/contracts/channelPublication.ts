@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { logAdminActionAndUsage } from "@/lib/audit/actionLogger";
 import { contractLifecycleError } from "@/lib/contracts/lifecycleErrors";
+import { offerChannelNoticeProblem } from "@/lib/contracts/offerNotice";
 import { getContractOfferById } from "@/lib/customer-contracts/db";
 import type {
   ContractChannelReadiness,
@@ -192,7 +193,11 @@ export async function publishContractChannel(input: {
     ...input,
   });
   try {
-    await loadOffer(input);
+    const noticeProblem = offerChannelNoticeProblem(
+      await loadOffer(input),
+      input.channel,
+    );
+    if (noticeProblem) throw new Error(noticeProblem);
 
     // The publish RPC is the canonical readiness gate and materializes the
     // permission, channel, publication and public-offer graph atomically.

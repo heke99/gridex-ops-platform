@@ -1,3 +1,4 @@
+import { offerNoticeText } from "@/lib/contracts/offerNotice";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import CustomerBulkImportPanel from "@/components/admin/customers/CustomerBulkImportPanel";
@@ -134,6 +135,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     green_fee_value: offer.green_fee_value,
     default_binding_months: offer.default_binding_months,
     default_notice_months: offer.default_notice_months,
+    notice_text: offerNoticeText(offer),
     optional_fee_lines: offer.optional_fee_lines,
     // Owner decision 2026-12-20: the offer's price or settlement per quarter-hour needs the consent.
     quarter_hour_price_consent_required: requiresQuarterHourPriceConsent({

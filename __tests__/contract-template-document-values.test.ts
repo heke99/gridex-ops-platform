@@ -149,15 +149,15 @@ describe('buildContractDocumentValues', () => {
     facts.missing['site.facilityId'] = 'Anläggnings-ID saknas.'
     facts.site.address = null
     facts.site.addressParts = { ...facts.site.addressParts, city: null }
-    facts.contract.notice = { unit: 'months', months: 1 }
+    facts.contract.notice = null
+    facts.missing['contract.notice'] = 'Uppsägningstid saknas.'
     const built = buildContractDocumentValues(facts, { issuedAt: ISSUED_AT })
     expect(built.missing).toEqual(expect.arrayContaining([
       { key: 'kund.foretradare', label: 'Kundens företrädare', reason: 'Företrädarens namn krävs för ett företagsavtal.' },
       expect.objectContaining({ key: 'anlaggning.adress', label: 'Anläggningsadress', reason: expect.stringContaining('saknar ort') }),
-      expect.objectContaining({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid (kalenderdagar)' }),
+      { key: 'avtal.uppsagningstid', label: 'Uppsägningstid', reason: 'Uppsägningstid saknas.' },
     ]))
     expect(built.missing.map((item) => item.key)).not.toContain('anlaggning.id')
-    expect(built.missing.find((item) => item.key === 'avtal.uppsagningstid')?.reason).toContain('kalenderdagar')
   })
 
   it('reports a contract without a template product or a known customer kind', () => {

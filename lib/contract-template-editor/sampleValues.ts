@@ -85,7 +85,7 @@ export function resolveContractTemplateSampleToggles(input: {
 
   let timeLimited = requested.timeLimited ?? defaults.timeLimited
   if (input.productKey === 'fastpris') {
-    if (!timeLimited) notes.push('Fastpris är alltid tidsbestämt och visas med avtalstid.')
+    if (!timeLimited) notes.push('Fastpris har alltid en bindningstid och visas med den.')
     timeLimited = true
   }
   if (timeLimited && !conditions.has('tidsbestamt')) {
@@ -221,7 +221,7 @@ export function buildContractTemplateSampleValues(input: {
       leveransstart: deliveryStart,
       bindning_manader: toggles.timeLimited ? termMonths : null,
       slutdatum: toggles.timeLimited ? lastDayAfterMonths(deliveryStart, termMonths) : null,
-      uppsagningstid: 30,
+      uppsagningstid: { unit: 'days', days: 30 },
       betalningsvillkor: 30,
       betalningssatt: 'E-faktura eller autogiro',
     },

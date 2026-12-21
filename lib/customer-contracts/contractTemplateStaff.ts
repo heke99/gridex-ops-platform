@@ -63,7 +63,7 @@ export const CONTRACT_TEMPLATE_EDIT_SOURCES: readonly EditSource[] = Object.free
   { name: 'discount_months', label: 'Kampanj: antal månader', kind: 'integer', templateFields: ['pris.kampanj', 'pris.kampanjperiod'], boundEditable: false },
   { name: 'binding_months', label: 'Avtalstid/bindning (månader, tomt = tills vidare)', kind: 'integer', templateFields: ['avtal.bindning_manader', 'avtal.slutdatum'], boundEditable: true },
   { name: 'starts_at', label: 'Planerad leveransstart', kind: 'date', templateFields: ['avtal.leveransstart'], boundEditable: true },
-  { name: 'notice_days', label: 'Uppsägningstid (dagar)', kind: 'integer', templateFields: ['avtal.uppsagningstid'], boundEditable: false },
+  { name: 'notice_days', label: 'Uppsägningstid (dagar, ersätter månader)', kind: 'integer', templateFields: ['avtal.uppsagningstid'], boundEditable: true },
 ])
 
 export type ContractTemplateEditField = {
@@ -163,7 +163,7 @@ export async function loadContractTemplateStaffView(input: {
     expectedUpdatedAt: contract.updated_at,
     fields,
     readOnlyNote: fields.some((field) => !field.editable)
-      ? 'Avtalet är bundet till en prisversion. Andelar, portfölj, kampanj och uppsägningstid i dagar ändras genom en ny avtalsversion.'
+      ? 'Avtalet är bundet till en prisversion. Andelar, portfölj och kampanj ändras genom en ny avtalsversion.'
       : null,
     portfolios,
     representative: printed.has('kund.foretradare')

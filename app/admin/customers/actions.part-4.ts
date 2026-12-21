@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 
 import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
 import { supabaseService } from "@/lib/supabase/service"
+import { readImportNotice } from "@/lib/customers/importNotice"
 import { parseCustomerImportFormData } from "@/lib/customers/importParser"
 import {
   CUSTOMER_IMPORT_AUDIT_ACTION,
@@ -445,6 +446,7 @@ export function importRowUncertainFields(row: Record<string, string>): string[] 
     !["SE1", "SE2", "SE3", "SE4"].includes(row.price_area_code.toUpperCase())
   )
     uncertain.push("elområde");
+  if (readImportNotice(row).problem) uncertain.push("uppsägningstid");
 
   return uncertain;
 }
@@ -484,6 +486,9 @@ export function classifyImportRow(params: {
 
 export function importRowWarnings(row: Record<string, string>): string[] {
   const warnings: string[] = [];
+  // First: the review list shows only the first warnings.
+  const noticeProblem = readImportNotice(row).problem;
+  if (noticeProblem) warnings.push(noticeProblem);
   const customerType = normalizeCustomerType(row.customer_type || "private");
   if (customerType === "private" && (!row.first_name || !row.last_name)) {
     warnings.push("Privatkund bör ha för- och efternamn.");

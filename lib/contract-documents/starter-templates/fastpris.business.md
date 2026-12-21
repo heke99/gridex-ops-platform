@@ -109,16 +109,16 @@ Datum och tid framgår vid elektronisk signering av tillhörande signeringsintyg
 
 Kunden beställer härmed leverans av el enligt produkten {{bolag.kortnamn}} Fastpris Företag.
 
-Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme under hela avtalstiden.
+Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme under hela bindningstiden.
 
 || **Villkor** | **Avtalade uppgifter** ||
 | **Avtalsprodukt** | Fastpris |
 {{#om tidsbestamt}}
-| **Avtalstid** | {{avtal.bindning_manader}} månader |
+| **Bindningstid** | {{avtal.bindning_manader}} månader |
 {{/om}}
 | **Leveransstart** | {{avtal.leveransstart}} |
 {{#om tidsbestamt}}
-| **Avtalets slutdatum** | {{avtal.slutdatum}} |
+| **Bindningstidens slut** | {{avtal.slutdatum}} |
 {{/om}}
 | **Fast elpris** | {{pris.fast_elpris}} öre/kWh |
 | **Fast månadsavgift** | {{pris.manadsavgift}} kr/månad |
@@ -128,7 +128,7 @@ Produkten innebär att Kunden betalar samma fasta elpris för varje kilowattimme
 {{/om}}
 | **Betalningsvillkor** | {{avtal.betalningsvillkor}} dagar |
 | **Betalningssätt** | {{avtal.betalningssatt}} |
-| **Uppsägningstid** | {{avtal.uppsagningstid}} kalenderdagar |
+| **Uppsägningstid** | {{avtal.uppsagningstid}} |
 | **Avtalsdatum** | {{avtal.avtalsdatum}} |
 
 Samtliga priser och avgifter anges exklusive mervärdesskatt.
@@ -142,14 +142,14 @@ Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 
-Kampanjen påverkar inte den avtalstid som anges i avsnitt 2.
+Kampanjen påverkar inte den bindningstid som anges i avsnitt 2.
 {{/om}}
 
 ## 3. Pris, möjligheter, kostnader och risker
 
 ### 3.1 Fast elpris
 
-Det fasta elpriset gäller för all el som levereras till Kundens uttagspunkt från leveransstart till och med avtalets slutdatum.
+Det fasta elpriset gäller för all el som levereras till Kundens uttagspunkt från leveransstart till och med bindningstidens slut.
 
 Det fasta elpriset omfattar elen, {{bolag.kortnamn}} inköps- och balanskostnader, elcertifikat och {{bolag.kortnamn}} påslag. Inga rörliga inköpskostnader eller andra förbrukningsbaserade tillägg tillkommer.
 
@@ -163,25 +163,25 @@ Detta gäller även vid leveransstart, leveransavslut, flytt, ägarbyte, leveran
 
 ### 3.3 Möjligheter, kostnader och risker
 
-Med ett fast elpris vet Kunden i förväg vad varje kilowattimme kostar under hela avtalstiden. Det ger förutsägbara kostnader och skyddar mot stigande marknadspriser.
+Med ett fast elpris vet Kunden i förväg vad varje kilowattimme kostar under hela bindningstiden. Det ger förutsägbara kostnader och skyddar mot stigande marknadspriser.
 
-Det fasta elpriset följer inte marknadspriset. Om marknadspriset sjunker under avtalstiden sänks inte det fasta elpriset, och Kunden kan då betala mer än med ett rörligt elpris.
+Det fasta elpriset följer inte marknadspriset. Om marknadspriset sjunker under bindningstiden sänks inte det fasta elpriset, och Kunden kan då betala mer än med ett rörligt elpris.
 
 Kundens totala kostnad beror på hur mycket el Kunden använder. Det fasta elpriset gäller per kilowattimme och sätter ingen gräns för den totala kostnaden.
 
-Det fasta elpriset gäller till och med avtalets slutdatum. Vad som gäller därefter framgår av avsnitt 5.2.
+Det fasta elpriset gäller till och med bindningstidens slut. Vad som gäller därefter framgår av avsnitt 5.2.
 
-Om Kunden avslutar avtalet före avtalstidens slut kan Kunden behöva betala en brytavgift enligt avsnitt 5.4.
+Om Kunden avslutar avtalet före bindningstidens slut kan Kunden behöva betala en brytavgift enligt avsnitt 5.4.
 
 {{bolag.kortnamn}} lämnar ingen garanti för att ett fast elpris blir billigare än ett rörligt elpris.
 
 ## 4. Pris- och villkorsändringar
 
-Det fasta elpriset och månadsavgiften gäller oförändrade under hela avtalstiden, med undantag för i förväg avtalade kampanjperioder och förändringar som följer av tvingande lag.
+Det fasta elpriset och månadsavgiften gäller oförändrade under hela bindningstiden, med undantag för i förväg avtalade kampanjperioder och förändringar som följer av tvingande lag.
 
 Meddelanden om villkorsändringar får lämnas som särskild bilaga i samband med fakturering och ska ske enligt tillämplig lagstiftning, inklusive regler om underrättelse, motivering och uppsägningsrätt.
 
-## 5. Leverans, avtalstid och förtida upphörande
+## 5. Leverans, bindningstid och förtida upphörande
 
 ### 5.1 Leveransstart
 
@@ -191,25 +191,23 @@ Kunden ansvarar för att tidigare avtal kan avslutas och för att lämnade kund-
 
 Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 
-### 5.2 Avtalstid och avtalstidens slut
+### 5.2 Bindningstid och bindningstidens slut
 
-Avtalet gäller från leveransstart till och med avtalets slutdatum enligt avsnitt 2.
+Avtalet gäller tills vidare från leveransstart, med den bindningstid som anges i avsnitt 2.
 
-Tillgängliga avtalstider är 12, 24 eller 36 månader. Parterna kan även komma överens om en annan avtalstid, som då anges i avsnitt 2.
+Tillgängliga bindningstider är 12, 24 eller 36 månader. Parterna kan även komma överens om en annan bindningstid, som då anges i avsnitt 2.
 
-{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar före avtalstidens utgång om slutdatum och konsekvenserna av att avtalet upphör.
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya fasta elpriset, månadsavgiften och Kundens rätt att avsluta avtalet utan avgift.
 
-Meddelandet anger vilket pris som gäller efter avtalstidens slut och hur Kunden kan välja ett nytt avtal.
+Om Kunden inte säger upp avtalet fortsätter avtalet automatiskt att gälla tills vidare med ett nytt fast elpris. Det nya fasta elpriset är antingen ett pris som {{bolag.kortnamn}} bestämmer för avtalet eller priset i {{bolag.kortnamn}} fastprisprodukt för Kundens elområde. Det tillämpas från det att bindningstiden har gått ut.
 
-Om Kunden inte träffat annat avtal och {{bolag.kortnamn}} fortsatt ansvarar för leveransen efter avtalstidens utgång övergår leveransen till {{bolag.kortnamn}} Rörligt Månadspris tills vidare.
+Det tidigare fasta elpriset gäller inte efter bindningstidens slut.
 
-Påslag och månadsavgift för Rörligt Månadspris framgår av meddelandet enligt tredje stycket.
-
-Ingen ny bindningstid uppstår. Ett nytt fast elpris för en ny avtalstid gäller endast om Kunden och {{bolag.kortnamn}} ingår ett nytt avtal.
+Ingen ny bindningstid uppstår. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
 
 ### 5.3 Uppsägning
 
-Kunden får säga upp avtalet med {{avtal.uppsagningstid}} kalenderdagars uppsägningstid.
+Kunden får säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}.
 
 {{#om bolag_telefon}}
 Uppsägning kan lämnas via e-post, telefon eller brev.
@@ -218,20 +216,20 @@ Uppsägning kan lämnas via e-post, telefon eller brev.
 Uppsägning kan lämnas via e-post eller brev.
 {{/om}}
 
-Kunden får avsluta avtalet till den avtalade slutdagen utan avgift. Efter övergången till Rörligt Månadspris enligt avsnitt 5.2 utgår ingen särskild uppsägningsavgift.
+Kunden får avsluta avtalet till bindningstidens slut utan avgift. Efter bindningstidens slut enligt avsnitt 5.2 utgår ingen särskild uppsägningsavgift.
 
-Vid förtida upphörande under avtalstiden gäller avsnitt 5.4.
+Vid förtida upphörande under bindningstiden gäller avsnitt 5.4.
 
 ### 5.4 Ersättning vid förtida upphörande
 
-**Om Kunden avslutar avtalet före avtalstidens slut får {{bolag.kortnamn}} ta ut en brytavgift.**
+**Om Kunden avslutar avtalet före bindningstidens slut får {{bolag.kortnamn}} ta ut en brytavgift.**
 
 **Brytavgiften får bara motsvara den direkta ekonomiska förlust som {{bolag.kortnamn}} kan styrka att det förtida upphörandet orsakar för leveransen av el till fast pris.**
 
 Beräkningen grundas på följande.
 
-- Återstående avtalstid.
-- Kundens historiska eller prognostiserade förbrukning under återstående avtalstid.
+- Återstående bindningstid.
+- Kundens historiska eller prognostiserade förbrukning under återstående bindningstid.
 - Den elvolym som {{bolag.kortnamn}} faktiskt har prissäkrat för Kunden.
 - Skillnaden mellan det fasta elpriset och marknadspriset för motsvarande leveransperiod när avtalet upphör.
 - Kostnaden för avveckling av hänförliga prissäkringar.
@@ -405,7 +403,7 @@ Begäran om tidigare leveransstart innebär inte att Kunden avstår från sin å
 
 [ ] villkor.accept: Kunden bekräftar genom sin företrädare att Kunden tagit del av och accepterat avsnitt 1–9, inklusive bestämmelserna om ersättning vid förtida upphörande.
 
-[ ] bekraftelse.fast_pris: Kunden bekräftar att Kunden tagit del av avtalstiden, det fasta priset och villkoren för förtida upphörande.
+[ ] bekraftelse.fast_pris: Kunden bekräftar att Kunden tagit del av bindningstiden, det fasta priset och villkoren för förtida upphörande.
 
 {{#om angerratt}}
 [ ] anger.tidig_start: Kunden, som är en enskild firma, begär uttryckligen att leveransen får påbörjas innan ångerfristen löpt ut och är införstådd med eventuell proportionell betalningsskyldighet enligt avsnittet Ångerrätt för enskild firma.

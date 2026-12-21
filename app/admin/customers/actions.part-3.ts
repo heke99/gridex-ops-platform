@@ -12,6 +12,7 @@ function canWriteContracts(guard: GuardResult): boolean {
 }
 import { supabaseService } from "@/lib/supabase/service"
 import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
+import { readImportNotice } from "@/lib/customers/importNotice"
 import { parseCustomerImportFormData } from "@/lib/customers/importParser"
 
 
@@ -78,6 +79,8 @@ export function buildAdminIntakeIdempotencyKey(
     params.overrideReason ?? "",
     String(params.bindingMonths ?? ""),
     String(params.noticeMonths ?? ""),
+    // Only when stated, so every other intake keeps its key.
+    ...(params.noticeDays != null ? [`notice_days:${params.noticeDays}`] : []),
     JSON.stringify(params.optionalFeeLines ?? []),
   ].join("|");
   const digest = createHash("sha256").update(identity).digest("hex");
@@ -541,6 +544,8 @@ export async function buildCustomerParamsFromImportRow(params: {
       row,
     })) ?? "";
 
+  const notice = readImportNotice(row);
+
   return {
     actorUserId: params.actorUserId,
     companyId: params.companyId,
@@ -611,7 +616,8 @@ export async function buildCustomerParamsFromImportRow(params: {
       : null,
     greenFeeValue: parseNumber(row.green_fee_value || ""),
     bindingMonths: parseIntOrNull(row.binding_months || ""),
-    noticeMonths: parseIntOrNull(row.notice_months || ""),
+    noticeMonths: notice.months,
+    noticeDays: notice.days,
     optionalFeeLines: parseOptionalFeeLines(row.optional_fee_lines || ""),
     duplicateResolution: normalizeDuplicateResolution(
       row.duplicate_resolution || null,
@@ -807,6 +813,14 @@ async function persistImportReviewReceipt(row: CustomerImportRowForAction, revie
   }
 }
 
+/** A queued row whose notice period cannot be read safely must not create a contract without it. */
+function assertImportNoticeReadable(row: Record<string, string>) {
+  const { problem } = readImportNotice(row);
+  if (problem) {
+    throw new Error(`${problem} Rätta underlaget och importera raden igen, eller registrera kunden i formuläret.`);
+  }
+}
+
 export async function createCustomerFromImportRowAction(formData: FormData) {
   const rowId = getString(formData, "importRowId");
   if (!rowId) throw new Error("Import-rad saknas.");
@@ -832,6 +846,7 @@ export async function createCustomerFromImportRowAction(formData: FormData) {
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
     throw new Error("Importraden saknar normaliserad payload.");
   }
+  assertImportNoticeReadable(normalizedPayload as Record<string, string>);
 
   const params = await buildCustomerParamsFromImportRow({
     actorUserId,
@@ -901,6 +916,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
     throw new Error("Importraden saknar normaliserad payload.");
   }
+  assertImportNoticeReadable(normalizedPayload as Record<string, string>);
 
   const params = await buildCustomerParamsFromImportRow({
     actorUserId,

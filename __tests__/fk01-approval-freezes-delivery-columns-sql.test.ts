@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
 
 const MIGRATION = 'supabase/migrations/20261222281000_freeze_invoice_delivery_columns_at_approval.sql'
+/** QB25: the contract's notice period in days is frozen too (the application list has it). */
+const NOTICE_DAYS = 'supabase/migrations/20261222863000_freeze_contract_notice_days_at_invoice_approval.sql'
 const PREDECESSOR_SHA256 = '38d1f68e4d72f790340886c29105b3b8be582be319b087d0cf069e3acf23c6b4'
 const SIG = `'public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)'::regprocedure`
 
@@ -49,7 +51,7 @@ async function bootstrap() {
     create table public.metering_points(id uuid primary key, company_id uuid);
     create table public.customer_contracts(id uuid primary key, company_id uuid, contract_name text, invoice_recipient text,
       invoice_email text, invoice_reference text, billing_street text, billing_postal_code text, billing_city text,
-      billing_country text, billing_address_same_as_site boolean);
+      billing_country text, billing_address_same_as_site boolean, notice_months integer, notice_days integer);
     create table public.billing_export_run_items(id uuid primary key, company_id uuid);
     create table public.billing_underlays(id uuid primary key, company_id uuid, customer_id uuid, customer_contract_id uuid,
       contract_id uuid, customer_site_id uuid, status text, readiness_status text, missing_values_count int, total_kwh numeric, price_area text,
@@ -92,7 +94,7 @@ async function bootstrap() {
       ('${customerB}','${companyB}','K-1','Kund B','b@example.invalid','B-gatan 9','99999','Malmö','SE','b-faktura@example.invalid');
     insert into public.customer_sites values ('${site}','${companyA}','Anläggningsvägen 3','22233','Uppsala','SE');
     insert into public.customer_contracts values ('${contract}','${companyA}','Elavtal','Ekonomiavdelningen','ekonomi@example.invalid',
-      'Ref 42','Avtalsgatan 7','33344','Göteborg','SE',false);
+      'Ref 42','Avtalsgatan 7','33344','Göteborg','SE',false,null,30);
     insert into public.billing_underlays values ('${underlay}','${companyA}','${customer}','${contract}',null,'${site}','validated','ready',0,100,'SE3',
       null,null,null,null,null);
     insert into public.pricing_runs values ('${pricing}','${companyA}','${underlay}','locked',80,20,100,now());
@@ -149,6 +151,7 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
   beforeEach(async () => {
     db = await bootstrap()
     await db.exec(fs.readFileSync(MIGRATION, 'utf8'))
+    await db.exec(fs.readFileSync(NOTICE_DAYS, 'utf8'))
   })
   afterEach(async () => { await db.close() })
 
@@ -156,10 +159,11 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
     const fresh = await bootstrap()
     const { rows } = await fresh.query<{ h: string }>(`select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid=${SIG}`)
     expect(rows[0].h).toBe(PREDECESSOR_SHA256)
+    await fresh.exec(fs.readFileSync(MIGRATION, 'utf8'))
+    const before = await fresh.query<{ p: string }>(`select prosrc p from pg_proc where oid=${SIG}`)
+    await fresh.exec(fs.readFileSync(MIGRATION, 'utf8'))
+    const after = await fresh.query<{ p: string }>(`select prosrc p from pg_proc where oid=${SIG}`)
     await fresh.close()
-    const before = await db.query<{ p: string }>(`select prosrc p from pg_proc where oid=${SIG}`)
-    await db.exec(fs.readFileSync(MIGRATION, 'utf8'))
-    const after = await db.query<{ p: string }>(`select prosrc p from pg_proc where oid=${SIG}`)
     expect(after.rows[0].p).toBe(before.rows[0].p)
     expect(after.rows[0].p).toContain("'billing_street','billing_postal_code','billing_city','billing_country','invoice_email'] AS columns")
   })
@@ -172,6 +176,17 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
     expect(stored.rows[0].customer).toMatchObject({ billing_street: 'Kundgatan 1', billing_city: 'Stockholm', invoice_email: 'faktura@example.invalid' })
     expect(stored.rows[0].contract).toMatchObject({ invoice_recipient: 'Ekonomiavdelningen', invoice_email: 'ekonomi@example.invalid',
       invoice_reference: 'Ref 42', billing_street: 'Avtalsgatan 7', billing_address_same_as_site: false })
+  })
+
+  it('QB25: freezes a notice period in days, and refuses a snapshot without it', async () => {
+    const withoutDays = { ...INVOICE_SNAPSHOT_COLUMNS, contract: INVOICE_SNAPSHOT_COLUMNS.contract.filter((column) => String(column) !== 'notice_days') }
+    expect(await approvalError(db, withoutDays)).toBe('invoice_approval_context_changed')
+    expect((await approve(db, INVOICE_SNAPSHOT_COLUMNS)).approved_now).toBe(true)
+    const stored = await db.query<{ contract: Record<string, unknown> }>(
+      `select metadata#>'{approval,invoice_snapshot,contract}' contract from public.invoice_export_items where id=$1`, [item])
+    expect(stored.rows[0].contract).toMatchObject({ notice_months: null, notice_days: 30 })
+    await expect(db.exec(fs.readFileSync(NOTICE_DAYS, 'utf8'))).rejects.toThrow('invoice_notice_days_preimage_changed')
+    await db.exec('rollback')
   })
 
   it('refuses a snapshot without the delivery columns (the previous lists)', async () => {

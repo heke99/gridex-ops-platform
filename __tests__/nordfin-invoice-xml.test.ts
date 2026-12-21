@@ -154,6 +154,26 @@ describe('Nordfin invoice XML', () => {
     expect(out).toContain('<Total>100.00</Total>')
   })
 
+  it('keeps a notice period in days in the stored row but writes no element Nordfin has not confirmed', () => {
+    const build = (notice: Record<string, unknown>) => buildInvoiceFileRow({
+      item: { id: '11111111-1111-1111-1111-111111111111', total_kwh: 100, amount_ex_vat: 80, vat_amount: 20, amount_inc_vat: 100 },
+      invoice: { invoice_number: 'F1', price_area_code: 'SE4' }, customer: { name: 'Kund', customer_type: 'private' }, underlay: {},
+      lines: [{ description: 'Energi', quantity: 100, unit: 'kWh', unit_price_ex_vat: 0.8, amount_ex_vat: 80, line_type: 'energy', vat_rate: 0.25, vat_amount: 20, amount_inc_vat: 100 }],
+      legacyItem: null, billingMonth: '2026-10', now: new Date('2026-11-01T10:00:00Z'),
+      contract: { contract_name: 'Rörligt', contract_number: 'K1', actual_start_date: '2025-06-15', auto_renew_enabled: false, ...notice },
+      nordfinClientId: '48',
+    })
+    const days = build({ notice_months: null, notice_days: 30 })
+    expect(days.electricity!.contract).toMatchObject({ notice_months: null, notice_days: 30 })
+    // Byte for byte the file of a contract without a stated notice period, as before days existed.
+    const none = build({ notice_months: null })
+    expect(renderNordfinInvoiceXml([days])).toBe(renderNordfinInvoiceXml([none]))
+    expect(renderNordfinInvoiceXml([days])).toMatch(/<NoticeMonths \/>\s*<AutoRenew>/)
+    const months = build({ notice_months: 1, notice_days: null })
+    expect(months.electricity!.contract).not.toHaveProperty('notice_days')
+    expect(renderNordfinInvoiceXml([months])).toMatch(/<NoticeMonths>1<\/NoticeMonths>\s*<AutoRenew>/)
+  })
+
   it('marks credit of a preliminary charge as a credit invoice and ends binding at zero', () => {
     const built = buildInvoiceFileRow({
       item: { id: '22222222-2222-2222-2222-222222222222', total_kwh: -120, amount_ex_vat: -96, vat_amount: -24, amount_inc_vat: -120 },

@@ -9,12 +9,17 @@
  * `fallback` text instead prints that text when it has no value, so it needs no
  * condition: anläggnings-ID, områdes-ID and elområde print "Uppgiften hämtas från
  * nätägaren med stöd av fullmakten." (owner decision 2026-12-20, plan §11.1).
+ * A field may be required in the template and still have a fallback text: the
+ * template must print it, but the contract may lack the value. The delivery start is
+ * such a field (a contract may be signed before the start is known), and so is the end
+ * date inside its condition, which cannot be known before the start.
  *
  * VAT: price fields are given excluding VAT. A private template shows them
  * including VAT at the contract's rate, a business template excluding VAT.
  * The caller gives one normalised `vatRatePercent` (25 means 25 %).
  */
 import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
+import { CONTRACT_START_DATE_PENDING_TEXT } from '@/lib/email/contractStartDate'
 import { stockholmDateTimeInputValue, strictIsoDate } from '@/lib/time/stockholm'
 import {
   addVat,
@@ -44,6 +49,7 @@ export type ContractFieldType =
   | 'date'
   | 'months'
   | 'days'
+  | 'notice'
   | 'kwh'
   | 'identity'
 
@@ -62,7 +68,10 @@ export type ContractFieldDefinition = {
   identityKind?: 'person' | 'organization'
   /** Optional field: only allowed inside this condition, which holds when it has a value. */
   condition?: ContractDocumentConditionKey
-  /** Optional field printed anywhere: this text is printed when it has no value. Never combined with a condition. */
+  /**
+   * This text is printed when the field has no value. With `requiredIn` the template must
+   * contain the field, but the contract may lack the value.
+   */
   fallback?: string
   /** Applies only to these products / kinds; absent means all. */
   products?: readonly ContractDocumentProductKey[]
@@ -82,14 +91,19 @@ const ALL: { products?: undefined; kinds?: undefined } = {}
  * owner with the fullmakt; the facility address (with postnummer and ort) finds the grid owner.
  */
 export const CONTRACT_FACILITY_FROM_GRID_OWNER_TEXT = 'Uppgiften hämtas från nätägaren med stöd av fullmakten.'
+/** The ordinary agreement's text for an unknown start (contractStartDate.ts), as a table cell. */
+export const CONTRACT_DELIVERY_START_PENDING_TEXT =
+  CONTRACT_START_DATE_PENDING_TEXT.charAt(0).toUpperCase() + CONTRACT_START_DATE_PENDING_TEXT.slice(1)
+/** The end date while the start is unknown; the renderer refuses a missing end date when the start is known. */
+export const CONTRACT_END_DATE_PENDING_TEXT = 'Meddelas när leveransen är bekräftad. Tiden räknas från leveransstart.'
 const MIX = ['mixpris_fast', 'mixpris_forvaltat'] as const
 const WITH_MARKUP = ['kvartspris', 'rorligt_manadspris', 'mixpris_fast', 'mixpris_forvaltat', 'timpris', 'portfoljpris'] as const
 /** Products priced through a managed purchase portfolio. Portföljpris has no variable or managed share. */
 const WITH_PORTFOLIO = ['mixpris_forvaltat', 'portfoljpris'] as const
 
 function field(definition: Omit<ContractFieldDefinition, 'group' | 'name'>): ContractFieldDefinition {
-  if (definition.fallback !== undefined && (definition.condition || definition.requiredIn || definition.derived || definition.signing)) {
-    throw new Error(`${definition.key}: a fallback field is optional and is printed outside conditions.`)
+  if (definition.fallback !== undefined && (definition.derived || definition.signing)) {
+    throw new Error(`${definition.key}: a derived or signing field has no fallback text.`)
   }
   const [group, name] = definition.key.split('.') as [ContractFieldGroup, string]
   return Object.freeze({ ...definition, group, name })
@@ -130,12 +144,14 @@ const DEFINITIONS: ContractFieldDefinition[] = [
   // Avtalet
   field({ key: 'avtal.nummer', label: 'Avtalsnummer', type: 'text' }),
   field({ key: 'avtal.avtalsdatum', label: 'Avtalsdatum', type: 'date' }),
-  field({ key: 'avtal.leveransstart', label: 'Planerad leveransstart', type: 'date', requiredIn: ALL }),
-  field({ key: 'avtal.bindning_manader', label: 'Avtalstid i månader (tidsbestämt avtal)', type: 'months',
+  field({ key: 'avtal.leveransstart', label: 'Planerad leveransstart', type: 'date', requiredIn: ALL,
+    fallback: CONTRACT_DELIVERY_START_PENDING_TEXT }),
+  field({ key: 'avtal.bindning_manader', label: 'Avtalstid eller bindningstid i månader', type: 'months',
     condition: 'tidsbestamt', requiredIn: { products: ['fastpris', 'mixpris_fast'] } }),
-  field({ key: 'avtal.slutdatum', label: 'Avtalets slutdatum', type: 'date', condition: 'tidsbestamt',
+  field({ key: 'avtal.slutdatum', label: 'Avtalstidens eller bindningstidens slutdatum', type: 'date', condition: 'tidsbestamt',
+    fallback: CONTRACT_END_DATE_PENDING_TEXT,
     requiredIn: { products: ['fastpris', 'mixpris_fast'] } }),
-  field({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid (kalenderdagar)', type: 'days', requiredIn: ALL }),
+  field({ key: 'avtal.uppsagningstid', label: 'Uppsägningstid', type: 'notice', requiredIn: ALL }),
   field({ key: 'avtal.betalningsvillkor', label: 'Betalningsvillkor (dagar)', type: 'days', requiredIn: ALL }),
   field({ key: 'avtal.betalningssatt', label: 'Betalningssätt', type: 'text' }),
   // Priset (excluding VAT)
@@ -197,6 +213,8 @@ export function contractFieldRequiredIn(
 type Text = string | null | undefined
 type Decimal = ContractDecimalInput | null | undefined
 type Whole = number | null | undefined
+/** The contract's frozen notice period (NoticePeriod in lib/customer-contracts/contractTerm.ts). */
+export type ContractNoticeValue = { unit: 'days'; days: number } | { unit: 'months'; months: number }
 
 /**
  * Field values for one contract document. Prices are excluding VAT; the
@@ -219,7 +237,7 @@ export type ContractDocumentValues = {
     /** Contract number; also printed in the PDF footer. Required. */
     nummer: string
     avtalsdatum?: Text; leveransstart?: Text; bindning_manader?: Whole; slutdatum?: Text
-    uppsagningstid?: Whole; betalningsvillkor?: Whole; betalningssatt?: Text
+    uppsagningstid?: ContractNoticeValue | null; betalningsvillkor?: Whole; betalningssatt?: Text
   }
   pris: {
     paslag?: Decimal; manadsavgift?: Decimal; fast_elpris?: Decimal; fast_andel?: Decimal; forvaltad_andel?: Decimal
@@ -347,6 +365,14 @@ function formatValue(definition: ContractFieldDefinition, raw: unknown, context:
     case 'months':
     case 'days':
       return result(String(wholeNumber(definition, raw)))
+    case 'notice': {
+      // Printed in the unit the contract froze. The text is binding: months are never converted to days.
+      const notice = raw as { unit?: unknown; days?: unknown; months?: unknown }
+      if (notice.unit !== 'days' && notice.unit !== 'months') throw new Error(`${definition.label} ska anges i dagar eller månader.`)
+      const count = wholeNumber(definition, notice.unit === 'days' ? notice.days : notice.months)
+      const unit = notice.unit === 'days' ? (count === 1 ? 'kalenderdag' : 'kalenderdagar') : (count === 1 ? 'månad' : 'månader')
+      return result(`${count} ${unit}`)
+    }
     case 'kwh': {
       const value = decimal(definition, raw)
       if (value.num < BigInt(0)) throw new Error(`${definition.label} får inte vara negativ.`)

@@ -177,13 +177,16 @@ function consistencyIssues(
 ): ContractTemplateIssue[] {
   const has = (key: string) => hasContractFieldValue(values, key)
   const issues: ContractTemplateIssue[] = []
-  if (has('avtal.slutdatum') !== conditions.tidsbestamt) {
+  // The end date is counted from the delivery start: while the start is unknown both print
+  // their fallback text. With a known start the end date must be given.
+  const endUnknownWithStart = conditions.tidsbestamt && !has('avtal.slutdatum') && !has('avtal.leveransstart')
+  if (has('avtal.slutdatum') !== conditions.tidsbestamt && !endUnknownWithStart) {
     issues.push(issue('avtalstid_ofullstandig',
       'Ett tidsbestämt avtal behöver både avtalstid i månader och slutdatum; ett avtal som gäller tills vidare har inget av dem.',
       'avtal.slutdatum'))
   }
   if (productKey === 'fastpris' && !conditions.tidsbestamt) {
-    issues.push(issue('fastpris_kraver_avtalstid', 'Ett fastprisavtal måste ha en avtalstid och ett slutdatum.', 'avtal.bindning_manader'))
+    issues.push(issue('fastpris_kraver_avtalstid', 'Ett fastprisavtal måste ha en bindningstid och ett slutdatum för den.', 'avtal.bindning_manader'))
   }
   if (has('pris.kampanjperiod') && !conditions.kampanj) {
     issues.push(issue('kampanj_ofullstandig', 'En kampanjperiod kräver att kampanjen eller rabatten är angiven.', 'pris.kampanj'))
