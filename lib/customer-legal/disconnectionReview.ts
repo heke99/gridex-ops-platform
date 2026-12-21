@@ -44,7 +44,7 @@ export async function recordDisconnectionReview(input: DisconnectionReviewInput)
 
 type ReviewRow = {
   id: string; customer_id: string; contract_id: string; metering_point_id: string; matter: string
-  municipality_code: string; action_on: string; assessed_on: string; source: string
+  municipality_code: string; action_on: string; action_rule: string; assessed_on: string; source: string
   applicable_law_reviewed: boolean; complaint: string; resolution: string
   complaint_abuse_established: boolean; resolution_abuse_established: boolean
 }
@@ -62,7 +62,7 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   customerId: string; contractId: string; pointId: string; actionAt: string; matter: string | null
 }, now = new Date()): Promise<string[]> {
   const { data, error } = await scopedSelect(companyId, 'customer_disconnection_reviews',
-    'id,customer_id,contract_id,metering_point_id,matter,municipality_code,action_on,assessed_on,source,applicable_law_reviewed,complaint,resolution,complaint_abuse_established,resolution_abuse_established')
+    'id,customer_id,contract_id,metering_point_id,matter,municipality_code,action_on,action_rule,assessed_on,source,applicable_law_reviewed,complaint,resolution,complaint_abuse_established,resolution_abuse_established')
     .eq('customer_id', scope.customerId).eq('contract_id', scope.contractId).eq('metering_point_id', scope.pointId)
     .is('superseded_at', null).limit(2)
   if (error) throw error
@@ -70,9 +70,12 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   if (rows.length === 0) return ['avbrottsprovning_saknas']
   if (rows.length > 1) return ['flera_oppna_avbrottsprovningar']
   const row = rows[0]
+  // The actual action day is the Stockholm calendar day of the mandate's effective time.
   const actionOn = currentStockholmCalendarDate(new Date(scope.actionAt))
   const rule = actionOn < '2027-01-01' ? 'C01' : 'C05'
-  if (day(row.action_on) !== actionOn) return [`${rule}_provning_avser_annan_atgardsdag`]
+  // C05: over the year end a review for 31 December is not one for 1 January. The
+  // database derives the rule from the reviewed action day; both must agree.
+  if (day(row.action_on) !== actionOn || row.action_rule !== rule) return [`${rule}_provning_avser_annan_atgardsdag`]
   if (day(row.assessed_on) !== currentStockholmCalendarDate(now)) return [`${rule}_provning_inaktuell`]
   if (row.applicable_law_reviewed !== true || !row.source?.trim() || !/^\d{4}$/.test(row.municipality_code ?? '')) {
     return [`${rule}_provning_ofullstandig`]

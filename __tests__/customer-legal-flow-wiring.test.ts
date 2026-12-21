@@ -121,6 +121,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
   await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
