@@ -1,6 +1,7 @@
 import {z} from 'zod'
 import {after} from 'next/server'
 import {supabaseService} from '@/lib/supabase/service'
+import {tenantSelect} from '@/lib/supabase/tenantQuery'
 import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
 import {createZ18TerminationTask} from './z18Trigger'
@@ -14,6 +15,8 @@ const period={data_start:date,data_end:date.nullable(),valid_from:date,valid_to:
 const assignment=z.object({beneficiary_company_id:uuid,provider_actor_id:uuid,actor_profile_id:uuid,customer_id:uuid,dso_actor_id:uuid,environment:z.enum(['test','production']),mode:z.enum(['V','VH']),purpose:z.string().trim().min(1).max(EDIEL_SERVICE_PURPOSE_MAX_LENGTH),object_ids:texts,product_ids:texts,field_sets:texts,...period}).strict()
 const evidence=z.object({kind:z.enum(['end_user_contract','dso_contract','service_contract','downstream_use','privacy_roles','transport_mandate']),source_reference:z.string().trim().min(1).max(2000),source_sha256:z.string().regex(/^[a-f0-9]{64}$/),source_version:z.string().trim().min(1).max(200),valid_from:date,valid_to:date.nullable(),transport_relation_id:uuid.nullable().optional(),transport_actor_id:uuid.nullable().optional(),permission_network_contract_start:calendarDate.nullable().optional(),permission_network_contract_end:calendarDate.nullable().optional(),permission_agreement_reference:z.string().trim().min(1).max(35).nullable().optional(),permission_requested_method:z.string().trim().min(1).max(12).nullable().optional(),permission_purpose_code:z.enum(['B71','B72','B73','B74','B75','B76']).nullable().optional(),permission_reporting_frequency:z.string().trim().min(1).max(35).nullable().optional(),permission_request_grid_area:z.string().trim().min(1).max(35).nullable().optional(),permission_reporting_term_kind:z.enum(['bounded','indefinite']).nullable().optional(),permission_customer_classification:z.enum(['private','nonprivate']).nullable().optional(),permission_termination_reason:z.enum(['B77','B78','B79','B80']).nullable().optional(),permission_termination_at:date.nullable().optional()}).strict()
 const grant=z.object({permission_link_id:uuid,object_ids:texts,product_ids:texts,fields:z.array(z.enum(['reading_at','quantity','unit','quality','qualifier','registration_date','resolution','product_id'])).nonempty().max(8),...period}).strict()
+// E20: juridisk tidpunkt enligt handlingen, inte när systemet stoppade åtkomsten.
+const revocation=z.object({revocation_effective_at:date,revocation_source_reference:z.string().trim().min(1).max(500)}).strict()
 const owned={commandId:uuid,assignmentId:uuid,expectedVersion:version}
 const lifecycle={assignmentId:uuid,expectedVersion:version}
 export const edielServiceCommandSchema=z.discriminatedUnion('action',[
@@ -22,7 +25,7 @@ export const edielServiceCommandSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('create_grant'),...owned,fields:grant}).strict(),
  z.object({action:z.literal('approve_assignment'),...owned}).strict(),
  z.object({action:z.literal('publish_grant'),...owned,grantId:uuid,expectedGrantVersion:version}).strict(),
- z.object({action:z.literal('revoke_grant'),...owned,grantId:uuid,expectedGrantVersion:version}).strict(),
+ z.object({action:z.literal('revoke_grant'),...owned,grantId:uuid,expectedGrantVersion:version,fields:revocation.optional()}).strict(),
  z.object({action:z.literal('request_access'),...lifecycle,permissionId:uuid.optional(),preferredRouteId:uuid.nullable().optional()}).strict(),
  z.object({action:z.literal('end_assignment'),...lifecycle}).strict(),
  z.object({action:z.literal('terminate_permission'),...lifecycle,permissionId:uuid,preferredRouteId:uuid.nullable().optional()}).strict(),
@@ -45,6 +48,13 @@ function scheduleHeldDgiE66Reprocess(input:{companyId:string;actorUserId:string;
   return {status:'not_queued'}
  }
 }
+/** E20: sekunder från återkallelsens juridiska tid till att systemet stoppade åtkomsten.
+ * Negativt om systemet stoppade före den juridiska tiden. Null när den juridiska tiden
+ * inte är registrerad; då är fördröjningen okänd, inte noll. */
+export function revocationDelaySeconds(revokedAt:unknown,effectiveAt:unknown):number|null{
+ const stopped=typeof revokedAt==='string'?Date.parse(revokedAt):NaN,effective=typeof effectiveAt==='string'?Date.parse(effectiveAt):NaN
+ return Number.isFinite(stopped)&&Number.isFinite(effective)?Math.round((stopped-effective)/1000):null
+}
 /** Session derives provider and actor; body never chooses either authority. */
 export async function executeEdielServiceAdministration(input:{companyId:string;actorUserId:string;command:unknown}):Promise<unknown>{
  const command=edielServiceCommandSchema.parse(input.command)
@@ -64,6 +74,7 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
  // M-06: godkänt uppdrag; hållna DGI-E66 för samma täckning köas för ombearbetning.
  if(command.action==='approve_assignment'&&data.status==='approved_waiting_permission')
   return {...data,heldDgiE66Reprocess:scheduleHeldDgiE66Reprocess({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'approved'})}
+ if(command.action==='revoke_grant')return {...data,revocationDelaySeconds:revocationDelaySeconds(data.revokedAt,data.revocationEffectiveAt)}
  return data
 }
 
@@ -73,5 +84,17 @@ export async function readEdielServiceAdministration(input:{companyId:string;act
  const {data,error}=await supabaseService.rpc('ediel_service_administration_read_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_assignment_id:assignmentId})
  if(error)throw error
  if(!data||data.companyId!==input.companyId||!Array.isArray(data.assignments)||data.marketActivationGranted!==false)throw new Error('ediel_service_administration_result_invalid')
- return data
+ const grants=(Array.isArray(data.grants)?data.grants:[]) as Record<string,unknown>[]
+ const revoked=grants.filter(grant=>grant.status==='revoked').map(grant=>String(grant.id))
+ if(!revoked.length)return data
+ const {data:bases,error:basisError}=await tenantSelect(input.companyId,'ediel_grant_revocation_bases','grant_id,effective_at,source_reference,recorded_by,recorded_at').in('grant_id',revoked)
+ if(basisError)throw basisError
+ const byGrant=new Map((bases as unknown as RevocationBasis[]).map(basis=>[basis.grant_id,basis]))
+ return {...data,grants:grants.map(grant=>{
+  if(grant.status!=='revoked')return grant
+  const basis=byGrant.get(String(grant.id))
+  return {...grant,revocation_effective_at:basis?.effective_at??null,revocation_source_reference:basis?.source_reference??null,revocation_recorded_by:basis?.recorded_by??null,
+   revocation_recorded_at:basis?.recorded_at??null,revocation_delay_seconds:revocationDelaySeconds(grant.revoked_at,basis?.effective_at)}
+ })}
 }
+type RevocationBasis={grant_id:string;effective_at:string;source_reference:string;recorded_by:string;recorded_at:string}
