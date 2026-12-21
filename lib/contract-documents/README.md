@@ -55,7 +55,10 @@ and optional fields outside their condition (for example `{{bolag.telefon}}`
 outside `{{#om bolag_telefon}}`). A field with a `fallback` text in the registry is
 optional without a condition: `anlaggning.id`, `anlaggning.omrades_id` and
 `anlaggning.elomrade` print "Uppgiften hämtas från nätägaren med stöd av fullmakten."
-when they have no value (owner decision 2026-12-20, plan §11.1). `anlaggning.adress`
+when they have no value (owner decision 2026-12-20, plan §11.1). `avtal.leveransstart` must
+be in every template but may lack a value: it then prints "Meddelas när leveransen är
+bekräftad", like the ordinary agreement, and `avtal.slutdatum` says that the time is counted
+from the delivery start. With a known start the end date is still required. `anlaggning.adress`
 stays required. Every template needs `villkor.accept`, a
 `[[underskrift:kund]]` block, a withdrawal section in `{{#om angerratt}}` and the
 `anger.tidig_start` checkbox. `kvartspris`/`timpris` need their consent checkbox,

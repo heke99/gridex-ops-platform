@@ -113,6 +113,10 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
     `fields.ts`), så raderna behöver inget `{{#om}}`-villkor och redan publicerade mallar
     fungerar oförändrade. Anläggningsadress med postnummer och ort är kvar som obligatoriska;
     de behövs för att hitta rätt nätägare.
+16. **Leveransstart får vara okänd.** Raden finns i alla mallar. När startdatumet inte är känt
+    skrivs "Meddelas när leveransen är bekräftad", samma text som i det vanliga avtalet, och
+    avtalets slutdatum anger att tiden räknas från leveransstart. Texterna kommer från
+    fältregistret (`fallback` i `fields.ts`).
 
 ## 3. Ändringar i företagsmallarna
 

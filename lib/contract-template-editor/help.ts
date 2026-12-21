@@ -67,7 +67,7 @@ export type ContractTemplateFieldHelp = {
   kinds: string
   /** Applies to the template being edited. */
   applies: boolean
-  /** "Krävs i mallen", "Valfritt" (with the fallback text, if any), "Beräknas", "Fylls i vid signering". */
+  /** "Krävs i mallen" or "Valfritt" (each with the fallback text, if any), "Beräknas", "Fylls i vid signering". */
   usage: string
   required: boolean
   /** The condition an optional field must stand inside. */
@@ -84,7 +84,7 @@ export function contractTemplateFieldHelp(
     const required = contractFieldRequiredIn(definition, productKey, customerKind)
     const usage = definition.signing ? 'Fylls i vid signering'
       : definition.derived ? 'Beräknas'
-        : required ? 'Krävs i mallen'
+        : required ? definition.fallback ? `Krävs i mallen; utan värde skrivs "${definition.fallback}"` : 'Krävs i mallen'
           : definition.condition ? 'Valfritt, bara inom sitt villkor'
             : definition.fallback ? `Valfritt; utan värde skrivs "${definition.fallback}"`
               : 'Valfritt'

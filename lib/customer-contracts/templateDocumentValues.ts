@@ -20,6 +20,7 @@
  *
  * Nothing here names a product: which fields a product needs comes from the field
  * registry (requiredIn/appliesTo), so a new product key in the registry works unchanged.
+ * The delivery start is optional too: an unknown start prints the ordinary agreement's text.
  * The facility id, area id and price area are optional (owner decision 2026-12-20, plan
  * §11.1): the template prints the registry's fallback text without them. The facility
  * address must have street, postnummer and ort (contractFacilityAddressReason).
@@ -256,7 +257,7 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
     avtal: {
       nummer: facts.contract.contractNumber ?? '',
       avtalsdatum: currentStockholmCalendarDate(issuedAt),
-      leveransstart: facts.contract.plannedStartOn,
+      leveransstart: facts.contract.plannedStartOn ?? facts.contract.actualStartOn,
       bindning_manader: timeLimited ? facts.contract.bindingMonths : null,
       slutdatum: timeLimited ? facts.contract.endsOn : null,
       uppsagningstid: notice.days,
@@ -288,8 +289,9 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
   if (productKey && kind) {
     for (const definition of Object.values(CONTRACT_DOCUMENT_FIELDS)) {
       // Derived and signing fields are the renderer's; a conditional field is optional
-      // (the renderer checks the term and campaign rules it implies).
-      if (definition.derived || definition.signing || definition.condition) continue
+      // (the renderer checks the term and campaign rules it implies), and a field with a
+      // fallback text prints that text (an unknown delivery start).
+      if (definition.derived || definition.signing || definition.condition || definition.fallback !== undefined) continue
       if (!contractFieldAppliesTo(definition, productKey, kind) || !contractFieldRequiredIn(definition, productKey, kind)) continue
       if (hasContractFieldValue(values, definition.key)) continue
       const reason = definition.key === 'avtal.uppsagningstid' ? notice.reason
@@ -297,7 +299,8 @@ export function buildContractDocumentValues(facts: ContractDocumentFacts, option
           : null
       add(definition.key, reason ?? firstFactReason(facts, definition.key) ?? `${definition.label} saknas.`)
     }
-    if (timeLimited && (values.avtal.bindning_manader == null || !values.avtal.slutdatum)) {
+    // Without a known start the end date is unknown too: the template prints the fallback text.
+    if (timeLimited && (values.avtal.bindning_manader == null || (!values.avtal.slutdatum && values.avtal.leveransstart))) {
       add(values.avtal.bindning_manader == null ? 'avtal.bindning_manader' : 'avtal.slutdatum',
         'Ett tidsbestämt avtal behöver både avtalstid i månader och slutdatum.')
     }
