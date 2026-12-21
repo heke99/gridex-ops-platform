@@ -15,14 +15,15 @@ const store = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   updates: [] as Array<{ ids: unknown[]; patch: Row }>,
   basis: {} as Row,
+  basisById: {} as Record<string, Row>,
   companyFilters: [] as Array<{ table: string; companyId: unknown }>,
 }))
 
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
-vi.mock('@/lib/metering/contractMeteringResolution', () => ({ loadMeteringResolutionRequirements: async () => new Map() }))
+const completeness = vi.hoisted(() => vi.fn<typeof import('@/lib/metering/validation').evaluateMeteringCompletenessForMonth>())
 vi.mock('@/lib/metering/validation', () => ({
   companyAllowsEstimatedMeteringValues: async () => false,
-  evaluateMeteringCompletenessForMonth: async () => ({ issues: [] }),
+  evaluateMeteringCompletenessForMonth: completeness,
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
@@ -42,6 +43,8 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query, order: () => query, limit: () => query, lte: () => query, or: () => query,
         range: result,
+        lt(key: string, value: string) { filters.push(row => String(row[key]) < value); return query },
+        gt(key: string, value: string) { filters.push(row => String(row[key]) > value); return query },
         eq(key: string, value: unknown) {
           if (key === 'company_id') store.companyFilters.push({ table, companyId: value })
           filters.push(row => row[key] === value)
@@ -58,7 +61,7 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: async (name: string, args: { p_company_id: string; p_underlay_ids: string[] }) => {
       expect(name).toBe('gridex_read_billing_underlay_source_basis_v1')
       expect(args.p_company_id).toBe(companyId)
-      return { data: args.p_underlay_ids.map(id => ({ id, totalKwh: '360', sourceBasisHash: 'b'.repeat(64), ...store.basis })), error: null }
+      return { data: args.p_underlay_ids.map(id => ({ id, totalKwh: '360', sourceBasisHash: 'b'.repeat(64), ...(store.basisById[id] ?? store.basis) })), error: null }
     },
   },
 }))
@@ -77,9 +80,11 @@ const qualifiedEndedSupplyBasis = () => ({
 const evaluate = () => evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
 
 beforeEach(() => {
+  completeness.mockResolvedValue({ billingMonth, status: 'complete', issues: [], meteringPointCount: 1, valueCount: 360, estimatedValueCount: 0 })
   store.updates.length = 0
   store.companyFilters.length = 0
   store.basis = qualifiedEndedSupplyBasis()
+  store.basisById = {}
   store.tables = {
     billing_underlays: [{
       id: underlayId, company_id: companyId, underlay_year: 2026, underlay_month: 11, status: 'validated', readiness_status: 'ready',
@@ -157,4 +162,128 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
     expect(readiness.issues.map(issue => issue.code)).toContain('delivery_not_started')
     expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
   })
+})
+
+it.each([
+  ['hour', 'quarter_hour', 'hour', false],
+  ['quarter_hour', 'monthly', 'quarter_hour', true],
+  [null, 'quarter_hour', 'hour', false],
+] as const)('uses the ended contract and its locked resolution %s with meter %s', async (locked, reading, resolution, mismatch) => {
+  Object.assign(store.tables.customer_contracts[0], { contract_type: 'variable_hourly', metering_point_id: 'point-a' })
+  Object.assign(store.tables.metering_points[0], { reading_frequency: reading })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: locked } })
+  store.tables.customer_contracts.push({
+    id: 'contract-b', company_id: companyId, customer_id: 'customer-b', metering_point_id: 'point-a',
+    status: 'active', contract_type: 'fixed', starts_at: '2026-11-01',
+  })
+  completeness.mockClear()
+  await evaluate()
+  expect(completeness).toHaveBeenCalledWith(expect.objectContaining({
+    companyId,
+    meteringPoints: [expect.objectContaining({
+      meteringPointId: 'point-a', requiredResolution: resolution, meterCannotDeliver: mismatch,
+    })],
+  }))
+})
+
+it.each([
+  ['legacy dates', 360, 'hour', false, 'ready'],
+  ['last hour missing', 359, 'hour', false, 'blocked'],
+  ['later preliminary values', 361, 'hour', false, 'ready'],
+  ['other customer', 360, 'hour', false, 'blocked'],
+  ['other supply', 360, 'hour', false, 'blocked'],
+  ['quarantined', 360, 'hour', false, 'blocked'],
+  ['other direction', 360, 'hour', false, 'blocked'],
+  ['blocked gate', 360, 'hour', false, 'blocked'],
+  ['quarter-hour contract', 360, 'quarter_hour', false, 'blocked'],
+  ['exact half-day end', 348, 'hour', true, 'ready'],
+] as const)('checks actual final debit coverage for %s', async (scenario, count, interval, exact, status) => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  completeness.mockImplementationOnce(actual.evaluateMeteringCompletenessForMonth)
+  const instant = (index: number) => new Date(Date.parse('2026-10-31T23:00:00Z') + index * 3_600_000).toISOString()
+  const hours = exact ? 348 : 360
+  store.basis.totalKwh = String(hours)
+  Object.assign(store.tables.billing_underlays[0], {
+    energy_direction: 'consumption', billing_period_end: exact ? '2026-11-15' : '2026-11-16',
+    payload: exact ? { billing_period_start_instant: instant(0), billing_period_end_instant: instant(hours) } : {},
+  })
+  Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: interval } })
+  store.tables.normalized_metering_values = Array.from({ length: count }, (_, index) => ({
+    id: String(index).padStart(4, '0'), revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
+    period_start: instant(index), period_end: instant(index + 1), quantity_kwh: '1',
+    status: 'stored', customer_id: 'customer-a', supply_period_id: 'supply-a', direction: 'consumption',
+    billing_status: 'billable', billing_gate_status: 'eligible',
+    quality_status: index >= hours ? 'preliminary' : null,
+  }))
+  const last = store.tables.normalized_metering_values[count - 1]
+  if (scenario === 'other customer') last.customer_id = 'customer-b'
+  if (scenario === 'other supply') last.supply_period_id = 'supply-b'
+  if (scenario === 'quarantined') last.status = 'quarantined'
+  if (scenario === 'other direction') last.direction = 'production'
+  if (scenario === 'blocked gate') last.billing_gate_status = 'blocked'
+  const result = await evaluate()
+  expect(result.status).toBe(status)
+  expect(result.readyUnderlayIds).toEqual(status === 'ready' ? [underlayId] : [])
+  expect(store.updates.filter(change => 'billing_configuration_snapshot_sha256' in change.patch)).toHaveLength(status === 'ready' ? 1 : 0)
+  if (status === 'ready') expect(result.issues).toEqual([])
+})
+
+it('retains the last microsecond of a quarter-hour delivery obligation', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
+  const start = '2026-11-02T00:00:00.000Z'
+  store.tables.normalized_metering_values = [{
+    id: 'value', revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
+    period_start: start, period_end: '2026-11-02T00:15:00.000Z', quantity_kwh: '1',
+  }]
+  const result = await actual.evaluateMeteringCompletenessForMonth({
+    companyId, billingMonth, meteringPoints: [{
+      meteringPointId: 'point-a', requiredResolution: 'quarter_hour',
+      expectedPeriod: { start, end: '2026-11-02T00:15:00.000001Z' },
+    }],
+  })
+  expect(result.issues.map(issue => issue.code)).toEqual(['metering_gap'])
+})
+
+it.each(['point-a', 'point-b'])('keeps correction and metering issues on the affected underlay with sibling on %s', async point => {
+  const [a] = store.tables.billing_underlays
+  const b: Row = { ...a, id: 'underlay-b', customer_id: 'customer-b', contract_id: 'contract-b',
+    supply_period_id: 'supply-b', metering_point_id: point, missing_values_count: 1 }
+  const foreign: Row = { ...b, id: 'foreign', company_id: 'another-company' }
+  store.tables.billing_underlays.push(b, foreign)
+  store.basisById[underlayId] = { qualified: false, correctionRequired: true }
+  store.basisById['underlay-b'] = { qualified: false, correctionRequired: false }
+  completeness.mockResolvedValueOnce({
+    billingMonth, status: 'incomplete', meteringPointCount: 2, valueCount: 360, estimatedValueCount: 1,
+    issues: [
+      { code: 'metering_estimated', severity: 'warning', underlayId, meteringPointId: 'point-a', message: 'A' },
+      { code: 'metering_gap', severity: 'blocked', underlayId: 'underlay-b', meteringPointId: point, message: 'B' },
+    ],
+  })
+  const result = await evaluate()
+  const correction = 'billing_source_correction_required'
+  const unavailable = 'billing_source_basis_unavailable'
+  const relevant = [correction, unavailable, 'incomplete_metering_coverage', 'metering_estimated', 'metering_gap']
+  const codes = (issues: unknown) => (issues as Array<{ code: string }>).map(issue => issue.code)
+    .filter(code => relevant.includes(code)).sort()
+  expect(result.readyUnderlayIds).toEqual([])
+  expect(codes(result.issues)).toEqual([...relevant].sort())
+  expect(codes(a.invoice_readiness_issues)).toEqual([correction, 'metering_estimated'])
+  expect(codes(b.invoice_readiness_issues)).toEqual([unavailable, 'incomplete_metering_coverage', 'metering_gap'])
+  expect(JSON.stringify(a.invoice_readiness_issues)).not.toContain('underlay-b')
+  expect(JSON.stringify(b.invoice_readiness_issues)).not.toContain(underlayId)
+  expect(foreign.invoice_readiness_issues).toBeUndefined()
+  expect(store.updates.some(change => 'billing_configuration_snapshot_sha256' in change.patch)).toBe(false)
+})
+
+it('retains the shared period lock and batches identical reasons without freezing either debit', async () => {
+  const [a] = store.tables.billing_underlays
+  const b: Row = { ...a, id: 'underlay-b' }
+  store.tables.billing_underlays.push(b)
+  store.tables.billing_period_locks = [{ company_id: companyId, billing_year: 2026, billing_month: 11, status: 'locked' }]
+  const result = await evaluate()
+  expect(result.readyUnderlayIds).toEqual([])
+  expect(result.issues.map(issue => issue.code)).toEqual(['period_locked'])
+  expect(a.invoice_readiness_issues).toEqual(result.issues)
+  expect(b.invoice_readiness_issues).toEqual(result.issues)
+  expect(store.updates.map(change => change.ids)).toEqual([[underlayId, 'underlay-b']])
 })

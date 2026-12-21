@@ -182,7 +182,7 @@ const coverageCaseBindings = [
     classes: ['unit', 'transport'], qualification: 'code_modelling',
     ports: { sendGuard: 'real_product_function', acceptedProjection: 'modeled_rpc', databaseEffects: 'fail_traps', providerEffects: 'fail_traps' } },
   { id: 'coverage_tgt_code', sourceFile: '__tests__/ediel-prodat-register-tgt-workflow.test.ts',
-    sourceSha256: 'bfb52aa18f28f62794546d881a798bc2d979dc532bced44c0564741aa95d81ed',
+    sourceSha256: '06004bfcdb502e073aa13388f397f7cc8ba3d43fbf2e70e8ce6251282c6b77f8',
     name: 'actual TGT workflow surrounding PRODAT register exchange > requires distinct messages for repeated acknowledgements and reports completion separately from portal approval',
     classes: ['TGT'], qualification: 'code_modelling', ports: { stateMachine: 'real_product_function', messages: 'synthetic', portal: 'not_entered' } },
 ]
@@ -196,6 +196,7 @@ const coverageWorkflowDigests = [
   '6c8b367653966df2407a734c23c8b55f82c25e7f13ba24627269d12f1020c176',
   'f4a3978325a5e80b3234be9e0e1f2c80d18d1a996b636ff48086ac3cebcb7ea8',
   '5c9493b3696d7604b30447a4ef6a74b20e8af88c80e405d4e948c8d0294ae974',
+  '7b8a63ef6c7865327e884fa584bf3bb43eaf6943fc1e40062014647f2c4fe192',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',

@@ -48,7 +48,7 @@ import {
   ACTIVE_EDIEL_MESSAGE_FAMILIES,
   isActiveEdielMessageFamily,
 } from "@/lib/ediel/types";
-import { runInboundEdielMailEngine } from "@/lib/inbound-mail/edielMailboxPoller";
+import { runInboundEdielMailEngine, syncCompanyEdielMailbox } from "@/lib/inbound-mail/edielMailboxPoller";
 import { ensureActorUserId } from "@/lib/ediel/flows/shared";
 import { formatErrorMessage } from "@/lib/errors";
 import { createSupplierSwitchEvent } from "@/lib/operations/db";
@@ -90,11 +90,16 @@ import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDG
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
 
+class InterchangeLookupError extends Error {
+  constructor() { super("interchange_reception_unproven"); }
+}
+
 async function findInboundInterchangeReuseForMessage(message: EdielMessageRow): Promise<InboundServiceFinding[]> {
   if (message.direction !== "inbound" || message.message_standard !== "edifact" || message.message_family === "CONTRL") return [];
   if (!message.inbound_email_message_id || (message.environment !== "test" && message.environment !== "production")) return [];
   return findInterchangeReferenceReuse({ inboundEmailMessageId: message.inbound_email_message_id, environment: message.environment,
-    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference }).catch(() => []);
+    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference, requireSuccessfulRead: true })
+    .catch(() => { throw new InterchangeLookupError(); });
 }
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
@@ -172,6 +177,7 @@ async function createAckIfMissing(params: {
   utiltsHeaderRejected?: boolean;
   relatedTransactionReference?:string;
   onProtectedExisting?:()=>void;
+  onCreated?:(id:string)=>void;
 }) {
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
@@ -231,6 +237,7 @@ async function createAckIfMissing(params: {
     });
   }
 
+  params.onCreated?.(ack.id);
   return ack;
 }
 
@@ -312,7 +319,8 @@ async function syncActorTestingGlobally(params: {
         companyId: synced.companyId,
         testKey: synced.testKey,
         status: synced.status,
-        createdAckMessageIds: synced.createdAckMessages.map(
+        // The AGT engine can also return earlier responses that it reattached.
+        linkedAckMessageIds: synced.createdAckMessages.map(
           (message) => message.id,
         ),
       },
@@ -589,14 +597,14 @@ async function createAutomaticPositiveAcks(params: {
   const contrlPlan = responsePlanItemFor(params.sourceMessage, "CONTRL");
   if (policy.shouldSendContrl || contrlPlan) {
     try {
-      const contrl = await createAckIfMissing({
+      await createAckIfMissing({
+        onCreated: id => createdIds.push(id),
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "CONTRL",
         outcome: contrlPlan?.outcome === "negative" ? "negative" : "positive",
         messageText: contrlPlan?.reason ?? "Automatiskt CONTRL.",
       });
-      createdIds.push(contrl.id);
     } catch (error) {
       await createAckBlockedEvent({
         actorUserId: params.actorUserId,
@@ -613,14 +621,14 @@ async function createAutomaticPositiveAcks(params: {
   const utiltsErrPlan = responsePlanItemFor(params.sourceMessage, "UTILTS_ERR");
   if (utiltsErrPlan) {
     try {
-      const utiltsErr = await createAckIfMissing({
+      await createAckIfMissing({
+        onCreated: id => createdIds.push(id),
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "UTILTS_ERR",
         outcome: "negative",
         messageText: utiltsErrPlan.reason,
       });
-      createdIds.push(utiltsErr.id);
     } catch (error) {
       await createAckBlockedEvent({
         actorUserId: params.actorUserId,
@@ -653,7 +661,8 @@ async function createAutomaticPositiveAcks(params: {
   if ((policy.shouldSendPositiveAperak || shouldSendAperakFromPlan) &&
       (!(internalReview||deferPositive) || aperakPlan?.outcome === "negative" && Boolean(applicationErrors?.length))) {
     try {
-      const aperak = await createAckIfMissing({
+      await createAckIfMissing({
+        onCreated: id => createdIds.push(id),
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "APERAK",
@@ -662,7 +671,6 @@ async function createAutomaticPositiveAcks(params: {
         applicationErrors: applicationErrors ?? null,
         utiltsHeaderRejected: aperakPlan?.utiltsHeaderRejected,
       });
-      createdIds.push(aperak.id);
     } catch (error) {
       await createAckBlockedEvent({
         actorUserId: params.actorUserId,
@@ -721,6 +729,7 @@ async function linkInboundProdatMessageCanonically(params: {
 }
 
 async function processInboundProdatMessage(params: {
+  technicalAckIds: readonly string[];
   actorUserId: string;
   message: EdielMessageRow;
   onSourceSwitchCommitted?: SourceSwitchCommitObserver;
@@ -809,7 +818,7 @@ async function processInboundProdatMessage(params: {
       message:
         "Inbound PRODAT kvitterades automatiskt och lades i admin-godkännande eftersom stark switch-koppling saknas.",
       payload: {
-        createdAckMessageIds: ackIds,
+        createdAckMessageIds: [...new Set([...params.technicalAckIds, ...ackIds])],
         canonicalAckState: ackSnapshot.canonicalAckState,
         ackMessages: ackSnapshot.ackMessages,
         safeApplyProposalChanges,
@@ -882,7 +891,7 @@ async function processInboundProdatMessage(params: {
       "Inbound PRODAT behandlad via canonical inbound flow och staging-case skapades för eventuell admin-granskning.",
     payload: {
       edielMessageId: params.message.id,
-      createdAckMessageIds: ackIds,
+      createdAckMessageIds: [...new Set([...params.technicalAckIds, ...ackIds])],
       canonicalAckState: ackSnapshot.canonicalAckState,
       ackMessages: ackSnapshot.ackMessages,
       safeApplyProposalChanges,
@@ -902,7 +911,7 @@ async function processInboundProdatMessage(params: {
       "Inbound PRODAT processad via canonical inbound flow och staging-case skapat.",
     payload: {
       matchedSwitchRequestId: canonicalLinks.matchedSwitch.id,
-      createdAckMessageIds: ackIds,
+      createdAckMessageIds: [...new Set([...params.technicalAckIds, ...ackIds])],
       canonicalAckState: ackSnapshot.canonicalAckState,
       ackMessages: ackSnapshot.ackMessages,
       safeApplyProposalChanges,
@@ -1047,6 +1056,7 @@ export async function processInboundEdielMessage(params: {
   // legal tenant routing and grants no business attribution or guide approval.
   let acceptedTechnicalAcknowledgementCompanyId: string | null = null;
   let retainedAcceptedTechnicalAcknowledgement = false;
+  let createdTechnicalAckId: string | null = null;
   // A grammar-qualified physical A210 refusal must precede even diagnostic
   // tenant writes. NULL technical endpoints remain lawful for other sources;
   // this current actor READ grants no response or business capability.
@@ -1075,6 +1085,7 @@ export async function processInboundEdielMessage(params: {
         const capturedSyntax=await captureEdielTechnicalSyntaxAckEvidence(endpoint.companyId,message.id,{actorUserId,phase:'prepare'});
         let protectedExistingTechnicalAck=false;
         const technicalAck=await createAckIfMissing({actorUserId,sourceMessage:message,ackFamily:'CONTRL',outcome:syntax.ok?'positive':'negative',
+          onCreated:id=>{createdTechnicalAckId=id;},
           onProtectedExisting:()=>{protectedExistingTechnicalAck=true;}});
         const qualifiedSyntax=technicalSyntaxAckQualification({evidence:capturedSyntax,companyId:endpoint.companyId,
           environment:endpoint.environment,sourceMessageId:message.id});
@@ -1163,6 +1174,10 @@ export async function processInboundEdielMessage(params: {
     resolvedCompanyId: tenantResolution.companyId,
   });
   const runtimeMessage = canonicalRuntime.message;
+  // Only include the technical draft produced here, and only for the same
+  // resolved company. A later policy read may already see it as retained.
+  const technicalAckIds: string[] = createdTechnicalAckId && acceptedTechnicalAcknowledgementCompanyId !== null &&
+    acceptedTechnicalAcknowledgementCompanyId === runtimeMessage.company_id ? [createdTechnicalAckId] : [];
 
   // Only this same-invocation negative owner may precede the unavailable
   // bilateral automatic policy. Real canonical capture above and the normal
@@ -1295,22 +1310,42 @@ export async function processInboundEdielMessage(params: {
     return runtimeMessage;
   }
 
-  if (
-    (runtimeMessage.message_family === "PRODAT" || runtimeMessage.message_family === "UTILTS")
-    && acceptedTechnicalAcknowledgementCompanyId === runtimeMessage.company_id
-  ) {
-    const handledByActorTesting = await syncActorTestingGlobally({
-      actorUserId,
-      message: runtimeMessage,
-      phase: "pre_business_processing",
-      autoRespond: true,
-      autoSend: true,
-    });
-
-    if (handledByActorTesting) {
+  // The independent technical CONTRL above cannot authorize a test run.
+  // Never reinterpret an unlinked AGT source as ordinary market traffic.
+  if ((runtimeMessage.message_family === "PRODAT" || runtimeMessage.message_family === "UTILTS") &&
+      (isActorTestingInboundCandidate(message) || isActorTestingInboundCandidate(runtimeMessage))) {
+    try {
+      const handled = acceptedTechnicalAcknowledgementCompanyId !== null &&
+        acceptedTechnicalAcknowledgementCompanyId === runtimeMessage.company_id &&
+        await syncActorTestingGlobally({
+          actorUserId, message: runtimeMessage, phase: "pre_business_processing",
+          autoRespond: true, autoSend: true,
+        });
+      const createdAckMessageIds = [...technicalAckIds];
+      if (!handled) {
+        await createEdielMessageEvent({
+          actorUserId, edielMessageId: runtimeMessage.id, eventType: "manual_note", eventStatus: "warning",
+          message: "AGT-kopplingen kunde inte bekräftas. Originalet inväntar granskning.",
+          payload: { actorTestingGlobalHook: true, phase: "pre_business_processing",
+            reviewRequired: true, authorizesBusinessEffects: false },
+        });
+        // Preserve only an independently qualified negative PRODAT response.
+        if (runtimeMessage.message_family === "PRODAT" && canonicalRuntime.decision.responsePlan.some(
+          plan => plan.family === "APERAK" && plan.outcome === "negative" && plan.applicationErrors?.length
+        )) {
+          createdAckMessageIds.push(...await createAutomaticPositiveAcks({
+            actorUserId, sourceMessage: runtimeMessage, deferProdatPositive: true,
+          }));
+        }
+      }
+      if (inboundBusinessEffectsSuppressed(message) || inboundBusinessEffectsSuppressed(runtimeMessage)) {
+        await recordTestEnvironmentGate({ actorUserId, message: runtimeMessage,
+          createdAckMessageIds: [...new Set(createdAckMessageIds)] });
+      }
+    } finally {
       await canonicalRuntime.sourceOwnerSession?.finish();
-      return runtimeMessage;
     }
+    return runtimeMessage;
   }
 
   // Miljöspärren (steg 8): ett original som S1 lagrade med testmiljöns spärr
@@ -1320,7 +1355,8 @@ export async function processInboundEdielMessage(params: {
     const ackFamily = ["CONTRL", "APERAK", "UTILTS_ERR"].includes(runtimeMessage.message_family);
     const createdAckMessageIds = ackFamily ? [] : await createAutomaticPositiveAcks({ actorUserId, sourceMessage: runtimeMessage });
     if (runtimeMessage.message_family === "UTILTS_ERR") await acknowledgeCommittedReceivedErr(actorUserId, runtimeMessage);
-    await recordTestEnvironmentGate({ actorUserId, message: runtimeMessage, createdAckMessageIds });
+    await recordTestEnvironmentGate({ actorUserId, message: runtimeMessage,
+      createdAckMessageIds: [...new Set([...technicalAckIds, ...createdAckMessageIds])] });
     return runtimeMessage;
   }
 
@@ -1363,11 +1399,12 @@ export async function processInboundEdielMessage(params: {
         // native owner. No first parsed graph/point is written in this branch.
         await canonicalRuntime.sourceOwnerSession?.finish();
         const inboundCase=await createOrUpdateInboundProdatCase({actorUserId,message:runtimeMessage});
-        const ackIds=hasOwnNegative?earlyAckIds
-          :[(await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'})).id];
+        const ackIds = [...technicalAckIds, ...earlyAckIds];
+        if (!hasOwnNegative) await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,
+          ackFamily:'CONTRL',outcome:'positive',onCreated:id=>ackIds.push(id)});
         await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'validated',eventStatus:'warning',
           message:'PRODAT-objekten har lagts i källbunden granskning. Egna slutliga svar följer deras beständiga skrivkvitton.',
-          payload:{inboundCaseId:inboundCase?.id??null,createdAckMessageIds:ackIds,reviewRequired:true,
+          payload:{inboundCaseId:inboundCase?.id??null,createdAckMessageIds:[...new Set(ackIds)],reviewRequired:true,
             objectScopes:canonicalRuntime.decision.prodatApplicationValidation?.objects.map(object=>({objectId:object.objectId,
               identityAgency:object.identityAgency,lineIndex:object.registers[0]?.segmentIndex,applicationDecision:object.applicationDecision}))??[]}});
         return runtimeMessage;
@@ -1375,7 +1412,7 @@ export async function processInboundEdielMessage(params: {
       if(canonicalRuntime.domainObjectCount>0){
         // One complete source enters the native object partition. Neither a
         // first parsed point nor a rendered subset may select its effects.
-        const initialAckIds:string[]=[];
+        const initialAckIds = technicalAckIds;
         // The native apply is one transaction: a database failure (e.g. its
         // final audit write) is rolled back server-side and leaves nothing
         // committed. Hold such a source for review; no positive reply follows.
@@ -1412,7 +1449,7 @@ export async function processInboundEdielMessage(params: {
         // native replay only after every scope is committed. Multipart and
         // permission responses never select a first parsed target here.
         if(supply?.fullyApplied&&supplyMarketHasBusinessEffects(supply)&&canonicalRuntime.domainObjectCount===1){
-          try{await processInboundProdatMessage({actorUserId,message:runtimeMessage,committedSupplyResult:supply})}
+          try{await processInboundProdatMessage({actorUserId,message:runtimeMessage,technicalAckIds,committedSupplyResult:supply})}
           catch(error){await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
             message:'Leveransutfallet och dess kvitto är fastställda; övriga projektioner inväntar granskning.',
             payload:{supplyAncillaryProjection:'held',reason:formatErrorMessage(error,'Operativ projektion kunde inte slutföras.')}})}
@@ -1425,7 +1462,7 @@ export async function processInboundEdielMessage(params: {
         });
         await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'validated',eventStatus:reviewRequired?'warning':'success',
           message:reviewRequired?'Egna objekt har behandlats där källunderlaget räcker; övriga objekt inväntar granskning.':'Egna objekt och deras slutliga svar följer beständiga skrivkvitton.',
-          payload:{inboundCaseId:inboundCase?.id??null,createdAckMessageIds:[...initialAckIds,...ownAckIds],reviewRequired,fullyApplied,
+          payload:{inboundCaseId:inboundCase?.id??null,createdAckMessageIds:[...new Set([...initialAckIds,...ownAckIds])],reviewRequired,fullyApplied,
             sourceObjectPartition:supply?.partition??permission?.manifest??null,committedEffectReceiptIds:supply?.effectReceiptIds??[],
             permissionResults:permission?.permissionResults??null,applied,idempotent:supply?.idempotent??permission?.idempotent??false}});
         return runtimeMessage;
@@ -1436,7 +1473,7 @@ export async function processInboundEdielMessage(params: {
         await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage});
         return runtimeMessage;
       }
-      await processInboundProdatMessage({ actorUserId, message: runtimeMessage,
+      await processInboundProdatMessage({ actorUserId, message: runtimeMessage, technicalAckIds,
         onSourceSwitchCommitted: canonicalRuntime.sourceOwnerSession?.onSwitchCommitted });
     } finally {
       await canonicalRuntime.sourceOwnerSession?.finish();
@@ -1476,7 +1513,7 @@ export async function processInboundEdielMessage(params: {
     message:
       "Inbound meddelande kvitterades automatiskt men saknar ännu stark processkoppling.",
     payload: {
-      createdAckMessageIds: ackIds,
+      createdAckMessageIds: [...new Set([...technicalAckIds, ...ackIds])],
       canonicalAckState: ackSnapshot.canonicalAckState,
       ackMessages: ackSnapshot.ackMessages,
     },
@@ -1524,6 +1561,26 @@ export async function pollAndIngestEdielMailbox(params: {
     params.mailboxId ?? routeProfile?.mailbox_id ?? legacyMailboxAsId;
   const useSharedMailbox = params.sharedOnly ?? !resolvedMailboxId;
 
+  if (params.companyId != null && !companyId) throw new Error("ediel_mailbox_route_company_required");
+  if (companyId) {
+    const environment = params.environment ?? routeProfile?.environment ?? "test";
+    if (params.communicationRouteId && (
+      !routeProfile || routeProfile.company_id !== companyId ||
+      routeProfile.communication_route_id !== params.communicationRouteId ||
+      !routeProfile.is_enabled || routeProfile.is_active === false ||
+      (routeProfile.environment && routeProfile.environment !== environment) ||
+      (routeProfile.mailbox_id && routeProfile.mailbox_id !== resolvedMailboxId)
+    )) throw new Error("Brevlådans kommunikationsväg är inte aktiv för valt bolag och miljö.");
+
+    return syncCompanyEdielMailbox({
+      actorUserId, companyId, environment, mailboxId: resolvedMailboxId,
+      sharedOnly: useSharedMailbox, force: params.force ?? true,
+      includeSeenRecent: params.includeSeenRecent, continueUnreadRun: params.continueUnreadRun,
+      unreadProgressScope: params.unreadProgressScope, recentDays: params.recentDays,
+      limit: params.limit ?? 10,
+    });
+  }
+
   const result = await runInboundEdielMailEngine({
     actorUserId,
     companyId: useSharedMailbox ? null : companyId,
@@ -1544,12 +1601,21 @@ export async function pollAndIngestEdielMailbox(params: {
     companyId,
   });
 
+  // A failed lookup holds only its own original. Keep the batch failure visible
+  // to the caller, and preserve immediate stops for all other errors.
+  let lookupFailure: InterchangeLookupError | undefined;
   for (const message of incoming) {
-    await processInboundEdielMessage({
-      actorUserId,
-      edielMessageId: message.id,
-    });
+    try {
+      await processInboundEdielMessage({
+        actorUserId,
+        edielMessageId: message.id,
+      });
+    } catch (error) {
+      if (!(error instanceof InterchangeLookupError)) throw error;
+      lookupFailure ??= error;
+    }
   }
+  if (lookupFailure) throw lookupFailure;
 
   return Object.assign(incoming, { pollResult: result });
 }

@@ -16,28 +16,15 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
+import {
+  safeMessage, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
+} from './feedback'
+
 const PAGE = '/admin/operations/lagkrav'
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key)
   return typeof value === 'string' ? value.trim() : ''
-}
-
-// Only messages written for this page (and the guards' own Swedish denials) are
-// shown as they are; everything else, including database errors, gets the fallback.
-const DISPLAYABLE_MESSAGES = new Set([
-  'Uppgiften saknas.',
-  'Uppgiften kan inte ändras i det här bolaget.',
-  'Ange kanal och kvittoreferens.',
-  'Uppgiften saknar kund.',
-  'Bolaget är pausat eller inte operativt. Ändringar är blockerade tills bolaget återaktiveras.',
-  'Du saknar aktiv ändringsbehörighet för valt bolag.',
-])
-
-function safeMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof Error) || 'code' in error) return fallback
-  if (error.message === 'Forbidden' || error.message === 'Unauthorized') return 'Du saknar behörighet att utföra åtgärden.'
-  return DISPLAYABLE_MESSAGES.has(error.message) ? error.message : fallback
 }
 
 function done(status: 'ok' | 'error', message: string): never {
@@ -70,7 +57,7 @@ async function audit(input: { actorUserId: string; companyId: string; entityId: 
 }
 
 export async function registerGridTerminationNoticeReceiptAction(formData: FormData): Promise<void> {
-  let message: string
+  let message: string | undefined
   try {
     const { context, task } = await writableTask(text(formData, 'task_id'), GRID_TERMINATION_NOTICE_TASK_TYPE)
     const notifiedAt = stockholmDateTimeInputToUtc(text(formData, 'notified_at'), text(formData, 'offset') || null)
@@ -81,12 +68,17 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
       companyId: task.company_id, taskId: task.id, notifiedAt, channel, receiptReference,
       actorUserId: context.userId, recordedAt: new Date().toISOString(),
     })
+    message = result.onTime ? 'notice-within' : 'notice-after'
     await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
       action: 'grid_termination_notice_receipt_registered',
       metadata: { contractId: result.contractId, notifiedAt, channel, receiptReference, onTime: result.onTime } })
-    message = result.onTime ? 'Anmälan är registrerad i tid.' : 'Anmälan är registrerad, men efter fristen.'
   } catch (error) {
-    done('error', safeMessage(error, 'Kvittot kunde inte sparas.'))
+    if (message) {
+      revalidatePath(PAGE)
+      revalidatePath('/admin/operations/tasks')
+      done('error', NOTICE_LOG_FAILURE)
+    }
+    done('error', safeMessage(error, NOTICE_FAILURE))
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')
@@ -94,7 +86,7 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
 }
 
 export async function sendAssignedSupplyQuarterlyInformationAction(formData: FormData): Promise<void> {
-  let message: string
+  let message: string | undefined
   try {
     const { context, task } = await writableTask(text(formData, 'task_id'), ASSIGNED_SUPPLY_INFO_TASK_TYPE)
     if (!task.customer_id) throw new Error('Uppgiften saknar kund.')
@@ -103,12 +95,17 @@ export async function sendAssignedSupplyQuarterlyInformationAction(formData: For
       companyId: task.company_id, taskId: task.id, customerId: task.customer_id, siteId: task.site_id,
       meteringPointId: task.metering_point_id, sentAt: new Date().toISOString(), stillAssigned, actorUserId: context.userId,
     })
+    message = result.nextTaskId ? 'quarterly-next' : 'quarterly-end'
     await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
       action: 'assigned_supply_quarterly_information_sent',
       metadata: { customerId: task.customer_id, nextTaskId: result.nextTaskId, onTime: result.onTime, stillAssigned } })
-    message = result.nextTaskId ? 'Informationen är köad och nästa kvartal är schemalagt.' : 'Informationen är köad. Ingen ny påminnelse schemalades.'
   } catch (error) {
-    done('error', safeMessage(error, 'Informationen kunde inte skickas.'))
+    if (message) {
+      revalidatePath(PAGE)
+      revalidatePath('/admin/operations/tasks')
+      done('error', QUARTERLY_LOG_FAILURE)
+    }
+    done('error', safeMessage(error, QUARTERLY_FAILURE))
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')

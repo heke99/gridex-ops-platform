@@ -445,6 +445,7 @@ async function resolveAckRoute(
   scopedCompanyId: string | null,
   selection: AckRouteSelection,
   allowEmptyTechnicalReference = false,
+  technicalPair?: { sender: string; receiver: string },
 ): Promise<{ profile: EdielRouteProfileRow; runtime: EdielRouteRuntimeRow }> {
   if (!sanitize(scopedCompanyId) || (!['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)
     && !(selection.family === 'UTILTS' && selection.code === 'ERR'))
@@ -460,7 +461,7 @@ async function resolveAckRoute(
   // Legacy NULL-active profiles remain eligible alongside explicit true;
   // explicit false is disabled and every compatible row competes.
   const at = new Date().toISOString()
-  const { data: profile, error: profileError } = await supabaseService
+  const candidates = supabaseService
     .from('ediel_route_profiles').select('*')
     .or('direction.is.null,direction.eq.outbound')
     .or(`valid_from.is.null,valid_from.lte.${at}`)
@@ -470,7 +471,12 @@ async function resolveAckRoute(
     .eq('is_enabled', true).or('is_active.is.null,is_active.eq.true')
     .or(`message_family.is.null,message_family.eq.${selection.family}`)
     .or(['business_code.is.null', ...ackBusinessCodes(selection.family, selection.code).map(code => `business_code.eq.${code}`)].join(','))
-    .maybeSingle()
+  // The native CONTRL selector requires both exact transport IDs. A NULL
+  // family/code is compatible only within that pair. Never filter by saved ID.
+  const scoped = technicalPair
+    ? candidates.eq('sender_ediel_id', technicalPair.sender).eq('receiver_ediel_id', technicalPair.receiver)
+    : candidates
+  const { data: profile, error: profileError } = await scoped.maybeSingle()
   if (profileError) throw profileError
   if (!profile) throw new Error('ediel_ack_route_profile_required')
   if (!currentAckProfile(profile) || typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
@@ -545,7 +551,12 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   const sourcePrefix = `ediel_ack:${message.related_message_id}:CONTRL:`
   const sourceBound = !!sanitize(message.related_message_id) && !!message.source_operation_id?.startsWith(sourcePrefix)
     && message.source_operation_id.length > sourcePrefix.length
-  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound)
+  // Atomic ACK persistence copies the reply UNB into these columns. Legal
+  // parties and optional parsed projections are not transport identifiers.
+  const technicalPair = sourceBound && family === 'CONTRL' && code === 'CONTRL'
+    && message.source_operation_id === sourcePrefix + 'message' && message.sender_ediel_id && message.receiver_ediel_id
+    ? {sender: message.sender_ediel_id, receiver: message.receiver_ediel_id} : undefined
+  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound, technicalPair)
   const originalFrom = await originalEdielAckSmtpFrom(message)
   if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
     throw new Error('ediel_original_mailbox_smtp_custody_required')

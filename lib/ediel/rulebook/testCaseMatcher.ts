@@ -1,3 +1,4 @@
+import { EDIEL_BATCH4_CERTIFICATION_CASES, type EdielCertificationCase } from "./testCaseRuleRegistry";
 import {
   activeRulebookRules,
   processGroupForMessage,
@@ -112,38 +113,60 @@ const TGT_ESCO: RulebookTestCase[] = [
   mandatory: false,
 }));
 
-export function listRulebookTestCases(): RulebookTestCase[] {
-  const supplierCaseRows: Array<
-    [string, string, string, string, string | null]
-  > = [
-    ["L1", "PRODAT Z03", "PRODAT", "Z03", "L"],
-    ["L2", "PRODAT Z04", "PRODAT", "Z04", "L"],
-    ["L3", "PRODAT Z05", "PRODAT", "Z05", "L"],
-    ["L4", "PRODAT Z06", "PRODAT", "Z06", "E"],
-    ["L5", "PRODAT Z10", "PRODAT", "Z10", "M"],
-    ["L7", "PRODAT Z09", "PRODAT", "Z09", "F"],
-    ["UL1", "UTILTS S03", "UTILTS", "S03", null],
-    ["UL2", "UTILTS E66-KVART", "UTILTS", "E66", "KVART"],
-    ["UL3", "UTILTS E66-SCH", "UTILTS", "E66", "SCH"],
-    ["UL4", "UTILTS S02", "UTILTS", "S02", null],
-    ["UL6", "UTILTS E31-SCH", "UTILTS", "E31", "SCH"],
+// Project the existing certification rules into the supplier run format. The
+// registry's historic approval flags never authorize a run or a transmission.
+function supplierRun(rule: EdielCertificationCase) {
+  const { testCaseCode, messageFamily, messageCode, variant, expectedBusinessResponseFamily: response } = rule;
+  const outbound = rule.direction === "actor_to_portal";
+  const err = response === "UTILTS_ERR";
+  if (rule.role !== "supplier" || rule.expectedBusinessOutcome !== "negative" ||
+      outbound !== (response === "INCOMING_APERAK") || err !== (messageFamily === "UTILTS")) {
+    throw new Error("agt_supplier_case_identity_mismatch");
+  }
+  const approvalVersion = "2026A";
+  // L7 is the G variant in this edition, not the unversioned Z09 family.
+  const l7 = testCaseCode === "L7";
+  const display = variant ? `${messageCode} ${variant}` : messageCode;
+  const step = (stepNo: number, sent: boolean, family: string, code: string, title: string) => ({
+    stepNo, actor: sent ? "actor" : "portal", direction: sent ? "outbound" : "inbound", family, code, title,
+  });
+  const expectedSteps = [
+    step(1, outbound, messageFamily, messageCode, outbound
+      ? `Leverantören skickar ${l7 ? "Z09F/Z09G" : display}` : `Edielportalen skickar ${display}`),
+    step(2, !outbound, "CONTRL", "CONTRL", outbound
+      ? "Edielportalen skickar positiv CONTRL om begärd" : "Positiv CONTRL till Edielportalen"),
+    err ? step(3, true, "UTILTS_ERR", "UTILTS_ERR", "Negativ UTILTS/UTILTS_ERR till Edielportalen")
+      : step(3, !outbound, "APERAK", "APERAK", outbound
+        ? "Edielportalen skickar negativ APERAK" : "Negativ APERAK till Edielportalen"),
   ];
-  const supplierCases: RulebookTestCase[] = supplierCaseRows.map(
-    ([testCaseCode, title, family, code, subtype]) => ({
-      testCaseCode,
-      suite: String(testCaseCode).startsWith("UL")
-        ? "AGT_UTILTS_SUPPLIER"
-        : "AGT_PRODAT_SUPPLIER",
-      title,
-      role: "supplier",
-      family,
-      code,
-      subtype,
-      processGroup: processGroupForMessage(family, code),
-      expectedContrl: "positive",
-      expectedAperak: "by_case",
-      expectedUtiltsErr: "not_required",
-      mandatory: true,
+  if (err) expectedSteps.push(step(4, false, "APERAK", "APERAK", "Edielportalen skickar APERAK på negativ UTILTS"));
+  return {
+    testCaseCode, approvalVersion, roleCode: rule.role, suite: messageFamily, messageFamily, messageCode,
+    messageVariant: l7 ? `${approvalVersion} G` : variant,
+    title: `${messageFamily} ${testCaseCode} · ${display}`,
+    expectedSteps, expectedContrl: rule.expectedContrl,
+    expectedAperak: err ? "not_expected" : rule.expectedBusinessOutcome,
+    expectedUtiltsErr: err ? rule.expectedBusinessOutcome : "not_expected",
+  };
+}
+
+function supplierRuns() {
+  return EDIEL_BATCH4_CERTIFICATION_CASES.filter(rule => rule.role === "supplier").map(supplierRun);
+}
+
+export function findSupplierAgtRun(testCaseCode: string) {
+  const code = String(testCaseCode ?? "").trim().toUpperCase();
+  return supplierRuns().find(run => run.testCaseCode === code) ?? null;
+}
+
+export function listRulebookTestCases(): RulebookTestCase[] {
+  const supplierCases: RulebookTestCase[] = supplierRuns().map(
+    ({ testCaseCode, suite, title, roleCode, messageFamily, messageCode, messageVariant,
+       expectedContrl, expectedAperak, expectedUtiltsErr }) => ({
+      testCaseCode, suite: `AGT_${suite}_SUPPLIER`, title, role: roleCode,
+      family: messageFamily, code: messageCode, subtype: messageVariant,
+      processGroup: processGroupForMessage(messageFamily, messageCode),
+      expectedContrl, expectedAperak, expectedUtiltsErr, mandatory: true,
     }),
   );
 

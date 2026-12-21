@@ -197,7 +197,8 @@ function seed(hint: string | null = LEGACY_ADDRESS, testCaseCode = 'L7') {
     ediel_system_test_settings: [{ id: 'system-test-input', company_id: COMPANY, environment: 'test', test_suite: 'AGT', is_active: true,
       actor_role: 'supplier', message_family: 'PRODAT', setup_package: 'agt_ddq_prodat_l', environment_type: 'agt_test',
       test_portal_counterparty_id: 'portal', default_receiver_subaddress: 'PRODAT' }],
-    ediel_counterparties: [{ id: 'portal', counterparty_ediel_id: '91100', counterparty_name: 'Declared test portal', email: 'portal@example.invalid' }],
+    ediel_counterparties: [{ id: 'portal', company_id: COMPANY, environment: 'test', counterparty_role: 'test_portal',
+      is_active: true, lifecycle_status: 'active', counterparty_ediel_id: '91100', counterparty_name: 'Declared test portal', email: 'portal@example.invalid' }],
     ediel_test_runs: [{ id: RUN, company_id: COMPANY, status: 'running', test_suite: 'PRODAT', test_case_code: testCaseCode,
       role_code: 'supplier', approval_version: '2026A', encryption_mode: 'smime', route_profile_id: PROFILE, started_at: '2026-10-06T19:00:00Z' }],
   }
@@ -268,6 +269,19 @@ describe('DB01 fresh message address retirement preserves current authority', ()
 })
 
 describe('DB01 actual AGT producer uses current runtime while ignoring retired hints', () => {
+  it.each([
+    ['foreign company', { company_id: FOREIGN_COMPANY }],
+    ['production endpoint', { environment: 'production' }],
+    ['wrong role', { counterparty_role: 'brp' }],
+    ['inactive endpoint', { is_active: false }],
+    ['blocked endpoint', { lifecycle_status: 'blocked' }],
+  ] as const)('rejects a configured test portal with %s before creating L7', async (_label, change) => {
+    seed(LEGACY_ADDRESS)
+    Object.assign(tables.ediel_counterparties[0], change)
+    await expect(createAgt()).rejects.toThrow('Ogiltig systemtestmotpart')
+    assertNoEffects()
+  })
+
   it.each([
     ['absent', null], ['contradictory', LEGACY_ADDRESS], ['foreign', FOREIGN_ADDRESS], ['stale', STALE_ADDRESS],
   ] as const)('%s profile hint leaves the rendered L7 canonical context intact and stores NULL', async (_label, hint) => {

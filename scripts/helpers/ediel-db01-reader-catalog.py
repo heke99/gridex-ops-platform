@@ -200,6 +200,18 @@ READER_SCOPE_BY_SCHEMA = {
     # AGT freshness after representation changes. Unchanged reader scope.
     '06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # E73 monthly request constraint only. Unchanged reader scope.
+    '2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Z04 UTC and billing bindings. Reader scope unchanged.
+    '98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # R15 only changes the permission group writer. Same reader scope.
+    '5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # T26 only changes deadline comparisons outside the reader scope.
+    '7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

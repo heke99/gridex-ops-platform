@@ -2,7 +2,7 @@ import {bindReceivedZ04HAddressPolicy,type ReceivedZ04HAddressContext} from '@/l
 import {sourceProdatOwnRegisterReadingDeclarations,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {sourceProdatZ10OwnRegisterReadingDeclarations,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {assertDeathStatusContextMatches,type DeathStatusValidationContext} from '@/lib/ediel/prodat/prodatDeathStatusAuthority'
-import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { prodatSharingHold, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate, type EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
@@ -142,7 +142,10 @@ export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonica
   const candidate = (selectedGuideRevision?: string): CanonicalEdielPolicy => {
     const input = {
     selectedGuideRevision,
-    requestedCapability: requestedEdielCapability(message),
+    requestedCapability: requestedEdielCapability(message) ?? prodatSharingHold({
+      family, messageCode, referenceDate: timeAnchors.admissionDate, rawSegments: canonical.rawSegments, una: canonical.una,
+      receivedAssociation: message.direction === 'inbound' ? () => canonical.version : undefined,
+    }),
     family,
     messageCode,
     subtypeOrReasonCode: canonical.subtype,

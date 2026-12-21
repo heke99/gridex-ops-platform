@@ -1,4 +1,4 @@
-import { s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
+import { missingS02DateWarning, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { readBusinessAckStatusForDisplay, businessAckStatusPresentation } from '@/lib/ediel/inbound/businessAckReadModel'
 // app/admin/ediel/messages/[id]/page.tsx
 
@@ -28,7 +28,6 @@ import {
  cancelEdielMessageAction,
  createAckDraftAction,
  createNegativeUtiltsResponseAction,
- deleteEdielMessageAction,
  processEdielOperationalMessageAction,
  recalculateInboundAckAction,
  sendEdielMessageAction,
@@ -424,6 +423,7 @@ export default async function AdminEdielMessageDetailPage({
  const duplicateBlockEvents = getDuplicateBlockEvents(events)
  const ackConflictEvents = getAckConflictEvents(events)
  const issueEvents = getIssueEvents(message, events)
+ const missingDateWarning = missingS02DateWarning(message, issueEvents)
  const versionDiagnostics = getVersionDiagnostics(message.validation_report ?? {})
  const codeListDiagnostics = getCodeListDiagnostics(message.validation_report ?? {})
  const routeSummary = summarizeRouteRuntime(
@@ -572,15 +572,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </form>
  ) : null}
 
- <form action={deleteEdielMessageAction}>
- <input type="hidden" name="edielMessageId" value={message.id} />
- <button
- type="submit"
- className="rounded-2xl border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100"
- >
- Radera meddelande + svar
- </button>
- </form>
+
 
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  <form action={createNegativeUtiltsResponseAction} className="flex flex-col gap-2">
@@ -903,13 +895,16 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
  <h2 className="text-lg font-semibold text-slate-900">Avvikelser och dubbletter</h2>
 
- {issueEvents.length === 0 ? (
+ {missingDateWarning && <p className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-950">{missingDateWarning}</p>}
+ {issueEvents.length === 0 && !missingDateWarning ? (
  <div className="mt-4 text-sm text-slate-700">
  Inga avvikelser hittades för meddelandet.
  </div>
  ) : (
  <ul className="mt-4 space-y-3">
- {issueEvents.map((event) => (
+ {issueEvents.map((event) => {
+ const dateWarning = s02SwitchWarning(message, event)
+ return (
  <li key={event.id} className="rounded-2xl border border-slate-200 p-4">
  <div className="flex flex-wrap items-center gap-2">
  <Pill text={event.event_status} />
@@ -919,14 +914,15 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {event.payload?.ackConflict === true ? <Pill text="ack_conflict" /> : null}
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
- <div>{s02SwitchWarning(message, event) ?? event.message ?? 'Issue event'}</div>
+ <div>{dateWarning ?? event.message ?? 'Issue event'}</div>
+ {dateWarning && event.message && dateWarning !== event.message && <div>{event.message}</div>}
  <div>Skapad: {formatDate(event.created_at)}</div>
  </div>
  <div className="mt-3">
  <JsonBlock value={event.payload} />
  </div>
  </li>
- ))}
+ )})}
  </ul>
  )}
 

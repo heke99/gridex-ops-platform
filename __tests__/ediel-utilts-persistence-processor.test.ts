@@ -79,6 +79,12 @@ beforeEach(() => {
   })
   io.timers.mockResolvedValue({error:null})
   io.from.mockImplementation((table: string) => {
+    if (table === 'ediel_inbound_business_decisions') {
+      const decision = {update:vi.fn(),eq:vi.fn(),error:null}
+      decision.update.mockReturnValue(decision)
+      decision.eq.mockReturnValue(decision)
+      return decision
+    }
     if (table === 'ediel_sla_timers') return {upsert:io.timers}
     const actor=currentUtiltsActorQuery(table);if(actor)return actor
     const request=declaredFixtureE73RequestQuery(table); if(request)return request
@@ -156,11 +162,11 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
 // R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
 // and DDQ identities after IDE belong to the product, not to that role.
 function e31Receipt(app: string, role: string, qty?: string, counts = false,
-  rows?: { id: string; values: readonly string[] }[]) {
+  rows?: { id: string; values: readonly string[] }[], distinct?: { id: string; interchange: string }) {
   const tim = app.endsWith('-T')
   const transactions = rows ?? [{ id: 'OWN', values: ['QTY+136:' + (qty ?? (tim ? '2' : '-1204'))] }]
   const raw = EdifactEnvelopeCodec.encode({
-    sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
+    sender: '91100', receiver: '21660', interchangeReference: distinct?.interchange ?? 'E16TEST', applicationReference: app,
     acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
     messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
       'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
@@ -180,11 +186,12 @@ function e31Receipt(app: string, role: string, qty?: string, counts = false,
       ]),
     ] }],
   })
-  return registerFixtureSource(receivedUtiltsOwnerFixture({
+  const original = receivedUtiltsOwnerFixture({
     ...observationHandoffMessage('2026-11-07'), message_code: 'E31', application_reference: app,
     metering_point_id: null, grid_owner_id: '00000000-0000-4000-8000-000000000003',
     sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
-  }))
+  })
+  return registerFixtureSource(distinct ? { ...original, id: distinct.id, interchange_reference: distinct.interchange } : original)
 }
 
 // FK-U-F-061-1-06. Each SG11 needs its own energy, even beside a valid IDE.
@@ -1673,7 +1680,8 @@ it.each([false,true])('F521 stale claim retains a draft for a new prepare-only c
  await assertDraftOnly()
 })
 
-it.each([[true, false], [false, false], [true, true]])('S02 agreement review logs only unmatched indices, daily first %s, all matched %s', async (first, allMatched) => {
+it.each([[true, false, true], [false, false, true], [true, true, true], [true, false, false]])(
+  'S02 agreement review logs only unmatched indices, daily first %s, all matched %s, current %s', async (first, allMatched, current) => {
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
   const agreements = await import('@/lib/ediel/operations/reviewReferredS02')
   const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
@@ -1681,7 +1689,7 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
   try {
     const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) }))
     io.get.mockResolvedValue(source)
-    results = undefined
+    results = current ? s02PlanningPair('clean', first).map(tx => ({ ...accepted(tx.reference), versionState: 'current' })) : undefined
     const response = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
     expect(lookup).toHaveBeenCalledOnce()
     expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
@@ -1689,6 +1697,11 @@ it.each([[true, false], [false, false], [true, true]])('S02 agreement review log
     ])
     const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
     expect(event.eventStatus).toBe(allMatched ? 'success' : 'warning')
+    const saved = io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.s02Review
+    expect(saved.agreementReferral).toEqual(allMatched || !current ? undefined : {
+      version: 1, sourceMessageId: source.id, companyId: source.company_id, environment: source.environment,
+      transactionCount: 2, unmatched: [first ? 0 : 1],
+    })
     if (allMatched) expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
     else {
       expect(event.payload.s02UnmatchedAgreementIndices).toEqual([first ? 0 : 1])
@@ -1853,6 +1866,42 @@ it.each([
   expect(io.bill).not.toHaveBeenCalled()
 })
 
+// E33, row 196. Two distinct original envelopes, same company, area, period and IDE.
+it.each([true, false])('E33 isolates DDQ from own DDK across two E31 sources, DDK first %s', async first => {
+  const ddk = e31Receipt('23-DDK-E31-S', 'DDK', '-1900', false, undefined,
+    { id: '22222222-2222-4222-8222-222222222201', interchange: 'E33DDK' })
+  const ddq = e31Receipt('23-DDQ-E31-S', 'DDQ', '-1204', false, undefined,
+    { id: '22222222-2222-4222-8222-222222222202', interchange: 'E33DDQ' })
+  expect(ddq.company_id).toBe(ddk.company_id)
+  expect(ddq.id).not.toBe(ddk.id)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  for (const message of first ? [ddk, ddq] : [ddq, ddk]) {
+    const held = message === ddk
+    io.get.mockResolvedValue(message)
+    const rpcStart = io.rpc.mock.calls.length, ackStart = io.ack.mock.calls.length
+    const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result.internalReviewRequired).toBe(held)
+    if (held) expect(result.manualReviewReason).toBe('E33')
+    const calls = io.rpc.mock.calls.slice(rpcStart)
+    const writes = calls.filter(([name]) => name === 'gridex_persist_utilts_consumption_v1')
+    expect(writes.map(([,args]) => args)).toMatchObject([{
+      p_company_id: message.company_id, p_source_message_id: message.id, p_environment: message.environment,
+      p_raw_payload: message.raw_payload, p_transactions: [held
+        ? { transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }
+        : { transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak',
+            quantities: [{ qualifier: '136', value: '-1204' }] }],
+    }])
+    expect(io.ack.mock.calls.slice(ackStart).map(([a]) => [a.ackFamily, a.outcome])).toEqual(
+      held ? [['CONTRL','positive']] : [['CONTRL','positive'],['APERAK','positive']])
+    expect(calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1').map(([,args]) => args))
+      .toMatchObject(held ? [] : [{ p_company_id: ddq.company_id, p_source_message_id: ddq.id,
+        p_transaction_id: 'OWN', p_response_type: 'positive_aperak' }])
+  }
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
 it('E33 preserves the actual field 516 error on a separate IDE', async () => {
   const message = e31Receipt('23-DDK-E31-S', 'DDK', undefined, false, [
     { id: 'GOOD', values: ['QTY+136:-1204'] }, { id: 'BAD', values: [] },
@@ -1962,7 +2011,17 @@ it.each(['conflict', 'unavailable'] as const)('R18 preserves %s in the stored re
     const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', true) }))
     io.get.mockResolvedValue(source)
     results = undefined
-    await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    expect(result).toMatchObject({internalReviewRequired:true, manualReviewReason:'S02_SWITCH_DATE'})
+    const { applyInboundBusinessStateMachine } = await import('@/lib/ediel/flows/inboundBusinessStateMachine')
+    expect(await applyInboundBusinessStateMachine({
+      actorUserId:UTILTS_FIXTURE_ACTOR, message:source, utiltsInternalReviewRequired:result.internalReviewRequired,
+      utiltsManualReviewReason:result.manualReviewReason,
+    })).toMatchObject({ outcome:'manual_review_required', reviewRequired:true, updated:[],
+      metadata:{ reason:'S02_SWITCH_DATE', owner:'metering', billingConsumptionAllowed:false } })
+    expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime).toMatchObject({
+      internalReviewRequired:true, manualReviewReason:'S02_SWITCH_DATE',
+    })
     const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
     expect(event.eventStatus).toBe('warning')
     const key = kind === 'conflict' ? 's02ConflictingSupplyIndices' : 's02UnavailableSupplyIndices'
@@ -1984,6 +2043,67 @@ it.each(['conflict', 'unavailable'] as const)('R18 preserves %s in the stored re
     expect(io.bill).not.toHaveBeenCalled()
     expect(io.meter).not.toHaveBeenCalled()
   } finally { lookup.mockRestore(); history.mockRestore() }
+})
+
+it.each(['conflict','unavailable'] as const)('R18 flags %s for the operator before any ready decision', async kind => {
+  const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+  const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
+  const lookup = vi.spyOn(await import('@/lib/ediel/operations/reviewReferredS02'), 'reviewRegisteredS02')
+    .mockImplementation(async (...args) => { args[kind === 'conflict' ? 6 : 7]?.(1); return [0,1] })
+  try {
+    const source = declaredTestSource(s02PlanningFixture({ company:'fixture', transactions:s02PlanningPair('clean',true) }))
+    io.get.mockResolvedValue(source)
+    results = undefined
+    const result = await processEdielOperationalMessage({ actorUserId:UTILTS_FIXTURE_ACTOR, edielMessageId:source.id })
+    expect(result).toMatchObject({ processed:false, summary:expect.stringContaining('bytesdatum') })
+    const decisions = io.from.mock.calls.flatMap(([table],index)=>table === 'ediel_inbound_business_decisions'
+      ? [io.from.mock.results[index].value] : [])
+    expect(decisions).toHaveLength(1)
+    expect(decisions[0].update).toHaveBeenCalledWith(expect.objectContaining({ decision_status:'pending_review' }))
+    expect(Object.fromEntries(decisions[0].eq.mock.calls)).toEqual({company_id:source.company_id,ediel_message_id:source.id,
+      message_family:'UTILTS',message_code:'S02',decision_status:'ready_to_answer'})
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(io.ack.mock.calls.map(([call]) => call.ackFamily)).toEqual(['CONTRL','APERAK','APERAK'])
+  } finally { lookup.mockRestore(); history.mockRestore() }
+})
+
+it('R18 does not clear a prior date referral when document history is unavailable on retry', async()=>{
+  const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+  const history=vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'),'forhamtaUtiltsDokumentIdHistorik').mockRejectedValue(Error('offline'))
+  try {
+    const source=declaredTestSource(s02PlanningFixture({company:'fixture',transactions:s02PlanningPair('clean',true)}))
+    source.validation_report={utiltsRuntime:{s02Review:{s02ConflictingSupplyIndices:[1],
+      transactions:[{transactionIndex:1,reason:'AV11',importAllowed:false,internalReviewRequired:true}]}}}
+    io.get.mockResolvedValue(source)
+    results=undefined
+    const result=await processEdielOperationalMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:source.id})
+    expect(result.processed).toBe(false)
+    expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.s02Review.s02UnavailableSupplyIndices).toEqual([1])
+    expect(io.bill).not.toHaveBeenCalled()
+  } finally { history.mockRestore() }
+})
+
+it.each([false,true])('R18 retains a structural hold on retry without a new IDE match, prior date referral %s', async prior => {
+  const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+  const structure = await import('@/lib/ediel/utilts/qualifyReceivedStructure')
+  const receipt = vi.spyOn(await import('@/lib/ediel/operations/s02ReceiptReview'), 's02ReceiptReview').mockReturnValue(undefined)
+  const qualify = structure.qualifyReceivedUtiltsStructure
+  const qualification = vi.spyOn(structure, 'qualifyReceivedUtiltsStructure').mockImplementation(async input =>
+    ({ ...await qualify(input), hasInternalReview: true }))
+  try {
+    const source = declaredTestSource(s02PlanningFixture({ company:'fixture', transactions:s02PlanningPair('clean',true) }))
+    if (prior) source.validation_report={utiltsRuntime:{s02Review:{s02ConflictingSupplyIndices:[1],
+      transactions:[{transactionIndex:1,reason:'AV11',importAllowed:false,internalReviewRequired:true}]}}}
+    io.get.mockResolvedValue(source)
+    results = undefined
+    const result = await processEdielOperationalMessage({actorUserId:UTILTS_FIXTURE_ACTOR, edielMessageId:source.id})
+    expect(result.processed).toBe(false)
+    const report = io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime
+    expect(report.s02Review?.matchedAgreementIndices).toBeUndefined()
+    expect(report.s02Review?.s02UnavailableSupplyIndices).toEqual(prior ? [1] : undefined)
+    expect(io.bill).not.toHaveBeenCalled()
+  } finally { receipt.mockRestore(); qualification.mockRestore() }
 })
 
 it('R18 keeps internal structure holds ahead of S02 agreement and date reads', async () => {

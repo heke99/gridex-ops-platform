@@ -1,7 +1,9 @@
 // Extracted from edielMailboxPoller.ts; keep public imports on the facade module.
+import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import type { InboundJobSyncResult } from "@/lib/inbound-mail/reprocessFeedback";
 import type { Database, Json } from "@/supabase/database.types"
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, readHeldTechnicalE66ImapUids } from "./edielImapScan"
+import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
 import { rawSourceToText } from "./mimeCharset"
@@ -17,6 +19,7 @@ import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorag
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
 
 type VerifiedImapTransport = {
@@ -405,10 +408,18 @@ export async function pollEdielMailbox(input: {
   includeSeenRecent?: boolean;
   trackUids?: boolean;
   resumeUid?: { scope: string; uid: number };
+  manualCompanyPickup?: boolean;
+  resolveManualUids?: (batch: {
+    accountScope: string; folder: string; validity: number; uids: number[];
+  }) => Promise<number[]>;
   continueUnreadRun?: boolean;
   unreadProgressScope?: string;
   recentDays?: number;
 }): Promise<PollMailboxResult> {
+  if (input.manualCompanyPickup && (input.markSeen !== false || input.forceLock || input.trackUids ||
+      input.resumeUid || (input.continueUnreadRun && (!input.unreadProgressScope || !input.resolveManualUids)))) {
+    throw new Error("Ogiltig manuell brevlådesynk.");
+  }
   const workerId = input.workerId ?? "inbound-mail-engine";
   const result: PollMailboxResult = {
     outcome: "failed",
@@ -433,7 +444,7 @@ export async function pollEdielMailbox(input: {
     input.mailbox.id,
     workerId,
     input.resumeUid ? false : input.forceLock ?? false,
-    Boolean(input.resumeUid),
+    Boolean(input.resumeUid || input.manualCompanyPickup),
     input.mailbox,
   );
   if (!locked) {
@@ -836,7 +847,18 @@ export async function pollEdielMailbox(input: {
         }
         if (completed===candidates.length) nextUid=scan.upperUid;
         requireSelectedEpoch();
-        if (nextUid!==boundary) await scan.advance(nextUid);
+        if (input.manualCompanyPickup && input.resolveManualUids) {
+          const uids = [...scan.manualPending, ...candidates.slice(0, completed).filter(uid => seenUids.has(uid))];
+          // Save before classifying. A lost read/lease cannot consume a stored
+          // source, even if the worker has already archived its IMAP message.
+          if (nextUid !== boundary) await scan.advance(nextUid, scan.retries, uids);
+          if (uids.length && !transportHold) {
+            const remaining = await input.resolveManualUids({ ...transport, validity, uids });
+            if (remaining.some(uid => !uids.includes(uid))) throw new Error("imap_scan_checkpoint_invalid");
+            requireSelectedEpoch();
+            if (remaining.length !== uids.length) await scan.advance(nextUid, scan.retries, remaining);
+          }
+        } else if (nextUid!==boundary) await scan.advance(nextUid);
       } else {
         await pollUids({ seen: false }, "unseen");
       }
@@ -863,8 +885,8 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: complete,
       errorMessage: partial ? retryHold ?? MAILBOX_POLL_PARTIAL : transportHold ?? retryHold,
-      ...(input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
-      ...(complete && (input.continueUnreadRun || input.includeSeenRecent) ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid || input.continueUnreadRun || input.includeSeenRecent ? { preserveLastSuccess: true } : {}),
+      ...(input.manualCompanyPickup || (complete && (input.continueUnreadRun || input.includeSeenRecent)) ? { preserveLastError: true } : {}),
     });
     if (committed) result.outcome = complete ? "complete" : partial ? "partial" : "failed";
     else result.errors.push("mailbox_poll_claim_lost");
@@ -878,7 +900,7 @@ export async function pollEdielMailbox(input: {
       claim: locked,
       ok: false,
       errorMessage: message,
-      ...(input.resumeUid ? { preserveLastError: true } : {}),
+      ...(input.manualCompanyPickup || input.resumeUid ? { preserveLastError: true } : {}),
     });
     return result;
   }
@@ -1222,43 +1244,108 @@ export async function processQueuedInboundProcessingJobs(
 
 const MIME_CUSTODY_FIELDS = 'mailbox_id,imap_account_scope,imap_folder,imap_uid_validity,imap_uid,raw_mailbox_bytes_sha256'
 
+function heldInterchange(value: unknown): boolean {
+  return typeof value === 'string' && /^\s*(?:UNA|UNB)/i.test(value) && requiresUtiltsPackagingReview(value)
+}
+
+// A legacy original may have several projections. Hold all siblings together.
+function heldOriginalIds(rows: Array<{ inbound_email_message_id?: unknown; raw_payload?: unknown }>): Set<string> {
+  const held = new Set<string>()
+  for (const row of rows) {
+    if (typeof row.inbound_email_message_id === 'string' && heldInterchange(row.raw_payload)) {
+      held.add(row.inbound_email_message_id)
+    }
+  }
+  return held
+}
+
 function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
-  if (row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
+  if (row.match_status === 'utilts_packaging_review' || row.match_status === 'interchange_reuse_review' ||
+      row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
       row.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED || row.match_status === INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED ||
       isDeliveryStatusNotification(stringOrNull(row.raw_email)) ||
       isDeliveryStatusNotification(stringOrNull(row.body_text))) return true
 
   const original = readRetainedImapMime(row)
-  return original.kind === 'unverified' ||
-    (original.kind === 'verified' && original.mime.physicalEdifactCandidateCount > 1)
+  return original.kind === 'unverified' || heldInterchange(row.raw_edifact_payload) ||
+    heldInterchange(row.body_text) || heldInterchange(row.raw_email) ||
+    (original.kind === 'verified' && (original.mime.physicalEdifactCandidateCount > 1 ||
+      heldInterchange(original.mime.rawEdifactPayload)))
 }
 
-async function readDiagnosticInboundEnvironments(ids: string[]): Promise<Map<string, EdielEnvironment>> {
+type DiagnosticHistory = ReadonlyMap<string, { mailboxId: string; environment: EdielEnvironment }>
+
+async function readDiagnosticInboundEnvironments(ids: string[], history?: DiagnosticHistory) {
   const environments = new Map<string, EdielEnvironment>()
-  if (!ids.length) return environments
+  const receipts = new Map<string, string>()
+  if (!ids.length) return { environments, receipts }
   const { data, error } = await supabaseService.from('inbound_email_messages')
-    .select(`id,environment,ediel_mailboxes(environment),match_status,raw_email,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
+    .select(`id,received_at,environment,ediel_mailboxes(environment),match_status,raw_email,raw_edifact_payload,body_text,${MIME_CUSTODY_FIELDS}`).in('id', ids)
   if (error) throw error
   const rows = new Map(((data ?? []) as Array<Record<string, unknown>>).map(row => [row.id, row]))
   for (const id of ids) {
     const row = rows.get(id)
     if (!row || holdInboundDiagnostic(row)) continue
     const environment = readRetainedInboundEnvironment(row)
-    if (environment) environments.set(id, environment)
+    const expected = history?.get(id)
+    if (expected && (row.mailbox_id !== expected.mailboxId || row.environment !== expected.environment || environment !== expected.environment)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
+    if (!environment) continue
+    environments.set(id, environment)
+    // Existing messages remain visible. New diagnostics require the physical
+    // instant, including sub-millisecond precision, from the original mail.
+    if (typeof row.received_at === 'string' && parseSourceReceiptInstant(row.received_at) !== null) {
+      receipts.set(id, row.received_at)
+    }
   }
-  return environments
+  return { environments, receipts }
 }
 
 type ExistingInboundEdielMessage = {
+  raw_payload?: string | null
   id?: string | null
   inbound_email_message_id?: string | null
   environment?: string | null
   direction?: string | null
 }
 
-function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): string[] {
-  return rows.flatMap(row => row.id && row.inbound_email_message_id && row.direction === 'inbound' &&
-      environments.get(row.inbound_email_message_id) === row.environment ? [row.id] : [])
+function requireCompleteDiagnostics(rows: unknown[] | null, count: number | null): void {
+  if (!rows || count !== rows.length) {
+    throw new Error('Ofullständigt underlag för diagnostik av inkommande Ediel-meddelanden.')
+  }
+}
+
+// Shared mailbox diagnostics run before company resolution. Only use original
+// IDs screened by readDiagnosticInboundEnvironments, including all siblings.
+async function readDiagnosticParses(originals: string[], projection: 'hold' | 'create') {
+  const ids = new Set(originals)
+  if (!ids.size) return []
+  const columns = projection === 'hold' ? 'inbound_email_message_id,raw_payload' : '*'
+  const { data, error, count } = await supabaseService.from('inbound_ediel_parse_results')
+    .select(columns, { count: 'exact' })
+    .in('inbound_email_message_id', [...ids])
+  if (error) throw error
+  requireCompleteDiagnostics(data, count)
+  const rows: unknown[] = data ?? []
+  if (!rows.every((row): row is Record<string, unknown> =>
+    typeof row === 'object' && row !== null && 'inbound_email_message_id' in row &&
+    typeof row.inbound_email_message_id === 'string' && ids.has(row.inbound_email_message_id))) {
+    throw new Error('Diagnostikens tolkningsresultat tillhör ett annat original.')
+  }
+  return rows
+}
+
+async function listScopedExistingEdielMessageIds(rows: ExistingInboundEdielMessage[], environments: Map<string, EdielEnvironment>): Promise<string[]> {
+  const held = heldOriginalIds(rows)
+  const scoped = rows.flatMap(row => row.id && row.inbound_email_message_id && !held.has(row.inbound_email_message_id) &&
+    row.direction === 'inbound' && environments.get(row.inbound_email_message_id) === row.environment
+    ? [{ id: row.id, original: row.inbound_email_message_id }] : [])
+  if (!scoped.length) return []
+
+  // A single-message projection may have lost the original multi-UNH envelope.
+  const heldParses = heldOriginalIds(await readDiagnosticParses(scoped.map(row => row.original), 'hold'))
+  return scoped.filter(row => !heldParses.has(row.original)).map(row => row.id)
 }
 
 // Internal callers must screen these IDs through readDiagnosticInboundEnvironments.
@@ -1267,68 +1354,78 @@ async function listEdielMessagesForNonDsnInboundEmails(
 ): Promise<ExistingInboundEdielMessage[]> {
   if (ids.length === 0) return [];
 
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from("ediel_messages")
-    .select("id,inbound_email_message_id,environment,direction")
+    .select("id,inbound_email_message_id,environment,direction,raw_payload", { count: 'exact' })
     .in("inbound_email_message_id", ids)
     .order("created_at", { ascending: false });
 
   if (error) throw error;
+  requireCompleteDiagnostics(data, count)
   return (data ?? []) as ExistingInboundEdielMessage[];
 }
 
 export async function listEdielMessageIdsForInboundEmails(
   inboundEmailMessageIds: string[],
 ): Promise<string[]> {
-  const environments = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
   const messages = await listEdielMessagesForNonDsnInboundEmails([...environments.keys()])
   return listScopedExistingEdielMessageIds(messages, environments)
 }
 
-export async function listRecentParsedInboundEmailIds(limit = 50): Promise<string[]> {
+const historyResult = z.object({
+  inbound_email_message_id: z.string().min(1),
+  inbound_email_messages: z.object({
+    id: z.string().min(1), mailbox_id: z.string().min(1), environment: z.enum(['test', 'production']),
+  }),
+})
+
+// History belongs to a completed platform poll, never to a company test.
+export async function listRecentParsedInboundEmailIds(
+  mailboxIds: string[], environment: EdielEnvironment, limit: number,
+): Promise<DiagnosticHistory> {
+  const history = new Map<string, { mailboxId: string; environment: EdielEnvironment }>()
+  if (!mailboxIds.length) return history
   const { data, error } = await supabaseService
-    .from("inbound_ediel_parse_results")
-    .select("inbound_email_message_id")
-    .not("inbound_email_message_id", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-
-  return Array.from(
-    new Set(
-      ((data ?? []) as Array<{ inbound_email_message_id?: string | null }>)
-        .map((row) => row.inbound_email_message_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
+    .from('inbound_ediel_parse_results')
+    .select('inbound_email_message_id,inbound_email_messages!inner(id,mailbox_id,environment)')
+    .in('inbound_email_messages.mailbox_id', mailboxIds)
+    .eq('inbound_email_messages.environment', environment)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  for (const row of data ?? []) {
+    const result = historyResult.safeParse(row)
+    if (!result.success) throw new Error('inbound_diagnostic_history_scope_mismatch')
+    const { inbound_email_message_id: id, inbound_email_messages: original } = result.data
+    if (original.id !== id ||
+        !mailboxIds.includes(original.mailbox_id) || original.environment !== environment ||
+        (history.has(id) && history.get(id)?.mailboxId !== original.mailbox_id)) {
+      throw new Error('inbound_diagnostic_history_scope_mismatch')
+    }
+    history.set(id, { mailboxId: original.mailbox_id, environment })
+  }
+  return history
 }
 
 export async function ensureDiagnosticEdielMessagesForInboundEmails(
-  inboundEmailMessageIds: string[],
+  inboundEmailMessageIds: string[], history?: DiagnosticHistory,
 ): Promise<string[]> {
-  const environments = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
+  const { environments, receipts } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))], history)
   const ids = [...environments.keys()]
   if (!ids.length) return []
 
   const existingMessages = await listEdielMessagesForNonDsnInboundEmails(ids)
-  const existingIds = listScopedExistingEdielMessageIds(existingMessages, environments)
+  const existingIds = await listScopedExistingEdielMessageIds(existingMessages, environments)
   const existingInboundIds = new Set(
     existingMessages
       .map((row) => row.inbound_email_message_id)
       .filter((value): value is string => Boolean(value)),
   );
-  const missingIds = ids.filter((id) => !existingInboundIds.has(id));
+  const missingIds = ids.filter((id) => receipts.has(id) && !existingInboundIds.has(id));
   if (missingIds.length === 0) return existingIds;
 
-  const { data: parseRows, error: parseError } = await supabaseService
-    .from("inbound_ediel_parse_results")
-    .select("*")
-    .in("inbound_email_message_id", missingIds);
-
-  if (parseError) throw parseError;
-
-  const parsedSources = (parseRows ?? []) as Array<Record<string, unknown>>;
+  const parsedSources = await readDiagnosticParses(missingIds, 'create')
   const ackSourceIds = [...new Set(parsedSources.flatMap((row) =>
     (row.message_family === "CONTRL" || row.message_family === "APERAK") && typeof row.inbound_email_message_id === "string"
       ? [row.inbound_email_message_id] : []))];
@@ -1342,11 +1439,12 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       if (typeof job.inbound_email_message_id === "string") pendingAckSourceIds.add(job.inbound_email_message_id);
     }
   }
+  const held = heldOriginalIds(parsedSources)
   const parseInserts = parsedSources.flatMap(row => {
     const inboundId = String(row.inbound_email_message_id)
     const environment = environments.get(inboundId)
     const payload = row.parsed_payload as { retainedSmimeRecovery?: unknown } | null
-    if (!environment || payload?.retainedSmimeRecovery === true || pendingAckSourceIds.has(inboundId)) return []
+    if (!environment || held.has(inboundId) || payload?.retainedSmimeRecovery === true || pendingAckSourceIds.has(inboundId)) return []
     return [{
       company_id: row.company_id ?? null,
       direction: "inbound",
@@ -1384,7 +1482,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
         : "business_blocked",
       processing_status: row.company_id ? "received" : "tenant_unresolved",
       inbound_email_message_id: row.inbound_email_message_id,
-      message_received_at: nowIso(),
+      message_received_at: receipts.get(inboundId),
       parsed_at: nowIso(),
       failure_reason: row.company_id
         ? null
@@ -1393,7 +1491,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
   })
 
   const parseInboundIds = new Set(
-    ((parseRows ?? []) as Array<Record<string, unknown>>)
+    parsedSources
       .map((row) => row.inbound_email_message_id)
       .filter((value): value is string => typeof value === "string" && value.length > 0),
   );
@@ -1427,6 +1525,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
       const inboundId = typeof row.id === "string" ? row.id : null;
       const environment = readRetainedInboundEnvironment(row)
       if (!inboundId || !environment || environment !== environments.get(inboundId)) continue
+      if (!missingPayloadIds.includes(inboundId) || row.received_at !== receipts.get(inboundId)) continue
       const attachments = attachmentsByEmail.get(inboundId) ?? [];
       const smimeAttachment = attachments.find((attachment) => {
         const mimeType = String(attachment.mime_type ?? "").toLowerCase();
@@ -1474,7 +1573,7 @@ export async function ensureDiagnosticEdielMessagesForInboundEmails(
         business_match_status: "business_blocked",
         processing_status: securityStatus === "decrypt_failed" ? "smime_decrypt_failed" : "missing_payload",
         inbound_email_message_id: inboundId,
-        message_received_at: row.received_at ?? row.created_at ?? nowIso(),
+        message_received_at: row.received_at,
         parsed_at: nowIso(),
         failure_reason: reason,
       });

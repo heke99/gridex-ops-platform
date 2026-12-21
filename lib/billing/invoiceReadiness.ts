@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { parseBillingMonth } from '@/lib/time/stockholm'
+import { underlayIntervalPeriod } from '@/lib/billing/underlayIntervals'
+import { parseBillingMonth, stockholmMonthBounds } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
-import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
+import { evaluateMeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
 import {
   companyAllowsEstimatedMeteringValues,
   evaluateMeteringCompletenessForMonth,
@@ -365,22 +366,34 @@ function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds: stri
 async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds?: string[]) {
   const { billingMonth, year, month } = monthParts(input.billingMonth)
   const issues: InvoiceReadinessIssue[] = []
+  // The monthly report is an aggregate. Never persist another customer's
+  // correction, metering point or readiness decision on an individual row.
+  const rowIssues = new Map<string, InvoiceReadinessIssue[]>()
+  function recordIssue(ids: string[], issue: InvoiceReadinessIssue) {
+    issues.push(issue)
+    for (const id of ids) {
+      const own = rowIssues.get(id)
+      if (own) own.push(issue)
+      else rowIssues.set(id, [issue])
+    }
+  }
   const blockedUnderlayIds = new Set<string>()
   const terminatedSupplyByUnderlay = new Map<string, { contractId: string; supplyPeriodId: string }>()
   const endingSupplyByUnderlay = new Map<string, { contractId: string; supplyPeriodId: string }>()
   const plannedMoveOutByUnderlay = new Map<string, { contractId: string; supplyPeriodId: string }>()
 
   const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth })
-  if (periodLock && isBlockingPeriodStatus(periodLock.status)) {
-    issues.push({ code: 'period_locked', message: `Fakturaperioden är ${periodLock.status}.`, severity: 'blocked' })
-  }
+  const periodIssue: InvoiceReadinessIssue | null = periodLock && isBlockingPeriodStatus(periodLock.status)
+    ? { code: 'period_locked', message: `Fakturaperioden är ${periodLock.status}.`, severity: 'blocked' }
+    : null
+  if (periodIssue) issues.push(periodIssue)
 
   await assertPlatformSchemaReady()
   const underlays: Record<string, unknown>[] = []
   const pageSize = 1_000
   for (let from = 0; ; from += pageSize) {
     const query = supabaseService.from('billing_underlays')
-      .select('id,status,readiness_status,total_kwh,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
+      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
       .eq('company_id', input.companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
@@ -440,7 +453,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       }
       if (basis.qualified !== true || basis.correctionRequired === true) {
         blockedUnderlayIds.add(String(row.id))
-        issues.push({ code: basis.correctionRequired === true ? 'billing_source_correction_required' : 'billing_source_basis_unavailable', message: `Underlag ${String(row.id)} saknar aktuellt låst källunderlag eller kräver rättelseprövning.`, severity: 'blocked' })
+        recordIssue([String(row.id)], { code: basis.correctionRequired === true ? 'billing_source_correction_required' : 'billing_source_basis_unavailable', message: `Underlag ${String(row.id)} saknar aktuellt låst källunderlag eller kräver rättelseprövning.`, severity: 'blocked' })
       }
     }
   }
@@ -449,32 +462,32 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     issues.push({ code: 'no_underlays', message: 'Inga faktureringsunderlag finns för perioden.', severity: 'blocked' })
   }
 
-  if (periodLock && isBlockingPeriodStatus(periodLock.status)) {
+  if (periodIssue) {
     for (const row of underlays) blockedUnderlayIds.add(String(row.id))
   }
 
   const blockedUnderlays = underlays.filter((row) => row.status !== 'validated' || row.readiness_status !== 'ready')
   for (const row of blockedUnderlays) blockedUnderlayIds.add(String(row.id))
   if (blockedUnderlays.length > 0) {
-    issues.push({ code: 'blocked_underlays', message: `${blockedUnderlays.length} faktureringsunderlag kräver granskning.`, severity: 'blocked' })
+    recordIssue(blockedUnderlays.map(row => String(row.id)), { code: 'blocked_underlays', message: `${blockedUnderlays.length} faktureringsunderlag kräver granskning.`, severity: 'blocked' })
   }
 
   const missingPricing = underlays.filter((row) => row.calculated_total_sek_inc_vat === null || row.calculated_total_sek_inc_vat === undefined)
   for (const row of missingPricing) blockedUnderlayIds.add(String(row.id))
   if (missingPricing.length > 0) {
-    issues.push({ code: 'missing_pricing', message: `${missingPricing.length} underlag saknar prisberäkning.`, severity: 'blocked' })
+    recordIssue(missingPricing.map(row => String(row.id)), { code: 'missing_pricing', message: `${missingPricing.length} underlag saknar prisberäkning.`, severity: 'blocked' })
   }
 
   const missingSnapshot = underlays.filter((row) => !row.contract_id || (!row.pricing_snapshot_id && !row.contract_price_snapshot_id))
   for (const row of missingSnapshot) blockedUnderlayIds.add(String(row.id))
   if (missingSnapshot.length > 0) {
-    issues.push({ code: 'missing_contract_or_snapshot', message: `${missingSnapshot.length} underlag saknar avtal eller prissnapshot.`, severity: 'blocked' })
+    recordIssue(missingSnapshot.map(row => String(row.id)), { code: 'missing_contract_or_snapshot', message: `${missingSnapshot.length} underlag saknar avtal eller prissnapshot.`, severity: 'blocked' })
   }
 
   const incompleteCoverage = underlays.filter((row) => Number(row.missing_values_count ?? 0) > 0)
   for (const row of incompleteCoverage) blockedUnderlayIds.add(String(row.id))
   if (incompleteCoverage.length > 0) {
-    issues.push({ code: 'incomplete_metering_coverage', message: `${incompleteCoverage.length} underlag har mätvärdesluckor.`, severity: 'blocked' })
+    recordIssue(incompleteCoverage.map(row => String(row.id)), { code: 'incomplete_metering_coverage', message: `${incompleteCoverage.length} underlag har mätvärdesluckor.`, severity: 'blocked' })
   }
 
   // Full canonical gate. Every underlay is evaluated against contract, tenant,
@@ -541,7 +554,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   if (contractIds.length > 0) {
     const contractResult = await supabaseService
       .from('customer_contracts')
-      .select('id,company_id,customer_id,status,customer_site_id,site_id,contract_price_snapshot_id,price_area_used,price_snapshot,metadata,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_address_same_as_site,vat_rate,export_blocked,export_block_reason,billing_blocker_reasons')
+      .select('id,company_id,customer_id,contract_type,status,customer_site_id,site_id,contract_price_snapshot_id,price_area_used,price_snapshot,metadata,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_address_same_as_site,vat_rate,export_blocked,export_block_reason,billing_blocker_reasons')
       .eq('company_id', input.companyId)
       .in('id', contractIds)
     if (contractResult.error) throw contractResult.error
@@ -593,7 +606,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   if (meteringPointIds.length > 0) {
     const meterResult = await supabaseService
       .from('metering_points')
-      .select('id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,price_area_code,bidding_zone_code')
+      .select('id,company_id,customer_id,reading_frequency,site_id,customer_site_id,meter_point_id,metering_point_id,price_area_code,bidding_zone_code')
       .eq('company_id', input.companyId)
       .in('id', meteringPointIds)
     if (meterResult.error) throw meterResult.error
@@ -618,6 +631,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
 
   if (captureIds && (paymentTerms.dueDays === null || !/^[0-9]{1,9}$/.test(String(paymentTerms.dueDays)))) return false
+  const resolutionByUnderlay = new Map<string, ReturnType<typeof evaluateMeteringResolutionRequirement>>()
+  const pendingFreezes: Array<{ underlayId: string; hash: string; snapshot: JsonRecord }> = []
   const candidateConfigurations: Array<{ hash: string; snapshot: JsonRecord }> = []
   for (const underlay of underlays) {
     const underlayId = String(underlay.id ?? 'okänt')
@@ -637,6 +652,19 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       '',
     )
     const snapshot = snapshotId ? snapshotsById.get(snapshotId) ?? null : null
+    if (meterId && contract && customerId && contract.customer_id === customerId) {
+      const locked = snapshot?.contract_id === contract.id ? object(snapshot.snapshot_json) : {}
+      const lockedInterval = firstText([locked], ['interval_resolution', 'pricing.interval_resolution'])
+      resolutionByUnderlay.set(underlayId, evaluateMeteringResolutionRequirement({
+        meteringPointId: meterId,
+        readingFrequency: typeof meter?.reading_frequency === 'string' ? meter.reading_frequency : null,
+        contract: {
+          id: contract.id,
+          contract_type: firstText([locked, contract], ['contract_type']),
+          price_snapshot: lockedInterval || locked.contract_type ? locked : contract.price_snapshot,
+        },
+      }))
+    }
     const canonicalArea = resolveCanonicalBillingPriceArea({
       underlayPriceArea: underlay.price_area,
       contract: contract as JsonRecord | null,
@@ -719,10 +747,10 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     })
     for (const blocker of readiness.blockers) {
       blockedUnderlayIds.add(underlayId)
-      issues.push({ code: blocker.code, message: `${blocker.message} (underlag ${underlayId})`, severity: 'blocked' })
+      recordIssue([underlayId], { code: blocker.code, message: `${blocker.message} (underlag ${underlayId})`, severity: 'blocked' })
     }
     for (const warning of readiness.warnings) {
-      issues.push({ code: warning.code, message: `${warning.message} (underlag ${underlayId})`, severity: 'warning' })
+      recordIssue([underlayId], { code: warning.code, message: `${warning.message} (underlag ${underlayId})`, severity: 'warning' })
     }
 
     const billingConfigurationSnapshot = {
@@ -757,23 +785,13 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       }
     } else if (storedHash && storedHash !== configurationHash) {
       blockedUnderlayIds.add(underlayId)
-      issues.push({
+      recordIssue([underlayId], {
         code: 'billing_configuration_changed_after_snapshot',
         message: `Faktureringskonfigurationen har ändrats efter att underlag ${underlayId} låstes. Skapa en ny revision.`,
         severity: 'blocked',
       })
-    } else if (!storedHash && readiness.billable) {
-      const frozen = await freezeUnderlayBillingConfiguration({
-        companyId: input.companyId, underlayId, snapshot: billingConfigurationSnapshot, hash: configurationHash,
-      })
-      if (frozen === 'changed') {
-        blockedUnderlayIds.add(underlayId)
-        issues.push({
-          code: 'billing_configuration_changed_after_snapshot',
-          message: `Faktureringskonfigurationen har ändrats efter att underlag ${underlayId} låstes. Skapa en ny revision.`,
-          severity: 'blocked',
-        })
-      }
+    } else if (!storedHash && readiness.billable && !blockedUnderlayIds.has(underlayId)) {
+      pendingFreezes.push({ underlayId, snapshot: billingConfigurationSnapshot, hash: configurationHash })
     }
   }
 
@@ -807,52 +825,64 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const payload = row.payload && typeof row.payload === 'object' ? (row.payload as Record<string, unknown>) : {}
     return Boolean(payload.estimate) || Boolean(payload.reconciliation_of)
   }
+  // The final debit may belong to a terminated contract. Never substitute
+  // a successor customer's current contract at the same metering point.
+  const monthWindow = stockholmMonthBounds(billingMonth)
   const meteringPoints = underlays
     .filter((row) => !isEstimateFlow(row))
-    .map((row) => ({
-      meteringPointId: typeof row.metering_point_id === 'string' ? row.metering_point_id : '',
-      expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
-      expectedPeriod: typeof row.billing_period_start === 'string' && typeof row.billing_period_end === 'string'
-        ? { start: row.billing_period_start, end: row.billing_period_end }
-        : undefined,
-    }))
+    .map((row) => {
+      const meteringPointId = String(row.metering_point_id ?? '')
+      const requirement = resolutionByUnderlay.get(String(row.id))
+      return {
+        meteringPointId,
+        requiredResolution: requirement?.contractResolution ?? null,
+        meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
+        expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
+        billingScope: {
+          underlayId: String(row.id),
+          customerId: String(row.customer_id ?? ''),
+          supplyPeriodId: String(row.supply_period_id ?? ''),
+          direction: String(row.energy_direction ?? ''),
+        },
+        expectedPeriod: underlayIntervalPeriod(row, monthWindow),
+      }
+    })
     .filter((entry) => entry.meteringPointId)
   if (meteringPoints.length > 0) {
-    const [allowEstimated, requirements] = await Promise.all([
-      companyAllowsEstimatedMeteringValues(input.companyId),
-      loadMeteringResolutionRequirements({
-        companyId: input.companyId,
-        meteringPointIds: meteringPoints.map((entry) => entry.meteringPointId),
-        onDate: `${billingMonth}-01`,
-      }),
-    ])
     meteringCompleteness = await evaluateMeteringCompletenessForMonth({
       companyId: input.companyId,
       billingMonth,
-      meteringPoints: meteringPoints.map((entry) => {
-        const requirement = requirements.get(entry.meteringPointId)
-        return {
-          ...entry,
-          requiredResolution: requirement?.contractResolution ?? null,
-          meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
-        }
-      }),
-      allowEstimatedValues: allowEstimated,
+      meteringPoints,
+      allowEstimatedValues: await companyAllowsEstimatedMeteringValues(input.companyId),
     })
     for (const issue of meteringCompleteness.issues) {
-      if (issue.severity === 'blocked') {
-        for (const underlay of underlays) {
-          if (isEstimateFlow(underlay)) continue
-          const meteringPointId = typeof underlay.metering_point_id === 'string' ? underlay.metering_point_id : null
-          if (!issue.meteringPointId || issue.meteringPointId === meteringPointId) {
-            blockedUnderlayIds.add(String(underlay.id))
-          }
-        }
+      const affected: string[] = []
+      for (const underlay of underlays) {
+        if (isEstimateFlow(underlay) || (issue.underlayId && issue.underlayId !== underlay.id)) continue
+        if (issue.meteringPointId && issue.meteringPointId !== underlay.metering_point_id) continue
+        const id = String(underlay.id)
+        affected.push(id)
+        if (issue.severity === 'blocked') blockedUnderlayIds.add(id)
       }
-      issues.push({
+      recordIssue(affected, {
         code: issue.code,
         message: issue.meteringPointId ? `${issue.message} (mätpunkt ${issue.meteringPointId})` : issue.message,
         severity: issue.severity,
+      })
+    }
+  }
+
+  // The first freeze is immutable. Wait for the final meter coverage decision.
+  for (const candidate of pendingFreezes) {
+    const { underlayId } = candidate
+    if (blockedUnderlayIds.has(underlayId)) continue
+    const frozen = await freezeUnderlayBillingConfiguration({ companyId: input.companyId, ...candidate })
+    if (frozen === 'changed') {
+      blockedUnderlayIds.add(underlayId)
+      recordIssue([underlayId], {
+        code: 'billing_configuration_changed_after_snapshot',
+        message: `Faktureringskonfigurationen har ändrats efter att underlag ${underlayId} låstes. Skapa en ny revision.`,
+        severity: 'blocked',
       })
     }
   }
@@ -865,14 +895,26 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   const status: InvoiceReadinessStatus = blockedUnderlayIds.size > 0 || underlays.length === 0 ? 'blocked' : 'ready'
 
   if (underlays.length > 0) {
-    const blockedIds = underlays.map((row) => String(row.id)).filter((id) => !readyUnderlayIds.includes(id))
-    if (blockedIds.length > 0) {
+    const ready = new Set(readyUnderlayIds)
+    const groups = new Map<string, { ids: string[]; reasons: InvoiceReadinessIssue[] }>()
+    for (const row of underlays) {
+      const id = String(row.id)
+      if (ready.has(id)) continue
+      const own = rowIssues.get(id) ?? []
+      const reasons = periodIssue ? [periodIssue, ...own] : own
+      const key = JSON.stringify(reasons)
+      const group = groups.get(key)
+      if (group) group.ids.push(id)
+      else groups.set(key, { ids: [id], reasons })
+    }
+    const updatedAt = new Date().toISOString()
+    for (const { ids: blockedIds, reasons } of groups.values()) {
       const update = await supabaseService
         .from('billing_underlays')
         .update({
           invoice_readiness_status: 'blocked',
-          invoice_readiness_issues: issues,
-          updated_at: new Date().toISOString(),
+          invoice_readiness_issues: reasons,
+          updated_at: updatedAt,
         })
         .eq('company_id', input.companyId)
         .in('id', blockedIds)

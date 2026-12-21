@@ -97,7 +97,7 @@ jobs:
                       raise SystemExit('native_git_blob_mismatch: ' + path)
                   require(pathlib.Path(path), inputs[path])
               frozen_native = {
-                  'scripts/ediel-sc-053-null-zero-native.test.ts': 'c932a8a8a36120462c80a15cfa0bde62bd2ae7f0646eaffd742d20ef566fbd33',
+                  'scripts/ediel-sc-053-null-zero-native.test.ts': '80084f88dc9ee252e4d338ac3c4bfe49be36bf2829d8bc087d952a0b2eb9001d',
                   'scripts/ediel-sc-053-null-zero-native.config.ts': '51bd7183975d0c9b38de1cc558ce13b6552471f2766078fad4a325f8acdcc5e1',
               }
               for path, digest in frozen_native.items():
@@ -129,7 +129,8 @@ jobs:
                   raise SystemExit('native_runtime_version_mismatch')
               frozen = {'checkout_sha': head, 'checkout_tree': tree, 'tracked_inputs': inputs,
                         'runtime_versions': runtime,
-                        'original_native_source_sha256': frozen_native,
+                        'original_native_source_sha256': {**frozen_native,
+                            'scripts/ediel-sc-053-null-zero-native.test.ts': 'c932a8a8a36120462c80a15cfa0bde62bd2ae7f0646eaffd742d20ef566fbd33'},
                         'native_source_sha256': frozen_native,
                         'native_source_version': 'sc053_null_zero_native_v1',
                         'workflow_run_id': os.environ['GITHUB_RUN_ID'],

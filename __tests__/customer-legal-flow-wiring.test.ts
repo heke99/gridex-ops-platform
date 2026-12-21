@@ -23,7 +23,8 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
-      params.push(value); return `${col} = $${params.length}`
+      const field = col === 'details->>supplyPeriodId' ? "details->>'supplyPeriodId'" : col
+      params.push(value); return `${field} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
       const keys = Object.keys(patch)
@@ -41,7 +42,7 @@ function from(table: string) {
     return { data: single ? json[0] ?? null : json, error: null }
   }
   const q: Record<string, unknown> = {
-    select: (cols: string) => { columns = cols; return q },
+    select: (cols: string) => { columns = cols === 'occurred_on' ? 'occurred_on::text' : cols; return q },
     update: (value: Row) => { mode = 'update'; patch = value; return q },
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
@@ -72,7 +73,7 @@ const mail = vi.hoisted(() => ({ sent: [] as Row[] }))
 vi.mock('@/lib/email/emailEvents', () => ({ triggerEmailEvent: async (input: Row) => { mail.sent.push(input); return [] } }))
 
 import { readSupplyRescissionMandate } from '@/lib/ediel/production/supplyRescissionOperation'
-import { PRELIMINARY_BILLING_LIMIT_WARNING, trackPreliminaryBilling, closePreliminaryBillingWatch } from '@/lib/customer-legal/preliminaryBilling'
+import { PRELIMINARY_BILLING_LIMIT_WARNING, trackPreliminaryBilling } from '@/lib/customer-legal/preliminaryBilling'
 import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 import { DYNAMIC_PRICE_RISK_VERSION, confirmStaffDynamicPriceConsentForImport, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
@@ -99,13 +100,27 @@ beforeAll(async () => {
       withdrawal_deadline_at timestamptz, actual_start_at timestamptz, contract_type text NOT NULL DEFAULT 'variable_monthly', ends_at timestamptz);
     CREATE TABLE public.customer_operation_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, customer_site_id uuid,
       metering_point_id uuid, job_type text NOT NULL, status text, payload jsonb NOT NULL DEFAULT '{}');
-    CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, quality_status text);
+    CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, quality_status text,
+      customer_id uuid, supply_period_id uuid, period_start timestamptz, period_end timestamptz, quantity_kwh numeric,
+      source_message_id uuid, source_metering_value_id uuid, revision_number int, revision_status text, status text,
+      billing_status text, billing_gate_status text, direction text, unit text);
+    CREATE TABLE public.customer_supply_periods (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, metering_point_id uuid,
+      contract_id uuid, start_date date, end_date date);
+    CREATE TABLE public.billing_underlays (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, metering_point_id uuid,
+      contract_id uuid, supply_period_id uuid, billing_period_start date, billing_period_end date, energy_direction text,
+      status text, readiness_status text, missing_values_count int, total_kwh numeric);
+    CREATE SCHEMA gridex_billing_source;
+    CREATE TABLE gridex_billing_source.underlay_bindings (underlay_id uuid PRIMARY KEY, company_id uuid, source_basis jsonb,
+      source_basis_hash text, exact_total_kwh numeric);
+    CREATE TABLE gridex_billing_source.correction_journal (company_id uuid, underlay_id uuid);
   `)
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212520000_customer_legal_flow_gates.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
+  await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
+  await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -185,12 +200,58 @@ describe('hävning: socialnämnden före avbrott', () => {
 })
 
 describe('preliminär fakturering', () => {
-  it('öppnar bevakningen och varnar efter 8 månader i följd; stängs när mätvärden finns', async () => {
-    expect(await trackPreliminaryBilling({ companyId: A, customerId: cust, meteringPointId: point, periodStart: '2027-01-01T00:00:00Z' })).toMatchObject({ reductionPercent: 0, warning: null })
-    expect(await trackPreliminaryBilling({ companyId: A, customerId: cust, meteringPointId: point, periodStart: '2027-09-01T00:00:00Z' }))
+  const scope = { companyId: A, customerId: cust, meteringPointId: point, contractId: contract, supplyPeriodId: id(901) }
+  const january = { periodStart: '2026-12-31T23:00:00Z', periodEnd: '2027-01-31T23:00:00Z' }
+  const september = { periodStart: '2027-08-31T22:00:00Z', periodEnd: '2027-09-30T22:00:00Z' }
+
+  it('varnar först efter åtta månader och skiljer på leveransperioderna vid samma mätpunkt', async () => {
+    await db().query(`INSERT INTO customer_supply_periods VALUES
+      ($1,$2,$3,$4,$5,'2027-01-01','2027-09-30'), ($6,$2,$3,$4,$5,'2027-10-01',NULL)`, [scope.supplyPeriodId, A, cust, point, contract, id(902)])
+    expect(await trackPreliminaryBilling({ ...scope, ...january })).toMatchObject({ reductionPercent: 0, warning: null })
+    expect(await trackPreliminaryBilling({ ...scope, periodStart: '2027-07-31T22:00:00Z', periodEnd: september.periodStart }))
+      .toEqual({ reductionPercent: 0, consecutiveMonths: 8, warning: null })
+    expect(await trackPreliminaryBilling({ ...scope, ...september }))
       .toEqual({ reductionPercent: 15, consecutiveMonths: 9, warning: PRELIMINARY_BILLING_LIMIT_WARNING })
-    await closePreliminaryBillingWatch({ companyId: A, customerId: cust, meteringPointId: point })
-    expect(await trackPreliminaryBilling({ companyId: A, customerId: cust, meteringPointId: point, periodStart: '2027-10-01T00:00:00Z' })).toMatchObject({ reductionPercent: 0 })
+    expect(await trackPreliminaryBilling({ ...scope, supplyPeriodId: id(902), periodStart: september.periodEnd, periodEnd: '2027-10-31T23:00:00Z' }))
+      .toEqual({ reductionPercent: 0, consecutiveMonths: 1, warning: null })
+  })
+
+  it('registrerar varje saknad delperiod bara en gång även samma dag', async () => {
+    const supplyPeriodId = id(915)
+    await db().query(`INSERT INTO customer_supply_periods VALUES ($1,$2,$3,$4,$5,'2027-01-01',NULL)`, [supplyPeriodId, A, cust, point, contract])
+    const split = '2027-01-01T04:30:00.000123Z'
+    for (const window of [{ ...january, periodEnd: split }, { ...january, periodStart: split }]) {
+      for (let i = 0; i < 2; i++) await trackPreliminaryBilling({ ...scope, ...window, supplyPeriodId })
+    }
+    const records = await db().query(`SELECT details->>'watchEnd' AS until FROM customer_legal_records
+      WHERE details->>'supplyPeriodId'=$1 ORDER BY until`, [supplyPeriodId])
+    expect(records.rows).toEqual([{ until: split }, { until: '2027-01-31T23:00:00.000000Z' }])
+  })
+
+  it('prövar verkliga gränser även med öppen bevakning', async () => {
+    const supplyPeriodId = id(916)
+    await db().query(`INSERT INTO customer_supply_periods VALUES ($1,$2,$3,$4,$5,'2026-01-01',NULL)`, [supplyPeriodId, A, cust, point, contract])
+    await trackPreliminaryBilling({ ...scope, ...january, supplyPeriodId })
+    for (const assignment of [
+      "market_end_at='2027-09-30 21:59:59.999999Z'",
+      "market_end_at=NULL, market_start_at='2027-08-31 22:00:00.000001Z'",
+      "market_start_at=NULL, actual_end_date='2027-09-29'",
+      "actual_end_date=NULL, actual_start_date='2027-09-02'",
+    ]) {
+      await db().query(`UPDATE customer_supply_periods SET ${assignment} WHERE id=$1`, [supplyPeriodId])
+      await expect(trackPreliminaryBilling({ ...scope, ...september, supplyPeriodId })).rejects.toThrow('customer_legal_invalid_input')
+    }
+  })
+
+  it('avvisar fel kund, avtal och en mikrosekund utanför leveransperioden vid öppning', async () => {
+    const supplyPeriodId = id(903)
+    await db().query(`INSERT INTO customer_supply_periods VALUES ($1,$2,$3,$4,$5,'2027-01-01','2027-01-31')`, [supplyPeriodId, A, cust, point, contract])
+    for (const change of [{ customerId: biz }, { contractId: id(904) }, { periodStart: '2026-12-31T22:59:59.999999Z' },
+      { periodEnd: '2027-01-31T23:00:00.000001Z' }]) {
+      await expect(trackPreliminaryBilling({ ...scope, ...january, supplyPeriodId, ...change })).rejects.toThrow('customer_legal_invalid_input')
+    }
+    const records = await db().query(`SELECT id FROM customer_legal_records WHERE details->>'supplyPeriodId'=$1`, [supplyPeriodId])
+    expect(records.rows).toHaveLength(0)
   })
 })
 
@@ -365,14 +426,30 @@ describe('nätavtal: nätägarens prövning räcker', () => {
   })
 })
 
-describe('preliminär fakturering stängs av mätvärden', () => {
-  it('kvalificerade värden stänger bevakningen, preliminära gör det inte', async () => {
-    const p2 = id(48)
-    await trackPreliminaryBilling({ companyId: A, customerId: cust, meteringPointId: p2, periodStart: '2027-01-01T00:00:00Z' })
-    await db().query(`INSERT INTO normalized_metering_values (company_id, metering_point_id, quality_status) VALUES ($1,$2,'estimated')`, [A, p2])
-    const open = () => db().query<Row>(`SELECT 1 FROM customer_legal_records WHERE metering_point_id = $1 AND closed_at IS NULL`, [p2]).then((r) => r.rows.length)
+it('stänger först när slutvärdet har bundits till exakt bevakat underlag', async () => {
+  const p2 = id(48), supply = id(905), underlay = id(906), reading = id(907), message = id(908)
+  const scope = { companyId: A, customerId: cust, meteringPointId: p2, contractId: contract, supplyPeriodId: supply }
+  const periodStart = '2026-12-31T23:00:00Z', periodEnd = '2027-01-31T23:00:00Z'
+  await db().query(`INSERT INTO customer_supply_periods VALUES ($1,$2,$3,$4,$5,'2027-01-01',NULL)`, [supply, A, cust, p2, contract])
+  await trackPreliminaryBilling({ ...scope, periodStart, periodEnd })
+  const open = async () => (await db().query(`SELECT id FROM customer_legal_records WHERE company_id=$1 AND metering_point_id=$2
+    AND kind='preliminary_billing_watch' AND closed_at IS NULL`, [A, p2])).rows.length
+  for (const quality of ['estimated', '21', '56', 'measured']) {
+    await db().query(`INSERT INTO normalized_metering_values (company_id, metering_point_id, quality_status) VALUES ($1,$2,$3)`, [A, p2, quality])
     expect(await open()).toBe(1)
-    await db().query(`INSERT INTO normalized_metering_values (company_id, metering_point_id, quality_status) VALUES ($1,$2,'measured')`, [A, p2])
-    expect(await open()).toBe(0)
-  })
+  }
+  await db().query(`INSERT INTO normalized_metering_values VALUES
+    ($1,$2,$3,NULL,$4,$5,$6,$7,2,$8,gen_random_uuid(),1,'current','stored','billable','eligible','consumption','kWh')`,
+  [reading, A, p2, cust, supply, periodStart, periodEnd, message])
+  await db().query(`INSERT INTO billing_underlays VALUES
+    ($1,$2,$3,$4,$5,$6,'2027-01-01','2027-02-01','consumption','validated','ready',0,2)`, [underlay, A, cust, p2, contract, supply])
+  expect(await open()).toBe(1)
+  const basis = { start: periodStart, end: periodEnd, supply: { qualified: true }, energyDirection: 'consumption', contractId: contract,
+    values: [{ normalizedValueId: reading, sourceMessageId: message, supplyPeriodId: supply, quality: null,
+      qualified: true, qualityEstablished: true, revisionNumber: 1 }] }
+  await db().query(`INSERT INTO gridex_billing_source.underlay_bindings
+    SELECT $1,$2,$3::jsonb,encode(sha256(convert_to($3::jsonb::text,'UTF8')),'hex'),2`, [underlay, A, JSON.stringify(basis)])
+  expect(await open()).toBe(0)
+  expect(await trackPreliminaryBilling({ ...scope, periodStart: '2027-09-30T22:00:00Z', periodEnd: '2027-10-31T23:00:00Z' }))
+    .toEqual({ reductionPercent: 0, consecutiveMonths: 1, warning: null })
 })

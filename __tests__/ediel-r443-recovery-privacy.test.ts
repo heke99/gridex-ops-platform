@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import { expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { protectedCustomerNad } from '@/lib/ediel/operations/messages166'
@@ -54,19 +55,28 @@ it('R19 Ediel readiness CSV does not select or emit an extra wire column',async(
   expect(csv).not.toContain('R19TEST')
 })
 // Inject a synthetic upstream exception. This does not assert that a real provider echoes the segment.
-it('R19 PRODAT recovery excludes F227 in the API reply and general log if the upstream error echoes a wire segment',async()=>{
+it.each(['Z03L','Z03LK'] as const)('R19 %s selection and recovery logs exclude F227 even when an upstream error echoes the segment',async variant=>{
   const id=(n:number)=>'aaaa0000-0000-4000-8000-00000000000'+n
-  const body={originalMessageId:id(1),operationId:id(2),sourceAckMessageId:id(3),correctedRawPayload:wire()}
-  io.recover.mockRejectedValueOnce(new Error('PRODAT correction failed '+body.correctedRawPayload))
-  const log=vi.spyOn(console,'error').mockImplementation(()=>{})
+  const logs=(['log','info','debug','warn','error','trace','dir'] as const)
+    .map(level=>vi.spyOn(console,level).mockImplementation(()=>{}))
   try{
+    const correctedRawPayload=render('NORTH',variant,proofs[0])
+    expect(correctedRawPayload).toContain('NAD+UD+R19TESTNORTH::89+')
+    expect(render('NORTH',variant,proofs[1])).toBeNull()
+    expect(render('NORTH',variant,{...proofs[0],verified:false})).toBeNull()
+    const body={originalMessageId:id(1),operationId:id(2),sourceAckMessageId:id(3),correctedRawPayload}
+    const echoed=new Error('PRODAT correction failed '+correctedRawPayload)
+    io.recover.mockRejectedValueOnce(echoed)
     const response=await POST(new NextRequest('https://example.invalid/recovery',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}))
     expect(io.recover).toHaveBeenCalledWith({...body,companyId:'ALFA',actorUserId:'operator'})
     expect(response.status).toBe(500)
     const result=await response.json()
     expect(result.code).toBe('ediel_prodat_recovery_failed')
     expect(JSON.stringify(result)).not.toContain('R19TEST')
-    expect(log).toHaveBeenCalledWith('[ediel-prodat-recovery] failed',expect.objectContaining({traceId:result.trace_id,originalMessageId:id(1)}))
-    expect(JSON.stringify(log.mock.calls)).not.toContain('R19TEST')
-  }finally{log.mockRestore()}
+    expect(console.error).toHaveBeenCalledWith('[ediel-prodat-recovery] failed',expect.objectContaining({traceId:result.trace_id,originalMessageId:id(1)}))
+    // Error.message and stack are non-enumerable. JSON alone can overlook the identifier.
+    const options={depth:null,maxArrayLength:null,maxStringLength:null,customInspect:false}
+    expect(inspect(echoed,options)).toContain('R19TESTNORTH')
+    for(const log of logs) expect(inspect(log.mock.calls,options)).not.toContain('R19TEST')
+  }finally{for(const log of logs) log.mockRestore()}
 })

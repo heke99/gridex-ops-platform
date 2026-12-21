@@ -1,3 +1,4 @@
+import { segmentComposite, tokenizeEdifact } from "@/lib/ediel/core/edifactTokenizer";
 import {AI_LIST_FORMAT_VERSION, parseAiBiTechnicalFile} from '@/lib/ediel/aiListFormat'
 // lib/ediel/fileEngine.ts
 
@@ -16,8 +17,6 @@ import {
   resolveOutboundMessageVersion,
 } from "@/lib/ediel/core/kernel";
 import { createEdielMessageEvent } from "@/lib/ediel/db";
-import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
-import { formatErrorMessage } from "@/lib/errors";
 import { addEdielAckDeadline } from "@/lib/ediel/ackDeadline";
 
 export {
@@ -147,7 +146,7 @@ function normalizeSubAddress(value: string | null): string | null {
   return parts.length > 1 ? parts[1]?.trim().toUpperCase() || null : null;
 }
 
-function normalizeRawPayload(rawPayload: string): string {
+export function normalizeRawPayload(rawPayload: string): string {
   return (
     rawPayload
       .replace(/^\uFEFF/, "")
@@ -749,6 +748,16 @@ export async function registerEdielFile(
     );
   }
 
+  if (mode === "agt" && params.direction === "inbound") {
+    const wire = tokenizeEdifact(rawPayload);
+    const unb = wire.segments.filter(segment => segment.tag === "UNB");
+    if (unb.length !== 1 || segmentComposite(unb[0], 2, wire.una)[0] !== testPortalEdielId ||
+        segmentComposite(unb[0], 3, wire.una)[0] !== ownActorEdielId ||
+        parsed.senderEdielId !== testPortalEdielId || parsed.receiverEdielId !== ownActorEdielId) {
+      throw new Error("AGT-originalets avsändare eller mottagare stämmer inte med testprofilen.");
+    }
+  }
+
   const technicalList = parsed.messageFamily === 'AI_LIST' ? parseAiBiTechnicalFile(rawPayload) : null;
   const senderEdielId = technicalList
     ? params.direction === 'inbound' ? technicalList.header.networkEdielId : technicalList.header.supplierEdielId
@@ -903,52 +912,8 @@ export async function registerEdielFile(
     },
   });
 
-  if (params.direction === "inbound" && mode === "agt") {
-    try {
-      const synced = await syncActorTestingForMessage({
-        actorUserId: params.actorUserId,
-        edielMessage: message,
-        autoRespond: true,
-        autoSend: true,
-      });
-
-      if (synced) {
-        await createEdielMessageEvent({
-          actorUserId: params.actorUserId,
-          edielMessageId: message.id,
-          eventType: "linked",
-          eventStatus: "success",
-          message:
-            "Filimporten synkades automatiskt till Aktörstest & Produktionssättning.",
-          payload: {
-            actorTestingGlobalHook: true,
-            source: "file_engine_register",
-            companyId: synced.companyId,
-            testKey: synced.testKey,
-            status: synced.status,
-            createdAckMessageIds: synced.createdAckMessages.map(
-              (ack) => ack.id,
-            ),
-          },
-        });
-      }
-    } catch (error) {
-      await createEdielMessageEvent({
-        actorUserId: params.actorUserId,
-        edielMessageId: message.id,
-        eventType: "manual_note",
-        eventStatus: "warning",
-        message:
-          "Aktörstest-synk kunde inte köras automatiskt efter filimport.",
-        payload: {
-          actorTestingGlobalHook: true,
-          source: "file_engine_register",
-          error: formatErrorMessage(error, "Aktörstest-synk misslyckades."),
-        },
-      }).catch(() => null);
-    }
-  }
-
+  // The importing action owns AGT case selection. Running a second global
+  // sync here would attach or send before the selected run was checked.
   return {
     id: message.id,
     direction: message.direction,

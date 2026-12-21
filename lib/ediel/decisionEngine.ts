@@ -18,7 +18,7 @@ import {
   type EdielClassifiedMessage,
   type EdielDecisionContextKind,
 } from '@/lib/ediel/rulebook/ruleProfileSelector'
-import { validateProdatBusinessRules } from '@/lib/ediel/prodat/prodatBusinessRules'
+import { assessProdatBusinessRules } from '@/lib/ediel/prodat/prodatBusinessRules'
 import {
   runUtiltsRuntimeForMessage,
   serializeUtiltsRuntimeUtiltsErrMessageText,
@@ -303,9 +303,11 @@ export function decideProdatAperak(input: ProdatAperakDecisionInput): EdielEngin
       classification: summarizeRuleProfile(classification), portalFeedback, expectedComparison: null,
     }
   }
-  const businessErrors = validateProdatBusinessRules(rawPayload ?? '')
-    .filter((item) => item.severity === 'error')
-    .map((item) => prodatBusinessIssueToAperakError(rawPayload, item))
+  const business = assessProdatBusinessRules(rawPayload ?? '')
+  const businessErrors = [
+    ...business.applicationErrors,
+    ...business.unscoped.map(item => prodatBusinessIssueToAperakError(rawPayload, item)),
+  ]
   const permissionFields = permissionAckFieldsFromPayload(rawPayload)
   const knownPermissionErrors = permissionFields.applicationErrors
 
@@ -316,9 +318,9 @@ export function decideProdatAperak(input: ProdatAperakDecisionInput): EdielEngin
   if(energyProjection.disposition.kind==='internal_review')throw Object.assign(new Error('PRODAT_APERAK_TEXT_REVIEW_REQUIRED'),{selectedFieldAssessment:selectedFields,permissionFieldAssessment:permissionFields,energyProjection})
   const energyErrors=energyProjection.applicationErrors
   const applicationErrors = [...businessErrors, ...knownPermissionErrors,...selectedFields.applicationErrors,...energyErrors,...transactionReasonFields.applicationErrors]
-  if(permissionFields.disposition.kind==='internal_review'||selectedFields.disposition.kind==='internal_review'||transactionReasonFields.disposition.kind==='internal_review')return {
+  if(business.disposition.kind==='internal_review'||permissionFields.disposition.kind==='internal_review'||selectedFields.disposition.kind==='internal_review'||transactionReasonFields.disposition.kind==='internal_review')return {
     kind:'manual_review',ackFamily:'APERAK',outcome:null,messageText:'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED',
-    applicationErrors,reason:JSON.stringify({permissionFields,selectedFields,transactionReasonFields}),ruleKeys:['PRODAT_PERMISSION_ACK_REVIEW_REQUIRED'],
+    applicationErrors,reason:JSON.stringify({businessDisposition:business.disposition,permissionFields,selectedFields,transactionReasonFields}),ruleKeys:['PRODAT_PERMISSION_ACK_REVIEW_REQUIRED'],
     classification:summarizeRuleProfile(classification),portalFeedback,expectedComparison:null,
   }
   if (portalFeedback?.expectedNegativeAperak && portalFeedback.actualWasPositiveAperak) {

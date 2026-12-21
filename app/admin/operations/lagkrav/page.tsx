@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { readFeedback } from './feedback'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
@@ -28,6 +29,7 @@ const OPEN = ['open', 'in_progress', 'blocked']
 export default async function LagkravPage({ searchParams }: { searchParams: Promise<{ status?: string; message?: string }> }) {
   const access = await requireAdminPageKeyAccess('operations.tasks')
   const params = await searchParams
+  const message = readFeedback(params.status, params.message)
   // Both actions require masterdata.write; other roles follow the tasks read-only.
   const canWrite = await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])
   const canOpenCustomer = access.isPlatformAdmin || canOpenCustomerDetail(access.permissions)
@@ -48,34 +50,63 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Lagkrav mot kund och nät" subtitle="Anmälan av uppsägning till nätföretaget samma dag (elmarknadslagen 12 kap. 12 §) och kvartalsinformation till kunder med anvisat avtal." />
-      {params.message && (
+      <AdminHeader title="Lagkrav mot kund och nät" subtitle="Leverantörens uppsägningar och kvartalsinformation till kunder med anvisat avtal." />
+      {message && (
         <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>
-          {params.message}
+          {message}
         </p>
       )}
       {error && <p role="alert">Uppgifterna kunde inte läsas med aktuell behörighet.</p>}
 
       <section aria-labelledby="uppsagning" className="space-y-3">
-        <h2 id="uppsagning" className="text-lg font-semibold">Uppsägningar att anmäla till nätföretaget</h2>
-        <p className="text-sm text-slate-600">Anmälan görs manuellt tills kanal och format är fastställda. Registrera när och hur den gjordes, med kvittoreferens.</p>
-        {!terminations.length && <p className="text-sm text-slate-600">Inga öppna anmälningar.</p>}
+        <h2 id="uppsagning" className="text-lg font-semibold">Kontrollera uppsägningar i uttagspunkter</h2>
+        <p className="text-sm">
+          Från den 1 januari 2027 ska elleverantören anmäla uppsägningen till den systemansvariga
+          samma dag som leverantören säger upp avtalet (12 kap. 12 § elmarknadslagen).
+        </p>
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>Utse en ansvarig direkt. Kontrollera vilken juridisk part som sade upp avtalet, anläggningens uttagspunkt och nätägaren.</li>
+          <li>Styrk när uppsägningen faktiskt gjordes. Håll isär uppsägningstid, registreringstid och leveransens slutdag.</li>
+          <li>Bekräfta rätt systemansvarig och mottagningsväg. <strong>Eskalera genast om mottagaren eller kanalen är oklar.</strong> Vänta inte på nästa körning.</li>
+          <li>Spara leveransbeviset med mottagare, tid och använd kanal. Ett internt köbesked räcker inte. Pröva hävning separat.</li>
+        </ol>
+        <p className="text-sm text-slate-700">
+          Systemet jämför anmälningstiden med en intern frist som utgår från registreringen.
+          Kontrollera alltid anmälan mot den faktiska uppsägningsdagen.
+        </p>
+        {!error && !terminations.length && <p className="text-sm text-slate-600">Inga öppna uppsägningar i det visade urvalet.</p>}
         {terminations.map((task) => (
           <article key={task.id} className="rounded border border-slate-300 p-4">
-            <h3 className="font-medium">{task.title}</h3>
-            <p className="text-sm">Uppsägning registrerad {formatAdminDateTime(String(task.metadata?.registeredAt ?? ''))} · frist {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}{task.priority === 'urgent' ? ' · fristen har passerat' : ''}</p>
-            {canWrite ? <form action={registerGridTerminationNoticeReceiptAction} className="mt-3 grid gap-3 sm:grid-cols-2">
+            <h3 className="font-medium">Kontrollera uppsägningen{task.priority === 'urgent' ? ' · brådskande' : ''}</h3>
+            <p className="text-sm">
+              Registrerad i systemet {formatAdminDateTime(String(task.metadata?.registeredAt ?? ''), 'uppgift saknas')}
+              {' · '}Intern frist {formatAdminDateTime(task.due_at, 'uppgift saknas')}
+            </p>
+            {canWrite && (
+              <p id={`kvitto-${task.id}`} className="mt-2 text-sm text-slate-700">
+                Registrera kvittot först när du har kontrollerat leveransbeviset. Formuläret stänger uppgiften utan att skicka någon anmälan.
+                Om anmälan gjordes före registreringen, eskalera ärendet och bevara den verkliga tiden.
+              </p>
+            )}
+            {canWrite ? <form action={registerGridTerminationNoticeReceiptAction} aria-describedby={`kvitto-${task.id}`} className="mt-3 grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="task_id" value={task.id} />
-              <label className="text-sm">Anmäld (svensk tid)
+              <label className="text-sm">Faktisk anmälningstid (svensk tid)
                 <input required type="datetime-local" name="notified_at" className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
-              <label className="text-sm">Kanal
-                <input required name="channel" maxLength={200} placeholder="t.ex. e-post till nätföretaget" className="mt-1 block w-full rounded border border-slate-400 p-2" />
+              <label className="text-sm">Tidsval när klockslaget inträffar två gånger
+                <select name="offset" defaultValue="" className="mt-1 block w-full rounded border border-slate-400 p-2">
+                  <option value="">Automatiskt för entydig tid</option>
+                  <option value="120">Sommartid (UTC+2)</option>
+                  <option value="60">Vintertid (UTC+1)</option>
+                </select>
+              </label>
+              <label className="text-sm">Använd kanal
+                <input required name="channel" maxLength={200} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <label className="text-sm sm:col-span-2">Kvittoreferens
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
-              <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera anmälan</button></div>
+              <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera kvitto och stäng uppgiften</button></div>
             </form> : null}
             {task.customer_id && canOpenCustomer ? <Link href={`/admin/customers/${task.customer_id}`} className="mt-2 inline-flex text-sm font-semibold text-emerald-800 underline">Öppna kundkortet</Link> : null}
           </article>
@@ -85,7 +116,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
       <section aria-labelledby="anvisad" className="space-y-3">
         <h2 id="anvisad" className="text-lg font-semibold">Kvartalsinformation till kunder med anvisat avtal</h2>
         <p className="text-sm text-slate-600">Den första informationen skickas automatiskt vid anvisningen. Här skickas informationen om utbud och jämförelse varje kvartal.</p>
-        {!assigned.length && <p className="text-sm text-slate-600">Ingen kvartalsinformation väntar.</p>}
+        {!error && !assigned.length && <p className="text-sm text-slate-600">Ingen kvartalsinformation väntar.</p>}
         {assigned.map((task) => (
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">{task.title}</h3>

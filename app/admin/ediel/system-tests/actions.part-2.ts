@@ -24,7 +24,7 @@ import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageBy
 import { createAckDraftForMessage, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import { runUtiltsRuntimeForMessage, serializeUtiltsRuntimeUtiltsErrMessageText } from "@/lib/ediel/utiltsEngine"
 import type { EdielAperakApplicationError, EdielAckScope } from "@/lib/ediel/ack"
-import { getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
+import { eligibleTgtMessage, getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
 
 import { inferTgtTestCaseCodeForInboundTestData } from "@/lib/ediel/testing/tgtAutoMatcher"
 import type { EdielMessageRow } from "@/lib/ediel/types"
@@ -44,7 +44,7 @@ export async function listRecentMessagesForSystemTest(definition: {
     family: string;
     code: string;
   }>;
-}): Promise<EdielMessageRow[]> {
+}, companyId: string): Promise<EdielMessageRow[]> {
   const portalSteps = definition.expectedSteps.filter(
     (step) => step.actor === "portal" && step.direction === "inbound",
   );
@@ -55,6 +55,9 @@ export async function listRecentMessagesForSystemTest(definition: {
   let query = supabaseService
     .from("ediel_messages")
     .select("*")
+    .eq("company_id", companyId)
+    .eq("environment", "test")
+    .eq("test_flag", 1)
     .eq("direction", "inbound")
     .neq("status", "cancelled")
     .order("created_at", { ascending: false })
@@ -71,6 +74,7 @@ export async function listRecentMessagesForSystemTest(definition: {
 
   const targetCode = normalizeCode(definition.testCaseCode);
   return ((data ?? []) as EdielMessageRow[]).filter((message) => {
+    if (message.direction !== "inbound" || !eligibleTgtMessage(message, companyId)) return false;
     const rawText = [
       message.raw_payload,
       JSON.stringify(message.parsed_payload ?? {}),
@@ -96,31 +100,36 @@ export function formNumber(value: FormDataEntryValue | null): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-export async function safeDeleteWhere(table: string, column: string, value: string) {
-  const { error } = await supabaseService
-    .from(table)
-    .delete()
-    .eq(column, value);
-  if (error && error.code !== "42P01" && error.code !== "42703") throw error;
+// The AGT cancellation path preserves links and evidence. A submitted case
+// code is never proof that the stored run belongs to ordinary TGT maintenance.
+async function requireTgtMaintenanceRun(testRunId: string | null) {
+  if (!testRunId) throw new Error("testRunId saknas");
+  const run = await requireSystemTestRun(testRunId);
+  if (run.id !== testRunId || run.environment !== "test" ||
+      !["draft","running"].includes(run.status) || run.completed_at || run.is_stale ||
+      !("environment_type" in run) || run.environment_type !== "tgt_test" ||
+      !getEdielTgtTestCaseByCode(run.test_suite, run.role_code, run.test_case_code) ||
+      isAgtSystemTestCase({ setupPackage: run.setup_package, roleCode: run.role_code,
+        suite: run.test_suite, testCaseCode: run.test_case_code })) {
+    throw new Error("Endast verifierade TGT-körningar kan rensas från Systemtest.");
+  }
+  return run;
 }
 
-export async function safeDeleteMessageRunLink(params: {
-  testRunId: string;
-  edielMessageId?: string | null;
-  linkId?: string | null;
-}) {
-  let query = supabaseService
-    .from("ediel_test_run_messages")
-    .delete()
-    .eq("test_run_id", params.testRunId);
-  if (params.linkId) query = query.eq("id", params.linkId);
-  if (params.edielMessageId)
-    query = query.eq("ediel_message_id", params.edielMessageId);
-  const { error } = await query;
-  if (error && error.code !== "42P01" && error.code !== "42703") throw error;
+async function clearTestRows(run: { id: string; company_id: string },
+  table: "ediel_test_run_messages" | "ediel_test_run_steps" | "ediel_test_artifacts",
+  target?: { id?: string | null; messageId?: string | null }) {
+  const scoped = tenantDb(run.company_id).from(table) as ReturnType<typeof supabaseService.from>;
+  let query = scoped.delete().eq("test_run_id", run.id);
+  if (target?.id) query = query.eq("id", target.id);
+  if (target?.messageId) query = query.eq("ediel_message_id", target.messageId);
+  const { data, error } = await (target ? query.select("id") : query);
+  if (error) throw error;
+  if (target && !data?.length) throw new Error("Ingen träff på vald TGT-körning.");
 }
 
 export async function auditSystemTestMaintenance(params: {
+  companyId: string;
   actorUserId: string;
   action: string;
   testRunId?: string | null;
@@ -128,8 +137,10 @@ export async function auditSystemTestMaintenance(params: {
   reason?: string | null;
   payload?: Record<string, unknown>;
 }) {
+  const audit = tenantDb(params.companyId).from("audit_logs") as ReturnType<typeof supabaseService.from>;
   if (params.edielMessageId) {
     await createEdielMessageEvent({
+      eventCompanyId: params.companyId,
       actorUserId: params.actorUserId,
       edielMessageId: params.edielMessageId,
       eventType: "manual_note",
@@ -146,9 +157,9 @@ export async function auditSystemTestMaintenance(params: {
     });
   }
 
-  await supabaseService
-    .from("audit_logs")
+  await audit
     .insert({
+      company_id: params.companyId,
       action: params.action,
       entity_type: "ediel_system_test",
       entity_id:
@@ -163,7 +174,7 @@ export async function auditSystemTestMaintenance(params: {
     })
     .then((result: { error?: { code?: string } | null }) => {
       const error = result.error ?? null;
-      if (error && error.code !== "42P01" && error.code !== "42703") {
+      if (error) {
         throw error;
       }
     });
@@ -608,6 +619,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
 
   if (finalConflictingAck) {
     await auditSystemTestMaintenance({
+      companyId: sourceMessage.company_id,
       actorUserId: context.userId,
       action: "ediel.system_test.ack_blocked_final_conflict",
       testRunId,
@@ -652,6 +664,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
 
   if (finalSameAck) {
     await auditSystemTestMaintenance({
+      companyId: sourceMessage.company_id,
       actorUserId: context.userId,
       action: "ediel.system_test.ack_already_sent",
       testRunId,
@@ -743,6 +756,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
   }
 
   await auditSystemTestMaintenance({
+    companyId: sourceMessage.company_id,
     actorUserId: context.userId,
     action: sendNow
       ? "ediel.system_test.ack_create_and_send"
@@ -796,6 +810,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
       });
       ackMessage = sentMessage;
       await auditSystemTestMaintenance({
+        companyId: sourceMessage.company_id,
         actorUserId: context.userId,
         action: "ediel.system_test.ack_sent",
         testRunId,
@@ -838,6 +853,7 @@ export async function createAndSendSystemTestAckAction(formData: FormData) {
       });
 
       await auditSystemTestMaintenance({
+        companyId: sourceMessage.company_id,
         actorUserId: context.userId,
         action: "ediel.system_test.ack_send_failed",
         testRunId,
@@ -893,9 +909,11 @@ export async function unlinkSystemTestMessageAction(formData: FormData) {
   if (!edielMessageId && !linkId)
     throw new Error("edielMessageId eller linkId saknas");
 
-  await safeDeleteMessageRunLink({ testRunId, edielMessageId, linkId });
+  const run = await requireTgtMaintenanceRun(testRunId);
+  await clearTestRows(run, "ediel_test_run_messages", { id: linkId, messageId: edielMessageId });
 
   await auditSystemTestMaintenance({
+    companyId: run.company_id,
     actorUserId: context.userId,
     action: "ediel.system_test.unlink_message",
     testRunId,
@@ -918,21 +936,46 @@ export async function softDeleteSystemTestMessageAction(formData: FormData) {
 
   if (!edielMessageId) throw new Error("edielMessageId saknas");
 
-  if (testRunId) await safeDeleteMessageRunLink({ testRunId, edielMessageId });
+  const run = await requireTgtMaintenanceRun(testRunId);
+  const message = await getEdielMessageById(edielMessageId, { companyId: run.company_id });
+  const parsed = message?.parsed_payload;
+  if (!message || message.id !== edielMessageId || !eligibleTgtMessage(message, run.company_id) ||
+      parsed?.agt === true || message.validation_report?.agt === true ||
+      (parsed?.fileEngine as { mode?: unknown } | undefined)?.mode === "agt" ||
+      message.validation_report?.fileEngineMode === "agt" ||
+      String((parsed?.systemTest as { suite?: unknown } | undefined)?.suite).toUpperCase() === "AGT") {
+    throw new Error("Meddelandet kan inte rensas från TGT.");
+  }
+  const expectedStatus = message.status;
+  if (message.direction !== "outbound" ||
+      (expectedStatus !== "draft" && expectedStatus !== "prepared" && expectedStatus !== "queued")) {
+    throw new Error("Endast oskickade utgående TGT-meddelanden kan makuleras. Koppla loss övriga från testkörningen.");
+  }
+  const links = tenantDb(run.company_id).from("ediel_test_run_messages") as ReturnType<typeof supabaseService.from>;
+  const { data, error } = await links.select("id,test_run_id").eq("ediel_message_id", edielMessageId).limit(2);
+  if (error) throw error;
+  if (data?.length !== 1 || data[0].test_run_id !== run.id || !data[0].id?.trim()) {
+    throw new Error("Meddelandet saknar entydig koppling till vald TGT-körning.");
+  }
+  // AGT and TGT share the same conditional update for unsent test messages.
+  // Keep the evidence link if dispatch or a concurrent change wins the race.
   await updateEdielMessageStatus({
     actorUserId: context.userId,
     edielMessageId,
+    agtCancellation: { companyId: run.company_id, expectedStatus },
     status: "cancelled",
     failureReason: reason,
   });
+  await clearTestRows(run, "ediel_test_run_messages", { id: data[0].id, messageId: edielMessageId });
 
   await auditSystemTestMaintenance({
+    companyId: run.company_id,
     actorUserId: context.userId,
     action: "ediel.system_test.soft_delete_message",
     testRunId,
     edielMessageId,
     reason,
-    payload: { testCaseCode: testCaseCode ?? null },
+    payload: { linkId: data[0].id, testCaseCode: testCaseCode ?? null },
   });
 
   revalidateSystemTests(testCaseCode);
@@ -948,10 +991,10 @@ export async function deleteSystemTestRunAction(formData: FormData) {
 
   if (!testRunId) throw new Error("testRunId saknas");
 
-  const run = await requireSystemTestRun(testRunId);
-  await safeDeleteWhere("ediel_test_run_messages", "test_run_id", testRunId);
-  await safeDeleteWhere("ediel_test_run_steps", "test_run_id", testRunId);
-  await safeDeleteWhere("ediel_test_artifacts", "test_run_id", testRunId);
+  const run = await requireTgtMaintenanceRun(testRunId);
+  await clearTestRows(run, "ediel_test_run_messages");
+  await clearTestRows(run, "ediel_test_run_steps");
+  await clearTestRows(run, "ediel_test_artifacts");
   await updateEdielTestRunStatus({
     actorUserId: context.userId,
     companyId: run.company_id,
@@ -962,6 +1005,7 @@ export async function deleteSystemTestRunAction(formData: FormData) {
   });
 
   await auditSystemTestMaintenance({
+    companyId: run.company_id,
     actorUserId: context.userId,
     action: "ediel.system_test.cancel_and_clear_run",
     testRunId,
@@ -983,8 +1027,10 @@ export async function deleteSystemTestArtifactAction(formData: FormData) {
 
   if (!artifactId) throw new Error("artifactId saknas");
 
-  await safeDeleteWhere("ediel_test_artifacts", "id", artifactId);
+  const run = await requireTgtMaintenanceRun(testRunId);
+  await clearTestRows(run, "ediel_test_artifacts", { id: artifactId });
   await auditSystemTestMaintenance({
+    companyId: run.company_id,
     actorUserId: context.userId,
     action: "ediel.system_test.delete_artifact",
     testRunId,
