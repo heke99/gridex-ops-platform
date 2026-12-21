@@ -65,7 +65,7 @@ export function buildOperationsAlerts(params: {
     if (!['open', 'in_progress', 'blocked'].includes(task.status)) continue
 
     const severity: OperationsAlertSeverity =
-      task.priority === 'critical'
+      task.priority === 'critical' || task.priority === 'urgent'
         ? 'critical'
         : task.priority === 'high'
           ? 'high'

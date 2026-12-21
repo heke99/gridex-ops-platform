@@ -339,10 +339,10 @@ function isPending(status: EdielAckStatus | null | undefined): boolean {
   return status === 'pending'
 }
 function isReceivedOrSent(status: EdielAckStatus | null | undefined): boolean {
-  return status === 'received' || status === 'sent'
+  return status === 'received' || status === 'sent' || status === 'accepted'
 }
 function isFailed(status: EdielAckStatus | null | undefined): boolean {
-  return status === 'failed'
+  return status === 'failed' || status === 'rejected'
 }
 
 export function getCanonicalAckState(
