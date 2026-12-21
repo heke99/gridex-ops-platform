@@ -572,6 +572,7 @@
     "20261221400100_prod_schema_convergence_grants.sql": "bf5e64eb8f2bc8bcf4368656f3b332ed93b6fad839636eae170aba3a477dc441",
     "20261221400200_prod_schema_convergence_constraints.sql": "bcf1bf920a29c7d018c474ed15b1bc5c93d7501025cda6bba1e55c9d5bb1c15c",
     "20261221400300_prod_schema_convergence_columns.sql": "eb5bec9d1d8e806ba751916f06895690e53a7b65dca3237195b0e1cdae4ee76c",
-    "20261221400400_prod_schema_convergence_functions.sql": "fad95ddfcbd9d7da6a783cbfd98135ac507c1c1a7fb1ea4a615e36fbe1fae464"
+    "20261221400400_prod_schema_convergence_functions.sql": "fad95ddfcbd9d7da6a783cbfd98135ac507c1c1a7fb1ea4a615e36fbe1fae464",
+    "20261221500000_ediel_t26_channel_audit.sql": "d2fce4ca2f10e9b5151384c2b558ee028958ace1bed1e05f0f3dac5e668ae0aa"
   }
 }
