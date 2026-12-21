@@ -1,5 +1,6 @@
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import type { CustomerContractRow, CustomerContractTerminationReason } from './types'
+import { contractNoticePeriod, noticePeriodEnd } from './contractTerm'
 import { contractCalendarDate, resolveContractStartDate } from './operationalDates'
 
 type ContractLifecycleInput = {
@@ -12,6 +13,8 @@ type ContractLifecycleInput = {
   endsAt?: string | null
   bindingMonths?: number | null
   noticeMonths?: number | null
+  /** The notice period in days; a contract stores days or months, never both. */
+  noticeDays?: number | null
   terminationNoticeDate?: string | null
   terminationReason?: CustomerContractTerminationReason | null
   autoRenewEnabled?: boolean | null
@@ -169,9 +172,7 @@ export function deriveContractEndsAt(input: ContractLifecycleInput): string | nu
 
   if (bindingMonths && !startsAt) return null
 
-  const noticeEffectiveEndDate = terminationNoticeDate
-    ? addMonths(terminationNoticeDate, input.noticeMonths ?? 0)
-    : null
+  const noticeEffectiveEndDate = noticePeriodEnd(terminationNoticeDate, contractNoticePeriod(input))
 
   return maxDate(boundUntil, noticeEffectiveEndDate)
 }
@@ -188,9 +189,7 @@ export function getContractLifecycleSummary(
       ? input.bindingMonths
       : null
   const boundUntil = startsAt && bindingMonths ? addMonths(startsAt, bindingMonths) : null
-  const noticeEffectiveEndDate = terminationNoticeDate
-    ? addMonths(terminationNoticeDate, input.noticeMonths ?? 0)
-    : null
+  const noticeEffectiveEndDate = noticePeriodEnd(terminationNoticeDate, contractNoticePeriod(input))
   const effectiveEndDate = explicitEndsAt ?? (bindingMonths && !startsAt ? null : maxDate(boundUntil, noticeEffectiveEndDate))
   const unknownCommittingStart = !startsAt && bindingMonths !== null &&
     ['pending_signature', 'signed', 'active'].includes(input.status ?? '')
