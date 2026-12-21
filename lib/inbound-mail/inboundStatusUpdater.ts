@@ -184,7 +184,7 @@ function ackColumnsForParsed(parsed: ParsedEdifactEnvelope): Record<string, unkn
   if (parsed.messageFamily === 'CONTRL') {
     return {
       contrl_status: isNegativeContrL(parsed) ? 'rejected' : 'accepted',
-      syntax_check_status: isNegativeContrL(parsed) ? 'rejected' : 'accepted',
+      syntax_check_status: isNegativeContrL(parsed) ? 'failed' : 'ok',
       ack_outcome: isNegativeContrL(parsed) ? 'negative' : 'positive',
       failed_at: isNegativeContrL(parsed) ? nowIso() : null,
       acknowledged_at: isNegativeContrL(parsed) ? null : nowIso(),
@@ -197,7 +197,7 @@ function ackColumnsForParsed(parsed: ParsedEdifactEnvelope): Record<string, unkn
     const positive = classification.outcome === 'positive'
     return {
       aperak_status: positive ? 'accepted' : 'rejected',
-      functional_check_status: positive ? 'accepted' : 'rejected',
+      functional_check_status: positive ? 'ok' : 'failed',
       ack_outcome: classification.outcome === 'invalid' ? null : classification.outcome,
       failed_at: positive ? null : nowIso(),
       acknowledged_at: positive ? nowIso() : null,
@@ -208,7 +208,7 @@ function ackColumnsForParsed(parsed: ParsedEdifactEnvelope): Record<string, unkn
   if (parsed.messageFamily === 'UTILTS_ERR') {
     return {
       utilts_err_status: 'received',
-      functional_check_status: 'rejected',
+      functional_check_status: 'failed',
       ack_outcome: 'negative',
       failed_at: nowIso(),
       failure_reason: 'UTILTS_ERR mottagen via inbound mail engine.',

@@ -439,12 +439,12 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     safeCount('ediel_messages', companyId, [
       { column: 'requires_contrl', value: true },
       { column: 'message_family', op: 'neq', value: 'CONTRL' },
-      { column: 'contrl_status', op: 'in', value: ['pending', 'failed'] },
+      { column: 'contrl_status', op: 'in', value: ['pending', 'failed', 'rejected'] },
     ]),
     safeCount('ediel_messages', companyId, [
       { column: 'requires_aperak', value: true },
       { column: 'message_family', op: 'in', value: ['PRODAT', 'UTILTS', 'UTILTS_ERR'] },
-      { column: 'aperak_status', op: 'in', value: ['pending', 'failed'] },
+      { column: 'aperak_status', op: 'in', value: ['pending', 'failed', 'rejected'] },
     ]),
     listCanonicalDuplicateBlockEvents({ companyId, limit: 25 }).catch(() => []),
     listCanonicalAckConflictEvents({ companyId, limit: 25 }).catch(() => []),

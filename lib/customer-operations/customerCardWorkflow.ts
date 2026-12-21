@@ -740,12 +740,12 @@ export function buildCustomerCardWorkflow(
   });
   const acknowledgementStep = (id: string, label: string, value: string | null | undefined): CustomerWorkflowStep => ({
     id, label,
-    explanation: value === 'received' ? 'Kvittens är mottagen.'
-      : value === 'failed' ? 'Negativ kvittens är mottagen och behöver åtgärdas.'
+    explanation: value === 'received' || value === 'accepted' ? 'Kvittens är mottagen.'
+      : value === 'failed' || value === 'rejected' ? 'Negativ kvittens är mottagen och behöver åtgärdas.'
         : value === 'not_required' ? 'Kvittens krävs inte för detta meddelande.'
           : facilityDispatchSent ? 'Kvittens inväntas separat från affärssvaret.' : 'Begäran är inte skickad ännu.',
-    status: value === 'received' || value === 'not_required' ? 'done'
-      : value === 'failed' ? 'blocked' : facilityDispatchSent ? 'waiting' : 'not_started',
+    status: value === 'received' || value === 'accepted' || value === 'not_required' ? 'done'
+      : value === 'failed' || value === 'rejected' ? 'blocked' : facilityDispatchSent ? 'waiting' : 'not_started',
   });
   steps.push(acknowledgementStep('ack_status', 'Teknisk kvittens', dispatchState?.acknowledgements?.technical));
   steps.push(acknowledgementStep('application_ack_status', 'Applikationskvittens', dispatchState?.acknowledgements?.application));
