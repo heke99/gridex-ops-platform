@@ -5,7 +5,7 @@
 // efter framåtmigreringen 20261222500100.
 import fs from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteRestFetch, type RestLogEntry } from './helpers/r443PgliteRest'
@@ -30,7 +30,7 @@ const CUSTOMER_B = '3b000000-0000-4000-8000-00000000000b'
 const USER = '4a000000-0000-4000-8000-00000000000a'
 const ADMIN = '4b000000-0000-4000-8000-00000000000b'
 
-type Db = { db: PGlite; client: ReturnType<typeof createClient>; log: RestLogEntry[] }
+type Db = { db: PGlite; client: SupabaseClient; log: RestLogEntry[] }
 
 async function seedRow(db: PGlite, table: string, row: Record<string, unknown>) {
   const keys = Object.keys(row).map((key) => `"${key}"`).join(', ')
@@ -91,7 +91,7 @@ describe('r443 prod-objekt kund: livscykelbeslut från kundärende', () => {
     expect(await createLifecycleDecisionFromCase(target.client as never, caseA as never, ADMIN)).toBe(first)
     await createLifecycleDecisionFromCase(target.client as never, withdrawalCase('5b000000-0000-4000-8000-00000000000b', COMPANY_B, CUSTOMER_B) as never, ADMIN)
     const rows = (await target.db.query(`select company_id, customer_id, billing_blocked, received_channel, notes, source_customer_case_id, received_at
-      from public.customer_lifecycle_decisions order by company_id`)).rows
+      from public.customer_lifecycle_decisions order by company_id`)).rows as Array<Record<string, unknown>>
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ company_id: COMPANY_A, customer_id: CUSTOMER_A, billing_blocked: true, received_channel: 'phone', notes: 'Kunden ringde', source_customer_case_id: caseA.id })
     expect(new Date(rows[0].received_at as string).toISOString()).toBe(caseA.withdrawal_requested_at)

@@ -74,7 +74,7 @@ describe('r443 prod-objekt Ediel: migreringen', () => {
     await db.exec('begin')
     try {
       await db.exec(`alter table public.ediel_mailboxes alter column last_poll_status type varchar(20)`)
-      await expect(db.exec(MIGRATION)).rejects.toThrow(/r443_prodobj_ediel_unexpected_definition.*last_poll_status/s)
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/r443_prodobj_ediel_unexpected_definition[\s\S]*last_poll_status/)
     } finally { await db.exec('rollback') }
   })
 
