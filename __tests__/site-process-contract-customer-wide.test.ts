@@ -4,6 +4,8 @@
 // chosen facility. A contract-bound operation keeps the Z03 gate rule
 // (gridex_supplier_switch_power_of_attorney_v1): the fullmakt must be bound to
 // the contract's facility, so a customer-wide fullmakt does not count there.
+// Getting facility information is not the switch: for that purpose a fullmakt of the same
+// company and customer that covers the facility is enough, also without a contract link.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb } from './helpers/siteProcessContractDb'
 
@@ -215,5 +217,53 @@ describe('contract-bound operation keeps the Z03 gate facility rule', () => {
     const result = await resolveFor(CONTRACT_A)
     expect(result.allowed).toBe(false)
     expect(result.powerOfAttorneyId).toBeNull()
+  })
+})
+
+describe('facility information for a contract (owner decision 2026-12-19, plan 8.1)', () => {
+  const info = { requiredScope: 'facility_information' }
+
+  it('accepts a customer-wide fullmakt, but never for the supplier switch', async () => {
+    seed({ poas: [wide(1)], docs: [doc(1, 1, { site_id: null })], scopes: [scope(1)] })
+    const result = await resolveFor(CONTRACT_A, info)
+    expect(result).toMatchObject({ allowed: true, powerOfAttorneyId: poaId(1), authorizationId: docId(1), blockers: [] })
+    expect(result.evidence).toMatchObject({ contract_id: CONTRACT_A, contract_bound: false, facility_coverage: 'customer_wide', required_scope: 'facility_information' })
+    const forSwitch = await resolveFor(CONTRACT_A)
+    expect(forSwitch.allowed).toBe(false)
+    // Staff are told that the fullmakt exists, why it does not help and what to do.
+    expect(forSwitch.blockers).toEqual([expect.objectContaining({ code: 'valid_site_authorization_missing', message: expect.stringContaining('Skicka en fullmaktslänk för avtalet') })])
+  })
+
+  it.each([['without a contract link', {}], ['linked to another contract of the facility', { customer_contract_id: CONTRACT_B }]])(
+    'accepts a fullmakt bound to the facility %s, but never for the supplier switch', async (_name, extra) => {
+      seed({ poas: [poa(1, extra)], docs: [doc(1, 1, extra)], scopes: [scope(1)] })
+      expect(await resolveFor(CONTRACT_A, info)).toMatchObject({ allowed: true, powerOfAttorneyId: poaId(1) })
+      expect((await resolveFor(CONTRACT_A)).allowed).toBe(false)
+    })
+
+  it('uses the contract’s own fullmakt first', async () => {
+    seed({ poas: [poa(1, { customer_contract_id: CONTRACT_A }), wide(2)], docs: [doc(1, 1), doc(2, 2, { site_id: null })], scopes: [scope(1), scope(2)] })
+    const result = await resolveFor(CONTRACT_A, info)
+    expect(result.powerOfAttorneyId).toBe(poaId(1))
+    expect(result.evidence).toMatchObject({ contract_bound: true })
+  })
+
+  it.each([
+    ['another customer', { customer_id: '22222222-2222-4222-8222-222222222299' }],
+    ['another company', { company_id: OTHER_COMPANY }],
+    ['another facility', { site_id: OTHER_SITE, customer_site_id: OTHER_SITE }],
+    ['a revoked fullmakt', { status: 'revoked', revoked_at: '2026-06-01T00:00:00Z' }],
+    ['an ended fullmakt', { valid_to: '2026-12-18' }],
+    ['contradictory contract fields', { site_id: SITE, customer_site_id: SITE, customer_contract_id: CONTRACT_A, contract_id: CONTRACT_B }],
+  ])('refuses %s', async (_name, extra) => {
+    seed({ poas: [wide(1, extra)], docs: [doc(1, 1, { site_id: null })], scopes: [scope(1)] })
+    expect((await resolveFor(CONTRACT_A, info)).allowed).toBe(false)
+  })
+
+  it('refuses a contract of another company', async () => {
+    seed({ poas: [wide(1)], docs: [doc(1, 1, { site_id: null })], scopes: [scope(1)] })
+    db.current!.rows.customer_contracts = [contract(CONTRACT_A, { company_id: OTHER_COMPANY })]
+    const result = await resolveFor(CONTRACT_A, info)
+    expect(result.blockers.map((b) => b.code)).toEqual(['authorization_contract_not_found_for_site'])
   })
 })

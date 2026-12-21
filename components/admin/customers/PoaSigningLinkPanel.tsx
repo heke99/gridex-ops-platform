@@ -29,22 +29,30 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
   const card = await loadPoaSigningLinkCard(scope.companyId, customerId).catch(() => null)
   if (!card) return null
   const contracts = card.contracts.filter((contract) => !contract.hasValidPoa && contract.siteId)
+  const informationOnly = contracts.filter((contract) => contract.facilityInformationPoa)
   const contractLabel = new Map(card.contracts.map((contract) => [contract.id, contract.label]))
 
   return (
     <section id="fullmaktslank" className="mt-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold">Fullmakt via signeringslänk</h2>
       <p className="mt-1 text-sm text-slate-600">
-        För signerade avtal utan giltig fullmakt. {card.signerKind === 'authorized_representative'
+        För signerade avtal utan giltig fullmakt för leverantörsbytet. {card.signerKind === 'authorized_representative'
           ? 'Företagskunden signerar genom en behörig företrädare.'
           : 'Kunden signerar själv (konsument eller enskild firma).'} En ny länk ersätter den tidigare.
       </p>
+      {informationOnly.length > 0 ? (
+        <p role="note" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Kunden har en giltig fullmakt för anläggningen. Den räcker för att hämta anläggningsuppgifter från nätägaren, men den är inte
+          kopplad till avtalet och kan inte användas för leverantörsbytet. Skicka en fullmaktslänk för {informationOnly.length === 1 ? 'avtalet' : 'avtalen'}{' '}
+          {informationOnly.map((contract) => contract.label).join(', ')}.
+        </p>
+      ) : null}
       <div className="mt-4">
         {contracts.length > 0 ? (
           <PoaSigningLinkStartForm customerId={customerId} contracts={contracts} signerKind={card.signerKind} customerEmail={card.customerEmail}
             today={currentStockholmCalendarDate()} />
         ) : (
-          <p className="text-sm text-slate-600">Inget signerat avtal saknar giltig fullmakt.</p>
+          <p className="text-sm text-slate-600">Inget signerat avtal saknar giltig fullmakt för leverantörsbytet.</p>
         )}
       </div>
       {card.links.length > 0 ? (
