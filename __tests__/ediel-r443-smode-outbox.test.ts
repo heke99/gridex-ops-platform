@@ -160,9 +160,14 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(z13('2027-04-02', 'S19', activationA('E2SE6A', '2027-01-15'), 'catalog_evidence')).toThrow('activation_evidence_missing')
     expect(z13('2027-04-02', 'S19', null, 'catalog_evidence')).toThrow('ediel_energy_sharing_activation_held')
     expect(z13('2027-04-02', 'S19', activationA('E2SE7A', '2027-04-01'), 'catalog_evidence')()).toMatchObject({ subtype: 'S', transactionReasonCode: 'S19' })
-    // Produktion: samma send-läge som renderaren; F321/F323 är trådbestämda och obestämda före tråden för S19 som för V.
-    expect(z13('2027-04-02', 'S19', activationA('E2SE7A', '2027-04-01'), 'send')).toThrow('prodat_dependent_condition_undetermined:Z13:321,Z13:323')
-    expect(z13('2027-04-02', 'V', null, 'send')).toThrow('prodat_dependent_condition_undetermined:Z13:321,Z13:323')
+    // Produktion (send): F321/F323 avgörs på det renderade meddelandet; förhandsbeslutet visar dem obestämda för S19 som för V.
+    const pending = (policy: ReturnType<typeof resolveCanonicalEdielPolicy>) =>
+      policy.prodatDependentConditions.filter(c => ['321', '323'].includes(c.fieldNumber)).map(c => `${c.id}:${c.status}`)
+    expect(pending(z13('2027-04-02', 'S19', activationA('E2SE7A', '2027-04-01'), 'send')())).toEqual(['Z13:321:undetermined', 'Z13:323:undetermined'])
+    expect(pending(z13('2027-04-02', 'V', null, 'send')())).toEqual(['Z13:321:undetermined', 'Z13:323:undetermined'])
+    // Datum och bevis gäller lika i send-läget.
+    expect(z13('2027-03-31', 'S19', activationA('E2SE7A', '2027-04-01'), 'send')).toThrow('ediel_energy_sharing_activation_held:activation_evidence_missing')
+    expect(z13('2027-04-02', 'S19', null, 'send')).toThrow('ediel_energy_sharing_activation_held')
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
     expect(await request(entry.id)).toMatchObject({ status: 'ready', sent_at: null, outbox_item_id: null })
   })
@@ -305,4 +310,29 @@ describe('ikraftträdandedagen', { timeout: 30_000 }, () => {
         requestedCapability: 'energy_sharing', capabilityActivation: sMode.sModeCapabilityActivation(row, instant, { companyId: companyA, environment: 'test' }) }))
         .toThrow(/ediel_energy_sharing_activation_held:activation_evidence_missing/)
     })
+})
+
+describe('produktion: sändningskontrollen på det renderade meddelandet före reservationen', { timeout: 30_000 }, () => {
+  const message = { id: 'm-prod', company_id: companyA, environment: 'production', direction: 'outbound', message_family: 'PRODAT' } as const
+  const prodDeps = (code: 'Z13' | 'Z18', renderedSendCheck?: (m: unknown) => Promise<unknown>) => {
+    const stubRpc = vi.fn(async () => ({ data: { result: 'claimed' }, error: null }))
+    const create = vi.fn(async () => ({ id: 'o' }))
+    return { stubRpc, create, deps: { rpc: stubRpc, now: () => new Date(AFTER), createOutboxItem: create, renderedSendCheck,
+      loadMessage: async () => ({ ...message, message_code: code }) as never } }
+  }
+  it.each(['Z13', 'Z18'] as const)('%s: utan kontroll eller när kontrollen avvisar sker ingen reservation och ingen utkorgsrad', async code => {
+    const run = (d: ReturnType<typeof prodDeps>['deps']) => code === 'Z13'
+      ? sMode.handOffSModeRequestToOutbox(d, { companyId: companyA, actorUserId: operatorA, environment: 'production', requestId: 'r', preparedMessageId: 'm-prod' })
+      : sMode.handOffSModeEndToOutbox(d, { companyId: companyA, actorUserId: operatorA, environment: 'production', relationId: 'rel', preparedMessageId: 'm-prod' })
+    const missing = prodDeps(code)
+    await expect(run(missing.deps)).rejects.toThrow('ediel_smode_rendered_send_check_missing')
+    const refused = prodDeps(code, vi.fn(async () => { throw Error('PRODAT D-villkor blockerar skick: PRODAT_REPORTING_UNDETERMINED') }))
+    await expect(run(refused.deps)).rejects.toThrow('PRODAT D-villkor blockerar skick')
+    expect(refused.deps.renderedSendCheck).toHaveBeenCalledWith(expect.objectContaining({ id: 'm-prod', message_code: code }))
+    for (const d of [missing, refused]) { expect(d.stubRpc).not.toHaveBeenCalled(); expect(d.create).not.toHaveBeenCalled() }
+    // Före gränsen prövas ingenting alls.
+    const early = prodDeps(code, vi.fn(async () => null)); early.deps.now = () => new Date(BEFORE)
+    await expect(run(early.deps)).rejects.toThrow('ediel_smode_before_effective_date')
+    expect(early.deps.renderedSendCheck).not.toHaveBeenCalled()
+  })
 })

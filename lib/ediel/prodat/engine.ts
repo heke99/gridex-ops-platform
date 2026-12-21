@@ -149,6 +149,8 @@ export function renderProdat(input: ProdatEngineInput): ProdatEngineRenderResult
     policy,
     rawSegments: result.segments,
     scope: 'dependent_only',
+    // Same independent reporting context (with its evaluation clock) as the builder's own wire pass.
+    reportingContext: canonicalInput.context.reportingContext,
   })
 
   const rendered: ProdatEngineRenderResult = {

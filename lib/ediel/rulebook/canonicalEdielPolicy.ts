@@ -3,6 +3,7 @@ import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import {isProdatDateEventField} from '@/lib/ediel/prodat/prodatDateEvents'
+import {isReportingPermissionField} from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 import {copyGasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {copyDeathSelection} from '@/lib/ediel/prodat/prodatDeathStatus'
 import { resolveCanonicalAckMatrixRule, type CanonicalAckMatrixRule } from '@/lib/ediel/ack/canonicalAckEngine'
@@ -96,6 +97,16 @@ export function isCanonicalProdatOwnWireDependentCondition(condition:ProdatDepen
   return condition.fieldNumber==='229' && END_USER_ADDRESS_CODES.includes(condition.messageCode)
     || INVOICEE_CODES.includes(condition.messageCode) && INVOICEE_FIELDS.includes(condition.fieldNumber)
     || isProdatDateEventField(condition.messageCode,condition.fieldNumber)
+}
+
+/** Z13/Z14 F321/F323 (rapporteringstillstånd) avgörs bara på den renderade tråden mot objektets
+ * eget oberoende underlag: renderaren (evaluateProdatReportingPermission, rendered_wire_reporting)
+ * stoppar en produktionsrendering med blockerande fel, och sändningskontrollen
+ * (validator.ts, renderad ögonblicksbild) kräver avgjorda värden i produktion. Före tråden är de
+ * därför alltid obestämda; att kräva dem där stoppade varje produktions-Z13, också V/VH.
+ * Undantaget gäller bara förhandskontrollen nedan, aldrig den renderade ögonblicksbilden. */
+function isCanonicalProdatPreWireDeferredCondition(condition:ProdatDependentConditionEvaluation):boolean {
+  return isCanonicalProdatOwnWireDependentCondition(condition) || isReportingPermissionField(condition.messageCode,condition.fieldNumber)
 }
 
 export type ResolveCanonicalEdielPolicyInput = {
@@ -319,7 +330,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
       },
     })
     if (mode === 'send') {
-      assertProdatDependentConditionsDetermined(prodatDependentConditions.filter(condition=>!isCanonicalProdatOwnWireDependentCondition(condition)))
+      assertProdatDependentConditionsDetermined(prodatDependentConditions.filter(condition=>!isCanonicalProdatPreWireDeferredCondition(condition)))
     }
 
     return deepFreeze({

@@ -180,12 +180,16 @@ export type SModeOutboxDeps = {
   createOutboxItem: (input: CreateEdielOutboxItemInput) => Promise<Record<string, unknown> | null>
   /** Befintlig förmågespärr; utbytbar endast i prov. */
   capabilityGate?: typeof resolveCanonicalEdielPolicy
+  /** Befintlig sändningskontroll på det renderade meddelandet (assertRegistryRulebookAllowsSend).
+   * Krävs i produktion och körs före reservationen; saknas den stängs produktionen. */
+  renderedSendCheck?: (message: EdielMessageRow) => Promise<unknown>
 }
 
 /** Produktionsberoenden: tjänsteklient, befintlig meddelandeläsning och befintlig utkorg. */
 export async function defaultSModeOutboxDeps(): Promise<SModeOutboxDeps> {
-  const [{ supabaseService }, { getEdielMessageById }, { createOutboxItem }] = await Promise.all([
+  const [{ supabaseService }, { getEdielMessageById }, { createOutboxItem }, { assertRegistryRulebookAllowsSend }] = await Promise.all([
     import('@/lib/supabase/service'), import('@/lib/ediel/db'), import('@/lib/ediel/outbox/createOutboxItem'),
+    import('@/lib/ediel/rulebook/sendGuards'),
   ])
   return {
     rpc: async (fn, args) => {
@@ -195,7 +199,16 @@ export async function defaultSModeOutboxDeps(): Promise<SModeOutboxDeps> {
     now: () => new Date(),
     loadMessage: async (id, companyId) => (await getEdielMessageById(id, { companyId })) ?? null,
     createOutboxItem,
+    renderedSendCheck: message => assertRegistryRulebookAllowsSend(message),
   }
+}
+
+/** Produktion: F321/F323 och övriga trådbestämda D-villkor avgörs bara på det renderade
+ * meddelandet. Den befintliga sändningskontrollen prövas därför före reservationen. */
+async function assertRenderedSendAllowed(deps: SModeOutboxDeps, message: EdielMessageRow, environment: 'test' | 'production') {
+  if (environment !== 'production') return
+  if (!deps.renderedSendCheck) throw new Error('ediel_smode_rendered_send_check_missing')
+  await deps.renderedSendCheck(message)
 }
 
 /**
@@ -215,6 +228,7 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
     || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z13') {
     throw new Error('ediel_smode_outbox_message_invalid')
   }
+  await assertRenderedSendAllowed(deps, message, input.environment)
   const base = { p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment, p_request_id: input.requestId }
   const claimed = await call(deps.rpc, 'gridex_ediel_smode_outbox_claim_v1', { ...base, p_message_id: input.preparedMessageId })
   const request = claimed.request as Record<string, unknown>
@@ -227,7 +241,7 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
     requestedCapability: 'energy_sharing', subtypeOrReasonCode: 'S19', applicationReference: resolveApplicationReferenceForProcess('metering_permission'),
     capabilityActivation: sModeCapabilityActivation(activation, now, { companyId: input.companyId, environment: input.environment }),
     // Samma läge som den befintliga PRODAT-renderaren (renderProdat): produktion = send, prov = catalog_evidence.
-    // I send är Z13 F321/F323 trådbestämda och obestämda före tråden för varje Z13, så produktion förblir stängd.
+    // Trådbestämda D-villkor (F321/F323) prövades ovan på det renderade meddelandet före reservationen.
     mode: input.environment === 'production' ? 'send' : 'catalog_evidence',
   })
   const outbox = await deps.createOutboxItem({
@@ -255,6 +269,7 @@ export async function handOffSModeEndToOutbox(deps: SModeOutboxDeps, input: {
     || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z18') {
     throw new Error('ediel_smode_outbox_message_invalid')
   }
+  await assertRenderedSendAllowed(deps, message, input.environment)
   const base = { p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_environment: input.environment, p_relation_id: input.relationId }
   const claimed = await call(deps.rpc, 'gridex_ediel_smode_z18s_outbox_claim_v1', { ...base, p_message_id: input.preparedMessageId })
   const relation = claimed.relation as Record<string, unknown>

@@ -74,6 +74,8 @@ export async function buildServicePermissionDraft(input: {
         permissionEndDate: b.code === 'Z18' ? permissionEndDayBoundary(object.permissionEnd) : null,
         powerOfAttorneyReference: b.code === 'Z13' ? text(b.agreementReference) : null,
         dependentConditionFacts: reportingFacts ? {market:'electricity',reportingPermission:reportingFacts} : {market:'electricity'},
+        // Samma oberoende sammanhang (med utvärderingstid) som sändningskontrollen; renderaren avgör F321/F323 på tråden.
+        ...(reporting ? {reportingContext: reporting} : {}),
       } })
     const line = rendered.segments.findIndex(segment => segment === 'LIN+1' || segment.startsWith('LIN+1+'))
     if (line < 0) throw new Error('ediel_permission_canonical_object_line_required')
