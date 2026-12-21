@@ -101,7 +101,20 @@ async function dispatch(
   if (simple) return simple
 
   const canonical = await handleCanonicalPartnerApi(request, method, path)
-  return canonical ?? handlePartnerApi(request, method, path)
+  if (canonical) return markUndocumentedPartnerPath(canonical)
+  const core = await handlePartnerApi(request, method, path)
+  return LEGACY_PLURAL_ROOTS.has(segments[0] ?? '') ? markUndocumentedPartnerPath(core) : core
+}
+
+// Plural paths served only by `core`. They are not in the published OpenAPI
+// document and have singular replacements there.
+const LEGACY_PLURAL_ROOTS = new Set(['contracts', 'customers', 'sites', 'powers-of-attorney', 'invoices', 'webhooks'])
+
+/** Undocumented compatibility paths keep working but announce their deprecation. */
+function markUndocumentedPartnerPath(response: NextResponse) {
+  response.headers.set('Deprecation', 'true')
+  response.headers.set('Link', '</api/partner/v1/openapi.json>; rel="successor-version"')
+  return response
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {

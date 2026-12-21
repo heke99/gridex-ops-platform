@@ -63,6 +63,7 @@ describe('Partner API route ownership', () => {
         const concrete = path.replaceAll(/\{[^}]+\}/g, 'synthetic-reference')
         const routeResponse = await run(method as Method, concrete)
         expect(routeResponse.status, `${method} ${path}`).toBe(401)
+        expect(routeResponse.headers.get('Deprecation'), `${method} ${path}`).toBeNull()
         const owner = trace.find(entry => entry.matched)
         expect(owner, `${method} ${path}`).toBeDefined()
         observed.push(`${method} ${path} ${owner?.name}`)
@@ -104,5 +105,22 @@ describe('Partner API route ownership', () => {
       { name: 'canonical', path, matched: false },
       { name: 'core', path, matched: true },
     ])
+  })
+
+  it.each([
+    ['GET', '/contract/synthetic-reference'],
+    ['GET', '/webhook/subscription'],
+    ['DELETE', '/webhook/subscription/synthetic-reference'],
+    ['GET', '/contracts/synthetic-reference'],
+    ['POST', '/customers'],
+    ['GET', '/sites/synthetic-reference'],
+    ['GET', '/powers-of-attorney/synthetic-reference'],
+    ['GET', '/invoices/synthetic-reference'],
+    ['POST', '/webhooks/subscriptions'],
+  ] as const)('marks the undocumented %s %s as deprecated', async (method, path) => {
+    const response = await run(method, path)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('Deprecation')).toBe('true')
+    expect(response.headers.get('Link')).toBe('</api/partner/v1/openapi.json>; rel="successor-version"')
   })
 })

@@ -150,8 +150,10 @@ if (!simple.includes(".select('id,file_path,metadata')") || simple.includes(".se
 if (!partnerCore.includes('assertPublicResponsePayload(envelope)')) {
   failures.push('Compatibility Partner API success payloads must retain the public payload safety guard')
 }
-if (!canonical.includes('path_body_reference_mismatch')) {
-  failures.push('Compatibility canonical nested routes must reject conflicting path/body resource references')
+// The compatibility layer no longer merges path references into request bodies,
+// so a body cannot redirect a nested write; resources come from the path only.
+if (/rewriteJsonRequest|request\.json\(|\.text\(\)/.test(canonical) || /method === 'POST'/.test(canonical)) {
+  failures.push('Compatibility canonical routes must not read or rewrite request bodies')
 }
 if (!partnerRoute.includes('handleSimplePartnerApi') || !partnerRoute.includes('handleCanonicalPartnerApi') || !partnerRoute.includes('handlePartnerApi')) {
   failures.push('Partner route must serve the simple contract first and retain compatibility handlers')

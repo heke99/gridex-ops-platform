@@ -43,6 +43,19 @@ export default function DevelopersPage() {
             Öppna online-guiden
           </span>
         </Link>
+        <Link
+          href="/developers/staff-api"
+          className="mt-6 block rounded-[2rem] border border-emerald-100 bg-white p-8 shadow-sm shadow-emerald-950/5 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-emerald-950/10"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Personal och kundservice</p>
+          <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">Koppla ert personalsystem till Gridex API</h2>
+          <p className="mt-3 max-w-3xl text-base leading-7 text-slate-600">
+            Hantera personalkonton och kundärenden från er egen backend med separata personalbehörigheter.
+          </p>
+          <span className="mt-6 inline-flex rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white">
+            Öppna Staff API-guiden
+          </span>
+        </Link>
       </section>
     </main>
   )
