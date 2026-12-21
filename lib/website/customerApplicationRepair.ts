@@ -10,7 +10,7 @@ import { evaluateAndRunNextCustomerStep } from "@/lib/customer-operations/custom
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { applicationMailRecipient, communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
-import { storedCustomerDetailsWithheld } from "./portalAccessState";
+import { applicationDetailsWithheld } from "./portalAccess";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication } from "./customerApplicationCore";
 import { assertWebsiteLegalAcceptances, consentAccepted, emailTriggerSucceeded, ensureWebsitePowerOfAttorney, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
@@ -470,7 +470,7 @@ export async function continueWebsiteCustomerApplication(input: {
     : [];
   const legalAcceptanceIds = recordValue(snapshot.legal_acceptance_ids) as Record<string, string>;
   const responsePayload = recordValue(application.response_payload);
-  const storedDetailsWithheld = storedCustomerDetailsWithheld(responsePayload);
+  const storedDetailsWithheld = await applicationDetailsWithheld({ companyId: input.companyId, applicationId: input.applicationId, answer: responsePayload });
   const externalCustomerId =
     clean(snapshot.external_customer_id) ??
     clean(application.external_customer_id) ??
@@ -609,13 +609,12 @@ export async function continueWebsiteCustomerApplication(input: {
         variables: {
           ...eventVariables({
             companyName: company.name,
-            ...applicationMailRecipient({ customer, customerNumber, email, storedDetailsWithheld }),
+            ...applicationMailRecipient({ customer, customerNumber, contractNumber: contract?.contract_number, email, storedDetailsWithheld }),
             rawCustomer: body.customer,
             siteId,
             facilityId: storedDetailsWithheld ? clean(body.site?.facility_id) : clean(site.facility_id),
             meteringPointId,
             contractName: contract?.contract_name,
-            contractNumber: contract?.contract_number,
             offerReference,
             startDate,
             supportEmail: company.supportEmail,

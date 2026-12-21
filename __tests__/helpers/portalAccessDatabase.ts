@@ -8,9 +8,10 @@ import type { PGlite } from '@electric-sql/pglite'
 type Row = Record<string, unknown>
 
 export const PORTAL_CLAIM_MIGRATION = '20261222833000_website_application_portal_claim.sql'
+export const PORTAL_WRITE_PRIVILEGE_MIGRATION = '20261222834000_portal_access_tables_server_write_only.sql'
 
 const TABLES = ['customer_portal_accounts', 'customer_portal_identities', 'customer_portal_claims', 'customer_portal_events', 'tenant_portal_customer_links']
-const FUNCTIONS = ['gridex_commit_website_portal_identity', 'gridex_validate_website_application_portal_identity', 'resolve_portal_customer_identity_v1']
+const FUNCTIONS = ['gridex_commit_website_portal_identity', 'gridex_validate_website_application_portal_identity', 'resolve_portal_customer_identity_v1', 'gridex_approve_portal_claim_v1']
 const TRIGGERS = ['website_application_atomic_portal_identity', 'gridex_validate_website_application_portal_identity']
 
 function schemaRunner(db: PGlite) {

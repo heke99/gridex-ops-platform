@@ -400,8 +400,8 @@ const WEBSITE_DELIVERY_NAME: Record<string, string> = {
   "contract.cooling_off_sent": "withdrawal_information",
 };
 
-/** Shown instead of the customer number when the reader is not proven to be the customer. */
-export const WITHHELD_CUSTOMER_NUMBER = "lämnas av kundservice";
+/** Shown instead of the customer number and contract number when the reader is not proven to be the customer. */
+export const WITHHELD_NUMBER = "lämnas av kundservice";
 
 /**
  * The customer details that mail about an application may show. An applicant who
@@ -411,16 +411,19 @@ export const WITHHELD_CUSTOMER_NUMBER = "lämnas av kundservice";
 export function applicationMailRecipient(input: {
   customer: CustomerRow;
   customerNumber: string;
+  contractNumber?: string | null;
   email: string | null;
   storedDetailsWithheld: boolean;
-}): { customer: CustomerRow; customerNumber: string } {
+}): { customer: CustomerRow; customerNumber: string; contractNumber: string | null } {
   const storedEmail = normalizedEmail(input.customer.email);
   if (!input.storedDetailsWithheld || (storedEmail !== null && storedEmail === input.email)) {
-    return { customer: input.customer, customerNumber: input.customerNumber };
+    return { customer: input.customer, customerNumber: input.customerNumber, contractNumber: input.contractNumber ?? null };
   }
   return {
     customer: { ...input.customer, full_name: null, company_name: null, email: input.email },
-    customerNumber: WITHHELD_CUSTOMER_NUMBER,
+    customerNumber: WITHHELD_NUMBER,
+    // The contract number contains the customer number.
+    contractNumber: input.contractNumber ? WITHHELD_NUMBER : null,
   };
 }
 
@@ -450,6 +453,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const recipient = applicationMailRecipient({
     customer: input.customer,
     customerNumber: input.customerNumber,
+    contractNumber: input.contract?.contract_number,
     email,
     storedDetailsWithheld: input.storedDetailsWithheld === true,
   });
@@ -487,7 +491,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     facilityId: input.facilityId,
     meteringPointId: input.meteringPointId,
     contractName: input.contract?.contract_name,
-    contractNumber: input.contract?.contract_number,
+    contractNumber: recipient.contractNumber,
     contractType: input.publicOffer?.contract_type,
     signedAt: input.contract?.signed_at,
     withdrawalDeadline: withdrawalLastDayValue,
@@ -521,7 +525,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             email,
           customerEmail: email,
           customerNumber: recipient.customerNumber,
-          contractNumber: input.contract.contract_number,
+          contractNumber: recipient.contractNumber ?? input.contract.contract_number,
           contractName:
             input.contract.contract_name ?? input.publicOffer.public_name,
           contractDescription: input.publicOffer.public_description,
@@ -559,6 +563,10 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             input.contract.signature_snapshot_sha256 ?? null,
         })
       : null;
+
+  if (agreementAttachment && recipient.contractNumber === WITHHELD_NUMBER) {
+    agreementAttachment = { ...agreementAttachment, filename: "avtalsbekraftelse.pdf" };
+  }
 
   if (agreementAttachment && input.contract?.id) {
     const bindingResult = await supabaseService
@@ -666,7 +674,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
       ? [...WEBSITE_SIGNED_CONTRACT_DELIVERIES, ...(withdrawalLastDayValue ? ["contract.cooling_off_sent"] : [])]
       : []),
   ];
-  const contractNumber = input.contract?.contract_number ?? null;
+  const contractNumber = recipient.contractNumber;
   const contractName = input.contract?.contract_name ?? input.publicOffer?.public_name ?? null;
 
   // Preserve the legal communication order. The next message is not queued

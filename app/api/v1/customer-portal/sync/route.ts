@@ -14,6 +14,7 @@ import {
 import { supabaseService } from '@/lib/supabase/service'
 import { assertPortalIdentityTransitionAllowed } from '@/lib/customer-portal/identityTransition'
 import { canonicalPortalCustomer, portalCustomerCanLink } from '@/lib/customer-portal/customerLifecycle'
+import { unprovenPortalSiteIds } from '@/lib/customer-portal/unprovenSites'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import {
   logIntegrationApiRequest,
@@ -133,18 +134,7 @@ async function facilityCustomerIds(companyId: string, facilityId: string): Promi
   const sites = data ?? []
   if (sites.length === 0) return new Set()
 
-  // A site that a website application put on an existing customer proves nothing
-  // about the applicant until staff have approved the claim: they wrote it themselves.
-  const claims = await supabaseService
-    .from('customer_portal_claims')
-    .select('matched_site_id')
-    .eq('company_id', companyId)
-    .eq('claim_type', 'website_application')
-    .eq('installation_matched', false)
-    .in('status', ['pending', 'rejected'])
-    .in('matched_site_id', sites.map((row) => String(row.id)))
-  if (claims.error) throw claims.error
-  const unproven = new Set((claims.data ?? []).map((row) => String(row.matched_site_id)))
+  const unproven = await unprovenPortalSiteIds(companyId, sites.map((row) => String(row.id)))
   return new Set(sites.filter((row) => !unproven.has(String(row.id))).map((row) => String(row.customer_id)).filter(Boolean))
 }
 
@@ -464,7 +454,8 @@ async function upsertIdentity(input: {
       externalCustomerId,
       externalAccountId,
       authUserId: body.auth_user_id,
-      email: email || best?.customer.email || null,
+      // Only what was sent: staff read this address when they decide on the login.
+      email: email || null,
       status: 'pending_review',
       dbStatus: 'pending_review',
       matchStrength: best ? 'weak' : 'manual',

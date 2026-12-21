@@ -79,7 +79,7 @@ beforeAll(async()=>{
 })
 afterAll(async()=>db.close())
 
-async function runContinuation(applicationNumber: string | null = publicNumber, informationSave: 'ok' | 'error' | 'missing' = 'ok'){
+async function runContinuation(applicationNumber: string | null = publicNumber, informationSave: 'ok' | 'error' | 'missing' = 'ok', claimStatus: string | null = null){
   // Physical deliveries are outside the probe. The native writer stores the
   // event and its own durable fan-out row.
   await db.exec('TRUNCATE public.event_outbox,public.domain_events')
@@ -88,7 +88,7 @@ async function runContinuation(applicationNumber: string | null = publicNumber, 
   ports.transport.mockClear()
   const applicationRow:Row={
     id:application,company_id:company,application_number:applicationNumber,customer_id:customer,
-    customer_number:'SQ-500001',customer_site_id:null,metering_point_id:null,contract_id:null,
+    customer_number:'SQ-500001',contract_number:'AVT-SQ-500001-1',customer_site_id:null,metering_point_id:null,contract_id:null,
     status:'accepted',next_step:'continue_onboarding',updated_at:storedAt,
     payload:{
       customer:{first_name:'Syntetisk',last_name:'Sökande'},
@@ -147,6 +147,10 @@ async function runContinuation(applicationNumber: string | null = publicNumber, 
         return url.searchParams.has('select') ? Response.json({id:application}) : new Response(null,{status:204})
       }
       return Response.json(url.searchParams.get('select')==='*'?[applicationRow]:applicationRow)
+    }
+    if(table==='customer_portal_claims'){
+      expect(url.searchParams.get('metadata->>application_id')).toBe('eq.'+application)
+      return Response.json(claimStatus?[{status:claimStatus}]:[])
     }
     if(table==='customer_application_workflows'){
       expect(url.searchParams.get('customer_application_id')).toBe('eq.'+application)
@@ -253,4 +257,17 @@ it('preserves the frozen event and queued receipt when its original publish key 
 it.each(['error','missing'] as const)('withholds the completion-request event after %s from the scoped application update',async informationSave=>{
   const {events}=await runContinuation(publicNumber,informationSave)
   expect(events.some(event=>event.event_type==='customer_application.needs_information')).toBe(false)
+})
+
+it.each([
+  ['pending',null,null],
+  ['rejected',null,null],
+  ['approved','SQ-500001','AVT-SQ-500001-1'],
+  [null,'SQ-500001','AVT-SQ-500001-1'],
+])('with portal claim %s the webhook and status carry customer number %s and contract number %s',async(claimStatus,customerNumber,contractNumber)=>{
+  const {state}=await runContinuation(publicNumber,'ok',claimStatus)
+  expect(state.payload).toMatchObject({customer_number:customerNumber,contract_number:contractNumber})
+  const status=(await (await get(publicNumber)).json()).data
+  expect(status.customer_number).toBe(customerNumber)
+  if(!customerNumber)expect(JSON.stringify([buildPublicWebhookPayload(state,scope),status])).not.toContain('SQ-500001')
 })

@@ -1,5 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
-import type { WebsitePortalAccessReview } from './portalAccessState'
+import { storedCustomerDetailsWithheld, type WebsitePortalAccessReview } from './portalAccessState'
 
 export type WebsitePortalAccess = {
   /** Null: the login or website account may be linked. Otherwise staff decide on the claim. */
@@ -30,4 +30,26 @@ export async function websitePortalAccess(input: { companyId: string; applicatio
   if (row?.state === 'pending') return { review: 'pending_review', linked: null, linkedIdentityId: null }
   if (row?.state === 'rejected') return { review: 'rejected', linked: null, linkedIdentityId: null }
   throw new Error('website_portal_access_state_unknown')
+}
+
+/**
+ * Whether the customer number and contract number are withheld for an application.
+ * The claim decides; the stored answer (which gets its flag only when the
+ * application is finished) is used for an application without a claim.
+ */
+export async function applicationDetailsWithheld(input: {
+  companyId: string
+  applicationId: string
+  answer: Record<string, unknown> | null | undefined
+}): Promise<boolean> {
+  const { data, error } = await supabaseService
+    .from('customer_portal_claims')
+    .select('status')
+    .eq('company_id', input.companyId)
+    .eq('claim_type', 'website_application')
+    .eq('metadata->>application_id', input.applicationId)
+    .maybeSingle()
+  if (error) throw error
+  const status = (data as { status?: unknown } | null)?.status
+  return status ? status !== 'approved' : storedCustomerDetailsWithheld(input.answer)
 }

@@ -13,8 +13,15 @@
 --   pending       anything else: one pending customer_portal_claims row per
 --                 application. No account and no identity is written.
 --   rejected      staff (or a closed portal access) said no.
+-- The trigger asks it when the application is linked to its customer, so the
+-- claim is written in the same transaction that adds the applicant's site.
 -- Matching details are stored on the claim for staff and are never treated as
 -- proof: the applicant wrote them.
+--
+-- gridex_unproven_portal_site_ids_v1 names the sites a public application put on
+-- a customer that already existed. The applicant knows such a facility id because
+-- they wrote it, so no portal matching may use it as proof. It is derived from the
+-- application that created the site: without an approved claim it is unproven.
 --
 -- gridex_decide_website_portal_claim_v1 is the staff decision on that claim.
 BEGIN;
@@ -150,12 +157,65 @@ GRANT EXECUTE ON FUNCTION public.gridex_website_portal_access_v1(uuid, uuid) TO 
 COMMENT ON FUNCTION public.gridex_website_portal_access_v1(uuid, uuid) IS
   'Company-bound decision on whether a website application may give its login portal access. An existing customer without an active link gets one pending claim per application instead.';
 
+CREATE INDEX customer_onboarding_operations_public_result_site_idx
+  ON public.customer_onboarding_operations USING btree (company_id, (result_snapshot ->> 'site_id'))
+  WHERE status = 'completed' AND channel IN ('website', 'external_contract', 'api');
+
+CREATE FUNCTION public.gridex_unproven_portal_site_ids_v1(p_company_id uuid, p_site_ids uuid[]) RETURNS uuid[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_catalog', 'pg_temp'
+    AS $$
+  select coalesce(array_agg(s.id order by s.id), '{}'::uuid[])
+    from public.customer_sites s
+   where s.company_id = p_company_id and s.id = any (p_site_ids)
+     and (
+       -- Older results lack existing_site_kept; then the site's age tells.
+       exists (
+         select 1 from public.customer_onboarding_operations o
+          where o.company_id = p_company_id and o.status = 'completed'
+            and o.channel in ('website', 'external_contract', 'api')
+            and o.result_snapshot ->> 'site_id' = s.id::text
+            and not coalesce((o.result_snapshot ->> 'created_new_customer')::boolean, false)
+            and not coalesce((o.result_snapshot ->> 'existing_site_kept')::boolean, s.created_at < o.created_at)
+            and not exists (
+              select 1 from public.customer_portal_claims k
+               where k.company_id = p_company_id and k.claim_type = 'website_application' and k.status = 'approved'
+                 and o.channel = 'website' and o.idempotency_key = 'website:' || (k.metadata ->> 'application_id')
+            )
+       )
+       -- A website application without a stored onboarding result.
+       or exists (
+         select 1
+           from public.website_customer_applications a
+           join public.customers c on c.id = a.customer_id and c.company_id = a.company_id
+          where a.company_id = p_company_id and a.customer_site_id = s.id
+            and s.created_at >= a.created_at and c.created_at < a.created_at
+            and not exists (
+              select 1 from public.customer_onboarding_operations o
+               where o.company_id = p_company_id and o.channel = 'website' and o.status = 'completed'
+                 and o.idempotency_key = 'website:' || a.id::text
+            )
+            and not exists (
+              select 1 from public.customer_portal_claims k
+               where k.company_id = p_company_id and k.claim_type = 'website_application' and k.status = 'approved'
+                 and k.metadata ->> 'application_id' = a.id::text
+            )
+       )
+     );
+$$;
+
+REVOKE ALL ON FUNCTION public.gridex_unproven_portal_site_ids_v1(uuid, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_unproven_portal_site_ids_v1(uuid, uuid[]) TO service_role;
+COMMENT ON FUNCTION public.gridex_unproven_portal_site_ids_v1(uuid, uuid[]) IS
+  'Company-bound: which of the sites a public application added to a customer that already existed, without an approved portal claim. Such a facility id is no proof of identity.';
+
 CREATE FUNCTION public.gridex_decide_website_portal_claim_v1(
   p_company_id uuid,
   p_claim_id uuid,
   p_decision text,
   p_actor_user_id uuid,
-  p_reason text
+  p_reason text,
+  p_login_user_id uuid DEFAULT NULL
 ) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_catalog', 'pg_temp'
@@ -167,6 +227,9 @@ declare
   v_status text;
   v_reason text := nullif(btrim(p_reason), '');
   v_external text;
+  v_target public.customer_portal_identities%rowtype;
+  v_login uuid;
+  v_login_email text;
   v_account_id uuid;
   v_identity_id uuid;
 begin
@@ -194,6 +257,8 @@ begin
   if v_claim.status <> 'pending' then
     raise exception 'portal_claim_already_decided' using errcode = '55000';
   end if;
+  v_login := v_claim.user_id;
+  v_login_email := v_claim.user_email;
 
   if v_decision = 'approve' then
     select * into v_customer
@@ -204,13 +269,39 @@ begin
       raise exception 'portal_claim_customer_unavailable' using errcode = '55000';
     end if;
     v_external := nullif(btrim(v_claim.metadata ->> 'external_customer_id'), '');
+    select * into v_target
+      from public.customer_portal_identities
+     where company_id = p_company_id and provider = 'gridex_website' and external_customer_id = v_external
+     for update;
 
-    if v_claim.user_id is not null then
+    -- Nobody was logged in when the application was sent, but the website account
+    -- may have got a login since. Staff approve the login they were shown, or none.
+    if v_login is null then
+      v_login := coalesce(v_target.customer_portal_user_id, v_target.auth_user_id);
+      if v_login is not null then
+        v_login_email := coalesce(v_target.email, v_login_email);
+      end if;
+      if v_login is distinct from p_login_user_id then
+        raise exception 'portal_claim_login_changed' using errcode = '55000';
+      end if;
+    elsif p_login_user_id is not null and p_login_user_id <> v_login then
+      raise exception 'portal_claim_login_changed' using errcode = '55000';
+    end if;
+
+    if v_login is not null and exists (
+      select 1 from public.customer_portal_identities i
+       where i.company_id = p_company_id and i.status = 'active' and i.customer_id <> v_customer.id
+         and (i.customer_portal_user_id = v_login or i.auth_user_id = v_login)
+    ) then
+      raise exception 'portal_claim_login_linked_elsewhere' using errcode = '23505';
+    end if;
+
+    if v_login is not null then
       -- An access that has been closed is opened again where it was closed, not here.
       if exists (
         select 1 from public.customer_portal_accounts a
          where a.company_id = p_company_id and a.customer_id = v_customer.id
-           and (a.portal_user_id = v_claim.user_id or a.user_id = v_claim.user_id)
+           and (a.portal_user_id = v_login or a.user_id = v_login)
            and (not a.is_active or lower(coalesce(a.status, 'active')) not in ('active', 'confirmed', 'enabled'))
       ) then
         raise exception 'portal_claim_access_closed' using errcode = '55000';
@@ -220,8 +311,8 @@ begin
         role, email, user_email, status, is_active, activated_at, verified_at, match_method,
         verified_identity_snapshot, metadata
       ) values (
-        p_company_id, v_customer.id, v_claim.user_id, v_claim.user_id::text, v_customer.customer_number, v_external,
-        'owner', v_claim.user_email, v_claim.user_email, 'active', true, now(), now(), 'staff_approved_website_claim',
+        p_company_id, v_customer.id, v_login, v_login::text, v_customer.customer_number, v_external,
+        'owner', v_login_email, v_login_email, 'active', true, now(), now(), 'staff_approved_website_claim',
         jsonb_build_object('claim_id', v_claim.id, 'approved_by', p_actor_user_id),
         jsonb_build_object('source', 'customer_portal_claims', 'claim_id', v_claim.id)
       )
@@ -229,7 +320,7 @@ begin
       select a.id into v_account_id
         from public.customer_portal_accounts a
        where a.company_id = p_company_id and a.customer_id = v_customer.id
-         and (a.portal_user_id = v_claim.user_id or a.user_id = v_claim.user_id)
+         and (a.portal_user_id = v_login or a.user_id = v_login)
        order by a.created_at, a.id
        limit 1;
       if v_account_id is null then
@@ -238,7 +329,7 @@ begin
       select i.id into v_identity_id
         from public.customer_portal_identities i
        where i.company_id = p_company_id and i.customer_id = v_customer.id and i.provider = 'gridex_website'
-         and i.status = 'active' and coalesce(i.customer_portal_user_id, i.auth_user_id) = v_claim.user_id
+         and i.status = 'active' and coalesce(i.customer_portal_user_id, i.auth_user_id) = v_login
        limit 1;
     end if;
 
@@ -249,8 +340,8 @@ begin
           auth_user_id, customer_portal_user_id, email, status, match_strength, match_method,
           linked_at, last_resolved_at, reviewed_by, reviewed_at, metadata
         ) values (
-          p_company_id, v_customer.id, 'gridex_website', v_external, v_claim.user_id::text, v_customer.customer_number,
-          v_claim.user_id, v_claim.user_id, v_claim.user_email, 'active', 'manual', 'staff_approved_website_claim',
+          p_company_id, v_customer.id, 'gridex_website', v_external, v_login::text, v_customer.customer_number,
+          v_login, v_login, v_login_email, 'active', 'manual', 'staff_approved_website_claim',
           now(), now(), p_actor_user_id, now(),
           jsonb_build_object('source', 'customer_portal_claims', 'claim_id', v_claim.id)
         )
@@ -270,7 +361,9 @@ begin
           reviewed_at = now(),
           metadata = coalesce(target.metadata, '{}'::jsonb) || excluded.metadata,
           updated_at = now()
-        where (target.customer_id is null or target.customer_id = excluded.customer_id)
+        -- The customer of an identity that is not active yet is only a guess by the sync.
+        where (target.customer_id is null or target.customer_id = excluded.customer_id
+               or target.status in ('pending_review', 'rejected'))
           and target.status <> 'disabled'
           and (coalesce(target.customer_portal_user_id, target.auth_user_id) is null
                or coalesce(target.customer_portal_user_id, target.auth_user_id) = excluded.customer_portal_user_id)
@@ -286,6 +379,7 @@ begin
 
   update public.customer_portal_claims
      set status = v_status,
+         user_id = v_login,
          claimed_at = case when v_decision = 'approve' then now() end,
          failure_reason = case when v_decision = 'reject' then v_reason end,
          reviewed_by = p_actor_user_id,
@@ -295,20 +389,20 @@ begin
    where id = v_claim.id and company_id = p_company_id;
 
   -- The application's stored answer follows the decision (status and retries).
+  -- After a merge the claim has the surviving customer, the application the old one.
   update public.website_customer_applications
      set response_payload = coalesce(response_payload, '{}'::jsonb) || jsonb_build_object(
            'customer_portal_access', v_status,
-           'customer_portal_linked', v_decision = 'approve' and v_claim.user_id is not null,
+           'customer_portal_linked', v_decision = 'approve' and v_login is not null,
            'customer_portal_link_pending', false,
            'portal_identity_id', v_identity_id
          ),
          updated_at = now()
-   where company_id = p_company_id and id = (v_claim.metadata ->> 'application_id')::uuid
-     and customer_id = v_claim.customer_id;
+   where company_id = p_company_id and id = (v_claim.metadata ->> 'application_id')::uuid;
 
   insert into public.customer_portal_events(company_id, customer_id, user_id, actor_user_id, event_type, event_status, message, metadata)
   values (
-    p_company_id, v_claim.customer_id, v_claim.user_id, p_actor_user_id,
+    p_company_id, v_claim.customer_id, v_login, p_actor_user_id,
     case v_decision when 'approve' then 'website_portal_claim_approved' else 'website_portal_claim_rejected' end,
     case v_decision when 'approve' then 'success' else 'info' end,
     case v_decision when 'approve' then 'Inloggningen från webbansökan godkändes.' else 'Inloggningen från webbansökan nekades.' end,
@@ -319,10 +413,10 @@ begin
 end;
 $$;
 
-REVOKE ALL ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text) TO service_role;
-COMMENT ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text) IS
-  'Company-bound staff decision on a pending portal claim from a website application. Approval links exactly the login and website account of the claim; idempotent.';
+REVOKE ALL ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text, uuid) TO service_role;
+COMMENT ON FUNCTION public.gridex_decide_website_portal_claim_v1(uuid, uuid, text, uuid, text, uuid) IS
+  'Company-bound staff decision on a pending portal claim from a website application. Approval links exactly the login staff were shown and the website account of the claim; idempotent.';
 
 DO $guard$
 BEGIN
@@ -359,6 +453,11 @@ begin
       message = 'website_portal_identity_pair_required';
   end if;
   if v_auth_user_id_text is null then
+    -- Nobody is logged in: nothing to link, but an existing customer needs its
+    -- claim in the same transaction that adds the applicant's site.
+    if tg_op = 'INSERT' or old.customer_id is null then
+      perform public.gridex_website_portal_access_v1(new.company_id, new.id);
+    end if;
     return new;
   end if;
   if v_auth_user_id_text is distinct from v_portal_user_id_text

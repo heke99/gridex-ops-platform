@@ -25,6 +25,7 @@ const ERROR_MESSAGES = {
   portal_claim_identity_check_required: 'Bekräfta att du har kontrollerat att inloggningen tillhör kunden.',
   portal_claim_customer_unavailable: 'Kunden har slagits ihop med en annan kund. Öppna kundkortet och kontrollera rätt kund.',
   portal_claim_access_closed: 'Kundens tillgång till Mina sidor är stängd för den här inloggningen och kan inte öppnas här.',
+  portal_claim_login_changed: 'Webbkontots inloggning har ändrats sedan sidan öppnades. Kontrollera inloggningen som visas nu och försök igen.',
   portal_claim_login_linked_elsewhere: 'Inloggningen eller webbkontot är spärrat eller redan kopplat till en annan kund. Ingenting ändrades.',
   unsupported_portal_claim_decision: 'Välj ett av besluten.',
 } as const
@@ -52,6 +53,8 @@ export type WaitingPortalClaim = {
   applicationNumber: string | null
   /** False when nobody was logged in: approval links the website account instead. */
   hasLogin: boolean
+  /** A login the website account got after the application; approval links exactly this one. */
+  waitingLogin: { userId: string; email: string | null; since: string } | null
   applicant: { name: string | null; email: string | null; personalNumberLast4: string | null }
   customer: { id: string; name: string; customerNumber: string | null; email: string | null }
   sameEmail: boolean
@@ -75,6 +78,16 @@ type ClaimRow = {
   applicant_name: string | null
   application_id: string | null
   application_number: string | null
+  external_customer_id: string | null
+}
+type IdentityRow = {
+  external_customer_id: string
+  customer_id: string | null
+  status: string
+  auth_user_id: string | null
+  customer_portal_user_id: string | null
+  email: string | null
+  updated_at: string
 }
 type CustomerRow = { id: string; full_name: string | null; company_name: string | null; customer_number: string | null; email: string | null }
 
@@ -90,7 +103,7 @@ export async function listWaitingWebsitePortalClaims(companyId: string): Promise
     tenantSelect(
       companyId,
       'customer_portal_claims',
-      'id,created_at,customer_id,user_id,user_email,personal_number_last4,email_matched,name_matched,personal_number_matched,installation_matched,applicant_name:input_snapshot->>name,application_id:metadata->>application_id,application_number:metadata->>application_number',
+      'id,created_at,customer_id,user_id,user_email,personal_number_last4,email_matched,name_matched,personal_number_matched,installation_matched,applicant_name:input_snapshot->>name,application_id:metadata->>application_id,application_number:metadata->>application_number,external_customer_id:metadata->>external_customer_id',
     )
       .eq('claim_type', 'website_application')
       .eq('status', 'pending')
@@ -99,23 +112,36 @@ export async function listWaitingWebsitePortalClaims(companyId: string): Promise
   )
   const customerIds = [...new Set(claims.flatMap((claim) => claim.customer_id ?? []))]
   if (!customerIds.length) return []
-  const [customers, accounts] = await Promise.all([
+  const externalIds = [...new Set(claims.flatMap((claim) => (claim.user_id ? [] : claim.external_customer_id ?? [])))]
+  const [customers, accounts, identities] = await Promise.all([
     rows<CustomerRow>(tenantSelect(companyId, 'customers', 'id,full_name,company_name,customer_number,email').in('id', customerIds)),
     rows<{ customer_id: string; portal_user_id: string | null }>(
       tenantSelect(companyId, 'customer_portal_accounts', 'customer_id,portal_user_id').in('customer_id', customerIds).eq('is_active', true),
     ),
+    externalIds.length
+      ? rows<IdentityRow>(
+          tenantSelect(companyId, 'customer_portal_identities', 'external_customer_id,customer_id,status,auth_user_id,customer_portal_user_id,email,updated_at')
+            .eq('provider', 'gridex_website')
+            .in('external_customer_id', externalIds),
+        )
+      : Promise.resolve([]),
   ])
   const customerById = new Map(customers.map((row) => [row.id, row]))
   const linked = new Set(accounts.map((row) => `${row.customer_id}:${row.portal_user_id}`))
+  const identityByExternalId = new Map(identities.map((row) => [row.external_customer_id, row]))
   return claims.flatMap((claim) => {
     const customer = claim.customer_id ? customerById.get(claim.customer_id) : undefined
     if (!customer || (claim.user_id && linked.has(`${customer.id}:${claim.user_id}`))) return []
+    const identity = claim.user_id ? undefined : identityByExternalId.get(claim.external_customer_id ?? '')
+    const loginUserId = identity?.customer_portal_user_id ?? identity?.auth_user_id
+    if (identity && loginUserId && identity.status === 'active' && identity.customer_id === customer.id) return []
     return [{
       id: claim.id,
       createdAt: claim.created_at,
       applicationId: claim.application_id,
       applicationNumber: claim.application_number,
       hasLogin: Boolean(claim.user_id),
+      waitingLogin: identity && loginUserId ? { userId: loginUserId, email: identity.email, since: identity.updated_at } : null,
       applicant: { name: claim.applicant_name, email: claim.user_email, personalNumberLast4: claim.personal_number_last4 },
       customer: { id: customer.id, name: customer.full_name || customer.company_name || 'Namn saknas', customerNumber: customer.customer_number, email: customer.email },
       sameEmail: claim.email_matched,
@@ -134,6 +160,8 @@ export async function decideWebsitePortalClaim(input: {
   actorUserId: string
   reason: string
   identityChecked: boolean
+  /** The waiting login staff were shown, when the claim has none of its own. */
+  loginUserId?: string | null
 }): Promise<{ decision: WebsitePortalClaimDecision; customerId: string | null }> {
   const decision = WEBSITE_PORTAL_CLAIM_DECISIONS.find((value) => value === input.decision)
   if (!decision) throw new WebsitePortalClaimError('unsupported_portal_claim_decision')
@@ -143,12 +171,16 @@ export async function decideWebsitePortalClaim(input: {
   if (decision === 'approve' && !input.identityChecked) throw new WebsitePortalClaimError('portal_claim_identity_check_required')
   if (!/^[0-9a-f-]{36}$/i.test(input.claimId)) throw new WebsitePortalClaimError('portal_claim_not_found')
 
+  const loginUserId = input.loginUserId || null
+  if (loginUserId && !/^[0-9a-f-]{36}$/i.test(loginUserId)) throw new WebsitePortalClaimError('portal_claim_login_changed')
+
   const { data, error } = await supabaseService.rpc('gridex_decide_website_portal_claim_v1', {
     p_company_id: input.companyId,
     p_claim_id: input.claimId,
     p_decision: decision,
     p_actor_user_id: input.actorUserId,
     p_reason: reason,
+    p_login_user_id: loginUserId,
   })
   if (error) {
     const message = String((error as { message?: unknown }).message ?? '').trim()
@@ -168,7 +200,7 @@ export async function decideWebsitePortalClaim(input: {
     label: 'Inloggning från webbansökan avgjord',
     billable: false,
     newValues: { decision, status: outcome.status },
-    metadata: { decision, reason, identity_checked: decision === 'approve' && input.identityChecked, replayed: outcome.replayed === true },
+    metadata: { decision, reason, login_user_id: loginUserId, identity_checked: decision === 'approve' && input.identityChecked, replayed: outcome.replayed === true },
   })
   return { decision, customerId }
 }

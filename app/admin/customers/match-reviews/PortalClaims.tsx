@@ -19,6 +19,7 @@ function DecisionForm({ claim, companyId, decision }: { claim: WaitingPortalClai
         <input type="hidden" name="companyId" value={companyId} />
         <input type="hidden" name="claimId" value={claim.id} />
         <input type="hidden" name="decision" value={decision} />
+        {approve && claim.waitingLogin ? <input type="hidden" name="loginUserId" value={claim.waitingLogin.userId} /> : null}
         <p className="text-xs leading-5">
           {approve
             ? 'Den som ansökte får se kundens avtal, fakturor och förbrukning på Mina sidor. Kontrollera med kunden på ett telefonnummer eller en e-postadress som redan finns på kundkortet.'
@@ -68,7 +69,15 @@ export function PortalClaims({ claims, companyId, canDecide }: { claims: Waiting
             <Comparison label="Person- eller organisationsnummer" same={claim.sameIdentityNumber} />
             {claim.siteExisted ? null : <li className="text-slate-700">Anläggningen lades till genom ansökan och fanns inte hos kunden tidigare.</li>}
           </ul>
-          {claim.hasLogin ? null : <p className="mt-2 text-xs text-slate-700">Ingen var inloggad när ansökan skickades. Om du godkänner kopplas webbplatsens konto, och kunden får tillgång när kontot loggar in.</p>}
+          {claim.waitingLogin ? (
+            <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+              <p className="font-semibold">En inloggning väntar på webbkontot</p>
+              <p className="mt-1">
+                Ingen var inloggad när ansökan skickades, men någon har loggat in med samma webbkonto efteråt ({formatAdminDateTime(claim.waitingLogin.since)}). E-post för inloggningen: {claim.waitingLogin.email ?? 'inte angiven'}. Inloggningens id slutar på {claim.waitingLogin.userId.slice(-8)}. Om du godkänner får just den inloggningen tillgång.
+              </p>
+            </div>
+          ) : null}
+          {claim.hasLogin || claim.waitingLogin ? null : <p className="mt-2 text-xs text-slate-700">Ingen var inloggad när ansökan skickades. Om du godkänner kopplas webbplatsens konto, och kunden får tillgång när kontot loggar in.</p>}
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
             <Link href={`/admin/customers/${claim.customer.id}`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-100">Öppna kundkortet</Link>
             {claim.applicationId ? <Link href={`/admin/website-applications/${claim.applicationId}`} className="rounded-xl border border-slate-300 bg-white px-3 py-2 hover:bg-slate-100">Öppna ansökan{claim.applicationNumber ? ` ${claim.applicationNumber}` : ''}</Link> : null}

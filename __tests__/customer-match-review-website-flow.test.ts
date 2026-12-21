@@ -248,6 +248,25 @@ describe('the login of a linked application', () => {
     expect(await page()).not.toContain(`inloggning-${claimId}`)
     expect((await db.query<Row>(`SELECT company_id, actor_user_id FROM public.audit_logs WHERE entity_id = $1 AND action = 'customer_portal_claim.decided'`, [claimId])).rows).toEqual([{ company_id: COMPANY, actor_user_id: USER }])
   })
+
+  it('shows a login that came afterwards and approves the one that was shown', async () => {
+    const waiting = await apply(COMPANY)
+    await link(waiting)
+    const claim = (await portalAccess(db, COMPANY, waiting.person)).claims[0]
+    const later = '00000000-0000-4000-8000-0000000087e2'
+    await db.query(`INSERT INTO public.customer_portal_identities(company_id, provider, external_customer_id, auth_user_id, customer_portal_user_id, email, status, match_strength, match_method)
+      VALUES ($1, 'gridex_website', $2, $3, $3, 'senare@example.invalid', 'pending_review', 'weak', 'partial_match')`, [COMPANY, (claim.metadata as Row).external_customer_id, later])
+
+    const html = await page()
+    expect(html).toContain('En inloggning väntar på webbkontot')
+    expect(html).toContain('senare@example.invalid')
+    expect(html).toContain(later)
+
+    expect(await decideLogin({ claimId: claim.id, decision: 'approve', identityChecked: 'yes' })).toBe(`${PAGE}?fel=portal_claim_login_changed`)
+    expect((await portalAccess(db, COMPANY, waiting.person)).accounts).toEqual([])
+    expect(await decideLogin({ claimId: claim.id, decision: 'approve', identityChecked: 'yes', loginUserId: later })).toBe(`${PAGE}?klart=portal_approve`)
+    expect((await portalAccess(db, COMPANY, waiting.person)).accounts).toMatchObject([{ portal_user_id: later, is_active: true }])
+  })
 })
 
 describe('the other decisions', () => {

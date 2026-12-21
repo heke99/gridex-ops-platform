@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { unprovenPortalSiteIds } from '@/lib/customer-portal/unprovenSites'
 import { supabaseService } from '@/lib/supabase/service'
 
 type CustomerCandidate = {
@@ -252,6 +253,16 @@ async function findMatchingInstallations(params: {
       site: owningSite,
       meteringPoint,
     })
+  }
+
+  // A site that a public application added to the customer is not proof.
+  const unproven = await Promise.all([...new Set(companyIds)].map((companyId) => unprovenPortalSiteIds(
+    companyId,
+    [...matches.values()].flatMap((match) => (match.site?.company_id === companyId ? [match.site.id] : [])),
+  )))
+  for (const [customerId, match] of matches) {
+    const site = match.site
+    if (site && unproven.some((ids) => ids.has(site.id))) matches.set(customerId, { ok: false, site: null, meteringPoint: null })
   }
   return matches
 }
