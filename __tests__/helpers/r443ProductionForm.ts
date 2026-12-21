@@ -4,6 +4,7 @@
 // att de verkliga skrivvägarna i lib/ kör riktig SQL mot spärrarna.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { canonicalSchema, functionDdl, readMigration, tableDdl } from './canonicalPgliteSchema'
 
 export const ALIGNMENT = readMigration('20261222050000_prod_value_constraints_alignment.sql')
@@ -26,6 +27,7 @@ const PATCHED_FUNCTIONS = [
   'public.ediel_project_accepted_source_state_v1',
   'public.gridex_escalate_overdue_z01_responses',
   'public.ediel_originate_requested_change_before_scope_fence_v1',
+  'public.gridex_import_billing_underlays_v1',
 ]
 /** De SQL-skrivare som proven anropar på riktigt. */
 export const WRITER_FUNCTIONS = [
@@ -33,10 +35,15 @@ export const WRITER_FUNCTIONS = [
   'public.gridex_apply_positive_ack_to_latest_send_v1',
   'public.gridex_create_grid_owner_data_request_v1',
   'public.gridex_mark_termination_grid_notice_overdue_v1',
+  'gridex_billing_source.gridex_store_billing_underlay_before_source_v2',
 ]
 
 /** Tabeller utan ändrade spärrar som skrivvägarna läser eller skriver. */
-const READ_TABLES = ['public.customers', 'public.ediel_manual_review_items', 'public.ediel_ack_sla_events']
+const READ_TABLES = ['public.customers', 'public.ediel_manual_review_items', 'public.ediel_ack_sla_events',
+  'public.billing_underlay_items', 'public.billing_underlay_events', 'public.billing_import_batches', 'public.billing_import_rows']
+
+/** En schemafångst efter migreringen har redan slutformen av funktionerna och vyn. */
+export const RECAPTURED = canonicalSchema.includes('billing_underlays_live_period_excl')
 
 function viewDdl(name: string): string {
   const start = canonicalSchema.indexOf(`CREATE VIEW ${name} `)
@@ -49,11 +56,12 @@ async function dropAlignedChecks(db: PGlite) {
 }
 
 export async function bootConstraintDatabase(form: 'production' | 'main'): Promise<PGlite> {
-  const db = new PGlite()
+  const db = new PGlite({ extensions: { btree_gist } })
   await db.exec(`
     set check_function_bodies = off;
     do $r$ begin create role anon; create role authenticated; create role service_role; exception when duplicate_object then null; end $r$;
-    create schema extensions; create schema auth; create schema gridex_received_sources;
+    create schema extensions; create schema auth; create schema gridex_received_sources; create schema gridex_billing_source;
+    create extension btree_gist with schema extensions;
     create function auth.role() returns text language sql stable as $f$ select 'service_role'::text $f$;`)
   for (const type of canonicalSchema.matchAll(/^CREATE TYPE public\.\S+ AS ENUM \([\s\S]*?\);$/gm)) await db.exec(type[0])
   const tables = [...new Set([...productionForm.checks.map((check) => check.table), ...READ_TABLES])]

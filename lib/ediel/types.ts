@@ -40,8 +40,6 @@ export type EdielTransportType =
   | "manual_upload"
   | "api"
   | "sftp"
-  | "ecp"
-  | "xml"
   | "unknown";
 
 export type EdielAckStatus =

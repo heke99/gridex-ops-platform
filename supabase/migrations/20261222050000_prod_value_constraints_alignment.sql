@@ -64,7 +64,7 @@ INSERT INTO r443_value_constraints VALUES
   ('ediel_messages','message_standard','ediel_messages_message_standard_chk',false,'{edifact,xml,ai_list}',NULL,'{}'),
   ('ediel_messages','status','ediel_messages_status_check',false,'{draft,prepared,queued,sent,received,parsed,validated,acknowledged,failed,cancelled}',NULL,'{dispatching,provider_accepted,delivered,validation_failed}'),
   ('ediel_messages','syntax_check_status','ediel_messages_syntax_check_status_check',true,'{not_checked,pending,ok,warning,failed}',NULL,'{}'),
-  ('ediel_messages','transport_type','ediel_messages_transport_type_check',false,'{email,smtp,imap,manual_upload,api,sftp,unknown}',NULL,'{ecp,xml}'),
+  ('ediel_messages','transport_type','ediel_messages_transport_type_check',false,'{email,smtp,imap,manual_upload,api,sftp,unknown}',NULL,'{}'),
   ('ediel_messages','utilts_err_status','ediel_messages_utilts_err_status_check',false,'{not_required,pending,sent,received,failed}',NULL,'{}'),
   ('ediel_route_profiles','encryption_mode','ediel_route_profiles_encryption_mode_check',false,'{none,smime,pgp}',NULL,'{}'),
   ('ediel_route_profiles','environment','ediel_route_profiles_environment_chk',false,'{test,production}',NULL,'{}'),
@@ -225,8 +225,11 @@ END $multi$;
 --     i ett nytt interchange (se 20260604113000),
 --   * utgående: kvittenser och omköade ersättare delar källans outbound_request_id,
 --   * automationsnycklar får återanvändas när det tidigare ärendet är avslutat,
---   * underlag delas per period och energiriktning, avtal per energiriktning,
---   * ett avvisat eller misslyckat utskick får ett nytt försök.
+--   * avtal skiljs åt per energiriktning,
+--   * ett avvisat utskick får ett nytt försök, och ett misslyckat bara när det bevisligen
+--     aldrig lämnat bolaget: stoppat med angivet hinder, aldrig förberett, köat eller skickat.
+--     Handläggare kan sätta 'failed' på ett skickat eller osäkert utskick; det kan vara
+--     levererat och fortsätter att spärra tills det avbryts eller får en negativ kvittens.
 DO $indexes$
 DECLARE
   r record;
@@ -266,17 +269,13 @@ BEGIN
      $q$CREATE UNIQUE INDEX uq_ediel_messages_outbound_utilts_err_sequence_scope ON public.ediel_messages USING btree (related_message_id, message_family, NULLIF(btrim((parsed_payload ->> 'utiltsErrSequenceToken'::text)), ''::text)) WHERE ((direction = 'outbound'::text) AND (related_message_id IS NOT NULL) AND (message_family = 'UTILTS_ERR'::text) AND (NULLIF(btrim((parsed_payload ->> 'utiltsErrSequenceToken'::text)), ''::text) IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::text, 'failed'::text])))$q$,
      $q$CREATE UNIQUE INDEX uq_ediel_messages_outbound_utilts_err_sequence_scope ON public.ediel_messages USING btree (related_message_id, message_family, NULLIF(btrim((parsed_payload ->> 'utiltsErrSequenceToken'::text)), ''::text)) WHERE ((direction = 'outbound'::text) AND (related_message_id IS NOT NULL) AND (requeue_of_message_id IS NULL) AND (message_family = 'UTILTS_ERR'::text) AND (NULLIF(btrim((parsed_payload ->> 'utiltsErrSequenceToken'::text)), ''::text) IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::text, 'failed'::text])))$q$,
      'ux_ediel_ack_related'),
-    ('uq_billing_underlays_one_live_per_mp_period',
-     $q$CREATE UNIQUE INDEX uq_billing_underlays_one_live_per_mp_period ON public.billing_underlays USING btree (metering_point_id, underlay_year, underlay_month) WHERE ((metering_point_id IS NOT NULL) AND (underlay_year IS NOT NULL) AND (underlay_month IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text])))$q$,
-     $q$CREATE UNIQUE INDEX uq_billing_underlays_one_live_per_mp_period ON public.billing_underlays USING btree (metering_point_id, underlay_year, underlay_month, energy_direction, billing_period_start, billing_period_end) NULLS NOT DISTINCT WHERE ((metering_point_id IS NOT NULL) AND (underlay_year IS NOT NULL) AND (underlay_month IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text])))$q$,
-     'billing_underlays_company_segment_uidx'),
     ('uq_customer_contracts_one_live_per_customer_site',
      $q$CREATE UNIQUE INDEX uq_customer_contracts_one_live_per_customer_site ON public.customer_contracts USING btree (customer_id, site_id) WHERE ((site_id IS NOT NULL) AND (status = ANY (ARRAY['signed'::text, 'active'::text])))$q$,
      $q$CREATE UNIQUE INDEX uq_customer_contracts_one_live_per_customer_site ON public.customer_contracts USING btree (customer_id, site_id, COALESCE(NULLIF(lower(energy_direction), ''::text), 'consumption'::text)) WHERE ((site_id IS NOT NULL) AND (status = ANY (ARRAY['signed'::text, 'active'::text])))$q$,
      'customer_contracts_single_active_supply_direction_uidx'),
     ('outbound_requests_canonical_business_event_uidx',
      $q$CREATE UNIQUE INDEX outbound_requests_canonical_business_event_uidx ON public.outbound_requests USING btree (source_type, source_id, request_type, period_start, period_end, grid_owner_id) NULLS NOT DISTINCT WHERE ((source_type IS NOT NULL) AND (source_id IS NOT NULL) AND (request_type IS NOT NULL) AND (status <> 'cancelled'::text))$q$,
-     $q$CREATE UNIQUE INDEX outbound_requests_canonical_business_event_uidx ON public.outbound_requests USING btree (source_type, source_id, request_type, period_start, period_end, grid_owner_id) NULLS NOT DISTINCT WHERE ((source_type IS NOT NULL) AND (source_id IS NOT NULL) AND (request_type IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::text, 'failed'::text, 'syntax_rejected'::text, 'application_rejected'::text, 'functional_rejected'::text])))$q$,
+     $q$CREATE UNIQUE INDEX outbound_requests_canonical_business_event_uidx ON public.outbound_requests USING btree (source_type, source_id, request_type, period_start, period_end, grid_owner_id) NULLS NOT DISTINCT WHERE ((source_type IS NOT NULL) AND (source_id IS NOT NULL) AND (request_type IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::text, 'syntax_rejected'::text, 'application_rejected'::text, 'functional_rejected'::text])) AND (NOT ((status = 'failed'::text) AND ((((response_payload ->> 'inboundAckOutcome'::text) = 'negative'::text) OR ((sent_at IS NULL) AND (prepared_at IS NULL) AND (attempts_count = 0) AND (NOT (response_payload ? 'edielMessageId'::text)) AND (blocking_reasons <> '[]'::jsonb))) IS TRUE))))$q$,
      'ux_outbound_active_source_request')
   ) v(idx, prod, target, canonical) LOOP
     v_have := NULL;
@@ -300,6 +299,54 @@ BEGIN
   END LOOP;
 END $indexes$;
 
+-- Produktionen tillåter ett levande underlag per mätpunkt och månad. Mains delning av månaden
+-- (leverantörsbyte, ny prisversion) och skilda energiriktningar ska gå, men ingen dag får
+-- faktureras två gånger. Spärren gäller i alla miljöer: samma mätpunkt och energiriktning får
+-- inte ha överlappande levande underlag. Utan period gäller raden hela månaden. Slutdatumet är
+-- exklusivt (billing_period_end_exclusive). Två slags rader är undantagna:
+--   * avstämningens kredit och omdebitering av ett låst estimat avser med flit samma period
+--     som originalet och bokförs i en senare månad,
+--   * den låsta källprojektionen av ett blandat E66-svar kan inte prissättas (spärrad av
+--     mixed_e66_billing_projection_readiness_guard); fakturan byggs av ett daterat underlag.
+DO $underlays$
+DECLARE
+  c_period constant text := $q$CASE WHEN billing_period_start IS NOT NULL AND billing_period_end IS NOT NULL THEN daterange(billing_period_start, billing_period_end) WHEN underlay_year IS NOT NULL AND underlay_month IS NOT NULL THEN daterange(make_date(underlay_year, underlay_month, 1), (make_date(underlay_year, underlay_month, 1) + '1 mon'::interval)::date) END$q$;
+  c_live constant text := $q$status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text]) AND billing_block_reason IS DISTINCT FROM 'mixed_e66_multisource_pricing_unqualified'::text AND NOT (source_system = 'consumption_estimate_reconciliation'::text AND payload ? 'reconciliation_of'::text)$q$;
+  c_known constant text := $q$EXCLUDE USING gist (metering_point_id WITH =, energy_direction WITH =, (
+CASE
+    WHEN ((billing_period_start IS NOT NULL) AND (billing_period_end IS NOT NULL)) THEN daterange(billing_period_start, billing_period_end)
+    WHEN ((underlay_year IS NOT NULL) AND (underlay_month IS NOT NULL)) THEN daterange(make_date(underlay_year, underlay_month, 1), ((make_date(underlay_year, underlay_month, 1) + '1 mon'::interval))::date)
+    ELSE NULL::daterange
+END) WITH &&) WHERE (((status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text])) AND (billing_block_reason IS DISTINCT FROM 'mixed_e66_multisource_pricing_unqualified'::text) AND (NOT ((source_system = 'consumption_estimate_reconciliation'::text) AND (payload ? 'reconciliation_of'::text)))))$q$;
+  v_index text;
+  v_have text;
+  v_rows bigint;
+BEGIN
+  SELECT pg_catalog.pg_get_indexdef(i.indexrelid) INTO v_index FROM pg_catalog.pg_index i
+   WHERE i.indexrelid = to_regclass('public.uq_billing_underlays_one_live_per_mp_period');
+  IF v_index <> $q$CREATE UNIQUE INDEX uq_billing_underlays_one_live_per_mp_period ON public.billing_underlays USING btree (metering_point_id, underlay_year, underlay_month) WHERE ((metering_point_id IS NOT NULL) AND (underlay_year IS NOT NULL) AND (underlay_month IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'received'::text, 'validated'::text, 'exported'::text])))$q$ THEN
+    RAISE EXCEPTION 'prod_value_constraints_unexpected_definition: uq_billing_underlays_one_live_per_mp_period => %', v_index;
+  END IF;
+  SELECT pg_catalog.pg_get_constraintdef(c.oid) INTO v_have FROM pg_catalog.pg_constraint c
+   WHERE c.conrelid = 'public.billing_underlays'::regclass AND c.conname = 'billing_underlays_live_period_excl';
+  IF v_have IS NULL THEN
+    EXECUTE format('WITH live AS (SELECT id, metering_point_id, energy_direction, %s AS period FROM public.billing_underlays WHERE metering_point_id IS NOT NULL AND %s)
+      SELECT count(*) FROM live a JOIN live b ON a.id < b.id AND a.metering_point_id = b.metering_point_id
+        AND a.energy_direction = b.energy_direction AND a.period && b.period', c_period, c_live) INTO v_rows;
+    IF v_rows <> 0 THEN
+      RAISE EXCEPTION 'prod_value_constraints_data_violation: billing_underlays_live_period_excl: % överlappande par', v_rows;
+    END IF;
+    EXECUTE format('ALTER TABLE public.billing_underlays ADD CONSTRAINT billing_underlays_live_period_excl
+      EXCLUDE USING gist (metering_point_id WITH =, energy_direction WITH =, (%s) WITH &&) WHERE (%s)', c_period, c_live);
+    SELECT pg_catalog.pg_get_constraintdef(c.oid) INTO v_have FROM pg_catalog.pg_constraint c
+     WHERE c.conrelid = 'public.billing_underlays'::regclass AND c.conname = 'billing_underlays_live_period_excl';
+  END IF;
+  IF v_have IS DISTINCT FROM c_known THEN
+    RAISE EXCEPTION 'prod_value_constraints_unexpected_definition: billing_underlays_live_period_excl => %', v_have;
+  END IF;
+  IF v_index IS NOT NULL THEN DROP INDEX public.uq_billing_underlays_one_live_per_mp_period; END IF;
+END $underlays$;
+
 -- Produktionens äldre dubblett av ux_ediel_inbound_cases_message. Koden känner igen mains
 -- indexnamn när två körningar skapar samma ärende; med dubbletten kastas i stället ett fel.
 DO $case_unique$
@@ -319,7 +366,7 @@ BEGIN
 END $case_unique$;
 
 -- Byter exakt kända textavsnitt i en funktion. Källan måste vara den kända kroppen (md5 av
--- prosrc) eller redan ändrad; annars stoppas migreringen. Signatur, ägare och ACL behålls.
+-- prosrc) med exakt väntat antal förekomster, eller redan ändrad; annars stoppas migreringen. Signatur, ägare och ACL behålls.
 CREATE FUNCTION pg_temp.r443_patch_function(p_function text, p_md5 text, p_old text, p_new text, p_count integer) RETURNS void
 LANGUAGE plpgsql AS $f$
 DECLARE
@@ -328,8 +375,14 @@ DECLARE
 BEGIN
   IF v_oid IS NULL THEN RAISE EXCEPTION 'prod_value_constraints_function_missing: %', p_function; END IF;
   SELECT p.prosrc INTO v_src FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
-  IF md5(v_src) = p_md5 AND (length(v_src) - length(replace(v_src, p_old, ''))) / length(p_old) = p_count THEN
+  IF md5(v_src) = p_md5 THEN
+    IF (length(v_src) - length(replace(v_src, p_old, ''))) / length(p_old) <> p_count THEN
+      RAISE EXCEPTION 'prod_value_constraints_unexpected_function: % har inte % förekomster', p_function, p_count;
+    END IF;
     EXECUTE replace(pg_catalog.pg_get_functiondef(v_oid), p_old, p_new);
+    IF (SELECT p.prosrc FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) IS DISTINCT FROM replace(v_src, p_old, p_new) THEN
+      RAISE EXCEPTION 'prod_value_constraints_postcondition_failed: %', p_function;
+    END IF;
   ELSIF md5(replace(v_src, p_new, p_old)) <> p_md5 THEN
     RAISE EXCEPTION 'prod_value_constraints_unexpected_function: % %', p_function, md5(v_src);
   END IF;
@@ -339,7 +392,8 @@ END $f$;
 DO $triggers$
 BEGIN
   -- Utskick som skapas i SQL (begärd ändring Z09, periodmotorn) bär referenser i payload.
-  -- Kunden finns då i customer_id. Kundkopian granskas som förut när den finns.
+  -- Kunden finns då i customer_id och objektet i metering_point_id. Kundkopian granskas som
+  -- förut när den finns. Kravet på mottagaradress för manuell e-post gäller alltid.
   IF to_regprocedure('public.gridex_outbound_requests_guard()') IS NOT NULL THEN
     PERFORM pg_temp.r443_patch_function('public.gridex_outbound_requests_guard()', '005e6c81ac8c7bb5064700465a671c79', $o$  perform public.gridex_validate_outbound_payload(
     new.request_type,
@@ -356,6 +410,14 @@ $o$, $n$  if coalesce(new.payload, '{}'::jsonb) ? 'customer' then
     );
   elsif new.customer_id is null then
     raise exception 'Outbound request missing customer_id';
+  elsif new.request_type in ('supplier_switch', 'meter_values', 'billing_underlay') and new.metering_point_id is null then
+    raise exception 'Outbound request missing metering_point_id for request_type=%', new.request_type;
+  end if;
+  if new.channel_type = 'email_manual' and not exists (
+    select 1 from public.communication_routes r
+     where r.id = new.communication_route_id and nullif(btrim(r.target_email), '') is not null
+  ) then
+    raise exception 'Email route requires target_email';
   end if;
 $n$, 1);
   END IF;
@@ -385,24 +447,31 @@ $n$, 1);
 END $triggers$;
 
 -- 3. SQL-läsare som bara kände igen 'received'. 'accepted' och 'rejected' är mailmotorns
--- mottagna kvittens innan källkvittensen är bevisad.
+-- mottagna kvittens innan källkvittensen är bevisad. En avvisning är också ett svar: den
+-- stänger bevakningen av utebliven CONTRL och bevisar att originalet nådde mottagaren, så att
+-- det inte får sändas om som en förlorad överföring.
 DO $readers$
 BEGIN
   PERFORM pg_temp.r443_patch_function(
   'gridex_received_sources.assess_recovery_source_v1(uuid,uuid,uuid,uuid,uuid,uuid,text)', '128d23bbed7bc607a0cd3b1e4b1c3920',
   $o$(m.contrl_status='received') IS TRUE OR (m.aperak_status='received') IS TRUE$o$,
-  $n$(m.contrl_status IN ('received','accepted')) IS TRUE OR (m.aperak_status IN ('received','accepted')) IS TRUE$n$, 1);
+  $n$(m.contrl_status IN ('received','accepted','rejected','failed')) IS TRUE OR (m.aperak_status IN ('received','accepted','rejected','failed')) IS TRUE$n$, 1);
   PERFORM pg_temp.r443_patch_function(
   'public.ediel_consume_prodat_retry_authorization_v1(uuid,uuid,uuid,uuid,uuid,uuid)', 'c844032e15cd9710162df9c2fd8dd392',
   $o$(m.contrl_status='received') IS TRUE OR (m.aperak_status='received') IS TRUE$o$,
-  $n$(m.contrl_status IN ('received','accepted')) IS TRUE OR (m.aperak_status IN ('received','accepted')) IS TRUE$n$, 1);
+  $n$(m.contrl_status IN ('received','accepted','rejected','failed')) IS TRUE OR (m.aperak_status IN ('received','accepted','rejected','failed')) IS TRUE$n$, 1);
   PERFORM pg_temp.r443_patch_function(
   'public.ediel_project_accepted_source_state_v1(uuid,text,uuid,uuid,text)', 'e3d3fc5a15434ca849540210b1c8f7e6',
   $o$m.contrl_status IS DISTINCT FROM 'received' THEN$o$,
   $n$(m.contrl_status IN ('received','accepted','rejected')) IS NOT TRUE THEN$n$, 1);
   PERFORM pg_temp.r443_patch_function(
   'public.gridex_escalate_overdue_z01_responses(integer)', 'ad581980dde9d4d883c06ab130c4a85e',
-  $o$in ('received','sent')$o$, $n$in ('received','sent','accepted')$n$, 4);
+  $o$in ('received','sent')$o$, $n$in ('received','sent','accepted','rejected','failed')$n$, 4);
+  -- En importrad som överlappar ett levande underlag ska ge ett begripligt besked per rad.
+  PERFORM pg_temp.r443_patch_function(
+  'public.gridex_import_billing_underlays_v1(uuid,uuid,jsonb,jsonb)', '30f61ff5db074faef4568a4567539c65',
+  $o$'description', sqlerrm$o$,
+  $n$'description', case when sqlstate = '23P01' then 'Mätpunkten har redan ett levande underlag för hela eller delar av perioden. Raden importerades inte.' else sqlerrm end$n$, 1);
   -- Z09 om begärd ändring går via Edielrutten; 'smtp' är ingen kanaltyp i outbound_requests.
   PERFORM pg_temp.r443_patch_function(
   'public.ediel_originate_requested_change_before_scope_fence_v1(uuid,uuid,uuid,jsonb)', 'fd9823f60e0ef7d74baa1af9e924abb6',
