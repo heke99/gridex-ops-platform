@@ -47,6 +47,9 @@ function taskTypeLabel(value: string): string {
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
+   last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
+   last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
+   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning',
  }
  return labels[value] ?? 'Uppgift att följa upp'
 }
@@ -77,6 +80,16 @@ function priorityStyle(priority: string): string {
  }
 
  return 'bg-slate-100 text-slate-700 '
+}
+
+// Uppgifter om sistahandsleverans avslutas i ärendet, där steget och underlaget registreras.
+function lastResortCaseId(task: CustomerOperationTaskRow): string | null {
+ const id = task.task_type.startsWith('last_resort_') ? task.metadata?.lastResortCaseId : null
+ return typeof id === 'string' ? id : null
+}
+
+function LastResortCaseLink({ id }: { id: string | null }) {
+ return <Link href={`/admin/ediel/last-resort/${id}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna ärendet</Link>
 }
 
 function ActionButton({
@@ -446,7 +459,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
@@ -672,7 +685,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- {task.status !== 'done' ? (
+ {lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"
