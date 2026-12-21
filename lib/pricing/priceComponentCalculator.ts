@@ -117,7 +117,7 @@ function metadataBoolean(
   return metadata?.[key] === true;
 }
 
-function explicitMonthlyProrationEnabled(component: PriceComponent): boolean {
+export function explicitMonthlyProrationEnabled(component: PriceComponent): boolean {
   // A monthly fee is a full-period customer fee by default. Legacy rows can contain
   // periodization_mode = prorated_by_days/active_days even when the business rule is
   // still full month. Only prorate when the price component explicitly carries a

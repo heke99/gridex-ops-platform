@@ -241,6 +241,27 @@ describe("zero-energy period with a contracted monthly fee", () => {
   });
 });
 
+describe("a month billed in two parts (price change at the binding end)", () => {
+  it("charges the monthly fee once over both parts", async () => {
+    fixture.underlay.total_kwh = 1000;
+    const first = await preview();
+    fixture.underlay.payload = { monthly_fee_basis: { rule: "full_month_once", charged_in_period_from: "2026-08-31T22:00:00.000Z" } };
+    const later = await preview();
+    expect(first.totalExVat).toBeCloseTo(1099, 2);
+    // 1000 kWh x 1 SEK + 50 SEK markup, no monthly fee.
+    expect(later.status).toBe("success");
+    expect(later.totalExVat).toBeCloseTo(1050, 2);
+    expect([...first.lines, ...later.lines].filter((line) => line.lineType === "fixed_monthly_fee")).toHaveLength(1);
+  });
+
+  it("leaves other monthly charges on a marked part", async () => {
+    fixture.underlay.total_kwh = 1000;
+    fixture.underlay.payload = { monthly_fee_basis: { rule: "full_month_once", charged_in_period_from: "2026-08-31T22:00:00.000Z" } };
+    fixture.priceComponents = [monthlyFee, { ...monthlyFee, componentType: "green_energy_fee", name: "Grön el", amount: 10 }];
+    expect((await preview()).totalExVat).toBeCloseTo(1010, 2);
+  });
+});
+
 describe("persisting the price for a source-bound underlay", () => {
   beforeEach(() => {
     fixture.underlay.contract_price_snapshot_id = "unit-price-snapshot";

@@ -3,6 +3,7 @@ import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { isPriceArea } from "@/lib/pricing/types";
+import { isFullMonthFee, type MonthlyFeeBasis } from "@/lib/pricing/monthlyFee";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { normalizePricingUnitForComponent } from "@/lib/pricing/unitConversion";
 import { assertBillingPeriodOpen, getBillingPeriodLock } from "@/lib/billing/invoiceReadiness";
@@ -539,6 +540,50 @@ function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean) {
     const unit = normalizePricingUnitForComponent(component);
     return unit === "ore_per_kwh" || unit === "sek_per_kwh";
   });
+}
+
+type RenewalMonthlyFee = { amount: number; vatApplicable: boolean };
+
+/**
+ * The monthly fee of one price version and the version without it (and without the hidden zero
+ * invoice fee), so the energy rules can judge the rest. Null: the fees cannot be read as at most
+ * one ordinary monthly fee, or the frozen JSON and the stored rows disagree.
+ */
+function separateMonthlyFee(snapshot: JsonRecord): { fee: RenewalMonthlyFee | null; energyOnly: JsonRecord } | null {
+  const read = (components: unknown) => {
+    if (!Array.isArray(components)) return { fee: null, rest: components };
+    const fees: RenewalMonthlyFee[] = [];
+    const rest = components.filter((item) => {
+      const row = object(item);
+      const component = normalizePriceComponent(row);
+      if (component && isFullMonthFee(component) && component.amount >= 0 && (row.status === undefined || row.status === "active")) {
+        fees.push({ amount: component.amount, vatApplicable: component.vatApplicable !== false });
+        return false;
+      }
+      return !isCanonicalZeroInvoiceFeeOnly([item]);
+    });
+    return fees.length > 1 ? null : { fee: fees[0] ?? null, rest };
+  };
+  const json = object(snapshot.snapshot_json);
+  const parts = [["snapshot", snapshot], ["json", json]] as const;
+  const fees: Array<RenewalMonthlyFee | null> = [];
+  const copies = { snapshot: { ...snapshot } as JsonRecord, json: { ...json } as JsonRecord };
+  for (const [key, source] of parts) {
+    for (const field of ["price_components_snapshot", "price_components"]) {
+      if (!Array.isArray(source[field])) continue;
+      const separated = read(source[field]);
+      if (!separated) return null;
+      fees.push(separated.fee);
+      copies[key][field] = separated.rest;
+    }
+  }
+  if (fees.some((fee) => !sameMonthlyFee(fee, fees[0]))) return null;
+  return { fee: fees[0] ?? null, energyOnly: { ...copies.snapshot, snapshot_json: copies.json } };
+}
+
+function sameMonthlyFee(left: RenewalMonthlyFee | null, right: RenewalMonthlyFee | null): boolean {
+  const amount = left?.amount ?? 0;
+  return amount === (right?.amount ?? 0) && (amount === 0 || left?.vatApplicable === right?.vatApplicable);
 }
 
 function planPriceWindows(segment: { start: string; end: string }, snapshots: JsonRecord[]): PriceWindow[] | null {
@@ -1260,6 +1305,8 @@ async function generateBillingUnderlaysOnce(
       period: JsonRecord;
       contract: JsonRecord | null;
       priceTimeline: PriceTimeline | null;
+      /** Set on the later parts of a month whose monthly fee is charged on the first part. */
+      monthlyFeeBasis?: MonthlyFeeBasis;
     }> = [];
     for (const entry of overlappingPeriods) {
       if (entry.missingMarketEnd) {
@@ -1309,6 +1356,7 @@ async function generateBillingUnderlaysOnce(
           basisSha256: authority.basisSha256,
         };
       }
+      let monthlyFeeBasis: MonthlyFeeBasis | null = null;
       if (windows?.length === 1) {
         pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
         continue;
@@ -1318,15 +1366,28 @@ async function generateBillingUnderlaysOnce(
         .filter((row) => text(row.supply_period_id) === text(period.id))
         .filter((row) => clipMeteringRowToSegment(row, entry.start, entry.end) !== null);
       let blocker: string | null = null;
+      let feeAmount = 0;
       if (authorityHeld) {
         blocker = "billing_price_timeline_authority_required: Prisperiodens signerade underlag behöver granskas.";
       } else if (windows === null) {
         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
       } else if (windows.length > 1) {
         const verifiedTimeline = authority.kind === "ready" || renewalSuccessor;
-        if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
+        // Owner decision B2: one full monthly fee per month. A renewal that changes only the energy
+        // price keeps it on the first part; different fees are not decided and are held below.
+        const separated = renewalSuccessor ? windows.map(({ snapshot }) => snapshot && separateMonthlyFee(snapshot)) : [];
+        const feeParts = separated.every((part) => part !== null) ? separated : [];
+        const energySnapshots = feeParts.length ? feeParts.map((part) => part.energyOnly) : windows.map(({ snapshot }) => snapshot);
+        feeAmount = feeParts[0]?.fee?.amount ?? 0;
+        const changedFee = feeParts.findIndex((part) => !sameMonthlyFee(part.fee, feeParts[0].fee));
+        if (energySnapshots.some((snapshot) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
             text(contract?.energy_direction) !== "consumption") {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
+        } else if (changedFee > 0) {
+          const kronor = (part: { fee: RenewalMonthlyFee | null }) => `${String(part.fee?.amount ?? 0).replace(".", ",")} kr`;
+          blocker = `billing_price_version_monthly_fee_differs: Priset ändras ${stockholmCivilDate(windows[changedFee].start)}, mitt i månaden, ` +
+            `och månadsavgiften är ${kronor(feeParts[changedFee - 1])} före och ${kronor(feeParts[changedFee])} efter. ` +
+            "Vilken månadsavgift som gäller för månaden är inte bestämt. Perioden faktureras inte automatiskt och behöver granskas.";
         } else if (scopedValues.length === 0 ||
             scopedValues.some((row) => normalizeEnergyDirection(row) !== "consumption") ||
             windows.some((window) => {
@@ -1338,13 +1399,16 @@ async function generateBillingUnderlaysOnce(
           blocker = "billing_price_version_source_period_incomplete: Prisbytet behöver hela, verifierbara mätintervall på båda sidor om giltighetsdagen.";
         }
       }
+      if (!blocker && windows && feeAmount > 0) monthlyFeeBasis = { rule: "full_month_once", charged_in_period_from: windows[0].start };
       if (blocker) {
         for (const row of scopedValues) coveredValueIds.add(String(row.id));
         results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
           sourceRows: scopedValues.length, warnings: [blocker] });
         continue;
       }
-      for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline });
+      for (const [index, window] of (windows ?? []).entries()) {
+        pricedPeriods.push({ ...window, period, contract, priceTimeline, ...(monthlyFeeBasis && index > 0 ? { monthlyFeeBasis } : {}) });
+      }
     }
 
     for (const entry of pricedPeriods) {
@@ -1921,6 +1985,7 @@ async function generateBillingUnderlaysOnce(
           missing_values_count: coverage.missing,
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
+            ...(entry.monthlyFeeBasis ? { monthly_fee_basis: entry.monthlyFeeBasis } : {}),
             ...(productionInformation && energyDirection === "consumption"
               ? { production_information: productionInformation } : {}),
             billing_month: input.billingMonth,

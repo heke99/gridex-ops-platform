@@ -1,3 +1,4 @@
+import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
@@ -796,7 +797,9 @@ export async function calculatePricingPreviewForUnderlay(input: {
     underlay: chargeFinal ? { ...underlay, reconciliationOf: null } : underlay,
     components: energyComponentsOnly
       ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
-      : config.priceComponents,
+      : monthlyFeeChargedInEarlierPart(underlayRow.payload)
+        ? config.priceComponents.filter((row) => !isFullMonthFee(row))
+        : config.priceComponents,
     baseAmountExVat: sumNet(base.lines),
     spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
     portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,

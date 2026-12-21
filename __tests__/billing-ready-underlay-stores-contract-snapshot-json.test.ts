@@ -671,9 +671,49 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset')
   })
 
-  it('QB23: a renewal successor with a monthly fee keeps the straddling month under review', async () => {
-    seedRenewalSuccessor([{ ...zeroInvoiceFee, component_code: 'fixed_monthly_fee', component_type: 'fixed_monthly',
-      calculation_type: 'monthly', unit: 'sek_month', amount: 39, metadata: { lifecycle: 'monthly' } }])
+  // As a signed contract freezes it, and as the renewal lock writes it (migration 20261222820000).
+  const signedFee = (amount: number) => ({ name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'monthly_fee',
+    calculation_type: 'per_month', unit: 'sek_month', amount, status: 'active', vat_applicable: true })
+  const renewalFee = (amount: number) => ({ name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'fixed_monthly_fee',
+    calculation_type: 'fixed_monthly', unit: 'sek_month', amount, status: 'active', metadata: { lifecycle: 'per_month' } })
+
+  it('QB25: the same monthly fee before and after the binding end splits the month and is charged on the first part only', async () => {
+    const { original } = seedRenewalSuccessor([renewalFee(39)])
+    putFee(original, [signedFee(39), zeroInvoiceFee])
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    const commands = store?.args.p_commands as Array<{ underlay: Row }>
+    expect(commands.map(({ underlay }) => underlay.contract_price_snapshot_id)).toEqual([SNAP, laterPriceId])
+    expect(commands[0].underlay.payload).not.toHaveProperty('monthly_fee_basis')
+    expect(commands[1].underlay.payload).toMatchObject({ monthly_fee_basis: { rule: 'full_month_once', charged_in_period_from: meteringValue.period_start } })
+    // The frozen prices are stored unchanged.
+    expect(commands[0].underlay.pricing_snapshot).toStrictEqual(original.snapshot_json)
+  })
+
+  it.each([
+    ['49,5 kr före och 39 kr efter', [signedFee(49.5), zeroInvoiceFee], [renewalFee(39)]],
+    ['49 kr före och 0 kr efter', [signedFee(49), zeroInvoiceFee], [zeroInvoiceFee]],
+    ['0 kr före och 39 kr efter', [zeroInvoiceFee], [renewalFee(39)]],
+  ])('QB25: different monthly fees (%s) keep the month under review and say why', async (text, before, after) => {
+    const { original } = seedRenewalSuccessor(after)
+    putFee(original, before)
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
+    expect(result.results[0].warnings).toEqual([expect.stringMatching(/^billing_price_version_monthly_fee_differs: Priset ändras 2026-09-15/)])
+    expect(result.results[0].warnings[0]).toContain(text)
+    expect(rpcCalls.some(({ fn }) => fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+  })
+
+  it.each([
+    ['a fee per site', { ...signedFee(39), unit: 'sek_site_month' }],
+    ['another period fee', { ...signedFee(39), component_code: 'green_fee', component_type: 'green_energy_fee' }],
+    ['a second monthly fee', signedFee(39)],
+  ])('QB25: %s beside the monthly fee keeps the general period-fee review', async (_label, extra) => {
+    const { original } = seedRenewalSuccessor([renewalFee(39)])
+    putFee(original, [signedFee(39), extra])
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
     expect(result).toMatchObject({ readyForPricing: 0, needsReview: 1 })
