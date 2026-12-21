@@ -111,7 +111,7 @@ end
 $function$
 $q$, NULL, $q$fn:public.canonical_authenticated_tenant_context(p_selected_company_id uuid)$q$]::text[],
     ARRAY[$q$fgr$q$, $q$public$q$, $q$public.canonical_authenticated_tenant_context(uuid)$q$, $q$$q$, $q$e24b146746f907fa2bb7d414f19f990e$q$, $q$e24b146746f907fa2bb7d414f19f990e$q$, $q$any$q$, NULL, $q$authenticated:EXECUTE,service_role:EXECUTE$q$, NULL, $q$fgr:public.canonical_authenticated_tenant_context(uuid)$q$]::text[],
-    ARRAY[$q$fn$q$, $q$public$q$, $q$public.canonical_transition_ediel_production(uuid,text,bigint,uuid,uuid,uuid,text,uuid,text)$q$, $q$$q$, $q$d76b5f5981726911af5b0ffbbf12d4c4$q$, $q$d76b5f5981726911af5b0ffbbf12d4c4$q$, $q$exact$q$, $q$ad100b60cfdb7be8a4966f5dc15e8e7a$q$, $q$CREATE OR REPLACE FUNCTION public.canonical_transition_ediel_production(p_company_id uuid, p_target_state text, p_expected_state_version bigint, p_configuration_snapshot_id uuid, p_readiness_check_id uuid, p_dry_run_id uuid, p_reason text, p_actor_user_id uuid, p_idempotency_key text)
+    ARRAY[$q$fn$q$, $q$public$q$, $q$public.canonical_transition_ediel_production(uuid,text,bigint,uuid,uuid,uuid,text,uuid,text)$q$, $q$$q$, $q$04eb49aa10015525356dd79042282a8c$q$, $q$d76b5f5981726911af5b0ffbbf12d4c4$q$, $q$exact$q$, $q$ad100b60cfdb7be8a4966f5dc15e8e7a$q$, $q$CREATE OR REPLACE FUNCTION public.canonical_transition_ediel_production(p_company_id uuid, p_target_state text, p_expected_state_version bigint, p_configuration_snapshot_id uuid, p_readiness_check_id uuid, p_dry_run_id uuid, p_reason text, p_actor_user_id uuid, p_idempotency_key text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER

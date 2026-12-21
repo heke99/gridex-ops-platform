@@ -572,6 +572,6 @@
     "20261221400100_prod_schema_convergence_grants.sql": "176ceceff050c5fbf55915bf435b3b052803e21cea031dd59d1488e4ad42e64a",
     "20261221400200_prod_schema_convergence_constraints.sql": "229451f47ba2b67c2b0c2a441d6bfc07308f9d9d17c52577e87b356c21feabee",
     "20261221400300_prod_schema_convergence_columns.sql": "a4612c7d54183f3f75140827e178b26b6839f513abd426f7ebc23ab2b8071321",
-    "20261221400400_prod_schema_convergence_functions.sql": "968b8c175369c0d0c820894c2a329110a1ee727b13f06fd8d312acfce0c474a8"
+    "20261221400400_prod_schema_convergence_functions.sql": "98e172515b731fb61a4b23f139135ffaecee33cbbe8b2777e0669e8a31ec0965"
   }
 }
