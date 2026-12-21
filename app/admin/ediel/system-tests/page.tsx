@@ -1,16 +1,18 @@
+import { tenantDb } from "@/lib/supabase/tenantDb";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
-import { listEdielMessages, listEdielTestRuns } from "@/lib/ediel/db";
+import { listEdielMessages, listEdielMessagesByIds, listEdielTestRuns } from "@/lib/ediel/db";
 import { getOperationalCompanyScope } from "@/lib/tenant/scope";
 import {
   getEdielSystemTestRuntimeContext,
   type EdielSystemTestRuntimeContext,
 } from "@/lib/ediel/systemTestSettings";
 import {
-  evaluateEdielTgtRun,
+  evaluateRunOverview,
+  hasVerifiedPass,
   getEdielTgtTestCases,
   type EdielTgtTestCaseDefinition,
 } from "@/lib/ediel/testing/tgtRegistry";
@@ -26,7 +28,7 @@ export const dynamic = "force-dynamic";
 
 type Tone = "emerald" | "amber" | "red" | "slate" | "blue";
 type TestRunList = Awaited<ReturnType<typeof listEdielTestRuns>>;
-type MessageList = Awaited<ReturnType<typeof listEdielMessages>>;
+type RunOverview = Awaited<ReturnType<typeof evaluateRunOverview>>;
 type CompanyOption = {
   id: string;
   name: string | null;
@@ -321,14 +323,6 @@ function normalizeStatus(value: string | undefined): FilterStatus {
   return "all";
 }
 
-function statusTone(status: string | null | undefined): Tone {
-  if (status === "passed") return "emerald";
-  if (status === "failed") return "red";
-  if (status === "running" || status === "draft") return "amber";
-  if (status === "not_started") return "slate";
-  return "slate";
-}
-
 function runsForCase(testCase: EdielTgtTestCaseDefinition, runs: TestRunList) {
   return runs.filter(
     (run) =>
@@ -353,12 +347,12 @@ function latestRunForCase(
 function detailedStatusForEvaluation(
   testCase: EdielTgtTestCaseDefinition,
   activeRuns: TestRunList,
-  messages?: MessageList,
+  overview?: RunOverview,
 ): { key: FilterStatus; label: string; tone: Tone } {
   const runs = runsForCase(testCase, activeRuns);
   if (runs.length === 0)
     return { key: "not_started", label: "Inte påbörjad", tone: "slate" };
-  if (runs.some((run) => run.status === "passed"))
+  if (testCase.suite !== "PRODAT" && runs.some((run) => run.status === "passed"))
     return { key: "passed", label: "Klar", tone: "emerald" };
 
   const latestRun = latestRunForCase(testCase, activeRuns);
@@ -366,12 +360,12 @@ function detailedStatusForEvaluation(
     return { key: "not_started", label: "Inte påbörjad", tone: "slate" };
   if (latestRun.status === "failed")
     return { key: "failed", label: "Fel", tone: "red" };
-  if (!messages) return { key: "running", label: "Pågår", tone: "amber" };
+  const evaluation = overview?.get(latestRun.id);
+  if (!evaluation) return { key: "running", label: "Pågår", tone: "amber" };
 
-  const evaluation = evaluateEdielTgtRun(latestRun, messages);
   if (evaluation.computedStatus === "failed" || evaluation.hasMismatch)
     return { key: "blocked", label: "Blockerad", tone: "red" };
-  if (evaluation.computedStatus === "passed")
+  if (hasVerifiedPass(latestRun, overview))
     return { key: "passed", label: "Klar", tone: "emerald" };
 
   const missing = evaluation.matches.find(
@@ -400,9 +394,9 @@ function detailedStatusForEvaluation(
 function statusForCase(
   testCase: EdielTgtTestCaseDefinition,
   activeRuns: TestRunList,
-  messages?: MessageList,
+  overview?: RunOverview,
 ): { key: FilterStatus; label: string; tone: Tone } {
-  return detailedStatusForEvaluation(testCase, activeRuns, messages);
+  return detailedStatusForEvaluation(testCase, activeRuns, overview);
 }
 
 function testDirectionLabel(testCase: EdielTgtTestCaseDefinition): string {
@@ -715,15 +709,15 @@ function StartRunForm({
 function TestCard({
   testCase,
   activeRuns,
-  messages,
+  overview,
   companyId,
 }: {
   testCase: EdielTgtTestCaseDefinition;
   activeRuns: TestRunList;
-  messages: MessageList;
+  overview: RunOverview;
   companyId: string | null;
 }) {
-  const status = statusForCase(testCase, activeRuns, messages);
+  const status = statusForCase(testCase, activeRuns, overview);
   const caseRuns = runsForCase(testCase, activeRuns);
   const activeCount = caseRuns.filter(
     (run) => run.status === "running" || run.status === "draft",
@@ -1055,18 +1049,18 @@ function SimpleCompanySetupPanel({
 function ProgressSummary({
   cases,
   runs,
-  messages,
+  overview,
 }: {
   cases: EdielTgtTestCaseDefinition[];
   runs: TestRunList;
-  messages: MessageList;
+  overview: RunOverview;
 }) {
   const total = cases.length;
   const passed = cases.filter(
-    (testCase) => statusForCase(testCase, runs, messages).key === "passed",
+    (testCase) => statusForCase(testCase, runs, overview).key === "passed",
   ).length;
   const failed = cases.filter(
-    (testCase) => statusForCase(testCase, runs, messages).key === "failed",
+    (testCase) => statusForCase(testCase, runs, overview).key === "failed",
   ).length;
   const running = cases.filter((testCase) =>
     [
@@ -1076,7 +1070,7 @@ function ProgressSummary({
       "waiting_aperak",
       "waiting_utilts_err",
       "blocked",
-    ].includes(statusForCase(testCase, runs, messages).key),
+    ].includes(statusForCase(testCase, runs, overview).key),
   ).length;
   const notStarted = Math.max(0, total - passed - failed - running);
   const percent = total > 0 ? Math.round((passed / total) * 100) : 0;
@@ -1206,14 +1200,15 @@ export default async function EdielSystemTestsPage({
   const direction = normalizeDirection(query.direction);
   const status = normalizeStatus(query.status);
 
-  const [testRuns, messages] = await Promise.all([
+  const [testRuns, recent] = await Promise.all([
     selectedCompanyId
       ? listEdielTestRuns({ scope: 'tenant', companyId: selectedCompanyId }).catch(() => [])
       : Promise.resolve([]),
-    listEdielMessages({ companyId: selectedCompanyId, limit: 300 }).catch(
-      () => [],
-    ),
+    selectedCompanyId
+      ? listEdielMessages({ companyId: selectedCompanyId, limit: 300 }).catch(() => [])
+      : Promise.resolve([]),
   ]);
+  const overview = await evaluateRunOverview(selectedCompanyId, testRuns, recent, { tenantDb, listEdielMessagesByIds });
   const testRunsForCards = testRuns as TestRunList;
 
   const allCore = getEdielTgtTestCases().filter(
@@ -1231,15 +1226,13 @@ export default async function EdielSystemTestsPage({
     .filter(
       (testCase) =>
         status === "all" ||
-        statusForCase(testCase, testRuns, messages).key === status,
+        statusForCase(testCase, testRuns, overview).key === status,
     )
     .sort(compareCase);
 
-  const evaluations = testRuns
-    .filter((run) => run.status !== "cancelled")
-    .map((run) => evaluateEdielTgtRun(run, messages));
+  const evaluations = Array.from(overview.values());
   const allPassed = evaluations.filter(
-    (evaluation) => evaluation.computedStatus === "passed",
+    (evaluation) => hasVerifiedPass(evaluation.testRun, overview),
   ).length;
   const allFailed = evaluations.filter(
     (evaluation) => evaluation.computedStatus === "failed",
@@ -1313,7 +1306,7 @@ export default async function EdielSystemTestsPage({
               key={testCase.testCaseCode}
               testCase={testCase}
               activeRuns={testRunsForCards}
-              messages={messages}
+              overview={overview}
               companyId={selectedCompanyId}
             />
           ))}
@@ -1448,7 +1441,7 @@ export default async function EdielSystemTestsPage({
       <ProgressSummary
         cases={filteredCases}
         runs={testRuns}
-        messages={messages}
+        overview={overview}
       />
 
       {filteredCases.length === 0 ? (
@@ -1477,7 +1470,7 @@ export default async function EdielSystemTestsPage({
                   key={`${testCase.suite}-${testCase.roleCode}-${testCase.testCaseCode}`}
                   testCase={testCase}
                   activeRuns={testRunsForCards}
-                  messages={messages}
+                  overview={overview}
                   companyId={selectedCompanyId}
                 />
               ))}
