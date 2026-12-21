@@ -203,6 +203,7 @@ class Query implements PromiseLike<Result> {
     this.filters.push({ sql: `t.${quoteIdent(column)}::text = ANY(ARRAY(SELECT jsonb_array_elements_text($?::jsonb)))`, value: JSON.stringify(values.map(String)) })
     return this
   }
+  lt(column: string, value: string) { this.filters.push({ sql: `t.${quoteIdent(column)} < $?`, value }); return this }
   is(column: string, value: null) { assert.equal(value, null); this.filters.push({ sql: `t.${quoteIdent(column)} IS NULL` }); return this }
   order(column: string, options: { ascending?: boolean } = {}) { this.orders.push(`t.${quoteIdent(column)} ${options.ascending === false ? 'DESC' : 'ASC'}`); return this }
   limit(count: number) { this.max = count; return this }

@@ -64,7 +64,8 @@ function ApplicationDetails({ application }: { application: MatchReviewApplicati
     <dl className="mt-2 grid gap-2 sm:grid-cols-2">
       <Detail label="Namn" value={application.name} />
       <Detail label="Kundtyp" value={customerTypeLabel(application.customerType)} />
-      <Detail label={application.orgNumber ? 'Organisationsnummer' : 'Personnummer'} value={application.orgNumber ?? application.maskedPersonalNumber} />
+      {application.maskedPersonalNumber || !application.orgNumber ? <Detail label="Personnummer" value={application.maskedPersonalNumber} /> : null}
+      {application.orgNumber ? <Detail label="Organisationsnummer" value={application.orgNumber} /> : null}
       <Detail label="E-post" value={application.email} />
       <Detail label="Telefon" value={application.phone} />
       <Detail label="Adress" value={application.address} />
@@ -108,6 +109,23 @@ function ReasonField({ id }: { id: string }) {
   )
 }
 
+/** The decision is saved but the application is not finished: submits the same decision again. */
+function FinishForm({ reviewCase, companyId }: { reviewCase: OpenMatchReviewCase; companyId: string }) {
+  const { unfinished } = reviewCase
+  if (!unfinished) return null
+  return (
+    <form action={decideCustomerMatchReviewAction}>
+      <input type="hidden" name="companyId" value={companyId} />
+      <input type="hidden" name="caseId" value={reviewCase.id} />
+      <input type="hidden" name="decision" value={unfinished.decision} />
+      <input type="hidden" name="selectedCustomerId" value={unfinished.selectedCustomerId ?? ''} />
+      <input type="hidden" name="identityVerified" value={unfinished.decision === 'link_customer' ? 'yes' : ''} />
+      <input type="hidden" name="reason" value={unfinished.reason} />
+      <button className="mt-3 rounded-xl bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900">Slutför ansökan</button>
+    </form>
+  )
+}
+
 function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewCase; companyId: string }) {
   const selectable = reviewCase.candidates.filter((candidate) => !candidate.merged)
   const hidden = (decision: string) => (
@@ -119,6 +137,9 @@ function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewC
   )
   return (
     <div className="mt-4 grid gap-3 lg:grid-cols-3">
+      {reviewCase.rejectOnly ? (
+        <p className="text-sm text-slate-700 lg:col-span-2">Ansökan är redan avslutad under Webbansökningar. Avvisa den här för att stänga kontrollen.</p>
+      ) : (<>
       <details className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
         <summary className="cursor-pointer font-semibold">Koppla till befintlig kund</summary>
         {selectable.length ? (
@@ -154,6 +175,7 @@ function DecisionForms({ reviewCase, companyId }: { reviewCase: OpenMatchReviewC
           <button className="mt-3 rounded-xl bg-sky-800 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-900">Skapa ny kund</button>
         </form>
       </details>
+      </>)}
       <details className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-950">
         <summary className="cursor-pointer font-semibold">Avvisa</summary>
         <form action={decideCustomerMatchReviewAction} className="mt-3">
@@ -225,7 +247,12 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
                   </div>
                 </section>
               </div>
-              {!reviewCase.decidable ? (
+              {reviewCase.unfinished ? (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p>Beslutet är sparat, men ansökan är inte slutförd.{canDecide ? '' : ' Någon med behörighet behöver slutföra den.'}</p>
+                  {canDecide ? <FinishForm reviewCase={reviewCase} companyId={companyId} /> : null}
+                </div>
+              ) : !reviewCase.decidable ? (
                 <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Ansökan kan inte avgöras här. Kontrollera den under Webbansökningar.</p>
               ) : canDecide ? (
                 <DecisionForms reviewCase={reviewCase} companyId={companyId} />

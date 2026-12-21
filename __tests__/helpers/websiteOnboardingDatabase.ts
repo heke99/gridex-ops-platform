@@ -14,6 +14,9 @@ export const RESOLVER_MIGRATION = '20261222450000_customer_match_review_company_
 export const LEGAL_IDENTITY_MIGRATION = '20261222451000_onboarding_core_legal_identity_match.sql'
 export const KEEP_CUSTOMER_MIGRATION = '20261222830000_public_application_keeps_existing_customer.sql'
 
+export const AMBIGUOUS_CASE_MIGRATION = '20261222831000_website_ambiguous_match_opens_review_case.sql'
+export const WEBSITE_DECISION_MIGRATION = '20261222832000_customer_match_review_website_decision.sql'
+
 export const WEBSITE_OFFER = {
   id: '00000000-0000-4000-8000-00000000f001',
   reference: 'OFFER-WEB-1',
@@ -25,10 +28,10 @@ export const WEBSITE_OFFER = {
   legalBundleVersion: '00000000-0000-4000-8000-00000000f007',
 }
 
-const TABLES = ['website_customer_applications', 'customer_contracts', 'contract_price_snapshots', 'customer_onboarding_legal_snapshots']
+const TABLES = ['website_customer_applications', 'customer_contracts', 'contract_price_snapshots', 'customer_onboarding_legal_snapshots', 'integration_api_clients']
 
 export async function createWebsiteOnboardingDatabase(laterMigrations: string[]): Promise<PGlite> {
-  const db = await createMatchReviewDatabase({ laterMigrations: [RESOLVER_MIGRATION, LEGAL_IDENTITY_MIGRATION, ...laterMigrations] })
+  const db = await createMatchReviewDatabase({ laterMigrations: [RESOLVER_MIGRATION, LEGAL_IDENTITY_MIGRATION] })
   const schema = fs.readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
   for (const table of TABLES) {
     const ddl = schema.match(new RegExp(String.raw`CREATE TABLE public\.${table} \(.*?\n\);`, 's'))
@@ -46,7 +49,18 @@ CREATE TABLE public.canonical_public_contract_offers_v (
   id uuid, company_id uuid, canonical_offer_reference text, contract_product_id uuid, contract_product_version_id uuid,
   contract_publication_version_id uuid, legal_bundle_version_id uuid, publication_status text, lifecycle_status text,
   is_public boolean, website_enabled boolean, website_cta_enabled boolean, valid_from date, valid_to date);`)
+  for (const file of laterMigrations) await db.exec(fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', file), 'utf8'))
   return db
+}
+
+/** An organisationsnummer with a valid check digit from a range no company uses. */
+export function syntheticOrgNumber(serial: number): string {
+  const digits = `599999${String(serial).padStart(3, '0')}`
+  const sum = [...digits].reduce((total, digit, index) => {
+    const product = Number(digit) * (index % 2 === 0 ? 2 : 1)
+    return total + (product > 9 ? product - 9 : product)
+  }, 0)
+  return `${digits}${(10 - (sum % 10)) % 10}`
 }
 
 export async function publishWebsiteOffer(db: PGlite, companyId: string) {

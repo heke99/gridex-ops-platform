@@ -387,14 +387,19 @@ async function readCompanyOwnedRows<T>(
 // operator decision (gridex_decide_customer_match_review_case_v1) it points at the
 // operation task like any created application. The case stays reachable through
 // the intake's onboarding operation (channel external_contract, idempotency key
-// external_contract:<intake id>), each step bound to the intake's company.
+// external_contract:<intake id>), each step bound to the intake's company. The
+// case of a website application (channel website, key website:<application id>)
+// is found the same way.
+const reviewOperationChannel = (row: WebsiteApplicationAdminRow) => (row.source_table === "external_contract_intakes" ? "external_contract" : "website");
+
 async function attachMatchReviewCases(rows: WebsiteApplicationAdminRow[]): Promise<WebsiteApplicationAdminRow[]> {
-  const pending = rows.filter((row) => row.source_table === "external_contract_intakes" && !row.customer_match_review_case_id);
+  const pending = rows.filter((row) => !row.customer_match_review_case_id);
   const companies = [...new Set(pending.map((row) => row.company_id))];
-  const operations = await readCompanyOwnedRows<{ id: string; company_id: string; idempotency_key: string }>(
-    "customer_onboarding_operations", "id,company_id,idempotency_key", "idempotency_key",
-    [...new Set(pending.map((row) => `external_contract:${row.id}`))], companies, { channel: "external_contract" },
-  );
+  const operations = (await Promise.all((["external_contract", "website"] as const).map((channel) =>
+    readCompanyOwnedRows<{ id: string; company_id: string; idempotency_key: string }>(
+      "customer_onboarding_operations", "id,company_id,idempotency_key", "idempotency_key",
+      [...new Set(pending.filter((row) => reviewOperationChannel(row) === channel).map((row) => `${channel}:${row.id}`))], companies, { channel },
+    )))).flat();
   if (!operations.length) return rows;
   const cases = await readCompanyOwnedRows<{ id: string; company_id: string; onboarding_operation_id: string }>(
     "customer_match_review_cases", "id,company_id,onboarding_operation_id", "onboarding_operation_id",
@@ -403,8 +408,8 @@ async function attachMatchReviewCases(rows: WebsiteApplicationAdminRow[]): Promi
   const operationByKey = new Map(operations.map((operation) => [`${operation.company_id}:${operation.idempotency_key}`, operation.id]));
   const caseByOperation = new Map(cases.map((reviewCase) => [`${reviewCase.company_id}:${reviewCase.onboarding_operation_id}`, reviewCase.id]));
   return rows.map((row) => {
-    if (row.source_table !== "external_contract_intakes" || row.customer_match_review_case_id) return row;
-    const operationId = operationByKey.get(`${row.company_id}:external_contract:${row.id}`);
+    if (row.customer_match_review_case_id) return row;
+    const operationId = operationByKey.get(`${row.company_id}:${reviewOperationChannel(row)}:${row.id}`);
     const caseId = operationId ? caseByOperation.get(`${row.company_id}:${operationId}`) : undefined;
     return caseId ? { ...row, customer_match_review_case_id: caseId } : row;
   });
@@ -499,9 +504,9 @@ async function listLegacyWebsiteApplications(
     if (missingSchema(error)) return [];
     throw error;
   }
-  return ((data ?? []) as Array<Record<string, unknown>>).map(
+  return attachMatchReviewCases(((data ?? []) as Array<Record<string, unknown>>).map(
     mapWebsiteCustomerApplicationRow,
-  );
+  ));
 }
 
 type WebsiteApplicationWorkRow = WebsiteApplicationWorkMetadata & {

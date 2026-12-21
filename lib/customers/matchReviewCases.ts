@@ -3,13 +3,17 @@ import type { PermissionRequirement } from '@/lib/admin/accessModel'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { finishReviewedWebsiteApplication, isWebsiteApplicationUnfinished, loadReviewedWebsiteSubmission } from '@/lib/website/customerApplicationReview'
 
 /**
- * Operator decisions on customer match review cases (a public contract form whose
- * personnummer or organisationsnummer already belongs to a customer). The public
- * intake never links automatically (matching_policy create_only); a person decides
- * here, and the decision re-runs the stored onboarding command in the database
- * (gridex_decide_customer_match_review_case_v1, migration 20261222120000).
+ * Operator decisions on customer match review cases: a public contract form whose
+ * personnummer or organisationsnummer already belongs to a customer (it never
+ * links automatically), or a website application that matches several customers.
+ * A person decides here, and the decision re-runs the stored onboarding command in
+ * the database (gridex_decide_customer_match_review_case_v1, 20261222120000, and
+ * gridex_decide_website_customer_match_review_case_v1, 20261222832000). A website
+ * application is then finished like any other: signature, portal identity and
+ * continuation job (lib/website/customerApplicationReview.ts).
  *
  * Linking attaches a new application, site and contract to an existing customer.
  * It carries the same weight as a customer merge, so it uses the same permission
@@ -50,6 +54,11 @@ const ERROR_MESSAGES = {
     'Det finns redan en kund med samma personnummer eller organisationsnummer. Koppla ansökan till den kunden, eller rätta uppgifterna på den befintliga kunden först.',
   facility_id_owned_by_another_customer: 'Anläggningen i ansökan tillhör redan en annan kund. Kontrollera anläggningen innan du fortsätter.',
   metering_point_owned_by_another_customer: 'Mätpunkten i ansökan tillhör redan en annan kund. Kontrollera mätpunkten innan du fortsätter.',
+  website_quote_offer_no_longer_available: 'Erbjudandet i ansökan är inte längre publicerat, så ansökan kan inte slutföras. Publicera erbjudandet igen eller avvisa ansökan.',
+  website_quote_not_active: 'Prisofferten i ansökan gäller inte längre, så ansökan kan inte slutföras. Avvisa ansökan och be kunden ansöka igen.',
+  website_application_submission_missing: 'Uppgifter som behövs för att slutföra ansökan saknas. Ingenting ändrades.',
+  website_application_not_finished: 'Beslutet är sparat, men ansökan kunde inte slutföras. Orsaken står på ansökan under Webbansökningar. Välj Slutför ansökan för att försöka igen.',
+  website_application_in_progress: 'Ansökan slutförs redan. Vänta några minuter och ladda om sidan.',
   customer_match_review_rerun_not_committed: 'Ansökan kunde inte slutföras och ingenting ändrades. Försök igen.',
   unsupported_match_review_decision: 'Välj ett av besluten.',
   invalid_match_review_reference: 'Ärendet hittades inte i ert bolag.',
@@ -72,6 +81,8 @@ export class CustomerMatchReviewError extends Error {
   }
 }
 
+export type MatchReviewSource = 'external_contract' | 'website'
+
 export type CustomerMatchReviewDecisionInput = {
   companyId: string
   caseId: string
@@ -87,8 +98,10 @@ export type CustomerMatchReviewDecisionOutcome = {
   decision: CustomerMatchReviewDecision
   caseStatus: 'resolved' | 'rejected'
   replayed: boolean
-  intakeId: string
-  intakeStatus: string
+  source: MatchReviewSource
+  /** The public contract intake or the website application, depending on source. */
+  sourceId: string
+  sourceStatus: string
   operationId: string
   customerId: string | null
   customerNumber: string | null
@@ -116,12 +129,14 @@ function refusal(error: unknown): CustomerMatchReviewError | null {
   return isCustomerMatchReviewErrorCode(message) ? new CustomerMatchReviewError(message, error) : null
 }
 
-function parseOutcome(data: unknown, input: { caseId: string; decision: CustomerMatchReviewDecision }): CustomerMatchReviewDecisionOutcome {
+function parseOutcome(data: unknown, input: { caseId: string; decision: CustomerMatchReviewDecision; source: MatchReviewSource }): CustomerMatchReviewDecisionOutcome {
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null
   const expectedStatus = input.decision === 'reject' ? 'rejected' : 'resolved'
+  const sourceId = input.source === 'website' ? row?.website_application_id : row?.intake_id
+  const sourceStatus = input.source === 'website' ? row?.website_application_status : row?.intake_status
   if (
     !row || row.ok !== true || row.case_id !== input.caseId || row.decision !== input.decision ||
-    row.case_status !== expectedStatus || !isUuid(row.intake_id) || !isUuid(row.operation_id) ||
+    row.case_status !== expectedStatus || !isUuid(sourceId) || !isUuid(row.operation_id) ||
     (input.decision !== 'reject' && !isUuid(row.customer_id))
   ) {
     throw new CustomerMatchReviewError('customer_match_review_rerun_not_committed', data)
@@ -131,8 +146,9 @@ function parseOutcome(data: unknown, input: { caseId: string; decision: Customer
     decision: input.decision,
     caseStatus: expectedStatus,
     replayed: row.replayed === true,
-    intakeId: row.intake_id,
-    intakeStatus: String(row.intake_status ?? ''),
+    source: input.source,
+    sourceId,
+    sourceStatus: String(sourceStatus ?? ''),
     operationId: row.operation_id,
     customerId: isUuid(row.customer_id) ? row.customer_id : null,
     customerNumber: text(row.customer_number),
@@ -140,6 +156,18 @@ function parseOutcome(data: unknown, input: { caseId: string; decision: Customer
     applicationId: isUuid(row.application_id) ? row.application_id : null,
     taskId: isUuid(row.task_id) ? row.task_id : null,
   }
+}
+
+/** Where the case comes from; an unknown case is left to the database to refuse. */
+async function caseOperation(companyId: string, caseId: string): Promise<{ id: string; channel: string; source_record_id: string | null } | null> {
+  const reviewCase = await tenantSelect(companyId, 'customer_match_review_cases', 'onboarding_operation_id').eq('id', caseId).maybeSingle()
+  if (reviewCase.error) throw reviewCase.error
+  const operationId = (reviewCase.data as unknown as { onboarding_operation_id: string } | null)?.onboarding_operation_id
+  if (!operationId) return null
+  const operation = await tenantSelect(companyId, 'customer_onboarding_operations', 'id,channel,source_record_id:command_snapshot->application->>source_record_id')
+    .eq('id', operationId).maybeSingle()
+  if (operation.error) throw operation.error
+  return operation.data as unknown as { id: string; channel: string; source_record_id: string | null } | null
 }
 
 /**
@@ -156,6 +184,10 @@ function parseOutcome(data: unknown, input: { caseId: string; decision: Customer
  * resolver's entry inside the transaction). If the entry cannot be written the
  * call throws, and resubmitting the same decision records it without repeating
  * the change.
+ *
+ * A website application is finished after that. If this fails the decision
+ * stands, the call throws website_application_not_finished, and the same
+ * decision can be submitted again to finish it.
  */
 export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDecisionInput): Promise<CustomerMatchReviewDecisionOutcome> {
   if (!isUuid(input.companyId) || !isUuid(input.caseId) || !isUuid(input.actorUserId)) {
@@ -174,7 +206,16 @@ export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDe
     selectedCustomerId = input.selectedCustomerId
   }
 
-  const { data, error } = await supabaseService.rpc('gridex_decide_customer_match_review_case_v1', {
+  const operation = await caseOperation(input.companyId, input.caseId)
+  const source: MatchReviewSource = operation?.channel === 'website' ? 'website' : 'external_contract'
+  // Read first: without the stored submission the application could not be finished.
+  const submission = source === 'website' && decision !== 'reject' && operation && isUuid(operation.source_record_id)
+    ? await loadReviewedWebsiteSubmission({ companyId: input.companyId, applicationId: operation.source_record_id, operationId: operation.id })
+    : null
+  if (source === 'website' && decision !== 'reject' && !submission) throw new CustomerMatchReviewError('website_application_submission_missing')
+
+  const rpc = source === 'website' ? 'gridex_decide_website_customer_match_review_case_v1' : 'gridex_decide_customer_match_review_case_v1'
+  const { data, error } = await supabaseService.rpc(rpc, {
     p_company_id: input.companyId,
     p_case_id: input.caseId,
     p_decision: decision,
@@ -184,7 +225,7 @@ export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDe
     p_identity_verified: decision === 'link_customer' && input.identityVerified,
   })
   if (error) throw refusal(error) ?? error
-  const outcome = parseOutcome(data, { caseId: input.caseId, decision })
+  const outcome = parseOutcome(data, { caseId: input.caseId, decision, source })
 
   await logAdminActionAndUsage({
     companyId: input.companyId,
@@ -198,7 +239,7 @@ export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDe
       decision,
       case_status: outcome.caseStatus,
       customer_id: outcome.customerId,
-      intake_status: outcome.intakeStatus,
+      ...(source === 'website' ? { website_application_status: outcome.sourceStatus } : { intake_status: outcome.sourceStatus }),
     },
     metadata: {
       decision,
@@ -206,18 +247,24 @@ export async function decideCustomerMatchReviewCase(input: CustomerMatchReviewDe
       identity_verified: decision === 'link_customer' && input.identityVerified,
       selected_customer_id: selectedCustomerId,
       created_new_customer: outcome.createdNewCustomer,
-      intake_id: outcome.intakeId,
+      ...(source === 'website' ? { website_application_id: outcome.sourceId } : { intake_id: outcome.sourceId }),
       operation_id: outcome.operationId,
       application_id: outcome.applicationId,
       task_id: outcome.taskId,
       replayed: outcome.replayed,
     },
   })
+
+  if (submission) {
+    const finished = await finishReviewedWebsiteApplication({ companyId: input.companyId, submission, decidedNow: !outcome.replayed })
+    if (finished === 'in_progress') throw new CustomerMatchReviewError('website_application_in_progress')
+    if (finished === 'failed') throw new CustomerMatchReviewError('website_application_not_finished')
+  }
   return outcome
 }
 
 // ---------------------------------------------------------------------------
-// Open cases for one company.
+// Open cases for one company, and decided website applications left to finish.
 // ---------------------------------------------------------------------------
 
 export type MatchReviewCandidate = {
@@ -253,13 +300,35 @@ export type MatchReviewApplication = {
 export type OpenMatchReviewCase = {
   id: string
   createdAt: string
-  /** True when the case can be decided on this page (a waiting public contract form). */
+  source: MatchReviewSource | null
+  /** True when the case can be decided on this page (a waiting form or website application). */
   decidable: boolean
+  /** The website application was closed elsewhere: the case can only be rejected. */
+  rejectOnly: boolean
+  /** Set on a website application that is decided but not finished: submit the same decision again. */
+  unfinished: { decision: Exclude<CustomerMatchReviewDecision, 'reject'>; selectedCustomerId: string | null; reason: string } | null
   application: MatchReviewApplication | null
   candidates: MatchReviewCandidate[]
 }
 
-type CaseRow = { id: string; onboarding_operation_id: string; candidate_customer_ids: string[] | null; created_at: string }
+type CaseRow = {
+  id: string
+  onboarding_operation_id: string
+  candidate_customer_ids: string[] | null
+  created_at: string
+  status: string
+  resolution_type: string | null
+  resolved_customer_id: string | null
+  resolution_note: string | null
+}
+type WebsiteApplicationRow = {
+  id: string
+  status: string
+  created_at: string
+  customer_id: string | null
+  payload: unknown
+  response_payload: Record<string, unknown> | null
+}
 type OperationRow = {
   id: string
   channel: string
@@ -287,7 +356,7 @@ type IntakeRow = {
   offer_reference: string | null
   requested_start_date: string | null
   move_in_date: string | null
-  created_customer_id: string | null
+  created_customer_id?: string | null
 }
 type CustomerRow = {
   id: string
@@ -328,27 +397,74 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: unknown }>): P
   return (Array.isArray(data) ? data : []) as T[]
 }
 
+/** The stored website submission, read like an intake row. */
+function websiteApplicationAsIntake(row: WebsiteApplicationRow): IntakeRow {
+  const record = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>
+  const payload = record(row.payload)
+  const customer = record(payload.customer)
+  const site = record(payload.site)
+  const meter = record(payload.metering_point)
+  const contract = record(payload.contract)
+  return {
+    id: row.id,
+    status: row.status,
+    created_at: row.created_at,
+    customer_type: text(customer.customer_type),
+    first_name: text(customer.first_name),
+    last_name: text(customer.last_name),
+    company_name: text(customer.company_name),
+    email: text(customer.email),
+    phone: text(customer.phone),
+    personal_number: text(customer.personal_number),
+    org_number: text(customer.org_number),
+    facility_id: text(site.facility_id) ?? text(meter.site_facility_id) ?? text(meter.anlage_id),
+    street: text(site.street),
+    postal_code: text(site.postal_code),
+    city: text(site.city),
+    offer_reference: text(payload.offer_reference) ?? text(contract.offer_reference),
+    requested_start_date: text(payload.requested_start_date) ?? text(contract.requested_start_date),
+    move_in_date: text(site.move_in_date),
+  }
+}
+
+const CASE_COLUMNS = 'id,onboarding_operation_id,candidate_customer_ids,created_at,status,resolution_type,resolved_customer_id,resolution_note'
+
+/**
+ * Open cases, oldest first, preceded by website applications whose decision is
+ * saved but which are not finished (the last OPEN_CASE_LIMIT decisions).
+ */
 export async function listOpenCustomerMatchReviewCases(companyId: string): Promise<OpenMatchReviewCase[]> {
-  const cases = await rows<CaseRow>(
-    tenantSelect(companyId, 'customer_match_review_cases', 'id,onboarding_operation_id,candidate_customer_ids,created_at')
-      .eq('status', 'open')
-      .order('created_at', { ascending: true })
-      .limit(OPEN_CASE_LIMIT),
-  )
-  if (!cases.length) return []
+  const [open, resolved] = await Promise.all([
+    rows<CaseRow>(
+      tenantSelect(companyId, 'customer_match_review_cases', CASE_COLUMNS)
+        .eq('status', 'open')
+        .order('created_at', { ascending: true })
+        .limit(OPEN_CASE_LIMIT),
+    ),
+    rows<CaseRow>(
+      tenantSelect(companyId, 'customer_match_review_cases', CASE_COLUMNS)
+        .eq('status', 'resolved')
+        .order('resolved_at', { ascending: false })
+        .limit(OPEN_CASE_LIMIT),
+    ),
+  ])
+  if (!open.length && !resolved.length) return []
 
   const operations = await rows<OperationRow>(
     tenantSelect(
       companyId,
       'customer_onboarding_operations',
       'id,channel,status,idempotency_key,source_record_type:command_snapshot->application->>source_record_type,source_record_id:command_snapshot->application->>source_record_id',
-    ).in('id', [...new Set(cases.map((row) => row.onboarding_operation_id))]),
+    ).in('id', [...new Set([...open, ...resolved].map((row) => row.onboarding_operation_id))]),
   )
   const operationById = new Map(operations.map((row) => [row.id, row]))
-  const intakeIds = [...new Set(operations.map((row) => row.source_record_id).filter(isUuid))]
-  const candidateIds = [...new Set(cases.flatMap((row) => row.candidate_customer_ids ?? []).filter(isUuid))]
+  const isWebsite = (operation: OperationRow) =>
+    operation.channel === 'website' && operation.source_record_type === 'website_customer_application' && operation.idempotency_key === `website:${operation.source_record_id}`
+  const openOperationIds = new Set(open.map((row) => row.onboarding_operation_id))
+  const intakeIds = [...new Set(operations.filter((row) => openOperationIds.has(row.id) && !isWebsite(row)).map((row) => row.source_record_id).filter(isUuid))]
+  const websiteIds = [...new Set(operations.filter(isWebsite).map((row) => row.source_record_id).filter(isUuid))]
 
-  const [intakes, customers] = await Promise.all([
+  const [intakes, websiteApplications] = await Promise.all([
     intakeIds.length
       ? rows<IntakeRow>(
           tenantSelect(
@@ -358,30 +474,48 @@ export async function listOpenCustomerMatchReviewCases(companyId: string): Promi
           ).in('id', intakeIds),
         )
       : Promise.resolve([]),
-    candidateIds.length
-      ? rows<CustomerRow>(
-          tenantSelect(
-            companyId,
-            'customers',
-            'id,customer_number,full_name,first_name,last_name,company_name,email,phone,personal_number,org_number,status,merged_into_customer_id',
-          ).in('id', candidateIds),
+    websiteIds.length
+      ? rows<WebsiteApplicationRow>(
+          tenantSelect(companyId, 'website_customer_applications', 'id,status,created_at,customer_id,payload,response_payload').in('id', websiteIds),
         )
       : Promise.resolve([]),
   ])
   const intakeById = new Map(intakes.map((row) => [row.id, row]))
+  const websiteById = new Map(websiteApplications.map((row) => [row.id, row]))
+  const websiteApplicationFor = (reviewCase: CaseRow) => {
+    const operation = operationById.get(reviewCase.onboarding_operation_id)
+    return operation && isWebsite(operation) ? websiteById.get(String(operation.source_record_id)) : undefined
+  }
+  const unfinished = resolved.filter((reviewCase) => {
+    const application = websiteApplicationFor(reviewCase)
+    return application && operationById.get(reviewCase.onboarding_operation_id)?.status === 'completed' && isWebsiteApplicationUnfinished(application)
+  })
+  const cases = [...unfinished, ...open]
+  const candidateIds = [...new Set(cases.flatMap((row) => row.candidate_customer_ids ?? []).filter(isUuid))]
+  const customers = candidateIds.length
+    ? await rows<CustomerRow>(
+        tenantSelect(
+          companyId,
+          'customers',
+          'id,customer_number,full_name,first_name,last_name,company_name,email,phone,personal_number,org_number,status,merged_into_customer_id',
+        ).in('id', candidateIds),
+      )
+    : []
   const customerById = new Map(customers.map((row) => [row.id, row]))
 
   return cases.map((reviewCase) => {
     const operation = operationById.get(reviewCase.onboarding_operation_id)
+    const website = websiteApplicationFor(reviewCase)
     const intakeId = operation?.source_record_id
-    const intake = isUuid(intakeId) ? intakeById.get(intakeId) : undefined
+    const intake = website ? websiteApplicationAsIntake(website) : isUuid(intakeId) ? intakeById.get(intakeId) : undefined
+    const waiting = reviewCase.status === 'open' && operation?.status === 'ambiguous_customer_match'
     const decidable = Boolean(
-      operation && intake &&
-        operation.channel === 'external_contract' &&
-        operation.status === 'ambiguous_customer_match' &&
-        operation.source_record_type === 'external_contract_intake' &&
-        operation.idempotency_key === `external_contract:${intake.id}` &&
-        intake.status === 'needs_review' && !intake.created_customer_id,
+      waiting && intake && (website
+        ? !website.customer_id && website.status !== 'processing'
+        : operation?.channel === 'external_contract' &&
+          operation.source_record_type === 'external_contract_intake' &&
+          operation.idempotency_key === `external_contract:${intake.id}` &&
+          intake.status === 'needs_review' && !intake.created_customer_id),
     )
     const applicationPersonal = identityDigits(intake?.personal_number)
     const applicationOrg = identityDigits(intake?.org_number)
@@ -406,7 +540,16 @@ export async function listOpenCustomerMatchReviewCases(companyId: string): Promi
     return {
       id: reviewCase.id,
       createdAt: reviewCase.created_at,
+      source: website ? 'website' : operation?.channel === 'external_contract' ? 'external_contract' : null,
       decidable,
+      rejectOnly: Boolean(website && ['rejected', 'cancelled'].includes(website.status)),
+      unfinished: reviewCase.status === 'resolved'
+        ? {
+            decision: reviewCase.resolution_type === 'create_separate' ? 'create_separate' : 'link_customer',
+            selectedCustomerId: reviewCase.resolution_type === 'link_customer' ? reviewCase.resolved_customer_id : null,
+            reason: text(reviewCase.resolution_note) ?? 'Ansökan slutförs enligt tidigare beslut.',
+          }
+        : null,
       candidates,
       application: intake
         ? {
@@ -428,4 +571,16 @@ export async function listOpenCustomerMatchReviewCases(companyId: string): Promi
         : null,
     }
   })
+}
+
+/** True while a website application waits for a decision on this page. */
+export async function hasOpenWebsiteMatchReviewCase(companyId: string, applicationId: string): Promise<boolean> {
+  const operations = await rows<{ id: string }>(
+    tenantSelect(companyId, 'customer_onboarding_operations', 'id').eq('channel', 'website').eq('idempotency_key', `website:${applicationId}`).limit(1),
+  )
+  if (!operations.length) return false
+  const open = await rows<{ id: string }>(
+    tenantSelect(companyId, 'customer_match_review_cases', 'id').eq('onboarding_operation_id', operations[0].id).eq('status', 'open').limit(1),
+  )
+  return open.length > 0
 }

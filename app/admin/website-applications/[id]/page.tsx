@@ -488,6 +488,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
     canPresentCompanyOperationalAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, item.company_id),
     canPresentCompanyOperationalAction({ anyOf: ['customers.write'] }, item.company_id),
   ])
+  const reviewCaseHref = matchReviewCaseHref(chain.matchReviewCase)
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({
     source_table: item.source_table,
@@ -509,7 +510,12 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
         <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{successMessage}</div>
       ) : null}
 
-      {!item.customer_id && item.source_table !== 'external_contract_intakes' ? (
+      {reviewCaseHref && item.source_table !== 'external_contract_intakes' ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Uppgifterna i ansökan matchar flera kunder. Välj kund, skapa en ny kund eller avvisa ansökan under{' '}
+          <Link href={reviewCaseHref} className="font-semibold underline">Kontrollera kund</Link>.
+        </div>
+      ) : !item.customer_id && item.source_table !== 'external_contract_intakes' ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p>Ansökan är inte kopplad till någon kund ännu.{canCreateCustomer ? ' Skapa kunden från ansökans uppgifter för att gå vidare.' : ' En bolagsadministratör behöver skapa kunden.'}</p>
           {canCreateCustomer ? (
