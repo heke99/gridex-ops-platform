@@ -424,7 +424,7 @@ it.each([
 // contract without a binding or without a fixed share in the same run is billed as usual.
 it('holds only the renewing mixed contract with a fixed share after its binding end, not the run', async () => {
   seedEngine(true)
-  const bases = (weights: Record<string, number>) => Object.entries(weights).map(([source_type, weight_percent]) => ({ source_type, weight_percent }))
+  const bases = (weights: { spot: number; fixed?: number; portfolio?: number }) => Object.entries(weights).map(([source_type, weight_percent]) => ({ source_type, weight_percent }))
   const cases = [
     { n: 0, binding: 12, weights: { spot: 40, fixed: 60 }, held: true },
     { n: 1, binding: 12, weights: { spot: 40, portfolio: 60 }, held: false },
