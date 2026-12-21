@@ -9,7 +9,7 @@
 --   * något annat                                             -> hela migreringen stoppas
 -- Ny eller skärpt constraint kräver att befintliga rader redan uppfyller den (räknas,
 -- annars stopp). Ingen data ändras. Efter åtgärd verifieras varje objekt mot main.
--- Objekt per typ: col-exact=200
+-- Objekt per typ: col-exact=112 (86 DROP NOT NULL-objekt utelämnade: prod behåller sina striktare NOT NULL)
 
 -- Prod: vänta högst 5 s på lås; vid konflikt avbryts hela filen i stället för att köa trafik.
 SET lock_timeout = '5s';
@@ -316,3 +316,5 @@ END
 $conv$;
 
 DROP FUNCTION pg_temp.gridex_prod_conv_repr(text, text, text, text, boolean);
+
+RESET lock_timeout;

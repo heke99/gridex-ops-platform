@@ -235,3 +235,5 @@ END
 $conv$;
 
 DROP FUNCTION pg_temp.gridex_prod_conv_repr(text, text, text, text, boolean);
+
+RESET lock_timeout;
