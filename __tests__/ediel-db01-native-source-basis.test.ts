@@ -155,6 +155,7 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
   identities = Object.fromEntries(dependencies.map(path => [path, {base: input(baseRevision, path), root: input('HEAD', path)}]))
   const rootInputs: Record<string, Input> = {...Object.fromEntries(dependencies.map(path => [path, identities[path].root])), [producer]: input('HEAD', producer), 'supabase/schema.sql': input('HEAD', 'supabase/schema.sql'),
     ...Object.fromEntries(declared.reader.map(item => [item.path, input('HEAD', item.path)]))}
+  for (const path of ['lib/ediel/systemTestPackages.ts', 'lib/time/instantMicros.ts']) rootInputs[path] = input('HEAD', path)
   if (declarationGuardProfile) rootInputs[declarationGuardPath] = input('HEAD', declarationGuardPath)
   const historical = {kind: 'reconstructed_public_births', default_alias: 'BASE56',
     module_overrides: [{specifier: '@/lib/ediel/testing/agtEngine', path: producer, source: 'ROOT', revision: git('rev-parse', 'HEAD').trim(), ...rootInputs[producer]}],
@@ -211,7 +212,10 @@ it.each(['historical', 'current'] as const)('admits only the declared %s aliases
   expect(identities[facade].base).toEqual(expectedBaseFacade)
   expect(identities[facade].root).toEqual(expectedCurrentFacade)
   expect(identities[facade].base).not.toEqual(identities[facade].root)
-  for (const path of dependencies.filter(path => path !== kernel && path !== kernelLegacy && path !== facade)) expect(identities[path].base).toEqual(identities[path].root)
+  const registry = 'lib/ediel/testing/agtRegistry.ts'
+  expect(identities[registry].base).toEqual({'mode': '100644', 'git_blob_oid': 'cda67118a91ae5910b93ce9935341668a596671b', 'sha256': '08f9eb2894eccafe751ce2d332fd9fbc685ac66dbf6f0a442d0cbd4b83017996'})
+  expect(identities[registry].root).toEqual({'mode': '100644', 'git_blob_oid': '14eaa44a57c6b3f69cdda4aa0920382f01523587', 'sha256': 'b201ea1263b77346d16ad8b5fd68840e682f00f765cf990f07776df5fa9c114a'})
+  for (const path of dependencies.filter(path => path !== kernel && path !== kernelLegacy && path !== facade && path !== registry)) expect(identities[path].base).toEqual(identities[path].root)
   const config = await load(phase)
   expect(config.resolve?.alias).toContainEqual({find: '@', replacement: phase === 'historical' ? baseRoot : root})
 })
@@ -219,6 +223,53 @@ it.each(['mode', 'git_blob_oid', 'sha256'] as const)('refuses a changed kernel %
   identities[kernel].root[field] = field === 'mode' ? '100755' : 'f'.repeat(field === 'sha256' ? 64 : 40)
   await expect(load('current')).rejects.toThrow('db01_native_exact_kernel_basis_required')
 })
+it.each(['lib/ediel/systemTestPackages.ts', 'lib/time/instantMicros.ts'])('rejects a mismatched AGT dependency %s', async path => {
+  const root = receipt.root_source as {blobs: Record<string, Input>}
+  root.blobs[path] = {...root.blobs[path], sha256: '0'.repeat(64)}
+  await expect(load('historical')).rejects.toThrow('db01_agt_support_source_changed')
+})
+
+it('binds distinct historical and current AGT registries', async () => {
+  const pair = identities['lib/ediel/testing/agtRegistry.ts']
+  expect(pair.base).toEqual({'mode': '100644', 'git_blob_oid': 'cda67118a91ae5910b93ce9935341668a596671b', 'sha256': '08f9eb2894eccafe751ce2d332fd9fbc685ac66dbf6f0a442d0cbd4b83017996'})
+  expect(pair.root).toEqual({'mode': '100644', 'git_blob_oid': '14eaa44a57c6b3f69cdda4aa0920382f01523587', 'sha256': 'b201ea1263b77346d16ad8b5fd68840e682f00f765cf990f07776df5fa9c114a'})
+  pair.root.sha256 = pair.base.sha256
+  await expect(load('current')).rejects.toThrow('db01_native_BASE_canonical_dependency_mismatch')
+})
+
+it('pins the exact inbound successor and unchanged outbound producer bytes', () => {
+  const revision = 'fec78f7bedd652fb00e58f929806d91c94593b63'
+  expect(git('merge-base', '--is-ancestor', revision, 'HEAD')).toBe('')
+  const successor = '9b36513071c82f6f645f496a45e9fb53637da212'
+  expect(git('merge-base', '--is-ancestor', revision, successor + '^')).toBe('')
+  expect(git('merge-base', '--is-ancestor', successor, 'HEAD')).toBe('')
+  expect(input(revision, producer)).toEqual({mode:'100644', git_blob_oid:'0877d54985f0c06a8461e63c252a4658fb18174e', sha256:'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'})
+  expect(input(successor + '^', producer)).toEqual(input(revision, producer))
+  expect(input(successor, producer)).toEqual({mode:'100644', git_blob_oid:'9b8488da0a2e5a38f25948529e5a092e0aa416ce', sha256:'4e6583ad2e18be4e368a5087dd9fa368fc54378ef6505938468a0aba11bad67b'})
+  expect(input('HEAD', producer)).toEqual({'mode': '100644', 'git_blob_oid': 'a8afd9c7eddf538094a0b91a9ff31035f48f5466', 'sha256': 'e517ffc2e690d340650ec31b7c0f8d54b65f463bbdd0de85dc912f28c7bb1842'})
+  const outboundCommand = git('show', successor + ':' + producer).split('\n').slice(630, 910).join('\n') + '\n'
+  expect(git('show', 'HEAD:' + producer)).toContain(outboundCommand)
+  expect(input(revision + '^', producer).git_blob_oid).toBe('eaf3f28312e2d90131c4edaae5ed2cb70823194e')
+  for (const rev of [revision + '^', revision, successor + '^', successor]) {
+    const outbound = git('show', rev + ':' + producer).split('\n').slice(0, 910).join('\n') + '\n'
+    expect(createHash('sha256').update(outbound).digest('hex')).toBe('38c25e4496d00bf6c4fbe1e47af3c015f87349523d31eaea505166be57191c51')
+  }
+})
+
+it.each([
+  {git_blob_oid:'0877d54985f0c06a8461e63c252a4658fb18174e',sha256:'e6565dd17fc6668974e1acf2305c894bff358ef3650bc97123246cad4d50f316'},
+  {mode:'100755'},
+  {git_blob_oid:'eaf3f28312e2d90131c4edaae5ed2cb70823194e'},
+  {sha256:'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'},
+  {git_blob_oid:'eaf3f28312e2d90131c4edaae5ed2cb70823194e',sha256:'3bcda79a6daf7da078484dd814e939dea85e1f3f7cab9292ff0a1efc5e875cc6'},
+  {source:'BASE56'},
+  {revision:baseRevision},
+])('refuses mixed, pre-repair or unbound AGT producer evidence %j', async patch => {
+  const basis = receipt.historical_source_basis as {module_overrides: Input[]}
+  Object.assign(basis.module_overrides[0], patch)
+  await expect(load('historical')).rejects.toThrow('db01_native_reconstructed_birth_basis_required')
+})
+
 it('refuses a different adopted revision and a changed non-kernel dependency', async () => {
   const basis = receipt.historical_source_basis as {kernel_basis: {source_revision: string}}
   basis.kernel_basis.source_revision = baseRevision

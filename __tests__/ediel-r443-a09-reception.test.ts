@@ -92,10 +92,10 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
       expect(table).toBe('inbound_email_messages')
       const filters = new Map<string,string>()
       return {
-        select(columns: string) { expect(columns).toBe('id'); return this },
+        select(columns: string) { expect(columns).toBe('id,received_at,received_at_source'); return this },
         eq(key: string, value: string) { filters.set(key,value); return this },
         async limit(count: number) {
-          const rows = await db.query('select id from public.inbound_email_messages where environment=$1 and sender_ediel_id=$2 and interchange_reference=$3 limit $4',
+          const rows = await db.query('select id,to_jsonb(received_at) as received_at,received_at_source from public.inbound_email_messages where environment=$1 and sender_ediel_id=$2 and interchange_reference=$3 limit $4',
             [filters.get('environment'), filters.get('sender_ediel_id'), filters.get('interchange_reference'), count])
           return { data:rows.rows, error:null }
         },
@@ -121,6 +121,9 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
     const second = secondReceipt.id
     expect(second).not.toBe(first)
     await checkEnvelope(second,parseB)
+    expect(await findInterchangeReferenceReuse({
+      inboundEmailMessageId:first, environment:'test', senderEdielId:'91100', interchangeReference:'A09', requireOwnReception:true,
+    })).toEqual([])
     expect(await intake(52, '14:35')).toEqual({id:second,deduped:true})
     const jobs = await db.query<{mail:string}>(
       "select inbound_email_message_id as mail from public.inbound_processing_jobs where company_id=$1 and mailbox_id=$2 and status='queued'",

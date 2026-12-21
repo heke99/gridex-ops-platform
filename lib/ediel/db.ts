@@ -1,3 +1,4 @@
+import { getSupplierAgtUtiltsSetupPackage, matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { readBusinessAckStatus, readBusinessAckStatusForDisplay } from '@/lib/ediel/inbound/businessAckReadModel'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { prodatReferenceEntries } from '@/lib/ediel/prodat/prodatReferenceFields'
@@ -7,7 +8,7 @@ import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { assertNoTgtLeakageInProductionInput } from '@/lib/ediel/core/productionGuards'
-import { findRulebookTestCase } from '@/lib/ediel/rulebook/testCaseMatcher'
+import { findRulebookTestCase, findSupplierAgtRun } from '@/lib/ediel/rulebook/testCaseMatcher'
 import { parseRulebookMessage } from '@/lib/ediel/rulebook/messageParser'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
 import type {
@@ -759,10 +760,14 @@ async function expiryEventId(companyId: string, messageId: string, timerId: stri
 }
 
 export async function createEdielMessageEvent(
-  input: CreateEdielMessageEventInput & { expiryCompanyId?: string }
+  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string }
 ): Promise<EdielMessageEventRow> {
   const companyId = input.expiryCompanyId
-  const parent = await getEdielMessageById(input.edielMessageId, { companyId })
+  const scope = input.eventCompanyId === undefined ? companyId : requireCompanyId(input.eventCompanyId, 'ediel_message_event')
+  const parent = await getEdielMessageById(input.edielMessageId, { companyId: scope })
+  if (input.eventCompanyId !== undefined && (parent?.company_id !== scope || parent?.id !== input.edielMessageId)) {
+    throw new Error('Invalid Ediel message event scope')
+  }
   const details = input.payload
   let id: string | undefined
   if (companyId !== undefined) {
@@ -954,6 +959,7 @@ export async function listEdielMessageEvents(
 export async function updateEdielMessageStatus(
   input: UpdateEdielMessageStatusInput & {
     id?: string
+    agtCancellation?: { companyId: string; expectedStatus: 'draft' | 'prepared' | 'queued' }
     parsedPayload?: Record<string, unknown>
     validationReport?: Record<string, unknown>
   }
@@ -983,12 +989,17 @@ export async function updateEdielMessageStatus(
     updated_at: new Date().toISOString(),
   })
 
-  const { data, error } = await supabaseService
-    .from('ediel_messages')
-    .update(patch)
-    .eq('id', edielMessageId)
-    .select('*')
-    .single()
+  const guard = input.agtCancellation
+  if (guard && (input.status !== 'cancelled' || !['draft', 'prepared', 'queued'].includes(guard.expectedStatus))) {
+    throw new Error('Invalid AGT message cancellation')
+  }
+  const query = supabaseService.from('ediel_messages').update(patch).eq('id', edielMessageId)
+  if (guard) {
+    query.eq('company_id', requireCompanyId(guard.companyId, 'cancel_agt_message'))
+      .eq('environment', 'test').eq('test_flag', 1).eq('direction', 'outbound')
+      .eq('status', guard.expectedStatus)
+  }
+  const { data, error } = await query.select('*').single()
 
   if (error) throw error
 
@@ -999,6 +1010,7 @@ export async function updateEdielMessageStatus(
   await createEdielMessageEvent({
     actorUserId: input.actorUserId ?? null,
     edielMessageId,
+    eventCompanyId: guard?.companyId,
     eventType: mapStatusToEventType(input.status),
     eventStatus: mapStatusToEventStatus(input.status),
     message: `Status uppdaterad till ${input.status}.`,
@@ -1084,6 +1096,19 @@ export async function createEdielTestRun(
   input: CreateEdielTestRunInput
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
+  const supplierCase = findSupplierAgtRun(input.testCaseCode)
+  const supplierPackage = supplierCase?.messageFamily === 'UTILTS'
+    ? getSupplierAgtUtiltsSetupPackage(supplierCase.messageCode) : null
+  if (supplierCase && (input.roleCode !== supplierCase.roleCode
+    || (input.environmentType ?? 'agt_test') !== 'agt_test'
+    || input.testSuite !== supplierCase.suite
+    || !matchesSupplierAgtSetupPackage(supplierCase, input.setupPackage ?? supplierPackage)
+    || (input.actorRole != null && !['supplier', 'electricity_supplier'].includes(input.actorRole))
+    || (input.messageFamily != null && input.messageFamily !== supplierCase.messageFamily)
+    || (input.businessCode != null && input.businessCode !== supplierCase.messageCode)
+    || (input.messageVariant != null && input.messageVariant !== supplierCase.messageVariant))) {
+    throw new Error('agt_supplier_case_identity_mismatch')
+  }
   const configurationSnapshot = await captureCurrentEdielConfigurationSnapshot(companyId, input.actorUserId)
   const legacyTransportMetadata = {
     actorRole: input.actorRole ?? null,
@@ -1103,11 +1128,12 @@ export async function createEdielTestRun(
     company_id: companyId,
     configuration_snapshot_id: configurationSnapshot.id,
     configuration_hash: configurationSnapshot.hash,
-    rulebook_version: input.approvalVersion ?? 'runtime-current',
+    // The canonical evidence RPC compares the seeded machine version, not the UI label.
+    rulebook_version: supplierCase ? `rulebook-${supplierCase.approvalVersion}` : input.approvalVersion ?? 'runtime-current',
     engine_version: 'actor-testing-evidence-v2',
     environment: 'test',
-    message_variant: input.messageVariant ?? null,
-    setup_package: input.setupPackage ?? input.testSuite,
+    message_variant: supplierCase?.messageVariant ?? input.messageVariant ?? null,
+    setup_package: supplierPackage ?? input.setupPackage ?? input.testSuite,
     approval_version: input.approvalVersion ?? null,
     role_code: input.roleCode,
     test_suite: input.testSuite,
@@ -1127,15 +1153,15 @@ export async function createEdielTestRun(
   })
   const extendedPayload = cleanObject({
     ...basePayload,
-    actor_role: input.actorRole ?? null,
-    message_family: input.messageFamily ?? null,
-    business_code: input.businessCode ?? null,
+    actor_role: supplierCase?.roleCode ?? input.actorRole ?? null,
+    message_family: supplierCase?.messageFamily ?? input.messageFamily ?? null,
+    business_code: supplierCase?.messageCode ?? input.businessCode ?? null,
     encryption_mode: input.encryptionMode ?? 'none',
     certificate_id: input.certificateId ?? null,
     certificate_fingerprint_sha256: input.certificateFingerprintSha256 ?? null,
     route_profile_id: input.routeProfileId ?? null,
-    environment_type: input.environmentType ?? null,
-    expected_flow: input.expectedFlow ?? [],
+    environment_type: supplierCase ? 'agt_test' : input.environmentType ?? null,
+    expected_flow: input.expectedFlow ?? supplierCase?.expectedSteps ?? [],
     actual_flow: input.actualFlow ?? [],
     raw_edifact: input.rawEdifact ?? null,
     encrypted_payload_ref: input.encryptedPayloadRef ?? null,
@@ -1148,7 +1174,7 @@ export async function createEdielTestRun(
     .select('*')
     .single()
 
-  if (result.error && isSchemaCompatibilityError(result.error)) {
+  if (!supplierCase && result.error && isSchemaCompatibilityError(result.error)) {
     result = await supabaseService
       .from('ediel_test_runs')
       .insert({
@@ -1165,6 +1191,9 @@ export async function createEdielTestRun(
 
   if (result.error) throw result.error
   const row = result.data as EdielTestRunRow
+  if (supplierCase && !matchesSupplierAgtSetupPackage(supplierCase, row?.setup_package)) {
+    throw new Error('agt_supplier_case_identity_mismatch')
+  }
 
   const rulebookCase = findRulebookTestCase(input.testCaseCode)
   if (rulebookCase) {
@@ -1178,7 +1207,7 @@ export async function createEdielTestRun(
         status: 'pending',
         expected_family: rulebookCase.family,
         expected_code: rulebookCase.code,
-        expected_direction: null,
+        expected_direction: supplierCase?.expectedSteps[0]?.direction ?? null,
         expected_ack: JSON.stringify({
           contrl: rulebookCase.expectedContrl,
           aperak: rulebookCase.expectedAperak,
@@ -1276,7 +1305,9 @@ export async function updateEdielTestRunNotes(input: {
 }
 
 export async function updateEdielTestRunStatus(
-  input: UpdateEdielTestRunStatusInput
+  input: UpdateEdielTestRunStatusInput & {
+    agtCancellation?: { expectedStatus: 'draft' | 'running'; snapshotId: string }
+  }
 ): Promise<EdielTestRunRow> {
   if (input.status === 'passed') {
     throw new Error('manual_pass_forbidden_use_machine_evidence_rpc')
@@ -1290,13 +1321,18 @@ export async function updateEdielTestRunStatus(
     updated_at: new Date().toISOString(),
   })
 
-  const { data, error } = await supabaseService
-    .from('ediel_test_runs')
-    .update(payload)
-    .eq('company_id', companyId)
-    .eq('id', input.testRunId)
-    .select('*')
-    .single()
+  const guard = input.agtCancellation
+  if (guard && (input.status !== 'cancelled' || !['draft', 'running'].includes(guard.expectedStatus) || !guard.snapshotId?.trim())) {
+    throw new Error('Invalid AGT run cancellation')
+  }
+  const query = supabaseService.from('ediel_test_runs').update(payload)
+    .eq('company_id', companyId).eq('id', input.testRunId)
+  if (guard) {
+    query.eq('environment', 'test').eq('environment_type', 'agt_test')
+      .eq('configuration_snapshot_id', guard.snapshotId).eq('status', guard.expectedStatus)
+      .eq('is_stale', false).is('completed_at', null)
+  }
+  const { data, error } = await query.select('*').single()
 
   if (error) throw error
   return data as EdielTestRunRow
@@ -1467,7 +1503,7 @@ export async function attachEdielMessageToTestRun(
       .maybeSingle(),
     supabaseService
       .from('ediel_messages')
-      .select('id,company_id,environment,test_flag,created_at')
+      .select('id,company_id,environment,test_flag,created_at,status')
       .eq('id', input.edielMessageId)
       .eq('company_id', companyId)
       .maybeSingle(),
@@ -1478,6 +1514,9 @@ export async function attachEdielMessageToTestRun(
   if (!message) throw new Error('ediel_message_not_found_in_company_scope')
   if (String(message.environment ?? '').toLowerCase() !== 'test' || Number(message.test_flag ?? 0) !== 1) {
     throw new Error('production_message_cannot_be_test_evidence')
+  }
+  if (message.status === 'cancelled' || run.status === 'cancelled') {
+    throw new Error('cancelled_test_evidence')
   }
   const runStartedAt = Date.parse(String(run.started_at ?? ''))
   const messageCreatedAt = Date.parse(String(message.created_at ?? ''))

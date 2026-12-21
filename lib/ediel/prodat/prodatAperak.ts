@@ -2,13 +2,17 @@ import {selectedProdatAckFromPayload,assertSelectedProdatAckReady} from './proda
 import type {DeathSelection} from './prodatDeathStatus'
 import type { EdielAperakApplicationError } from '@/lib/ediel/ack'
 import { decideProdatAperak as decideProdatAperakFromEngine } from '@/lib/ediel/decisionEngine'
-import { validateProdatBusinessRules } from '@/lib/ediel/prodat/prodatBusinessRules'
+import { assessProdatBusinessRules } from '@/lib/ediel/prodat/prodatBusinessRules'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 export function prodatIssuesToAperakErrors(rawPayload: string, deathStatus?:DeathSelection): EdielAperakApplicationError[] {
   const selected=selectedProdatAckFromPayload(rawPayload,{deathStatus})
   assertSelectedProdatAckReady(selected)
-  const errors=validateProdatBusinessRules(rawPayload)
+  const business = assessProdatBusinessRules(rawPayload)
+  if (business.disposition.kind === 'internal_review') {
+    throw Object.assign(new Error('PRODAT_SELECTED_ACK_REVIEW_REQUIRED'), { assessment: business })
+  }
+  const errors=business.unscoped
     .filter((issue) => issue.severity === 'error')
     .map((issue) => ({
       ercCode: issue.code.includes('missing') ? '41' : '42',
@@ -18,7 +22,7 @@ export function prodatIssuesToAperakErrors(rawPayload: string, deathStatus?:Deat
       referenceNumber: null,
       lineItemReference: null,
     }))
-  return [...errors,...selected.applicationErrors]
+  return [...errors, ...business.applicationErrors, ...selected.applicationErrors]
 }
 
 export function decideProdatAperak(params: {

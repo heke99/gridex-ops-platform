@@ -1,3 +1,5 @@
+import { matchesSupplierAgtSetupPackage } from '../systemTestPackages'
+import { instantMicros } from '../../time/instantMicros'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // lib/ediel/agtEngine.ts
@@ -327,8 +329,37 @@ function findStep(definition: EdielAgtTestCaseDefinition, params: {
 async function findActiveAgtRunForDefinition(
   companyId: string,
   definition: EdielAgtTestCaseDefinition,
+  requestedId?: string | null,
 ): Promise<EdielTestRunRow | null> {
   const runs = await listEdielTestRuns({ scope: "tenant", companyId })
+  if (definition.suite === 'UTILTS') {
+    // Admin actions select the newest bare approval version. Automatic
+    // actor runs have a display label and must not supersede that selection.
+    const manual = requestedId != null && runs.some(row =>
+      row.id === requestedId && row.company_id === companyId && row.approval_version === definition.approvalVersion)
+    const [run, previous] = runs.filter(row =>
+      row.company_id === companyId && row.test_suite === definition.suite &&
+      row.role_code === definition.roleCode && row.test_case_code === definition.testCaseCode &&
+      row.environment === 'test' && 'environment_type' in row && row.environment_type === 'agt_test' &&
+      row.rulebook_version === `rulebook-${definition.approvalVersion}` &&
+      row.actor_role === definition.roleCode && row.message_family === definition.messageFamily &&
+      row.business_code === definition.messageCode &&
+      (!manual || (row.approval_version === definition.approvalVersion &&
+        row.message_variant === definition.messageVariant &&
+        row.configuration_snapshot_id?.trim() && row.configuration_hash?.trim())))
+    // Check eligibility after ordering. Never revive a predecessor by
+    // filtering out a mismatched package, closed or stale successor.
+    if (!run || (requestedId != null && requestedId !== run.id) ||
+        !isEdielAgtRunApprovalVersion(run.approval_version) ||
+        !matchesSupplierAgtSetupPackage(definition, run.setup_package) ||
+        run.is_stale !== false || run.completed_at || (run.status !== 'running' && run.status !== 'draft') ||
+        run.message_variant !== definition.messageVariant ||
+        !run.configuration_snapshot_id?.trim() || !run.configuration_hash?.trim()) return null
+    const newest = instantMicros(run.created_at)
+    const earlier = previous ? instantMicros(previous.created_at) : null
+    if (newest === null || (previous && (earlier === null || earlier >= newest))) return null
+    return run
+  }
   return runs.find((run) =>
     isEdielAgtRunApprovalVersion(run.approval_version) &&
     (run.status === 'running' || run.status === 'draft') &&
@@ -362,6 +393,8 @@ export async function autoAttachImportedMessageToActiveAgtRun(params: {
 
   if (!definition) return null
 
+  if (upper(params.edielMessage.message_family) === 'UTILTS' &&
+      (definition.suite !== 'UTILTS' || upper(params.edielMessage.message_code) !== definition.messageCode)) return null
   const activeRun = await findActiveAgtRunForDefinition(params.companyId, definition)
   if (!activeRun) return null
 
@@ -948,11 +981,42 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
     throw new Error('Det finns inget AGT-svar att skapa för detta meddelande. CONTRL ska inte kvitteras, och okänd familj saknar AGT-regel.')
   }
 
-  const activeRun = params.testRunId
-    ? await getActiveRunById(params.companyId, params.testRunId)
-    : definition
-      ? await findActiveAgtRunForDefinition(params.companyId, definition)
-      : null
+  let activeRun: EdielTestRunRow | null
+  if (upper(sourceMessage.message_family) === 'UTILTS' || definition?.suite === 'UTILTS') {
+    if (definition?.suite !== 'UTILTS') throw new Error('agt_run_scope_mismatch')
+    activeRun = await findActiveAgtRunForDefinition(params.companyId, definition, params.testRunId)
+    if (!activeRun) {
+      throw new Error('agt_run_unavailable')
+    }
+  } else {
+    activeRun = params.testRunId
+      ? await getActiveRunById(params.companyId, params.testRunId)
+      : definition
+        ? await findActiveAgtRunForDefinition(params.companyId, definition)
+        : null
+    if (activeRun?.test_suite === 'UTILTS') throw new Error('agt_run_scope_mismatch')
+  }
+
+  // Check every persisted reply before linking any step or creating a draft.
+  // The lookup is per original, but distinct transaction references can yield
+  // several active replies of one family, including opposite outcomes.
+  const existingAcks = await listBusinessAckMessagesForSource({ sourceMessageId: sourceMessage.id, companyId: params.companyId, environment: sourceMessage.environment, actorUserId: params.actorUserId })
+  const reusable = new Map<EdielAgtAckPlanItem, EdielMessageRow>()
+  for (const item of plan) {
+    if (item.ackFamily === 'UTILTS_ERR') continue // Qualified separately by prepareSourceAckDraft.
+    const candidates = existingAcks.filter(ack =>
+      ack.message_family === item.ackFamily && ack.status !== 'cancelled' && ack.status !== 'failed')
+    if (!candidates.length) continue
+    const [reply] = candidates
+    if (candidates.length !== 1 || !reply.id || reply.company_id !== params.companyId ||
+        reply.environment !== 'test' || reply.test_flag !== 1 || reply.direction !== 'outbound' ||
+        reply.related_message_id !== sourceMessage.id || reply.ack_outcome !== item.outcome ||
+        !sourceMessage.sender_ediel_id || !sourceMessage.receiver_ediel_id ||
+        reply.sender_ediel_id !== sourceMessage.receiver_ediel_id || reply.receiver_ediel_id !== sourceMessage.sender_ediel_id) {
+      throw new Error('AGT-kvittensen kan inte entydigt knytas till originalet och det förväntade svaret.')
+    }
+    reusable.set(item, reply)
+  }
 
   if (definition && activeRun) {
     const sourceStep = findStep(definition, {
@@ -977,34 +1041,28 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
     })
   }
 
-  const existingAcks = await listBusinessAckMessagesForSource({ sourceMessageId: sourceMessage.id, companyId: params.companyId, environment: sourceMessage.environment, actorUserId: params.actorUserId })
   const created: EdielMessageRow[] = []
 
   for (const item of plan) {
-    const alreadyExists = item.ackFamily==='UTILTS_ERR'?undefined:existingAcks.find((ack) =>
-      ack.message_family === item.ackFamily &&
-      ack.status !== 'cancelled' &&
-      ack.status !== 'failed'
-    )
-    if (alreadyExists) {
-      created.push(alreadyExists)
-      continue
-    }
-
-    const prepared=item.ackFamily==='UTILTS_ERR'?await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage,ackFamily:'UTILTS_ERR',messageText:item.messageText??'E14'}) :null
-    if(prepared?.kind==='existing'){created.push(prepared.message);continue}
-    const draft=prepared?.kind==='draft'?prepared.draft:buildAckDraftForAgtPlan({actorUserId:params.actorUserId,sourceMessage,plan:item})
-
-    const ackMessage = await createCanonicalAckMessage({
+    const alreadyExists = reusable.get(item)
+    const prepared = item.ackFamily === 'UTILTS_ERR'
+      ? await prepareSourceAckDraft({ actorUserId: params.actorUserId, sourceMessage, ackFamily: 'UTILTS_ERR',
+          messageText: item.messageText ?? 'E14' })
+      : null
+    const existing = alreadyExists ?? (prepared?.kind === 'existing' ? prepared.message : null)
+    const ackMessage = existing ?? await createCanonicalAckMessage({
       actorUserId: params.actorUserId,
       sourceMessage,
       ackFamily: item.ackFamily,
       outcome: item.ackFamily === 'UTILTS_ERR' ? undefined : item.outcome,
-      draft,
+      draft: prepared?.kind === 'draft' ? prepared.draft
+        : buildAckDraftForAgtPlan({ actorUserId: params.actorUserId, sourceMessage, plan: item }),
     })
 
+    // A previous attempt can have saved the draft but lost its test-run link.
+    // Reconcile both paths before recording completion of the response plan.
     if (activeRun && item.stepNo) {
-      await attachEdielMessageToTestRun({
+      const link = await attachEdielMessageToTestRun({
         companyId: params.companyId,
         testRunId: activeRun.id,
         edielMessageId: ackMessage.id,
@@ -1013,6 +1071,16 @@ export async function createEdielSupplierAgtResponsesForInbound(params: {
         expectedFamily: item.ackFamily,
         expectedCode: item.ackFamily,
       })
+      if (link.company_id !== params.companyId || link.test_run_id !== activeRun.id ||
+          link.ediel_message_id !== ackMessage.id || link.step_no !== item.stepNo ||
+          link.expected_direction !== 'outbound' || link.expected_family !== item.ackFamily) {
+        throw new Error('AGT-steget är inte kopplat till det aktuella kvittensutkastet.')
+      }
+    }
+
+    if (existing) {
+      created.push(ackMessage)
+      continue
     }
 
     await createEdielMessageEvent({

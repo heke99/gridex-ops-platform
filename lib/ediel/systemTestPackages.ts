@@ -245,6 +245,16 @@ export function getSupplierAgtUtiltsSetupPackage(
   }
 }
 
+// Only supplier UTILTS has several AGT packages within one suite and role.
+export function matchesSupplierAgtSetupPackage(
+  definition: { messageFamily: string; messageCode: string },
+  actual: string | null | undefined,
+): boolean {
+  if (definition.messageFamily !== "UTILTS") return true;
+  const expected = getSupplierAgtUtiltsSetupPackage(definition.messageCode);
+  return expected !== null && actual === expected;
+}
+
 export function isAgtSystemTestCase(input: {
   setupPackage?: string | null;
   runtimeTestSuite?: string | null;

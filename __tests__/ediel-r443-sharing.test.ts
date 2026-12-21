@@ -1,3 +1,5 @@
+import { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
+import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { prodatDateState, renderProdatDateField } from '@/lib/ediel/prodat/prodatDateFields'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { describe, expect, it } from 'vitest'
@@ -20,8 +22,7 @@ const outgoing = { 207: scope.principal, 208: scope.counterpart }
 const base = { 223: 'S19', 226: 'ref' }
 const request = { ...base, 222: 'W', 506: '8716867000030', ...outgoing, 513: 'E17', 217: 'Z04', 261: 'agreement', 302: start, 323: 'B71' }
 const relation = { ...base, 209: 'point', 260: 'AAA', 325: 'right' }
-const previousResponse = { ...relation, ...incoming, 513: 'E17', 217: 'Z04', 302: start, 322: 'A74', 323: 'B71', 326: start, 508: '15:806' }
-const response = { ...previousResponse, 222: 'W', 506: '8716867000030' }
+const response = { ...relation, ...incoming, 222: 'W', 506: '8716867000030', 513: 'E17', 217: 'Z04', 302: start, 322: 'A74', 323: 'B71', 326: start, 508: '15:806' }
 const closing = { ...relation, ...outgoing, 324: 'B77', 327: end }
 function check(profile: SharingTransaction['profile'], fields: SharingTransaction['fields'], change: Partial<SharingProof> = {}, time = at) {
   const result = reviewSharingProfile(scope, { at: time, profile, fields }, { ...proof, profile, at: time, ...change })
@@ -137,7 +138,7 @@ describe('D43 DGI component review', () => {
     expect(check('Z14S', { ...response, [key]: 'bad' }).status).toBe('investigate')
   })
   it('D43.2 previous version requires dated exception and correlation', () => {
-    const old = { ...previousResponse, 223: 'S17' }
+    const old = { ...response, 223: 'S17' }
     const p = { edition: 'P26', original: 'Z13V', previousAllowed: true } as const
     expect(check('Z14V', old, p, '2027-04-14T21:59:59Z').status).toBe('continue_checks')
     expect(check('Z14V', old, p, '2027-04-14T22:00:00Z').status).toBe('investigate')
@@ -164,13 +165,54 @@ describe('D43 DGI component review', () => {
       expect(check('Z18S', { ...closing, ...patch }).status).toBe('investigate')
     }
   })
+  it('D43.6 keeps a positive VH profile separate from retroactive and prospective S19 at the same point', () => {
+    const vh = { ...scope, reference: 'history-1' }
+    const historical = '202701010000'
+    const historyBasis: SharingProof = {
+      ...proof, scope: vh, source: 'history record', permission: 'history right', purpose: 'history',
+      profile: 'Z13VH', original: 'Z13VH', requested: historical, fixedEnd: start,
+      history: { method: 'Z04', period: '15:806' },
+    }
+    const interval = { 223: 'S18', 226: vh.reference, 302: historical, 321: start }
+    const noRights = { grantAccess: false, canSend: false, externalCode: null }
+    for (const profile of ['Z13VH', 'Z14VH'] as const) {
+      const fields = profile === 'Z13VH' ? { ...request, ...interval }
+        : { ...response, ...interval, 325: 'history right' }
+      expect(reviewSharingProfile(vh, { profile, at, fields }, { ...historyBasis, profile }))
+        .toMatchObject({ ...noRights, status: 'continue_checks', reason: 'D43.6' })
+    }
+    const k02 = '2027-04-04T10:00:00+02:00'
+    for (const [requested, status] of [[historical, 'investigate'], ['202704050000', 'continue_checks']] as const) {
+      const sharing = { ...scope, reference: 'share-' + requested }
+      const fields = { ...request, 226: sharing.reference, 302: requested }
+      const sentAt = '2027-04-04T09:55:00+02:00'
+      const tx: SharingTransaction = { profile: 'Z13S', at: sentAt, fields }
+      const basis: SharingProof = { ...proof, scope: sharing, source: 'record-' + sharing.reference, at: sentAt, requested }
+      expect(reviewSharingProfile(sharing, tx, historyBasis))
+        .toMatchObject({ ...noRights, status: 'investigate', reason: 'basis' })
+      expect(reviewSharingProfile(sharing, tx, { ...basis, purpose: 'history' }))
+        .toMatchObject({ ...noRights, status: 'investigate', reason: 'purpose' })
+      expect(reviewSharingProfile(sharing, tx, basis)).toMatchObject({
+        ...noRights, status, reason: status === 'investigate' ? 'Sak.S07' : 'D43.1',
+      })
+      expect(reviewApplication(sharing, { kind: 'Z13S', k02, day: '2027-04-04', f302: fields[302],
+        subtype: fields[223], edition: basis.edition, role: basis.role, quarter: basis.quarter,
+        purpose: basis.purpose, verification: basis.source })).toMatchObject({
+        rule: 'Sak.S07', status, f302: requested, deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' },
+        route: null, externalCode: null,
+      })
+      expect(() => resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', direction: 'outbound',
+        referenceDate: '2027-04-04', subtypeOrReasonCode: fields[223], applicationReference: '23-DGI-PRODAT',
+      })).toThrow(/ediel_energy_sharing_activation_held/)
+    }
+  })
   it('D43.6 history has separate purpose, right and interval', () => {
     const history = { ...request, 223: 'S18', 302: '202701010000', 321: start }
     const p = { history: { method: 'Z04', period: '15:806' }, purpose: 'history', requested: history[302], fixedEnd: start, original: 'Z13VH' } as const
     expect(check('Z13VH', history, p).status).toBe('continue_checks')
     expect(check('Z13VH', history, { ...p, fixedEnd: null }).status).toBe('investigate')
     expect(check('Z13S', history, p).status).toBe('investigate')
-    expect(check('Z14VH', { ...previousResponse, 223: 'S18', 302: history[302], 321: start }, p).status).toBe('continue_checks')
+    expect(check('Z14VH', { ...response, 223: 'S18', 302: history[302], 321: start }, p).status).toBe('continue_checks')
   })
 })
 
@@ -233,7 +275,7 @@ it.for(['222', '506'])('D43.2 schedule FK-P27-PF-Z14S-%s', (field, { task }) => 
   Object.assign(task.meta, { field, segment, full, absent })
 })
 
-describe('DGI F323 across V and VH editions', () => {
+describe('DGI F222/F506 and F323 across V and VH editions', () => {
   const march = '2027-03-31T21:59:59Z'
   it.each([
     ['Z13V', 'P26', march], ['Z14V', 'P26', march],
@@ -248,7 +290,7 @@ describe('DGI F323 across V and VH editions', () => {
       ...(historical ? { purpose: 'history', history: { method: 'Z04', period: '15:806' }, fixedEnd: start } : {}),
     }
     const fields: SharingTransaction['fields'] = {
-      ...(incoming ? previousResponse : request), 223: historical ? 'S18' : 'S17',
+      ...(incoming ? response : request), 223: historical ? 'S18' : 'S17',
       302: requested, ...(historical ? { 321: start } : {}),
     }
     delete fields[323]
@@ -257,6 +299,19 @@ describe('DGI F323 across V and VH editions', () => {
     }
     const legal = { ...context, customerKind: 'legal_entity', customerPurpose: null } as const
     expect(check(profile, fields, legal, time).status).toBe('continue_checks')
+    const held = { status: 'investigate', reason: 'request', grantAccess: false, canSend: false, externalCode: null }
+    for (const key of [222, 506] as const) {
+      const absent = { ...fields }
+      delete absent[key]
+      expect(check(profile, absent, legal, time)).toMatchObject(held)
+    }
+    expect(check(profile, fields, { ...legal, schedule: undefined }, time)).toMatchObject(held)
+    expect(check(profile, { ...fields, 222: 'D' }, legal, time)).toMatchObject(held)
+    expect(check(profile, { ...fields, 506: '8716867000031' }, legal, time)).toMatchObject(held)
+    for (const schedule of [{ frequency: 'X', product: '8716867000030' }, { frequency: 'W', product: '8716867000031' }]) {
+      expect(check(profile, { ...fields, 222: schedule.frequency, 506: schedule.product },
+        { ...legal, schedule }, time)).toMatchObject(held)
+    }
     expect(check(profile, { ...fields, 323: 'B71' }, legal, time).status).toBe('investigate')
     expect(check(profile, { ...fields, 323: 'B71' }, context, time).status).toBe('continue_checks')
     expect(check(profile, { ...fields, 323: 'B72' }, context, time).status).toBe('investigate')

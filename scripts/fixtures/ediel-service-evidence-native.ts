@@ -71,7 +71,7 @@ export async function seedNativeEscoFixture(mode:'V'|'VH'='V'){
   // The grid-owner issuer carries its synthetic approved issuer/transport
   // mandate and a reviewed history ground (as in the consumption suite).
   registerUtiltsIssuer(nativeEscoSql,nativeEscoLiteral,receiver,ids.actor)
-  const physical=utiltsErrGatewayFixture({company:ids.company,receiver:sender,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('91100',receiver).replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replace("NAD+DDQ'","NAD+DGI'").replace("STS+7++E88::260'","STS+7++E23::260'")
+  const physical=utiltsErrGatewayFixture({company:ids.company,receiver:sender,issuer:receiver,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replace("NAD+DDQ'","NAD+DGI'").replace("STS+7++E88::260'","STS+7++E23::260'")
    // Field 203 is unique per issuer over time: each source has its own document number.
    .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID())
   const mail=await seedOriginalMailboxNative(nativeEscoSql,nativeEscoLiteral,{companyId:ids.company,environment:'test',

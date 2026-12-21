@@ -162,11 +162,11 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
 // R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
 // and DDQ identities after IDE belong to the product, not to that role.
 function e31Receipt(app: string, role: string, qty?: string, counts = false,
-  rows?: { id: string; values: readonly string[] }[]) {
+  rows?: { id: string; values: readonly string[] }[], distinct?: { id: string; interchange: string }) {
   const tim = app.endsWith('-T')
   const transactions = rows ?? [{ id: 'OWN', values: ['QTY+136:' + (qty ?? (tim ? '2' : '-1204'))] }]
   const raw = EdifactEnvelopeCodec.encode({
-    sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
+    sender: '91100', receiver: '21660', interchangeReference: distinct?.interchange ?? 'E16TEST', applicationReference: app,
     acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
     messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
       'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
@@ -186,11 +186,12 @@ function e31Receipt(app: string, role: string, qty?: string, counts = false,
       ]),
     ] }],
   })
-  return registerFixtureSource(receivedUtiltsOwnerFixture({
+  const original = receivedUtiltsOwnerFixture({
     ...observationHandoffMessage('2026-11-07'), message_code: 'E31', application_reference: app,
     metering_point_id: null, grid_owner_id: '00000000-0000-4000-8000-000000000003',
     sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
-  }))
+  })
+  return registerFixtureSource(distinct ? { ...original, id: distinct.id, interchange_reference: distinct.interchange } : original)
 }
 
 // FK-U-F-061-1-06. Each SG11 needs its own energy, even beside a valid IDE.
@@ -1861,6 +1862,42 @@ it.each([
     utiltsManualReviewReason: result.manualReviewReason,
   })).toMatchObject({ outcome: 'manual_review_required', updated: [],
     metadata: { reason: 'E33', sideEffectsApplied: false, billingConsumptionAllowed: false } })
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+// E33, row 196. Two distinct original envelopes, same company, area, period and IDE.
+it.each([true, false])('E33 isolates DDQ from own DDK across two E31 sources, DDK first %s', async first => {
+  const ddk = e31Receipt('23-DDK-E31-S', 'DDK', '-1900', false, undefined,
+    { id: '22222222-2222-4222-8222-222222222201', interchange: 'E33DDK' })
+  const ddq = e31Receipt('23-DDQ-E31-S', 'DDQ', '-1204', false, undefined,
+    { id: '22222222-2222-4222-8222-222222222202', interchange: 'E33DDQ' })
+  expect(ddq.company_id).toBe(ddk.company_id)
+  expect(ddq.id).not.toBe(ddk.id)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  for (const message of first ? [ddk, ddq] : [ddq, ddk]) {
+    const held = message === ddk
+    io.get.mockResolvedValue(message)
+    const rpcStart = io.rpc.mock.calls.length, ackStart = io.ack.mock.calls.length
+    const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result.internalReviewRequired).toBe(held)
+    if (held) expect(result.manualReviewReason).toBe('E33')
+    const calls = io.rpc.mock.calls.slice(rpcStart)
+    const writes = calls.filter(([name]) => name === 'gridex_persist_utilts_consumption_v1')
+    expect(writes.map(([,args]) => args)).toMatchObject([{
+      p_company_id: message.company_id, p_source_message_id: message.id, p_environment: message.environment,
+      p_raw_payload: message.raw_payload, p_transactions: [held
+        ? { transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }
+        : { transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak',
+            quantities: [{ qualifier: '136', value: '-1204' }] }],
+    }])
+    expect(io.ack.mock.calls.slice(ackStart).map(([a]) => [a.ackFamily, a.outcome])).toEqual(
+      held ? [['CONTRL','positive']] : [['CONTRL','positive'],['APERAK','positive']])
+    expect(calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1').map(([,args]) => args))
+      .toMatchObject(held ? [] : [{ p_company_id: ddq.company_id, p_source_message_id: ddq.id,
+        p_transaction_id: 'OWN', p_response_type: 'positive_aperak' }])
+  }
   expect(io.meter).not.toHaveBeenCalled()
   expect(io.bill).not.toHaveBeenCalled()
 })

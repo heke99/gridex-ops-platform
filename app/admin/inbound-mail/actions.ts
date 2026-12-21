@@ -91,6 +91,7 @@ export async function runInboundMailEngineAction(formData: FormData) {
     messageLimitPerMailbox: 50,
     processLimit: 100,
     createDiagnosticMessagesForUnresolved: true,
+    replayPlatformHistory: true,
   });
   revalidatePath("/admin/inbound-mail");
 }
