@@ -47,21 +47,31 @@ CREATE TABLE public.ediel_switch_t24_steps (
   CONSTRAINT ediel_switch_t24_steps_once UNIQUE (company_id, process_id, step)
 );
 
-DO $policies$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['ediel_switch_t24_processes', 'ediel_switch_t24_steps'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated, service_role', t);
-    EXECUTE format('GRANT SELECT ON TABLE public.%I TO authenticated', t);
-    EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO service_role', t);
-    EXECUTE format('CREATE POLICY %I ON public.%I AS PERMISSIVE FOR SELECT TO authenticated USING ((SELECT public.gridex_can_read_company(company_id)))', t || '_company_read', t);
-    EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT public.gridex_can_read_company(company_id))) WITH CHECK ((SELECT public.gridex_can_read_company(company_id)))', t || '_company_guard', t);
-    EXECUTE format('CREATE POLICY %I ON public.%I AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true)', t || '_service', t);
-  END LOOP;
-END
-$policies$;
+ALTER TABLE public.ediel_switch_t24_processes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ediel_switch_t24_processes FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.ediel_switch_t24_processes FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.ediel_switch_t24_processes TO authenticated;
+GRANT SELECT, INSERT ON TABLE public.ediel_switch_t24_processes TO service_role;
+CREATE POLICY ediel_switch_t24_processes_company_read ON public.ediel_switch_t24_processes
+  AS PERMISSIVE FOR SELECT TO authenticated USING ((SELECT public.gridex_can_read_company(company_id)));
+CREATE POLICY ediel_switch_t24_processes_company_guard ON public.ediel_switch_t24_processes
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING ((SELECT public.gridex_can_read_company(company_id))) WITH CHECK ((SELECT public.gridex_can_read_company(company_id)));
+CREATE POLICY ediel_switch_t24_processes_service ON public.ediel_switch_t24_processes
+  AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+ALTER TABLE public.ediel_switch_t24_steps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ediel_switch_t24_steps FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.ediel_switch_t24_steps FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.ediel_switch_t24_steps TO authenticated;
+GRANT SELECT, INSERT ON TABLE public.ediel_switch_t24_steps TO service_role;
+CREATE POLICY ediel_switch_t24_steps_company_read ON public.ediel_switch_t24_steps
+  AS PERMISSIVE FOR SELECT TO authenticated USING ((SELECT public.gridex_can_read_company(company_id)));
+CREATE POLICY ediel_switch_t24_steps_company_guard ON public.ediel_switch_t24_steps
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING ((SELECT public.gridex_can_read_company(company_id))) WITH CHECK ((SELECT public.gridex_can_read_company(company_id)));
+CREATE POLICY ediel_switch_t24_steps_service ON public.ediel_switch_t24_steps
+  AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
 VALUES
