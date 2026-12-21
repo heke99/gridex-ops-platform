@@ -166,3 +166,9 @@ it('distinguishes failed active-request reads from an empty result and preserves
   expect(requestCalls).toHaveLength(2)
   for (const call of requestCalls) expect(call.filters).toContainEqual(['company_id', 'company-a'])
 })
+
+it('shows the message that a registered answer was not saved', async () => {
+  const html = renderToStaticMarkup(await FacilityRequestsPage({ searchParams: Promise.resolve({ error: 'Svaret sparades inte.' }) }))
+  expect(html).toMatch(/role="alert"[^>]*>Svaret sparades inte\.</)
+  expect(renderToStaticMarkup(await FacilityRequestsPage())).not.toContain('Svaret sparades inte')
+})

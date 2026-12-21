@@ -272,7 +272,9 @@ function FacilityRow({ item, canReadCustomer = false, showTechnicalLinks = false
   )
 }
 
-export default async function FacilityRequestsPage() {
+export default async function FacilityRequestsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+  const errorParam = (searchParams ? await searchParams : {}).error
+  const errorMessage = typeof errorParam === 'string' ? errorParam.slice(0, 400) : null
   const context = await requireAdminPageKeyAccess('operations.tasks')
   const companyScope = await resolveAdminTenantReadScope(context)
   const { companyId, isPlatformAdmin } = companyScope
@@ -359,6 +361,9 @@ export default async function FacilityRequestsPage() {
       />
 
       <main className="space-y-4 p-4 lg:p-6">
+        {errorMessage ? (
+          <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{errorMessage}</p>
+        ) : null}
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950 shadow-sm">
           <div className="font-bold">Affärsregel</div>
           <p className="mt-1 leading-6">

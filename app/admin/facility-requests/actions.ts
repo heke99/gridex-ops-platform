@@ -1,11 +1,13 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { requireAdminActionAccess, isPlatformAdminContext } from '@/lib/admin/guards'
 import { assertUserCanOperateCompany, requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { supabaseService } from '@/lib/supabase/service'
 import { markFacilityLookupSentManually } from '@/lib/facility/facilityLookupWorkflow'
 import { completeFacilityLookupAndRunNextSteps } from '@/lib/customer-operations/facilityResponseOrchestrator'
+import { facilityConflictMessage } from '@/lib/facility/facilityConflict'
 
 function value(formData: FormData, key: string): string | null {
   const raw = formData.get(key)
@@ -57,7 +59,7 @@ export async function completeFacilityLookupAction(formData: FormData) {
   const guard = await requireAdminActionAccess(['customers.write'])
   const requestId = required(formData, 'request_id', 'Anläggningsbegäran')
   const companyId = await resolveCompanyForRequest(requestId, guard)
-  await completeFacilityLookupAndRunNextSteps({
+  const completion = await completeFacilityLookupAndRunNextSteps({
     companyId,
     requestId,
     actorUserId: guard.userId,
@@ -73,4 +75,8 @@ export async function completeFacilityLookupAction(formData: FormData) {
     },
   })
   revalidatePath('/admin/facility-requests')
+  // A conflict is a normal answer, not an exception: nothing was saved, so staff must be told.
+  if (completion?.ok === false) {
+    redirect(`/admin/facility-requests?error=${encodeURIComponent(facilityConflictMessage(completion.blockerCode))}`)
+  }
 }

@@ -363,6 +363,8 @@ export async function applyManualFacilityResponse(input: {
           status: 'needs_review',
           received_payload: input.rawPayload ?? {},
           parsed_payload: { ...parsedPayload, applied: false, completion_code: blockerCode },
+          // Nothing was stored, so the request must not say that the grid owner verified it.
+          facility_verification_status: null,
           received_at: now,
           updated_at: new Date().toISOString(),
         })
@@ -407,6 +409,8 @@ export async function applyManualFacilityResponse(input: {
         status: 'needs_review',
         received_payload: input.rawPayload ?? {},
         parsed_payload: { ...parsedPayload, applied: false, completion_error: error instanceof Error ? error.message : 'unknown' },
+        // Nothing was stored, so the request must not say that the grid owner verified it.
+        facility_verification_status: null,
         received_at: now,
         updated_at: new Date().toISOString(),
       })
