@@ -39,6 +39,7 @@ class Query implements PromiseLike<Result> {
   private one: 'single' | 'maybe' | null = null
   private wantCount = false
   private head = false
+  private readonly embeds: Record<string, string> = { ediel_mailboxes: 'mailbox_id' }
 
   constructor(private readonly db: PGlite, private readonly table: string, private readonly fault?: SqlFault) {}
 
@@ -105,13 +106,25 @@ class Query implements PromiseLike<Result> {
   single() { this.one = 'single'; return this }
   maybeSingle() { this.one = 'maybe'; return this }
   returns() { return this }
+  abortSignal() { return this }
   throwOnError() {
     const run = () => this.run().then(result => { if (result.error) throw Object.assign(new Error(result.error.message), result.error); return result })
     return { then: <A, B>(ok?: (value: Result) => A | PromiseLike<A>, bad?: (reason: unknown) => B | PromiseLike<B>) => run().then(ok, bad) }
   }
 
   private projection() {
-    return this.columns === '*' ? '*' : this.columns.split(',').map(column => ident(column.trim())).join(', ')
+    const target = ident(this.table)
+    return (this.columns.match(/[^,(]+(?:\([^)]*\))?/g) ?? []).map(raw => {
+      const column = raw.trim()
+      if (column === '*') return `${target}.*`
+      // Embedded parent, for example ediel_mailboxes(*): resolved by the single foreign key.
+      const embedded = /^([a-z_]+)\(([^)]*)\)$/.exec(column)
+      if (!embedded) return `${target}.${ident(column)}`
+      const key = this.embeds[embedded[1]]
+      if (!key) throw new Error(`unsupported embedded relation ${embedded[1]}`)
+      const inner = embedded[2] === '*' ? '*' : embedded[2].split(',').map(name => ident(name.trim())).join(', ')
+      return `(select to_jsonb(e) from (select ${inner} from public.${ident(embedded[1])} p where p.id = ${target}.${ident(key)}) e) as ${ident(embedded[1])}`
+    }).join(', ')
   }
   private statement() {
     const target = `public.${ident(this.table)}`

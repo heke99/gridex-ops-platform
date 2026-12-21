@@ -3,6 +3,8 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
+import { listUnattributedNotices, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { formatAdminDateTime } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,8 +20,25 @@ function dateText(value: unknown): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
 }
 
+/** R-ALLM-X-063: original utan bolag. Visas för plattformen oavsett vilket bolag som är valt. */
+function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) {
+  if (items?.length === 0) return null
+  return (
+    <section id="original-utan-bolag" aria-labelledby="original-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950 shadow-sm">
+      <h2 id="original-utan-bolag-rubrik" className="text-lg font-black">Original utan bolag med hotad svarstid</h2>
+      {items === null ? <p role="alert">Original utan bolag kunde inte läsas.</p> : items.map((item) => (
+        <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
+          <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
+          <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+        </article>
+      ))}
+    </section>
+  )
+}
+
 export default async function EdielUnresolvedPage() {
   const context = await requirePlatformAdminAccess()
+  const notices = await listUnattributedNotices().catch(() => null)
   const isPlatformAdmin = isPlatformAdminContext(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
@@ -62,6 +81,8 @@ export default async function EdielUnresolvedPage() {
             <Link className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 hover:bg-slate-50" href="/admin/ediel/automation#avslutade-fristbrott">Avslutade fristbrott</Link>
           ) : null}
         </div>
+
+        <UnattributedNotices items={notices} />
 
         <section className="space-y-4">
           {unresolvedOpen === 0 ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-950"><h2 className="font-black">Inga osäkra matchningar just nu.</h2></div> : null}
