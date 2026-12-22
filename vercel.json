@@ -58,6 +58,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/ediel/alarm-mail",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/ediel/crl-refresh",
       "schedule": "19 * * * *"
     },

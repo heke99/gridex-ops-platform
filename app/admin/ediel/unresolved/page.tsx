@@ -5,6 +5,7 @@ import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
 import { heldPackagingFeedback, listHeldPackagingContrls, type HeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
 import { listUnattributedNotices, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 import { releaseHeldPackagingContrlAction } from './actions'
 
@@ -69,7 +70,8 @@ function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] |
 export default async function EdielUnresolvedPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const context = await requirePlatformAdminAccess()
   const query = await searchParams
-  const [notices, held] = await Promise.all([listUnattributedNotices().catch(() => null), listHeldPackagingContrls().catch(() => null)])
+  const [notices, held, alarmMail] = await Promise.all([
+    listUnattributedNotices().catch(() => null), listHeldPackagingContrls().catch(() => null), readAlarmMailStatus().catch(() => null)])
   const isPlatformAdmin = isPlatformAdminContext(context)
   const companyScope = await getOperationalCompanyScope(context.userId)
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
@@ -113,6 +115,11 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
           ) : null}
         </div>
 
+        {alarmMail && (!alarmMail.recipientEmail || !alarmMail.sendingCompanyId) ? (
+          <p role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-sm font-semibold text-red-950">
+            Larm om original utan bolag har ingen e-postmottagare och visas bara här. <Link className="underline" href="/admin/ediel/settings#larm-via-epost">Ange en larmadress</Link>
+          </p>
+        ) : null}
         <UnattributedNotices items={notices} />
         <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
 

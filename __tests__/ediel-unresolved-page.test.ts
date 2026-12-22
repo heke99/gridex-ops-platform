@@ -7,7 +7,8 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), guard: vi.fn(), scope: vi.fn(), readError: false, outboxSample: null as unknown[] | null, outboxCountFails: false }))
+const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), guard: vi.fn(), scope: vi.fn(), readError: false, outboxSample: null as unknown[] | null, outboxCountFails: false,
+  alarmMail: { recipientEmail: 'larm@example.invalid', sendingCompanyId: 'x', withoutRecipient: 0, notDelivered: 0 } as Record<string, unknown> }))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://local-fixture.example.invalid', 'synthetic-key', {
@@ -48,6 +49,7 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
     expect(url.searchParams.get('p_limit')).toBe('12')
     return Response.json([])
   }
+  if (url.pathname.endsWith('/rpc/gridex_ops_alarm_mail_status_v1')) return Response.json(io.alarmMail)
   // PROV.A14: plattformens lista över hållna utbyten saknar bolag och läses för sig.
   if (url.pathname.endsWith('/rpc/gridex_read_held_packaging_originals_v1')) return Response.json([])
   // R-ALLM-X-063: original utan bolag läses för sig, oavsett valt bolag.
@@ -150,6 +152,14 @@ describe('Ediel unresolved list and overview', () => {
     expect(list).toMatch(/Mottagande part är oklar\. Svaret ska vara sänt senast 2026-11-18 11:34/)
     expect(list).not.toMatch(/avslutad_fixture|annan_fixture|frammande_fixture/)
     expect(count(list, 'Unresolved')).toBe('0')
+  })
+
+  it('says that alarms have no e-mail recipient until an administrator has entered one', async () => {
+    expect(renderToStaticMarkup(await EdielUnresolvedPage())).not.toContain('Ange en larmadress')
+    io.alarmMail = { recipientEmail: null, sendingCompanyId: null, withoutRecipient: 1, notDelivered: 0 }
+    const list = renderToStaticMarkup(await EdielUnresolvedPage())
+    expect(list).toContain('Larm om original utan bolag har ingen e-postmottagare')
+    expect(list).toContain('href="/admin/ediel/settings#larm-via-epost"')
   })
 
   it('shows zero and the empty-state confirmation after a successful scoped read', async () => {
