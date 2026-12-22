@@ -3,7 +3,7 @@ import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
 import type {ProdatErrorOccurrence, ProdatDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
-import {resolveProdatAckMessageFunction,selectProdatAckFirstRegisterGroups} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {identifiesOneProdatObject,resolveProdatAckMessageFunction,selectProdatAckFirstRegisterGroups} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
@@ -442,9 +442,6 @@ export function renderAperakEdiel(params: {
     }
 
     const errorReferenceQualifier = error.referenceQualifier ?? (error.referenceNumber ? 'Z07' : null)
-    if (errorReferenceQualifier && error.referenceNumber) {
-      segments.push(`RFF+${errorReferenceQualifier}:${escapeEdifactValue(error.referenceNumber)}`)
-    }
 
     // A later register LIN has no LI of its own: copy its object's known
     // original LI from that object's unique first LIN (no sibling exchange).
@@ -455,6 +452,14 @@ export function renderAperakEdiel(params: {
       const refs = owners[0].segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
       return refs.length === 1 ? segmentComposite(refs[0], 1, sourceWire.una)[1] || null : null
     })() : null)
+    // P-17, P-09: BGM 27 rejects the whole original. It names an installation only when the
+    // references point out exactly one; a shared or repeated reference is left out, not guessed.
+    if (bgmFunction === '27' && sourceWire && (error.referenceNumber || ownLineItemReference)
+      && !identifiesOneProdatObject(prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups, sourceWire.una,
+        error.referenceNumber ?? null, ownLineItemReference)) continue
+    if (errorReferenceQualifier && error.referenceNumber) {
+      segments.push(`RFF+${errorReferenceQualifier}:${escapeEdifactValue(error.referenceNumber)}`)
+    }
     if (ownLineItemReference) {
       segments.push(`RFF+LI:${escapeEdifactValue(ownLineItemReference)}`)
     }
