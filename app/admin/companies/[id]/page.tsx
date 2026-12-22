@@ -27,6 +27,8 @@ import { getTenantLegalDefaultStatus, type TenantLegalDefaultStatus } from '@/li
 import { CANONICAL_LEGAL_MODULES, canonicalLegalModuleLabel } from '@/lib/legal/canonicalModules'
 import { getCanonicalTenantContractReadiness, getTenantLegalProfile, type CanonicalTenantContractReadiness, type TenantLegalProfile } from '@/lib/contracts/canonical'
 import { legalProfileMissingFieldDetail } from '@/lib/tenant/companyLegalProfile'
+import ProductionSettingsSection from './ProductionSettingsSection'
+import { readProductionSettings } from '@/lib/production/companySettings'
 import { saveCompanyBrpAction, saveCompanyEdielActorAction } from './ediel-actions'
 import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './company-profile-actions'
 import {
@@ -1331,6 +1333,7 @@ export default async function CompanyDetailPage({
     (emailSettings.sender_mode === 'fallback_platform_sender' && emailSettings.fallback_allowed === false)
   ))
   const invoiceProviderSelection = await loadTenantInvoiceProviderSelection(id).catch(() => null)
+  const productionSettings = await readProductionSettings(row.id, admin.userId).catch(() => null)
   const [
     company,
     actorSummary,
@@ -1482,6 +1485,7 @@ export default async function CompanyDetailPage({
         />
 
         <CompanyProfileEditor company={company} profile={tenantLegalProfile} />
+        <ProductionSettingsSection companyId={company.id} settings={productionSettings} />
 
 
         {actorSummary ? (

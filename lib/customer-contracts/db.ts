@@ -2,6 +2,7 @@ import { resolveContractStartDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
+import { readableProductionOfferError } from "@/lib/production/offerGate";
 import type {
   ContractOfferRow,
   ContractType,
@@ -973,7 +974,7 @@ export async function createCustomerContract(input: {
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw readableProductionOfferError(error);
   return data as CustomerContractRow;
 }
 
@@ -1195,7 +1196,7 @@ export async function updateCustomerContract(input: {
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw readableProductionOfferError(error);
   return data as CustomerContractRow;
 }
 

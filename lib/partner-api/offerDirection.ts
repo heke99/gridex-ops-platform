@@ -1,4 +1,5 @@
 import { ApiInputError, IdempotentWriteNotStartedError } from '@/lib/api/strictRequest'
+import { PRODUCTION_OFFERS_CLOSED, productionOffersOpen } from '@/lib/production/offerGate'
 import { supabaseService } from '@/lib/supabase/service'
 
 /**
@@ -34,6 +35,9 @@ export async function requirePartnerOfferDirection(input: {
         422,
         input.field,
       )
+    }
+    if (direction === 'production' && !(await productionOffersOpen(input.companyId))) {
+      throw new ApiInputError('The company does not accept new production contracts.', PRODUCTION_OFFERS_CLOSED, 422, input.field)
     }
   } catch (error) {
     // Neither business rows nor their POA bytes can exist at this boundary.

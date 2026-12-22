@@ -2,6 +2,7 @@
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service"
+import { productionSupplyStartIssues } from "@/lib/production/supplyStartRequirements"
 import { getEdielCertificationEvidenceReadiness } from '@/lib/ediel/certificationEvidence'
 
 
@@ -569,6 +570,9 @@ export async function getCompanyProductionReadiness(
       "Production-BRP saknas",
       "BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.",
     );
+  const supplyStart = await productionSupplyStartIssues(companyId, productionEnabled);
+  for (const issue of supplyStart.blocking) block("operations", issue.code, issue.label, issue.message);
+  for (const issue of supplyStart.warnings) warn("operations", issue.code, issue.label, issue.message);
   if (String(company.esett_status ?? "").toLowerCase() === "ready")
     pass("actor", "esett_ready", "eSett är klar", "eSett-status är ready.");
   else

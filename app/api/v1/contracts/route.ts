@@ -1,3 +1,4 @@
+import { filterProductionOffers } from '@/lib/production/offerGate'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -110,14 +111,17 @@ function contractHeaders(requestId: string): Record<string, string> {
     const organizationReference = publicOrganizationReference(tenant.tenant_reference)
     if (!organizationReference) throw new Error('PUBLIC_ORGANIZATION_REFERENCE_UNAVAILABLE')
 
-    const etag = buildPublicContractFeedEtag({
+    // A feed with production offers follows the company's setting, not only the publications. It gets
+    // an ETag of its own, so an answer from before a decision is never confirmed by the early 304.
+    const feedEtag = (production: 'none' | 'on' | 'off') => buildPublicContractFeedEtag({
       companyId: auth.context.companyId,
       customerType: normalized.value,
       channel: 'api',
-      dbFingerprint: revision.etag,
+      dbFingerprint: `${revision.etag}:production-${production}`,
       profile: selectPublicContractProfile(),
       contractSchemaVersion: API_CONTRACT_RESPONSE_SCHEMA_VERSION,
     })
+    let etag = feedEtag('none')
     const headers = {
       'Cache-Control': 'private, max-age=0, must-revalidate',
       ETag: etag,
@@ -126,7 +130,7 @@ function contractHeaders(requestId: string): Record<string, string> {
       'X-RateLimit-Remaining': String(auth.rateLimit.remaining),
       ...(auth.rateLimit.resetAt ? { 'X-RateLimit-Reset': auth.rateLimit.resetAt } : {}),
     }
-    if (ifNoneMatchMatches(request, etag)) {
+    const notModified = async () => {
       await logIntegrationApiRequest({
         client: auth.client,
         request,
@@ -136,6 +140,7 @@ function contractHeaders(requestId: string): Record<string, string> {
       })
       return new NextResponse(null, { status: 304, headers })
     }
+    if (ifNoneMatchMatches(request, etag)) return notModified()
 
     const { data, error } = await supabaseService.rpc('gridex_list_external_api_contracts', {
       p_company_id: auth.context.companyId,
@@ -148,7 +153,18 @@ function contractHeaders(requestId: string): Record<string, string> {
     if (data !== null && data !== undefined && !Array.isArray(data)) {
       throw new Error('PUBLICATION_RUNTIME_RESPONSE_INVALID')
     }
-    const rows = data ?? []
+    const published: unknown[] = data ?? []
+    const isProduction = (row: unknown) => {
+      try { return unwrapContractPublication(row).energy_direction === 'production' } catch { return false }
+    }
+    const hasProduction = published.some(isProduction)
+    const { offers: rows, hidden: hiddenProduction } = await filterProductionOffers(
+      auth.context.companyId, published, (row) => isProduction(row) ? 'production' : 'consumption')
+    if (hasProduction) {
+      etag = feedEtag(hiddenProduction > 0 ? 'off' : 'on')
+      headers.ETag = etag
+      if (ifNoneMatchMatches(request, etag)) return notModified()
+    }
     for (const row of rows) {
       let publication: Record<string, unknown> | null = null
       try {
@@ -199,10 +215,10 @@ function contractHeaders(requestId: string): Record<string, string> {
       : null
     const emptyFeedAuthorization = (() => {
       if (contracts.length > 0) return null
-      if (!canonicalDiagnostics || canonicalDiagnostics.visible !== 0) {
+      if (!canonicalDiagnostics || canonicalDiagnostics.visible !== hiddenProduction) {
         throw new PublicContractFeedConsistencyError([{ canonical_offer_reference: 'canonical_feed', publication_version_id: null, diagnostic_code: 'EMPTY_FEED_AUTHORIZATION_INCONSISTENT' }])
       }
-      const blockers = [...new Set(canonicalDiagnostics.offers.flatMap((offer) => offer.blockers))].sort()
+      const blockers = [...new Set([...canonicalDiagnostics.offers.flatMap((offer) => offer.blockers), ...(hiddenProduction > 0 ? ['PRODUCTION_OFFERS_CLOSED'] : [])])].sort()
       const affectedOfferReferences = [...new Set(canonicalDiagnostics.offers.map((offer) => offer.offer_reference).filter((value): value is string => Boolean(value)))].sort()
       const reason = canonicalDiagnostics.total === 0
         ? 'no_canonical_publications'

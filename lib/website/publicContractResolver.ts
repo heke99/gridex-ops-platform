@@ -2,12 +2,14 @@ import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { loadCompanySlugById } from '@/lib/legal/publicLegalDocuments'
 import { assessCanonicalInvoiceFee } from '@/lib/pricing/canonicalInvoiceFee'
 import { supabaseService } from '@/lib/supabase/service'
+import { filterProductionOffers } from '@/lib/production/offerGate'
 
 import type { PublicContractOffer } from './publicContracts.part-1'
 import {
   clean,
   customerTypeAllowed,
   mapOfferRow,
+  publicEnergyDirection,
   publicOfferReference,
 } from './publicContracts.part-1'
 import {
@@ -44,6 +46,8 @@ type ResolvePublicContractOfferInput = {
    * `api` resolves only canonical API-channel publications (Partner API).
    */
   channel?: 'website' | 'api'
+  /** Only for repairing an application that is already accepted: it creates no new contract. */
+  includeClosedProduction?: boolean
 }
 
 function consistencyError(
@@ -89,6 +93,14 @@ async function legacyLookup(input: ResolvePublicContractOfferInput): Promise<Pub
  * constructing every visible offer for the tenant.
  */
 export async function resolvePublicContractOffer(
+  input: ResolvePublicContractOfferInput,
+): Promise<PublicContractOffer | null> {
+  const offer = await resolvePublishedOffer(input)
+  if (!offer || input.includeClosedProduction) return offer
+  return (await filterProductionOffers(input.client.company_id, [offer], publicEnergyDirection)).offers[0] ?? null
+}
+
+async function resolvePublishedOffer(
   input: ResolvePublicContractOfferInput,
 ): Promise<PublicContractOffer | null> {
   if (input.channel === 'api') return resolveApiChannelContractOffer(input)
