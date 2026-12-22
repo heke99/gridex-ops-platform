@@ -8,6 +8,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 
 import { logUsageEvent } from "@/lib/audit/actionLogger"
+import { END_CONTRACTS_FIRST_MESSAGE, supplierTerminationRefusal } from "@/lib/customer-contracts/supplierTermination"
 import type { CustomerActionState } from "./customer-action-state"
 import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, runCustomerCardAction } from './profile-actions.part-1'
 
@@ -203,6 +204,9 @@ export async function archiveCustomerImpl(
     p_reason: archiveReason,
   });
 
+  if (supplierTerminationRefusal(error)) {
+    throw new CustomerActionError("termination_initiator_required", END_CONTRACTS_FIRST_MESSAGE);
+  }
   if (error) throw error;
 
   const result = (data ?? {}) as ArchiveCustomerRpcResult;

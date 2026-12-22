@@ -413,16 +413,20 @@ export async function logContractEventAction(formData: FormData) {
   const terminationInitiator = await checkSupplierTermination({ companyId, customerId, contractId: customerContractId, eventType, formData, actorUserId: user.id })
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
-  await addCustomerContractEvent({
-    companyId,
-    customerContractId,
-    customerId,
-    eventType,
-    note,
-    happenedAt,
-    ...(terminationInitiator.termination_initiator ? { metadata: terminationInitiator } : {}),
-    actorUserId: user.id,
-  })
+  try {
+    await addCustomerContractEvent({
+      companyId,
+      customerContractId,
+      customerId,
+      eventType,
+      note,
+      happenedAt,
+      ...(terminationInitiator.termination_initiator ? { metadata: terminationInitiator } : {}),
+      actorUserId: user.id,
+    })
+  } catch (error) {
+    throw supplierTerminationRefusal(error) ?? error
+  }
 
   revalidatePath(`/admin/customers/${customerId}`)
 }

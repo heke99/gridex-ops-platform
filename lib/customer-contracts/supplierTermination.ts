@@ -24,6 +24,11 @@ type Blocker = { case_id: string; kind: 'dispute' | 'complaint'; title: string; 
 
 export const SUPPLIER_TERMINATION_BLOCKED_MESSAGE =
   'Vi får inte säga upp avtalet medan kunden väntar på svar på ett klagomål om grunden, eller medan grunden prövas av till exempel Allmänna reklamationsnämnden.'
+export const TERMINATION_INITIATOR_REQUIRED_MESSAGE =
+  'Ange vem som säger upp avtalet. Kunden har ett obesvarat klagomål eller en pågående tvist, och då får vi inte alltid säga upp avtalet. Är det kunden som säger upp avtalet väljer du ”Kunden”; det går alltid att registrera.'
+/** For the steps that end contracts without a place to state the initiator (archive, rejection). */
+export const END_CONTRACTS_FIRST_MESSAGE =
+  'Kunden har ett gällande avtal och ett obesvarat klagomål eller en pågående tvist. Avsluta först avtalet under ”Avsluta kundrelation manuellt” eller på avtalet, och ange där vem som säger upp det. Därefter går det att fortsätta här.'
 const CHECK_FAILED_MESSAGE = 'Det gick inte att kontrollera om kunden har ett obesvarat klagomål eller en pågående tvist. Uppsägningen är inte registrerad. Försök igen.'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -32,7 +37,8 @@ const rpc: Rpc = (name, args) => (supabaseService.rpc as unknown as Rpc)(name, a
 /** The controlled Swedish error when the database refuses the supplier's termination, else null. */
 export function supplierTerminationRefusal(error: unknown): Error | null {
   const message = error && typeof error === 'object' ? String((error as { message?: unknown }).message ?? '') : ''
-  return message.includes('supplier_termination_blocked_by_complaint') ? new Error(SUPPLIER_TERMINATION_BLOCKED_MESSAGE) : null
+  if (message.includes('supplier_termination_blocked_by_complaint')) return new Error(SUPPLIER_TERMINATION_BLOCKED_MESSAGE)
+  return message.includes('supplier_termination_initiator_required') ? new Error(TERMINATION_INITIATOR_REQUIRED_MESSAGE) : null
 }
 
 function text(formData: FormData, name: string): string {
@@ -76,7 +82,9 @@ export async function checkSupplierTermination(input: {
   if (!supplier) {
     if (chosen === 'customer') return { termination_initiator: 'customer' }
     // "Uppsägning mottagen" is by definition received from the customer.
-    if (eventType === 'termination_notice_received' || CUSTOMER_REASONS.has(text(formData, 'termination_reason'))) return {}
+    if (eventType === 'termination_notice_received') return {}
+    // The database asks the same question, so the event has to carry the answer.
+    if (CUSTOMER_REASONS.has(text(formData, 'termination_reason'))) return { termination_initiator: 'customer' }
     const { data, error } = await tenantSelect(input.companyId, 'customer_contracts', 'status,termination_reason,termination_notice_date')
       .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
     if (error) throw error
@@ -85,9 +93,13 @@ export async function checkSupplierTermination(input: {
       || CUSTOMER_REASONS.has(contract.termination_reason ?? '')) return {}
     // Nobody has said who terminates. It only matters when something could stop the supplier.
     if ((await blockers(input)).length === 0) return {}
-    throw new Error('Ange vem som säger upp avtalet. Kunden har ett obesvarat klagomål eller en pågående tvist, och då får vi inte alltid säga upp avtalet. Är det kunden som säger upp avtalet väljer du ”Kunden”; det går alltid att registrera.')
+    throw new Error(TERMINATION_INITIATOR_REQUIRED_MESSAGE)
   }
+  return checkSupplierGround(input)
+}
 
+async function checkSupplierGround(input: { companyId: string; customerId: string; contractId: string; formData: FormData; actorUserId: string }): Promise<TerminationInitiatorMetadata> {
+  const { formData } = input
   const ground = text(formData, 'supplier_termination_ground')
   let found = await blockers(input)
   const assessment = text(formData, 'complaint_assessment')
@@ -105,4 +117,33 @@ export async function checkSupplierTermination(input: {
   }
   if (found.length > 0) throw new Error(blockedMessage(found))
   return { termination_initiator: 'supplier', ...(ground ? { supplier_termination_ground: ground.slice(0, 2000) } : {}) }
+}
+
+async function concludedContractIds(companyId: string, customerId: string, contractId?: string): Promise<string[]> {
+  let query = supabaseService.from('customer_contracts').select('id').eq('company_id', companyId).eq('customer_id', customerId).in('status', [...CONCLUDED_STATUSES])
+  if (contractId) query = query.eq('id', contractId)
+  const { data, error } = await query
+  if (error) throw error
+  return (data ?? []).map((row) => String((row as { id: unknown }).id))
+}
+
+/**
+ * The manual close of the customer relationship ends every concluded contract at once, so the
+ * initiator is always stated, and the supplier's own close passes the check for each contract.
+ */
+export async function checkCustomerRelationshipTermination(input: { companyId: string; customerId: string; formData: FormData; actorUserId: string }): Promise<TerminationInitiatorMetadata> {
+  const chosen = text(input.formData, 'termination_initiator')
+  if (chosen === 'customer') return { termination_initiator: 'customer' }
+  if (chosen !== 'supplier') throw new Error('Ange vem som avslutar kundrelationen: kunden eller vi som elleverantör.')
+  const ground = text(input.formData, 'supplier_termination_ground').slice(0, 2000)
+  for (const contractId of await concludedContractIds(input.companyId, input.customerId)) await checkSupplierGround({ ...input, contractId })
+  return { termination_initiator: 'supplier', ...(ground ? { supplier_termination_ground: ground } : {}) }
+}
+
+/** Before a rejection saves anything: the text to show when a contract cannot be ended this way, else null. */
+export async function rejectionStoppedByComplaint(input: { companyId: string; customerId: string; contractId?: string }): Promise<string | null> {
+  for (const contractId of await concludedContractIds(input.companyId, input.customerId, input.contractId)) {
+    if ((await blockers({ ...input, contractId })).length > 0) return END_CONTRACTS_FIRST_MESSAGE
+  }
+  return null
 }

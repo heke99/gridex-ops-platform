@@ -9,6 +9,7 @@ import { ContactChangeTransactionError, applyCustomerContactChange } from "@/lib
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { queueTenantTemplateEmail } from "@/lib/tenant/emailTemplates"
 import { logAdminActionAndUsage, logUsageEvent } from "@/lib/audit/actionLogger"
+import { checkCustomerRelationshipTermination, supplierTerminationRefusal } from "@/lib/customer-contracts/supplierTermination"
 import type { CustomerActionState } from "./customer-action-state"
 import {
   CustomerContactChangeError,
@@ -409,6 +410,9 @@ export async function closeCustomerLifecycleAction(
   return runCustomerCardAction(() => closeCustomerLifecycleImpl(formData));
 }
 
+/** The generated types get this function when the migration is deployed. */
+type CloseWithInitiator = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+
 export async function closeCustomerLifecycleImpl(
   formData: FormData,
 ): Promise<CustomerActionState> {
@@ -462,23 +466,36 @@ export async function closeCustomerLifecycleImpl(
 
   const note = buildMoveOutNote({ moveOutDate, reason, mode });
 
+  // N35: "terminate" can be the supplier's own termination. A move-out is always the customer's.
+  const termination = mode === "terminate"
+    ? await checkCustomerRelationshipTermination({ companyId, customerId, formData, actorUserId }).catch((error: unknown) => {
+        throw error instanceof Error ? new CustomerActionError("termination_not_allowed", error.message) : error;
+      })
+    : null;
+
   // Customer, sites, metering points, contracts, switch requests, tasks, the
   // internal note and the lifecycle event are written in one transaction.
-  const { data: closeData, error: closeError } = await supabaseService.rpc(
-    "gridex_close_customer_lifecycle_v1",
-    {
-      p_company_id: companyId,
-      p_customer_id: customerId,
-      p_actor_user_id: actorUserId,
-      p_mode: mode,
-      p_move_out_date: moveOutDate,
-      p_reason: reason,
-      p_note: note,
-      p_create_follow_up_task: createFollowUpTask,
-    },
-  );
+  const closeArgs = {
+    p_company_id: companyId,
+    p_customer_id: customerId,
+    p_actor_user_id: actorUserId,
+    p_mode: mode,
+    p_move_out_date: moveOutDate,
+    p_reason: reason,
+    p_note: note,
+    p_create_follow_up_task: createFollowUpTask,
+  };
+  const { data: closeData, error: closeError } = termination
+    ? await (supabaseService.rpc as unknown as CloseWithInitiator).call(supabaseService, "gridex_close_customer_lifecycle_v2", {
+        ...closeArgs,
+        p_termination_initiator: termination.termination_initiator,
+        p_supplier_termination_ground: termination.supplier_termination_ground ?? null,
+      })
+    : await supabaseService.rpc("gridex_close_customer_lifecycle_v1", closeArgs);
 
   if (closeError) {
+    const refusal = supplierTerminationRefusal(closeError);
+    if (refusal) throw new CustomerActionError("termination_not_allowed", refusal.message);
     if (closeError.message === "customer_lifecycle_already_closed") {
       throw new CustomerActionError(
         "already_closed",
