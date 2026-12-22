@@ -227,6 +227,10 @@ READER_SCOPE_BY_SCHEMA = {
     # Command-only trigger guard for termination_notice_received_at. Same reader scope.
     '162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Production value constraints (20261222050000). Computed from this capture: the only difference in the
+    # scope is twelve CHECK constraints on public.ediel_messages. Reader bodies, columns, ACLs and policies are unchanged.
+    'c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa':
+        'ae5b067f10fd1ce8781f2218faad2baea95905a44dbc3a45c743f132a7f12ee2',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
