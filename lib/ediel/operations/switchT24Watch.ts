@@ -96,7 +96,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
     ({ result, status, final: false, awaitsRegistration: false, limitAt, alarm: null, steps, ...more })
   const closed = (result: SwitchT24Result) => outcome(result, 'observed', { final: true })
 
-  if (!switchProcessLimit(evidence.sentAt)) return closed('not_applicable')
+  
   // Ett byte vid inflyttning (Z03LK) prövas aldrig automatiskt.
   if (process && (process.request !== 'Z03L' || !process.normal)) return closed('not_applicable')
   if (['cancelled', 'cancelled_before_start'].includes(facts.switchStatus ?? '')) return closed('withdrawn')

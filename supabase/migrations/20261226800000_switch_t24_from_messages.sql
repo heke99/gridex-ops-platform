@@ -25,7 +25,7 @@ CREATE FUNCTION public.gridex_switch_t24_candidates_v1(p_checked_at timestamp wi
      AND v.subject_type = 'outbound_request' AND v.subject_key = r.id::text
     CROSS JOIN LATERAL (SELECT v.id IS NULL OR v.status = 'watch' OR coalesce(v.outcome #>> '{alarm,phase}', '') = 'threatened' AS running) t
    WHERE r.company_id IS NOT NULL AND r.message_code = 'Z03' AND r.request_type = 'supplier_switch'
-     AND r.sent_at >= timestamp '2026-12-31 00:00:00' AT TIME ZONE 'Europe/Stockholm' AND r.sent_at <= p_checked_at
+     AND r.sent_at >= timestamp '2026-12-01 00:00:00' AT TIME ZONE 'Europe/Stockholm' AND r.sent_at <= p_checked_at
      AND (v.id IS NULL OR (v.status <> 'resolved' AND coalesce(v.outcome -> 'final', 'false'::jsonb) = 'false'::jsonb
        AND (t.running OR v.last_reviewed_at <= now() - CASE WHEN v.outcome -> 'awaitsRegistration' = 'true'::jsonb THEN interval '1 day' ELSE interval '1 hour' END)))
    ORDER BY t.running DESC, v.last_reviewed_at NULLS FIRST, r.sent_at, r.id
