@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { savedInvoiceCopyFake } from './helpers/savedInvoiceCopyFake'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, rpc: vi.fn(), access: vi.fn(), company: vi.fn(), seller: vi.fn(), send: vi.fn(), contact: vi.fn() }))
@@ -41,7 +42,10 @@ const contact = { companyName: 'Testel', email: 'hjalp@example.test', phone: nul
 beforeEach(() => {
   vi.resetAllMocks()
   io.tables = { customer_invoices: [invoice], customers: [customer], invoice_export_items: [], customer_invoice_lines: [] }
+  const copies = savedInvoiceCopyFake()
   io.rpc.mockImplementation(async (name: string, args: Row) => {
+    const copy = copies.answer(name, args)
+    if (copy !== undefined) return { data: copy, error: null }
     if (name === 'gridex_issue_group_invoice_credit_v1') return { data: group, error: null }
     if (name === 'gridex_list_credit_notes_without_customer_email_v1') return { data: [{ creditNoteId: noteId, invoiceId }], error: null }
     return { data: args.p_company_id === A ? [note] : [], error: null }
@@ -80,14 +84,15 @@ describe('the mail', () => {
   })
   it('is never sent to another company, without an address or contact, or from the test environment', async () => {
     expect(await send(B)).toBe('failed')
+    // No document can be made before the company's legal name is known, and none is saved.
+    io.seller.mockResolvedValueOnce(null)
+    expect(await send()).toBe('missing_information')
     io.tables.customers = [{ ...customer, email: null }]
     expect(await send()).toBe('no_email')
     io.tables.customers = [customer]
     io.contact.mockResolvedValue({ ...contact, email: null })
     expect(await send()).toBe('missing_information')
     io.contact.mockResolvedValue(contact)
-    io.seller.mockResolvedValue(null)
-    expect(await send()).toBe('missing_information')
     io.tables.customer_invoices = [{ ...invoice, invoice_export_item_id: itemId }]
     io.tables.invoice_export_items = [{ id: itemId, company_id: A, environment: 'test' }]
     expect(await send()).toBe('test')

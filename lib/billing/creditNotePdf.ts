@@ -1,4 +1,5 @@
 import { wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
+import { readSavedInvoiceCopy, saveInvoiceCopy } from '@/lib/billing/savedInvoiceCopy'
 import { formatCopyMoney, InvoiceCopyUnavailableError, loadInvoiceCopySeller, ore, renderPdfLines, type InvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 import { readInvoiceCreditNotes, readInvoiceLineLabels, type IssuedCreditNote } from '@/lib/billing/creditNotes'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -83,7 +84,7 @@ export type LoadedCreditNote = {
   note: IssuedCreditNote
   invoice: { customer_id: string; issued_at: string | null; invoice_export_item_id: string | null }
   customer: Row | null
-  /** Null when the company's legal name is missing. */
+  /** The saved copy, made and saved the first time. Null when the company's legal name is missing. */
   pdf: Buffer | null
 }
 
@@ -101,8 +102,16 @@ export async function loadCreditNotePdf(companyId: string, invoiceId: string, no
   const note = notes.find(entry => entry.creditNoteId.toLowerCase() === noteId.toLowerCase())
   if (!note) return null
   const buyer = customer.data as unknown as Row | null
-  return { note, invoice, customer: buyer, pdf: seller ? await renderCreditNotePdf({ note, originalIssuedAt: invoice.issued_at, seller,
-    labels: new Map(labels.map(line => [line.id, line.label])), customer: buyer }) : null }
+  return { note, invoice, customer: buyer, pdf: await savedCreditNotePdf(companyId, note.creditNoteId, () => seller
+    ? { note, originalIssuedAt: invoice.issued_at, seller, labels: new Map(labels.map(line => [line.id, line.label])), customer: buyer } : null) }
+}
+
+/** The saved copy of the credit note; without one it is made, saved and given out. */
+export async function savedCreditNotePdf(companyId: string, creditNoteId: string, input: () => CreditNotePdfInput | null): Promise<Buffer | null> {
+  const saved = await readSavedInvoiceCopy(companyId, 'credit_note', creditNoteId)
+  if (saved) return saved
+  const values = input()
+  return values ? saveInvoiceCopy(companyId, 'credit_note', creditNoteId, await renderCreditNotePdf(values)) : null
 }
 
 export async function renderCreditNotePdf(input: CreditNotePdfInput): Promise<Buffer> {

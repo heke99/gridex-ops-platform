@@ -52,6 +52,7 @@ vi.mock('@/lib/supabase/service', () => ({
         },
         in(key: string, values: unknown[]) { filters.push(row => values.includes(row[key])); return query },
         is(key: string, value: unknown) { filters.push(row => row[key] === value); return query },
+        not(key: string, _operator: 'is', value: unknown) { filters.push(row => (row[key] ?? null) !== value); return query },
         update(value: Row) { patch = value; return query },
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
         then: (resolve: (value: unknown) => unknown) => result().then(resolve),
@@ -139,6 +140,16 @@ describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply 
       provider: { provider: 'nordfin', environment: 'test' },
     })
     expect(store.companyFilters.every(filter => filter.companyId === companyId)).toBe(true)
+  })
+
+  // AVT-017: 20 days in the signed contract and 30 in the settings stops before the terms are frozen.
+  it('blocks and freezes nothing when the signed payment terms differ from the settings', async () => {
+    store.tables.customer_contract_signature_requests = [{ id: 'signed-a', company_id: companyId, customer_contract_id: 'contract-a', used_at: '2026-10-01', revoked_at: null,
+      contract_document: { blocks: [{ type: 'paragraph', lines: [[{ text: '20', bold: false, field: 'avtal.betalningsvillkor' }]] }] } }]
+    const readiness = await evaluate()
+    expect(readiness.status).toBe('blocked')
+    expect(readiness.issues.map(issue => issue.code)).toContain('payment_terms_differ_from_contract')
+    expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
   })
 
   it.each([

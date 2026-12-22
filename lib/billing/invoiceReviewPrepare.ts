@@ -2,6 +2,7 @@ import { invoiceDeliveryMethod } from '@/lib/billing/invoiceDistribution'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
+import { loadAgreedPaymentDays, paymentTermsDeviation } from '@/lib/billing/agreedPaymentTerms'
 import { isFileProvider, type DispatchProvider } from '@/lib/billing/providers/registry'
 import { invoiceDeliveryMode, resolveInvoiceDeliveryFor, type InvoiceDeliveryContract, type InvoiceDeliveryCustomer } from '@/lib/billing/effectiveInvoiceDelivery'
 import { createHash, randomUUID } from 'node:crypto'
@@ -393,6 +394,9 @@ async function createDraft(input: {
   }
   // Owner decision 2026-12-02: the company's own terms and profile are frozen before any pricing side effect.
   const frozenConfiguration = await loadFrozenBillingConfiguration(input.companyId, underlayId, input.freezeMonth)
+  const termsDeviation = paymentTermsDeviation(
+    (await loadAgreedPaymentDays(input.companyId, [contractId])).get(contractId), frozenConfiguration.dueDays)
+  if (termsDeviation) throw new Error(termsDeviation)
   const pricing = await ensureLockedPricing({
     companyId: input.companyId,
     billingUnderlayId: underlayId,

@@ -694,6 +694,10 @@
     "20261222991000_api_contract_sales_channel.sql": "b34ec3b4a74b4d8a4932f8d9d41a6aa8008ce10a523ccce44b146bae822c3958",
     "20261222982000_withdrawal_after_supply_start.sql": "f9a8ad31982817d1e6bf09fd925c21d515cccbee3d6354b25dcc1e324be34b15",
     "20261222923000_withdrawal_revokes_contract_poa.sql": "a61975725759a0b24fb191f50a661134f7964b84d2c93ceac3865c25aaac7369",
-    "20261222924000_staff_estate_and_social_services_cases.sql": "2e94269cd51f6842308f5ef68c9f226601ecb3f0a42ae434d54997127549fdb1"
+    "20261222924000_staff_estate_and_social_services_cases.sql": "2e94269cd51f6842308f5ef68c9f226601ecb3f0a42ae434d54997127549fdb1",
+    "20261222891000_mixed_invoice_file_individual_rows_and_credit.sql": "a9bc8280a1ac526fda531081f350492bb7c96bce4214e35316722b8f6584efe9",
+    "20261222891100_email_readiness_credit_note_mail.sql": "015127237444113d361f80f7bdf763a557229c0c2df4009b7377415d0d9100c4",
+    "20261222891200_saved_invoice_and_credit_note_copies.sql": "987df912c5c2caef72a3e90af7bf8fbef33d8f9947adfbd1454d795c1b6a4634",
+    "20261222891300_contract_price_change_requires_notice.sql": "c8ebec18f26434c72b43fd7dd1d1702f2085b564aea6f26d1a9cd09f30e79f77"
   }
 }

@@ -49,6 +49,7 @@ const TERMS_CHANGE_GAPS: Record<string, string> = {
   sarskilt_meddelande_saknas: 'ett särskilt meddelande till kunden',
   skal_saknas: 'skälet till ändringen',
   uppsagningsratt_saknas: 'uppgift om kundens rätt att säga upp avtalet',
+  referens_saknas: 'meddelandets referens, så att det går att hitta igen',
 }
 
 function termsChangeErrorMessage(error: unknown): string {
