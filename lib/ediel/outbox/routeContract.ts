@@ -8,7 +8,7 @@ import {
   getEdielRouteRuntimeByCommunicationRouteId,
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
-import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { outboundRecipientCertificateScopeBlocker, recipientCertificateHasEnded, recipientCertificateRowStatus, RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { missingRecipientCertificatePlaintextApplies, recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import { supabaseService } from '@/lib/supabase/service'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
@@ -25,6 +25,10 @@ type CertificateRow = {
   status?: string | null
   valid_from?: string | null
   valid_to?: string | null
+  encryption_status?: string | null
+  public_certificate_pem?: string | null
+  last_validation_at?: string | null
+  created_at?: string | null
   fingerprint_sha256?: string | null
   certificate_fingerprint?: string | null
 }
@@ -107,7 +111,7 @@ const USABLE_STATUSES = ['valid', 'active', 'renewal_available', 'expiring', 'ex
 function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): string | null {
   const now = Date.now()
   const status = clean(row.status)?.toLowerCase()
-  if (status && !USABLE_STATUSES.includes(status)) return `receiver_certificate_status_${status}`
+  if (status && !USABLE_STATUSES.includes(status) && !recipientCertificateRowStatus(row).isUsableForSmime) return `receiver_certificate_status_${status}`
   const validFrom = clean(row.valid_from)
   if (validFrom && new Date(validFrom).getTime() > now) return 'receiver_certificate_not_yet_valid'
   const validTo = clean(row.valid_to)
@@ -126,7 +130,7 @@ function certificateScopeBlocker(row: CertificateRow, message: EdielMessageRow, 
   })
 }
 
-const CERTIFICATE_COLUMNS = 'id,company_id,scope,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,subject,metadata,status,valid_from,valid_to,fingerprint_sha256,certificate_fingerprint'
+const CERTIFICATE_COLUMNS = 'id,company_id,scope,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,subject,metadata,status,encryption_status,valid_from,valid_to,public_certificate_pem,last_validation_at,created_at,fingerprint_sha256,certificate_fingerprint'
 
 /** TR.14: the route's own certificate has ended. Another usable one for the same receiver is enough here;
  * the recipient set decides from the certificates and the CRL when the message is encrypted. */

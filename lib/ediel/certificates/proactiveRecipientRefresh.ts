@@ -23,7 +23,9 @@ export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[
     if (!current || Date.parse(row.valid_to) > Date.parse(current.validTo))
       latest.set(key, { companyId: row.company_id, edielId: row.owner_ediel_id, environment: row.environment, validTo: row.valid_to })
   }
-  return [...latest.values()].filter(r => Date.parse(r.validTo) <= horizon).sort((a, b) => Date.parse(a.validTo) - Date.parse(b.validTo))
+  return [...latest.values()].filter(r => Date.parse(r.validTo) <= horizon)
+    // Those still running come first: receivers that ended long ago must not fill every run.
+    .sort((a, b) => Number(Date.parse(a.validTo) <= now.getTime()) - Number(Date.parse(b.validTo) <= now.getTime()) || Date.parse(a.validTo) - Date.parse(b.validTo))
 }
 
 export type ProactiveRefreshPorts = {

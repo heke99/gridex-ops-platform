@@ -163,7 +163,8 @@ export async function resolveEffectiveSystemTestCertificateId(params: {
   const certificateEnvironment = "production";
   const explicitCertificateId = formString(params.certificateId ?? null);
   if (explicitCertificateId) {
-    await resolveOutboundRecipientCertificate({
+    // TR.14: when the chosen certificate has ended, another valid one in the set is bound instead.
+    const resolved = await resolveOutboundRecipientCertificate({
       companyId: params.companyId,
       certificateId: explicitCertificateId,
       receiverEdielId: params.portalEdielId,
@@ -173,7 +174,7 @@ export async function resolveEffectiveSystemTestCertificateId(params: {
       environment: certificateEnvironment,
       smtpTo: params.portalEmail,
     });
-    return explicitCertificateId;
+    return resolved.id ?? explicitCertificateId;
   }
 
   let existingLookupError: string | null = null;

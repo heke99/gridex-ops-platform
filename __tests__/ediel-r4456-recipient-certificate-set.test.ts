@@ -101,6 +101,24 @@ describe.each([['the route certificate', true], ['a search', false]] as const)('
     given([row('first', { status: 'expiring' }), row('second', { status: 'critical' }), row('expired', { status: 'expired' }), row('revoked', { status: 'revoked' })], ['first', 'second', 'expired', 'revoked'])
     expect(await outcome(start('first'))).toMatchObject({ used: [ids.first, ids.second], skipped: [skipped('expired', 'expired'), skipped('revoked', 'revoked')] })
   })
+  const before = new Date(started - 9 * DAY).toISOString(), after = new Date(started - DAY).toISOString()
+  it.each<[string, Row]>([
+    ['status not_yet_valid', { status: 'not_yet_valid', encryption_status: 'not_yet_valid' }],
+    ['the failed check from before it started', { status: 'validation_failed', encryption_status: 'validation_failed', created_at: before }],
+  ])('a valid certificate is used although its row still has %s', async (_case, change) => {
+    given([row('first', change), row('second')], ['first', 'second'])
+    expect(await outcome(start('first'))).toMatchObject({ used: [ids.first, ids.second], skipped: [] })
+  })
+  it('a check that failed after the certificate had started still holds the set, and so does an unknown time', async () => {
+    for (const change of [{ created_at: after }, { created_at: before, last_validation_at: after }, {}]) {
+      given([row('second'), row('first', { status: 'validation_failed', ...change })], ['first', 'second'])
+      await expect(resolve(start('second'))).rejects.toMatchObject({ disposition: { code: HELD } }); io.tables = {}
+    }
+  })
+  it.each<[string, Row]>([['an earlier end date', { valid_to: after }], ['status expired', { status: 'expired' }], ['encryption status', { encryption_status: 'suspended' }], ['a revocation note', { metadata: { crlStatus: 'revoked' } }]])('%s on the row holds the set', async (_case, change) => {
+    given([row('first'), row('second', change)], ['first', 'second'])
+    await expect(resolve(start('first'))).rejects.toMatchObject({ disposition: { code: HELD } })
+  })
   it('holds when no certificate is valid', async () => {
     given([row('expired'), row('revoked')], ['expired', 'revoked'])
     await expect(resolve(start('revoked'))).rejects.toMatchObject({ disposition: { code: HELD } })
@@ -165,8 +183,10 @@ describe('TR.14 the checks before the recipient set', () => {
     expect(await contract(ids.second)).toMatchObject({ ok: false, blocker: 'receiver_certificate_status_inactive' })
     io.tables.ediel_certificates = [row('expired', { owner_ediel_id: '88888' }), row('first')]
     expect(await contract(ids.expired)).toMatchObject({ ok: false, blocker: 'receiver_certificate_expired' })
-    io.tables.ediel_certificates = [row('first', { status: 'expiring' })]
-    expect(await contract(ids.first)).toMatchObject({ ok: true })
+    for (const change of [{ status: 'expiring' }, { status: 'validation_failed', created_at: new Date(started - 9 * DAY).toISOString() }]) {
+      io.tables.ediel_certificates = [row('first', change)]
+      expect(await contract(ids.first)).toMatchObject({ ok: true })
+    }
   })
   it('the transport check leaves an ended route certificate to the recipient set', async () => {
     const check = (name: Name, change: Row = {}) => {
@@ -176,14 +196,15 @@ describe('TR.14 the checks before the recipient set', () => {
     }
     for (const name of ['first', 'expired', 'future'] as const) await expect(check(name)).resolves.toBeUndefined()
     await expect(check('revoked', { status: 'revoked' })).resolves.toBeUndefined()
-    for (const change of [{ status: 'inactive' }, { valid_to: null }, { company_id: companyB }]) await expect(check('first', change)).rejects.toThrow('S/MIME-certifikat saknas eller är inte användbart')
+    for (const change of [{ status: 'not_yet_valid' }, { status: 'validation_failed', created_at: new Date(started - 9 * DAY).toISOString() }]) await expect(check('first', change)).resolves.toBeUndefined()
+    for (const change of [{ status: 'inactive' }, { status: 'validation_failed' }, { valid_to: null }, { company_id: companyB }]) await expect(check('first', change)).rejects.toThrow('S/MIME-certifikat saknas eller är inte användbart')
   })
   it('the daily search also sees certificates that are about to end or have ended, but not ones switched off', async () => {
     io.tables.ediel_certificates = [row('first', { status: 'expiring', owner_ediel_id: 'soon', valid_to: new Date(started + 10 * DAY).toISOString() }), row('expired', { status: 'expired', owner_ediel_id: 'ended' }),
       row('second', { owner_ediel_id: 'off', valid_to: new Date(started + 10 * DAY).toISOString() }), row('revoked', { owner_ediel_id: 'off', status: 'revoked' }), row('future', { owner_ediel_id: 'gone', status: 'archived', valid_to: new Date(started + DAY).toISOString() })]
     const asked: string[] = []
     await refreshExpiringRecipientCertificates({ now: new Date(started), ports: { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async (_company, edielId) => { asked.push(edielId); return null } } })
-    expect(asked.sort()).toEqual(['ended', 'off', 'soon'])
+    expect(asked.slice(0, 2).sort()).toEqual(['off', 'soon']); expect(asked.slice(2)).toEqual(['ended'])
   })
 })
 

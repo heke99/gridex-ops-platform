@@ -33,11 +33,13 @@ const LIVE_STATUSES = ['active', 'renewal_available']
 export const RECIPIENT_CERTIFICATE_READ_STATUSES = [...LIVE_STATUSES, 'valid', 'expiring', 'expires_soon', 'critical', 'expired', 'not_yet_valid', 'revoked',
   'suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier', 'runtime_validation_required', 'unknown']
 
+const SWITCHED_OFF_STATUSES = ['suspended', 'inactive', 'invalid', 'pending_identifier', 'archived', 'deleted']
+
 /** TR.14: a stored row that says expired, not yet valid or revoked. The recipient set decides from the
  * certificate and the CRL; the checks before it may only let such a row through, never approve it. */
 export function recipientCertificateHasEnded(row: { status?: unknown; encryption_status?: unknown; valid_from?: unknown; valid_to?: unknown; certificate_valid_from?: unknown; certificate_valid_to?: unknown }, now = new Date()): boolean {
   const status = [row.status, row.encryption_status].map(value => String(value ?? '').trim().toLowerCase())
-  if (status.some(value => ['suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier', 'archived', 'deleted'].includes(value))) return false
+  if (status.some(value => SWITCHED_OFF_STATUSES.includes(value))) return false
   return status.some(value => ['expired', 'not_yet_valid', 'revoked'].includes(value)) ||
     Date.parse(String(row.valid_to ?? row.certificate_valid_to ?? '')) <= now.getTime() || Date.parse(String(row.valid_from ?? row.certificate_valid_from ?? '')) > now.getTime()
 }
@@ -236,6 +238,16 @@ export function recipientCertificatePemValidityBlocker(pem: string, now = new Da
   } catch { return 'receiver_certificate_x509_invalid' }
 }
 
+/** The status of a stored row. The import stores not_yet_valid or validation_failed for a certificate that has not
+ * started (TR.14); that is over once the certificate itself has. Everything else on the row still restricts. */
+export function recipientCertificateRowStatus(row: CertificateRow, now = new Date()) {
+  let started = NaN
+  try { started = Date.parse(new X509Certificate(textFrom(row, 'public_certificate_pem', 'publicCertificatePem') ?? '').validFrom) } catch { /* The row decides. */ }
+  const judgedAt = Date.parse(String(row.last_validation_at ?? row.created_at ?? ''))
+  const over = (value: unknown) => started <= now.getTime() && (value === 'not_yet_valid' || (value === 'validation_failed' && judgedAt < started))
+  return evaluateCertificateStatus({ ...row, ...(over(row.status) ? { status: 'active' } : {}), ...(over(row.encryption_status) ? { encryption_status: 'valid' } : {}) }, now)
+}
+
 /** Missing protected owner registration stays held. Mutable certificate row
  * metadata cannot replace the versioned recipient/CA/CRL source authority. */
 export function recipientCertificateTrustBlocker(): string {
@@ -284,7 +296,7 @@ export async function selectRecipientCertificateSet(input: {
     }
     const trustEvidence = await verifyEdielCertificateTrust({scope:input.scope,leafPem:pem,authority:input.authority,now})
     if (!trustEvidence.verified && trustEvidence.revoked) { skip('revoked', trustEvidence.code); continue }
-    if (!evaluateCertificateStatus(row,now).isUsableForSmime) return held('Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
+    if (!recipientCertificateRowStatus(row,now).isUsableForSmime) return held('Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
     if (!trustEvidence.verified) return held(trustEvidence.code)
     const smtpTo = text(input.scope.smtpTo)?.toLowerCase()
     if (!smtpTo) return held('receiver_certificate_smtp_target_missing')
@@ -402,7 +414,7 @@ export async function resolveOutboundRecipientCertificate(input: {
       if (outboundRecipientCertificateScopeBlocker(candidate, scope)) return false
       const pem = textFrom(candidate, 'public_certificate_pem', 'publicCertificatePem')
       if (!pem || recipientCertificatePemValidityBlocker(pem, now)) return false
-      return evaluateCertificateStatus(candidate, now).isUsableForSmime
+      return recipientCertificateRowStatus(candidate, now).isUsableForSmime
     }) ?? null
 
     data = usable
@@ -429,9 +441,9 @@ export async function resolveOutboundRecipientCertificate(input: {
   if (scopeBlocker) throw new Error(`Sändning stoppad: ${scopeBlocker}.`)
   const pemBlocker = recipientCertificatePemValidityBlocker(publicCertificatePem ?? '', now)
   // TR.14: a chosen certificate that has ended is judged with the whole set below.
-  const ended = pemBlocker === 'receiver_certificate_x509_time_invalid' || (!pemBlocker && recipientCertificateHasEnded(row, now))
+  const status = recipientCertificateRowStatus(row, now)
+  const ended = pemBlocker === 'receiver_certificate_x509_time_invalid' || (!pemBlocker && !status.isUsableForSmime && recipientCertificateHasEnded(row, now))
   if (pemBlocker && !ended) throw new Error(`Sändning stoppad: ${pemBlocker}.`)
-  const status = evaluateCertificateStatus(row, now)
   if (!ended && !status.isUsableForSmime) {
     throw new Error(`Sändning stoppad: mottagarcertifikatet är inte användbart för S/MIME: ${status.message}`)
   }
