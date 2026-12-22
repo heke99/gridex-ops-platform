@@ -17,9 +17,12 @@
 // F2 (owner decision 2026-12-22): the company may also choose the variable monthly price, when the
 // contract the customer signed says so (renewalPermission.ts); never an hourly or quarterly price.
 // From E, a customer who was not told in time keeps the old price if the signed text says so.
+// A mixed contract with a fixed share follows the same rule for that share only: a new fixed price or
+// the monthly spot price. Its shares, markup and monthly fee never change (mixed_share_terms).
 // The customer notice is never sent with an unknown price: without a locked decision a renewing
 // fixed-price contract's notice facts carry 'renewal_price_unresolved' (lib/contract-renewals/facts.ts).
 
+import { contractDocumentMixShares } from '@/lib/customer-contracts/documentProduct'
 import { RENEWAL_NOTICE_RULE } from './noticeDeadline'
 
 export type RenewalPriceStatus = 'awaiting_company' | 'decided' | 'locked' | 'blocked' | 'cancelled'
@@ -40,8 +43,12 @@ export type RenewalPriceBlockedReason =
   | 'no_default_variable_product'
   | 'variable_product_ambiguous'
   | 'variable_product_unsupported'
+  | 'mixed_share_choice_required'
 
 type Numeric = number | string | null
+
+/** The mix as the customer has it: the choice concerns the fixed share, everything else is copied. */
+export type MixedShareTerms = { fixed_weight_percent: number; spot_weight_percent: number; price_components?: unknown }
 
 /** The block reasons that come from the customer notice: a new choice cannot resolve them. */
 export type RenewalPriceNoticeBlock = Extract<RenewalPriceBlockedReason, 'notice_sent_without_price' | 'notice_deadline_passed'>
@@ -77,6 +84,7 @@ export type RenewalPriceDecision = {
   /** variable_monthly: the markup and the product's price parts as published when chosen. */
   spot_markup_ore_per_kwh?: Numeric
   variable_terms?: { price_components?: unknown } | null
+  mixed_share_terms?: MixedShareTerms | null
   /** The price version that lets the old price continue (the customer was not told in time). */
   continued_snapshot_id?: string | null
   /** The customer notice was sent in time before the binding end with exactly this price. */
@@ -116,6 +124,8 @@ export type RenewalPriceWorkRow = {
   spot_markup_ore_per_kwh?: Numeric
   variable_terms?: { price_components?: unknown } | null
   continued_snapshot_id?: string | null
+  contract_type?: string | null
+  mixed_share_terms?: MixedShareTerms | null
   /** The signed contract text allows the variable monthly price after the binding. */
   variable_allowed?: boolean
   default_kind?: RenewalDefaultKind
@@ -172,7 +182,7 @@ export type LockedRenewalPrice = {
 const VARIABLE_UNITS: Record<string, string> = { ore_per_kwh: 'öre/kWh', sek_per_kwh: 'kr/kWh', sek_month: 'kr/mån', sek_invoice: 'kr/faktura' }
 
 /** The published product's price parts as lines; null when one cannot be read (never a partial price). */
-function variablePriceLines(terms: RenewalPriceDecision['variable_terms']): string[] | null {
+function variablePriceLines(terms: { price_components?: unknown } | null | undefined): string[] | null {
   const components = terms?.price_components
   if (!Array.isArray(components)) return null
   const lines: string[] = []
@@ -188,10 +198,28 @@ function variablePriceLines(terms: RenewalPriceDecision['variable_terms']): stri
 }
 
 export function lockedRenewalPrice(decision: Pick<RenewalPriceDecision, 'status' | 'fixed_price_ore_per_kwh' | 'monthly_fee_sek' |
-  'product_name' | 'choice'> & Partial<Pick<RenewalPriceDecision, 'price_change_reason' | 'spot_markup_ore_per_kwh' | 'variable_terms' | 'price_area'>> |
+  'product_name' | 'choice'> & Partial<Pick<RenewalPriceDecision, 'price_change_reason' | 'spot_markup_ore_per_kwh' | 'variable_terms' | 'price_area' | 'mixed_share_terms'>> |
   null | undefined): LockedRenewalPrice | null {
   if (!decision || decision.status !== 'locked') return null
   const changeReason = text(decision.price_change_reason)
+  if (decision.mixed_share_terms) {
+    const terms = decision.mixed_share_terms
+    const lines = variablePriceLines(terms)
+    const area = text(decision.price_area)
+    const price = numeric(decision.fixed_price_ore_per_kwh)
+    const variable = decision.choice === 'variable_monthly'
+    if (!lines || !area || !(terms.fixed_weight_percent > 0) || !(terms.spot_weight_percent > 0) || (!variable && (price === null || price <= 0))) return null
+    const share = (weight: number) => `${SEK.format(weight)} %`
+    const priceLines = [
+      variable ? `den tidigare fasta andelen (${share(terms.fixed_weight_percent)}) får månadens medelspotpris för elområde ${area}`
+        : `fast elpris för den fasta andelen (${share(terms.fixed_weight_percent)}): ${ORE.format(price as number)} öre/kWh`,
+      `den rörliga andelen (${share(terms.spot_weight_percent)}) har månadens medelspotpris som tidigare`,
+      ...lines,
+    ]
+    return { kind: variable ? 'variable_monthly' : 'fixed', productLabel: 'Mixpris', fixedPriceOrePerKwh: variable ? null : price,
+      spotMarkupOrePerKwh: variable ? 0 : null, monthlyFeeSek: null, priceLines, spotPriceArea: variable ? area : null,
+      priceText: `Mixpris: ${priceLines.join('; ')}`, changeReason }
+  }
   if (decision.choice === 'variable_monthly') {
     const markup = numeric(decision.spot_markup_ore_per_kwh)
     const lines = variablePriceLines(decision.variable_terms)
@@ -214,9 +242,14 @@ export function lockedRenewalPrice(decision: Pick<RenewalPriceDecision, 'status'
     priceLines: parts, spotPriceArea: null, priceText: `${productLabel}: ${parts.join('; ')}`, changeReason }
 }
 
-/** A renewing fixed-price contract's notice states the price locked for its binding end. */
-export function usesRenewalPrice(row: { source: string; contract_type: string | null }): boolean {
-  return row.source === 'renewing' && row.contract_type === 'fixed'
+/** A mixed contract with a fixed share, by the price version bound to it. */
+export function hasMixedFixedShare(row: { contract_type: string | null; price_snapshot_json?: Record<string, unknown> | null }): boolean {
+  return row.contract_type === 'mixed' && (contractDocumentMixShares(row.price_snapshot_json).fixedPercent ?? 0) > 0
+}
+
+/** The notice of a renewing contract with a fixed price (or a fixed share) states the price locked for its binding end. */
+export function usesRenewalPrice(row: { source: string; contract_type: string | null; price_snapshot_json?: Record<string, unknown> | null }): boolean {
+  return row.source === 'renewing' && (row.contract_type === 'fixed' || hasMixedFixedShare(row))
 }
 
 /** A sent notice's record of the price it stated; the database compares it with the locked price. */
@@ -237,7 +270,7 @@ export function statedRenewalPrice(price: LockedRenewalPrice | null): {
  */
 export async function loadLockedRenewalPrice(
   loader: ((companyId: string, contractId: string) => Promise<RenewalPriceDecision | null>) | undefined,
-  row: { source: string; contract_type: string | null; company_id: string; contract_id: string; term_end_on: string; kind?: string },
+  row: { source: string; contract_type: string | null; price_snapshot_json?: Record<string, unknown> | null; company_id: string; contract_id: string; term_end_on: string; kind?: string },
 ): Promise<LockedRenewalPrice | null> {
   if (!usesRenewalPrice(row) || !loader) return null
   const decision = await loader(row.company_id, row.contract_id)
@@ -258,6 +291,7 @@ export const RENEWAL_PRICE_BLOCKED_LABELS: Record<RenewalPriceBlockedReason, str
   variable_not_in_contract: 'standardvalet är rörligt månadspris, men avtalet kunden signerade säger inte att priset kan bli rörligt efter bindningstiden',
   no_default_variable_product: 'bolaget har ingen aktiv, publicerad produkt med rörligt månadspris för elområdet',
   variable_product_ambiguous: 'bolaget har flera produkter med rörligt månadspris för elområdet och ingen är vald som standard',
+  mixed_share_choice_required: 'mixavtalets fasta andel behöver ett eget val; bolagets fastprisprodukt används inte för mixavtal',
   variable_product_unsupported: 'produkten med rörligt månadspris har en prisdel som inte kan följa med automatiskt (till exempel rabatt, procentavgift eller obligatoriskt tillägg)',
 }
 

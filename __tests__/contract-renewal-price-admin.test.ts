@@ -169,6 +169,15 @@ describe('page', () => {
     expect(await render()).toContain('Det tidigare priset fortsätter därför från 1 mars 2027, enligt avtalet.')
   })
 
+  it('a mix: only the fixed share is chosen, with no product and no monthly fee field', async () => {
+    mocks.rows = [work({ contract_type: 'mixed', variable_allowed: true, mixed_share_terms: { fixed_weight_percent: 60, spot_weight_percent: 40, price_components: [] } })]
+    const html = await render()
+    expect(html).toContain('Nytt fast pris för den fasta andelen')
+    expect(html).toContain('Bolagets fastprisprodukt används inte för mixavtal')
+    expect(html).toContain('Rörligt månadspris för den fasta andelen')
+    for (const field of ['name="monthly_fee_sek"', 'name="price_option_id"', 'value="area_product"']) expect(html).not.toContain(field)
+  })
+
   it('F2: the variable monthly price is offered only when the signed contract allows it', async () => {
     mocks.rows = [work()]
     const refused = await render()

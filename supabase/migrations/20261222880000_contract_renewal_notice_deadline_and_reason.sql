@@ -32,6 +32,12 @@
 --    en låst men inte meddelad ny prisversion den dagen får den i stället valid_from dagen före
 --    (en prisversion per avtal och dag); den nya används då aldrig och
 --    effective_on i snapshot_json är den dag den tar över (lib/contract-renewals/renewalPrice.ts).
+-- 7. Mixavtal med rörlig och fast andel: samma val för den fasta andelen (nytt fast elpris eller
+--    rörligt månadspris). Andelarna, påslaget och månadsavgiften kopieras oförändrade från den
+--    prisversion kunden har (gridex_contract_renewal_mixed_terms_v1), så ingen produkt väljs och
+--    bolagets fastprisprodukt används aldrig (dess pris kan innehålla påslag som mixavtalet redan
+--    har). En egen mening i den signerade texten krävs för rörligt pris på den fasta andelen.
+--    En mix som inte kan läsas exakt (förvaltad andel, rabatt, tim- eller kvartspris) hanteras av personalen.
 --
 -- Funktionerna är omskapade från sina senaste versioner (20261222790000 och 20261222820000);
 -- bara det som beskrivs ovan är ändrat. Befintliga rättigheter på dem behålls.
@@ -55,7 +61,8 @@ alter table public.contract_renewal_price_decisions
   add constraint contract_renewal_price_decisions_blocked_reason_check check (blocked_reason is null or blocked_reason in (
     'no_default_price', 'area_product_ambiguous', 'price_area_unknown', 'notice_sent_without_price', 'notice_deadline_passed',
     'invoiced_after_effective_date', 'price_version_after_effective_date_exists', 'price_change_reason_missing',
-    'variable_not_in_contract', 'no_default_variable_product', 'variable_product_ambiguous', 'variable_product_unsupported')),
+    'variable_not_in_contract', 'no_default_variable_product', 'variable_product_ambiguous', 'variable_product_unsupported',
+    'mixed_share_choice_required')),
   -- Rader från före den här migreringen kontrolleras inte i efterhand; låsningen stoppar dem utan skäl.
   add constraint contract_renewal_price_decisions_reason_check
     check (status not in ('decided', 'locked') or price_change_reason is not null) not valid;
@@ -72,15 +79,17 @@ alter table public.contract_renewal_price_decisions
   add column spot_markup_ore_per_kwh numeric(14, 6),
   add column variable_terms jsonb check (variable_terms is null or (jsonb_typeof(variable_terms) = 'object' and pg_column_size(variable_terms) < 32000)),
   add column continued_snapshot_id uuid unique,
+  add column mixed_share_terms jsonb check (mixed_share_terms is null or (jsonb_typeof(mixed_share_terms) = 'object' and pg_column_size(mixed_share_terms) < 32000)),
   drop constraint contract_renewal_price_decisions_choice_check,
   add constraint contract_renewal_price_decisions_choice_check check (choice is null or choice in ('new_prices', 'area_product', 'variable_monthly')),
   drop constraint contract_renewal_price_decisions_state_check,
   add constraint contract_renewal_price_decisions_state_check check (
     (choice is null) = (decided_by is null)
     and (choice is null or (choice = 'variable_monthly') = (fixed_price_ore_per_kwh is null))
-    and ((choice is not distinct from 'variable_monthly') = (variable_terms is not null))
+    and ((choice is not distinct from 'variable_monthly' and mixed_share_terms is null) = (variable_terms is not null))
     and ((choice is not distinct from 'variable_monthly') = (spot_markup_ore_per_kwh is not null))
-    and (choice is distinct from 'variable_monthly' or price_option_id is not null)
+    and (choice is distinct from 'variable_monthly' or (price_option_id is null) = (mixed_share_terms is not null))
+    and (mixed_share_terms is null or (choice is distinct from 'area_product' and monthly_fee_sek is null))
     and (choice is distinct from 'area_product' or (price_option_id is not null and area_price_id is not null and monthly_fee_sek is null))
     and (status not in ('decided', 'locked') or choice is not null)
     and ((status = 'locked') = (locked_at is not null))
@@ -88,6 +97,8 @@ alter table public.contract_renewal_price_decisions
     and ((status = 'blocked') = (blocked_reason is not null)));
 comment on column public.contract_renewal_price_decisions.variable_terms is
   'F2: den publicerade rörliga produktens prisdelar när valet gjordes (base_components, price_components).';
+comment on column public.contract_renewal_price_decisions.mixed_share_terms is
+  'Mixavtal: den fasta andelens storlek och de oförändrade prisdelarna; valet gäller bara den fasta andelen.';
 comment on column public.contract_renewal_price_decisions.continued_snapshot_id is
   'Prisversionen som låter det gamla priset fortsätta när kunden inte fick besked om ett nytt pris i tid.';
 
@@ -114,8 +125,11 @@ language sql stable security definer
 set search_path = pg_catalog, pg_temp
 as $body$
   select coalesce((
-    select strpos(r.contract_document::text, 'Elpriset efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.') > 0
+    select strpos(r.contract_document::text, case c.contract_type
+             when 'fixed' then 'Elpriset efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.'
+             when 'mixed' then 'Elpriset för den fasta andelen efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.' end) > 0
       from public.customer_contract_signature_requests r
+      join public.customer_contracts c on c.company_id = r.company_id and c.id = r.customer_contract_id
      where r.company_id = p_company_id and r.customer_contract_id = p_contract_id
        and r.used_at is not null and r.revoked_at is null
      order by r.used_at desc, r.id
@@ -240,6 +254,69 @@ $body$;
 revoke all on function public.gridex_resolve_contract_renewal_variable_product_v1(uuid, text, date, text, uuid) from public, anon, authenticated;
 grant execute on function public.gridex_resolve_contract_renewal_variable_product_v1(uuid, text, date, text, uuid) to service_role;
 
+-- Mixavtal: den prisversion kunden har före en dag, läst exakt: en rörlig andel (månadspris) och en
+-- fast andel, som tillsammans är 100 procent, och de prisdelar som fortsätter (utan engångsavgifter).
+-- Null när den inte kan läsas exakt; då väljs inget pris automatiskt.
+create function public.gridex_contract_renewal_mixed_terms_v1(p_company_id uuid, p_contract_id uuid, p_before date, p_price_area text)
+returns jsonb
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $body$
+  with version as (
+    select s.id, coalesce(s.snapshot_json->>'interval_resolution', 'monthly') as resolution,
+           case when jsonb_typeof(s.base_price_components_snapshot) = 'array' and s.base_price_components_snapshot <> '[]'::jsonb
+                then s.base_price_components_snapshot
+                when jsonb_typeof(s.snapshot_json->'base_price_components_snapshot') = 'array'
+                then s.snapshot_json->'base_price_components_snapshot' else '[]'::jsonb end as bases,
+           case when jsonb_typeof(s.price_components_snapshot) = 'array' and s.price_components_snapshot <> '[]'::jsonb
+                then s.price_components_snapshot
+                when jsonb_typeof(s.snapshot_json->'price_components_snapshot') = 'array'
+                then s.snapshot_json->'price_components_snapshot' else '[]'::jsonb end as components
+      from public.customer_contracts c
+      join public.contract_price_snapshots s on s.company_id = c.company_id and s.contract_id = c.id
+     where c.company_id = p_company_id and c.id = p_contract_id and c.contract_type = 'mixed'
+       and s.valid_from < p_before and s.source not in ('contract_renewal_price_v1', 'contract_old_price_continued_v1')
+     order by (s.id = c.contract_price_snapshot_id) desc, s.valid_from desc, s.created_at desc
+     limit 1
+  ), shares as (
+    select v.id,
+           array_agg(b) filter (where b->>'source_type' = 'fixed') as fixed,
+           array_agg(b) filter (where b->>'source_type' = 'spot') as spot,
+           count(*) as parts
+      from version v
+      cross join lateral jsonb_array_elements(v.bases) b
+     where jsonb_typeof(b) = 'object' and (b->>'price_area' is null or b->>'price_area' = p_price_area)
+     group by v.id
+  ), kept as (
+    select v.id, coalesce(jsonb_agg(c order by ord) filter (where c is not null), '[]'::jsonb) as components
+      from version v
+      left join lateral jsonb_array_elements(v.components) with ordinality x(c, ord)
+        on coalesce(c->>'unit', '') not in ('sek_once', 'sek_contract', 'sek_event') and coalesce(c->>'calculation_type', '') <> 'fixed_once'
+     group by v.id
+  )
+  select jsonb_build_object('price_snapshot_id', v.id,
+           'fixed_weight_percent', s.fixed[1]->'weight_percent', 'spot_weight_percent', s.spot[1]->'weight_percent',
+           'fixed_price_sek_per_kwh', s.fixed[1]->'fixed_price_sek_per_kwh', 'price_components', k.components)
+    from version v join shares s on s.id = v.id join kept k on k.id = v.id
+   where p_price_area is not null and v.resolution in ('monthly', 'mixed')
+     and s.parts = 2 and cardinality(s.fixed) = 1 and cardinality(s.spot) = 1
+     and case when jsonb_typeof(s.fixed[1]->'weight_percent') = 'number' and jsonb_typeof(s.spot[1]->'weight_percent') = 'number'
+                   and jsonb_typeof(s.fixed[1]->'fixed_price_sek_per_kwh') = 'number'
+              then (s.fixed[1]->>'weight_percent')::numeric > 0 and (s.spot[1]->>'weight_percent')::numeric > 0
+                   and (s.fixed[1]->>'weight_percent')::numeric + (s.spot[1]->>'weight_percent')::numeric = 100
+                   and (s.fixed[1]->>'fixed_price_sek_per_kwh')::numeric > 0
+              else false end
+     and jsonb_array_length(k.components) > 0
+     and not exists (select 1 from jsonb_array_elements(k.components) c
+                      where jsonb_typeof(c->'amount') is distinct from 'number'
+                         or coalesce(c->>'unit', '') not in ('ore_per_kwh', 'sek_per_kwh', 'sek_month', 'sek_invoice')
+                         or btrim(coalesce(c->>'name', '')) = ''
+                         or c->>'valid_to' is not null
+                         or coalesce(c->>'component_type', '') || coalesce(c->>'calculation_type', '') || coalesce(c->>'component_code', '') || (c->>'name') ~* 'discount|rabatt')
+$body$;
+revoke all on function public.gridex_contract_renewal_mixed_terms_v1(uuid, uuid, date, text) from public, anon, authenticated;
+grant execute on function public.gridex_contract_renewal_mixed_terms_v1(uuid, uuid, date, text) to service_role;
+
 create or replace function public.gridex_contract_renewal_price_scope_v1(p_company_id uuid, p_contract_id uuid)
 returns jsonb
 language sql stable security definer
@@ -258,6 +335,7 @@ as $body$
            'default_price_change_reason', s.renewal_price_change_reason,
            'default_kind', coalesce(s.renewal_default_kind, 'fixed'),
            'preferred_variable_option_id', s.renewal_variable_option_id,
+           'contract_type', c.contract_type, 'mixed_share_terms', m.terms,
            'variable_allowed', public.gridex_contract_renewal_variable_allowed_v1(c.company_id, c.id),
            'lock_on', e.ends_on - coalesce(s.notice_lead_days, 75),
            'reminder_on', e.ends_on - coalesce(s.notice_lead_days, 75) - coalesce(s.renewal_choice_lead_days, 30),
@@ -266,10 +344,12 @@ as $body$
     join public.customers cu on cu.id = c.customer_id and cu.company_id = c.company_id
     left join public.company_contract_renewal_settings s on s.company_id = c.company_id
     cross join lateral (select public.gridex_contract_binding_ends_on_v1(c) as ends_on) e
+    cross join lateral (select case when c.contract_type = 'mixed' then
+      public.gridex_contract_renewal_mixed_terms_v1(c.company_id, c.id, e.ends_on, upper(btrim(c.price_area_used))) end as terms) m
    where c.company_id = p_company_id and c.id = p_contract_id
      and c.status in ('signed', 'active') and c.termination_notice_date is null
      and c.ends_at is null and c.auto_renew_enabled and coalesce(c.binding_months, 0) > 0
-     and c.contract_type = 'fixed' and e.ends_on is not null
+     and (c.contract_type = 'fixed' or m.terms is not null) and e.ends_on is not null
 $body$;
 
 -- Beskedet i tid: skickat från 90 dagar före till sista dagen, med exakt priset och månadsavgiften.
@@ -339,6 +419,7 @@ as $body$
            dc.id as decision_id, dc.status as decision_status, dc.choice, dc.decided_by, dc.fixed_price_ore_per_kwh,
            dc.monthly_fee_sek, dc.product_name, dc.reminder_sent_at, dc.reminder_task_id, dc.blocking_task_id,
            dc.blocked_reason, dc.price_change_reason, dc.spot_markup_ore_per_kwh, dc.variable_terms, dc.continued_snapshot_id,
+           sc.scope->>'contract_type' as contract_type, coalesce(dc.mixed_share_terms, sc.scope->'mixed_share_terms') as mixed_share_terms,
            (sc.scope->>'variable_allowed')::boolean as variable_allowed, sc.scope->>'default_kind' as default_kind, dc.locked_on, dc.successor_snapshot_id,
            public.gridex_contract_renewal_notice_last_day_v1((sc.scope->>'effective_on')::date) as last_choice_on, nt.notice->>'notice_status' as notice_status,
            (nt.notice->>'notice_sent_on')::date as notice_sent_on, (nt.notice->>'notice_stated')::boolean as notice_stated,
@@ -353,7 +434,7 @@ as $body$
       cross join lateral (select public.gridex_contract_renewal_price_notice_v2(c.company_id, c.id,
         (sc.scope->>'effective_on')::date, dc.fixed_price_ore_per_kwh, dc.monthly_fee_sek, dc.spot_markup_ore_per_kwh) as notice) nt
      where (p_company_id is null or c.company_id = p_company_id)
-       and c.contract_type = 'fixed' and c.ends_at is null and c.auto_renew_enabled
+       and c.contract_type in ('fixed', 'mixed') and c.ends_at is null and c.auto_renew_enabled
        and sc.scope is not null
        and p_today >= (sc.scope->>'reminder_on')::date
        and p_today <= (sc.scope->>'effective_on')::date + 365
@@ -438,6 +519,7 @@ declare
   v_effective date;
   v_block text;
   v_reason text := btrim(coalesce(p_price_change_reason, ''));
+  v_mixed jsonb;
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception using errcode = '42501', message = 'contract_renewal_price_service_role_required';
@@ -452,6 +534,7 @@ begin
   if v_scope is null then
     raise exception using errcode = '23514', message = 'contract_renewal_price_contract_not_eligible';
   end if;
+  v_mixed := nullif(v_scope->'mixed_share_terms', 'null'::jsonb);
   v_effective := (v_scope->>'effective_on')::date;
   if p_effective_on <> v_effective then
     raise exception using errcode = '23514', message = 'contract_renewal_price_effective_date_mismatch';
@@ -474,6 +557,18 @@ begin
     if p_price_option_id is not null then
       raise exception using errcode = '22023', message = 'contract_renewal_price_choice_invalid';
     end if;
+    if v_mixed is not null and p_monthly_fee_sek is not null then
+      raise exception using errcode = '22023', message = 'contract_renewal_price_mixed_fee_unchanged';
+    end if;
+  elsif p_choice = 'variable_monthly' and v_mixed is not null then
+    -- The fixed share follows the monthly spot price; no product, markup or fee is chosen.
+    if p_fixed_price_ore_per_kwh is not null or p_monthly_fee_sek is not null or p_price_option_id is not null then
+      raise exception using errcode = '22023', message = 'contract_renewal_price_choice_invalid';
+    end if;
+    if (v_scope->>'variable_allowed')::boolean is not true then
+      raise exception using errcode = '23514', message = 'contract_renewal_price_variable_not_in_contract';
+    end if;
+    v_product := jsonb_build_object('spot_markup_ore_per_kwh', 0, 'product_name', 'Mixpris');
   elsif p_choice = 'variable_monthly' then
     if p_fixed_price_ore_per_kwh is not null or p_monthly_fee_sek is not null then
       raise exception using errcode = '22023', message = 'contract_renewal_price_choice_invalid';
@@ -487,7 +582,7 @@ begin
       raise exception using errcode = '23514', message = 'contract_renewal_price_variable_product_unavailable';
     end if;
   else
-    if p_price_option_id is null or p_fixed_price_ore_per_kwh is not null or p_monthly_fee_sek is not null then
+    if v_mixed is not null or p_price_option_id is null or p_fixed_price_ore_per_kwh is not null or p_monthly_fee_sek is not null then
       raise exception using errcode = '22023', message = 'contract_renewal_price_choice_invalid';
     end if;
     v_product := public.gridex_resolve_contract_renewal_area_product_v1(p_company_id, v_scope->>'price_area', v_effective,
@@ -522,6 +617,7 @@ begin
          monthly_fee_sek = case p_choice when 'new_prices' then p_monthly_fee_sek
                                          when 'variable_monthly' then (v_product->>'monthly_fee_sek')::numeric end,
          spot_markup_ore_per_kwh = (v_product->>'spot_markup_ore_per_kwh')::numeric, variable_terms = v_product->'terms',
+         mixed_share_terms = v_mixed,
          price_option_id = case when p_choice <> 'new_prices' then (v_product->>'option_id')::uuid end,
          area_price_id = case when p_choice = 'area_product' then (v_product->>'area_price_id')::uuid end,
          product_name = v_product->>'product_name',
@@ -570,6 +666,7 @@ declare
   v_json jsonb;
   v_area text;
   v_default_reason text;
+  v_mixed jsonb;
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception using errcode = '42501', message = 'contract_renewal_price_service_role_required';
@@ -585,6 +682,7 @@ begin
     raise exception using errcode = '23514', message = 'contract_renewal_price_effective_date_mismatch';
   end if;
   v_area := v_scope->>'price_area';
+  v_mixed := nullif(v_scope->'mixed_share_terms', 'null'::jsonb);
   v_default_reason := nullif(btrim(v_scope->>'default_price_change_reason'), '');
   insert into public.contract_renewal_price_decisions (company_id, customer_id, contract_id, effective_on, price_area,
     choice_due_by, lock_on)
@@ -618,6 +716,20 @@ begin
   if v_block is null and v_row.choice is null then
     if v_area is null then
       v_block := 'price_area_unknown';
+    elsif v_mixed is not null then
+      -- The company's fixed-price product is never used for the fixed share of a mix.
+      v_block := case when v_scope->>'default_kind' = 'fixed' then 'mixed_share_choice_required'
+                      when (v_scope->>'variable_allowed')::boolean is not true then 'variable_not_in_contract'
+                      when v_default_reason is null then 'price_change_reason_missing' end;
+      if v_block is null then
+        update public.contract_renewal_price_decisions
+           set choice = 'variable_monthly', decided_by = 'default_settings', fixed_price_ore_per_kwh = null, monthly_fee_sek = null,
+               spot_markup_ore_per_kwh = 0, mixed_share_terms = v_mixed, product_name = 'Mixpris',
+               price_change_reason = v_default_reason, decided_at = statement_timestamp(), decided_by_user_id = null,
+               updated_at = statement_timestamp()
+         where id = v_row.id
+        returning * into v_row;
+      end if;
     elsif v_scope->>'default_kind' = 'variable_monthly' then
       -- F2: the company's default is the variable monthly price; only when the signed contract says so.
       v_product := public.gridex_resolve_contract_renewal_variable_product_v1(p_company_id, v_area, p_effective_on,
@@ -673,6 +785,11 @@ begin
     else
       v_block := 'price_change_reason_missing';
     end if;
+  end if;
+
+  -- A mix is locked with the shares, markup and fee the choice was made on; a contract that is no longer the same is not.
+  if v_block is null and v_row.mixed_share_terms is distinct from v_mixed then
+    v_block := 'price_version_after_effective_date_exists';
   end if;
 
   -- A variable choice made while the signed text allowed it is checked again before it applies.
@@ -733,7 +850,16 @@ begin
         'component_type', 'invoice_fee', 'calculation_type', 'per_invoice', 'unit', 'sek_invoice',
         'status', 'active', 'amount', 0, 'metadata', jsonb_build_object('lifecycle', 'per_invoice')))
     end;
-  if v_row.choice = 'variable_monthly' then
+  if v_mixed is not null then
+    v_base := jsonb_build_array(
+      jsonb_build_object('source_type', 'spot', 'label', 'Rörlig andel', 'weight_percent', v_mixed->'spot_weight_percent', 'price_area', v_area),
+      case when v_row.choice = 'variable_monthly'
+           then jsonb_build_object('source_type', 'spot', 'label', 'Tidigare fast andel, rörligt månadspris',
+                  'weight_percent', v_mixed->'fixed_weight_percent', 'price_area', v_area)
+           else jsonb_build_object('source_type', 'fixed', 'label', 'Fast andel', 'weight_percent', v_mixed->'fixed_weight_percent',
+                  'fixed_price_sek_per_kwh', round(v_price / 100, 6), 'price_area', v_area) end);
+    v_components := v_mixed->'price_components';
+  elsif v_row.choice = 'variable_monthly' then
     v_base := v_row.variable_terms->'base_components';
     v_components := v_row.variable_terms->'price_components';
     if jsonb_array_length(v_components) = 0 then
@@ -746,17 +872,18 @@ begin
   v_json := jsonb_strip_nulls(jsonb_build_object(
     'snapshot_schema', 'gridex_contract_renewal_price_v1',
     'source', 'contract_renewal_price_v1',
-    'pricing_model', case when v_row.choice = 'variable_monthly' then 'spot' else 'fixed' end,
-    'contract_type', case when v_row.choice = 'variable_monthly' then 'variable_monthly' else 'fixed' end,
+    'pricing_model', case when v_mixed is not null then 'mixed' when v_row.choice = 'variable_monthly' then 'spot' else 'fixed' end,
+    'contract_type', case when v_mixed is not null then 'mixed' when v_row.choice = 'variable_monthly' then 'variable_monthly' else 'fixed' end,
     'price_area', v_area,
     'fixed_price_ore_per_kwh', v_price,
-    'spot_markup_ore_per_kwh', v_row.spot_markup_ore_per_kwh,
+    -- A mix keeps its markup in price_components_snapshot.
+    'spot_markup_ore_per_kwh', case when v_mixed is null then v_row.spot_markup_ore_per_kwh end,
     -- Not price_plan_version_id: that key is the signed contract's own version (insert trigger).
     'renewal_price_plan_version_id', v_row.variable_terms->>'price_plan_version_id',
     'monthly_fee_sek', v_row.monthly_fee_sek,
     'vat_rate', coalesce(v_original.snapshot_json->'vat_rate', to_jsonb(v_contract.vat_rate), to_jsonb(0.25)),
     'energy_direction', coalesce(v_original.snapshot_json->>'energy_direction', v_contract.energy_direction, 'consumption'),
-    'interval_resolution', case when v_row.choice = 'variable_monthly' then 'monthly' else v_original.snapshot_json->>'interval_resolution' end,
+    'interval_resolution', case when v_mixed is not null or v_row.choice = 'variable_monthly' then 'monthly' else v_original.snapshot_json->>'interval_resolution' end,
     'invoice_delivery_method', coalesce(v_original.invoice_delivery_method, v_original.snapshot_json->>'invoice_delivery_method'),
     'renewal_decision_id', v_row.id,
     'renewal_choice', v_row.choice,
@@ -821,14 +948,17 @@ begin
          and new.snapshot_json->>'renewal_decision_id' = d.id::text
          and case when new.source = 'contract_renewal_price_v1' then
                d.successor_snapshot_id = new.id and d.effective_on = new.valid_from and d.status = 'decided'
-               and case when d.choice = 'variable_monthly' then new.pricing_model = 'spot'
+               and case when d.mixed_share_terms is not null then new.pricing_model = 'mixed'
+                          and (new.snapshot_json->>'fixed_price_ore_per_kwh')::numeric is not distinct from d.fixed_price_ore_per_kwh
+                        when d.choice = 'variable_monthly' then new.pricing_model = 'spot'
                           and new.snapshot_json->>'contract_type' = 'variable_monthly'
                           and (new.snapshot_json->>'spot_markup_ore_per_kwh')::numeric = d.spot_markup_ore_per_kwh
                         else new.pricing_model = 'fixed'
                           and (new.snapshot_json->>'fixed_price_ore_per_kwh')::numeric = d.fixed_price_ore_per_kwh end
              else d.continued_snapshot_id = new.id
                and new.valid_from = d.effective_on - case when d.successor_snapshot_id is null then 0 else 1 end
-               and (new.snapshot_json->>'effective_on')::date = d.effective_on and new.pricing_model = 'fixed' end)) then
+               and (new.snapshot_json->>'effective_on')::date = d.effective_on
+               and new.pricing_model = case when d.mixed_share_terms is null then 'fixed' else 'mixed' end end)) then
     raise exception using errcode = '42501', message = 'contract_renewal_price_snapshot_origin_required';
   end if;
   return new;
@@ -848,7 +978,7 @@ as $body$
       cross join lateral (select public.gridex_contract_renewal_price_scope_v1(c.company_id, c.id) as scope) sc
       left join public.contract_renewal_price_decisions dc
         on dc.company_id = c.company_id and dc.contract_id = c.id and dc.effective_on = (sc.scope->>'effective_on')::date
-     where c.contract_type = 'fixed' and c.ends_at is null and c.auto_renew_enabled and sc.scope is not null
+     where c.contract_type in ('fixed', 'mixed') and c.ends_at is null and c.auto_renew_enabled and sc.scope is not null
        and p_today between (sc.scope->>'effective_on')::date and (sc.scope->>'effective_on')::date + 365
        and public.gridex_contract_old_price_continues_v1(c.company_id, c.id)
        and dc.continued_snapshot_id is null and dc.status is distinct from 'cancelled'
@@ -880,6 +1010,7 @@ declare
   v_components jsonb;
   v_base jsonb;
   v_id uuid := gen_random_uuid();
+  v_mixed jsonb;
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception using errcode = '42501', message = 'contract_renewal_price_service_role_required';
@@ -941,6 +1072,13 @@ begin
                  then v_original.base_price_components_snapshot else v_original.snapshot_json->'base_price_components_snapshot' end;
   v_components := case when jsonb_array_length(coalesce(v_original.price_components_snapshot, '[]'::jsonb)) > 0
                        then v_original.price_components_snapshot else v_original.snapshot_json->'price_components_snapshot' end;
+  -- One-off fees belong to the signing and are not charged again.
+  if jsonb_typeof(v_components) = 'array' then
+    select coalesce(jsonb_agg(c order by ord), '[]'::jsonb) into v_components
+      from jsonb_array_elements(v_components) with ordinality x(c, ord)
+     where coalesce(c->>'unit', '') not in ('sek_once', 'sek_contract', 'sek_event') and coalesce(c->>'calculation_type', '') <> 'fixed_once';
+  end if;
+  v_mixed := nullif(v_scope->'mixed_share_terms', 'null'::jsonb);
   -- The price the customer has today, from the price version itself; the contract's column only without one.
   v_price := coalesce(
     (select case when count(*) = 1 then max((b->>'fixed_price_sek_per_kwh')::numeric) * 100 end
@@ -949,7 +1087,7 @@ begin
         and (b->>'price_area' is null or b->>'price_area' = v_scope->>'price_area')),
     case when jsonb_typeof(v_original.snapshot_json->'fixed_price_ore_per_kwh') = 'number'
          then (v_original.snapshot_json->>'fixed_price_ore_per_kwh')::numeric end,
-    v_contract.fixed_price_ore_per_kwh);
+    case when v_mixed is null then v_contract.fixed_price_ore_per_kwh end);
   if v_original.id is null or v_price is null or v_price <= 0 or v_scope->>'price_area' is null then
     raise exception using errcode = '55000', message = 'contract_old_price_unknown';
   end if;
@@ -965,21 +1103,30 @@ begin
   end if;
   v_base := jsonb_build_array(jsonb_build_object('source_type', 'fixed', 'label', 'Fast pris', 'weight_percent', 100,
     'fixed_price_sek_per_kwh', v_price / 100, 'price_area', v_scope->>'price_area'));
+  if v_mixed is not null then
+    v_components := v_mixed->'price_components';
+    v_base := jsonb_build_array(
+      jsonb_build_object('source_type', 'spot', 'label', 'Rörlig andel', 'weight_percent', v_mixed->'spot_weight_percent',
+        'price_area', v_scope->>'price_area'),
+      jsonb_build_object('source_type', 'fixed', 'label', 'Fast andel', 'weight_percent', v_mixed->'fixed_weight_percent',
+        'fixed_price_sek_per_kwh', v_price / 100, 'price_area', v_scope->>'price_area'));
+  end if;
 
   update public.contract_renewal_price_decisions
-     set continued_snapshot_id = v_id, locking_txid = txid_current(), updated_at = statement_timestamp()
+     set continued_snapshot_id = v_id, mixed_share_terms = coalesce(mixed_share_terms, v_mixed), locking_txid = txid_current(), updated_at = statement_timestamp()
    where id = v_before.id
   returning * into v_row;
   insert into public.contract_price_snapshots (id, company_id, contract_id, customer_id, pricing_model,
     base_price_components_snapshot, price_components_snapshot, snapshot_json, valid_from, valid_to, source,
     contract_number, customer_number, snapshot_schema_version)
-  values (v_id, p_company_id, p_contract_id, v_row.customer_id, 'fixed', v_base, v_components,
+  values (v_id, p_company_id, p_contract_id, v_row.customer_id, case when v_mixed is null then 'fixed' else 'mixed' end, v_base, v_components,
     jsonb_strip_nulls(jsonb_build_object('snapshot_schema', 'gridex_contract_renewal_price_v1',
-      'source', 'contract_old_price_continued_v1', 'pricing_model', 'fixed', 'contract_type', 'fixed',
+      'source', 'contract_old_price_continued_v1',
+      'pricing_model', case when v_mixed is null then 'fixed' else 'mixed' end, 'contract_type', case when v_mixed is null then 'fixed' else 'mixed' end,
       'price_area', v_scope->>'price_area', 'fixed_price_ore_per_kwh', v_price,
       'vat_rate', coalesce(v_original.snapshot_json->'vat_rate', to_jsonb(v_contract.vat_rate), to_jsonb(0.25)),
       'energy_direction', coalesce(v_original.snapshot_json->>'energy_direction', v_contract.energy_direction, 'consumption'),
-      'interval_resolution', v_original.snapshot_json->>'interval_resolution',
+      'interval_resolution', case when v_mixed is null then v_original.snapshot_json->>'interval_resolution' else 'monthly' end,
       'invoice_delivery_method', coalesce(v_original.invoice_delivery_method, v_original.snapshot_json->>'invoice_delivery_method'),
       'renewal_decision_id', v_row.id, 'effective_on', p_effective_on, 'previous_price_snapshot_id', v_original.id,
       'base_price_components_snapshot', v_base, 'price_components_snapshot', v_components)),

@@ -73,7 +73,7 @@ function priceText(row: RenewalPriceWorkRow): string | null {
   if (!row.choice) return null
   const price = lockedRenewalPrice({ status: 'locked', choice: row.choice, product_name: row.product_name,
     fixed_price_ore_per_kwh: row.fixed_price_ore_per_kwh, monthly_fee_sek: row.monthly_fee_sek,
-    price_area: row.price_area, spot_markup_ore_per_kwh: row.spot_markup_ore_per_kwh, variable_terms: row.variable_terms })
+    price_area: row.price_area, mixed_share_terms: row.mixed_share_terms, spot_markup_ore_per_kwh: row.spot_markup_ore_per_kwh, variable_terms: row.variable_terms })
   return price ? `${price.priceText} (exkl. moms)` : null
 }
 
@@ -88,6 +88,7 @@ function ReasonField({ row }: { row: RenewalPriceWorkRow }) {
 function ChoiceForm({ row, companyId, products, variableProducts }: {
   row: RenewalPriceWorkRow; companyId: string; products: FixedPriceProduct[]; variableProducts: FixedPriceProduct[]
 }) {
+  const mixed = row.contract_type === 'mixed'
   return (
     <details className="mt-2 text-sm">
       <summary className="cursor-pointer text-emerald-800">{row.choice ? 'Ändra val' : 'Välj pris'}</summary>
@@ -97,46 +98,53 @@ function ChoiceForm({ row, companyId, products, variableProducts }: {
           <input type="hidden" name="contract_id" value={row.contract_id} />
           <input type="hidden" name="effective_on" value={row.effective_on} />
           <input type="hidden" name="choice" value="new_prices" />
-          <p className="font-medium">(a) Nya priser från {swedishLongDate(row.effective_on)}</p>
+          <p className="font-medium">(a) {mixed ? 'Nytt fast pris för den fasta andelen' : 'Nya priser'} från {swedishLongDate(row.effective_on)}</p>
           <label className="block">Fast elpris, öre/kWh exkl. moms
             <input required inputMode="decimal" name="fixed_price_ore_per_kwh" className={input} placeholder="Till exempel 89,5" /></label>
-          <label className="block">Månadsavgift, kr/mån exkl. moms (valfri)
-            <input inputMode="decimal" name="monthly_fee_sek" className={input} /></label>
-          <p className="text-slate-600">Lämnas fältet tomt blir månadsavgiften 0 kr från {swedishLongDate(row.effective_on)}.</p>
+          {mixed ? <p className="text-slate-600">Andelarna, påslaget och månadsavgiften ändras inte.</p> : <>
+            <label className="block">Månadsavgift, kr/mån exkl. moms (valfri)
+              <input inputMode="decimal" name="monthly_fee_sek" className={input} /></label>
+            <p className="text-slate-600">Lämnas fältet tomt blir månadsavgiften 0 kr från {swedishLongDate(row.effective_on)}.</p>
+          </>}
           <ReasonField row={row} />
           <button type="submit" className={button}>Spara nya priser</button>
         </form>
-        <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
-          <input type="hidden" name="company_id" value={companyId} />
-          <input type="hidden" name="contract_id" value={row.contract_id} />
-          <input type="hidden" name="effective_on" value={row.effective_on} />
-          <input type="hidden" name="choice" value="area_product" />
-          <p className="font-medium">(b) Bolagets fastprisprodukt för {row.price_area ?? 'elområdet'}</p>
-          <label className="block">Produkt
-            <select name="price_option_id" className={input} defaultValue={row.preferred_option_id ?? ''}>
-              <option value="">Standard för elområdet</option>
-              {products.map((product) => <option key={product.id} value={product.id}>{product.name}{product.isDefault ? ' (standard)' : ''}</option>)}
-            </select>
-          </label>
-          <p className="text-slate-600">Bolagets aktuella pris för elområdet {row.price_area ?? '(okänt)'} på {swedishLongDate(row.effective_on)} används.</p>
-          <p className="font-medium text-amber-900">Produktens månadsavgift följer inte med: månadsavgiften blir 0 kr från {swedishLongDate(row.effective_on)}. Välj (a) om avtalet ska ha en månadsavgift.</p>
-          <ReasonField row={row} />
-          <button type="submit" className={button}>Välj produkten</button>
-        </form>
+        {mixed ? (
+          <p className="rounded border border-slate-200 p-2 text-slate-700">(b) Bolagets fastprisprodukt används inte för mixavtal, eftersom dess pris kan innehålla påslag som mixavtalet redan har.</p>
+        ) : (
+          <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
+            <input type="hidden" name="company_id" value={companyId} />
+            <input type="hidden" name="contract_id" value={row.contract_id} />
+            <input type="hidden" name="effective_on" value={row.effective_on} />
+            <input type="hidden" name="choice" value="area_product" />
+            <p className="font-medium">(b) Bolagets fastprisprodukt för {row.price_area ?? 'elområdet'}</p>
+            <label className="block">Produkt
+              <select name="price_option_id" className={input} defaultValue={row.preferred_option_id ?? ''}>
+                <option value="">Standard för elområdet</option>
+                {products.map((product) => <option key={product.id} value={product.id}>{product.name}{product.isDefault ? ' (standard)' : ''}</option>)}
+              </select>
+            </label>
+            <p className="text-slate-600">Bolagets aktuella pris för elområdet {row.price_area ?? '(okänt)'} på {swedishLongDate(row.effective_on)} används.</p>
+            <p className="font-medium text-amber-900">Produktens månadsavgift följer inte med: månadsavgiften blir 0 kr från {swedishLongDate(row.effective_on)}. Välj (a) om avtalet ska ha en månadsavgift.</p>
+            <ReasonField row={row} />
+            <button type="submit" className={button}>Välj produkten</button>
+          </form>
+        )}
         {row.variable_allowed ? (
           <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
             <input type="hidden" name="company_id" value={companyId} />
             <input type="hidden" name="contract_id" value={row.contract_id} />
             <input type="hidden" name="effective_on" value={row.effective_on} />
             <input type="hidden" name="choice" value="variable_monthly" />
-            <p className="font-medium">(c) Rörligt månadspris i {row.price_area ?? 'elområdet'}</p>
-            <label className="block">Produkt
+            <p className="font-medium">(c) Rörligt månadspris {mixed ? 'för den fasta andelen ' : ''}i {row.price_area ?? 'elområdet'}</p>
+            {!mixed && <label className="block">Produkt
               <select name="price_option_id" className={input} defaultValue="">
                 <option value="">Standard för elområdet</option>
                 {variableProducts.map((product) => <option key={product.id} value={product.id}>{product.name}{product.isDefault ? ' (standard)' : ''}</option>)}
               </select>
-            </label>
-            <p className="text-slate-600">Månadens medelspotpris plus produktens publicerade påslag och avgifter från {swedishLongDate(row.effective_on)}. Kunden får ingen ny bindningstid eller startavgift.</p>
+            </label>}
+            <p className="text-slate-600">{mixed ? 'Även den fasta andelen får månadens medelspotpris. Andelarna, påslaget och månadsavgiften ändras inte.'
+              : `Månadens medelspotpris plus produktens publicerade påslag och avgifter från ${swedishLongDate(row.effective_on)}.`} Kunden får ingen ny bindningstid eller startavgift.</p>
             <ReasonField row={row} />
             <button type="submit" className={button}>Välj rörligt månadspris</button>
           </form>
@@ -211,7 +219,7 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
                       {refusal && <div className="text-red-800">{refusal}</div>}
                       {price && <div>{row.decision_status === 'blocked' ? 'Gäller inte: ' : ''}{price}</div>}
                       {row.price_change_reason && <div className="text-slate-700">Skäl till kunden: {row.price_change_reason}</div>}
-                      {price && Number(row.monthly_fee_sek ?? 0) === 0 && <div className="text-amber-900">Månadsavgiften blir 0 kr.</div>}
+                      {price && !row.mixed_share_terms && Number(row.monthly_fee_sek ?? 0) === 0 && <div className="text-amber-900">Månadsavgiften blir 0 kr.</div>}
                       {noticeText && <div className="text-slate-700">{noticeText}</div>}
                       {row.decided_by && <div className="text-slate-600">{RENEWAL_PRICE_DECIDED_BY_LABELS[row.decided_by]}</div>}
                       {editable && <ChoiceForm row={row} companyId={companyId} products={products} variableProducts={variableProducts} />}
@@ -226,7 +234,7 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
 
       <section id="standard" className="space-y-3 rounded border border-slate-200 p-4">
         <h2 className="text-lg font-semibold">Standard om bolaget inte väljer</h2>
-        <p className="text-sm text-slate-700">Väljer bolaget inget för ett avtal används standardvalet. Ett rörligt månadspris används bara när avtalet kunden signerade säger att priset kan bli rörligt efter bindningstiden; annars skapas en uppgift. Tim- och kvartspris väljs aldrig automatiskt. Är ingen produkt vald används bolagets enda aktiva produkt för avtalets elområde (eller den som är markerad som standard).</p>
+        <p className="text-sm text-slate-700">Väljer bolaget inget för ett avtal används standardvalet. Ett rörligt månadspris används bara när avtalet kunden signerade säger att priset kan bli rörligt efter bindningstiden; annars skapas en uppgift. Tim- och kvartspris väljs aldrig automatiskt. Är ingen produkt vald används bolagets enda aktiva produkt för avtalets elområde (eller den som är markerad som standard). I ett mixavtal gäller valet bara den fasta andelen; nytt fast pris anges då alltid per avtal.</p>
         <p className="text-sm text-slate-700">Kunden måste få besked om priset {RENEWAL_NOTICE_RULE}. Efter den dagen kan inget nytt pris väljas eller låsas.</p>
         <p className="text-sm font-medium text-amber-900">Med en fastprisprodukt som standard blir månadsavgiften 0 kr efter bindningstiden, även om produkten eller avtalet har en månadsavgift i dag. Välj nya priser för avtalet om det ska ha en månadsavgift. Rörligt månadspris får produktens månadsavgift.</p>
         {!settings.reason && <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Skälet till det nya priset saknas. Standardvalet kan inte användas förrän bolagets ägare har angett det.</p>}

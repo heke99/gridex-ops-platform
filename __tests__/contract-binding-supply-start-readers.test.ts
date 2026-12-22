@@ -76,7 +76,7 @@ describe('QB25 P1: the fixed share of a mixed contract ends with the binding too
       fixedPriceBindingEndedReview(mixed(companyB, midMonth), price({ spot: 40, fixed: 60 }, { valid_from: '2027-03-15' }), AFTER),
     ]) {
       expect(review).toMatch(/Hela perioden väntar, även dagar till och med 2028-03-14/)
-      expect(review).toMatch(/tills ett nytt (pris|avtal).* från och med 2028-03-15 är registrerat/)
+      expect(review).toMatch(/tills priset från och med 2028-03-15 är registrerat/)
     }
   })
 

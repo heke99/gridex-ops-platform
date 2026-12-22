@@ -75,9 +75,10 @@ function hasFixedShare(snapshot: JsonRecord | null): boolean {
  * renewal price the customer was told in time, or (F2, owner decision 2026-12-22) the version
  * that lets the old price continue, written only when the contract the customer signed says so
  * (gridex_continue_contract_old_price_v1; renewalEffectivePriceVersions gives it the binding
- * end as its first day). Without one, as for older contract text, the segment is held for staff. A fixed-term contract with ends_at is bounded by coverage.
- * QB25: the fixed share of a mixed contract follows the same rule. No price choice exists for
- * it, so the reason tells staff to agree a new contract. A mix without a fixed share is unaffected.
+ * end as its first day). Without one, as for older contract text, the segment is held for staff.
+ * A fixed-term contract with ends_at is bounded by coverage.
+ * QB25: the fixed share of a mixed contract follows the same rule; the same choices exist for it.
+ * A mix without a fixed share is unaffected.
  * A period that spans the binding end is held whole, never split; the reason says so.
  */
 export function fixedPriceBindingEndedReview(
@@ -100,17 +101,10 @@ export function fixedPriceBindingEndedReview(
   if (priceFrom && priceFrom >= bindingEnd) return null;
   if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
   const lastBoundDay = lastBindingDay(bindingEnd);
-  const waits = (what: string) =>
-    `Hela perioden väntar, även dagar till och med ${lastBoundDay}, tills ${what} från och med ${bindingEnd} är registrerat.`;
-  if (mixedFixedShare) {
-    return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${lastBoundDay}. ` +
-      "Det gamla fasta priset används inte efter bindningen och ett nytt pris för den fasta andelen väljs inte automatiskt. " +
-      "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. " +
-      `${waits("ett nytt avtal eller pris")} Övriga avtal påverkas inte.`;
-  }
-  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${lastBoundDay}. ` +
+  return `fixed_price_binding_ended: Bindningstiden för ${mixedFixedShare ? "den fasta andelen i mixavtalet" : "det fasta priset"} löpte ut ${lastBoundDay}. ` +
     "Kunden har inte fått besked om ett nytt pris i tid, så inget nytt pris gäller. " +
     "Säger avtalet kunden signerade att det tidigare priset då fortsätter, registrerar den dagliga körningen det och underlaget kan skapas igen. " +
     "Säger avtalstexten något annat ska ansvarig på bolaget besluta vad som ska gälla. Priset får inte höjas utan besked i tid. " +
-    waits("priset");
+    (mixedFixedShare ? "Kom överens med kunden om ett nytt avtal om priset inte kan bestämmas. Övriga avtal påverkas inte. " : "") +
+    `Hela perioden väntar, även dagar till och med ${lastBoundDay}, tills priset från och med ${bindingEnd} är registrerat.`;
 }

@@ -29,7 +29,7 @@ import { contractNoticePeriod, noticePeriodLabel } from '@/lib/customer-contract
 import { frozenPriceLines } from '@/lib/customer-contracts/customerPriceText'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
 import { customerPriceLine, customerVatSentence, followOnPriceVatStated, noticeCustomerKind, type NoticePriceVat } from './priceVat'
-import type { LockedRenewalPrice } from './renewalPrice'
+import { hasMixedFixedShare, type LockedRenewalPrice } from './renewalPrice'
 import type { ContractNoticeKind, ContractNoticeSource, NoticeCompanyContact } from './types'
 
 export type NoticeFactsReason =
@@ -198,8 +198,10 @@ export function buildContractNoticeFacts(input: {
   // "Löper ut" names the last bound day, as the agreement does.
   const lastDayText = fixedTerm ? termEndDate : swedishLongDate(lastBindingDay(termEndOn) ?? termEndOn)
 
-  const typeLabel = contractTypeLabel(row.contract_type)
-  const fixedPrice = row.contract_type !== null && FIXED_TYPES.has(row.contract_type)
+  // A mix with a fixed share: only a renewing one, whose fixed share gets a new price at the binding end.
+  const mixed = !fixedTerm && hasMixedFixedShare(row)
+  const typeLabel = mixed ? 'Mixpris med en fast och en rörlig andel' : contractTypeLabel(row.contract_type)
+  const fixedPrice = mixed || (row.contract_type !== null && FIXED_TYPES.has(row.contract_type))
   if (!typeLabel) reasons.add('contract_type_unsupported')
   const bindingMonths = row.binding_months !== null && row.binding_months > 0 ? row.binding_months : null
   if (!fixedTerm && !bindingMonths) reasons.add('binding_unknown')
@@ -292,13 +294,13 @@ export function buildContractNoticeFacts(input: {
   } else if (priceModel === 'renewal_price') {
     const product = (renewalPrice as LockedRenewalPrice).productLabel
     const variableAfter = (renewalPrice as LockedRenewalPrice).kind === 'variable_monthly'
-    contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ${variableAfter ? 'rörligt månadspris' : 'ett nytt fast pris'}.`
+    contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ${variableAfter ? 'rörligt månadspris' : 'ett nytt fast pris'}${mixed ? ' för den fasta andelen' : ''}.`
     bindingText = afterEnd
       ? `${bindingMonths} månader. Bindningstiden löpte ut ${lastDayText}; avtalet har ingen ny bindningstid.`
       : `${bindingMonths} månader. Bindningstiden löper ut ${lastDayText}.`
     afterTermText = afterEnd
       ? `Avtalet gäller nu tills vidare som ${product} med det nya priset, utan ny bindningstid.`
-      : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset i det här beskedet, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden. Övriga avtalsvillkor ändras inte.`
+      : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset i det här beskedet, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden. ${mixed ? 'Andelarna, den rörliga andelens pris, påslaget och månadsavgiften ändras inte. ' : ''}Övriga avtalsvillkor ändras inte.`
     noticePeriodText = afterEnd
       ? `${noticeLabel}. Du kan säga upp avtalet när som helst; det upphör när uppsägningstiden har gått.`
       : `${noticeLabel}. Säger du upp avtalet upphör det när uppsägningstiden har gått, tidigast när bindningstiden löper ut.`

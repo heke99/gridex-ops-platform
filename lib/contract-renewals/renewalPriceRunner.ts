@@ -57,14 +57,15 @@ export const OLD_PRICE_RULE = 'Får kunden inte beskedet i tid gäller inget nyt
 export function renewalPriceTaskDescription(kind: RenewalPriceTaskKind, row: RenewalPriceWorkRow,
   blockedReason?: RenewalPriceDecision['blocked_reason']): string {
   const end = swedishLongDate(row.effective_on)
+  const mixed = row.contract_type === 'mixed'
   const lines = kind === 'choice'
     ? [
-      `Bindningstiden för det fasta priset i ${contractLabel(row)} löper ut ${swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}. Avtalet fortsätter tills vidare utan ny bindningstid.`,
+      `Bindningstiden för ${mixed ? 'den fasta andelen' : 'det fasta priset'} i ${contractLabel(row)} löper ut ${swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}. Avtalet fortsätter tills vidare utan ny bindningstid.`,
       `Välj senast ${swedishLongDate(row.choice_due_by)} på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}), och ange skälet till det nya priset:`,
-      `(a) ett nytt fast pris som avtalet får från ${end},`,
-      `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris, eller`,
+      `(a) ett nytt fast pris ${mixed ? 'för den fasta andelen' : 'som avtalet får'} från ${end},`,
+      mixed ? '(b) bolagets fastprisprodukt används inte för mixavtal; andelarna, påslaget och månadsavgiften ändras inte,' : `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris,`,
       row.variable_allowed
-        ? '(c) rörligt månadspris enligt bolagets publicerade produkt för elområdet.'
+        ? mixed ? '(c) rörligt månadspris även för den fasta andelen.' : '(c) rörligt månadspris enligt bolagets publicerade produkt för elområdet.'
         : '(c) rörligt månadspris går inte att välja: avtalet kunden signerade säger inte att priset kan bli rörligt efter bindningstiden.',
       'Gör bolaget inget val används standardvalet i inställningarna. Kan standardvalet inte användas skapas en uppgift och inget nytt pris gäller.',
       `Kunden får sedan beskedet med det valda priset, skälet och rätten att säga upp avtalet, ${swedishLongDate(row.lock_on)} eller kort därefter.`,

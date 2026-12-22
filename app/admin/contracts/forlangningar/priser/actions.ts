@@ -36,6 +36,7 @@ const KNOWN_DB_ERRORS: Record<string, string> = {
   contract_renewal_price_permission_required: 'Du saknar behörighet att ändra priser i bolaget.',
   contract_renewal_price_contract_not_eligible: 'Avtalet förlängs inte längre med fast pris.',
   contract_renewal_price_effective_date_mismatch: 'Bindningstidens slut har ändrats. Ladda om sidan.',
+  contract_renewal_price_mixed_fee_unchanged: 'Månadsavgiften i ett mixavtal ändras inte av att bindningstiden går ut. Ange bara det nya fasta priset för den fasta andelen.',
   contract_renewal_price_locked: 'Priset är redan låst och kan inte ändras här.',
   contract_renewal_price_cancelled: 'Prisvalet är avbrutet eftersom avtalet inte längre förlängs med fast pris.',
   contract_renewal_price_notice_deadline_passed: `Priset kan inte väljas: kunden måste få besked om ett nytt pris ${RENEWAL_NOTICE_RULE} och den dagen har passerat. Inget pris har ändrats.`,

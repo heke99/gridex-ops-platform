@@ -16,9 +16,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { renewalNoticeLastDay } from '@/lib/contract-renewals/noticeDeadline'
-import { OLD_PRICE_CONTINUES_SENTENCE, RENEWAL_VARIABLE_PERMISSION_SENTENCE } from '@/lib/contract-renewals/renewalPermission'
+import { OLD_PRICE_CONTINUES_SENTENCE, RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, RENEWAL_VARIABLE_PERMISSION_SENTENCE } from '@/lib/contract-renewals/renewalPermission'
 
 type Row = Record<string, unknown>
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
@@ -818,5 +818,102 @@ describe('F2: the variable monthly price after the binding, only when the signed
     })
     expect(await failure(rpc('gridex_continue_contract_old_price_v1', [A, C1, E, E]))).toContain('service_role_required')
     expect(await failure(asUser(OWNER_A, () => q(`select public.gridex_continue_contract_old_price_v1($1, $2, $3, $3)`, [A, C1, E])))).toMatch(/permission denied/)
+  })
+
+  describe('a mix with a fixed share', () => {
+    const MIX = uid(208), MIX_ORIGINAL = uid(502)
+    const MIX_TEXT = [RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, OLD_PRICE_CONTINUES_SENTENCE]
+    const kept = [fees[1], { ...fees[0], amount: 39 }]
+    const carry = (today = E) => rpc<Row>('gridex_continue_contract_old_price_v1', [A, MIX, E, today])
+    const version = (id: unknown) => one<{ pricing_model: string; valid_from: string; snapshot_json: Row; price_components_snapshot: Row[]; base_price_components_snapshot: Row[] }>(
+      `select pricing_model, valid_from::text, snapshot_json, price_components_snapshot, base_price_components_snapshot from public.contract_price_snapshots where id = $1`, [id])
+    const spot = { source_type: 'spot', label: 'Rörlig andel', weight_percent: 40, price_area: 'SE3' }
+    async function mix(change: { bases?: Row[]; components?: Row[]; json?: Row } = {}) {
+      const bases = change.bases ?? [{ source_type: 'spot', weight_percent: 40, price_area: null }, { source_type: 'fixed', weight_percent: 60, fixed_price_sek_per_kwh: 0.895, price_area: 'SE3' },
+        { source_type: 'fixed', weight_percent: 60, fixed_price_sek_per_kwh: 0.95, price_area: 'SE4' }]
+      await db.query(`delete from public.contract_price_snapshots where contract_id = $1`, [MIX])
+      await db.query(`insert into public.customer_contracts(id, company_id, customer_id, status, contract_name, contract_number, contract_type, binding_months,
+          auto_renew_enabled, starts_at, actual_start_date, binding_start_basis, price_area_used, vat_rate, energy_direction, contract_price_snapshot_id)
+        values ($1, $2, $3, 'active', 'Mixpris Fast', 'AV-8', 'mixed', 12, true, '2026-02-15', '2026-03-01', 'supply_start', 'SE3', 0.25, 'consumption', $4) on conflict (id) do nothing`,
+      [MIX, A, CUSTOMER_A, MIX_ORIGINAL])
+      await db.query(`insert into public.contract_price_snapshots(id, company_id, contract_id, customer_id, pricing_model, snapshot_json, base_price_components_snapshot,
+          price_components_snapshot, valid_from, source, snapshot_hash) values ($1, $2, $3, $4, 'mixed', $5, $6, $7, '2026-03-01', 'signature_prepare', repeat('e', 64))`,
+      [MIX_ORIGINAL, A, MIX, CUSTOMER_A, JSON.stringify({ contract_type: 'mixed', interval_resolution: 'monthly', vat_rate: 0.25, ...change.json }), JSON.stringify(bases),
+        JSON.stringify(change.components ?? [...kept, fees[2]])])
+    }
+    afterEach(async () => {
+      await db.exec('delete from public.contract_renewal_price_decisions; delete from public.contract_renewal_notices')
+      await db.query(`delete from public.contract_price_snapshots where contract_id = $1`, [MIX])
+      await db.query(`delete from public.customer_contracts where id = $1`, [MIX])
+    })
+
+    it('a new fixed price applies to the fixed share only; shares, markup and monthly fee are copied, the start fee is not', async () => {
+      await asService(async () => {
+        await mix()
+        await signed(MIX, MIX_TEXT)
+        expect((await work(REMINDER_ON, A)).find((row) => row.contract_id === MIX)).toMatchObject({ contract_type: 'mixed', variable_allowed: true,
+          mixed_share_terms: { fixed_weight_percent: 60, spot_weight_percent: 40 } })
+        expect(await failure(choose({ contract: MIX, choice: 'new_prices', price: 99, fee: 10 }))).toContain('contract_renewal_price_mixed_fee_unchanged')
+        expect(await failure(choose({ contract: MIX, choice: 'area_product', option: P1 }))).toContain('contract_renewal_price_choice_invalid')
+        await choose({ contract: MIX, choice: 'new_prices', price: 99 })
+        const locked = await lock(MIX, LOCK_ON)
+        expect(locked).toMatchObject({ status: 'locked', choice: 'new_prices' })
+        const row = await version(locked.successor_snapshot_id)
+        expect(row).toMatchObject({ pricing_model: 'mixed', valid_from: E, snapshot_json: { contract_type: 'mixed', interval_resolution: 'monthly', fixed_price_ore_per_kwh: 99 } })
+        expect(row.base_price_components_snapshot).toEqual([spot, { source_type: 'fixed', label: 'Fast andel', weight_percent: 60, fixed_price_sek_per_kwh: 0.99, price_area: 'SE3' }])
+        expect(row.price_components_snapshot).toEqual(kept)
+        expect(await billingCheck(locked.successor_snapshot_id)).toMatchObject({ notice_stated: false })
+        await notice(MIX, '2026-12-20', { price: 99 })
+        expect(await billingCheck(locked.successor_snapshot_id)).toMatchObject({ notice_stated: true })
+      })
+    })
+
+    it('the variable monthly price needs the mix sentence of its own; the default never picks a product', async () => {
+      await asService(async () => {
+        await mix()
+        await signed(MIX, BOTH) // the sentence of a fixed-price contract is not permission for a mix
+        expect(await failure(choose({ contract: MIX, choice: 'variable_monthly' }))).toContain('contract_renewal_price_variable_not_in_contract')
+        expect(await lock(MIX, LOCK_ON)).toMatchObject({ status: 'blocked', blocked_reason: 'mixed_share_choice_required' })
+        await db.query('delete from public.customer_contract_signature_requests')
+        await signed(MIX, MIX_TEXT)
+        await signed(C1, MIX_TEXT) // nor the other way around
+        expect(await failure(choose({ contract: C1, choice: 'variable_monthly' }))).toContain('contract_renewal_price_variable_not_in_contract')
+        expect(await failure(choose({ contract: MIX, choice: 'variable_monthly', option: VM1 }))).toContain('contract_renewal_price_choice_invalid')
+        await settings('variable_monthly')
+        const locked = await lock(MIX, LOCK_ON)
+        expect(locked).toMatchObject({ status: 'locked', choice: 'variable_monthly', decided_by: 'default_settings', price_option_id: null, fixed_price_ore_per_kwh: null })
+        const row = await version(locked.successor_snapshot_id)
+        expect(row).toMatchObject({ pricing_model: 'mixed', price_components_snapshot: kept })
+        expect(row.base_price_components_snapshot).toEqual([spot, { source_type: 'spot', label: 'Tidigare fast andel, rörligt månadspris', weight_percent: 60, price_area: 'SE3' }])
+        expect(row.snapshot_json).not.toHaveProperty('fixed_price_ore_per_kwh')
+      })
+    })
+
+    it('without a notice in time the old price of the fixed share continues, with the same shares and fees', async () => {
+      await asService(async () => {
+        await mix()
+        await signed(MIX, MIX_TEXT)
+        await choose({ contract: MIX, choice: 'new_prices', price: 150 })
+        await lock(MIX, LOCK_ON)
+        const row = await version((await carry()).continued_snapshot_id)
+        expect(row).toMatchObject({ pricing_model: 'mixed', valid_from: '2027-02-28', snapshot_json: { contract_type: 'mixed', fixed_price_ore_per_kwh: 89.5, effective_on: E }, price_components_snapshot: kept })
+        expect(row.base_price_components_snapshot).toEqual([spot, { source_type: 'fixed', label: 'Fast andel', weight_percent: 60, fixed_price_sek_per_kwh: 0.895, price_area: 'SE3' }])
+      })
+    })
+
+    it.each<[string, { bases?: Row[]; components?: Row[]; json?: Row }]>([
+      ['a managed share', { bases: [{ source_type: 'portfolio', weight_percent: 40 }, { source_type: 'fixed', weight_percent: 60, fixed_price_sek_per_kwh: 0.9 }] }],
+      ['shares that are not 100 percent', { bases: [{ source_type: 'spot', weight_percent: 30 }, { source_type: 'fixed', weight_percent: 60, fixed_price_sek_per_kwh: 0.9 }] }],
+      ['an hourly price', { json: { interval_resolution: 'hourly' } }],
+      ['a discount', { components: [...kept, { name: 'Rabatt', unit: 'ore_per_kwh', amount: -1 }] }],
+    ])('%s is left to staff: never listed, chosen or continued', async (_label, change) => {
+      await asService(async () => {
+        await mix(change)
+        await signed(MIX, MIX_TEXT)
+        expect((await work(REMINDER_ON, A)).some((row) => row.contract_id === MIX)).toBe(false)
+        expect(await failure(choose({ contract: MIX, choice: 'new_prices', price: 99 }))).toContain('contract_renewal_price_contract_not_eligible')
+        expect(await failure(carry())).toContain('contract_renewal_price_contract_not_eligible')
+      })
+    })
   })
 })

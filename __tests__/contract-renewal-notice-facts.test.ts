@@ -222,6 +222,24 @@ describe('N14 and N11: reason, right to terminate and the contract summary', () 
       spot_markup_ore_per_kwh: 6, variable_terms: { price_components: [{ name: 'Rabatt', unit: 'percent', amount: 5 }] } })).toBeNull()
   })
 
+  it('F2: a mix states the new price of the fixed share and that the rest is unchanged', () => {
+    const mix = { ...fixed, contract_type: 'mixed', fixed_price_ore_per_kwh: null, price_snapshot_json: { vat_rate: 0.25,
+      base_price_components_snapshot: [{ source_type: 'spot', weight_percent: 40 }, { source_type: 'fixed', weight_percent: 60, fixed_price_sek_per_kwh: 0.895 }] } }
+    const terms = { fixed_weight_percent: 60, spot_weight_percent: 40, price_components: [{ name: 'Påslag', unit: 'ore_per_kwh', amount: 6 }, { name: 'Månadsavgift', unit: 'sek_month', amount: 40 }] }
+    const newFixed = lockedPrice({ fixed_price_ore_per_kwh: '99', monthly_fee_sek: null, mixed_share_terms: terms })
+    const v = facts(mix, 'binding_end_notice', CONTACT, newFixed).variables
+    expect(v.price_after_term).toContain('Mixpris: fast elpris för den fasta andelen (60 %): 123,75 öre/kWh inkl. moms; den rörliga andelen (40 %) har månadens medelspotpris som tidigare; '
+      + 'Påslag: 7,5 öre/kWh inkl. moms; Månadsavgift: 50 kr/mån inkl. moms.')
+    expect(v.after_term_text).toContain('påslaget och månadsavgiften ändras inte')
+    expect(statedRenewalPrice(newFixed)).toMatchObject({ renewal_price: { fixed_price_ore_per_kwh: 99, monthly_fee_sek: 0 } })
+    const variable = lockedPrice({ choice: 'variable_monthly', fixed_price_ore_per_kwh: null, monthly_fee_sek: null, spot_markup_ore_per_kwh: '0', mixed_share_terms: terms })
+    expect(facts(mix, 'binding_end_notice', CONTACT, variable).variables.price_after_term)
+      .toContain('den tidigare fasta andelen (60 %) får månadens medelspotpris för elområde SE3 inkl. moms')
+    expect(statedRenewalPrice(variable)).toMatchObject({ renewal_price: { spot_markup_ore_per_kwh: 0, monthly_fee_sek: 0 } })
+    // Without a locked price nothing is written; a mix without a fixed share is left to staff.
+    expect(buildContractNoticeFacts({ row: mix, kind: 'binding_end_notice', contact: CONTACT })).toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
+  })
+
   it('states the reason, the other terms, the right to terminate and how, and what happens without an answer', () => {
     const v = facts(fixed, 'binding_end_notice', CONTACT, lockedPrice()).variables
     expect(v.price_after_term).toContain(`Skäl till prisändringen: ${REASON}`)
