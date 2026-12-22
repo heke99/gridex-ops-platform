@@ -20,7 +20,7 @@ const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B }
 const DSO = '54321', PRODUCT = '8716867000030'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
-type Own = { point: string, start?: string, end?: string | null, status?: string, reason?: string, permissionEnd?: string, endReason?: string }
+type Own = { point: string, start?: string, end?: string | null, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string }
 type Permission = { id: string, li: string, company: string, mode: string, points: string[], end: string | null }
 type Result = { applied: boolean, idempotent?: boolean, permissionId: string | null, status: string | null, reason: string | null, manifest?: { status: string, reason?: string | null, permissionId?: string }[] }
 type State = { status: string, data_erase_at: Date | null, data_erased_at: Date | null, approved_end_at: Date | null, market_state_version: number
@@ -48,7 +48,7 @@ function wire(code: string, li: string, company: string, objects: Own[]) {
   const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
   const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
     `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => [
-      `LIN+${i + 1}++${own.point}:::9`, `RFF+LI:${li}`, 'RFF+Z05:TES', `RFF+Z09:PERM-${own.point.slice(-5)}`, 'NAD+UD+PERSON-A:SE1:260', 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
+      `LIN+${i + 1}++${own.point}:::9`, `RFF+LI:${li}`, 'RFF+Z05:TES', `RFF+Z09:${own.permissionId ?? `PERM-${own.point.slice(-5)}`}`, 'NAD+UD+PERSON-A:SE1:260', 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
       ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), `DTM+90:${own.start ?? '202601010000'}:203`, ...(own.end === null ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
       ...(own.permissionEnd ? [`DTM+164:${own.permissionEnd}:203`] : []), ...(own.endReason ? ['CCI++Z25', `CAV+${own.endReason}`] : []), 'CCI++Z14', `CAV+::::${PRODUCT}`]), 'UNT', 'UNZ+1+I']
   segments[segments.length - 2] = `UNT+${segments.length - 2}+M`
@@ -413,7 +413,9 @@ describe('NY.44: godkända anläggningar som uppdraget inte nämner', () => {
     await consent(permission, permission.points, { grant: 'held' })
     await ends(permission)
     await revoke(permission, revoked)
-    await expectStaysClosed(permission, 'z15c_consent_revoked')
+    // NY.44: kundens återkallelse gäller tills ett annat uppdrag har ett eget giltigt medgivande.
+    // Larmet säger att det andra uppdraget finns men saknar det.
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
   })
   it('ett vilande uppdrag hindrar inte, men ett återkallat medgivande under det gör det', async () => {
     const waiting = await openPermission()
@@ -424,6 +426,78 @@ describe('NY.44: godkända anläggningar som uppdraget inte nämner', () => {
     await ends(permission)
     await revoke(permission, given)
     await expectStaysClosed(permission, 'z15c_consent_revoked')
+  })
+})
+
+describe('NY.44: flera uppdrag delar tillståndet', () => {
+  const opens = async (permission: Permission) => {
+    const { message, result } = await withdraws(permission)
+    expect(result).toMatchObject({ applied: true, status: 'active' })
+    expect((await state(permission)).sites.map(site => site.status)).toEqual(permission.points.map(() => 'approved'))
+    expect(await reviews(message)).toEqual([])
+  }
+  const expire = (given: { grant: string }) => seed('update ediel_data_access_grants set valid_to=now() where id=$1', [given.grant])
+
+  it.each([['utan medgivande', null], ['med ett medgivande som inte är godkänt', 'held'], ['med eget medgivande', 'active']])('det ena avslutas, det andra gäller %s: Z15C öppnar', async (_name, grant) => {
+    const permission = await openPermission()
+    await consent(permission, permission.points, { grant })
+    await endAssignment(permission, await consent(permission), 'assignment_ended')
+    await ends(permission)
+    await opens(permission)
+  })
+  it('det enas medgivande har gått ut, det andra gäller utan medgivande: Z15C öppnar', async () => {
+    const permission = await openPermission()
+    await consent(permission, permission.points, { grant: null })
+    await expire(await consent(permission))
+    await ends(permission)
+    await opens(permission)
+  })
+  it('medgivandet för en anläggning har gått ut: en annan i samma uppdrag utan eget medgivande öppnas', async () => {
+    const permission = await openPermission({ points: 2 }), [expired, open] = permission.points
+    await expire(await consent(permission, [expired]))
+    await ends(permission)
+    const { message } = await withdraws(permission)
+    expect((await state(permission)).sites.map(site => [site.facility_id, site.status])).toEqual([[expired, 'ended'], [open, 'approved']])
+    expect((await reviews(message)).map(review => review.outcome.result)).toEqual(['z15c_time_limit_reached'])
+  })
+  it('kunden har återkallat i det ena och det andra saknar medgivande: stängt, och larmet säger det', async () => {
+    const permission = await openPermission()
+    await consent(permission, permission.points, { grant: null })
+    await revoke(permission, await consent(permission))
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
+  it.each([['återkallat före avslutet', false], ['återkallelsen registrerad efter avslutet', true]])('kunden har återkallat och uppdraget är sedan avslutat, det andra saknar medgivande (%s): stängt', async (_name, late) => {
+    const permission = await openPermission(), withdrawn = await consent(permission)
+    await consent(permission, permission.points, { grant: null })
+    if (!late) await revoke(permission, withdrawn)
+    at('2027-01-21T10:00:00Z')
+    await endAssignment(permission, withdrawn, 'assignment_ended')
+    if (late) await seed(`insert into ediel_grant_revocation_bases(grant_id,company_id,effective_at,source_reference,recorded_by) values($1,$2,now(),'Kundens besked',$3)`, [withdrawn.grant, A, ACTOR_A])
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked_other_assignment')
+  })
+  it('det andra uppdragets medgivande måste gälla: ett utgånget räcker inte mot en återkallelse', async () => {
+    const permission = await openPermission()
+    await expire(await consent(permission))
+    await revoke(permission, await consent(permission))
+    await ends(permission)
+    await expectStaysClosed(permission, 'z15c_consent_revoked')
+  })
+  it.each(['avslutat', 'återkallat'])('ett vilande uppdrag som nämner anläggningen döljer inte ett %s som inte gör det', async how => {
+    const permission = await openPermission(), other = ['735999000099999999'], given = await consent(permission, other, { assigned: other })
+    await consent(permission, permission.points, { status: 'held', grant: null })
+    await ends(permission)
+    if (how === 'återkallat') await revoke(permission, given)
+    else await endAssignment(permission, given)
+    await expectStaysClosed(permission, how === 'återkallat' ? 'z15c_consent_revoked' : 'z15c_service_ended')
+  })
+  it('ett uppdrag som börjar gälla först senare räknas inte som gällande', async () => {
+    const permission = await openPermission(), later = await consent(permission, permission.points, { grant: null }), ended = await consent(permission)
+    await seed(`update ediel_service_assignments set valid_from='2027-02-01Z' where id=$1`, [later.assignment])
+    await ends(permission)
+    await endAssignment(permission, ended)
+    await expectStaysClosed(permission, 'z15c_service_ended')
   })
 })
 
@@ -469,6 +543,15 @@ describe('NY.44: avvikande orsak och status', () => {
     expect(await state(permission)).toEqual(stopped)
     expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_permission_stopped' } }])
   })
+  it('en Z15C med ett annat tillstånds-id än avslutet öppnar inget och larmar', async () => {
+    const permission = await openPermission()
+    await ends(permission)
+    const closed = await state(permission), { message, result } = await receive('Z15', permission,
+      [{ point: permission.points[0], reason: 'Z24', end: permission.end, status: 'A74', permissionEnd: ENDING, endReason: 'E37', permissionId: 'PERM-ANNAN' }])
+    expect(result).toMatchObject({ applied: false, manifest: [{ status: 'held', reason: 'z15_permission_object_mismatch' }] })
+    expect(await state(permission)).toEqual(closed)
+    expect(await reviews(message)).toMatchObject([{ outcome: { result: 'z15c_ending_not_matched' } }])
+  })
   it('status A75 i en Z15C öppnar inte och larmar med rätt skäl', async () => {
     const permission = await openPermission()
     await ends(permission)
@@ -482,7 +565,7 @@ describe('NY.44: avvikande orsak och status', () => {
 describe('larmtexterna', () => {
   it('gäller den enskilda anläggningen, eftersom en annan i gruppen kan ha öppnats', () => {
     const texts = Object.entries(RULE_REVIEW_RESULTS).filter(([code]) => code.startsWith('z15c_'))
-    expect(texts.map(([code]) => code).sort()).toEqual(['consent_revoked', 'earlier_ending', 'end_date_differs', 'end_reason_differs', 'ending_not_matched', 'not_applied',
+    expect(texts.map(([code]) => code).sort()).toEqual(['consent_revoked', 'consent_revoked_other_assignment', 'earlier_ending', 'end_date_differs', 'end_reason_differs', 'ending_not_matched', 'not_applied',
       'own_termination', 'permission_stopped', 'repeated', 'service_ended', 'status_differs', 'time_limit_reached'].map(code => `z15c_${code}`))
     for (const [code, text] of texts) {
       expect(text, code).toMatch(/anläggningen/)
@@ -506,7 +589,8 @@ describe('NY.44: grupper, upprepning och bolag', () => {
     expect(after.sites[1].permission_end_at).not.toBeNull()
     expect(await answerBasis(message)).toHaveLength(2)
     const alarms = await reviews(message), [point] = await query<{ id: string }>('select id from metering_points where metering_point_id=$1', [revoked])
-    expect(alarms).toMatchObject([{ metering_point_id: point.id, outcome: { result: 'z15c_consent_revoked' } }])
+    // NY.44: det andra uppdraget nämner anläggningen men har inget eget medgivande för den.
+    expect(alarms).toMatchObject([{ metering_point_id: point.id, outcome: { result: 'z15c_consent_revoked_other_assignment' } }])
   })
   it('ett av flera medgivanden för samma anläggning är återkallat: tillståndet behövs fortfarande och öppnas', async () => {
     const permission = await openPermission()
@@ -705,7 +789,9 @@ describe('radering som den kvarlämnade tiden redan har utlöst', () => {
     ['nytt avslut efter raderingen', { next: '202703100000', erasedAt: '2027-02-25T00:00:00Z' }],
     ['nytt avslut som kom före raderingen men gäller efter den', { next: '202703100000', received: '2027-02-01T09:00:00Z', erasedAt: '2027-02-25T00:00:00Z' }],
     ['nytt avslut som kom efter raderingen men gäller före den', { next: '202703010000', erasedAt: '2027-03-05T00:00:00Z' }],
-    ['radering efter det nya avslutet', { next: '202703100000', erasedAt: '2027-03-11T00:00:00Z', kept: true }],
+    // Värden kan komma in även efter avslutet, fram till den nya raderingstiden den 8 april.
+    ['radering efter det nya avslutet men före den nya raderingstiden', { next: '202703100000', erasedAt: '2027-03-11T00:00:00Z' }],
+    ['radering efter den nya raderingstiden', { next: '202703100000', erasedAt: '2027-04-10T00:00:00Z', kept: true }],
   ])('%s', async (_name, { mode, end, next, received, erasedAt, kept }) => {
     const permission = await openPermission({ mode, end })
     await ends(permission)
@@ -720,11 +806,11 @@ describe('radering som den kvarlämnade tiden redan har utlöst', () => {
     if (next) await query('select public.gridex_close_permissions_at_day_boundary_v1($1,now())', [A])
     expect((await state(permission)).status).toBe(next ? 'ended' : 'active')
     await seed('update metering_permissions set data_erased_at=$1 where id=$2', [erasedAt, permission.id])
-    at('2027-03-12T09:00:00Z')
+    at(kept ? '2027-04-12T09:00:00Z' : '2027-03-12T09:00:00Z')
     await db.exec(readFileSync(MIGRATION, 'utf8'))
     const repaired = await state(permission)
     expect(repaired.data_erased_at).toEqual(kept ? new Date(erasedAt) : null)
-    if (next) expect(repaired.data_erase_at!.getTime()).toBeGreaterThan(Date.now())
+    if (next) expect(repaired.data_erase_at!.getTime() > new Date(erasedAt).getTime()).toBe(!kept)
     else expect(repaired).toMatchObject({ status: 'active', data_erase_at: null })
     await db.exec(readFileSync(MIGRATION, 'utf8'))
     expect(await state(permission)).toEqual(repaired)
