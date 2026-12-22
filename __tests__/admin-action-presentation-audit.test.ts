@@ -179,6 +179,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       previewInvoiceFileGroups: async () => [],
       listInvoiceFiles: async () => [],
     }
+    if (name === '@/lib/billing/issuedInvoiceCopies') return { saveInvoiceCopiesAfterIssue: () => undefined }
     if (name === '@/lib/billing/invoiceFileReconciliation') return load('lib/billing/invoiceFileReconciliation.ts')
     if (name === '@/lib/billing/invoiceFileIntentToken') return load('lib/billing/invoiceFileIntentToken.ts')
     if (name === '@/lib/billing/providers/registry') return {

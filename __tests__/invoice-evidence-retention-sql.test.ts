@@ -1,4 +1,5 @@
-// Gallring: saved invoice copies and approved estimates leave when their time has passed, never before (20261222892100).
+// Gallring: saved invoice copies and approved estimates leave when their time has passed, never before (20261222892100),
+// and so does the free text of manual invoice lines (20261222998300).
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readMigration } from './helpers/canonicalPgliteSchema'
@@ -28,6 +29,11 @@ async function estimate(n: number, periodEnd: string) {
   await db.query(`insert into gridex_consumption_estimates.approvals select (jsonb_populate_record(null::gridex_consumption_estimates.approvals, $1)).*`, [JSON.stringify({ id: id(n), company_id: A, customer_id: customer,
     period_end: periodEnd, approved_at: periodEnd })])
 }
+/** A manual line with free text about the customer; `run` is the calculation that used it. */
+async function manualLine(n: number, at: string, status: string, run: string | null = null, owner = customer) {
+  await insert('gridex_invoice_groups.manual_invoice_lines', { id: id(n), company_id: A, customer_id: owner, customer_contract_id: id(80), request_key: id(n), kind: 'compensation', description: 'Avbrott', amount_ex_vat: -100, vat_rate: 0,
+    reason: 'Kunden ringde', status, created_by: staff, created_by_label: 'Test', created_at: at, decided_by: id(7), decided_by_label: 'Test 2', decided_at: at, applied_pricing_run_id: run, applied_at: run && at })
+}
 async function purge(company: string, dryRun: boolean, role = 'service_role') {
   await db.exec(`select set_config('request.jwt.claims', '{"role":"${role}"}', false); set role ${role}`)
   try { return (await rows<{ r: unknown }>('select public.gridex_purge_invoice_evidence_v1($1,$2,$3) r', [company, staff, dryRun]))[0].r }
@@ -39,7 +45,8 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec('set check_function_bodies = on')
   for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql',
-    '20261222891200_saved_invoice_and_credit_note_copies.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222892100_invoice_copy_and_estimate_retention.sql']) await db.exec(readMigration(file))
+    '20261222891200_saved_invoice_and_credit_note_copies.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222892100_invoice_copy_and_estimate_retention.sql',
+    '20261222965000_manual_invoice_lines.sql', '20261222998300_manual_invoice_line_retention.sql']) await db.exec(readMigration(file))
   for (const { sql } of await rows<{ sql: string }>(`select format('alter table %s alter column %I drop not null', a.attrelid::regclass, a.attname) as sql from pg_attribute a left join pg_index i on i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey)
     where a.attrelid = 'gridex_consumption_estimates.approvals'::regclass and a.attnum > 0 and a.attnotnull and i.indrelid is null`)) await db.exec(sql)
   for (const { sql } of await rows<{ sql: string }>(`select format('alter table %s drop constraint %I', conrelid::regclass, conname) as sql from pg_constraint
@@ -67,23 +74,33 @@ beforeAll(async () => {
     for (const { sql } of await rows<{ sql: string }>(`select format('alter table gridex_billing_source.underlay_bindings alter column %I drop not null', a.attname) sql from pg_attribute a left join pg_index i on i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey)
       where a.attrelid = 'gridex_billing_source.underlay_bindings'::regclass and a.attnum > 0 and a.attnotnull and i.indrelid is null`)) await db.exec(sql)
     await insert('gridex_billing_source.underlay_bindings', { company_id: A, underlay_id: id(40), source_basis: { estimate: { approvalId: id(31) } } })
+    await manualLine(50, `${year - 5}-02-01T00:00:00Z`, 'rejected')
+    await manualLine(51, `${year - 2}-02-01T00:00:00Z`, 'rejected')
+    await manualLine(52, `${year - 5}-02-01T00:00:00Z`, 'applied', id(60)) // invoiced: bookkeeping time
+    await manualLine(53, `${year - 10}-02-01T00:00:00Z`, 'applied', id(60))
+    await manualLine(54, `${year - 10}-02-01T00:00:00Z`, 'applied', id(61)) // on a consolidated invoice that was paid late
+    await manualLine(55, `${year - 5}-02-01T00:00:00Z`, 'rejected', null, held)
+    await db.query(`insert into public.pricing_runs select (jsonb_populate_record(null::public.pricing_runs, $1)).*`, [JSON.stringify({ id: id(61), company_id: A, billing_underlay_id: id(41), customer_id: customer, status: 'locked',
+      total_ex_vat: 0, vat_amount: 0, total_inc_vat: 0, metadata: {}, warnings: [], errors: [], created_at: `${year - 10}-02-01T00:00:00Z`, updated_at: `${year - 10}-02-01T00:00:00Z`, energy_direction: 'consumption', settlement_type: 'invoice' })])
+    await insert('gridex_invoice_groups.sources', { company_id: A, invoice_id: id(22), billing_underlay_id: id(41), snapshot: {} })
   })
 }, 300_000)
 afterAll(() => db?.close())
 
 describe('retention of saved invoice copies and approved estimates', () => {
   it('counts without removing in a dry run, for this company only', async () => {
-    expect(await purge(A, true)).toEqual({ mode: 'dry_run', invoiceCopies: 1, consumptionEstimates: 1 })
+    expect(await purge(A, true)).toEqual({ mode: 'dry_run', invoiceCopies: 1, consumptionEstimates: 1, manualInvoiceLines: 2 })
     expect(await left('gridex_invoice_copies.copies', 'document_id')).toHaveLength(6)
   })
   it('removes only what has passed its time and is not held, and logs the numbers', async () => {
-    expect(await purge(A, false)).toEqual({ mode: 'execute', invoiceCopies: 1, consumptionEstimates: 1 })
+    expect(await purge(A, false)).toEqual({ mode: 'execute', invoiceCopies: 1, consumptionEstimates: 1, manualInvoiceLines: 2 })
     expect(await left('gridex_invoice_copies.copies', 'document_id')).toEqual([21, 22, 23, 24, 25].map(id))
     expect(await left('gridex_consumption_estimates.approvals', 'id')).toEqual([31, 32].map(id))
+    expect(await left('gridex_invoice_groups.manual_invoice_lines', 'id')).toEqual([51, 52, 54, 55].map(id))
     expect(await rows('select company_id, actor_user_id, metadata from public.audit_logs where action = $1', ['invoice_evidence.purged']))
-      .toEqual([{ company_id: A, actor_user_id: staff, metadata: expect.objectContaining({ invoiceCopies: 1, consumptionEstimates: 1 }) }])
+      .toEqual([{ company_id: A, actor_user_id: staff, metadata: expect.objectContaining({ invoiceCopies: 1, consumptionEstimates: 1, manualInvoiceLines: 2 }) }])
     expect(await rows('select id from public.customer_invoices')).toHaveLength(6)
-    expect(await purge(A, false)).toEqual({ mode: 'execute', invoiceCopies: 0, consumptionEstimates: 0 })
+    expect(await purge(A, false)).toEqual({ mode: 'execute', invoiceCopies: 0, consumptionEstimates: 0, manualInvoiceLines: 0 })
   })
   it('keeps the evidence unchangeable before its time, also for the database owner', async () => {
     for (const n of [21, 22, 23, 24]) await expect(db.query('delete from gridex_invoice_copies.copies where document_id = $1', [id(n)])).rejects.toThrow('invoice_copy_is_unchangeable')
