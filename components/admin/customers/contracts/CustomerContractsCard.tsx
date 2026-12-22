@@ -29,6 +29,9 @@ import { listCustomerContractDocuments } from '@/lib/customer-contracts/document
 import { loadManualContractFormOptions } from '@/lib/customer-contracts/documentFields'
 import { listContractPowerOfAttorneyDocuments, type ContractPowerOfAttorneyDocument } from '@/lib/customer-contracts/signedContractAccess'
 import SendSignedContractCopyForm from './SendSignedContractCopyForm'
+import SupplyContractChangeForm from './SupplyContractChangeForm'
+import { canChangeSupplyContract } from '@/lib/customer-contracts/supplyContractChange'
+import { listSupplyContractChanges } from '@/lib/customer-contracts/supplyContractChangeRead'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import { listCustomerSitesByCustomerId, listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import { listSupplierSwitchRequestsByCustomerId } from '@/lib/operations/db'
@@ -182,6 +185,8 @@ export default async function CustomerContractsCard({
  ? listContractPowerOfAttorneyDocuments(companyId, customerId, contracts.map((contract) => contract.id)).catch(() => null)
  : Promise.resolve(new Map<string, ContractPowerOfAttorneyDocument[]>()),
  ])
+ // N7: a new contract linked to an ongoing supply. null = could not be read.
+ const supplyContractChanges = await listSupplyContractChanges(companyId, customerId).catch(() => null)
  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
  const documentsByContractId = new Map(
  contractDocuments
@@ -578,6 +583,8 @@ export default async function CustomerContractsCard({
  )}
  </div>
 
+ <SupplyContractChangeForm customerId={customerId} contractId={contract.id} change={supplyContractChanges?.get(contract.id) ?? null}
+ unavailable={supplyContractChanges === null} canChange={canEdit && canChangeSupplyContract(contract, contracts)} />
  {canEdit ? (
  <EditContractForm
  contract={contract}

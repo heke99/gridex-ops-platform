@@ -104,6 +104,7 @@ export function fixedPriceBindingEndedReview(
     return `fixed_price_binding_ended: Bindningstiden för den fasta andelen i mixavtalet löpte ut ${lastBoundDay}. ` +
       "Det gamla fasta priset används inte efter bindningen och ett nytt pris för den fasta andelen väljs inte automatiskt. " +
       "Kom överens med kunden om ett nytt avtal, eller låt ansvarig på bolaget besluta vad som ska gälla. " +
+      "När kunden har skrivit under kopplas det nya avtalet till den pågående leveransen från ett månadsskifte, se avtalet på kundkortet. " +
       `${waits("ett nytt avtal eller pris")} Övriga avtal påverkas inte.`;
   }
   return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${lastBoundDay}. ` +
