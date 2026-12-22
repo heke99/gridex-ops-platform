@@ -220,6 +220,8 @@ Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
 - Interna larmmejl köas utan `email_audience`. De får inte räknas som kundmejl och hållas av `verifiedSenderRule`.
 - Kontrollen för skyddade kunder (`protectedCustomerAccess`) i `app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts` och `app/api/admin/customer-documents/[documentId]/route.ts` ska finnas kvar.
 
+**Ägarbeslut 2026-12-22, roller:** kundtjänst, sälj, ägare och bolagsadmin får göra leverantörsbyten och registrera signerade avtal. Säljare och kundtjänst får skicka signeringslänkar. Certifikat, Ediel-hantering, priser, mallar och krediter ingår inte.
+
 **Vid driftsättning, utöver 3.1**
 
 - Migreringar och kod läggs ut tillsammans. `875000` går efter koden.
