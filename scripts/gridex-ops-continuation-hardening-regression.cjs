@@ -65,7 +65,7 @@ ok(apps.includes('canonicalPowerOfAttorneyId = canonicalGraph.result.power_of_at
 
 // 2) Structured POA required when the contract publishes a POA version.
 ok(
-  /powerOfAttorneyRequired\s*=\s*legalAcceptanceVersions\.some\(/.test(apps),
+  /powerOfAttorneyRequired\s*=\s*facilityDetailsMissing \|\| legalAcceptanceVersions\.some\(/.test(apps),
   'intake derives powerOfAttorneyRequired from published legal versions',
 )
 ok(

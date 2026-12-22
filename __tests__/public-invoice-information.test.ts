@@ -27,7 +27,10 @@ vi.mock('@/lib/supabase/service', () => {
 })
 vi.mock('@/lib/supabase/tenantDb', async () => {
   const { supabaseService } = await import('@/lib/supabase/service')
-  return { tenantDb: () => ({ unscoped: () => supabaseService }) }
+  return { tenantDb: (companyId: string) => ({
+    unscoped: () => supabaseService,
+    from: (table: string) => ({ select: () => supabaseService.from(table).select().eq('company_id', companyId) }),
+  }) }
 })
 
 import Page from '@/app/fakturainformation/[bolag]/page'

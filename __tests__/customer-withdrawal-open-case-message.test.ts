@@ -98,10 +98,12 @@ beforeEach(() => {
 })
 
 describe('staff withdrawal on a contract with an open withdrawal case', () => {
-  it('returns a Swedish message that names the open case and links to it', async () => {
+  it('returns a Swedish message that names the open case and where it is decided', async () => {
     const message = await saveReviewedCustomerWithdrawalAction(withdrawalForm())
     expect(message).toBe('Avtalet har redan ett öppet ångerärende "Ånger av elavtal" öppnat 14 december 2026. '
-      + `Registrera inte ångern igen; fortsätt i ärendet: /admin/customer-cases/${openCaseId}`)
+      + 'Registrera inte ångern igen; besluta om ångern gäller på avtalet, under Ånger.')
+    // The case page is for support cases and answered 404 here.
+    expect(message).not.toContain('/admin/customer-cases')
     expect(message).not.toContain('contract_withdrawal_case_already_open')
   })
 
@@ -116,7 +118,7 @@ describe('staff withdrawal on a contract with an open withdrawal case', () => {
   it('still gives a plain message when the open case cannot be read', async () => {
     openCase = null
     expect(await saveReviewedCustomerWithdrawalAction(withdrawalForm()))
-      .toBe('Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; fortsätt i det öppna ärendet.')
+      .toBe('Avtalet har redan ett öppet ångerärende. Registrera inte ångern igen; besluta om ångern gäller på avtalet, under Ånger.')
   })
 
   it('other database errors are not turned into this message', async () => {

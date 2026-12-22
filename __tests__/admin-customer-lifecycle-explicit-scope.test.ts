@@ -114,7 +114,9 @@ it.each([
   { scope_target: `contract:${contractId}`, scope_type: 'contract', scope_id: contractId },
 ])('keeps the given contract through the existing withdrawal command (%j)', async scope => {
   await registerCustomerLifecycleDecisionAction(form({ decision_type: 'withdrawal', withdrawal_impact_receipt: impactReceipt, ...scope }))
-  expect(io.rpc).toHaveBeenCalledOnce()
+  // The same contract is then decided, which closes the case and creates the repayment.
+  expect(io.rpc.mock.calls.map(([name]) => name)).toEqual(['gridex_register_contract_withdrawal_case_v1', 'gridex_decide_customer_withdrawal_v1'])
+  expect(io.rpc).toHaveBeenLastCalledWith('gridex_decide_customer_withdrawal_v1', expect.objectContaining({ p_company_id: companyId, p_customer_id: customerId, p_contract_id: contractId, p_decision: 'valid' }))
   expect(io.rpc).toHaveBeenCalledWith('gridex_register_contract_withdrawal_case_v1', expect.objectContaining({
     p_company_id: companyId, p_customer_id: customerId, p_contract_id: contractId,
     p_site_id: siteId, p_meter_id: pointId, p_intent_id: intentId,

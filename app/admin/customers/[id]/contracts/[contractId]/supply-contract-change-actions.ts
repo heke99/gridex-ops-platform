@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { cancelSupplyContractChange, decideWithdrawnSupplyContract, planSupplyContractChange } from '@/lib/customer-contracts/supplyContractChangeStore'
+import { sendWithdrawalDecision } from '@/lib/customer-contracts/withdrawalDecisionStore'
 import type { WithdrawnSupplyContractDecision } from '@/lib/customer-contracts/supplyContractChange'
 import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
@@ -54,6 +55,8 @@ export async function changeSupplyContractAction(_previous: SupplyContractChange
       if (!DECISIONS.includes(decision)) return { status: 'refused', message: 'Välj vad som ska gälla för leveransen.' }
       if (reason.length < 3 || reason.length > 500) return { status: 'refused', message: 'Ange skälet till valet (3 till 500 tecken).' }
       const outcome = await decideWithdrawnSupplyContract({ companyId, changeId, decision: decision as WithdrawnSupplyContractDecision, reason, actorUserId })
+      // The choice also decides the withdrawal; the customer is told once per decision.
+      if (outcome.status === 'decided') await sendWithdrawalDecision({ companyId, customerId, contractId, actorUserId, includeReason: false })
       revalidatePath(`/admin/customers/${customerId}`)
       return { status: outcome.status === 'decided' ? 'done' : 'refused', message: outcome.message }
     }
