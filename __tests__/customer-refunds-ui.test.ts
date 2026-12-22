@@ -90,6 +90,23 @@ describe('refunds on the customer card', () => {
     expect((await submit()).message).toBe('Du saknar behörighet att besluta om återbetalningar i bolaget.')
     expect(io.calls).toEqual([])
   })
+  it('opens a cancelled refund again with the reason, and says what is left to pay', async () => {
+    io.rows = [{ ...paid, status: 'cancelled', paid_on: null, decision_note: 'Fel kund' }]
+    const html = (await render())!
+    expect(html).toContain('Öppna igen')
+    expect(html).not.toContain('name="paid_on"')
+    io.rpc = { data: { refundId, status: 'open', amountIncVat: '300.00', existing: false }, error: null }
+    const done = await submit({ decision: 'reopen', note: ' Kunden hörde av sig ' })
+    expect(done.status).toBe('success')
+    expect(done.message).toMatch(/öppen igen: 300,00\s*kr ska betalas ut/)
+    expect(io.calls).toEqual([{ name: 'gridex_reopen_customer_refund_v1', args: { p_company_id: company, p_customer_id: customer, p_refund_id: refundId, p_actor_user_id: viewer.userId, p_note: 'Kunden hörde av sig' } }])
+    expect((await submit({ decision: 'reopen', note: '' })).message).toBe('Skriv en kort anteckning (högst 1 000 tecken).')
+    io.rpc = { data: null, error: { code: '23514', message: 'customer_refund_nothing_left' } }
+    expect((await submit({ decision: 'reopen' })).message).toContain('Det finns inget kvar att betala tillbaka')
+    io.may = false
+    expect(await render()).not.toContain('Öppna igen')
+    expect((await submit({ decision: 'reopen' })).message).toBe('Du saknar behörighet att besluta om återbetalningar i bolaget.')
+  })
   it('explains the refusals of the database', async () => {
     io.rpc = { data: null, error: { code: '40001', message: 'customer_refund_state_changed' } }
     expect((await submit()).message).toBe('Återbetalningen har redan beslutats. Läs om kundkortet.')

@@ -744,6 +744,8 @@
     "20261222999500_refund_and_credit_amounts.sql": "cb80e9ff55d0d0338ab7bc5fa34ff46d7ddda401aea2de9244ec46ac8373d0d1",
     "20261222999100_invoice_rebill_after_full_credit.sql": "9ba0824bdf09cd1c5d999c9be6b3e63ffdeefc5d87fb51bf6a091e97c5ee2aba",
     "20261222990500_held_switch_recheck_and_withdrawn_supply_end.sql": "7851a77fe974a644abb793db2c1efb80131873849f5f27cb0a378fbd78abe24a",
-    "20261222985600_metering_point_gets_grid_area_from_its_site.sql": "bab636225d785c2c537f71ef28be027b675f461dc443806fdfbbbb202af087ea"
+    "20261222985600_metering_point_gets_grid_area_from_its_site.sql": "bab636225d785c2c537f71ef28be027b675f461dc443806fdfbbbb202af087ea",
+    "20261222999600_reopen_cancelled_refund.sql": "5be3be3054afbbd8297d1fdcbcb7c9d1cc13d648b76a449f4992930926ed9f0d",
+    "20261222999650_rebill_with_withdrawal_and_credit.sql": "aa5a4a5b44a5c333d1e566cd5300b7e4b4b54ddf68e2d2243eafd180c07bed67"
   }
 }

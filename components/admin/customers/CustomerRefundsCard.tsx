@@ -6,7 +6,7 @@ import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import { formatSek } from '@/lib/format/money'
 import { currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { SectionCard } from './billing-metering/shared'
-import { CustomerRefundForm } from './CustomerRefundForm'
+import { CustomerRefundForm, ReopenCustomerRefundForm } from './CustomerRefundForm'
 
 const STATUS: Record<CustomerRefund['status'], string> = { open: 'Ska betalas ut', paid: 'Utbetald', cancelled: 'Avbruten' }
 
@@ -34,7 +34,7 @@ export default async function CustomerRefundsCard({ companyId, customerId, canRe
     refunds = null
   }
   if (refunds?.length === 0) return null
-  const mayDecide = refunds?.some(refund => refund.status === 'open') ? await viewerMayDecide(companyId) : false
+  const mayDecide = refunds?.some(refund => refund.status !== 'paid') ? await viewerMayDecide(companyId) : false
   return (
     <section id="aterbetalningar" data-testid="customer-refunds" className="scroll-mt-36">
       <SectionCard title="Återbetalningar" description="Belopp som ska betalas tillbaka till kunden. Betala i banken och registrera sedan här. Beloppet dras aldrig också av på en faktura.">
@@ -49,6 +49,7 @@ export default async function CustomerRefundsCard({ companyId, customerId, canRe
                 <p className="mt-1">{refund.reason}</p>
                 {refund.decidedAt ? <p className="mt-1 text-xs text-slate-600">Registrerad {stockholmDateForInstant(refund.decidedAt)} av {refund.decidedByLabel}: {refund.decisionNote}</p> : null}
                 {refund.status === 'open' && mayDecide ? <CustomerRefundForm companyId={companyId} customerId={customerId} refundId={refund.id} today={currentStockholmCalendarDate()} /> : null}
+                {refund.status === 'cancelled' && mayDecide ? <ReopenCustomerRefundForm companyId={companyId} customerId={customerId} refundId={refund.id} /> : null}
               </li>
             ))}
           </ul>

@@ -180,11 +180,13 @@ const REFUSALS: Record<string, Entry> = {
   // Refunds and credits
   contract_metering_point_contract_missing: 'Avtalet hittades inte för kunden. Ladda om kundkortet.',
   contract_metering_point_forbidden: 'Du saknar behörighet att ändra kundens avtal.',
+  customer_refund_already_open: 'Det finns redan en öppen återbetalning för samma sak. Registrera den i stället.',
   customer_refund_amount_mismatch: 'Beloppet stämmer inte med återbetalningen. Betala ut hela beloppet och ange det som det står på kundkortet.',
   customer_refund_changed: 'Det finns redan en återbetalning för samma sak med ett annat belopp. Ladda om kundkortet och kontrollera den.',
   customer_refund_credit_already_deducted: 'Kreditnotan är redan avdragen på en faktura och kan inte också betalas ut.',
   customer_refund_credit_in_other_refund: 'Kreditnotan ingår redan i en annan återbetalning till kunden.',
   customer_refund_forbidden: 'Du saknar behörighet att besluta om återbetalningar i bolaget.',
+  customer_refund_nothing_left: 'Det finns inget kvar att betala tillbaka: beloppet är redan avdraget på en faktura eller återbetalat.',
   customer_refund_paid_on_in_future: 'Ange dagen då pengarna betalades ut. Den kan inte ligga framåt i tiden.',
   customer_refund_source_missing: 'Det som ska betalas tillbaka hittades inte för kunden. Ladda om kundkortet.',
   customer_refund_state_changed: 'Återbetalningen har redan beslutats. Ladda om kundkortet.',
@@ -218,6 +220,7 @@ const REFUSALS: Record<string, Entry> = {
 
   single_invoice_credit_already_reconciled: ALREADY_RECONCILED,
   invoice_group_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_rebill_contract_withdrawn: 'Fakturan kan inte faktureras om: kunden har ångrat avtalet. Ska kunden betala för elen före ångern beslutas det på kundkortet.',
   invoice_rebill_forbidden: 'Du saknar behörighet att fakturera om i bolaget. Det görs av den som får besluta om kredit.',
   invoice_rebill_input_invalid: 'Ingenting sparades: uppgifterna ändrades medan underlaget räknades. Ladda om sidan och försök igen.',
   invoice_rebill_request_conflict: 'Ingenting sparades: begäran har redan använts för en annan faktura. Ladda om sidan och försök igen.',
