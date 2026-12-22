@@ -115,7 +115,7 @@ CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1() RETURNS TABLE
     SELECT 'switch24h:' || v.id || ':' || (v.outcome #>> '{alarm,step}'), 'switch_24h', v.company_id, v.environment, v.last_reviewed_at,
       (v.outcome ->> 'limitAt')::timestamptz, '/admin/operations/switches/' || s.id, v.responsible_user_id, v.outcome #>> '{alarm,phase}' = 'passed'
       FROM public.ediel_rule_reviews v
-      JOIN public.supplier_switch_requests s ON s.company_id = v.company_id AND s.id::text = v.input_refs ->> 'switchRequestId'
+      JOIN public.supplier_switch_requests s ON s.id::text = v.input_refs ->> 'switchRequestId'
      WHERE v.rule_id = 'T24' AND v.status IN ('action_required','late') AND v.outcome #>> '{alarm,step}' IS NOT NULL
   )
   SELECT a.event_key, a.kind, a.company_id, c.name, a.environment, a.occurred_at, a.due_at, a.link_path,
