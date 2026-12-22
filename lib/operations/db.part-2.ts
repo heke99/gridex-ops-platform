@@ -6,6 +6,7 @@ import type { CustomerSiteRow, MeteringPointRow } from "@/lib/masterdata/types"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
 import { registerOwnElectricitySupplierFromCompany, resolveOwnElectricitySupplier } from "@/lib/masterdata/selfSupplier"
 import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate"
+import { closeAnsweredApplicationReviews } from "@/lib/operations/applicationReviewTask"
 import { soleSignedContractId } from "@/lib/operations/soleSignedContract"
 import {
   resolveSupplyStartWithdrawalFloor, supplyStartWithdrawalEvidence, SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
@@ -327,6 +328,7 @@ export async function syncOperationTasksFromReadiness(
   if (fetchOpenTasksError) throw fetchOpenTasksError;
 
   const tasks = (existingOpenTasks ?? []) as CustomerOperationTaskRow[];
+  if (companyId && readiness.isReady) await closeAnsweredApplicationReviews({ companyId, readiness, tasks, actorUserId: actorId });
 
   for (const task of tasks) {
     if (activeTaskTypes.has(task.task_type) || !TASKS_SETTLED_BY_READINESS.has(task.task_type)) {
