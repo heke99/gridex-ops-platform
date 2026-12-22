@@ -1,4 +1,5 @@
 import { inferEdielFileName } from '@/lib/ediel/classify'
+import { AI_LIST_FORMAT_VERSION } from '@/lib/ediel/aiListFormat'
 import { buildInnerEdifactMimeForSmime, buildSinglePartEdielBase64Mime, sanitizeMimeToken } from '@/lib/ediel/transport/index.part-1'
 
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
@@ -243,6 +244,29 @@ it.each([['Z13','active'],['Z18','active'],['Z18','unavailable'],['Z13','clear']
   else await expect(sent).rejects.toThrow('prodat_protected_identity_source_required')
   expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
   expect(av07.fence).not.toHaveBeenCalled()
+})
+
+// R19. The hold above is read before the send is prepared. Protection registered after that, but before the provider
+// is reached, must also stop a message whose only customer source is its own customer_id.
+it.each(['activated','clear'] as const)('rechecks a queued AI list inside the final provider gate: %s', async fault => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  protection.mockReset().mockResolvedValue({data:[],error:null})
+  const provider = vi.fn()
+  av07.fence.mockReset().mockImplementation(async input => {
+    if (fault === 'activated') protection.mockResolvedValue({data:[{}]})
+    await input.finalProviderGate?.({})
+    provider()
+    throw Error('synthetic provider boundary')
+  })
+  const row = { id:'m',company_id:'a',customer_id:'customer',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+    message_standard:'ai_list',message_family:'AI_LIST',message_code:'AI',sender_ediel_id:'12345',receiver_ediel_id:'54321',
+    file_name:'AI.csv',mime_type:'text/csv',raw_payload:'AI;54321;Grid;12345;Supplier;202612141200;;20261201;20270101;AI_LIST_VERSION\r\n' }
+  row.raw_payload = row.raw_payload.replace('AI_LIST_VERSION', AI_LIST_FORMAT_VERSION)
+  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
+    .rejects.toThrow(fault === 'clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+  expect(av07.fence).toHaveBeenCalledOnce()
+  expect(provider).toHaveBeenCalledTimes(fault === 'clear' ? 1 : 0)
 })
 
 describe('E48 outbound attempt names', () => {

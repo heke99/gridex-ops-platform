@@ -704,7 +704,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || checkZ08H || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || checkZ08H || controlledBinding || protectedCustomer || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
