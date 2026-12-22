@@ -53,13 +53,27 @@ vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async (required: string[]) => {
   if (!required.every(p => guard.permissions.includes(p))) throw new Error('Forbidden')
   return guard.value
+}, isPlatformAdminContext: () => false }))
+// Sidans egna behörighets- och bolagsval: metering.read och det valda bolaget i vakten.
+vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: async (permission: string) => {
+  if (!guard.permissions.includes(permission)) throw new Error('Forbidden')
+  return { userId: guard.value.userId, email: 'x@example.invalid', roles: [], permissions: guard.permissions, companyId: guard.value.companyId }
 } }))
+// Övriga paneler på sidan har egna sviter; här tomma.
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/cis/db', () => ({ listAllGridOwnerDataRequests: async () => [], listAllMeteringValues: async () => [] }))
+vi.mock('@/lib/admin/meteringBusinessData', () => ({ loadMeteringBusinessData: async () => ({}), filterMeteringBusinessRows: (rows: unknown[]) => rows,
+  readMeteringCustomerCardIds: async () => new Set(), METERING_REQUEST_ROW_LIMIT: 50 }))
+vi.mock('@/components/admin/customers/MeteringBusinessView', () => ({ default: () => null }))
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (companyId: string, g: { companyId: string }) => {
   if (companyId !== g.companyId) throw new Error('Du saknar behörighet för valt bolag.')
   return companyId
 } }))
 import { recordMeteringReportTimeAction } from '@/app/admin/metering/report-time-actions'
 import { readReceivedQuarterReports } from '@/lib/admin/meteringReportTimes'
+import AdminMeteringPage from '@/app/admin/metering/page'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { vi, beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -285,5 +299,40 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
       { start: '2026-12-31T22:45:00.000Z', end: '2026-12-31T23:00:00.000Z', reportedAt: '2027-01-01T00:45:00+01:00' },
       { start: '2026-12-31T23:00:00.000Z', end: '2026-12-31T23:15:00.000Z', reportedAt: '2027-01-01T00:45:00+01:00' },
     ])
+  }, 60_000)
+
+  it('mätvärdessidan visar kvartarna med rapporttid för behörig användare i samma bolag', async () => {
+    await db.exec('begin')
+    const sid = '20000000-0000-4000-8000-000000000014'
+    await receive(sid, '2027-03-28', [['260831:1811', '270328:0343'], ['202703281811', '202703280240'],
+      ['?+0200:406', '?+0100:406'], ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
+      '2027-03-28T03:47:00+02:00')
+    const [transaction] = await transactionOf(sid)
+    const page = async (message: string) => renderToStaticMarkup(await AdminMeteringPage({ searchParams: Promise.resolve({ rapporttider: message }) }))
+    as(company, actor)
+    guard.permissions = ['metering.read']
+    let html = await page(sid)
+    expect(html).toContain('Rapporttider för mottagna kvartar')
+    expect(html).toContain(transaction.reference)
+    expect(html).toContain('Ej registrerad')
+    guard.permissions = ['metering.write']
+    await report(company, { transaction_reference: transaction.reference, reported_at: '2027-03-28T03:45:00+02:00',
+      source: 'nätägarens rapportlogg', source_reference: 'RAPP-SIDA-1' })
+    guard.permissions = ['metering.read']
+    html = await page(sid)
+    expect(html).toContain('2027-03-28T03:45:00+02:00')
+    expect(html).toContain('nätägarens rapportlogg')
+    expect(html).toContain('RAPP-SIDA-1')
+    expect(html).not.toContain('Ej registrerad')
+    // Annat bolag ser inga kvartar för meddelandet; ogiltigt id läses inte.
+    as(other, actorB)
+    html = await page(sid)
+    expect(html).toContain('Inga mottagna kvartar finns för meddelandet i valt bolag.')
+    expect(html).not.toContain('RAPP-SIDA-1')
+    expect(await page('inte-ett-id')).toContain('Ange meddelandets id.')
+    // Utan metering.read visas inte sidan.
+    guard.permissions = []
+    await expect(page(sid)).rejects.toThrow('Forbidden')
+    guard.permissions = ['metering.write']
   }, 60_000)
 })

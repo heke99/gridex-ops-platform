@@ -5,7 +5,8 @@ import { canOpenCustomerDetail, hasPermissionRequirement } from '@/lib/admin/acc
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import MeteringRequalificationForm from './MeteringRequalificationForm'
 import MeteringReportTimeForm from '@/components/admin/customers/MeteringReportTimeForm'
-import { attachMeteringReportTimes } from '@/lib/admin/meteringReportTimes'
+import { attachMeteringReportTimes, readReceivedQuarterReports } from '@/lib/admin/meteringReportTimes'
+import ReceivedQuarterReportsPanel, { RECEIVED_QUARTER_PARAM } from '@/components/admin/customers/ReceivedQuarterReportsPanel'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 // app/admin/metering/page.tsx
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -28,6 +29,7 @@ export const dynamic = 'force-dynamic'
 type PageProps = {
  searchParams: Promise<{
  q?: string
+ rapporttider?: string
  }>
 }
 
@@ -65,6 +67,13 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
    </AdminDisclosurePanel>
  ) : null
 
+ // R18: received quarters of one of the company's messages with the separate report instant.
+ // metering.read is required above; the read is bound to the selected company.
+ const quarterMessage = (params[RECEIVED_QUARTER_PARAM] ?? '').trim() || null
+ const quarterMessageValid = quarterMessage !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(quarterMessage)
+ const quarterRows = quarterMessageValid ? await readReceivedQuarterReports(companyId, quarterMessage) : null
+ const quarterPanel = <ReceivedQuarterReportsPanel messageId={quarterMessage} rows={quarterRows} invalid={quarterMessage !== null && !quarterMessageValid} />
+
  // PROV.A29/R18: the separate report instant is recorded by users with metering.write.
  const canRecordReportTime = isPlatformAdmin || hasPermissionRequirement(context.permissions, { allOf: ['metering.write'] })
  const reportTimePanel = (rows: typeof values) => canRecordReportTime ? (
@@ -81,7 +90,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
      }),
      attachMeteringReportTimes(companyId, values),
    ])
-   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{reportTimePanel(reportedValues)}{requalificationPanel}</div>
+   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{quarterPanel}{reportTimePanel(reportedValues)}{requalificationPanel}</div>
  }
 
  const customerCardIds = await readMeteringCustomerCardIds(companyId, requests.slice(0, METERING_REQUEST_ROW_LIMIT).map(row => row.customer_id))
@@ -106,6 +115,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  </section>
 
  <MeteringValuesTable values={reportedValues} />
+ {quarterPanel}
  {reportTimePanel(reportedValues)}
  {requalificationPanel}
  </div>
