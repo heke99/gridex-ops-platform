@@ -11,7 +11,7 @@ import { GET, POST } from '@/app/api/cron/contracts/renewal-notices/route'
 
 const SECRET = 'contract-renewal-test-secret-0123456789'
 const URL = 'https://ops.example.invalid/api/cron/contracts/renewal-notices'
-const summary = { scanned: 3, sent: 1, held: 1, manual: 1, cancelled: 0, failed: 0, receipts: 0 }
+const summary = { scanned: 3, sent: 1, held: 1, manual: 1, cancelled: 0, failed: 0, receipts: 0, notReached: 0 }
 
 beforeEach(() => {
   vi.clearAllMocks()
