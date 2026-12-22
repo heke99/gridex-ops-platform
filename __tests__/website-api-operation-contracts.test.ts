@@ -1,5 +1,6 @@
 // OPS-only synthetic transport probes: mounted handlers, validators, calculators and DTOs are real.
 // These tests do not prove production PostgreSQL transactions, RLS, provider delivery or customer E2E.
+import { syntheticFacilityId } from './helpers/customerMatchReviewDatabase'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -301,7 +302,7 @@ beforeEach(() => {
   io.serial = 500; io.queries = []; io.rpcs = []; io.scopes = []; io.failingRead = null; io.failingReadCode = '08006'; io.settlementCap = Infinity
   io.client = { id: CLIENT, company_id: COMPANY, name: 'Synthetic Website', status: 'active', key_prefix: 'unit', secret_hash: 'synthetic-unit', scopes: [...TENANT_WEBSITE_RECOMMENDED_SCOPES, 'website_contracts.diagnostics', 'api_contracts.diagnostics'], allowed_ips: [], allowed_origins: ['https://synthetic.example.invalid'], rate_limit_per_minute: 100, expires_at: null, metadata: { api_contract_profiles: { website: '2026-10-09.1' } } }
   const empty = ['company_capabilities','customer_portal_claims','webhook_subscriptions','customer_portal_identities','customer_portal_accounts','customers','customer_sites','metering_points','website_contract_quotes','integration_api_write_idempotency','canonical_energy_flow_events','canonical_energy_remediation_queue','website_customer_applications','customer_application_workflows','customer_operation_jobs','customer_supply_periods','gridex_supplier_switch_business_events_v','communication_logs','tenant_email_outbox','domain_events','webhook_deliveries','event_outbox','external_contract_intakes','audit_logs','portfolio_monthly_settlements','contract_charge_ledger','price_components','pricing_component_rules','price_plan_versions','portfolio_price_estimates','spot_price_monthly_summaries','market_price_previews','customer_legal_acceptances']
-  io.rows = Object.fromEntries(empty.map(table => [table, []]))
+  io.rows = Object.fromEntries([...empty, 'tenant_legal_profiles'].map(table => [table, []]))
   io.rows.user_profiles = [{ id: id(99), user_status: 'active' }]
   io.rows.companies = [{ id: COMPANY, status: 'active', name: 'Synthetic electricity', org_number: '5560160680', slug: 'synthetic', external_tenant_reference: 'tenant_synthetic_0123456789abcdef0123456789', customer_portal_url: 'https://synthetic.example.invalid/portal', branding: {}, metadata: { website_portal_identity_mode: 'post_auth_allowed' } }]
   io.rows.tenant_website_readiness_v = [{ company_id: COMPANY, has_public_contracts: true, has_terms: true, has_privacy_policy: true, has_withdrawal: true, has_power_of_attorney_text: true, has_price_terms: true, has_verified_sender: true, has_mail_templates: true }]
@@ -923,9 +924,11 @@ describe('Website operations: mounted routes against published contracts', () =>
       external_customer_id: 'synthetic-customer', offer_reference: OFFER_REFERENCE, quote_reference: quote.quote_reference, resolution_id: RESOLUTION,
       annual_consumption_kwh: 12000, price_option_reference: 'fixed_standard', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1,
       customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Applicant', personal_number: '198112189876', email: 'synthetic@example.invalid' },
-      site: { street: 'Synthetic street 1', postal_code: '58220', city: 'Linkoping', country: 'SE' },
+      site: { facility_id: syntheticFacilityId(4711), street: 'Synthetic street 1', postal_code: '58220', city: 'Linkoping', country: 'SE' },
       contract: { requested_start_date: START, requested_start_mode: 'specific_date' },
       legal_bundle_version: legal.bundle_version, legal_acceptances: (legal.requirements as Row[]).map(row => ({ requirement_code: row.requirement_code, document_reference: row.document_reference, document_version: row.document_version, document_hash: row.document_hash, accepted: true, accepted_at: NOW })), settlement: quote.settlement,
+      // What the quote told the website to show, stated back.
+      pre_contract_information: { shown: true, sha256: asRecord(quote.pre_contract_information).sha256, button_text: asRecord(quote.pre_contract_information).button_text, shown_at: NOW },
     }
     const path = '/api/v1/website/customer-applications'; requestContract(path, payload)
     const body = await bodyContract(await applicationPOST(request(path, 'POST', payload, 'synthetic-fresh-application-key')), path, 'POST')
@@ -934,7 +937,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(command).toMatchObject({ company_id: COMPANY, channel: 'website', quote: { quote_reference: quote.quote_reference }, customer: { personal_number: '198112189876' } })
     expect(asRecord(command.customer)).toMatchObject({ external_customer_id: 'synthetic-customer', metadata: { source: 'website_customer_applications', api_client_id: CLIENT, application_id: io.rows.website_customer_applications[0].id } })
     expect(asRecord(command.contract)).toMatchObject({ offer_reference: OFFER_REFERENCE, public_contract_offer_id: OFFER, price_option_reference: 'fixed_standard', area_price_reference: 'fixed_standard_se3', legal_bundle_version_id: BUNDLE })
-    expect(asRecord(body.data)).toMatchObject({ application_number: 'SYNTHETIC-APPLICATION', customer_number: 'SYNTHETIC-CUSTOMER', status: 'accepted', next_step: 'automatic_processing', quote_bound: true })
+    expect(asRecord(body.data)).toMatchObject({ application_number: 'SYNTHETIC-APPLICATION', customer_number: 'SYNTHETIC-CUSTOMER', status: 'accepted', next_step: 'automatic_processing', quote_bound: true, contract_signature: { status: 'signed', reason: null } })
     expect(io.rows.external_contract_intakes).toHaveLength(1)
     const application = io.rows.website_customer_applications[0]
     expect(application.quote_reference).toBe(quote.quote_reference)

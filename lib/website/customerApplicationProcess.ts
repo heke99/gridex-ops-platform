@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { checkPreContractInformationShown } from "@/lib/customer-contracts/preContractInformation";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
@@ -15,6 +16,7 @@ import { commitApplicationProvisioning, failApplicationProvisioning } from "@/li
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
+import { SIGN_CONTRACT_NEXT_STEP } from "@/lib/website/publicCheckoutResult";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { websitePortalAccess } from "./portalAccess";
@@ -771,13 +773,22 @@ export async function processWebsiteCustomerApplication(input: {
     // mandatory — consents.power_of_attorney=true alone is not enough, because a
     // bare boolean can never carry the signer identity needed for external
     // grid-owner communication.
-    const powerOfAttorneyRequired = legalAcceptanceVersions.some(
+    // The facility id, grid area and price area are optional. Without them the
+    // fullmakt is what lets the electricity supplier fetch them, so it is
+    // required also when the offer itself does not publish one.
+    // An application staff have reviewed was accepted under the rules it was sent under.
+    const facilityDetailsMissing = !input.reviewed &&
+      !(clean(body.site?.facility_id) ?? clean(body.metering_point?.site_facility_id) ?? clean(body.metering_point?.anlage_id) ??
+        clean(body.metering_point?.metering_point_id) ?? clean(body.metering_point?.meter_point_id) ??
+        clean(body.metering_point?.ediel_metering_point_id));
+    const powerOfAttorneyRequired = facilityDetailsMissing || legalAcceptanceVersions.some(
       (version) => version.type === "power_of_attorney",
     );
     if (powerOfAttorneyRequired && structuredPoa?.accepted !== true) {
       throw new WebsiteApplicationError({
-        message:
-          "Det valda avtalet kräver fullmakt. Skicka ett strukturerat powerOfAttorney-objekt med accepted=true.",
+        message: facilityDetailsMissing
+          ? "Anläggnings-ID saknas. Då behövs kundens fullmakt så att elbolaget kan hämta uppgifterna. Skicka ett strukturerat powerOfAttorney-objekt med accepted=true, eller kundens anläggnings-ID."
+          : "Det valda avtalet kräver fullmakt. Skicka ett strukturerat powerOfAttorney-objekt med accepted=true.",
         status: 422,
         code: "power_of_attorney_missing",
         field: "powerOfAttorney",
@@ -1360,7 +1371,20 @@ export async function processWebsiteCustomerApplication(input: {
 
     let legalAcceptanceIds: Record<string, string> = {};
 
-    if (contract && publicOffer && selectedOfferReference) {
+    // Without the statement that the customer saw the pre-contract information
+    // of exactly this quote, nothing here binds the customer: the contract
+    // stays unsigned and the continuation sends the ordinary signing link.
+    const preContractInformation = checkPreContractInformationShown({
+      information: (websiteQuote?.quote_snapshot as Record<string, unknown> | undefined)?.pre_contract_information,
+      statement: body.pre_contract_information,
+      acceptedAt: agreementAcceptedAt,
+    });
+    const customerSignatureRequired = Boolean(contract && publicOffer && selectedOfferReference) && !preContractInformation.shown;
+    if (customerSignatureRequired) {
+      responsePayload.contract_status = contract?.status ?? null;
+      responsePayload.contract_signature = { status: "customer_signature_required", reason: preContractInformation.shown ? null : preContractInformation.reason };
+    } else if (contract && publicOffer && selectedOfferReference) {
+      responsePayload.contract_signature = { status: "signed", reason: null };
       // AVT-094 and AVT-091: the separate dynamic-price consent and the
       // customer's grid-agreement declaration are stored before the binding
       // signature, bound to this company, customer, contract and application.
@@ -1404,6 +1428,7 @@ export async function processWebsiteCustomerApplication(input: {
           consents: body.consents,
           rawPayload: input.rawBody,
           requestAudit: input.requestAudit,
+          preContractInformation: preContractInformation.shown ? preContractInformation.receipt : null,
         }),
       );
       contract = signatureResult.contract;
@@ -1571,6 +1596,7 @@ export async function processWebsiteCustomerApplication(input: {
           legal_versions: legalAcceptanceVersions,
           legal_acceptance_ids: legalAcceptanceIds,
           agreement_confirmation_eligible: agreementConfirmationEligible,
+          customer_signature_required: customerSignatureRequired,
           portal_identity_submission_mode: portalIdentitySubmissionMode,
           portal_identity_id: effectivePortalIdentityId,
           customer_portal_linked: Boolean(portalLink?.accountId && portalLink.identityId),
@@ -1592,12 +1618,17 @@ export async function processWebsiteCustomerApplication(input: {
         workflow_state: "canonical_data_committed",
         continuation_job_id: workflow.continuationJobId,
         status: "accepted",
-        next_step: "automatic_processing",
-        next_action: {
-          code: "automatic_processing",
-          message:
-            "Ansökan är mottagen och OPS fortsätter automatiskt med utskick, anläggningsuppgifter och leverantörsbyte.",
-        },
+        next_step: customerSignatureRequired ? SIGN_CONTRACT_NEXT_STEP : "automatic_processing",
+        next_action: customerSignatureRequired
+          ? {
+              code: SIGN_CONTRACT_NEXT_STEP,
+              message: "Ansökan är mottagen. Kunden får ett mejl med en länk och måste signera avtalet där. Avtalet gäller först när kunden har signerat.",
+            }
+          : {
+              code: "automatic_processing",
+              message:
+                "Ansökan är mottagen och OPS fortsätter automatiskt med utskick, anläggningsuppgifter och leverantörsbyte.",
+            },
         communication: {
           triggered: [],
           queued: [],
@@ -1627,7 +1658,7 @@ export async function processWebsiteCustomerApplication(input: {
         .from("website_customer_applications")
         .update({
           status: "processing",
-          next_step: "automatic_processing",
+          next_step: customerSignatureRequired ? SIGN_CONTRACT_NEXT_STEP : "automatic_processing",
           response_payload: processingResponsePayload,
           warnings: queuedWarnings,
           updated_at: new Date().toISOString(),

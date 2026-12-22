@@ -1,3 +1,4 @@
+import { readPreContractInformation } from '@/lib/customer-contracts/preContractInformation'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { websiteSettlementForContract } from '@/lib/pricing/websiteSettlement'
 import { discountPeriodText } from '@/lib/pricing/contractPricingVersioning'
@@ -436,6 +437,7 @@ export function projectPublicWebsiteQuoteData(value: unknown): PublicWebsiteQuot
     mandatory_component_references: strings(source.mandatory_component_references),
     conditional_component_references: strings(source.conditional_component_references),
     site_count: siteCount,
+    pre_contract_information: readPreContractInformation(source.pre_contract_information),
   })
 
   assertPublicResponsePayload(projected, '$.data')

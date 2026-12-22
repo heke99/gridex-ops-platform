@@ -1,0 +1,254 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "description": "What the customer must see before ordering, in Swedish. Show all of it, with summary.key_terms right before the button and button_text as the text of the button. Then send sha256 and button_text back to state that it was shown.",
+  "required": [
+    "version",
+    "sha256",
+    "language",
+    "button_text",
+    "company",
+    "missing_company_details",
+    "prices_include_vat",
+    "price_type",
+    "summary",
+    "fixed_price_information",
+    "withdrawal"
+  ],
+  "properties": {
+    "version": {
+      "type": "string"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "sv"
+      ]
+    },
+    "button_text": {
+      "type": "string",
+      "description": "The exact text of the button that binds the customer."
+    },
+    "company": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "organization_number",
+        "address",
+        "phone",
+        "website",
+        "email"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "organization_number": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "missing_company_details": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Company details the electricity supplier has not registered yet. Empty when all are there."
+    },
+    "prices_include_vat": {
+      "type": "boolean",
+      "description": "true for a private customer: every price in summary includes VAT."
+    },
+    "price_type": {
+      "type": "string",
+      "enum": [
+        "fixed",
+        "variable",
+        "dynamic",
+        "mixed",
+        "unknown"
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "items",
+        "key_terms",
+        "rights"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "lines"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "key_terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "lines"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "rights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fixed_price_information": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "lines"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "withdrawal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "applies_to",
+        "version",
+        "information",
+        "form"
+      ],
+      "properties": {
+        "applies_to": {
+          "type": "string",
+          "enum": [
+            "consumer",
+            "sole_trader_only"
+          ],
+          "description": "sole_trader_only: a business customer has the right only as a sole trader."
+        },
+        "version": {
+          "type": "string"
+        },
+        "information": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "text"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "form": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "text"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

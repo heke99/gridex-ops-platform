@@ -199,6 +199,8 @@ export function publicPortalContract(
     ...(separateVariableFee ? { variable_fee_ore_per_kwh: variableFee } : {}),
     binding_months: numberOrNull(row.binding_months),
     notice_months: numberOrNull(row.notice_months),
+    // 2026-12-22.1: a notice period in days; left out when an older schema answered without the column.
+    ...('notice_days' in row ? { notice_days: numberOrNull(row.notice_days) } : {}),
     ...(typeof row.auto_renew_enabled === 'boolean'
       ? { auto_renew_enabled: row.auto_renew_enabled } : {}),
     created_at: text(row.created_at),

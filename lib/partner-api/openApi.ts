@@ -52,7 +52,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
       post: {
         summary: 'Create contract',
         description: 'Combined registration. Creates the customer, site and contract in one transaction. A power of attorney may be included; it covers the same as an uploaded power of attorney (see power_of_attorney.purposes in the response). The site electricity type must match the selected published offer; a mismatch returns 422 site_offer_direction_mismatch before registration or document upload. An unavailable canonical offer direction returns 503 offer_direction_unavailable. '
-          + 'The contract is created unsigned. When the offer\'s price or settlement uses quarter-hour (or hourly) values, whatever its contract type, the customer gives the separate consent to quarter-hour pricing after the risk information when signing; a signed contract without it is refused (422 dynamic_price_consent_required). The signed contract and its confirmation show the consent with the risk information version and the time it was given.',
+          + 'The contract is created unsigned and binds nobody until the customer signs it. Send send_signing_link=true to e-mail the customer a link where the customer sees the agreement and signs it. When the offer\'s price or settlement uses quarter-hour (or hourly) values, whatever its contract type, the customer gives the separate consent to quarter-hour pricing after the risk information when signing; a signed contract without it is refused (422 dynamic_price_consent_required). The signed contract and its confirmation show the consent with the risk information version and the time it was given.',
         parameters: [idempotencyHeader],
         requestBody: {
           required: true,
@@ -476,6 +476,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           customer: { $ref: '#/components/schemas/CustomerInput' },
           site: { $ref: '#/components/schemas/SiteInput' },
           power_of_attorney: { $ref: '#/components/schemas/PowerOfAttorneyInput' },
+          send_signing_link: { type: 'boolean', default: false, description: 'Optional. true e-mails the customer a signing link for the new contract. A value that is not a boolean returns 422 send_signing_link_invalid.' },
         },
       },
       CreateContractResponse: {
@@ -498,6 +499,16 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
                 purposes: { $ref: '#/components/schemas/PowerOfAttorneyPurposes' },
               },
             }, { type: 'null' }],
+          },
+          signing_link: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['status', 'expires_at'],
+            description: 'Present when send_signing_link=true was sent. held: the e-mail waits until the electricity supplier\'s sender domain is verified. not_sent: the contract is created, but the electricity supplier must send the link.',
+            properties: {
+              status: { type: 'string', enum: ['sent', 'held', 'not_sent'] },
+              expires_at: { type: ['string', 'null'], format: 'date-time' },
+            },
           },
         },
       },

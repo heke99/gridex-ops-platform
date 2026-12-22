@@ -1,4 +1,5 @@
 // Extracted from publicContracts.ts; keep public imports on the facade module.
+import { offerNoticeDays } from "@/lib/contracts/offerNotice";
 import { supabaseService } from "@/lib/supabase/service"
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth"
 
@@ -337,6 +338,7 @@ export function publicContractResponse(offer: PublicContractOffer) {
     public_price_text: publicPriceText,
     binding_months: offer.binding_months ?? null,
     notice_months: offer.notice_months ?? null,
+    notice_days: offerNoticeDays({ commercial_snapshot: offer.pricing_snapshot }),
     website_cta_enabled: offer.website_cta_enabled !== false,
     price_areas: offer.price_areas ?? [],
     automatic_renewal: offer.automatic_renewal === true,

@@ -1,5 +1,6 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
+import type { PreContractInformationReceipt } from "@/lib/customer-contracts/preContractInformation";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { createHash } from "node:crypto";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
@@ -1062,6 +1063,8 @@ export async function finalizeWebsiteContractSignature(input: {
   consents?: Record<string, unknown>;
   rawPayload: unknown;
   requestAudit?: RequestAuditMetadata;
+  /** What the website states the customer saw before ordering; part of the signed evidence. */
+  preContractInformation: PreContractInformationReceipt | null;
 }): Promise<{
   contract: WebsiteContractCreateResult;
   acceptanceIds: Record<string, string>;
@@ -1087,18 +1090,21 @@ export async function finalizeWebsiteContractSignature(input: {
       details: schemaErrorDetail(retryError),
     });
   }
-  const snapshot = websiteSignatureSnapshot({
-    companyId: input.companyId,
-    customerId: input.customerId,
-    contractId: input.contract.id,
-    applicationId: input.applicationId,
-    publicOffer: input.publicOffer,
-    offerReference: input.offerReference,
-    acceptedAt: input.acceptedAt,
-    legalVersions: input.legalVersions,
-    contractPriceSnapshotId: input.contract.contract_price_snapshot_id ?? null,
-    requestAudit: input.requestAudit,
-  });
+  const snapshot = {
+    ...websiteSignatureSnapshot({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      contractId: input.contract.id,
+      applicationId: input.applicationId,
+      publicOffer: input.publicOffer,
+      offerReference: input.offerReference,
+      acceptedAt: input.acceptedAt,
+      legalVersions: input.legalVersions,
+      contractPriceSnapshotId: input.contract.contract_price_snapshot_id ?? null,
+      requestAudit: input.requestAudit,
+    }),
+    ...(input.preContractInformation ? { pre_contract_information: input.preContractInformation } : {}),
+  };
   const snapshotHash = createHash("sha256")
     .update(JSON.stringify(snapshot), "utf8")
     .digest("hex");
