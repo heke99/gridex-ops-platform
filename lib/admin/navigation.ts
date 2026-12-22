@@ -119,6 +119,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     description: 'Bolagets egna inställningar',
     items: [
       { key: 'company_settings', label: 'Bolagsinställningar', href: '/admin/company-settings', description: 'Kontaktuppgifter och bolagsprofil', pageKey: 'company.settings' },
+      { key: 'sender_and_f_tax', label: 'Avsändare och F-skatt', href: '/admin/company-settings/avsandare-och-f-skatt', description: 'Domän och adress för kundmejl samt F-skatt på fakturor', pageKey: 'company.settings' },
       { key: 'customer_login', label: 'Kundinloggning', href: '/admin/customer-login', description: 'Inloggning för kunder och personal', pageKey: 'company.settings' },
       { key: 'audit', label: 'Revisionslogg', href: '/admin/audit', description: 'Ändringar och historik för ert bolag', pageKey: 'audit.log' },
     ],
