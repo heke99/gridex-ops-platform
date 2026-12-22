@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { compareLegalTexts, unknownLegalFields } from '@/lib/legal/textComparison'
+import { isWithdrawalTextModule, WITHDRAWAL_STANDARD_REQUIRED } from '@/lib/legal/withdrawalText'
 import type { LegalChoiceState } from './actions'
 
 type Action = (state: LegalChoiceState, data: FormData) => Promise<LegalChoiceState>
@@ -71,6 +72,7 @@ export function LegalChoiceForm(props: LegalChoiceFormProps) {
   const [body, setBody] = useState('')
 
   const template = props.templates.find((item) => item.type === moduleKey) ?? null
+  const standardRequired = isWithdrawalTextModule(moduleKey)
   const withText = choice === 'standard_with_addendum' || choice === 'own_replacement'
   const finished = choice === 'own_replacement'
     ? body
@@ -87,7 +89,10 @@ export function LegalChoiceForm(props: LegalChoiceFormProps) {
   return (
     <form action={submit} className="mt-4 space-y-5" aria-busy={pending}>
       <label className="grid gap-2 text-sm font-medium text-slate-700">Avtalsdel
-        <select name="module_key" required value={moduleKey} onChange={(event) => setModuleKey(event.target.value)} className={FIELD}>
+        <select name="module_key" required value={moduleKey} onChange={(event) => {
+          setModuleKey(event.target.value)
+          if (choice === 'own_replacement' && isWithdrawalTextModule(event.target.value)) setChoice('')
+        }} className={FIELD}>
           <option value="" disabled>Välj avtalsdel</option>
           {props.modules.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
@@ -97,11 +102,13 @@ export function LegalChoiceForm(props: LegalChoiceFormProps) {
         <legend className="text-sm font-medium text-slate-700">Vilken text ska gälla?</legend>
         {props.choices.map((item) => (
           <label key={item.value} className="flex items-center gap-2 text-sm text-slate-800">
-            <input type="radio" name="choice" value={item.value} required checked={choice === item.value} onChange={() => setChoice(item.value)} />
+            <input type="radio" name="choice" value={item.value} required checked={choice === item.value}
+              disabled={standardRequired && item.value === 'own_replacement'} onChange={() => setChoice(item.value)} />
             {item.label}
           </label>
         ))}
-        {missingStandard ? <p role="alert" className="text-sm font-semibold text-red-800">Avtalsdelen saknar publicerad standardtext. Publicera den först eller välj en egen hel text.</p> : null}
+        {standardRequired ? <p className="text-sm text-slate-700">{WITHDRAWAL_STANDARD_REQUIRED}</p> : null}
+        {missingStandard ? <p role="alert" className="text-sm font-semibold text-red-800">Avtalsdelen saknar publicerad standardtext. Publicera den först{standardRequired ? '.' : ' eller välj en egen hel text.'}</p> : null}
       </fieldset>
 
       <fieldset className="space-y-2">

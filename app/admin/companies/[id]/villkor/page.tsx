@@ -6,6 +6,7 @@ import { CANONICAL_LEGAL_MODULES, canonicalLegalModuleLabel } from '@/lib/legal/
 import { loadLegalTemplateCompany } from '@/lib/legal/platformLegalTemplates'
 import { buildPublicLegalPath, resolvePublicCompanySlug } from '@/lib/legal/publicLegalDocuments'
 import { LEGAL_CHOICES, LEGAL_CHOICE_LABELS, RENDERED_LEGAL_FIELDS, loadCompanyLegalChoices, type CompanyLegalChoice } from '@/lib/legal/tenantLegalChoices'
+import { isWithdrawalTextModule, WITHDRAWAL_STANDARD_REQUIRED, withdrawalProblemMessage } from '@/lib/legal/withdrawalText'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { applyLegalChoiceAction, saveLegalOriginalAction } from './actions'
 import { LegalChoiceForm, LegalOriginalForm } from './LegalChoiceForms'
@@ -63,6 +64,8 @@ export default async function CompanyLegalChoicesPage({ params }: { params: Prom
                     {' · '}{row.contract_product_id ? products.get(row.contract_product_id) ?? 'en arkiverad produkt' : 'alla produkter'}
                     {row.customer_type ? ` · ${CUSTOMER_TYPE[row.customer_type]}` : ''}
                     {' · från '}{formatAdminDateTime(row.valid_from, '—')}
+                    {row.choice === 'own_replacement' && isWithdrawalTextModule(row.module_key)
+                      ? <span className="mt-1 block font-semibold text-red-800">{WITHDRAWAL_STANDARD_REQUIRED}</span> : null}
                   </li>
                 )
               })}
@@ -76,14 +79,16 @@ export default async function CompanyLegalChoicesPage({ params }: { params: Prom
           {data.offers.length === 0 ? <p className="mt-3 text-sm font-semibold text-slate-700">Bolaget har inga publicerade erbjudanden.</p> : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {data.offers.map((offer) => {
+                const problem = withdrawalProblemMessage(offer.withdrawal_problem)
                 const path = slug ? buildPublicLegalPath(slug, 'agreement', offer.legal_bundle_version_id) : null
                 return (
                   <li key={`${offer.offer_kind}-${offer.offer_id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                     <span className="font-black">{offerName(offer)}</span>
                     {offer.outdated_modules.length > 0
-                      ? <span className="text-amber-900">Behöver publiceras om: {offer.outdated_modules.map(canonicalLegalModuleLabel).join(', ')}</span>
+                      ? <span className="text-amber-900">Måste publiceras om: {offer.outdated_modules.map(canonicalLegalModuleLabel).join(', ')}</span>
                       : <span className="text-emerald-800">Har den text som gäller</span>}
                     {path ? <Link href={path} target="_blank" className="underline">Visa färdiga villkor</Link> : null}
+                    {problem ? <span className="w-full font-semibold text-red-800">{problem}</span> : null}
                   </li>
                 )
               })}

@@ -678,8 +678,8 @@ export default function ContractOfferAdminForm({
         </p>
         <h3 className="mt-1 font-black text-sky-950">Avgifter</h3>
         <p className="mt-1 text-xs leading-5 text-sky-900">
-          För ett normalt avtal räcker månadsavgiften. Elavtal har ingen
-          fakturaavgift (9 kap. 27 § ellagen); en fast avgift läggs in som
+          För ett normalt avtal räcker månadsavgiften. Elavtal får enligt lag
+          inte ha någon fakturaavgift; en fast avgift läggs in som
           månadsavgift. Övriga avgifter ligger under valfria inställningar.
         </p>
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
