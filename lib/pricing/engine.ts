@@ -1,10 +1,7 @@
 import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
-<<<<<<< HEAD
 import { isWithdrawalCompensationSupply } from "@/lib/customer-contracts/withdrawalSettlementRead";
-=======
 import { withoutFeesChargedElsewhere } from "@/lib/pricing/feeChargedOnce";
->>>>>>> claude/lag-faktura
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
