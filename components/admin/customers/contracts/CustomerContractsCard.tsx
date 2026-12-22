@@ -584,7 +584,7 @@ export default async function CustomerContractsCard({
  </div>
 
  <SupplyContractChangeForm customerId={customerId} contractId={contract.id} change={supplyContractChanges?.get(contract.id) ?? null}
- unavailable={supplyContractChanges === null} canChange={canEdit && canChangeSupplyContract(contract, contracts)} />
+ unavailable={supplyContractChanges === null} canChange={canEdit && canChangeSupplyContract(contract, contracts)} canDecide={canEdit} />
  {canEdit ? (
  <EditContractForm
  contract={contract}

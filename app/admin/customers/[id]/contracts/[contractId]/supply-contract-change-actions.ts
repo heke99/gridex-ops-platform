@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
-import { cancelSupplyContractChange, planSupplyContractChange } from '@/lib/customer-contracts/supplyContractChangeStore'
+import { cancelSupplyContractChange, decideWithdrawnSupplyContract, planSupplyContractChange } from '@/lib/customer-contracts/supplyContractChangeStore'
+import type { WithdrawnSupplyContractDecision } from '@/lib/customer-contracts/supplyContractChange'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -14,6 +15,8 @@ export type SupplyContractChangeState = { status: 'idle' } | { status: 'done' | 
 
 const PERMISSION = ['contracts.write']
 
+const DECISIONS: readonly string[] = ['restore_old', 'new_contract', 'end_supply', 'withdrawal_invalid'] satisfies WithdrawnSupplyContractDecision[]
+
 const field = (formData: FormData, name: string) => {
   const value = formData.get(name)
   return typeof value === 'string' ? value.trim() : ''
@@ -21,8 +24,8 @@ const field = (formData: FormData, name: string) => {
 
 export async function changeSupplyContractAction(_previous: SupplyContractChangeState, formData: FormData): Promise<SupplyContractChangeState> {
   const customerId = field(formData, 'customer_id'), contractId = field(formData, 'customer_contract_id'), changeId = field(formData, 'change_id')
-  const month = field(formData, 'month'), cancel = field(formData, 'intent') === 'cancel'
-  if (!isUuid(customerId) || !isUuid(contractId) || (cancel && !isUuid(changeId)) || (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+  const month = field(formData, 'month'), intent = field(formData, 'intent'), cancel = intent === 'cancel', decide = intent === 'withdrawal'
+  if (!isUuid(customerId) || !isUuid(contractId) || ((cancel || decide) && !isUuid(changeId)) || (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
     return { status: 'refused', message: 'Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.' }
   }
   let companyId: string
@@ -44,6 +47,14 @@ export async function changeSupplyContractAction(_previous: SupplyContractChange
       return outcome.status === 'cancelled'
         ? { status: 'done', message: 'Bytet är avbrutet. Det nuvarande avtalet fortsätter att gälla.' }
         : { status: 'refused', message: 'Bytet är redan genomfört och kan inte avbrytas.' }
+    }
+    if (decide) {
+      const reason = field(formData, 'reason'), decision = field(formData, 'decision')
+      if (!DECISIONS.includes(decision)) return { status: 'refused', message: 'Välj vad som ska gälla för leveransen.' }
+      if (reason.length < 3 || reason.length > 500) return { status: 'refused', message: 'Ange skälet till valet (3 till 500 tecken).' }
+      const outcome = await decideWithdrawnSupplyContract({ companyId, changeId, decision: decision as WithdrawnSupplyContractDecision, reason, actorUserId })
+      revalidatePath(`/admin/customers/${customerId}`)
+      return { status: outcome.status === 'decided' ? 'done' : 'refused', message: outcome.message }
     }
     const outcome = await planSupplyContractChange({ companyId, customerId, contractId, effectiveOn: month ? `${month}-01` : null, origin: 'staff', actorUserId })
     revalidatePath(`/admin/customers/${customerId}`)

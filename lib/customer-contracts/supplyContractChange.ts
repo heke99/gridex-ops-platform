@@ -5,6 +5,8 @@ type RecordLike = Record<string, unknown> | null | undefined
 
 export type SupplyContractChangeStatus = 'requested' | 'planned' | 'needs_review' | 'applied' | 'cancelled'
 
+export type WithdrawnSupplyContractDecision = 'restore_old' | 'new_contract' | 'end_supply' | 'withdrawal_invalid'
+
 export type SupplyContractChange = {
   id: string
   newContractId: string
@@ -13,6 +15,14 @@ export type SupplyContractChange = {
   status: SupplyContractChangeStatus
   code: string | null
   message: string | null
+  /** The customer withdrew from the new contract after it took over the supply. */
+  withdrawal?: { decision: WithdrawnSupplyContractDecision | null } | null
+}
+
+/** Billing from the day of the change stays stopped until one of these ends it. */
+export function withdrawnSupplyContractOpen(change: SupplyContractChange | null): boolean {
+  return change?.status === 'applied' && Boolean(change.withdrawal)
+    && change.withdrawal!.decision !== 'restore_old' && change.withdrawal!.decision !== 'withdrawal_invalid'
 }
 
 const filled = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
@@ -42,6 +52,13 @@ const day = (value: string) => new Intl.DateTimeFormat('sv-SE', { day: 'numeric'
 /** Plain text for the customer card. */
 export function supplyContractChangeText(change: SupplyContractChange): string {
   const from = change.effectiveOn ? day(change.effectiveOn) : null
+  if (change.status === 'applied' && change.withdrawal && change.withdrawal.decision !== 'withdrawal_invalid') {
+    if (change.withdrawal.decision === 'restore_old') return `Kunden ångrade avtalet. Det tidigare avtalet gäller leveransen från och med ${from}.`
+    const stopped = `Kunden har ångrat avtalet, som gäller leveransen från och med ${from}. Faktureringen från den dagen är stoppad.`
+    if (change.withdrawal.decision === 'new_contract') return `${stopped} Upprätta ett nytt avtal med kunden.`
+    if (change.withdrawal.decision === 'end_supply') return `${stopped} Avsluta leveransen i det vanliga flödet.`
+    return `${stopped} Välj vad som ska gälla.`
+  }
   if (change.status === 'applied') return `Avtalet gäller den pågående leveransen från och med ${from}.`
   if (change.status === 'planned') {
     return change.code === 'waiting_for_invoice'

@@ -120,7 +120,7 @@ async function checkSupplierGround(input: { companyId: string; customerId: strin
 }
 
 async function concludedContractIds(companyId: string, customerId: string, contractId?: string): Promise<string[]> {
-  let query = supabaseService.from('customer_contracts').select('id').eq('company_id', companyId).eq('customer_id', customerId).in('status', [...CONCLUDED_STATUSES])
+  let query = tenantSelect(companyId, 'customer_contracts', 'id').eq('customer_id', customerId).in('status', [...CONCLUDED_STATUSES])
   if (contractId) query = query.eq('id', contractId)
   const { data, error } = await query
   if (error) throw error
