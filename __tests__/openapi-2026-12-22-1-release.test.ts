@@ -33,8 +33,6 @@ const PREVIOUS_SHA256 = {
   'staff-v1': 'dee9a0174b2569db0f9da2e266bb9303a8635e7932d43de649a4226500797b5f',
   'poa-archive-v1': 'e3a8093a76cbbf812ef65b316778dbfd5b2c17ced40d1ef226e22034188dd321',
 }
-// Delivered by claude/lag-betal, which is merged together with this branch.
-const PAYMENT_METHOD_PATHS = ['/api/v1/staff/customers/{ref}/payment-method', '/api/v1/openapi/staff-payment-methods-v1.json']
 
 function sources(directory: string): string {
   return readdirSync(directory, { withFileTypes: true }).map((entry) => entry.isDirectory()
@@ -110,7 +108,7 @@ describe('the documentation against the code', () => {
     const paths = [...new Set([...read(guide).matchAll(/\/api\/v1\/[A-Za-z0-9_\-/{}<>.[\]]+/g)].map((match) => match[0].replace(/[./]+$/, '')))]
       .filter((path) => !path.includes('<revision>') && path !== '/api/v1/staff') // the base URL
     expect(paths.length).toBeGreaterThan(5)
-    expect(paths.filter((path) => !hasRoute(path) && !PAYMENT_METHOD_PATHS.includes(path))).toEqual([])
+    expect(paths.filter((path) => !hasRoute(path))).toEqual([])
   })
 
   it.each([
@@ -129,6 +127,38 @@ describe('the documentation against the code', () => {
       if (!path.startsWith('/api/v1/customer/')) continue
       for (const method of ['get', 'post']) if (item[method]) expect(item[method].responses['409'].description, `${method} ${path}`).toContain('customer_identifier_conflict:')
     }
+  })
+
+  it('documents that a new company needs a customer login, on every customer operation', () => {
+    expect(read('lib/customer-portal/externalApi.ts')).toContain("'customer_assertion_configuration_required'")
+    for (const [path, item] of Object.entries(release(VERSION, 'customer-portal-v1').paths as Json)) {
+      if (!path.startsWith('/api/v1/customer/')) continue
+      for (const method of ['get', 'post']) if (item[method]) expect(item[method].responses['503'].description, `${method} ${path}`).toContain('customer_assertion_configuration_required:')
+    }
+  })
+
+  it('documents how the supply starts, only from this release', () => {
+    const start = (version: string) => [release(version, 'website-integration-v1').components.schemas.CustomerApplicationRequest.properties.site.properties.start_type,
+      release(version, 'customer-portal-v1').components.schemas.CustomerSyncRequest.properties.facility_data.items.properties.start_type]
+    expect(start(PREVIOUS)).toEqual([undefined, undefined])
+    for (const schema of start(VERSION)) expect(schema.enum).toEqual(['switch', 'move_in', 'takeover'])
+  })
+
+  it('documents every payment method refusal the staff API can answer', () => {
+    const document = read('docs/openapi/staff-payment-methods-v1.json')
+    const guide = [...read('docs/gridex-staff-api.md').matchAll(/`\d{3} (payment_method_[a-z_]+)`/g)].map((match) => match[1])
+    expect(guide.length).toBeGreaterThan(0)
+    for (const errorCode of guide) {
+      expect(document).toContain(errorCode)
+      expect(read('lib/billing/paymentMethods/customerPaymentMethod.ts')).toContain(errorCode)
+    }
+  })
+
+  it('documents every reason and refusal of the partner sales channel', () => {
+    const source = read('lib/customer-contracts/apiSalesChannel.ts')
+    const documented = read('docs/api-migration-guide.md') + read('lib/partner-api/openApi.ts')
+    const codes = [...new Set([...source.matchAll(/'(sales_channel_[a-z_]+)'/g)].map((match) => match[1]))]
+    expect(codes.filter((errorCode) => !documented.includes(errorCode))).toEqual([])
   })
 
   it('documents the staff same-party refusals the code raises', () => {

@@ -51,6 +51,7 @@ The default wire representation stays `2026-10-09.1` and the minimum stays `2026
 - **A contract is signed by the application only when you state that the customer saw the pre-contract information.** The quote carries `pre_contract_information`; send the optional `pre_contract_information` (`shown`, `sha256`, `button_text`, `shown_at`) with the application. An application without it is still accepted, but its contract is not binding: the answer has `contract_signature.status: customer_signature_required` and `next_step: sign_contract`, and Gridex e-mails the customer a signing link. The status endpoint answers `needs_customer_information` until the customer has signed. The older closed profiles `2026-10-02.3` and `2026-10-04.1` do not contain the new quote field, so a credential pinned to one of them always gets the signing link. A retry of an application that was signed before this release replays its original answer.
 - Binding, notice and renewal terms of the contract come from the quoted price option. Other values sent in `contract` no longer change them.
 - An application without facility id and metering point id needs a signed `powerOfAttorney`, otherwise `422 power_of_attorney_missing`.
+- `site.start_type` (`switch`, `move_in` or `takeover`) says how the supply starts; `site.move_in_date` is only for a move-in or a takeover. The portal sync accepts the same `start_type` in `facility_data`.
 - Documented codes: `409 offer_republish_required` and `422 one_application_per_site_required`.
 - The contract feeds carry `prices_include_vat: false` and `vat_rate` on each price option and `notice_days` on the offer. Offers with the outdated markup rule for mixed prices are no longer listed in the API channel, because they cannot be ordered.
 - `pricing.price_per_kwh_includes_vat`, `price_per_kwh_scope` and `price_per_kwh_description` of a quote are documented.
@@ -58,6 +59,7 @@ The default wire representation stays `2026-10-09.1` and the minimum stays `2026
 ### Customer Portal
 
 - Contracts carry the optional `notice_days`.
+- Documented code: `503 customer_assertion_configuration_required`. A company created after this rule must have a customer login configured before `/api/v1/customer/**` answers. Existing companies are not affected.
 - Documented code: `409 customer_identifier_conflict`, when the identifiers of a request belong to different customers.
 
 ### Staff and POA archive
@@ -68,6 +70,9 @@ The default wire representation stays `2026-10-09.1` and the minimum stays `2026
 
 - The price answer (`POST /price`) carries `pre_contract_information`. A contract registered with `agreement.accepted_at` is signed only with `agreement.pre_contract_information` (`quote_reference`, `shown`, `sha256`, `button_text`, `shown_at`); otherwise it is created unsigned, the answer has `contract_signature` and the customer gets a signing link.
 - `POST /contract` accepts the optional `send_signing_link`. With `true` the customer gets a signing link by e-mail and the answer has `signing_link`.
+- **`sales_channel` is required when the contract is registered as accepted (`agreement.accepted_at`) or when `send_signing_link` is `true`.** Without it the answer is `422 sales_channel_required` and nothing is created. State `channel`: `web`, `telephone_company_initiative`, `telephone_customer_initiative`, `off_premises` or `business_premises`.
+- After a call you made to a private customer, an accepted contract also needs `call_at`, `offer_sent_at`, `offer_sent_method` and `invalidity_notice_confirmed: true`, and the customer must accept after the written offer. A sale outside your business premises needs `information_form` (`paper` or `digital_consent`). Without this evidence the contract is created unsigned, `contract_signature.reason` says what was missing (`sales_channel_offer_required`, `sales_channel_invalidity_notice_required`, `sales_channel_signed_before_offer` or `sales_channel_information_form_required`), and the customer signs on the link.
+- Times are ISO 8601 with time zone (`422 sales_channel_time_invalid`) and not in the future (`422 sales_channel_time_in_future`). `422 sales_channel_evidence_incomplete` means that the stored customer has another customer type than the request stated.
 
 ## Release 2026-12-19.1 (documentation only)
 

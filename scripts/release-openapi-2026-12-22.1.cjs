@@ -5,7 +5,9 @@
 //   without it the application is accepted but the customer signs on a link (contract_signature).
 //   A site without facility id needs a power of attorney. The contract feed states VAT and a notice
 //   period in days. The quote's price_per_kwh_* fields and the 409/422 codes that lacked documentation.
-// - Customer portal: notice_days on a contract and 409 customer_identifier_conflict.
+// - Customer portal: notice_days on a contract 409 customer_identifier_conflict and
+//   503 customer_assertion_configuration_required (a new company without a customer login).
+// - Both: start_type and move_in_date, how the supply starts.
 // - Staff: same_party_confirmed on an identity change.
 // - POA archive: version bump only.
 // The default wire contract and the minimum supported revision are unchanged, and every prior
@@ -202,9 +204,38 @@ function documentSameParty(spec) {
   describe(responses?.['422'], SAME_PARTY, 'identity-change 422')
 }
 
+// ---------------------------------------------------------------- how the supply starts
+const START = 'How the supply starts: switch (the customer already lives there and changes supplier), move_in or takeover.'
+const MOVE_IN = 'The day the customer moves in. Send it only for a move-in or a takeover.'
+const startType = (rest) => ({ start_type: { type: 'string', enum: ['switch', 'move_in', 'takeover'], description: `${START} ${rest}` } })
+
+function documentWebsiteSupplyStart(spec) {
+  const site = schemaOf(spec, 'CustomerApplicationRequest').properties.site
+  describe(site.properties.move_in_date, `${MOVE_IN} The wished start of an ordinary supplier switch is contract.requested_start_date.`, 'site.move_in_date')
+  addAfter(site, 'move_in_date', startType('Ask the customer. Without it, an application that has move_in_date is reviewed by staff before anything is sent to the grid owner.'))
+}
+
+function documentPortalSupplyStart(spec) {
+  const facility = schemaOf(spec, 'CustomerSyncRequest').properties.facility_data.items
+  describe(facility.properties.move_in_date, MOVE_IN, 'facility_data.move_in_date')
+  addAfter(facility, 'metadata', startType('Without it, a facility that has move_in_date is reviewed by staff before anything is sent to the grid owner.'))
+}
+
+// lib/customer-portal/externalApi.ts (H22): a new company must have a customer login before customer data is read.
+const LOGIN_503 = 'customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.'
+
+function documentLoginRequirement(spec) {
+  for (const [path, item] of Object.entries(spec.paths)) {
+    if (!path.startsWith('/api/v1/customer/')) continue
+    for (const method of ['get', 'post']) {
+      if (item[method]) describe(item[method].responses?.['503'], LOGIN_503, `${method} ${path} 503`)
+    }
+  }
+}
+
 const documenters = {
-  'website-integration-v1': [documentPreContractInformation, documentApplicationRules, documentPrices],
-  'customer-portal-v1': [documentPortalNotice, documentIdentifierConflict],
+  'website-integration-v1': [documentPreContractInformation, documentApplicationRules, documentPrices, documentWebsiteSupplyStart],
+  'customer-portal-v1': [documentPortalNotice, documentIdentifierConflict, documentPortalSupplyStart, documentLoginRequirement],
   'staff-v1': [documentSameParty],
   'poa-archive-v1': [],
 }

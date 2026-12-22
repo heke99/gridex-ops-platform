@@ -806,7 +806,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1166,7 +1166,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1512,7 +1512,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1858,7 +1858,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2238,7 +2238,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2584,7 +2584,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2924,7 +2924,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3312,7 +3312,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3803,7 +3803,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4158,7 +4158,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4595,7 +4595,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5015,7 +5015,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5441,7 +5441,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5794,7 +5794,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -6237,7 +6237,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -6602,7 +6602,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -7039,7 +7039,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10032,7 +10032,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10447,7 +10447,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10866,7 +10866,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11288,7 +11288,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11743,7 +11743,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12174,7 +12174,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12685,7 +12685,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. attachment_unavailable: the upload stopped before its content check was stored and nothing of it remains; retry with the same Idempotency-Key, headers and bytes.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. attachment_unavailable: the upload stopped before its content check was stored and nothing of it remains; retry with the same Idempotency-Key, headers and bytes. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -13099,7 +13099,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. customer_assertion_configuration_required: the electricity supplier must set up customer login before customer data can be read. This applies to every company created after the rule, until a customer login is configured. Do not retry; contact the electricity supplier.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -16279,7 +16279,8 @@
                 },
                 "move_in_date": {
                   "type": "string",
-                  "format": "date"
+                  "format": "date",
+                  "description": "The day the customer moves in. Send it only for a move-in or a takeover."
                 },
                 "requested_start_date": {
                   "type": "string",
@@ -16311,6 +16312,15 @@
                 },
                 "metadata": {
                   "type": "object"
+                },
+                "start_type": {
+                  "type": "string",
+                  "enum": [
+                    "switch",
+                    "move_in",
+                    "takeover"
+                  ],
+                  "description": "How the supply starts: switch (the customer already lives there and changes supplier), move_in or takeover. Without it, a facility that has move_in_date is reviewed by staff before anything is sent to the grid owner."
                 }
               }
             }
