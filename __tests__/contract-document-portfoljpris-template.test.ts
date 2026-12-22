@@ -46,7 +46,7 @@ async function render(customer: Customer, options: { campaign: boolean; timeLimi
     soleTrader: customer === 'sole_trader',
     timeLimited: options.timeLimited,
   })
-  values.bolag.telefon = options.phone ? '010-123 45 67' : null
+  values.kund.telefon = options.phone ? '070-000 00 00' : null
   if (!options.campaign) {
     values.pris.kampanj = null
     values.pris.kampanjperiod = null
@@ -117,8 +117,7 @@ describe.each(['private', 'business'] as const)('portfoljpris.%s starter templat
     const parsed = parseContractTemplate(starter.sourceText)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    expect(parsed.template.conditionKeys).toEqual(expect.arrayContaining(['tidsbestamt', 'tillsvidare', 'kampanj', 'angerratt',
-      'bolag_telefon', 'bolag_utan_telefon']))
+    expect(parsed.template.conditionKeys).toEqual(expect.arrayContaining(['tidsbestamt', 'tillsvidare', 'kampanj', 'angerratt']))
     const validation = validateContractTemplate({ sourceText: starter.sourceText, productKey: 'portfoljpris', customerKind })
     expect(validation.errors).toEqual([])
     expect(validation.ok).toBe(true)
@@ -132,7 +131,7 @@ describe.each(['private', 'business'] as const)('portfoljpris.%s starter templat
   })
 })
 
-describe('portfoljpris renders for every customer, campaign, term and phone combination', () => {
+describe('portfoljpris renders for every customer, campaign, term and customer phone combination', () => {
   it.each(MATRIX)('$customer, campaign $campaign, time-limited $timeLimited, phone $phone', async ({ customer, campaign, timeLimited, phone }) => {
     const doc = await render(customer, { campaign, timeLimited, phone })
     const text = allText(doc)
@@ -170,14 +169,14 @@ describe('portfoljpris renders for every customer, campaign, term and phone comb
     expect(text.includes('tidigast 90 dagar och senast 60 dagar före avtalstidens utgång')).toBe(timeLimited)
     expect(text.includes('Tills vidare')).toBe(!timeLimited)
 
-    expect(doc.conditions.bolag_telefon).toBe(phone)
-    expect(/Telefon: 010-123 45 67/.test(text)).toBe(phone)
-    if (!phone) expect(text).not.toMatch(/Telefon:|telefon,/)
+    expect(text).toContain('Telefon: 010-123 45 67')
+    expect(doc.conditions.kund_telefon).toBe(phone)
+    expect(text.includes('070-000 00 00')).toBe(phone)
 
     const withdrawal = customer !== 'company'
     expect(doc.conditions.angerratt).toBe(withdrawal)
     expect(doc.checkboxes.map((checkbox) => checkbox.key).includes('anger.tidig_start')).toBe(withdrawal)
-    expect(text.includes('rätt att frånträda avtalet inom 14 dagar')).toBe(withdrawal)
+    expect(text.includes('rätt att ångra avtalet inom 14 dagar')).toBe(withdrawal)
     if (customer === 'sole_trader') {
       expect(doc.conditions.enskild_firma).toBe(true)
       expect(text).toContain('Detta avsnitt gäller endast när Kunden är en enskild firma (enskild näringsidkare).')
