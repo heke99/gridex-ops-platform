@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
 import { savedS02Dates, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
@@ -5,7 +6,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
-import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
+import { createEdielMessageEvent, getEdielMessageById, listEdielMessageEvents, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
@@ -22,6 +23,7 @@ import {
   storedUtiltsConsumptionVersionState,
 } from '@/lib/ediel/utilts/transactionPersistence'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import type { ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
@@ -137,7 +139,7 @@ async function processExplicitNonBillingOutcome(params: {
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
-  const { runtime, manualReviewReason } = structuralQualification
+  const { runtime, manualReviewReason, productReview } = structuralQualification
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
   const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
@@ -294,6 +296,7 @@ async function processExplicitNonBillingOutcome(params: {
         ...(reviewReason ? { manualReviewReason: reviewReason } : {}),
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...(s07Review ? { s07Review } : {}),
+        ...(productReview ? { productReview } : {}),
         ...(s02Review || priorDateHoldIndices.length ? {
           s02Review: { transactions: s02Review?.transactions ?? [], ...dateReview,
             ...(agreementReferral ? { agreementReferral } : {}),
@@ -317,12 +320,16 @@ async function processExplicitNonBillingOutcome(params: {
     failedAt: failed ? new Date().toISOString() : undefined,
   })
 
-  await createEdielMessageEvent({
+  // SV.05, SV.06. A new run of the same message must not give the handler a second case.
+  const alreadyOpen = productReview !== undefined && await listEdielMessageEvents(params.message.id, params.message.company_id)
+    .then(events => events.some(event => event.event_status === 'warning' && isDeepStrictEqual(event.payload?.productReview, productReview)))
+    .catch(() => false)
+  if (!alreadyOpen) await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
     eventStatus: hasS02Warning || !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
-    message: manualReviewReason === 'E16' || manualReviewReason === 'E33' ? ackPlan.reason : bilateralReview
+    message: manualReviewReason ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
@@ -331,6 +338,7 @@ async function processExplicitNonBillingOutcome(params: {
       : `Inbound UTILTS ${policy.code} hanterades som ${outcome.kind} via canonical side-effect policy.`,
     payload: {
       ...reviewIndices,
+      ...(productReview ? { productReview } : {}),
       canonicalPolicy: {
         profileKey: policy.profileKey,
         guideRevision: policy.guide.guideRevision,
@@ -357,7 +365,7 @@ async function processExplicitNonBillingOutcome(params: {
   }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
-type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE' }
+type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE' | ReceivedProductReason }
 
 // U pp.53,121 and E16. Only a physical, disallowed UNB/0026 qualifies for
 // this warning. Without a selected policy and an original rule-pack receipt

@@ -674,7 +674,7 @@ function aggregateScopes(wire: Wire, input: AggregateSource, code: string) {
   return scopes
 }
 
-function matchesS05Product(reference: string, product: string | null) {
+export function matchesS05Product(reference: string, product: string | null) {
   return reference === '23-DDQ-S05-S'
     || (product === '5031' && reference === '23-DDQ-S05-A06')
     || (product === 'M346Q' && reference === '23-DDQ-S05-A05')

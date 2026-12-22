@@ -3,6 +3,7 @@ import type {SourceSwitchCommitObserver} from './sourceSwitchCommit'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
+import { receivedProductText, type ReceivedProductReason } from '@/lib/ediel/utilts/receivedProductReview'
 import {
   applyInboundBusinessStateMachine as applyLegacyInboundBusinessStateMachine,
   type InboundBusinessOutcome as LegacyInboundBusinessOutcome,
@@ -30,7 +31,7 @@ export type InboundBusinessStateInput = {
   source?: string
   onSourceSwitchCommitted?: SourceSwitchCommitObserver
   utiltsInternalReviewRequired?: boolean
-  utiltsManualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE'
+  utiltsManualReviewReason?: 'E16' | 'E33' | 'E31_BPI' | 'S02_SWITCH_DATE' | ReceivedProductReason
   /** The native supply apply already committed earlier in this reception. */
   committedSupplyResult?: SupplyMarketResult
 }
@@ -193,6 +194,12 @@ export async function applyInboundBusinessStateMachine(
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Mätvärdesansvarig behöver granska bytesdatum omgående. Ursprunglig tidsfrist gäller.',
       metadata: { reason: 'S02_SWITCH_DATE', owner: 'metering', sideEffectsApplied: false, billingConsumptionAllowed: false },
+    }
+    if (input.utiltsInternalReviewRequired && ((input.message.message_code === 'S05' && input.utiltsManualReviewReason === 'S05_PRODUCT')
+      || (input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_RESOLUTION'))) return {
+      outcome: 'manual_review_required', reviewRequired: true, updated: [],
+      tenantMessage: receivedProductText[input.utiltsManualReviewReason],
+      metadata: { reason: input.utiltsManualReviewReason, sideEffectsApplied: false, billingConsumptionAllowed: false },
     }
     if (input.utiltsInternalReviewRequired && input.message.message_code === 'E31' && input.utiltsManualReviewReason === 'E31_BPI') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],

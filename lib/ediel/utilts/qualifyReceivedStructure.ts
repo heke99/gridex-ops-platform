@@ -1,4 +1,5 @@
 import { settlementRecipientReview } from './settlementRecipientReview'
+import { reviewReceivedProducts, type ReceivedProductFinding, type ReceivedProductReason } from './receivedProductReview'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
 import { resolveUtiltsFieldConditions } from './fieldMatrixConditions'
@@ -21,7 +22,8 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 
 export type ReceivedStructureQualification={
   runtime:UtiltsRuntimeResult;hasInternalReview:boolean;hasNationalMismatch:boolean
-  manualReviewReason?: 'E16' | 'E33'
+  manualReviewReason?: 'E16' | 'E33' | ReceivedProductReason
+  productReview?: { reason: ReceivedProductReason; transactions: ReceivedProductFinding[] }
   evidence:{version:1;owner:'received-structure-comparison-v1'|'regulating-object-ownership-v1';status:'not_applicable'|'evaluated';
     cutoffAt:string|null;snapshotId:string|null;readsetHash:string|null;comparisons:StructuralComparison[]}
 }
@@ -132,6 +134,11 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
       ackPlan: { ...runtime.ackPlan, reason,
         ...(runtime.ackPlan.aperakOutcome === 'positive' ? { shouldSendAperak: false, aperakOutcome: null } : {}) },
     } }
+  }
+  const productReview = await reviewReceivedProducts(message, code, runtime)
+  if (productReview) {
+    const { runtime: held, ...review } = productReview
+    return { ...result, hasInternalReview: true, manualReviewReason: review.reason, productReview: review, runtime: held }
   }
   // U 25-A-4 requires LOC+172 for E72 (UF-request-209-63) and
   // S02 (UF-planning-209-51), including empty nonbilling observations. Other
