@@ -108,7 +108,8 @@ function recipientCertificateEnvironment(message: EdielMessageRow, runtime: Edie
   return registered?.certificateEnvironment ?? null
 }
 
-const USABLE_STATUSES = ['valid', 'active', 'renewal_available', 'expiring', 'expires_soon', 'critical']
+const LIVE_STATUSES = ['valid', 'active', 'renewal_available']
+const USABLE_STATUSES = [...LIVE_STATUSES, 'expiring', 'expires_soon', 'critical']
 
 function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): string | null {
   const now = Date.now()
