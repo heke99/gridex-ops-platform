@@ -50,6 +50,16 @@ describe('QB22: the fixed-price binding review uses the shared binding end', () 
   })
 })
 
+describe('F2: a contract without automatic renewal and without an end date', () => {
+  it('is held after its binding until a price version applies from the binding end; one with a stored end date is not affected', () => {
+    const after = '2028-04-01T00:00:00+02:00'
+    const runsOn = contract(companyA, 'supply_start', { auto_renew_enabled: false })
+    expect(fixedPriceBindingEndedReview(runsOn, { pricing_model: 'fixed', valid_from: '2027-03-01' }, after)).toMatch(/^fixed_price_binding_ended/)
+    expect(fixedPriceBindingEndedReview(runsOn, { pricing_model: 'fixed', valid_from: '2028-03-01' }, after)).toBeNull()
+    expect(fixedPriceBindingEndedReview({ ...runsOn, ends_at: '2028-03-01' }, { pricing_model: 'fixed', valid_from: '2027-03-01' }, after)).toBeNull()
+  })
+})
+
 describe('QB25 P1: the fixed share of a mixed contract ends with the binding too', () => {
   const mixed = (companyId: string, extra: Record<string, unknown> = {}) =>
     contract(companyId, null, { contract_type: 'mixed', ...extra })

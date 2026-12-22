@@ -62,7 +62,7 @@ describe('locked renewal price', () => {
     expect(lockedRenewalPrice(decision({ monthly_fee_sek: '39.5' }))).toEqual({ kind: 'fixed', productLabel: 'Fast elpris', fixedPriceOrePerKwh: 89.9,
       spotMarkupOrePerKwh: null, spotPriceArea: null, changeReason: null, priceLines: ['fast elpris 89,9 öre/kWh', 'månadsavgift 39,5 kr/mån'],
       monthlyFeeSek: 39.5, priceText: 'Fast elpris: fast elpris 89,9 öre/kWh; månadsavgift 39,5 kr/mån' })
-    expect(lockedRenewalPrice(decision({ choice: 'area_product', product_name: ' Fast pris SE3 ' }))?.priceText).toBe('Fast pris SE3: fast elpris 89,9 öre/kWh')
+    expect(lockedRenewalPrice(decision({ choice: 'area_product', product_name: ' Fast pris SE3 ' }))?.priceText).toBe('Fast pris SE3: fast elpris 89,9 öre/kWh; ingen månadsavgift')
     expect(lockedRenewalPrice(decision({ product_name: 'Ignoreras' }))?.productLabel).toBe('Fast elpris')
     for (const status of ['awaiting_company', 'decided', 'blocked', 'cancelled'] as const) expect(lockedRenewalPrice(decision({ status }))).toBeNull()
     expect(lockedRenewalPrice(decision({ fixed_price_ore_per_kwh: null }))).toBeNull()

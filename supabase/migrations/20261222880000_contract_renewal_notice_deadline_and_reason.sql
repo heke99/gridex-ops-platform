@@ -157,6 +157,24 @@ $body$;
 revoke all on function public.gridex_contract_old_price_continues_v1(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.gridex_contract_old_price_continues_v1(uuid, uuid) to service_role;
 
+-- Avtalet fortsätter tills vidare efter bindningstiden: det förlängs automatiskt, eller (F2) det är ett
+-- fastprisavtal eller en mix med fast andel utan automatisk förlängning, sparat utan slutdatum
+-- (20261222882000), vars signerade text säger både vilket pris som följer och att det tidigare priset gäller
+-- tills ett besked löpt ut. Utan de meningarna upphör avtalet och personalen beslutar.
+create function public.gridex_contract_runs_on_after_binding_v1(contract public.customer_contracts)
+returns boolean
+language sql stable security definer
+set search_path = pg_catalog, pg_temp
+as $body$
+  select contract.ends_at is null and coalesce(contract.binding_months, 0) > 0
+    and (coalesce(contract.auto_renew_enabled, false)
+         or (contract.contract_type in ('fixed', 'mixed')
+             and public.gridex_contract_renewal_variable_allowed_v1(contract.company_id, contract.id)
+             and public.gridex_contract_old_price_continues_v1(contract.company_id, contract.id)))
+$body$;
+revoke all on function public.gridex_contract_runs_on_after_binding_v1(public.customer_contracts) from public, anon, authenticated;
+grant execute on function public.gridex_contract_runs_on_after_binding_v1(public.customer_contracts) to service_role;
+
 -- F2: bolagets publicerade produkt med rörligt månadspris för elområdet på en dag, med produktens
 -- frysta prisdelar. Den valda standardprodukten går först, annars den enda produkten (eller den enda
 -- som är markerad som standard). kind: found | none | ambiguous | unsupported. En produkt som inte
@@ -348,7 +366,7 @@ as $body$
       public.gridex_contract_renewal_mixed_terms_v1(c.company_id, c.id, e.ends_on, upper(btrim(c.price_area_used))) end as terms) m
    where c.company_id = p_company_id and c.id = p_contract_id
      and c.status in ('signed', 'active') and c.termination_notice_date is null
-     and c.ends_at is null and c.auto_renew_enabled and coalesce(c.binding_months, 0) > 0
+     and public.gridex_contract_runs_on_after_binding_v1(c)
      and (c.contract_type = 'fixed' or m.terms is not null) and e.ends_on is not null
 $body$;
 
@@ -434,7 +452,7 @@ as $body$
       cross join lateral (select public.gridex_contract_renewal_price_notice_v2(c.company_id, c.id,
         (sc.scope->>'effective_on')::date, dc.fixed_price_ore_per_kwh, dc.monthly_fee_sek, dc.spot_markup_ore_per_kwh) as notice) nt
      where (p_company_id is null or c.company_id = p_company_id)
-       and c.contract_type in ('fixed', 'mixed') and c.ends_at is null and c.auto_renew_enabled
+       and c.contract_type in ('fixed', 'mixed') and c.ends_at is null
        and sc.scope is not null
        and p_today >= (sc.scope->>'reminder_on')::date
        and p_today <= (sc.scope->>'effective_on')::date + 365
@@ -978,7 +996,7 @@ as $body$
       cross join lateral (select public.gridex_contract_renewal_price_scope_v1(c.company_id, c.id) as scope) sc
       left join public.contract_renewal_price_decisions dc
         on dc.company_id = c.company_id and dc.contract_id = c.id and dc.effective_on = (sc.scope->>'effective_on')::date
-     where c.contract_type in ('fixed', 'mixed') and c.ends_at is null and c.auto_renew_enabled and sc.scope is not null
+     where c.contract_type in ('fixed', 'mixed') and c.ends_at is null and sc.scope is not null
        and p_today between (sc.scope->>'effective_on')::date and (sc.scope->>'effective_on')::date + 365
        and public.gridex_contract_old_price_continues_v1(c.company_id, c.id)
        and dc.continued_snapshot_id is null and dc.status is distinct from 'cancelled'
@@ -1161,7 +1179,9 @@ as $body$
      where p_company_id is null or co.id = p_company_id
   ), base as (
     select c.*,
-           case when c.ends_at is null then 'renewing' else 'fixed_term' end as source,
+           case when c.ends_at is not null then 'fixed_term'
+                when coalesce(c.binding_months, 0) > 0 and not public.gridex_contract_runs_on_after_binding_v1(c) then 'fixed_term'
+                else 'renewing' end as source,
            case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
                 else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end as term_end_on
       from public.customer_contracts c
@@ -1169,7 +1189,7 @@ as $body$
        and c.status in ('signed', 'active') and c.termination_notice_date is null
        and (p_company_id is null or c.company_id = p_company_id)
        and (p_contract_id is null or c.id = p_contract_id)
-       and ((c.ends_at is null and c.auto_renew_enabled and coalesce(c.binding_months, 0) > 0) or c.ends_at is not null)
+       and ((c.ends_at is null and coalesce(c.binding_months, 0) > 0 and (c.auto_renew_enabled or c.contract_type in ('fixed', 'mixed'))) or c.ends_at is not null)
   ), candidates as (
     select b.*, s.reminder_enabled, s.reminder_days, s.lead_days, s.follow_on_product_name,
            s.follow_on_price_reference, s.follow_on_description, s.follow_on_notice_months,
@@ -1195,7 +1215,7 @@ as $body$
            cu.email as customer_email, cu.invoice_email as customer_invoice_email,
            x.invoice_email as contract_invoice_email,
            x.contract_name, x.contract_number, x.customer_contract_reference, x.contract_type,
-           x.binding_months, x.auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
+           x.binding_months, case when x.auto_renew_enabled then x.auto_renew_term_months end as auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
            x.fixed_price_ore_per_kwh, x.spot_markup_ore_per_kwh, x.markup_ore_per_kwh, x.monthly_fee_sek, x.vat_rate,
            coalesce(x.actual_start_date, (x.starts_at::timestamptz at time zone 'Europe/Stockholm')::date) as supply_start_on,
            x.actual_start_date is not null as supply_started,
@@ -1233,7 +1253,9 @@ as $body$
      where co.id = p_company_id
   ), base as (
     select c.*,
-           case when c.ends_at is null then 'renewing' else 'fixed_term' end as source,
+           case when c.ends_at is not null then 'fixed_term'
+                when coalesce(c.binding_months, 0) > 0 and not public.gridex_contract_runs_on_after_binding_v1(c) then 'fixed_term'
+                else 'renewing' end as source,
            case when c.ends_at is null then public.gridex_contract_binding_ends_on_v1(c)
                 else (c.ends_at::timestamptz at time zone 'Europe/Stockholm')::date end as term_end_on
       from public.customer_contracts c
@@ -1246,7 +1268,7 @@ as $body$
            cu.email as customer_email, cu.invoice_email as customer_invoice_email,
            x.invoice_email as contract_invoice_email,
            x.contract_name, x.contract_number, x.customer_contract_reference, x.contract_type,
-           x.binding_months, x.auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
+           x.binding_months, case when x.auto_renew_enabled then x.auto_renew_term_months end as auto_renew_term_months, x.notice_days, x.notice_months, x.break_fee_sek,
            x.fixed_price_ore_per_kwh, x.spot_markup_ore_per_kwh, x.markup_ore_per_kwh, x.monthly_fee_sek, x.vat_rate,
            coalesce(x.actual_start_date, (x.starts_at::timestamptz at time zone 'Europe/Stockholm')::date) as supply_start_on,
            x.actual_start_date is not null as supply_started,

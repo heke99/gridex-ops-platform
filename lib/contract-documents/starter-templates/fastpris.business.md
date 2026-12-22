@@ -198,7 +198,7 @@ Kostnader hänförliga till Kundens tidigare elhandelsavtal belastar Kunden.
 Avtalet gäller tills vidare från leveransstart, med den bindningstid som anges i avsnitt 2.
 {{/om}}
 {{#om upphor_vid_slutdatum}}
-Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.
+Avtalet är tecknat från leveransstart till och med bindningstidens slut enligt avsnitt 2.
 {{/om}}
 
 Tillgängliga bindningstider är 12, 24 eller 36 månader. Parterna kan även komma överens om en annan bindningstid, som då anges i avsnitt 2.
@@ -222,11 +222,22 @@ Ingen ny bindningstid och ingen ny brytavgift uppstår utan att Kunden uttryckli
 {{/om}}
 {{#om upphor_vid_slutdatum}}
 [[avsnitt:forlangning]]
-Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt. Ingen ny bindningstid uppstår.
+Avtalet är tecknat för bindningstiden och förlängs inte till någon ny bindningstid.
 
-{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast 60 dagar innan avtalet upphör. Meddelandet anger vilken dag avtalet upphör och vad det innebär för Kunden.
+Om Kunden då varken har bytt elleverantör eller sagt upp avtalet avbryts inte leveransen. Avtalet gäller i så fall tills vidare för den fortsatta leveransen, med priset nedan.
 
-Om Kunden då varken har bytt elleverantör eller slutat ta ut el fortsätter {{bolag.kortnamn}} enligt lag att leverera el till Kunden, till dess att Kunden slutar ta ut el, en annan elleverantör tar över eller leveransen får avbrytas enligt lag. Priset för den fortsatta leveransen höjs inte utan att Kunden har fått ett särskilt meddelande i tid enligt avsnitt 4.
+Elpriset efter bindningstiden är antingen ett nytt fast elpris eller ett rörligt månadspris.
+
+{{bolag.kortnamn}} väljer vilket av dem som ska gälla och anger det i meddelandet nedan. Timpris eller kvartspris väljs aldrig automatiskt.
+
+- Det nya fasta elpriset är ett pris som {{bolag.kortnamn}} bestämmer för avtalet eller priset i {{bolag.kortnamn}} fastprisprodukt för Kundens elområde.
+- Det rörliga månadspriset följer {{bolag.kortnamn}} publicerade produkt med rörligt månadspris för Kundens elområde. Det är månadens medelspotpris med tillägg för påslag och månadsavgift.
+
+{{bolag.kortnamn}} lämnar ett särskilt meddelande tidigast 90 dagar och senast två månader, dock alltid minst 60 dagar, innan bindningstiden går ut. Meddelandet anger vilken dag bindningstiden går ut, det nya elpriset och månadsavgiften, skälen till och villkoren för ändringen, vad det innebär för Kunden och Kundens rätt att avsluta avtalet utan avgift. En sammanfattning av avtalsvillkoren följer med.
+
+Det nya priset gäller från dagen efter bindningstidens slut, men bara om Kunden har fått meddelandet i tid. Annars höjs inte priset. Det tidigare priset gäller då tills tiden i ett nytt meddelande har löpt ut.
+
+Ingen ny bindningstid och ingen ny brytavgift uppstår utan att Kunden uttryckligen har godkänt det. Kunden får avsluta avtalet till bindningstidens slut och får därefter när som helst säga upp avtalet med en uppsägningstid på {{avtal.uppsagningstid}}, utan avgift.
 {{/om}}
 
 [[avsnitt:uppsagning]]

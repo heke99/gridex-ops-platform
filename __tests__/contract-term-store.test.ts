@@ -105,6 +105,15 @@ describe('AVT-016: the binding is not the end date', () => {
     ])
   })
 
+  it('F2: a fixed price or a mix with a fixed share runs on after its binding; an import already signed ends as before', async () => {
+    const mix = { price_areas: ['SE3'], base_price_components: [{ source_type: 'fixed', weight_percent: 60 }, { source_type: 'spot', weight_percent: 40 }] }
+    const base = { bindingMonths: 1, autoRenewEnabled: false, energyDirection: 'consumption' as const }
+    await createCustomerContract(draft(companyA, { ...base, contractType: 'fixed', fixedPriceOrePerKwh: 80, priceSnapshot: { price_areas: ['SE3'] } }))
+    await createCustomerContract(draft(companyB, { ...base, contractType: 'mixed', priceSnapshot: mix }))
+    await createCustomerContract(draft(companyA, { ...base, contractType: 'fixed', fixedPriceOrePerKwh: 80, priceSnapshot: { price_areas: ['SE3'] }, status: 'signed', signedAt: '2027-01-02T10:00:00Z' }))
+    expect(io.inserts.map(({ row }) => [row.company_id, row.ends_at])).toEqual([[companyA, null], [companyB, null], [companyA, '2027-02-28']])
+  })
+
   it('an explicit last day is kept', async () => {
     await createCustomerContract(draft(companyA, { bindingMonths: 12, endsAt: '2027-12-31' }))
     expect(io.inserts[0].row.ends_at).toBe('2027-12-31')

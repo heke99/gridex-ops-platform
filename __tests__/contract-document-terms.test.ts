@@ -61,8 +61,10 @@ describe('billing end per contract kind', () => {
 
   it('a binding period without renewal is a fixed term counted from delivery start', () => {
     const [text] = contractBillingEndText({ bindingMonths: 24, noticeMonths: 0, automaticRenewal: false })
-    expect(text).toContain('i 24 månader räknat från leveransstart')
-    expect(text).toContain('aldrig efter avtalets sista dag')
+    expect(text).toContain('24 månader räknat från leveransstart')
+    // F2: no end date is stored, so billing does not stop at the end of the binding.
+    expect(text).toContain('Fortsätter leveransen efter avtalstiden gäller det som avtalsvillkoren säger om priset därefter.')
+    expect(text).not.toContain('aldrig efter avtalets sista dag')
   })
 
   it('an open-ended contract is billed through the notice period or to the confirmed end', () => {

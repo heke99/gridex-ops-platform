@@ -26,6 +26,7 @@ import {
   contractDocumentProductKey,
   type ContractDocumentProduct,
 } from '@/lib/customer-contracts/documentProduct'
+import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { customerWithdrawalRight } from '@/lib/customer-legal/portalWithdrawal'
 import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
 import { resolveEffectiveInvoiceDelivery } from '@/lib/billing/effectiveInvoiceDelivery'
@@ -678,7 +679,8 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
       automaticRenewal,
       plannedStartOn,
       actualStartOn,
-      endsOn: term.kind === 'open_ended' ? null : term.lastDay,
+      // Without a stored end date the last day is the last bound day, not the binding end after it.
+      endsOn: term.kind === 'open_ended' ? null : term.kind === 'fixed_term_months' ? lastBindingDay(term.lastDay) : term.lastDay,
       notice,
       vatRatePercent: vat.value,
       vatRateSource: vat.source,

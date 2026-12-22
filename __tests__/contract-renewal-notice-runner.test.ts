@@ -182,7 +182,7 @@ describe('runner: send, hold, task or skip', () => {
     const { d, sent } = deps([dueRow({ kind: 'renewal_confirmation', due_by: '2027-03-31', contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision })
     expect(await runContractRenewalNotices({ today: '2027-03-01', limit: 50 }, d)).toMatchObject({ sent: 1 })
     expect(sent[0].variables.after_term_text).toBe('Avtalet gäller nu tills vidare som Fast pris tills vidare med det nya priset, utan ny bindningstid.')
-    expect(sent[0].variables.price_after_term).toContain('Fast pris tills vidare: fast elpris 118,75 öre/kWh inkl. moms.')
+    expect(sent[0].variables.price_after_term).toContain('Fast pris tills vidare: fast elpris 118,75 öre/kWh inkl. moms; ingen månadsavgift.')
   })
 
   it('isolates companies and failures: each company gets its own contact and sender, one failure does not stop the rest', async () => {

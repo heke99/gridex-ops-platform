@@ -26,6 +26,7 @@ const schema = read('supabase/schema.sql')
 const noticesMigration = read('supabase/migrations/20261222790000_contract_renewal_notices.sql')
 const migration = read('supabase/migrations/20261222820000_contract_renewal_price_decisions.sql')
 const rulesMigration = read('supabase/migrations/20261222880000_contract_renewal_notice_deadline_and_reason.sql')
+const runsOnMigration = read('supabase/migrations/20261222882000_fixed_price_contract_runs_on_after_binding.sql')
 const termSource = read('supabase/migrations/20261222620000_contract_term_single_source.sql')
 const bindingStart = read('supabase/migrations/20261222670000_contract_binding_from_supply_start.sql')
 const tables = ['companies', 'company_memberships', 'audit_logs', 'customers', 'customer_contracts', 'contract_price_snapshots',
@@ -173,6 +174,12 @@ async function createDb(): Promise<PGlite> {
   await pg.exec(noticesMigration)
   await pg.exec(migration)
   await pg.exec(rulesMigration)
+  for (const name of ['notice_period_end_v1', 'binding_start_v1']) {
+    const source = name === 'binding_start_v1' ? bindingStart : termSource
+    await pg.exec(source.match(new RegExp(String.raw`CREATE OR REPLACE FUNCTION public\.gridex_contract_${name}[\s\S]*?\n\$body\$;`))![0])
+  }
+  await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_customer_contracts_auto_renew_guard\(\)[\s\S]*?\n\$function\$;/i)![0])
+  await pg.exec(runsOnMigration)
 
   await pg.query(`insert into public.companies(id, name, status) values ($1, 'Bolag A AB', 'active'), ($2, 'Bolag B AB', 'active')`, [A, B])
   await pg.query(`insert into public.company_memberships(company_id, user_id, membership_role, status, is_active)
@@ -914,6 +921,117 @@ describe('F2: the variable monthly price after the binding, only when the signed
         expect(await failure(choose({ contract: MIX, choice: 'new_prices', price: 99 }))).toContain('contract_renewal_price_contract_not_eligible')
         expect(await failure(carry())).toContain('contract_renewal_price_contract_not_eligible')
       })
+    })
+  })
+})
+
+describe('F2 for a contract without automatic renewal: the supply goes on after the binding, the signed text decides the price', () => {
+  const S = uid(301), S_MIX = uid(302), S_B = uid(303)
+  const MIX_JSON = { fixed_price_ore_per_kwh: 80, price_area: 'SE3', base_price_components: [
+    { source_type: 'fixed', weight_percent: 60, fixed_price_ore_per_kwh: 80 }, { source_type: 'spot', weight_percent: 40 }] }
+  const BOTH = [RENEWAL_VARIABLE_PERMISSION_SENTENCE, OLD_PRICE_CONTINUES_SENTENCE]
+  const signText = (contract: string, sentences: string[], company = A) => db.query(
+    `insert into public.customer_contract_signature_requests(company_id, customer_id, customer_contract_id, used_at, contract_document)
+     values ($1, $2, $3, '2026-02-01T10:00:00Z', $4)`,
+    [company, company === A ? CUSTOMER_A : CUSTOMER_B, contract, JSON.stringify({ blocks: sentences.map((text) => ({ type: 'paragraph', lines: [[{ text }]] })) })])
+  const dueNotices = (today: string, contract: string) => rpc<Array<{ kind: string; source: string; term_end_on: string }>>(
+    'gridex_list_due_contract_renewal_notices_v1', [today, 100, null, contract, true])
+  const endNotices = async (today: string) => (await rpc<Array<{ contract_id: string; ends_on: string }>>('gridex_list_due_contract_end_notices_v1', [today, 100]))
+    .filter((row) => [S, S_MIX, S_B].includes(row.contract_id))
+  const overview = async (contract: string, company = A) =>
+    (await rpc<Array<{ source: string; term_end_on: string }>>('gridex_list_contract_term_overview_v1', [company, LOCK_ON, 120, 100, contract]))[0]
+  const list = async () => (await rpc<Array<{ contract_id: string }>>('gridex_list_contract_old_price_work_v1', [E, 100])).map((row) => row.contract_id)
+
+  beforeAll(async () => {
+    // The real guard writes the rows: created unsigned, then signed and in supply.
+    await db.exec(`create trigger guard before insert or update on public.customer_contracts
+      for each row execute function public.gridex_customer_contracts_auto_renew_guard();`)
+    for (const [id, company, customer, type] of [[S, A, CUSTOMER_A, 'fixed'], [S_MIX, A, CUSTOMER_A, 'mixed'], [S_B, B, CUSTOMER_B, 'fixed']]) {
+      await db.query(`insert into public.customer_contracts(id, company_id, customer_id, status, contract_name, contract_type, binding_months,
+          auto_renew_enabled, starts_at, price_area_used, vat_rate, energy_direction, price_snapshot, green_fee_mode)
+        values ($1, $2, $3, 'draft', 'Utan förlängning', $4, 12, false, '2026-03-01', 'SE3', 0.25, 'consumption', $5, 'none')`,
+      [id, company, customer, type, JSON.stringify(type === 'mixed' ? MIX_JSON : {})])
+      await db.query(`update public.customer_contracts set status = 'active', signed_at = '2026-02-01T10:00:00Z', actual_start_date = '2026-03-01' where id = $1`, [id])
+    }
+    await db.exec('drop trigger guard on public.customer_contracts')
+    await db.query(`insert into public.contract_price_snapshots(company_id, contract_id, customer_id, pricing_model, snapshot_json, valid_from, source, snapshot_hash)
+      values ($1, $2, $3, 'fixed', '{"fixed_price_ore_per_kwh": 80, "price_area": "SE3"}', '2026-03-01', 'signature_prepare', repeat('d', 64))`, [A, S, CUSTOMER_A])
+  })
+  afterAll(async () => {
+    await db.exec('delete from public.contract_renewal_notices; delete from public.contract_renewal_price_decisions')
+    await db.query(`delete from public.contract_price_snapshots where contract_id = $1`, [S])
+    await db.query(`delete from public.customer_contracts where id in ($1, $2, $3)`, [S, S_MIX, S_B])
+  })
+
+  it('the contract has no end date after signing', async () => {
+    expect(await q(`select distinct ends_at, auto_renew_enabled from public.customer_contracts where id in ($1, $2, $3)`, [S, S_MIX, S_B]))
+      .toEqual([{ ends_at: null, auto_renew_enabled: false }])
+  })
+
+  it('signed with both sentences: listed, chosen, locked and told like a contract that is extended', async () => {
+    await asService(async () => {
+      await signText(S, BOTH)
+      expect((await work(REMINDER_ON, A)).map((row) => row.contract_id)).toContain(S)
+      expect(await overview(S)).toMatchObject({ source: 'renewing', term_end_on: E })
+      expect(await dueNotices(LOCK_ON, S)).toMatchObject([{ kind: 'binding_end_notice', source: 'renewing', term_end_on: E }])
+      expect(await endNotices('2026-12-20')).not.toContainEqual(expect.objectContaining({ contract_id: S }))
+      await choose({ contract: S, choice: 'new_prices', price: 120 })
+      expect(await lock(S, LOCK_ON)).toMatchObject({ status: 'locked', effective_on: E })
+      expect(await one(`select binding_months, ends_at from public.customer_contracts where id = $1`, [S])).toEqual({ binding_months: 12, ends_at: null })
+    })
+  })
+
+  it('without a notice in time the old price continues', async () => {
+    await asService(async () => {
+      await signText(S, BOTH)
+      expect(await list()).toContain(S)
+      const result = await rpc<Row>('gridex_continue_contract_old_price_v1', [A, S, E, E])
+      expect(await one(`select snapshot_json->>'fixed_price_ore_per_kwh' as price, valid_from::text from public.contract_price_snapshots where id = $1`,
+        [result.continued_snapshot_id])).toEqual({ price: '80', valid_from: E })
+      expect(await failure(rpc('gridex_continue_contract_old_price_v1', [B, S, E, E]))).toContain('contract_renewal_price_contract_not_eligible')
+    })
+  })
+
+  it.each([['no sentence', []], ['only the price sentence', [RENEWAL_VARIABLE_PERMISSION_SENTENCE]], ['only the old price sentence', [OLD_PRICE_CONTINUES_SENTENCE]],
+    ["the mix's sentence", [RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, OLD_PRICE_CONTINUES_SENTENCE]]])('%s: a contract that ends, for staff', async (_name, sentences) => {
+    await asService(async () => {
+      await signText(S, sentences)
+      expect((await work(LOCK_ON, A)).map((row) => row.contract_id)).not.toContain(S)
+      expect(await list()).not.toContain(S)
+      expect(await failure(choose({ contract: S, choice: 'new_prices', price: 120 }))).toContain('contract_renewal_price_contract_not_eligible')
+      expect(await overview(S)).toMatchObject({ source: 'fixed_term', term_end_on: E })
+      expect(await dueNotices(LOCK_ON, S)).toEqual([])
+      expect(await endNotices('2026-12-20')).toContainEqual(expect.objectContaining({ contract_id: S, ends_on: E }))
+    })
+  })
+
+  it('a mix follows its own sentence', async () => {
+    await asService(async () => {
+      await signText(S_MIX, BOTH)
+      expect(await overview(S_MIX)).toMatchObject({ source: 'fixed_term' })
+      await db.exec('delete from public.customer_contract_signature_requests')
+      await signText(S_MIX, [RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, OLD_PRICE_CONTINUES_SENTENCE])
+      expect(await overview(S_MIX)).toMatchObject({ source: 'renewing', term_end_on: E })
+    })
+  })
+
+  it("another company's signed text never counts", async () => {
+    await asService(async () => {
+      await signText(S, BOTH, B)
+      expect(await overview(S)).toMatchObject({ source: 'fixed_term' })
+      expect(await overview(S, B)).toBeUndefined()
+    })
+  })
+
+  it('a planned notice for a contract that runs on is kept; without the text it is cancelled', async () => {
+    const stale = () => rpc<number>('gridex_cancel_stale_contract_renewal_notices_v1', [LOCK_ON, 100])
+    await asService(async () => {
+      await db.query(`insert into public.contract_renewal_notices(company_id, customer_id, contract_id, kind, term_end_on, due_by, status)
+        values ($1, $2, $3, 'binding_end_notice', $4, '2026-12-31', 'scheduled')`, [A, CUSTOMER_A, S, E])
+      await signText(S, BOTH)
+      expect(await stale()).toBe(0)
+      await db.exec('delete from public.customer_contract_signature_requests')
+      expect(await stale()).toBe(1)
     })
   })
 })

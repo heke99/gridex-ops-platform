@@ -75,7 +75,7 @@ describe('notice facts', () => {
     expect(before.variables.termination_text).toContain('Säger du upp det före 1 mars 2027 kan en brytavgift tas ut')
     const product = facts(row, 'binding_end_notice', CONTACT, lockedPrice({ choice: 'area_product', decided_by: 'default_area_product',
       product_name: 'Fast pris SE3', monthly_fee_sek: null, fixed_price_ore_per_kwh: '95' }))
-    expect(product.variables.price_after_term).toContain('Fast pris SE3: fast elpris 118,75 öre/kWh inkl. moms.')
+    expect(product.variables.price_after_term).toContain('Fast pris SE3: fast elpris 118,75 öre/kWh inkl. moms; ingen månadsavgift.')
     expect(product.variables.after_term_text).toContain('som Fast pris SE3')
     const after = facts(row, 'renewal_confirmation', CONTACT, lockedPrice())
     expect(after.variables.termination_text).not.toContain('brytavgift tas ut enligt')
@@ -250,6 +250,19 @@ describe('N14 and N11: reason, right to terminate and the contract summary', () 
     expect(v.termination_text).toContain('Säg upp avtalet genom att kontakta oss: e-post kundservice@alpha.example.invalid, telefon 010-123 45 67')
     // After the binding end the price is confirmed, not changed again.
     expect(facts(fixed, 'renewal_confirmation', CONTACT, lockedPrice()).variables.price_after_term).not.toContain('Skäl till')
+  })
+
+  it('carries what the contract promises about the notice: day, price, monthly fee, reason, meaning, right to leave without a fee and summary', () => {
+    for (const [fee, stated] of [['49', 'månadsavgift 61,25 kr/mån'], [null, 'ingen månadsavgift']] as const) {
+      const v = facts(fixed, 'binding_end_notice', CONTACT, lockedPrice({ monthly_fee_sek: fee })).variables
+      expect(v.term_end_text).toContain('löper ut 28 februari 2027')
+      expect(v.price_after_term).toMatch(/öre\/kWh/)
+      expect(v.price_after_term).toContain(stated)
+      expect(v.price_after_term).toContain(REASON)
+      expect(v.after_term_text).toContain('utan ny bindningstid')
+      expect(v.termination_text).toContain('därefter tas ingen brytavgift ut')
+      expect(v.terms_summary_text).toContain('Avtalstid')
+    }
   })
 
   it('the summary carries every item of EIFS 2024:2 3 kap. 8 §', () => {

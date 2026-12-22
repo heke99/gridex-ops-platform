@@ -237,7 +237,8 @@ export function lockedRenewalPrice(decision: Pick<RenewalPriceDecision, 'status'
   const fee = numeric(decision.monthly_fee_sek)
   const productLabel = decision.choice === 'area_product' && decision.product_name?.trim() ? decision.product_name.trim() : 'Fast elpris'
   const parts = [`fast elpris ${ORE.format(price)} öre/kWh`]
-  if (fee !== null && fee > 0) parts.push(`månadsavgift ${SEK.format(fee)} kr/mån`)
+  // The contract promises that the notice states the monthly fee, also when there is none.
+  parts.push(fee !== null && fee > 0 ? `månadsavgift ${SEK.format(fee)} kr/mån` : 'ingen månadsavgift')
   return { kind: 'fixed', productLabel, fixedPriceOrePerKwh: price, spotMarkupOrePerKwh: null, monthlyFeeSek: fee !== null && fee > 0 ? fee : null,
     priceLines: parts, spotPriceArea: null, priceText: `${productLabel}: ${parts.join('; ')}`, changeReason }
 }
