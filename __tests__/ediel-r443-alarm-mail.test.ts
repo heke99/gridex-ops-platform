@@ -1,0 +1,204 @@
+// r443: R-ALLM-X-063, PROV.A27, C07
+// Ägarbeslut 2026-12-22: larm går också med e-post. Den riktiga cronen och den riktiga utkorgen
+// körs mot verklig SQL (hela GEN-schemat i PGlite). Bara leverantören är utbytt: inget mejl lämnar testet.
+import { readFileSync } from 'node:fs'
+import type { PGlite } from '@electric-sql/pglite'
+import { NextRequest } from 'next/server'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+
+type Mail = { to: string; from: string; subject: string; html: string; text?: string; idempotencyKey?: string }
+const io = vi.hoisted(() => {
+  process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'larm@plattform.test'
+  process.env.NEXT_PUBLIC_APP_URL = 'https://ops.test'
+  process.env.CRON_SECRET = 'secret'
+  return { db: null as unknown as PGlite, send: vi.fn(), actor: '' }
+})
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
+vi.mock('@/lib/email/providers', () => ({ EmailProviderBeforeRequestError: class extends Error {}, getEmailProvider: () => ({ sendEmail: io.send }) }))
+vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations: async () => ({ deferred: 0 }) }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.actor }) }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(url) } }))
+
+import { saveAlarmMailSettingsAction } from '@/app/admin/ediel/settings/alarm-mail-actions'
+import AlarmMailSettings from '@/app/admin/ediel/settings/AlarmMailSettings'
+import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
+import { GET as outboxCron } from '@/app/api/internal/email/outbox/process/route'
+import { updateInboundEmailProcessingStatus } from '@/lib/inbound-mail/inboundStatusUpdater'
+import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const COMPANY = id(1), OTHER = id(2), PLATFORM = id(3), CONTACT = id(11), HANDLER = id(12), ADMIN = id(13)
+const CUSTOMER = 'Anna Hemlig', PERSONAL = '19800101-1234', ADDRESS = 'Skyddsgatan 1', POINT = '735999000000000001'
+const rows = async <T,>(sql: string) => (await io.db.query<T>(sql)).rows
+const seed = (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
+const request = (path: string) => new NextRequest(`https://ops.test${path}`, { headers: { authorization: 'Bearer secret' } })
+const tick = async () => (await alarmCron(request('/api/cron/ediel/alarm-mail'))).json() as Promise<{ ok: boolean; result: Record<string, number> }>
+const mails = () => io.send.mock.calls.map(([mail]) => mail as Mail)
+const outbox = () => rows<{ company_id: string; to_email: string; status: string; attempts: number; blocked_reason: string | null }>(
+  `select company_id, to_email, status, attempts, blocked_reason from tenant_email_outbox order by created_at, to_email`)
+const age = () => seed(`update tenant_email_outbox set created_at = created_at - interval '6 minutes'`)
+
+const task = (n: number, type = 'ediel_response_risk', company = COMPANY, extra = '') => seed(`insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,description,due_at,metadata)
+  values ('${id(n)}','${company}','${type}','open','critical','${CUSTOMER} ${PERSONAL}','${ADDRESS} ${POINT}','2026-11-18T10:34:00Z',
+  '{"eventKey":"${n}","lastResortTaskKey":"${n}","answer":"APERAK","environment":"production","edielMessageId":"${id(500 + n)}","lastResortCaseId":"${id(600 + n)}","draft":"${CUSTOMER}"}'${extra})`)
+const unresolved = (n: number, cause = 'party_unclear') => seed(`insert into ediel_unresolved_items(id,company_id,issue_type,severity,status,environment,reason,raw_payload,extracted_identifiers)
+  values ('${id(n)}',null,'ediel_response_risk','critical','open','production','${CUSTOMER}','${POINT}','{"responseRisk":{"eventKey":"${id(n)}","cause":"${cause}","dueAt":"2026-11-18T10:34:00Z"}}')`)
+
+beforeAll(async () => {
+  io.db = await createFullCanonicalDatabase()
+  await prepareServiceRole(io.db)
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223330000_ediel_certificate_renewal_cases', '20261223600000_ops_alarm_mail']) {
+    await io.db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  }
+  // Reference data that migrations insert and the schema export leaves out.
+  await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
+    insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
+  await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
+  io.actor = ADMIN
+  const users = [[CONTACT, 'drift@bolag.test'], [HANDLER, 'cert@bolag.test'], [ADMIN, 'admin@plattform.test']]
+  await seed(`${users.map(([user, email]) => `insert into auth.users(id,email) values ('${user}','${email}'); insert into user_profiles(id,email,user_status) values ('${user}','${email}','active')`).join(';')};
+    insert into companies(id,name,status,operations_contact) values ('${COMPANY}','Bolag A','active','{"email":"Drift@bolag.test"}'),('${OTHER}','Bolag B','active','{}'),('${PLATFORM}','Plattformsbolaget','active','{}');
+    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${CONTACT}','active',true,now(),'operations'),('${COMPANY}','${HANDLER}','active',true,now(),'operations');
+    insert into company_capabilities(company_id,capability_code,enabled,readiness_status) select c, 'email_outbound', true, 'ready' from unnest(array['${COMPANY}','${OTHER}','${PLATFORM}']::uuid[]) c;
+    insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true)`)
+}, 300_000)
+
+beforeEach(async () => {
+  io.send.mockReset().mockResolvedValue({ status: 'sent', providerMessageId: 'fake' })
+  await seed(`delete from ops_alarm_mails; delete from tenant_email_outbox; delete from customer_operation_tasks; delete from ediel_unresolved_items; delete from inbound_email_messages; delete from ediel_outbox;
+    delete from ediel_drift_alarms; delete from ediel_certificate_renewal_cases; delete from ediel_certificates; delete from ops_alarm_mail_settings; update companies set status='active'`)
+}, 30_000)
+const configure = () => seed(`insert into ops_alarm_mail_settings(recipient_email,sending_company_id,updated_by) values ('larm@plattform.test','${PLATFORM}','${ADMIN}')`)
+
+describe('larm via e-post', () => {
+  it('skickar exakt ett mejl till driftkontakten, även vid samtidiga körningar, omkörning och den vanliga utkorgscronen', async () => {
+    await task(100)
+    await Promise.all([tick(), tick(), outboxCron(request('/api/internal/email/outbox/process'))])
+    await tick()
+    await outboxCron(request('/api/internal/email/outbox/process'))
+    await age()
+    await tick()
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0]).toMatchObject({ to: 'drift@bolag.test', from: 'Plattformen <larm@plattform.test>', subject: 'Larm i Gridex OPS: åtgärd behövs' })
+    expect(mails()[0].text).toContain('Svarstiden för en APERAK är hotad')
+    expect(mails()[0].text).toContain('Bolag: Bolag A.')
+    expect(mails()[0].text).toContain('Frist: 2026-11-18 11:34 svensk tid.')
+    expect(mails()[0].text).toContain(`https://ops.test/admin/ediel/process-watches?environment=production&sourceId=${id(600)}`)
+    expect(await outbox()).toEqual([{ company_id: COMPANY, to_email: 'drift@bolag.test', status: 'sent', attempts: 0, blocked_reason: null }])
+  }, 60_000)
+
+  it('täcker de andra brådskande larmen, samlar dem i ett mejl och skickar inget för vanliga uppgifter', async () => {
+    await task(101, 'last_resort_urgent_review'); await task(102, 'last_resort_request'); await task(103, 'metering_point_missing')
+    await seed(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment,current_send_attempt_id,last_error) values ('${id(110)}','${COMPANY}','${id(111)}','delivery_uncertain','k','production','${id(112)}','${POINT}');
+      insert into ediel_drift_alarms(id,company_id,environment,alarm_kind,alarm_key,severity,summary) values ('${id(113)}','${COMPANY}','production','ack_deadline_overdue','technical-ack','critical','3 utan kvittens'),
+        ('${id(114)}','${COMPANY}','production','negative_ack_ratio','w','warning','andel')`)
+    expect((await tick()).result).toMatchObject({ queued: 1, withoutRecipient: 0 })
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0].subject).toBe('3 larm i Gridex OPS: åtgärd behövs')
+    for (const expected of ['skyndsam prövning', `/admin/ediel/last-resort/${id(701)}`, 'osäker leverans', `/admin/ediel/outbox/${id(110)}/attempt/${id(112)}`, 'Ingen frist är registrerad.', 'saknar kvittens efter fristen']) {
+      expect(mails()[0].text).toContain(expected)
+    }
+  }, 60_000)
+
+  it('skriver aldrig namn, personnummer, adress eller mätpunkt i mejlet, utkorgen eller kvittot', async () => {
+    await configure()
+    await task(120); await task(121, 'last_resort_urgent_review'); await unresolved(122)
+    await tick()
+    expect(mails()).toHaveLength(2)
+    const stored = JSON.stringify([mails(), await rows('select * from tenant_email_outbox'), await rows('select * from ops_alarm_mails')])
+    for (const secret of [CUSTOMER, PERSONAL, ADDRESS, POINT, 'Hemlig']) expect(stored).not.toContain(secret)
+  }, 60_000)
+
+  it('samlar larm som kommer inom fem minuter efter ett mejl i nästa mejl', async () => {
+    await task(130)
+    await tick()
+    await task(131); await task(132)
+    expect((await tick()).result).toMatchObject({ queued: 0, gathering: 1 })
+    expect(mails()).toHaveLength(1)
+    await age()
+    expect((await tick()).result).toMatchObject({ queued: 1 })
+    expect(mails().map(mail => mail.subject)).toEqual(['Larm i Gridex OPS: åtgärd behövs', '2 larm i Gridex OPS: åtgärd behövs'])
+  }, 60_000)
+
+  it('säger att mottagare saknas, sparar administratörens adress och skickar sedan de väntande larmen', async () => {
+    vi.stubGlobal('React', React)
+    // Aviseringen skrivs av den riktiga anroparen när originalet hålls.
+    await seed(`insert into inbound_email_messages(id,environment,received_at,raw_edifact_payload,message_family,message_code,processing_status) values ('${id(140)}','production','2026-11-18T10:04:00Z','${POINT}','PRODAT','Z04','received')`)
+    await updateInboundEmailProcessingStatus({ inboundEmailMessageId: id(140), companyId: null, status: 'manual_review', matchStatus: 'unassigned', matchPayload: { tenant: { shared: { identityHold: 'mandate_missing' } } } })
+    await task(141, 'ediel_response_risk', OTHER)
+    expect((await tick()).result).toMatchObject({ queued: 0, withoutRecipient: 2 })
+    expect(mails()).toEqual([])
+    expect(await outbox()).toEqual([])
+    const page = async () => renderToStaticMarkup(React.createElement(AlarmMailSettings, { status: await readAlarmMailStatus(), companies: [{ id: PLATFORM, name: 'Plattformsbolaget' }], feedback: null }))
+    expect(await page()).toMatch(/ingen e-postmottagare.*Öppna larm utan mottagare just nu: 2\./)
+
+    const save = async (recipientEmail: string) => {
+      const form = new FormData(); form.set('recipientEmail', recipientEmail); form.set('sendingCompanyId', PLATFORM)
+      return saveAlarmMailSettingsAction(form).then(() => '', (error: Error) => error.message)
+    }
+    expect(await save('inte en adress')).toContain('alarmMail=invalid')
+    io.actor = CONTACT
+    expect(await save('Larm@plattform.test')).toContain('alarmMail=not_saved')
+    io.actor = ADMIN
+    expect(await save('Larm@plattform.test')).toContain('alarmMail=saved')
+    expect(await page()).not.toMatch(/ingen e-postmottagare|utan mottagare just nu/)
+
+    expect((await tick()).result).toMatchObject({ queued: 2, withoutRecipient: 0 })
+    expect((await outbox()).map(row => [row.company_id, row.to_email]).sort()).toEqual([[OTHER, 'larm@plattform.test'], [PLATFORM, 'larm@plattform.test']])
+    expect(mails().map(mail => mail.text).join()).toMatch(/ombudets mandat saknas[^\n]*\nBolag: okänt\.\nFrist: 2026-11-18 11:34 svensk tid\./)
+  }, 60_000)
+
+  it('mejlar certifikatets ansvariga en gång per nivå och inget när förnyelsen är beställd', async () => {
+    await seed(`insert into ediel_certificates(id,company_id,certificate_fingerprint,secret_reference,usage,environment,status,valid_to,display_name) values
+        ('${id(150)}','${COMPANY}','f','s','inbound_private','production','active',now()+interval '40 days','${CUSTOMER}'),
+        ('${id(151)}','${COMPANY}','g','s','sender_signing','production','active',now()+interval '90 days','x'),
+        ('${id(152)}','${COMPANY}','h','s','recipient_encryption','production','active',now()+interval '3 days','motpart');
+      insert into ediel_certificate_renewal_cases(id,company_id,certificate_id,environment,fingerprint_sha256,issued_at,expires_at,handler_user_id,handler_email,edition,address,next_address,status,opened_at,opened_by,updated_by,review_status)
+        values ('${id(153)}','${COMPANY}','${id(150)}','production','${'a'.repeat(64)}',now()-interval '700 days',now()+interval '40 days','${HANDLER}','cert@bolag.test','T','a@b.test','a@b.test','open',now(),'${ADMIN}','${ADMIN}','order')`)
+    await tick(); await age(); await tick()
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0].to).toBe('cert@bolag.test')
+    expect(mails()[0].text).toMatch(/certifikat går snart ut.*\nBolag: Bolag A\.\nSista beställningsdag: \d{4}-\d\d-\d\d\. Certifikatet går ut .* svensk tid\./)
+    await seed(`update ediel_certificates set valid_to=now()+interval '10 days' where id='${id(150)}'`)
+    await tick(); await tick()
+    expect(mails()).toHaveLength(2)
+    await seed(`delete from ops_alarm_mails; update ediel_certificate_renewal_cases set status='ordered', ordered_at=now(), order_reference='o'`)
+    await age(); await tick()
+    expect(mails()).toHaveLength(2)
+  }, 60_000)
+
+  it('försöker igen genom utkorgens egen mekanism med samma nyckel när leverantören fallerar', async () => {
+    io.send.mockRejectedValueOnce(new Error('leverantören svarar inte'))
+    await task(160)
+    await tick()
+    expect(await outbox()).toEqual([expect.objectContaining({ status: 'queued', attempts: 1 })])
+    await tick()
+    expect(mails()).toHaveLength(1)
+    await seed(`update tenant_email_outbox set next_attempt_at = now() - interval '1 second'`)
+    await outboxCron(request('/api/internal/email/outbox/process'))
+    expect(await outbox()).toEqual([expect.objectContaining({ status: 'sent', attempts: 1 })])
+    expect(mails()).toHaveLength(2)
+    expect(mails()[1].idempotencyKey).toBe(mails()[0].idempotencyKey)
+  }, 60_000)
+
+  it('stoppas i utkorgen för ett pausat bolag, som andra mejl', async () => {
+    await seed(`update companies set status='paused' where id='${COMPANY}'`)
+    await task(170)
+    await tick()
+    expect(mails()).toEqual([])
+    expect(await outbox()).toEqual([expect.objectContaining({ status: 'blocked_tenant_state', blocked_reason: 'tenant_paused' })])
+    expect((await readAlarmMailStatus()).notDelivered).toBe(1)
+  }, 60_000)
+
+  it('kräver cronhemligheten och ger ingen klientroll tillgång', async () => {
+    expect((await alarmCron(new NextRequest('https://ops.test/api/cron/ediel/alarm-mail'))).status).toBe(401)
+    expect(await rows(`select bool_or(has_function_privilege(r, f, 'execute')) ok from unnest(array['anon','authenticated']) r, unnest(array['gridex_ops_alarm_mail_queue_v1()',
+      'gridex_queue_ops_alarm_mail_v1(uuid,text,text[],text,text,text,text)','gridex_ops_alarm_mail_status_v1()','gridex_save_ops_alarm_mail_settings_v1(text,uuid,uuid)','gridex_ops_alarm_staff_email_v1(uuid,uuid)']) f`)).toEqual([{ ok: false }])
+    expect(await rows(`select has_table_privilege('authenticated','ops_alarm_mail_settings','select') a, has_table_privilege('service_role','ops_alarm_mails','insert') b`)).toEqual([{ a: false, b: false }])
+  })
+})
