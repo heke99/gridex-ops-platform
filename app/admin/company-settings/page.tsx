@@ -393,10 +393,11 @@ export default async function CompanySettingsPage() {
                     </label>
                     <label className="grid gap-2 text-sm">
                       <span className="font-medium text-slate-700">
-                        Avsändarmail för kundutskick
+                        E-postadress i varumärkesprofilen
                       </span>
                       <input
                         name="branding_sender_email"
+                        aria-describedby="branding-sender-email-help"
                         type="email"
                         defaultValue={getBrandingValue(
                           branding,
@@ -407,6 +408,9 @@ export default async function CompanySettingsPage() {
                           company.primary_contact_email ?? "namn@bolag.se"
                         }
                       />
+                      <span id="branding-sender-email-help" className="text-xs text-slate-600">
+                        Används inte som avsändare. Kundmejl skickas från adressen på sidan Avsändare och F-skatt.
+                      </span>
                     </label>
                     <label className="grid gap-2 text-sm">
                       <span className="font-medium text-slate-700">

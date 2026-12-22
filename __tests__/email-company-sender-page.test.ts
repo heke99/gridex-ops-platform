@@ -93,6 +93,14 @@ describe('avsändarsidan', () => {
     expect(io.senderCompanies).toEqual(['company-a'])
   })
 
+  it('varnar för en andra SPF-post bara när en SPF-post ska läggas in', async () => {
+    expect(await html()).not.toContain('Finns det redan en SPF-post?')
+    io.records.push(record({ record_type: 'TXT', name: 'bolaget-a.se', value: 'v=spf1 include:amazonses.com ~all' }))
+    const page = await html()
+    expect(page).toContain('Finns det redan en SPF-post?')
+    expect(page).toContain('Skapa då ingen ny.')
+  })
+
   it('utan sparad domän: Ej påbörjad och inga DNS-poster eller Kontrollera-knapp', async () => {
     io.settings = null
     io.records = []

@@ -172,6 +172,13 @@ export default async function CompanySenderAndFTaxPage() {
                       Logga in hos den som hanterar domänen (till exempel Loopia, One.com eller Binero) och skapa varje post nedan med exakt
                       den typ, det namn och det värde som visas. Använd kopieringsknapparna eller markera texten.
                     </p>
+                    {dnsRecords.some((record) => record.record_type === 'TXT' && /^v=spf1\b/i.test(record.value.trim())) ? (
+                      <p role="note" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                        <strong>Finns det redan en SPF-post?</strong> Den är en TXT-post som börjar med <code className="font-mono text-xs">v=spf1</code>. Ett och samma namn får bara ha en
+                        sådan post, annars kan även er vanliga e-post stoppas. Skapa då ingen ny. Lägg i stället till delen som börjar med{' '}
+                        <code className="font-mono text-xs">include:</code> från värdet nedan i den post som finns, före slutet (till exempel <code className="font-mono text-xs">~all</code>).
+                      </p>
+                    ) : null}
                     <div className="mt-2"><CopyDnsRecordsButton records={dnsRecords.map((record) => ({ type: record.record_type, name: record.name, value: record.value, priority: record.priority }))} /></div>
                     <div className="mt-3 overflow-x-auto">
                       <table className="min-w-full text-left text-sm text-slate-800">

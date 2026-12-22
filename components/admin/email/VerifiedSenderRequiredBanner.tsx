@@ -56,7 +56,7 @@ export function VerifiedSenderRequiredNotice({ summary, verificationHref = VERIF
           <ul className="mt-1 list-disc pl-5">
             {summary.notAutoSent.map((item) => (
               <li key={item.id}>
-                {item.emailType || 'Kundmejl'} till {item.recipient}, väntar sedan {swedishDate(item.createdAt)}
+                {item.emailLabel} till {item.recipient}, väntar sedan {swedishDate(item.createdAt)}
               </li>
             ))}
           </ul>

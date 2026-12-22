@@ -33,7 +33,7 @@ beforeEach(() => {
   io.summaries = {
     [A]: { verified: true, waiting: 0, notAutoSent: [], notAutoSentCount: 0 },
     [B]: { verified: false, waiting: 3, notAutoSentCount: 1,
-      notAutoSent: [{ id: 'held-1', emailType: 'contract.confirmation_sent', recipient: 'k•••@example.test', customerId: 'customer-b', createdAt: '2026-11-20T10:00:00.000Z', communicationLogId: 'log-1' }] },
+      notAutoSent: [{ id: 'held-1', emailLabel: 'Avtalsbekräftelse', recipient: 'k•••@example.test', customerId: 'customer-b', createdAt: '2026-11-20T10:00:00.000Z', communicationLogId: 'log-1' }] },
   }
 })
 
@@ -45,7 +45,7 @@ describe('bannern för verifierad avsändare', () => {
     expect(html).toContain('Verifiera avsändardomänen')
     expect(html).toContain('role="alert"')
     expect(html).toContain('1 mejl är äldre än 14 dagar och skickas inte automatiskt')
-    expect(html).toContain('contract.confirmation_sent till k•••@example.test, väntar sedan 2026-11-20')
+    expect(html).toContain('Avtalsbekräftelse till k•••@example.test, väntar sedan 2026-11-20')
     expect(io.reads).toEqual([B])
   })
 
