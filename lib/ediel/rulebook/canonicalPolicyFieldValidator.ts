@@ -354,7 +354,7 @@ export function validateCanonicalPolicyFields(input: {
   const registerIssues = settled(register.issues)
   const registerEvidence=projectProdatRegisterValidation({
     code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una,
-    registerIssues, fieldIssues: settled(issues), handledFields: register.handledFields,
+    registerIssues, fieldIssues: issues, handledFields: register.handledFields,
     completeRuleSelection: input.scope !== 'dependent_only' && canonicalProdat26AFieldRules(input.policy.code)
       .filter(rule => prodatRegisterFieldScope(rule.fieldNumber ?? '') === 'local')
       .every(expected => rules.some(rule => rule.fieldNumber === expected.fieldNumber)),
