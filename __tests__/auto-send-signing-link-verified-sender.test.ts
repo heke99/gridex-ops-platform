@@ -26,12 +26,15 @@ const input = {
   actorCanWriteContracts: true,
 };
 
+const salesChannel = { sales_channel: "telephone_company_initiative", customer_kind: "consumer", call_at: "2026-12-01T09:00:00Z" } as const;
+
 function deps(overrides: Partial<AutoSendSigningLinkDeps> = {}) {
   return {
     loadContract: vi.fn(async () => ({ status: "pending_signature", signed_at: null })),
     loadCustomerEmail: vi.fn(async () => " Kund@Example.se "),
     hasActiveSignatureRequest: vi.fn(async () => false),
     hasValidSigningSite: vi.fn(async () => true),
+    loadSalesChannel: vi.fn(async () => salesChannel),
     send: vi.fn(async () => ({ deliveryStatus: "sent" }) as never),
     logError: vi.fn(),
     ...overrides,

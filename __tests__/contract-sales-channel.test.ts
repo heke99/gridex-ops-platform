@@ -1,6 +1,6 @@
 // N37: the staff form rules, the customer texts of lag 2005:59 2 kap. 3 a and 5 §§, and the fields.
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createElement } from 'react'
+import { createElement, type ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   SalesChannelError, parseSalesChannelForm, salesChannelErrorFrom, salesChannelFormFrom, telephoneSalesNotice, withTelephoneSalesNotice,
@@ -85,7 +85,7 @@ describe('what the customer reads', () => {
   })
 
   const page = (view: Parameters<typeof SigningSalesChannel_>[0]['view'], error?: string) =>
-    renderToStaticMarkup(createElement(SigningSalesChannel_, { view, token: 't', error, children: createElement('button', null, 'Teckna') }))
+    renderToStaticMarkup(SigningSalesChannel_({ view, token: 't', error, children: createElement('button', null, 'Teckna') }) as ReactElement)
   it('the signing page shows the notice, or an unticked required consent box, before the button', () => {
     const phone = page({ status: 'ready', channel: channel({}) })
     expect(phone).toMatch(/sales_channel_notice_version[\s\S]*ogiltigt[\s\S]*Teckna/)

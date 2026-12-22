@@ -14,6 +14,7 @@ const io = vi.hoisted(() => ({
   identityError: null as unknown,
   selects: [] as Array<{ companyId: string; table: string; columns: string; filters: Array<[string, unknown]> }>,
 }))
+vi.mock('@/lib/customer-contracts/salesChannelStore', async () => (await import('./helpers/salesChannelFixture')).salesChannelStoreMock())
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({

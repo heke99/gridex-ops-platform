@@ -21,12 +21,15 @@ const input = {
   actorCanWriteContracts: true,
 };
 
+const salesChannel = { sales_channel: "telephone_company_initiative", customer_kind: "consumer", call_at: "2026-12-01T09:00:00Z" } as const;
+
 function deps(overrides: Partial<AutoSendSigningLinkDeps> = {}) {
   return {
     loadContract: vi.fn(async () => ({ status: "pending_signature", signed_at: null })),
     loadCustomerEmail: vi.fn(async () => " Kund@Example.se "),
     hasActiveSignatureRequest: vi.fn(async () => false),
     hasValidSigningSite: vi.fn(async () => true),
+    loadSalesChannel: vi.fn(async () => salesChannel),
     send: vi.fn(async () => ({ deliveryStatus: "sent" }) as never),
     logError: vi.fn(),
     ...overrides,
@@ -53,8 +56,16 @@ describe("autoSendSigningLinkAfterCreate", () => {
       recipientEmail: "kund@example.se",
       actorUserId: "user-1",
       channel: "internal",
+      salesChannel,
     });
     expect(d.hasActiveSignatureRequest).toHaveBeenCalledWith(input);
+  });
+
+  it("does not send until staff have registered how the contract was sold", async () => {
+    d = deps({ loadSalesChannel: vi.fn(async () => null) });
+    const result = await autoSendSigningLinkAfterCreate(input, d);
+    expect(result).toMatchObject({ status: "needs_review", message: expect.stringContaining("hur det såldes saknas") });
+    expect(d.send).not.toHaveBeenCalled();
   });
 
   it("skips with a manual notice when the customer has no valid email", async () => {

@@ -472,3 +472,30 @@ describe('signing a frozen document', () => {
       .toEqual([{ n: 0 }])
   })
 })
+
+// Last: the migration adds guards that every internal link from then on must pass.
+describe('N37: the real signing commands with the sales-channel guards (20261222930000)', () => {
+  beforeAll(async () => {
+    await db.exec(`create unique index if not exists contracts_company_id on public.customer_contracts(company_id, id);
+      create or replace function public.gridex_contract_actor_has_permission(uuid, uuid, text) returns boolean language sql as $$select true$$;
+      create or replace function public.gridex_customer_withdrawal_right_v1(text, text, date) returns text language sql immutable as
+        $$select case when $1 = 'private' then 'consumer' end$$;`)
+    await db.exec(read('supabase/migrations/20261222930000_contract_sales_channel_registration.sql'))
+  })
+  beforeEach(resetTenants)
+  const register = (channel: string) => rpc('gridex_register_contract_sales_channel_v1', [A, PRIVATE_A.customer, PRIVATE_A.contract, ACTOR, 'signing_link',
+    json({ sales_channel: channel, call_at: '2026-12-01T09:00:00Z' })])
+
+  it.each([['telephone_company_initiative', false], ['off_premises', true]] as const)('%s: refused without the page\'s notice, signed with it, nothing stored in between', async (channel, consent) => {
+    expect(await failure(queued(PRIVATE_A, id('6', 90), null, newToken()))).toBe('sales_channel_required')
+    await register(channel)
+    const token = newToken()
+    await queued(PRIVATE_A, id('6', 91), null, token)
+    expect(await failure(finalize(token, { poa: true, checkboxes: [] }))).toBe('sales_channel_acknowledgement_missing')
+    expect(await requestOf(token)).toMatchObject({ used_at: null })
+    expect(await q('select status, signed_at from public.customer_contracts where id = $1', [PRIVATE_A.contract])).toEqual([{ status: 'pending_signature', signed_at: null }])
+    await rpc('gridex_acknowledge_signing_sales_channel_v1', [token, 'v1', consent])
+    await finalize(token, { poa: true, checkboxes: [] })
+    expect(await q('select status from public.customer_contracts where id = $1', [PRIVATE_A.contract])).toEqual([{ status: 'signed' }])
+  })
+})

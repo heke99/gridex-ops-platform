@@ -40,6 +40,9 @@ const io = vi.hoisted(() => ({
   consentCalls: [] as Array<Record<string, unknown>>,
   revalidated: [] as string[],
   contractReads: [] as Array<Record<string, unknown>>,
+  rows: {} as Record<string, Array<Record<string, unknown>>>,
+  registrations: [] as Array<Record<string, unknown>>,
+  registerError: null as { message: string } | null,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -79,6 +82,23 @@ vi.mock('@/lib/supabase/server', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // N37: company-filtered reads (customer kind, facility id, fullmakt) and the registration command.
+    from(table: string) {
+      const filters: Array<(row: Record<string, unknown>) => boolean> = []
+      const builder = {
+        select: () => builder, order: () => builder, neq: () => builder, not: () => builder,
+        eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return builder },
+        in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return builder },
+        maybeSingle: async () => ({ data: (io.rows[table] ?? []).find((row) => filters.every((filter) => filter(row))) ?? null, error: null }),
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: (io.rows[table] ?? []).filter((row) => filters.every((filter) => filter(row))), error: null }).then(resolve),
+      }
+      return builder
+    },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (io.registerError) return { data: null, error: io.registerError }
+      io.registrations.push({ name, uploadsBefore: io.uploads.length, ...args })
+      return { data: { id: 'registration-1', customer_kind: 'consumer' }, error: null }
+    },
     storage: {
       from: (bucket: string) => ({
         upload: async (path: string, body: Buffer, options: Record<string, unknown>) => {
@@ -147,6 +167,7 @@ function form(input: {
   file?: File | null
   signedDate?: string
   consent?: boolean
+  sales?: Record<string, string>
 } = {}) {
   const data = new FormData()
   data.set('customer_id', input.customerId ?? CUSTOMER_A)
@@ -154,8 +175,14 @@ function form(input: {
   const file = input.file === undefined ? new File([PDF_BYTES], 'Signerat avtal.pdf', { type: 'application/pdf' }) : input.file
   if (file) data.set('signed_agreement_file', file)
   data.set('signed_date', input.signedDate ?? '2026-12-18')
+  for (const [name, value] of Object.entries(input.sales ?? { sales_channel: 'company_premises' })) data.set(name, value)
   if (input.consent) data.set('dynamic_price_consent', 'yes')
   return data
+}
+
+function poa(overrides: Record<string, unknown>) {
+  return { status: 'signed', signed_at: '2026-12-01T10:00:00Z', valid_from: '2026-12-01', valid_to: null, revoked_at: null, site_id: null, customer_site_id: null,
+    metering_point_id: null, signed_scope_snapshot: ['supplier_switch', 'facility_information_lookup'], ...overrides }
 }
 
 const upload = (data: FormData) => uploadSignedAgreementForContractAction({ status: 'idle' }, data)
@@ -168,6 +195,12 @@ beforeEach(() => {
   ]
   io.customerCompany = { [CUSTOMER_A]: COMPANY_A, [CUSTOMER_B]: COMPANY_B }
   io.staffCompanies = [COMPANY_A]
+  io.registrations = []; io.registerError = null
+  io.rows = {
+    customers: [{ id: CUSTOMER_A, company_id: COMPANY_A, customer_type: 'private', org_number: null }, { id: CUSTOMER_B, company_id: COMPANY_B, customer_type: 'private', org_number: null }],
+    customer_sites: [{ id: SITE_A, company_id: COMPANY_A, customer_id: CUSTOMER_A, facility_id: '735999000000000017' }],
+    powers_of_attorney: [poa({ id: 'poa-b', company_id: COMPANY_B, customer_id: CUSTOMER_B })],
+  }
   io.uploads = []; io.saved = []; io.saveError = null; io.audits = []; io.copies = []
   io.copyResult = { ok: true, status: 'queued', recipient: 'kund@example.test', documentSha256: PDF_SHA, communicationLogId: 'log-1' }
   io.consentRequired = false; io.consentCalls = []; io.revalidated = []; io.contractReads = []
@@ -326,6 +359,48 @@ describe('customer card: signed PDF for an existing unsigned contract (plan §11
   })
 })
 
+describe('N37: how the contract was sold, and the fullmakt for a missing facility id', () => {
+  const PHONE = { sales_channel: 'telephone_company_initiative', sales_call_at: '2026-12-16T10:00', sales_offer_sent_at: '2026-12-17T09:00', sales_offer_sent_method: 'email',
+    sales_invalidity_notice: 'yes', sales_withdrawal_information: 'yes' }
+
+  it('registers the evidence, bound to the company and contract, before the PDF is stored', async () => {
+    expect((await upload(form({ sales: PHONE }))).status).toBe('imported')
+    expect(io.registrations).toMatchObject([{
+      name: 'gridex_register_contract_sales_channel_v1', uploadsBefore: 0, p_company_id: COMPANY_A, p_customer_id: CUSTOMER_A, p_contract_id: CONTRACT_A,
+      p_actor_user_id: 'staff-a', p_method: 'uploaded_agreement',
+      p_registration: { sales_channel: 'telephone_company_initiative', offer_sent_method: 'email', customer_signed_on: '2026-12-18' },
+    }])
+  })
+
+  it.each([
+    ['no channel', {}, 'sales_channel'],
+    ['signed before the written offer', { ...PHONE, sales_offer_sent_at: '2026-12-19T09:00' }, 'sales_offer_sent_at'],
+    ['no paper or consent at the customer', { sales_channel: 'off_premises', sales_withdrawal_information: 'yes' }, 'sales_information_form'],
+  ])('refuses %s: nothing is registered or stored, and the refusal is audited', async (_name, sales, refusedField) => {
+    expect(await upload(form({ sales }))).toMatchObject({ status: 'refused', field: refusedField })
+    expect(io.registrations).toEqual([]); expect(io.uploads).toEqual([]); expect(io.saved).toEqual([])
+    expect(io.audits).toMatchObject([{ action: 'customer_contract.signed_agreement_upload_refused', companyId: COMPANY_A }])
+  })
+
+  it('shows the text of a refusal from the database', async () => {
+    io.registerError = { message: 'sales_channel_signed_before_offer' }
+    expect(await upload(form({ sales: PHONE }))).toMatchObject({ status: 'refused', message: expect.stringContaining('Avtalet är då ogiltigt') })
+    expect(io.uploads).toEqual([])
+  })
+
+  it('needs a fullmakt only when the facility id is missing, and only the customer\'s own valid one counts', async () => {
+    io.rows.customer_sites[0].facility_id = null
+    for (const rows of [[], [poa({ company_id: COMPANY_B, customer_id: CUSTOMER_A })], [poa({ company_id: COMPANY_A, customer_id: CUSTOMER_A, valid_to: '2026-12-02' })],
+      [poa({ company_id: COMPANY_A, customer_id: CUSTOMER_A, revoked_at: '2026-12-02T10:00:00Z' })], [poa({ company_id: COMPANY_A, customer_id: CUSTOMER_A, signed_scope_snapshot: ['move_out'] })]]) {
+      io.rows.powers_of_attorney = rows
+      expect(await upload(form())).toMatchObject({ status: 'refused', message: expect.stringContaining('fullmakt') })
+    }
+    expect(io.uploads).toEqual([])
+    io.rows.powers_of_attorney = [poa({ company_id: COMPANY_A, customer_id: CUSTOMER_A })]
+    expect((await upload(form())).status).toBe('imported')
+  })
+})
+
 describe('object keys of the signed-agreement import', () => {
   it('the contract-create channel keeps its earlier key and return value', async () => {
     const result = await importSignedAgreementForContract({
@@ -371,7 +446,11 @@ describe('the customer card panel lists only the customer\'s own unsigned contra
     expect(html).toContain('Registrera signerat avtal')
     expect(html).toContain(`value="${CONTRACT_A}"`)
     expect(html).toContain('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
-    expect(html).not.toContain(CONTRACT_A_SIGNED)
+    expect(html).not.toContain(`value="${CONTRACT_A_SIGNED}"`)
+    // N37: the earlier signed contract is shown as missing its sales channel, unchanged.
+    expect(html).toContain('Uppgift om hur avtalet såldes saknas.')
+    expect(html).toContain(`href="/admin/customers/${CUSTOMER_A}/contracts/${CONTRACT_A_SIGNED}/signature"`)
+    expect(html.match(/name="sales_channel"/g)).toHaveLength(4)
     expect(html).not.toContain(CONTRACT_B)
     expect(html).toContain('name="signed_agreement_file"')
     // Two contracts: nothing is preselected, so no consent box until one is chosen.

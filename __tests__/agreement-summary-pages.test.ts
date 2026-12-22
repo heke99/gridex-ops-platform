@@ -9,6 +9,7 @@ const COMPANY = 'aa000000-0000-4000-8000-000000000001'
 const CUSTOMER = 'aa000000-0000-4000-8000-000000000002'
 const CONTRACT = 'aa000000-0000-4000-8000-000000000003'
 
+vi.mock('@/lib/customer-contracts/salesChannelStore', async () => (await import('./helpers/salesChannelFixture')).salesChannelStoreMock())
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: async () => undefined }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({

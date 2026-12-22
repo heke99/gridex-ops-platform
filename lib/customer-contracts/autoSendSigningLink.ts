@@ -93,7 +93,7 @@ export type AutoSendSigningLinkDeps = {
   hasActiveSignatureRequest: (input: { companyId: string; contractId: string }) => Promise<boolean>;
   hasValidSigningSite?: typeof contractHasValidSigningSite;
   /** N37: the registered sales channel; a staff link is not sent without it. */
-  loadSalesChannel: (input: { companyId: string; customerId: string; contractId: string }) => Promise<SigningSalesChannel | null>;
+  loadSalesChannel?: (input: { companyId: string; customerId: string; contractId: string }) => Promise<SigningSalesChannel | null>;
   send: typeof sendOnlineContractSignatureRequest;
   logError: (message: string, details: Record<string, unknown>) => void;
 };
@@ -181,7 +181,7 @@ export async function autoSendSigningLinkAfterCreate(
       return { status: "skipped", reason: "active_request_exists", message: null };
     }
 
-    const salesChannel = await d.loadSalesChannel(input);
+    const salesChannel = await (d.loadSalesChannel ?? loadSigningLinkSalesChannel)(input);
     if (!salesChannel) return { status: 'needs_review', email, message: SIGNING_LINK_SALES_CHANNEL_REQUIRED_MESSAGE };
 
     const delivery = await d.send({

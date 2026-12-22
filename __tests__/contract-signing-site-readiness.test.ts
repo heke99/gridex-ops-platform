@@ -4,10 +4,10 @@ import type {CustomerContractRow} from '@/lib/customer-contracts/types'
 import {hasPermissionRequirement, type PermissionRequirement} from '@/lib/admin/accessModel'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 type Row=Record<string,unknown>
-const io=vi.hoisted(()=>({tables:{} as Record<string,Row[]>,sent:[] as Row[],updateError:null as unknown,updateCalls:0,platform:false,permissions:[] as string[]}))
+const io=vi.hoisted(()=>({tables:{} as Record<string,Row[]>,sent:[] as Row[],registered:[] as Row[],updateError:null as unknown,updateCalls:0,platform:false,permissions:[] as string[]}))
 function query(table:string){
   const filters:Array<(r:Row)=>boolean>=[];let one=false
-  const q={select:()=>q,eq:(k:string,v:unknown)=>{filters.push(r=>r[k]===v);return q},
+  const q={select:()=>q,in:(k:string,v:unknown[])=>{filters.push(r=>v.includes(r[k]));return q},order:()=>q,eq:(k:string,v:unknown)=>{filters.push(r=>r[k]===v);return q},
     is:(k:string,v:unknown)=>{filters.push(r=>(r[k]??null)===v);return q},gt:()=>q,limit:()=>q,
     maybeSingle:()=>{one=true;return q},single:()=>{one=true;return q},
     then:(resolve:(v:unknown)=>unknown,reject:(e:unknown)=>unknown)=>{
@@ -24,7 +24,7 @@ vi.mock('@/lib/admin/guards',()=>({requireAdminActionAccess:async(required: stri
 }}))
 vi.mock('@/lib/tenant/entityGuards',()=>({loadCustomerTenantContext:async()=>({companyId:'company-a'}),assertContractTenant:async()=>undefined}))
 vi.mock('@/lib/customer-contracts/db',()=>({getCustomerContractById:async()=>null}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(t:string)=>query(t)}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(t:string)=>query(t),rpc:async(name:string,args:Row)=>{io.registered.push({name,...args});return{data:{id:'registration-a',customer_kind:'consumer'},error:null}}}}))
 vi.mock('next/link',()=>({default:'a'}))
 vi.mock('@/components/admin/customers/contracts/actions',()=>({createContractAction:async()=>undefined,createContractFromOfferAction:async()=>undefined,logContractEventAction:async()=>undefined,updateContractAction:async()=>{io.updateCalls++;if(io.updateError)throw io.updateError}}))
 vi.mock('@/lib/customer-contracts/onlineSigning',()=>({sendOnlineContractSignatureRequest:async(input:Row)=>{io.sent.push(input);return{deliveryStatus:'sent'}}}))
@@ -38,13 +38,14 @@ function signatureForm() {
   const form=new FormData()
   form.set('customer_id','customer-a');form.set('contract_id','contract-a')
   form.set('signature_command_id',commandId)
+  form.set('sales_channel','telephone_company_initiative');form.set('sales_call_at','2026-12-01T10:00')
   return form
 }
 beforeEach(()=>{
   vi.stubGlobal('React',React)
-  io.sent=[];io.updateError=null;io.updateCalls=0;io.platform=false;io.permissions=['contracts.write','contracts.create']
+  io.sent=[];io.registered=[];io.updateError=null;io.updateCalls=0;io.platform=false;io.permissions=['contracts.write','contracts.create']
   io.tables={companies:[{id:'company-a',is_active:true,lifecycle_status:'active',suspended_at:null}],customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',customer_site_id:'site-a',site_id:'site-a',status:'pending_signature',signed_at:null}],
-    customer_sites:[{id:'site-a',company_id:'company-a',customer_id:'customer-a'}],customers:[{id:'customer-a',company_id:'company-a',email:'signer@example.invalid'}],customer_contract_signature_requests:[]}
+    customer_sites:[{id:'site-a',company_id:'company-a',customer_id:'customer-a'}],customers:[{id:'customer-a',company_id:'company-a',email:'signer@example.invalid',customer_type:'private',org_number:null}],customer_contract_sales_channels:[{company_id:'company-a',customer_contract_id:'contract-a',method:'signing_link',sales_channel:'company_premises',customer_kind:'consumer',call_at:null}],customer_contract_signature_requests:[]}
 })
 afterEach(()=>{vi.unstubAllGlobals()})
 describe('ordinary OPS signature sends require the contract exact site',()=>{
@@ -103,6 +104,17 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
     await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*sent=1/)
     expect(io.sent).toHaveLength(1)
     expect(io.sent[0]).toMatchObject({command:{id:commandId,expectedRequestId}})
+  })
+  it('N37: registers how the contract was sold before the link and passes it to the invitation',async()=>{
+    await expect(sendContractSignatureLinkAction(signatureForm())).rejects.toThrow(/REDIRECT:.*sent=1/)
+    expect(io.registered).toMatchObject([{name:'gridex_register_contract_sales_channel_v1',p_company_id:'company-a',p_customer_id:'customer-a',p_contract_id:'contract-a',
+      p_actor_user_id:'staff-a',p_method:'signing_link',p_registration:{sales_channel:'telephone_company_initiative',call_at:'2026-12-01T09:00:00.000Z'}}])
+    expect(io.sent[0]).toMatchObject({salesChannel:{sales_channel:'telephone_company_initiative',customer_kind:'consumer',call_at:'2026-12-01T09:00:00.000Z'}})
+  })
+  it.each([['sales_channel','hur%20avtalet%20s%C3%A5ldes'],['sales_call_at','n%C3%A4r%20bolaget%20ringde']])('N37: sends nothing without %s',async(name,text)=>{
+    const f=signatureForm();f.delete(name)
+    await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(new RegExp(`REDIRECT:.*error=.*${text}`))
+    expect(io.registered).toHaveLength(0);expect(io.sent).toHaveLength(0)
   })
   it('passes the staff fullmakt validity choice from the send form to the signing request',async()=>{
     const f=signatureForm()

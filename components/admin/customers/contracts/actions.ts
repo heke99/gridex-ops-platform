@@ -471,7 +471,7 @@ export async function createContractFromOfferAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
-  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, method: signingChoice.method, signedOn: signingChoice.signedDate })
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
   if (salesProblem) return salesProblem
 
   const startsAt = parseStringOrNull(formData.get('starts_at'))
@@ -871,7 +871,7 @@ export async function createContractAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
-  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, method: signingChoice.method, signedOn: signingChoice.signedDate })
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
   if (salesProblem) return salesProblem
 
   const contractType = parseContractType(formData.get('contract_type'))

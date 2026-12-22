@@ -65,15 +65,16 @@ export async function registerSalesChannelFromForm(form: SalesChannelForm, input
  */
 export async function salesChannelFormProblem(form: SalesChannelForm, input: {
   companyId: string; customerId: string; siteId: string | null
-  method: 'uploaded_signed' | 'send_for_signing' | 'draft'; signedOn: string | null
+  choice: { importSignedAgreement: boolean; sendSigningLink: boolean; signedDate: string | null }
 }): Promise<{ status: 'invalid'; message: string; field: string } | null> {
-  if (input.method === 'draft') return null
+  const { importSignedAgreement, sendSigningLink, signedDate } = input.choice
+  if (!importSignedAgreement && !sendSigningLink) return null
   try {
     parseSalesChannelForm(form, {
-      method: input.method === 'uploaded_signed' ? 'uploaded_agreement' : 'signing_link',
-      customerKind: await readSalesChannelCustomerKind(input.companyId, input.customerId), signedOn: input.signedOn,
+      method: importSignedAgreement ? 'uploaded_agreement' : 'signing_link',
+      customerKind: await readSalesChannelCustomerKind(input.companyId, input.customerId), signedOn: signedDate,
     })
-    if (input.method === 'uploaded_signed' && !await facilityIdKnownOrPoaCovers(input)) {
+    if (importSignedAgreement && !await facilityIdKnownOrPoaCovers(input)) {
       return { status: 'invalid', message: FACILITY_ID_OR_POA_REQUIRED_MESSAGE, field: 'site_id' }
     }
     return null
