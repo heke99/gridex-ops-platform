@@ -76,7 +76,7 @@ describe('the statutory agreement summary', () => {
   it('shows discounts and one-off amounts, also those stored only on the contract', () => {
     const summary = buildAgreementSummary(summaryInput({ contract: { startFeeSek: 80 }, pricingSnapshot: { vat_rate: 0.25, price_components: [...PRICE_ROWS,
       { component_code: 'campaign_discount', component_type: 'campaign_discount', name: 'Kampanjrabatt', amount: 32, unit: 'sek_month', calculation_type: 'discount_fixed', metadata: { duration_months: 12 } }] } }))
-    expect(item(summary, 'Rabatter och engångsbelopp')).toBe('Kampanjrabatt: 40 kr/mån inkl. moms i 12 månader räknat från den månad leveransen startar, därefter ordinarie pris\nStartavgift: 100 kr/avtal inkl. moms')
+    expect(item(summary, 'Rabatter och engångsbelopp')).toBe('Kampanjrabatt: 40 kr/mån inkl. moms i 12 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt\nStartavgift: 100 kr/avtal inkl. moms')
     expect(item(summary, 'Prisets delar')).not.toContain('Kampanjrabatt')
   })
 
