@@ -1,5 +1,5 @@
 // masterplan: AT-Z04A-SUPPLIER
-// r4456: GR.11, R5.22
+// r4456: GR.11, R5.22, NY.19, NY.35
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.

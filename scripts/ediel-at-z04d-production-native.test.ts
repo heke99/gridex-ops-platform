@@ -1,4 +1,5 @@
 // masterplan: AT-Z04D-SUPPLIER
+// r4456: NY.60
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.
