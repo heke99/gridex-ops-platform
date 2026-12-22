@@ -49,8 +49,8 @@ describe('recoverable contract fee save with existing authorized business comman
   expect(await saveContractWithFeedbackAction(f)).toMatchObject({status:'invalid',field:'invoice_fee_sek',message:expect.stringMatching(/avgift för fakturan/)});expect(io.rpcCalls).toHaveLength(0);expect(io.calls).toBe(0)
  })
  it('returns the production-observed expected validation and never retries the write',async()=>{
-  io.error=Error('Ange orsak när katalogpriser ändras.')
-  expect(await saveContractWithFeedbackAction(form())).toEqual({status:'invalid',field:'override_reason',message:'Ange orsak när katalogpriser ändras.'});expect(io.calls).toBe(1)
+  io.error=Error('Ange orsak när pris eller villkor ändras.')
+  expect(await saveContractWithFeedbackAction(form())).toEqual({status:'invalid',field:'override_reason',message:'Ange orsak när pris eller villkor ändras.'});expect(io.calls).toBe(1)
  })
  it.each(['variable_fee_ore_per_kwh','invoice_fee_sek','monthly_fee_sek','start_fee_sek','admin_fee_sek','break_fee_sek','green_fee_value','discount_value'])('blocks changed %s for bound pricing before mutation',async(field)=>{
   io.row.status='signed';io.row.contract_price_snapshot_id='snapshot-a';const f=form();f.set(field,'12,50');f.set('override_reason','A reason cannot rewrite a sealed price')

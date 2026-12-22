@@ -1,6 +1,7 @@
 // Server-side commercial sanity checks shared by the contract forms and the
 // admin customer intake. Messages are Swedish and keyed by intake field name.
 
+import { offerNoticeDays } from '@/lib/contracts/offerNotice'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 
 export type ContractPricingField =
@@ -27,6 +28,12 @@ export type CatalogPrices = {
   discount_unit?: string | null
   discount_months?: number | null
   optional_fee_lines?: unknown[] | null
+  default_binding_months?: number | null
+  default_notice_months?: number | null
+  /** Holds the notice period in days when the offer states it that way. */
+  commercial_snapshot?: unknown
+  automatic_renewal?: boolean | null
+  automatic_renewal_term_months?: number | null
 }
 
 export type SubmittedPrices = {
@@ -45,6 +52,14 @@ export type SubmittedPrices = {
   discountMonths?: number | null
   /** Left out or empty: the catalog's add-ons are used unchanged. */
   optionalFeeLines?: unknown[] | null
+  bindingMonths?: number | null
+  noticeMonths?: number | null
+  noticeDays?: number | null
+  /** Left out: the form has no choice for it and the offer's own rule is used. */
+  autoRenewEnabled?: boolean
+  autoRenewTermMonths?: number | null
+  /** A last day that staff have entered. An offer never states one. */
+  endsAt?: string | null
 }
 
 const SPOT_CONTRACT_TYPES = new Set(['variable_hourly', 'variable_monthly', 'variable_quarterly'])
@@ -70,13 +85,31 @@ function textChanged(next: string | null | undefined, current: string | null | u
   return Boolean(value) && value !== ((current ?? '').trim() || empty)
 }
 
+/** Binding, notice and renewal that differ from the offer. Zero and nothing stated are the same term. */
+function termsOverridden(catalog: CatalogPrices, submitted: SubmittedPrices): boolean {
+  const differs = (next: number | null | undefined, current: number | null | undefined) => present(next) && next !== (current ?? 0)
+  const offerDays = offerNoticeDays(catalog as Parameters<typeof offerNoticeDays>[0])
+  const offerMonths = offerDays === null ? catalog.default_notice_months : 0
+  if (differs(submitted.bindingMonths, catalog.default_binding_months)) return true
+  if (present(submitted.noticeDays)) {
+    if (offerDays === null ? submitted.noticeDays !== 0 || (offerMonths ?? 0) !== 0 : submitted.noticeDays !== offerDays) return true
+  } else if (differs(submitted.noticeMonths, offerMonths)) return true
+  if (submitted.autoRenewEnabled !== undefined) {
+    if (submitted.autoRenewEnabled !== (catalog.automatic_renewal === true)) return true
+    if (submitted.autoRenewEnabled && differs(submitted.autoRenewTermMonths, catalog.automatic_renewal_term_months ?? catalog.default_binding_months)) return true
+  }
+  return Boolean(submitted.endsAt?.trim())
+}
+
 /**
- * True when a submitted price differs from the catalog value it replaces
- * (AVT-012: every price field and the add-ons). A field that was not submitted
- * keeps the catalog price and is no change.
+ * True when a submitted price or term differs from the catalog value it replaces
+ * (AVT-012: every price field and the add-ons; binding, notice and renewal are
+ * terms of the same offer). A field that was not submitted keeps the catalog
+ * value and is no change.
  */
 export function catalogPricesOverridden(catalog: CatalogPrices | null | undefined, submitted: SubmittedPrices): boolean {
   if (!catalog) return false
+  if (termsOverridden(catalog, submitted)) return true
   const pairs: Array<[number | null | undefined, number | null | undefined]> = [
     [submitted.fixedPriceOrePerKwh, catalog.fixed_price_ore_per_kwh],
     [submitted.spotMarkupOrePerKwh, catalog.spot_markup_ore_per_kwh],
@@ -129,7 +162,7 @@ export function validateContractPricing(input: {
     }
   }
   if (input.catalogOverridden && !(input.overrideReason ?? '').trim()) {
-    errors.overrideReason = 'Ange orsak när katalogpriser ändras.'
+    errors.overrideReason = 'Ange orsak när pris eller villkor ändras.'
   }
   const start = dateOnly(input.startsAt)
   const end = dateOnly(input.endsAt)

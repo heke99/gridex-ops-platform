@@ -97,7 +97,7 @@ const REFUSALS: Record<string, Entry> = {
   },
   unsigned_contract_edit_notice_days_invalid: 'Uppsägningstiden i dagar är ogiltig. Ange ett helt antal dagar.',
   unsigned_contract_edit_notice_units_conflict: 'Ange uppsägningstiden antingen i dagar eller i månader, inte båda.',
-  contract_own_price_permission_denied: 'Avtalet har ett eget pris. Bara den som får skapa avtal med eget pris kan skicka eller registrera det. Be bolagets administratör, eller välj ett publicerat erbjudande.',
+  contract_own_price_permission_denied: 'Avtalet har ett eget pris eller egna villkor. Bara den som får skapa sådana avtal kan skicka eller registrera det. Be bolagets administratör, eller välj ett publicerat erbjudande.',
   contract_permission_denied: 'Du saknar behörighet att ändra avtalet. Be bolagets administratör om behörigheten att skriva avtal.',
 
   // The new price after a notice about changed terms

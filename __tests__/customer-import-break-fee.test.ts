@@ -79,7 +79,7 @@ describe('the break fee in the bulk import', () => {
     io.offer = { contract_type: 'fixed', default_binding_months: 12 }
     await run('break_fee_sek', '500')
     expect(io.onboard).not.toHaveBeenCalled()
-    expect(JSON.stringify(io.inserted)).toMatch(/Ange orsak när katalogpriser ändras/)
+    expect(JSON.stringify(io.inserted)).toMatch(/Ange orsak när pris eller villkor ändras/)
   })
 
   it.each<[string, Record<string, unknown>, string, string, number | null]>([
@@ -92,5 +92,18 @@ describe('the break fee in the bulk import', () => {
     await run(header, value)
     expect(io.onboard).toHaveBeenCalledOnce()
     expect((io.onboard.mock.calls[0][0] as { contract: Record<string, unknown> }).contract.break_fee_sek).toBe(expected)
+  })
+
+  it.each([['binding_months', '36'], ['notice_months', '3'], ['notice_days', '14']])('asks for a reason when %s differs from the offer, also in the import', async (header, value) => {
+    io.offer = { default_binding_months: 12, default_notice_months: 1 }
+    await run(header, value)
+    expect(io.onboard).not.toHaveBeenCalled()
+    expect(JSON.stringify(io.inserted)).toMatch(/Ange orsak när pris eller villkor ändras/)
+  })
+
+  it('takes the terms of the offer as no change', async () => {
+    io.offer = { default_binding_months: 12, default_notice_months: 1 }
+    await run('binding_months;notice_months', '12;1')
+    expect(contractSent().contract).toMatchObject({ source_type: 'catalog', binding_months: 12, notice_months: 1 })
   })
 })

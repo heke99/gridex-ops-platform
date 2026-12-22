@@ -1219,19 +1219,19 @@ export function CreateFromOfferForm({
         <TerminationFields />
 
         <AutoRenewFields
-          autoRenewEnabled={Boolean((offer.default_binding_months ?? 0) > 0)}
-          autoRenewTermMonths={offer.default_binding_months}
+          autoRenewEnabled={offer.automatic_renewal === true}
+          autoRenewTermMonths={offer.automatic_renewal === true ? offer.automatic_renewal_term_months ?? offer.default_binding_months : null}
         />
 
         <SectionCard
           title="Kommentar"
-          description="Frivillig kommentar om varför denna avtalsmall valdes för kunden."
+          description="Frivillig när avtalet följer mallen. Skriv orsaken om du anger ett slutdatum eller ändrar förlängningen; det kräver behörighet att skapa avtal med egna villkor."
         >
           <textarea
             name="override_reason"
             aria-label="Kommentar"
             rows={3}
-            placeholder="Frivillig kommentar om varför denna avtalsmall valdes för kunden"
+            placeholder="Ex. Slutdatum enligt överenskommelse med kunden"
             className={inputClassName()}
           />
         </SectionCard>

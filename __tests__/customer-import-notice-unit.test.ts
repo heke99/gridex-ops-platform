@@ -166,7 +166,7 @@ describe('reading the unit', () => {
 
 describe('import commands', () => {
   it('a header naming both units reaches the contract or the review queue, never neither', async () => {
-    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid (mån/dagar)', '30 dagar'))
+    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid (mån/dagar);override_reason', '30 dagar;Överenskommet'))
     expect(contractSent().contract).toMatchObject({ notice_days: 30, notice_months: null })
     io.onboard.mockClear()
     expect(await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid (mån/dagar)', '30')))
@@ -175,10 +175,10 @@ describe('import commands', () => {
   })
 
   it('days reach the contract as days, months as months', async () => {
-    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '30 dagar'))
+    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid;override_reason', '30 dagar;Överenskommet'))
     expect(contractSent()).toMatchObject({ company_id: A, contract: { contract_offer_id: OFFER_A, notice_days: 30, notice_months: null } })
     io.onboard.mockClear()
-    await commitCustomerImportAction(initialCustomerImportActionState, form('notice_months', '3'))
+    await commitCustomerImportAction(initialCustomerImportActionState, form('notice_months;override_reason', '3;Överenskommet'))
     expect(contractSent().contract).toMatchObject({ notice_months: 3 })
     expect(contractSent().contract).not.toHaveProperty('notice_days')
   })
@@ -210,7 +210,7 @@ describe('import commands', () => {
 
   it('company B imports with its own offer and never with company A\'s', async () => {
     io.companyId = B
-    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '14 dagar', OFFER_B))
+    await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid;override_reason', '14 dagar;Överenskommet', OFFER_B))
     expect(contractSent()).toMatchObject({ company_id: B, contract: { contract_offer_id: OFFER_B, notice_days: 14 } })
     io.onboard.mockClear()
     const foreign = await commitCustomerImportAction(initialCustomerImportActionState, form('Uppsägningstid', '14 dagar', OFFER_A))

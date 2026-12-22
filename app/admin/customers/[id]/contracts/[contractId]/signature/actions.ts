@@ -118,7 +118,7 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     return {status: 'saved'}
   } catch (error) {
     unstable_rethrow(error)
-    if (error instanceof Error && ['Ange orsak när katalogpriser ändras.', 'Ange orsak när katalogpriser ändras. Slutdatum kan inte vara före startdatum.'].includes(error.message)) {
+    if (error instanceof Error && ['Ange orsak när pris eller villkor ändras.', 'Ange orsak när pris eller villkor ändras. Slutdatum kan inte vara före startdatum.'].includes(error.message)) {
       return {status: 'invalid', field: 'override_reason', message: error.message}
     }
     if (error instanceof Error && ['Moms måste ligga mellan 0 och 100 procent.', 'Moms för nya konsumtionspriser måste vara 25 procent.'].includes(error.message)) {

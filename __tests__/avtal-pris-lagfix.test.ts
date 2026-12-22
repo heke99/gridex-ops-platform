@@ -121,6 +121,17 @@ describe('N24/AVT-012: alla prisfält jämförs', () => {
     {}, { startFeeSek: 100, adminFeeSek: null, greenFeeMode: 'sek_month', discountUnit: 'ore_per_kwh' }, { optionalFeeLines: [] },
     { optionalFeeLines: [{ label: 'Elbil', value: '20', unit: 'sek_month' }] },
   ])('%j är samma pris', (submitted) => expect(catalogPricesOverridden(catalog, submitted)).toBe(false))
+
+  const terms = { default_binding_months: 12, default_notice_months: 1, automatic_renewal: true, automatic_renewal_term_months: 6 }
+  const inDays = { default_notice_months: null, commercial_snapshot: { notice_days: 30 } }
+  it.each([
+    [terms, { bindingMonths: 36 }], [terms, { bindingMonths: 0 }], [terms, { noticeMonths: 3 }], [terms, { noticeDays: 30 }], [inDays, { noticeDays: 14 }], [{}, { bindingMonths: 12 }],
+    [terms, { autoRenewEnabled: false }], [terms, { autoRenewEnabled: true, autoRenewTermMonths: 12 }], [{}, { autoRenewEnabled: true }], [terms, { endsAt: '2028-01-01' }],
+  ])('villkor %j → %j är en avvikelse', (offer, submitted) => expect(catalogPricesOverridden(offer, submitted)).toBe(true))
+  it.each([
+    [terms, { bindingMonths: 12, noticeMonths: 1 }], [terms, { bindingMonths: null, noticeMonths: null, noticeDays: null }], [inDays, { noticeDays: 30, noticeMonths: null }], [inDays, { noticeMonths: 0 }], [{}, { bindingMonths: 0, noticeMonths: 0 }],
+    [terms, { autoRenewEnabled: true, autoRenewTermMonths: 6 }], [terms, { autoRenewEnabled: true, autoRenewTermMonths: null }], [{}, { autoRenewEnabled: false, autoRenewTermMonths: 12, endsAt: '' }],
+  ])('villkor %j → %j är oförändrat', (offer, submitted) => expect(catalogPricesOverridden(offer, submitted)).toBe(false))
 })
 
 describe('N25/AVT-056: rabatt i månader kräver en startdag', () => {
