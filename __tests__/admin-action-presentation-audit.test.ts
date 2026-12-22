@@ -516,7 +516,7 @@ it('offers release and cancellation only for a row the invoice partner did not a
   permissions = ['partner_exports.write', 'partner_exports.read']
   records.exports[0].status = 'failed'
   expect(await render('partner-exports')).not.toContain('Makulera raden')
-  records.billing_export_run_items = [{ partner_export_id: 'export-a', partner_result_type: 'rejected' }]
+  records.billing_export_run_items = [{ partner_export_id: 'export-a', partner_result_type: 'rejected', status: 'ready_for_retry' }]
   const html = await render('partner-exports')
   expect(html).toContain('Släpp för ny sändning')
   expect(html).toContain('Makulera raden')
@@ -524,7 +524,14 @@ it('offers release and cancellation only for a row the invoice partner did not a
   const unanswered = await render('partner-exports')
   expect(unanswered).not.toContain('Släpp för ny sändning')
   expect(unanswered).toMatch(/<input[^>]*name="partner_checked"[^>]*required|<input[^>]*required[^>]*name="partner_checked"/)
-  expect(await render('partner-exports', { decision: 'cancel' })).toMatch(/role="status"[^>]*>Raden är makulerad/)
+  // A row the queue stopped after it was queued can only be cancelled, whatever the partner answered before.
+  Object.assign(records.billing_export_run_items[0], { partner_result_type: 'rejected', status: 'blocked' })
+  const stopped = await render('partner-exports')
+  expect(stopped).not.toContain('Släpp för ny sändning')
+  expect(stopped).toMatch(/<input[^>]*name="partner_checked"[^>]*required|<input[^>]*required[^>]*name="partner_checked"/)
+  // The row key is taken, so a new export run for the month cannot carry the same underlay.
+  expect(stopped).toContain('En ny exportkörning för samma månad kan inte ta med underlaget.')
+  expect(await render('partner-exports', { decision: 'cancel' })).toMatch(/role="status"[^>]*>Raden är makulerad och skickas inte\. En ny exportkörning för samma månad kan inte ta med underlaget\.</)
   expect(await render('partner-exports', { decision: 'constructor' })).not.toContain('role="status"')
   permissions = ['partner_exports.read']
   expect(await render('partner-exports')).not.toContain('Makulera raden')

@@ -7,7 +7,8 @@ export const REJECTED_EXPORT_SAVED: readonly string[] = ['release', 'cancel']
 /** Sidan visar bara dessa besked; adressfältet bär koden, aldrig texten. */
 export const REJECTED_EXPORT_MESSAGES: Readonly<Record<string, string>> = {
   release: 'Raden är släppt och skickas i nästa sändning av körningen.',
-  cancel: 'Raden är makulerad och skickas inte. Underlaget kan faktureras på nytt.',
+  // Radnyckeln är fortsatt upptagen (lib/billing/exportCenter.ts), så samma underlag går inte in i en ny körning för månaden.
+  cancel: 'Raden är makulerad och skickas inte. En ny exportkörning för samma månad kan inte ta med underlaget.',
   rejected_export_invalid: 'Ange en motivering på minst fem tecken.',
   rejected_export_forbidden: 'Du saknar behörighet att hantera partnerexporter i bolaget.',
   rejected_export_not_found: 'Exporten hittades inte i bolaget.',
@@ -22,7 +23,7 @@ export class RejectedExportRefused extends Error {
   constructor(readonly code: string) { super(REJECTED_EXPORT_MESSAGES[code]) }
 }
 
-/** Släpper en avvisad rad för ny sändning eller makulerar den. Databasen prövar behörighet, bolag, leverans och
+/** Släpper en avvisad rad för ny sändning, eller makulerar en avvisad, osäker eller stoppad rad. Databasen prövar behörighet, bolag, leverans och
  * rättelse och skriver revisionsraden i samma transaktion. */
 export async function settleRejectedPartnerExport(input: {
   companyId: string; exportId: string; actorUserId: string; action: RejectedExportAction; reason: string; partnerChecked: boolean

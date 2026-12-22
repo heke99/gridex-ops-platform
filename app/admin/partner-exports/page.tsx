@@ -27,14 +27,14 @@ type PageProps = {
 const REASON = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm'
 const DECIDE = 'mt-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50'
 
-/** En rad som fakturapartnern inte har tagit emot: ett avslag släpps eller makuleras av en person. */
+/** En rad utan kvitto från fakturapartnern: ett avslag släpps eller makuleras av en person, en osäker eller stoppad rad bara makuleras. */
 function RejectedExportDecision({ exportId, rejected }: { exportId: string; rejected: boolean }) {
   const reason = <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
     <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={REASON} />
   </label>
   return (
     <details className="min-w-0 rounded-xl border border-amber-200 p-3">
-      <summary className="cursor-pointer font-semibold text-slate-800">{rejected ? 'Avvisad av fakturapartnern – släpp eller makulera' : 'Ej mottagen av fakturapartnern – makulera'}</summary>
+      <summary className="cursor-pointer font-semibold text-slate-800">{rejected ? 'Avvisad av fakturapartnern – släpp eller makulera' : 'Inget kvitto från fakturapartnern – makulera'}</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {rejected ? <form action={settleRejectedPartnerExportAction} className="rounded-xl border border-slate-200 p-3">
           <input type="hidden" name="export_id" value={exportId} />
@@ -46,7 +46,7 @@ function RejectedExportDecision({ exportId, rejected }: { exportId: string; reje
         <form action={settleRejectedPartnerExportAction} className="rounded-xl border border-slate-200 p-3">
           <input type="hidden" name="export_id" value={exportId} />
           <input type="hidden" name="action" value="cancel" />
-          <p className="text-xs text-slate-600">Raden makuleras och skickas aldrig igen. Underlaget kan sedan faktureras på nytt.</p>
+          <p className="text-xs text-slate-600">Raden makuleras och skickas aldrig igen. En ny exportkörning för samma månad kan inte ta med underlaget.</p>
           <label className="mt-2 flex items-start gap-2 text-xs font-semibold text-slate-800">
             <input type="checkbox" name="partner_checked" value="yes" required={!rejected} className="mt-0.5" />
             Jag har kontrollerat med partnern att raden inte är mottagen. Krävs när ett försök kan ha gått fram.
@@ -103,13 +103,13 @@ export default async function AdminPartnerExportsPage({
  const canReadBilling = canPresentAdminLink(context, { anyOf: ['billing_underlay.read'] })
  const canReadSource = canPresentAdminLink(context, { anyOf: ['metering.read', 'billing_underlay.read', 'communication.read', 'switching.read'] })
  const labelClient = await createSupabaseServerClient()
- // Bara en rad som väntar på ett nytt försök kan avgöras här; databasen prövar resten.
+ // En rad som väntar på ett nytt försök, eller som stoppades efter att den köades, kan avgöras här; databasen prövar resten.
  const failedIds = writableCompanies.size ? exports.filter(row => row.status === 'failed' && row.export_kind === 'billing_underlay').map(row => row.id) : []
  const waitingRows = failedIds.length
-   ? await labelClient.from('billing_export_run_items').select('partner_export_id,partner_result_type').in('company_id', exportCompanies).in('partner_export_id', failedIds).eq('status', 'ready_for_retry')
+   ? await labelClient.from('billing_export_run_items').select('partner_export_id,partner_result_type,status').in('company_id', exportCompanies).in('partner_export_id', failedIds).in('status', ['ready_for_retry', 'blocked'])
    : { data: [], error: null }
  if (waitingRows.error) throw waitingRows.error
- const waiting = new Map((waitingRows.data ?? []).map(row => [row.partner_export_id, row.partner_result_type === 'rejected']))
+ const waiting = new Map((waitingRows.data ?? []).map(row => [row.partner_export_id, row.status === 'ready_for_retry' && row.partner_result_type === 'rejected']))
  const decision = params.decision && Object.hasOwn(REJECTED_EXPORT_MESSAGES, params.decision) ? params.decision : null
  const customerIds = [...new Set(exports.map(row => row.customer_id))]
  const siteIds = [...new Set(exports.flatMap(row => row.site_id ? [row.site_id] : []))]
