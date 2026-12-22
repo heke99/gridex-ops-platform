@@ -163,3 +163,24 @@ describe('FK-13 U4 net_production is read the way the database reads it', () => 
     expect(has(warnings, 'energy_direction_net_series_unsupported')).toBe(true)
   })
 })
+
+// Row 4v: gross for the first half and net for the second half does not overlap, so the interval check let it through.
+describe('gross and net consumption on the same metering point', () => {
+  it('holds a period that mixes the two series', async () => {
+    seed({ contractDirection: 'consumption', valueDirection: 'consumption' })
+    const [value] = tables.normalized_metering_values
+    const middle = '2026-11-15T23:00:00.000Z'
+    tables.normalized_metering_values = [
+      { ...value, period_end: middle },
+      { ...value, id: uuid(12), period_start: middle, direction: 'net_consumption' },
+    ]
+    const { result, warnings } = await november()
+    expect(result.readyForPricing).toBe(0)
+    expect(has(warnings, 'consumption_series_mixed')).toBe(true)
+  })
+
+  it('bills a pure net consumption series as before', async () => {
+    seed({ contractDirection: 'consumption', valueDirection: 'net_consumption' })
+    expect((await november()).result.readyForPricing).toBe(1)
+  })
+})
