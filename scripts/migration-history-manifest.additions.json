@@ -724,6 +724,9 @@
     "20261222996300_mixed_price_variable_single_spot_leg.sql": "87d0c1ca69f01a8a8b97baed6c02457ca36d70899ecd475057cf6a5d2667ad78",
     "20261222996400_terms_change_price_step.sql": "16c8c81065ee67e84940373eb78949c2faf12ba84b28a11794441d850754fd2b",
     "20261222990100_facility_takeover_after_previous_customer.sql": "778a2b41e1f18d4c4f621dca70759344f985d4d8315306e033695aabcb32a09f",
-    "20261222990200_facility_takeover_registration_paths.sql": "890b0b4927c4edab7a185ced248724238c588941785d39f6637912b8c5767b68"
+    "20261222990200_facility_takeover_registration_paths.sql": "890b0b4927c4edab7a185ced248724238c588941785d39f6637912b8c5767b68",
+    "20261222995300_contract_without_metering_point_follows_site.sql": "23e16988923e0a38a49a20b74a8c3bc52153d04460f6ca5c2b67b45656aee1e1",
+    "20261222995400_contract_change_follows_meter_month.sql": "b0ad715daa50ef4040a1d161b001b13d79971e13f844041181478254fd10dc1e",
+    "20261222995500_customer_refund_payment_date_and_amount.sql": "bc7c344857cc505512a5b63a50ad8d4423275a26d6eb8f92aa1b94988decc42e"
   }
 }
