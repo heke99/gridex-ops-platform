@@ -19,6 +19,7 @@ import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "
 
 
 import { normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver"
+import { poaDocumentReuseProblem } from "@/lib/customers/poaDocumentReuse"
 import { matchCustomerIdentity, type CustomerMatchSignal } from "@/lib/customers/matchingService"
 
 import type { IntakeActionState, IntakeField, IntakeFieldErrors, IntakeFormValues } from "./actionState"
@@ -686,6 +687,16 @@ export async function findIntakeDuplicates(
   return errors;
 }
 
+/**
+ * Staff chose the customer: that this customer matches itself is no possible duplicate. Another
+ * customer that matches, and a facility or metering point that is already registered, still is.
+ */
+export function matchesBesidesChosenCustomer(matches: IntakeDuplicateMatch[], chosenCustomerId: string | null): IntakeDuplicateMatch[] {
+  const chosen = normalizeOptionalString(chosenCustomerId)?.toLowerCase();
+  if (!chosen) return matches;
+  return matches.filter((match) => match.siteId || match.meteringPointId || match.customerId?.toLowerCase() !== chosen);
+}
+
 export function duplicateWarningsFromMatches(
   matches: IntakeDuplicateMatch[],
 ): string[] {
@@ -808,8 +819,13 @@ export async function createCustomerGraph(
     throw createValidationErrorFromFieldErrors(fieldErrors);
   }
 
+  if (params.existingCustomerId && params.signedPowerOfAttorneyFile) {
+    const problem = await poaDocumentReuseProblem({ companyId: params.companyId, customerId: params.existingCustomerId, sha256: await checksumFile(params.signedPowerOfAttorneyFile) });
+    if (problem) throw createValidationErrorFromFieldErrors({ signedPowerOfAttorneyCoverage: problem });
+  }
+
   const duplicateMatches = await findIntakeDuplicateMatches(params);
-  const duplicateWarnings = duplicateWarningsFromMatches(duplicateMatches);
+  const duplicateWarnings = duplicateWarningsFromMatches(matchesBesidesChosenCustomer(duplicateMatches, params.existingCustomerId));
   const normalizedFirstName = normalizeOptionalString(params.firstName);
   const normalizedLastName = normalizeOptionalString(params.lastName);
   const normalizedCompanyName = normalizeOptionalString(params.companyName);

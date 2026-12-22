@@ -18,6 +18,12 @@ const ports = vi.hoisted(() => ({
   canManage: true,
   companyId: 'company-a' as string | null,
   deviationReads: [] as string[],
+  provider: 'capway_aptic',
+  numbers: null as unknown,
+}))
+vi.mock('@/lib/billing/invoiceNumberSeries', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/invoiceNumberSeries')>(),
+  readInvoiceNumberSeries: vi.fn(async () => { if (!ports.numbers) throw new Error('nere'); return ports.numbers }),
 }))
 vi.mock('@/lib/billing/invoiceDueDayDeviations', () => ({
   listDueDayDeviations: vi.fn(async (companyId: string) => {
@@ -51,7 +57,7 @@ vi.mock('@/lib/billing/billingSettings', () => ({
     return {
       revision: ports.missing.length ? 0 : 2, savedAt: ports.missing.length ? null : '2026-12-02T10:00:00.000Z',
       values: ports.missing.length ? null : { paymentTermsDueDays: 30, distributionMethod: 'customer_choice', ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' },
-      profileId: ports.missing.length ? null : 'ops:company-a:r2', missing: ports.missing, consolidationIssuerConfigured: false,
+      profileId: ports.missing.length ? null : 'ops:company-a:r2', missing: ports.missing,
     }
   }),
 }))
@@ -71,7 +77,7 @@ vi.mock('@/app/admin/billing/actions', () => ({
 vi.mock('@/app/admin/billing/group-invoice-files/actions', () => ({ createConsolidatedInvoiceNeutralFileAction: vi.fn() }))
 vi.mock('@/lib/billing/providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/billing/providers/registry')>(),
-  loadTenantInvoiceProviderSelection: vi.fn(async () => ({ invoice_export_target_system: 'capway_aptic', billing_provider_environment: 'test', invoice_export_enabled: true })),
+  loadTenantInvoiceProviderSelection: vi.fn(async () => ({ invoice_export_target_system: ports.provider, billing_provider_environment: 'test', invoice_export_enabled: true })),
 }))
 vi.mock('@/lib/billing/invoiceDispatchPeriodReconciliation', () => ({ readInvoiceDispatchPeriodStatus: vi.fn(async () => null) }))
 vi.mock('@/lib/billing/readInvoiceEdielReview', () => ({ readInvoiceEdielReviewSources: vi.fn(async () => null) }))
@@ -86,12 +92,16 @@ async function html(element: Promise<React.ReactElement>) {
 }
 const GENERIC = 'Bekräftade betalvillkor saknas för samlingsfakturan.'
 
+const numbers = (extra = {}) => ({ provider: 'nordfin', environment: 'test', series: { prefix: 'FA', nextNumber: 1002, padding: 6 }, earlier: null, lowestNext: 1002, ...extra })
+
 beforeEach(() => {
   ports.missing = ['payment_terms', 'invoice_profile_id']
   ports.settingsReads = []
   ports.deviationReads = []
   ports.canManage = true
   ports.companyId = 'company-a'
+  ports.provider = 'capway_aptic'
+  ports.numbers = numbers()
 })
 
 describe('billing page', () => {
@@ -114,6 +124,32 @@ describe('billing page', () => {
     const page = await html(BillingPage({ searchParams: Promise.resolve({ month: '2026-11', group_error: 'invoice_group_issuer_terms_missing' }) }))
     expect(page).toContain(GENERIC)
     expect(page).not.toContain('href="/admin/billing/settings"')
+  })
+})
+
+describe('number series for invoices', () => {
+  it('stops the file with a link until the company has a series', async () => {
+    ports.missing = []; ports.provider = 'nordfin'; ports.numbers = numbers({ series: null, lowestNext: 1 })
+    const page = await html(BillingPage({ searchParams: Promise.resolve({ month: '2026-11' }) }))
+    expect(page).toContain('Bolaget har ingen nummerserie för fakturor i den valda miljön.')
+    expect(page).toContain('href="/admin/billing/settings#nummerserie"')
+    expect(page).not.toContain('Skapa fakturafil</button>')
+    ports.numbers = numbers()
+    expect(await html(BillingPage({ searchParams: Promise.resolve({ month: '2026-11' }) }))).not.toContain('ingen nummerserie')
+  })
+
+  it('is set up on the settings page, shows the next number, and asks for the environment first', async () => {
+    const page = await html(BillingSettingsPage())
+    expect(page).toContain('FA-001002')
+    expect(page).toMatch(/name="next_number"[^>]*min="1002"|min="1002"[^>]*name="next_number"/)
+    ports.numbers = numbers({ series: null, lowestNext: 1 })
+    expect(await html(BillingSettingsPage())).toContain('Lägg upp nummerserien')
+    ports.canManage = false
+    expect(await html(BillingSettingsPage())).not.toContain('Lägg upp nummerserien')
+    ports.numbers = numbers({ environment: null, series: null })
+    expect(await html(BillingSettingsPage())).toContain('Välj först fakturaleverantör och miljö')
+    ports.numbers = null
+    expect(await html(BillingSettingsPage())).toContain('Nummerserien kunde inte läsas')
   })
 })
 

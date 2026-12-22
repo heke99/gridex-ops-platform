@@ -72,7 +72,7 @@ describe('the break fee in the bulk import', () => {
     const result = await run(header, value)
     expect(io.onboard).not.toHaveBeenCalled()
     expect(result.createdRows ?? 0).toBe(0)
-    expect(JSON.stringify([result, io.inserted])).toMatch(/Brytavgift får bara finnas/)
+    expect(JSON.stringify([result, io.inserted])).toMatch(/brytavgift bara finnas i/)
   })
 
   it('asks for a reason when the amount differs from the offer', async () => {

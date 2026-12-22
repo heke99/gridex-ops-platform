@@ -71,7 +71,7 @@ describe('fakturafilen till Nordfin', () => {
   it('stämmer en faktura inte med filen utfärdas ingen', async () => {
     expect((await downloadFile(j, company, fileId)).status).toBe(200)
     await byHand(`update public.customer_invoices set amount_inc_vat = amount_inc_vat + 1 where company_id = '${company.companyId}';`)
-    expect(await answerFile(j, company, fileId, sentToday)).toMatchObject({ status: 'error', message: expect.stringMatching(/stämmer inte längre.*Det gäller faktura KR-/) })
+    expect(await answerFile(j, company, fileId, sentToday)).toMatchObject({ status: 'error', message: expect.stringMatching(/stämmer inte längre.*Det gäller faktura FA-/) })
     expect(await j.stack.query('select 1 from public.invoice_export_file_outcomes where outcome = $1', ['delivered'])).toEqual([])
     await byHand(`update public.customer_invoices set amount_inc_vat = amount_inc_vat - 1 where company_id = '${company.companyId}';`)
     await j.stack.failures()

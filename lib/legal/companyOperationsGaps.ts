@@ -1,6 +1,7 @@
 import 'server-only'
 import { companyInvoiceInformationGaps } from '@/lib/billing/invoiceLegalInformation'
 import { loadCompanyInvoiceInformation } from '@/lib/billing/invoiceInformationStore'
+import { readInvoiceNumberSeries, type InvoiceNumberSeries } from '@/lib/billing/invoiceNumberSeries'
 import { MINIMUM_PAYMENT_METHODS } from '@/lib/billing/paymentMethods/catalog'
 import { publishedTemplateErrorCount } from '@/lib/contract-documents/publishedStatus'
 import { CONTRACT_DOCUMENT_PRODUCT_LABELS, type ContractDocumentProductKey } from '@/lib/contract-documents/registry'
@@ -13,7 +14,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { stockholmToday } from '@/lib/customers/poaReadiness'
 
 export type OperationsGapArea = 'Ägare' | 'E-postdomän' | 'Telefon' | 'Webbplats' | 'E-post till kundtjänst' | 'Betalsätt'
-  | 'Fakturainformation' | 'Avtalsmallar' | 'Publicerade avtal'
+  | 'Fakturainformation' | 'Fakturapartner' | 'Fakturanummer' | 'Avtalsmallar' | 'Publicerade avtal'
 /** `href` opens the company itself; without it the page is opened after the company is chosen. */
 export type OperationsGap = { area: OperationsGapArea; text: string; where: string; href?: string }
 export type CompanyOperationsGaps = { companyId: string; companyName: string; gaps: OperationsGap[] }
@@ -49,6 +50,8 @@ export function companyOperationsGaps(facts: Facts, extra: {
   templateErrors: Array<{ product_key: ContractDocumentProductKey; customer_kind: 'private' | 'business'; errors: number | null }>
   /** Null when the invoice information could not be read. */
   invoice: Array<{ label: string; where: string }> | null
+  /** Null when the provider choice and the number series could not be read. */
+  numbers: InvoiceNumberSeries | null
 }): OperationsGap[] {
   const company = `/admin/companies/${facts.company_id}`
   const gaps: OperationsGap[] = []
@@ -65,6 +68,12 @@ export function companyOperationsGaps(facts: Facts, extra: {
   if (extra.invoice === null) gaps.push({ area: 'Fakturainformation', text: 'Uppgifterna kunde inte läsas. Ladda om sidan.', where: 'Fakturering, Fakturainformation' })
   else if (extra.invoice.length) {
     for (const item of extra.invoice) gaps.push({ area: 'Fakturainformation', text: `${item.label} saknas.`, where: item.where })
+  }
+  if (extra.numbers === null) gaps.push({ area: 'Fakturanummer', text: 'Nummerserien kunde inte läsas. Ladda om sidan.', where: 'Fakturering, Faktureringsinställningar' })
+  else if (!extra.numbers.provider || !extra.numbers.environment) {
+    gaps.push({ area: 'Fakturapartner', text: 'Fakturaleverantör och miljö (test eller produktion) är inte vald. Inga fakturor kan beredas.', where: 'Fakturering, Integrationer' })
+  } else if (!extra.numbers.series) {
+    gaps.push({ area: 'Fakturanummer', text: `Nummerserie för fakturor saknas i ${extra.numbers.environment === 'production' ? 'produktion' : 'test'}.`, where: 'Fakturering, Faktureringsinställningar' })
   }
 
   const published = new Set(facts.templates.map((template) => `${template.product_key}:${template.customer_kind}`))
@@ -129,13 +138,14 @@ export async function listCompanyOperationsGaps(): Promise<CompanyOperationsGaps
   const result: CompanyOperationsGaps[] = []
   for (let index = 0; index < companies.length; index += BATCH) {
     result.push(...await Promise.all(companies.slice(index, index + BATCH).map(async (facts) => {
-      const [invoice, templateErrors] = await Promise.all([
+      const [invoice, numbers, templateErrors] = await Promise.all([
         invoiceGaps(facts.company_id),
+        readInvoiceNumberSeries(facts.company_id).catch(() => null),
         Promise.all(facts.templates.map(async ({ product_key, customer_kind, version_id }) => ({
           product_key, customer_kind, errors: await publishedTemplateErrorCount(facts.company_id, version_id) }))),
       ])
       const outdatedOffers = offers.filter((offer) => offer.company_id === facts.company_id && (offer.outdated_modules.length > 0 || Boolean(offer.withdrawal_problem)))
-      return { companyId: facts.company_id, companyName: facts.company_name?.trim() || 'Bolag utan namn', gaps: companyOperationsGaps(facts, { invoice, templateErrors, outdatedOffers }) }
+      return { companyId: facts.company_id, companyName: facts.company_name?.trim() || 'Bolag utan namn', gaps: companyOperationsGaps(facts, { invoice, numbers, templateErrors, outdatedOffers }) }
     })))
   }
   return result

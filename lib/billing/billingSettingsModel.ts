@@ -171,7 +171,6 @@ export type CompanyBillingSettingsView = {
   values: { [K in keyof BillingSettingsValues]: BillingSettingsValues[K] | null } | null
   profileId: string | null
   missing: BillingSettingsMissingField[]
-  consolidationIssuerConfigured: boolean
 }
 
 /** The company's stored settings as the OPS page shows them (prefill, revision, missing fields). */
@@ -187,15 +186,12 @@ export function readCompanyBillingSettings(billingSettings: unknown): CompanyBil
     ocrPolicy: oneOf(OCR_POLICY_OPTIONS, billingProfileBase.ocrPolicy),
     paymentReferencePolicy: oneOf(PAYMENT_REFERENCE_POLICY_OPTIONS, billingProfileBase.paymentReferencePolicy),
   }
-  const consolidation = object(readPath(settings, 'invoice_profile.consolidation'))
   return {
     revision: typeof revisionNumber === 'number' && Number.isSafeInteger(revisionNumber) && revisionNumber > 0 ? revisionNumber : 0,
     savedAt: typeof savedAt === 'string' ? savedAt : null,
     values: Object.values(values).every(value => value === null) ? null : values,
     profileId: billingProfileBase.profileId,
     missing: billingSettingsMissingFields(settings),
-    consolidationIssuerConfigured: typeof consolidation.issuer_series_key === 'string' && consolidation.issuer_series_key.trim() !== '' &&
-      typeof consolidation.issuer_company_id === 'string' && consolidation.issuer_company_id.trim() !== '',
   }
 }
 

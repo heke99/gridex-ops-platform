@@ -23,6 +23,7 @@ const MATCH_REVIEWS = { href: '/admin/customers/match-reviews', label: 'Öppna K
 const BILLING = { href: '/admin/billing', label: 'Öppna Fakturor' }
 const UNDERLAYS = { href: '/admin/billing/underlays', label: 'Öppna Faktureringsunderlag' }
 const INVOICE_INFORMATION = { href: '/admin/billing/invoice-information', label: 'Öppna Fakturainformation' }
+const INVOICE_SERIES = { href: '/admin/billing/settings#nummerserie', label: 'Öppna Nummerserie för fakturor' }
 const BILLING_INTEGRATION = { href: '/admin/billing/integrations', label: 'Öppna Fakturapartner' }
 
 const REPUBLISH_OFFER: Entry = {
@@ -126,6 +127,8 @@ const REFUSALS: Record<string, Entry> = {
   // Fullmakt
   power_of_attorney_signed_evidence_immutable: 'Fullmakten är signerad och kan inte ändras. Återkalla den och hämta in en ny om uppgifterna är fel.',
   power_of_attorney_revocation_immutable: 'Fullmakten är återkallad och kan inte ändras. Hämta in en ny fullmakt.',
+  power_of_attorney_document_already_registered: 'Fullmakten är redan registrerad för kunden. Använd den som finns på kundkortet.',
+  power_of_attorney_document_ended: 'Fullmakten har upphört och kan inte användas igen. Hämta in en ny fullmakt från kunden.',
   power_of_attorney_ended: 'Fullmakten har upphört och kan inte användas eller ändras. Hämta in en ny fullmakt.',
   authorization_scope_coverage_must_match_signed_scopes: COVERAGE_LOCKED,
   'Authorization coverage cannot be widened after signing.': COVERAGE_LOCKED,
@@ -288,7 +291,20 @@ const REFUSALS: Record<string, Entry> = {
   invoice_file_reject_reason_required: 'Ange varför filen avvisades, med 5–500 tecken.',
   invoice_file_member_changed: { message: 'Ingen faktura utfärdades: en faktura stämmer inte längre med filens innehåll. Markera filen som avvisad om den inte är skickad och skapa en ny. Är den redan skickad: kontakta supporten innan du gör något mer.', ...BILLING },
   invoice_file_member_cancelled: { message: 'Ingen faktura utfärdades: en faktura i filen är makulerad. Be fakturaleverantören stoppa hela filen, markera den som avvisad här och skapa en ny utan den makulerade fakturan.', ...BILLING },
-  invoice_file_number_missing: { message: 'Ingen faktura utfärdades: en faktura i filen saknar fakturanummer. Lägg upp bolagets fakturanummerserie, markera filen som avvisad och skapa en ny.', ...BILLING_INTEGRATION },
+  invoice_file_number_missing: { message: 'Ingen faktura utfärdades: en faktura i filen saknar fakturanummer. Lägg upp bolagets fakturanummerserie, markera filen som avvisad och skapa en ny.', ...INVOICE_SERIES },
+  nordfin_invoice_number_required: { message: 'Ingen fil skapades: bolaget har ingen nummerserie för fakturor i den valda miljön. Lägg upp den och skapa filen igen.', ...INVOICE_SERIES },
+  invoice_group_issuer_series_missing: { message: 'Fakturan utfärdades inte: bolaget har ingen nummerserie för fakturor i den valda miljön. Lägg upp den och försök igen.', ...INVOICE_SERIES },
+  invoice_series_forbidden: 'Du saknar behörighet att ändra bolagets nummerserie. Be bolagets administratör.',
+  invoice_series_prefix_invalid: 'Ange en förkortning med 2–8 bokstäver, A–Z.',
+  invoice_series_number_invalid: 'Ange nästa nummer som ett heltal mellan 1 och 900 000 000.',
+  invoice_series_company_not_operational: 'Bolaget är inte i drift. Nummerserien kan inte ändras just nu.',
+  invoice_series_environment_missing: { message: 'Välj fakturaleverantör och miljö (test eller produktion) innan nummerserien läggs upp.', ...BILLING_INTEGRATION },
+  invoice_series_changed: 'Nummerserien eller miljön har ändrats sedan sidan visades. Ladda om sidan och försök igen.',
+  invoice_series_other_issuer: 'Bolagets fakturor utfärdas av någon annan. Nummerserien kan inte läggas upp här. Kontakta Gridex.',
+  invoice_series_prefix_taken: 'Förkortningen används redan för andra nummer i bolaget. Välj en annan.',
+  invoice_series_number_lowered: 'Nästa nummer kan inte sänkas. Då skulle ett fakturanummer kunna användas två gånger.',
+  invoice_series_number_used: 'Numret är för lågt: bolaget har redan fakturor med samma eller högre nummer.',
+  invoice_series_not_in_effect: 'Nummerserien kunde inte börja användas. Kontrollera att bolaget är aktivt och försök igen.',
   invoice_file_prepare_forbidden: 'Du saknar behörighet att skapa fakturafiler i bolaget. Be bolagets administratör om behörigheten att exportera fakturor.',
 }
 

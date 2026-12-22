@@ -501,7 +501,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
 
   const companyResult = await supabaseService
     .from('companies')
-    .select('id,name,legal_name,org_number,operating_environment,billing_settings,is_active,status,invoice_export_target_system,billing_provider_environment,invoice_export_enabled')
+    .select('id,name,legal_name,org_number,billing_settings,is_active,status,invoice_export_target_system,billing_provider_environment,invoice_export_enabled')
     .eq('id', input.companyId)
     .maybeSingle()
   if (companyResult.error) throw companyResult.error
@@ -509,7 +509,6 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     name?: string | null
     legal_name?: string | null
     org_number?: string | null
-    operating_environment?: string | null
     billing_settings?: JsonRecord | null
     is_active?: boolean | null
     status?: string | null
@@ -522,9 +521,10 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     company.invoice_export_enabled !== true || company.invoice_export_target_system !== 'file_export' ||
     company.billing_provider_environment !== 'test')) return false
   const billingSettings = object(company?.billing_settings)
-  const desiredProvider = captureIds ? 'file_export' : firstText([billingSettings], ['provider', 'billing_provider', 'invoice_provider'])
-  const desiredEnvironment = captureIds ? 'test' : (firstText([billingSettings], ['environment', 'provider_environment'])
-    ?? (typeof company?.operating_environment === 'string' ? company.operating_environment : null))
+  // One source for provider and environment: the company's choice under Fakturapartner, which every sender uses.
+  // Without a choice nothing matches; the environment is never derived from the company's market environment.
+  const desiredProvider = company?.invoice_export_target_system ?? null
+  const desiredEnvironment = company?.billing_provider_environment ?? null
   const providerResult = await supabaseService
     .from('billing_provider_connections')
     .select('id,provider,environment,status,settings,updated_at')
@@ -533,9 +533,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     .order('updated_at', { ascending: false })
   if (providerResult.error) throw providerResult.error
   const matchingProviderRows = ((providerResult.data ?? []) as JsonRecord[]).filter((row) => {
-    if (desiredProvider && row.provider !== desiredProvider) return false
-    if (desiredEnvironment && row.environment !== desiredEnvironment) return false
-    return true
+    return desiredProvider !== null && row.provider === desiredProvider && desiredEnvironment !== null && row.environment === desiredEnvironment
   })
   const activeProviderRows = matchingProviderRows.filter((row) => row.status === 'active')
   const paymentProvider = activeProviderRows[0] ?? matchingProviderRows[0] ?? null
@@ -545,7 +543,12 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     [billingSettings, providerSettings],
     typeof paymentProvider?.status === 'string' ? paymentProvider.status : null,
   )
-  const providerBlockers = matchingProviderRows.length > 1
+  const providerBlockers = !desiredProvider || !desiredEnvironment
+    ? [{
+        code: 'invoice_provider_environment_missing',
+        message: 'Fakturaleverantör och miljö (test eller produktion) är inte vald för bolaget. Välj dem under Fakturering → Integrationer.',
+      }]
+    : matchingProviderRows.length > 1
     ? [{
         code: 'billing_provider_ambiguous',
         message: 'Flera fakturapartneranslutningar matchar tenantens provider och miljö.',

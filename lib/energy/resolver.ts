@@ -19,6 +19,7 @@ const RESOLVER_VERSION = 'energy-resolver-v2'
 const DEFAULT_RESOLUTION_TTL_HOURS = 24
 const DEFAULT_GEODATA_MAX_AGE_DAYS = 30
 const MIN_POSTAL_PRICE_ASSURANCE_CONFIDENCE = 0.8
+const CLAIMED_GRID_AREA_CONFIDENCE = 0.85
 const MAX_POSTAL_CANDIDATES = 100
 const PAPILITE_DEFAULT_URL = 'https://api.papapi.se/lite/'
 const PAPILITE_POSTAL_CENTROID_CONFIDENCE = 0.7
@@ -1424,6 +1425,40 @@ async function saveResolution(
   return saved
 }
 
+/** The registry's price area for a grid area the caller stated: an estimate for pricing, saved without grid area or grid owner. */
+function claimedGridAreaPrice(input: EnergyResolverInput, area: EnergyResolverResult, warnings: string[]): EnergyResolverResult {
+  return result(input, {
+    suggestedGridAreaCode: area.gridAreaCode,
+    suggestedGridOwnerId: area.gridOwnerId,
+    suggestedGridOwnerName: area.gridOwnerName,
+    suggestionSource: 'grid_area_master',
+    suggestionConfidence: CLAIMED_GRID_AREA_CONFIDENCE,
+    priceArea: area.priceArea,
+    priceAreaAssurance: {
+      status: 'estimated', priceArea: area.priceArea, confidence: CLAIMED_GRID_AREA_CONFIDENCE, source: 'grid_area_master',
+      candidateCount: 1, uniquePriceAreaCount: 1, sourceVersion: null,
+      evidence: { grid_area_code: area.gridAreaCode, stated_by: 'client' },
+    },
+    resolutionStatus: 'postal_suggested',
+    confidence: CLAIMED_GRID_AREA_CONFIDENCE,
+    sourceChain: ['client_grid_area_claim', 'platform_grid_areas'],
+    nextRequiredAction: nextActionFor('postal_suggested', false),
+    warnings: [...warnings, 'grid_area_claim_requires_address_cross_validation'],
+  })
+}
+
+function claimedGridAreaConflict(found: EnergyResolverResult): EnergyResolverResult {
+  return {
+    ...found,
+    resolutionStatus: 'needs_review',
+    automationAllowed: false,
+    conflictCode: 'grid_area_address_mismatch',
+    sourceChain: [...found.sourceChain, 'client_grid_area_claim_cross_validation'],
+    nextRequiredAction: 'Nätområdet och postnumret ligger i olika elområden. Kontrollera uppgifterna.',
+    warnings: [...found.warnings, 'grid_area_address_mismatch'],
+  }
+}
+
 async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalReuse?: PartnerPostalReuse, options?: AddressSnapshotOptions): Promise<EnergyResolverResult> {
   const warnings: string[] = []
   try {
@@ -1489,7 +1524,12 @@ async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalR
       }
     }
 
-    if (explicit) {
+    // The website asks for a price area. The grid area alone answers that from the registry; a postal code
+    // that points to another price area is a conflict. Never an authority for the grid owner.
+    const websiteArea = explicit?.priceArea && !exactAddressProviderAllowed(input) ? explicit : null
+    if (websiteArea && !normalizePostalCode(input.postalCode)) return saveResolution(input, claimedGridAreaPrice(input, websiteArea, warnings))
+
+    if (explicit && !websiteArea) {
       return saveResolution(input, result(input, {
         gridAreaCode: explicit.gridAreaCode,
         gridAreaName: explicit.gridAreaName,
@@ -1506,15 +1546,19 @@ async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalR
       }))
     }
 
+    const againstClaim = (found: EnergyResolverResult) => websiteArea && found.priceArea && found.priceArea !== websiteArea.priceArea
+      ? claimedGridAreaConflict(found) : found
+
     const postal = await postalSuggestion(input)
-    if (postal) return saveResolution(input, { ...postal, warnings: [...postal.warnings, ...warnings] }, postalReuse)
+    if (postal) return saveResolution(input, againstClaim({ ...postal, warnings: [...postal.warnings, ...warnings] }), postalReuse)
 
     const centroidLookup = await lookupPapilitePostalCentroid(input)
     warnings.push(...centroidLookup.warnings)
     if (centroidLookup.coordinates) {
       const centroid = await priceAreaFromPostalCentroid(input, centroidLookup)
-      if (centroid) return saveResolution(input, { ...centroid, warnings: [...centroid.warnings, ...warnings] })
+      if (centroid) return saveResolution(input, againstClaim({ ...centroid, warnings: [...centroid.warnings, ...warnings] }))
     }
+    if (websiteArea) return saveResolution(input, claimedGridAreaPrice(input, websiteArea, warnings))
 
     return saveResolution(input, result(input, {
       resolutionStatus: explicitCode || (hasFullAddress(input) && exactAddressProviderAllowed(input)) ? 'needs_review' : 'postal_suggested',

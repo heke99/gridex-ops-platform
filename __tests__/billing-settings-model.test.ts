@@ -106,12 +106,10 @@ describe('saved settings resolve to the configuration the readiness owner freeze
       values: { paymentTermsDueDays: 30, distributionMethod: 'customer_choice', ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' },
       profileId: 'ops:company:r1',
       missing: [],
-      consolidationIssuerConfigured: true,
     })
     expect(readCompanyBillingSettings(null)).toEqual({
       revision: 0, savedAt: null, values: null, profileId: null,
       missing: ['payment_terms', 'invoice_profile_id', 'distribution_method', 'ocr_policy', 'payment_reference_policy'],
-      consolidationIssuerConfigured: false,
     })
   })
 })

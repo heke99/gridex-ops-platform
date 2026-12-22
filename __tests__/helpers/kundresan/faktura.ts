@@ -11,9 +11,20 @@ const PROVIDER = 'nordfin' as const
 let ENVIRONMENT: 'test' | 'production' = 'test'
 const must = (ok: unknown, what: string, value: unknown) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(value).slice(0, 1500)}`) }
 
+/**
+ * Ägarens beslut 2026-12-22: ägare och bolagsadmin får kreditera och lägga till fakturarader genom sin roll.
+ * Migreringen skrivs i lag-roller; tills den finns i kedjan ges rollen samma behörigheter här. (En personlig
+ * behörighet räcker inte: sidornas behörighetskontroll läser bara rollernas behörigheter.)
+ */
+async function letCompanyAdminCredit(j: Journey) {
+  await j.stack.query(`insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r cross join public.permissions p
+    where r.key in ('owner', 'company_admin') and p.key in ('billing_adjustment.full_credit_decide', 'billing_underlay.write') on conflict do nothing`)
+}
+
 /** Leverantören av fakturautskick, vald av bolaget, och bolagets egen fakturanummerserie. */
 export async function connectInvoicing(j: Journey, c: Company, environment: typeof ENVIRONMENT = 'test') {
   ENVIRONMENT = environment
+  await letCompanyAdminCredit(j)
   await j.actAs(c.staff, c.companyId)
   const registry = await import('@/lib/billing/providers/registry')
   await registry.selectTenantInvoiceProvider({ companyId: c.companyId, provider: PROVIDER, environment: ENVIRONMENT, actorUserId: c.staff })
@@ -29,11 +40,10 @@ export async function connectInvoicing(j: Journey, c: Company, environment: type
     const saved = await action({ status: 'idle', message: '' }, form({ expected_company_id: c.companyId, expected_revision: 0, ...values }))
     must(saved.status === 'saved', 'fakturainformation', saved)
   }
-  // Ägarens driftsättningssteg: ingen sida i appen skapar fakturanummerserien. Bolaget är ett testbolag hos Ediel, så fakturamiljön anges också.
-  await j.stack.query(`update public.companies set billing_settings = jsonb_build_object('environment', $2::text) || jsonb_set(coalesce(billing_settings, '{}'), '{invoice_profile}', coalesce(billing_settings->'invoice_profile', '{}')
-    || jsonb_build_object('consolidation', jsonb_build_object('issuer_company_id', id::text, 'environment', $2::text, 'issuer_series_key', 'nordfin_issuer_test', 'issue_authority', 'internal_issuer'))) where id = $1`, [c.companyId, environment])
-  await j.stack.query(`insert into public.company_number_sequences(company_id, sequence_key, prefix, next_number, padding, metadata)
-    values ($1::uuid, 'nordfin_issuer_test', 'KR', 270001, 9, jsonb_build_object('invoice_issuer', jsonb_build_object('company_id', ($1::uuid)::text, 'environment', $2::text)))`, [c.companyId, environment])
+  // Bolagets nummerserie läggs upp på samma sida som betalvillkoren.
+  const { saveInvoiceNumberSeriesAction } = await import('@/app/admin/billing/settings/series-actions')
+  const series = await saveInvoiceNumberSeriesAction({ status: 'idle', message: '' }, form({ expected_company_id: c.companyId, expected_environment: environment, expected_next: '', prefix: 'FA', next_number: '270001' }))
+  must(series.status === 'saved', 'nummerserie', series)
 }
 
 /** Månadens spotpriser hämtas och låses av de riktiga funktionerna. */
@@ -146,8 +156,6 @@ export async function issueConsolidated(j: Journey, c: Company, month: string, c
 
 /** Helkredit av en samlingsfaktura: begäran, ekonomins beslut och kreditnotan, genom samma adresser som sidorna. */
 export async function creditConsolidated(j: Journey, c: Company, invoiceId: string) {
-  // Ägarens driftsättningssteg: rätten att besluta om helkredit ges till en person, inte till en roll.
-  await j.stack.query(`insert into public.user_permissions(user_id, company_id, permission_id, effect, status, is_active) select $1, $2, id, 'allow', 'active', true from public.permissions where key = 'billing_adjustment.full_credit_decide'`, [c.staff, c.companyId])
   await j.actAs(c.staff, c.companyId)
   const post = async (path: string, handler: (request: NextRequest, props: { params: Promise<{ id: string }> }) => Promise<Response>, id: string, body: unknown) => {
     const response = await handler(new NextRequest(`https://ops.example.invalid${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) })

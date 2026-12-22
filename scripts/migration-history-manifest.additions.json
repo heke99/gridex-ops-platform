@@ -753,6 +753,9 @@
     "20261222985800_switch_roles_may_prepare_messages.sql": "92a49d7bf6dc4cb1b02e4ee24b26dc4302bca0e994a0eb5ab324247ed40b988a",
     "20261222985900_poa_scopes_follow_the_fullmakt.sql": "407fedd48b33ade9ab77d994248cbb55e2d8550f53db99e09629e11bc2935c9a",
     "20261222985950_supply_end_of_withdrawn_contract.sql": "8653c03639c08413b5a80e91e682f0e722e2e2bb21aafc3e4f17c31b78f23124",
-    "20261222998600_invoice_file_delivery_issues_invoices.sql": "67b84760ccb3c43d2e17a06b5b2761d985a5006845010dc0b2ecb4d9e9fcefce"
+    "20261222998600_invoice_file_delivery_issues_invoices.sql": "67b84760ccb3c43d2e17a06b5b2761d985a5006845010dc0b2ecb4d9e9fcefce",
+    "20261222998700_invoice_number_series_by_staff.sql": "5123aedf7323b022149d24d60bff69f633ea6c03ca1cbaf01cf282ddb8c668df",
+    "20261222998710_full_credit_decision_by_role.sql": "3100d062bf1ea22e6e0cafdf5e21b07fde44fa5610cfdfc9061032c61ffc265d",
+    "20261222991100_one_signed_poa_document_for_several_facilities.sql": "39826f9e0aa105421fc67ce69b81cb925a6161c942cc4e191e555cf0cc82ac42"
   }
 }

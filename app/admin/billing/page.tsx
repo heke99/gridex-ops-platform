@@ -6,6 +6,7 @@ import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
 import InvoiceFileOutcomePanel from './invoice-files/InvoiceFileOutcome'
+import { readInvoiceNumberSeries } from '@/lib/billing/invoiceNumberSeries'
 import { listUnconfirmedInvoiceFiles, readInvoiceFileOutcomes } from '@/lib/billing/invoiceFileOutcome'
 import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -95,7 +96,7 @@ const FILE_ERRORS: Record<string, string> = {
   invoice_correction_source_busy: 'Fakturaunderlaget är tillfälligt låst. Försök igen om en stund. Ingen fil skapades.',
   invoice_file_provider_not_active: 'Filexport är inte vald och aktiverad under Fakturering → Integrationer.',
   nordfin_client_id_missing: 'Nordfins ClientId saknas. Ange det under Fakturering → Integrationer.',
-  nordfin_invoice_number_required: 'En godkänd Nordfinfaktura saknar ett giltigt sparat fakturanummer. Ingen fil skapades.',
+  nordfin_invoice_number_required: 'Bolaget har ingen nummerserie för fakturor i den valda miljön. Ingen fil skapades.',
   invoice_file_all_restricted: 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.',
   invoice_file_restriction_check_failed: 'Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Ingen fil skapades. Försök igen.',
 }
@@ -266,10 +267,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId && fileMode && fileEnvironment
     ? listInvoiceFiles(companyId).then(files => ({ files, unavailable: false }), () => ({ files: [], unavailable: true }))
     : Promise.resolve({ files: [], unavailable: false })
+  // Without the company's number series the invoices in a file could never be issued, so no file is offered.
+  const numbers = companyId && fileMode && fileEnvironment ? await readInvoiceNumberSeries(companyId).catch(() => null) : undefined
   let fileIntent: { intentId: string; token: string; count: number; includesGroups: boolean } | null = null
   let filePreviewError: string | null = null
   // OPS-1711-38: the file covers the company's whole month, so it is offered only in the month overview.
-  if (companyId && !customerFilter && user && canExport && admin.permissions.includes('billing_underlay.export') && fileProvider &&
+  if (companyId && !customerFilter && user && canExport && admin.permissions.includes('billing_underlay.export') && fileProvider && numbers?.series &&
       (fileEnvironment === 'test' || fileEnvironment === 'production') && providerSelection?.invoice_export_enabled === true) {
     try {
       const [selection, groups] = await Promise.all([
@@ -573,6 +576,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             </div>
             {providerSelection?.invoice_export_enabled !== true ? (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Aktivera utskick under <Link href="/admin/billing/integrations" className="underline">Fakturering → Integrationer</Link> innan filer kan skapas.</p>
+            ) : null}
+            {numbers === null ? (
+              <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Bolagets nummerserie kunde inte läsas, så ingen fil kan skapas just nu. Ladda om sidan.</p>
+            ) : numbers && !numbers.series ? (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                Bolaget har ingen nummerserie för fakturor i den valda miljön. <Link href="/admin/billing/settings#nummerserie" className="font-semibold underline">Lägg upp nummerserien</Link> innan fakturafilen skapas.
+              </p>
             ) : null}
             {filePreviewError ? (
               <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{filePreviewError}</p>

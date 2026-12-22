@@ -3,7 +3,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ facts: [] as unknown[], offers: [] as unknown[], fail: false, templateErrors: 0 as number | null, invoice: null as unknown }))
+const io = vi.hoisted(() => ({ facts: [] as unknown[], offers: [] as unknown[], fail: false, templateErrors: 0 as number | null, invoice: null as unknown, numbers: null as unknown }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ email: 'a@b.se' }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
@@ -12,6 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async () => i
 vi.mock('@/lib/legal/tenantLegalChoices', () => ({ listPublishedOfferLegalStatus: async () => io.offers }))
 vi.mock('@/lib/contract-documents/publishedStatus', () => ({ publishedTemplateErrorCount: async () => io.templateErrors }))
 vi.mock('@/lib/billing/invoiceInformationStore', () => ({ loadCompanyInvoiceInformation: async () => { if (!io.invoice) throw new Error('nere'); return io.invoice } }))
+vi.mock('@/lib/billing/invoiceNumberSeries', () => ({ readInvoiceNumberSeries: async () => { if (!io.numbers) throw new Error('nere'); return io.numbers } }))
 
 import LegalReadinessPage from '@/app/admin/platform/legal-readiness/page'
 import { listCompanyOperationsGaps } from '@/lib/legal/companyOperationsGaps'
@@ -26,15 +27,23 @@ const invoice = (extra: Record<string, unknown> = {}) => ({
     averageConsumerKwhPerYear: 20000, averageBusinessKwhPerYear: 20000, averageUserBasis: 'x', ...extra },
   energyMix: [2025, 2024].map((year) => ({ year, revision: 1, noSales: false, fossilPercent: 0, renewablePercent: 100, nuclearPercent: 0, co2GramsPerKwh: 0,
     nuclearWasteGramsPerKwh: 0, guaranteesOfOriginPercent: 100, basis: 'guarantees_of_origin', source: 'källa' })), salesYears: [2025] })
+const numbers = (extra: Record<string, unknown> = {}) => ({ provider: 'nordfin', environment: 'production', series: { prefix: 'FA', nextNumber: 1, padding: 6 }, earlier: null, lowestNext: 1, ...extra })
 const areas = async () => (await listCompanyOperationsGaps()).map((row) => [row.companyName, row.gaps.map((gap) => gap.area)])
 
-beforeEach(() => { vi.stubGlobal('React', React); io.facts = []; io.offers = []; io.fail = false; io.templateErrors = 0; io.invoice = invoice() })
+beforeEach(() => { vi.stubGlobal('React', React); io.facts = []; io.offers = []; io.fail = false; io.templateErrors = 0; io.invoice = invoice(); io.numbers = numbers() })
 
 describe('vad varje bolag saknar för drift', () => {
   it('ett komplett bolag har inga brister och ett tomt bolag har alla', async () => {
     io.facts = [complete('a', 'Bolag A'), complete('b', 'Bolag B', { phone: null, website: null, support_email: null, has_owner: false, payment_method_count: 0, email_settings: null, templates: [] })]
     expect(await areas()).toEqual([['Bolag A', []],
       ['Bolag B', ['Ägare', 'E-postdomän', 'Telefon', 'Webbplats', 'E-post till kundtjänst', 'Betalsätt', 'Avtalsmallar']]])
+  })
+  it('nummerserie och vald fakturapartner krävs, och ett läsfel visas som läsfel', async () => {
+    io.facts = [complete('a', 'A')]
+    const gaps = async (value: unknown) => { io.numbers = value; return (await listCompanyOperationsGaps())[0].gaps }
+    expect(await gaps(numbers({ series: null }))).toEqual([{ area: 'Fakturanummer', text: 'Nummerserie för fakturor saknas i produktion.', where: 'Fakturering, Faktureringsinställningar' }])
+    expect(await gaps(numbers({ environment: null, series: null }))).toEqual([expect.objectContaining({ area: 'Fakturapartner', text: expect.stringContaining('är inte vald') })])
+    expect(await gaps(null)).toEqual([expect.objectContaining({ area: 'Fakturanummer', text: expect.stringContaining('kunde inte läsas') })])
   })
   it('ett betalsätt räcker inte, och ett overifierat avsändarnamn räknas inte som domän', async () => {
     io.facts = [complete('a', 'A', { payment_method_count: 1, email_settings: { ...complete('a', 'A').email_settings, sender_email: 'k@annan.test' } })]

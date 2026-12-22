@@ -122,8 +122,14 @@ export async function registerOwnElectricitySupplierFromCompany(
     .insert({ company_id: scopedCompanyId, name, org_number: orgNumber, is_active: true, is_own_supplier: true, notes: 'Registrerad automatiskt från bolagets egna uppgifter.' })
     .select('*')
     .single()
-  if (created.error) throw created.error
-  return created.data as ElectricitySupplierRow
+  if (!created.error) return created.data as ElectricitySupplierRow
+  // Two of the company's first switches at the same time: the database keeps one own supplier, and both use it.
+  if (created.error.code !== '23505') throw created.error
+  const existing = await supabase.from('electricity_suppliers').select('*')
+    .eq('company_id', scopedCompanyId).eq('is_active', true).eq('is_own_supplier', true).maybeSingle()
+  if (existing.error) throw existing.error
+  if (!existing.data) throw created.error
+  return existing.data as ElectricitySupplierRow
 }
 
 /**

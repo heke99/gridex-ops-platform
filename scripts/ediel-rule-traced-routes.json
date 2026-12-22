@@ -2,7 +2,10 @@
   "description": "Routes vars importgraf når lib/ediel/rulebook/faltkrav.ts. next.config.ts spårar lib/ediel/rules/generated/falt.*.json och index.json till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write",
   "routes": [
     "/admin/billing/export-center/[id]/download",
+    "/admin/billing/full-credit-reviews",
+    "/admin/billing/invoices/[id]",
     "/admin/billing/underlays",
+    "/admin/billing/underlays/[id]",
     "/admin/company-actor-status",
     "/admin/contracts/forlangningar",
     "/admin/controltower",

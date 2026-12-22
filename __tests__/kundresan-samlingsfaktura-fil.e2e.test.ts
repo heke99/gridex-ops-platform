@@ -48,7 +48,7 @@ describe('samlingsfaktura och enskild faktura i samma månad', () => {
     expect(await deliverFile(j, company, fileId)).toMatchObject({ status: 'success' })
     const [consolidated, single] = await all()
     expect(consolidated).toMatchObject({ id: group, status: 'issued', issued_at: expect.any(String) })
-    expect(single).toMatchObject({ status: 'sent', issued_at: expect.any(String), due_date: expect.any(String), invoice_number: expect.stringMatching(/^KR-/) })
+    expect(single).toMatchObject({ status: 'sent', issued_at: expect.any(String), due_date: expect.any(String), invoice_number: expect.stringMatching(/^FA-/) })
     expect(single.invoice_number).not.toBe(consolidated.invoice_number)
     expect(await j.stack.failures()).toEqual([])
   }, 120_000)

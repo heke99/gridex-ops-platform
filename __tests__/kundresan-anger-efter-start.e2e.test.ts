@@ -57,6 +57,10 @@ describe('ånger efter leveransstarten', () => {
     expect(ready).toHaveLength(1)
     // 2 dygn × 7,56 kWh × (50 öre spot + 5 öre påslag) = 8,32 kr och moms 2,08 kr.
     expect(xml).toContain('<ConsumptionKwh>15.120<')
+    // Det ångrade avtalet binder inte kunden: fakturan nämner varken bindningstid, uppsägningstid eller förlängning.
+    const [terms] = await j.stack.query<{ bound: boolean }>('select coalesce(binding_months, 0) > 0 or coalesce(notice_months, notice_days, 0) > 0 or auto_renew_enabled as bound from public.customer_contracts where id = $1', [supply.contractId])
+    expect(terms.bound).toBe(true)
+    for (const name of ['BindingMonths', 'BindingEndDate', 'BindingMonthsRemaining', 'NoticeMonths', 'AutoRenew']) expect(xml).toContain(`<${name} />`)
     expect([...xml.matchAll(/<LineType>([^<]+)</g)].map((line) => line[1])).toEqual(['base_price', 'spot_markup'])
     const all = await invoices(j, supply)
     expect(all.map((invoice) => [Number(invoice.amount_ex_vat), Number(invoice.vat_amount), Number(invoice.amount_inc_vat)])).toEqual([[8.32, 2.08, 10.4]])
