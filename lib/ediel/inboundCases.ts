@@ -1476,7 +1476,11 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
       // application identity. Changing a later decision cannot create a new key.
       const sourceId=`${current.id}:object:${digestObject([decision.meteringPointId,decision.identityAgency])}`
       const own=inboundDirection(projection)
-      assertDirectionForGraph(own,await matchedObjectGraph(params.companyId,decision,selectedGraphs.get(objectKey(decision))!))
+      const selectedGraph=selectedGraphs.get(objectKey(decision))!, graph=await matchedObjectGraph(params.companyId,decision,selectedGraph)
+      assertDirectionForGraph(own,graph)
+      // The command states every new-point column for a row nobody selected, so it would overwrite a registered one.
+      // A resumed plan is exempt: its own earlier attempt can have created the row.
+      if (!plan && ((graph.site && !selectedGraph.site) || (graph.meter && !selectedGraph.meter))) throw new Error(PRODAT_DIRECTION_ERRORS.selectionRequired)
       directions.push(own)
       const shared={...decision,inboundCase:scopedCase,actorUserId:plan?.originalActorId ?? params.actorUserId,
         selectedCustomerId:decision.selectedCustomerId ?? null,gridOwnerId,sourceId,gridOwnerEdielId:own.gridOwnerEdielId}

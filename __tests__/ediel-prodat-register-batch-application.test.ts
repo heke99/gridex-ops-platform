@@ -387,9 +387,35 @@ describe.each([['L635Q','L639Q'],['L641Q','L917']])('one fed-in and one withdraw
    await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
   }
   graphRows.metering_points[0].measurement_type='mixed'
+  const mixedPoint=params();mixedPoint.objectDecisions[1]={...mixedPoint.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  await expect(approve(mixedPoint)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  graphRows.metering_points[0].measurement_type='consumption';(graphRows.customer_sites[0] as Record<string,unknown>).site_type='mixed'
   const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
   await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
   expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+ it('a registered row nobody selected is never overwritten: the handler must choose it',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333',direction='consumption'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  const sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B',site_type:direction}]
+  const meters=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',normalized_metering_point_id:'B',measurement_type:direction,consumption_point_reference:null}]
+  const choose=(selection:Partial<Decision>)=>{const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer,...selection};return p}
+  for(const [rows,selection] of [[[sites,meters],{}],[[sites,[]],{}],[[[],meters],{}],[[sites,meters],{selectedSiteId:site}]] as const){
+   graphRows.customer_sites=structuredClone(rows[0]) as never;graphRows.metering_points=structuredClone(rows[1]) as never
+   await expect(approve(choose(selection))).rejects.toThrow('PRODAT_OBJECT_GRAPH_SELECTION_REQUIRED')
+  }
+  expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+  graphRows.customer_sites=structuredClone(sites) as never;graphRows.metering_points=structuredClone(meters) as never
+  expect((await approve(choose({selectedSiteId:site,selectedMeteringPointId:meter}))).status).toBe('applied')
+  expect(boundary.graph.mock.calls[1][0].metering_point).not.toHaveProperty('product_direction')
+ })
+ it('a resumed plan accepts the row its own earlier attempt created',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111';graphRows.customers=[{id:customer,company_id:ownerId(2)}];graphRows.customer_sites=[];graphRows.metering_points=[]
+  const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  failB=true;await expect(approve(p)).rejects.toThrow('B deliberately failed');failB=false
+  graphRows.customer_sites=[{id:'s',company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B',site_type:'consumption'}] as never
+  graphRows.metering_points=[{id:'m',company_id:ownerId(2),customer_id:customer,meter_point_id:'B',normalized_metering_point_id:'B',product_direction:'consumption'}] as never
+  expect((await approve(p)).status).toBe('applied')
  })
  it('resumes a plan locked in the old shape only when its directions match the original',async()=>{
   failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')

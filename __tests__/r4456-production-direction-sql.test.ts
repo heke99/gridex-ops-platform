@@ -7,7 +7,7 @@ import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { resolveProdatDirection } from '@/lib/ediel/prodat/productDirection'
-import { productionDirectionSql, wireProjectionAfter, wireProjectionBefore, wireProjectionBeforeDirection } from './helpers/productionDirectionMigration'
+import { productionDirectionSql, wireProjectionAfter, wireProjectionBefore, wireProjectionBeforeDirection, supplyScopeBeforeDirection } from './helpers/productionDirectionMigration'
 
 type Json = Record<string, unknown>
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -51,10 +51,11 @@ beforeAll(async () => {
  CREATE UNIQUE INDEX metering_points_company_ediel_reference_uk ON public.metering_points(company_id,ediel_reference) WHERE company_id IS NOT NULL AND ediel_reference IS NOT NULL;
  CREATE UNIQUE INDEX ux_metering_points_company_meter_id ON public.metering_points(company_id,normalized_metering_point_id) WHERE normalized_metering_point_id IS NOT NULL;`)
   await db.exec(wireProjectionBeforeDirection(fn('gridex_prodat_object_batch.require_wire_projection_v1')))
+  await db.exec(`CREATE SCHEMA gridex_regulated_supply;SET check_function_bodies=off;${supplyScopeBeforeDirection(fn('gridex_regulated_supply.scope_v1'))}`)
   await db.exec(`ALTER FUNCTION ${TARGET} OWNER TO batch_owner;REVOKE ALL ON FUNCTION ${TARGET} FROM PUBLIC;ALTER FUNCTION ${TARGET} OWNER TO postgres`)
   const before = await signature()
   expect(before.body).toBe(wireProjectionBefore)
-  await db.exec(productionDirectionSql)
+  await db.exec(productionDirectionSql); await db.exec('RESET check_function_bodies')
   const after = await signature()
   expect(after).toEqual({ meta: before.meta, body: wireProjectionAfter })
 }, 60_000)
@@ -90,7 +91,14 @@ describe('field 319 links production to its own company consumption point', () =
     await insertPoint(20, A, CONSUMPTION, { product_direction: 'production', measurement_type: 'production' })
     await insertPoint(21, A, PRODUCTION, production)
     expect(await link(21)).toBeNull()
-    await expect(db.query('UPDATE public.metering_points SET consumption_metering_point_id=id WHERE id=$1', [id(21)])).rejects.toThrow('metering_points_consumption_point_check')
+    for (const stated of [20, 21]) {
+      await db.query('UPDATE public.metering_points SET consumption_metering_point_id=$1 WHERE id=$2', [id(stated), id(21)])
+      expect(await link(21)).toBeNull()
+    }
+    // The other order: a production point that arrives later under the id in field 319 is not linked either.
+    await insertPoint(22, A, '735999100000000030', { ...production, consumption_point_reference: '735999100000000047' })
+    await insertPoint(23, A, '735999100000000047', { product_direction: 'production', measurement_type: 'production' })
+    expect(await link(22)).toBeNull()
   })
 
   it('a changed reference is resolved again and a deleted consumption point only clears the link', async () => {
@@ -102,14 +110,29 @@ describe('field 319 links production to its own company consumption point', () =
       .toEqual([{ company_id: A, consumption_point_reference: '735999100000000047', consumption_metering_point_id: null }])
   })
 
-  it('company B with the same consumption id is never linked, in either order, and the database refuses an attempt', async () => {
+  it('the link follows the id and direction of the consumption point, and a cleared reference clears it', async () => {
+    const other = '735999100000000047', set = (column: string, value: string | null, n: number) => db.query(`UPDATE public.metering_points SET ${column}=$1 WHERE id=$2`, [value, id(n)])
+    await insertPoint(20, A, CONSUMPTION); await insertPoint(21, A, PRODUCTION, production)
+    await db.query('UPDATE public.metering_points SET meter_point_id=$1,metering_point_id=$1 WHERE id=$2', [other, id(20)]); expect(await link(21)).toBeNull()
+    await db.query('UPDATE public.metering_points SET meter_point_id=$1,metering_point_id=$1 WHERE id=$2', [CONSUMPTION, id(20)]); expect(await link(21)).toBe(id(20))
+    await set('product_direction', 'production', 20); expect(await link(21)).toBeNull()
+    await set('product_direction', 'consumption', 20); expect(await link(21)).toBe(id(20))
+    await set('consumption_point_reference', null, 21); expect(await link(21)).toBeNull()
+  })
+
+  it('company B with the same consumption id is never linked, in either order, and a stated link is never taken', async () => {
     await insertPoint(30, B, CONSUMPTION)
     await insertPoint(21, A, PRODUCTION, production)
     expect(await link(21)).toBeNull()
     await db.query('UPDATE public.metering_points SET measurement_type=$1 WHERE id=$2', ['consumption', id(30)])
     expect(await link(21)).toBeNull()
+    await db.query('UPDATE public.metering_points SET consumption_metering_point_id=$1 WHERE id=$2', [id(30), id(21)]); expect(await link(21)).toBeNull()
+    await insertPoint(22, A, '735999100000000030', { ...production, consumption_metering_point_id: id(30) }); expect(await link(22)).toBeNull()
+    await insertPoint(20, A, CONSUMPTION); expect([await link(21), await link(22)]).toEqual([id(20), id(20)])
+    // Behind the trigger the key itself still refuses another company's point.
+    await db.exec('BEGIN;ALTER TABLE public.metering_points DISABLE TRIGGER metering_points_link_production_before_trg')
     await expect(db.query('UPDATE public.metering_points SET consumption_metering_point_id=$1 WHERE id=$2', [id(30), id(21)])).rejects.toThrow('metering_points_company_consumption_point_fk')
-    await expect(insertPoint(22, A, '735999100000000030', { ...production, consumption_metering_point_id: id(30) })).rejects.toThrow('metering_points_company_consumption_point_fk')
+    await db.exec('ROLLBACK')
   })
 
   it('clients cannot call the link function', async () => {
@@ -208,12 +231,25 @@ describe('object batch commands stay bound to the original', () => {
     const batch = await mixed(), selected = { existing_site_id: id(1), existing_metering_point_id: id(2) }
     await expect(compare(batch, { ...newShape(batch, 0, 'production'), ...selected }, 0, 'update_existing_customer')).rejects.toThrow('existing_direction_immutable')
     await expect(compare(batch, { ...oldShape(batch, 0, null), ...selected, site: { facility_id: PRODUCTION, site_type: 'production' } }, 0, 'update_existing_customer')).rejects.toThrow('existing_direction_immutable')
+    for (const key of ['product_direction', 'metering_type', 'measurement_type', 'ediel_metering_point_id', 'grid_area_code', 'grid_owner_ediel_id', 'consumption_point_reference', 'consumption_metering_point_id']) {
+      await expect(compare(batch, { ...oldShape(batch, 0, null), ...selected, metering_point: { meter_point_id: PRODUCTION, [key]: 'x' } }, 0, 'update_existing_customer')).rejects.toThrow('existing_direction_immutable')
+    }
     await compare(batch, { ...oldShape(batch, 0, null), ...selected }, 0, 'update_existing_customer')
+  })
+
+  it('stops a selected point or site that has the opposite direction when the plan is saved', async () => {
+    const batch = await mixed(), run = () => compare(batch, { ...oldShape(batch, 0, null), existing_site_id: id(50), existing_metering_point_id: id(51) }, 0, 'update_existing_customer')
+    await db.query("INSERT INTO public.customer_sites(id,company_id,customer_id,facility_id,site_type) VALUES($1,$2,$3,$4,'production')", [id(50), A, CUSTOMER_A, PRODUCTION])
+    await insertPoint(51, A, PRODUCTION, { product_direction: 'production' }); await run()
+    await db.query("UPDATE public.metering_points SET product_direction='consumption'"); await expect(run()).rejects.toThrow('existing_direction_conflict')
+    await db.query("UPDATE public.metering_points SET product_direction='production'"); await db.query("UPDATE public.customer_sites SET site_type='consumption'"); await expect(run()).rejects.toThrow('existing_direction_conflict')
+    await db.query("UPDATE public.customer_sites SET site_type='mixed'"); await run()
   })
 
   it('stops when this company already has the id with another direction, and ignores company B', async () => {
     const batch = await mixed(), run = () => compare(batch, newShape(batch, 0, 'production'), 0, 'update_existing_customer')
-    await insertPoint(30, B, PRODUCTION); await run()
+    await insertPoint(30, B, PRODUCTION)
+    await db.query("INSERT INTO public.customer_sites(id,company_id,customer_id,facility_id,site_type) VALUES($1,$2,$3,$4,'consumption')", [id(41), B, CUSTOMER_B, PRODUCTION]); await run()
     await insertPoint(20, A, PRODUCTION); await expect(run()).rejects.toThrow('existing_direction_conflict')
     await db.query('UPDATE public.metering_points SET product_direction=$1 WHERE id=$2', ['production', id(20)]); await run()
     await db.query("INSERT INTO public.customer_sites(id,company_id,customer_id,facility_id,site_type) VALUES($1,$2,$3,$4,'mixed')", [id(40), A, CUSTOMER_A, PRODUCTION])

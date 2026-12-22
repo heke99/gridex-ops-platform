@@ -43,7 +43,9 @@ export function directionNotice(item: Pick<EdielInboundCaseRow, 'message_code' |
  return [
  ...(Array.isArray(conflicts) && conflicts.length ? [`Riktningen i meddelandet stämmer inte med den registrerade mätpunkten: ${conflicts.join(', ')}. Mätpunktens riktning ändras inte. Avgör vilken som är rätt.`] : []),
  ...(!multi && issue === 'contradiction' ? ['Riktningen måste avgöras. Meddelandet gäller mottagningsplikt men produktkoden i fält 242 gäller förbrukning.'] : []),
- ...(!multi && issue === 'unknown' && ['Z04', 'Z06', 'Z10'].includes(item.message_code) ? ['Riktningen måste avgöras. Fält 242 säger inte om anläggningen tar ut eller matar in el. Ingen ny mätpunkt skapas.'] : []),
+ ...(!multi && issue === 'unknown' ? [['Z04', 'Z06', 'Z10'].includes(item.message_code)
+   ? 'Riktningen måste avgöras. Fält 242 säger inte om anläggningen tar ut eller matar in el. Ingen ny mätpunkt skapas.'
+   : 'Meddelandet anger ingen riktning. Koppla ärendet till en registrerad mätpunkt. Ingen ny mätpunkt skapas.'] : []),
  ]
 }
 
@@ -105,7 +107,9 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
  <div className="font-semibold">{item.transaction_type === 'Z70' ? 'Mottagningspliktig inmatning' : 'Inmatning'}</div>
  <p className="mt-1 text-xs leading-5">
- Inmatningen är en egen anläggning med eget id. Den kopplas till förbrukningsanläggningen {text(production.referenceToMeteringPoint)} (fält 319). Förbrukningsanläggningen ändras inte.
+ Inmatningen är en egen anläggning med eget id. {production.referenceToMeteringPoint
+ ? `Den kopplas till förbrukningsanläggningen ${text(production.referenceToMeteringPoint)} (fält 319). Förbrukningsanläggningen ändras inte.`
+ : 'Meddelandet saknar referens till förbrukningsanläggningen (fält 319).'}
  </p>
  </div>
  ) : null}

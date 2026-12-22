@@ -11,6 +11,14 @@ const constant = (name: string) => {
 export const wireProjectionBefore = constant('predecessor'), wireProjectionAfter = constant('successor')
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
+/** The scope function as it was before this migration, also when a later capture holds the new one. */
+export function supplyScopeBeforeDirection(definition: string): string {
+  const text = (name: string) => productionDirectionSql.split(`$${name}$`)[1]
+  const previous = definition.replace(text('scope_new'), () => text('scope_old'))
+  if (sha256(/\bAS (\$_?\$)([\s\S]*)\1/.exec(previous)?.[2] ?? '') !== constant('scope_before')) throw Error('supply_scope_predecessor_mismatch')
+  return previous
+}
+
 /** A later schema capture holds the migrated function. Undo exactly the migration's own edits, so tests of
  * earlier migrations keep starting from the function those migrations were written for. */
 export function wireProjectionBeforeDirection(definition: string): string {

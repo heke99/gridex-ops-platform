@@ -32,7 +32,7 @@ vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: async () => io.message, 
 vi.mock('@/lib/customers/canonicalOnboarding', async original => ({ ...await original<Record<string, unknown>>(),
   onboardCustomerGraph: async (command: Row) => { io.commands.push(structuredClone(command)); throw Error('command captured') } }))
 
-import EdielInboundCasesPanel from '@/components/admin/ediel/EdielInboundCasesPanel'
+import EdielInboundCasesPanel, { directionNotice } from '@/components/admin/ediel/EdielInboundCasesPanel'
 import { describeProdatCaseType, edielCodeLabel } from '@/lib/ediel/codeLabels'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
 import { prodatProductDirection, resolveProdatDirection } from '@/lib/ediel/prodat/productDirection'
@@ -148,6 +148,13 @@ describe('approval stops instead of guessing', () => {
   ])('%s, for a new customer and for an existing one', async (_name, wire, text) => {
     await refused(text, message(wire)); await refused(text, message(wire), 'update_existing_customer'); await refused(text, message(wire), 'link_existing_only')
   })
+  it('no direction needs both a registered facility and a registered point, of this customer', async () => {
+    io.tables.metering_points = [point(A, OWN)]
+    await refused('PRODAT_DIRECTION_UNKNOWN', message(), 'update_existing_customer')
+    io.tables.customer_sites = [site(A, OWN, { customer_id: 'another customer' })]
+    await refused('PRODAT_DIRECTION_UNKNOWN', message(), 'update_existing_customer')
+    io.tables.customer_sites = [site(A, OWN)]; await command(message(), 'update_existing_customer')
+  })
   it('a missing own id never falls back to field 319', async () => {
     const source = message({ code: 'L635Q', reason: 'Z70', reference: REFERENCE }), old = caseRow(source)
     source.raw_payload = null
@@ -195,6 +202,13 @@ describe('staging finds the right point and shows a contradiction', () => {
   it('the case panel asks a handler to decide an unknown direction', async () => {
     const html = renderToStaticMarkup(createElement(EdielInboundCasesPanel, { cases: [await stage(message({ code: 'L999Q' })) as EdielInboundCaseRow] } as never))
     expect(html).toContain('Riktningen måste avgöras')
+  })
+  it('the case panel says what is missing instead of an empty reference, and how to go on without a direction', async () => {
+    const html = async (wire: Wire) => renderToStaticMarkup(createElement(EdielInboundCasesPanel, { cases: [await stage(message(wire)) as EdielInboundCaseRow] } as never))
+    const missing = await html({ code: 'L635Q', reason: 'Z70' })
+    expect(missing).toContain('Meddelandet saknar referens till förbrukningsanläggningen (fält 319).'); expect(missing).not.toContain('Den kopplas till')
+    io.tables.ediel_inbound_cases = []
+    expect(directionNotice({ message_code: 'Z05', parsed_production: { directionIssue: 'unknown' }, proposed_action: {} }, false)).toEqual(['Meddelandet anger ingen riktning. Koppla ärendet till en registrerad mätpunkt. Ingen ny mätpunkt skapas.'])
   })
 })
 

@@ -40,6 +40,7 @@ export const PRODAT_DIRECTION_ERRORS = {
   unknown: 'PRODAT_DIRECTION_UNKNOWN: Riktningen måste avgöras först. Fält 242 säger inte om anläggningen tar ut eller matar in el. Skapa mätpunkten med rätt riktning och koppla ärendet till den.',
   contradiction: 'PRODAT_DIRECTION_CONTRADICTION: Riktningen måste avgöras först. Meddelandet gäller mottagningsplikt men produktkoden i fält 242 gäller förbrukning.',
   opposite: 'PRODAT_DIRECTION_OPPOSITE: Den befintliga anläggningen eller mätpunkten har en annan riktning än meddelandet. Inget har sparats.',
+  selectionRequired: 'PRODAT_OBJECT_GRAPH_SELECTION_REQUIRED: Anläggningen eller mätpunkten finns redan hos kunden. Välj den i ärendet, så ändras varken riktning, referens eller koppling. Inget har sparats.',
   sameFacility: 'PRODAT_PRODUCTION_OWN_ID_REQUIRED: Inmatningen har samma id som förbrukningsanläggningen i fält 319. Inmatning ska ha ett eget anläggnings-id. Inget har sparats.',
   obsoletePlan: 'PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE: Det låsta beslutet har en annan riktning än produktkoden i originalet och kan inte återupptas.',
 } as const
