@@ -113,6 +113,42 @@ it('ett avgjort ärende rörs inte av ett utgåvebyte, inte heller när den nya 
   expect(await history()).toEqual([`created ${R443}`, `resolved ${R443}`])
 })
 
+// Reglernas bedömning och klockan får inte öppna ett avgjort ärende efter ett byte. Listan är funktionens egen.
+it.each(['result', 'final', 'status', 'rule', 'question', 'route', 'externalCode', 'watch', 'standaloneChecks', 'date', 'at', 'before', 'target', 'nominalDate',
+  'advisoryDate', 'deadline', 'limitAt', 'months', 'nominalYears', 'calendar', 'assessment', 'missing', 'missingSteps', 'awaitsRegistration', 'alarm', 'decision',
+  'rulesSelected', 'regulationHeld'])('en annan bedömning (%s) enligt den nya utgåvan rör inte ett avgjort ärende', async key => {
+  const { before, next } = await decide()
+  const outcome = { ...review().outcome, [key]: { new: 'edition' } }
+  expect(await next.recordRuleReview(companyA, null, review({ status: 'late', outcome }))).toMatchObject({ result: 'unchanged' })
+  expect(await content()).toEqual(before)
+})
+
+// Nycklarna i dag, och en som ingen har tänkt på: fakta jämförs utan att någon lägger till dem i en lista.
+it.each(['kind', 'dailyQuarter', 'settlementMethod', 'measurementMethod', 'reason', 'confirmationMessageId', 'confirmationReceivedAt', 'availabilityMessageId',
+  'aperakMessageId', 'steps', 'enNyFaktanyckel'])('ett nytt faktum som bara finns i utfallet (%s) öppnar ett avgjort ärende igen efter ett byte', async key => {
+  const { next } = await decide()
+  const outcome = { ...review().outcome, [key]: 'nytt' }
+  expect(await next.recordRuleReview(companyA, null, review({ outcome }))).toMatchObject({ result: 'changed', status: 'action_required' })
+  expect(await rows()).toMatchObject([{ status: 'action_required', outcome: { [key]: 'nytt' }, resolution: null, rule_edition: R443 }])
+  expect(await next.recordRuleReview(companyA, null, review({ outcome }))).toMatchObject({ result: 'unchanged' })
+  expect(await history()).toEqual([`created ${R443}`, `resolved ${R443}`, `reopened ${R443}`])
+})
+
+it('ett nytt låst faktum öppnar ett avgjort ärende igen efter ett byte', async () => {
+  const { next } = await decide()
+  const lockedFacts = { ...review().lockedFacts, k02: '2027-01-04T09:00:00Z' }
+  expect(await next.recordRuleReview(companyA, null, review({ lockedFacts }))).toMatchObject({ result: 'changed', status: 'action_required' })
+  expect(await rows()).toMatchObject([{ status: 'action_required', locked_facts: lockedFacts, rule_edition: R443 }])
+})
+
+it('utan utgåvebyte öppnas ett avgjort ärende som förut när bedömningen blir en annan', async () => {
+  await decide()
+  const same = await start('R44.3')
+  expect(await same.recordRuleReview(companyA, null, review({ status: 'late', outcome: { result: 'late', canSend: false } }))).toMatchObject({ result: 'changed', status: 'late' })
+  expect(await rows()).toMatchObject([{ status: 'late', resolution: null, rule_edition: R443 }])
+  expect(await history()).toEqual([`created ${R443}`, `resolved ${R443}`, `reopened ${R443}`])
+})
+
 it('nytt underlag som kräver åtgärd öppnar ett avgjort ärende igen, i sin egen utgåva', async () => {
   const { next } = await decide()
   expect(await next.recordRuleReview(companyA, null, review({ inputRefs: { source: 'avvikande' } }))).toMatchObject({ result: 'changed', status: 'action_required' })
