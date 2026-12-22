@@ -1054,9 +1054,14 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
     input = { ...input, exportIntentScope: intentScope }
     if (intentScope.groups?.length) {
       if (intentScope.provider !== 'file_export') throw differentIntentScope()
-      if (intentScope.selection.length) await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
+      // FK-10: the same full row as in the ordinary neutral file, with the customer's deducted credit notes.
+      const individualRows = intentScope.selection.length
+        ? await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection) : []
       const { p_provider: _provider, ...args } = frozenInvoiceFileArgs(input, intentScope)
-      const { data, error } = await supabaseService.rpc('gridex_prepare_mixed_invoice_month_file_v1', args)
+      // 20261222891000; not in the generated types yet.
+      const mixedRpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, values: Row) =>
+        PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>
+      const { data, error } = await mixedRpc('gridex_prepare_mixed_invoice_month_file_v2', { ...args, p_rows: individualRows })
       if (error?.code === '23514' && error.message === 'invoice_file_contract_case_hold') throw intentError(error)
       if (error?.code === '40001' || error?.code === '23514') throw staleSelection()
       if (error) throw intentError(error)
