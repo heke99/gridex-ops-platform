@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { facilityIdRequestError } from "@/lib/api/facilityIdInput";
 import { checkPreContractInformationShown } from "@/lib/customer-contracts/preContractInformation";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
@@ -782,6 +783,24 @@ export async function processWebsiteCustomerApplication(input: {
     // mandatory — consents.power_of_attorney=true alone is not enough, because a
     // bare boolean can never carry the signer identity needed for external
     // grid-owner communication.
+    // An id with a wrong check digit is told before anything is stored; an empty one is allowed.
+    const facilityIdError = input.reviewed ? undefined : facilityIdRequestError([
+      { value: body.site?.facility_id, field: "site.facility_id" },
+      { value: body.metering_point?.site_facility_id, field: "metering_point.site_facility_id" },
+      { value: body.metering_point?.anlage_id, field: "metering_point.anlage_id" },
+      { value: body.metering_point?.metering_point_id, field: "metering_point.metering_point_id", label: "Mätpunkts-ID" },
+      { value: body.metering_point?.meter_point_id, field: "metering_point.meter_point_id", label: "Mätpunkts-ID" },
+      { value: body.metering_point?.ediel_metering_point_id, field: "metering_point.ediel_metering_point_id", label: "Mätpunkts-ID" },
+    ]);
+    if (facilityIdError) {
+      throw new WebsiteApplicationError({
+        message: facilityIdError.message,
+        status: 422,
+        code: facilityIdError.code,
+        field: facilityIdError.field,
+        stage: "validation",
+      });
+    }
     // The facility id, grid area and price area are optional. Without them the
     // fullmakt is what lets the electricity supplier fetch them, so it is
     // required also when the offer itself does not publish one.

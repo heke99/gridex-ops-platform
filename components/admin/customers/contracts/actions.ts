@@ -16,6 +16,8 @@ import { registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/cus
 import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContractWithCopy } from '@/lib/customer-contracts/importSignedAgreement'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
+import { PoaValidityInputError, normalizePoaValidityChoice, poaValidityInputFromForm, type PoaValidityInput } from '@/lib/customers/poaValidity'
 import { completeAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
 import {
   AGREEMENT_POA_FORBIDDEN_MESSAGE, AGREEMENT_POA_SITE_REQUIRED_MESSAGE, AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice,
@@ -318,13 +320,21 @@ function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreat
   return { status: 'invalid' as const, message: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE, field: 'dynamic_price_consent' }
 }
 
-// The fullmakt inside an uploaded agreement as staff stated it, checked before the contract is
+// The validity of the fullmakt on a signing link, and the fullmakt inside an uploaded agreement as staff stated it, checked before the contract is
 // created: the values, a facility to bind it to and masterdata.write in the customer's company.
 async function staffAgreementPoa(formData: FormData, input: { companyId: string; siteId: string | null; choice: ResolvedCreateSigningChoice }): Promise<
   { ok: true; choice: AgreementPoaChoice | null } | { ok: false; problem: { status: 'invalid'; message: string; field: string } }
 > {
-  if (!input.choice.importSignedAgreement) return { ok: true, choice: null }
   const refuse = (message: string, field: string) => ({ ok: false as const, problem: { status: 'invalid' as const, message, field } })
+  if (input.choice.sendSigningLink) {
+    try {
+      normalizePoaValidityChoice(poaValidityInputFromForm(formData))
+    } catch (error) {
+      if (error instanceof PoaValidityInputError) return refuse(error.message, 'poa_validity_starts')
+      throw error
+    }
+  }
+  if (!input.choice.importSignedAgreement) return { ok: true, choice: null }
   try {
     const choice = parseAgreementPoaForm(formData, { signedOn: input.choice.signedDate ?? todayInStockholm() })
     if (!choice) return { ok: true, choice }
@@ -379,7 +389,7 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = salesChannelErrorFrom(error)?.message ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = salesChannelErrorFrom(error)?.message ?? (error instanceof FrozenFeesMissingError ? error.message : null) ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
     }
     if (imported) {
       // The agreement is signed; the fullmakt inside it never undoes that.
@@ -406,6 +416,7 @@ async function completeContractSigningChoice(input: {
       contractId: input.contractId,
       actorUserId: input.actorUserId,
       status: input.choice.createStatus,
+      poaValidity: poaValidityInputFromForm(input.form),
     })
   }
 }
@@ -418,6 +429,7 @@ async function autoSendSigningLinkAndRedirect(input: {
   contractId: string
   actorUserId: string
   status: string
+  poaValidity: PoaValidityInput
 }) {
   if (input.status !== 'pending_signature') return
   const result = await autoSendSigningLinkAfterCreate({
@@ -427,6 +439,7 @@ async function autoSendSigningLinkAndRedirect(input: {
     actorUserId: input.actorUserId,
     // Both create actions already require contracts.write via the guard.
     actorCanWriteContracts: true,
+    poaValidity: input.poaValidity,
   })
   if (!result.message) return
   const signaturePath = `/admin/customers/${input.customerId}/contracts/${input.contractId}/signature`

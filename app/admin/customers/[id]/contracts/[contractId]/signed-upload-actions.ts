@@ -5,6 +5,7 @@ import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
+import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { completeAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
 import { AGREEMENT_POA_FORBIDDEN_MESSAGE, AGREEMENT_POA_SITE_REQUIRED_MESSAGE, AgreementPoaError, parseAgreementPoaForm, type AgreementPoaChoice, type AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import {
@@ -61,6 +62,7 @@ function errorText(error: unknown): string {
 function refusalFor(error: unknown): { message: string; code: string; field?: UploadSignedAgreementField } {
   const sales = salesChannelErrorFrom(error)
   if (sales) return { message: sales.message, code: `sales_channel_${sales.key}`, field: sales.field }
+  if (error instanceof FrozenFeesMissingError) return { message: error.message, code: error.code }
   const text = errorText(error)
   if (text.includes(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)) return { message: FACILITY_ID_OR_POA_REQUIRED_MESSAGE, code: 'facility_id_or_poa_required' }
   if (text.includes('dynamic_price_consent_required')) {

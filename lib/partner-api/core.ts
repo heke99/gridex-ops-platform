@@ -24,6 +24,8 @@ import {
   type IntegrationApiClient,
   type IntegrationScopeRequirement,
 } from '@/lib/integrations/apiAuth'
+import { facilityIdRequestError } from '@/lib/api/facilityIdInput'
+import { facilityIdFromInput } from '@/lib/identity/gsrn'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
@@ -554,6 +556,8 @@ async function createSite(request: NextRequest) {
       customerId: String(customer.id),
       operation: '/api/partner/v1/sites',
       payload: body,
+      // A new request only: a completed one with the same key replays its answer.
+      invalidRequest: facilityIdRequestError([{ value: body.facility_id, field: 'facility_id' }]),
       execute: async () => {
         const result = await supabaseService
           .from('customer_sites')
@@ -563,7 +567,7 @@ async function createSite(request: NextRequest) {
             site_name: text(body.name) ?? `${street}, ${city}`,
             site_type: siteType,
             status: 'draft',
-            facility_id: digits(body.facility_id),
+            facility_id: facilityIdFromInput(body.facility_id === undefined || body.facility_id === null ? null : String(body.facility_id)),
             street,
             address: street,
             postal_code: postalCode,
