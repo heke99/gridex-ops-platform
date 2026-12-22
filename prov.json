@@ -1,15 +1,12 @@
 {
- "sha": "4967453f70d9c74a2f44b7eea9aa900c0b3aa394",
+ "sha": "24cca1aeca71552e39681ed6d48a6940053e1182",
  "shards": 1,
  "typecheck": true,
  "files": [
-  "__tests__/ediel-db01-current-write-api-observation.test.ts",
-  "__tests__/ediel-db01-native-source-basis.test.ts",
-  "__tests__/ediel-e2e-08-fullmakt-identitet.test.ts",
-  "__tests__/ediel-s1e-identity-sql-twin-sql.test.ts",
-  "__tests__/r4456-z02-end-user-country-sql.test.ts"
+  "__tests__/ediel-r4456-z15-ending-review-page.test.ts",
+  "__tests__/ediel-r4456-z15-ending-review-sql.test.ts"
  ],
  "native": [
-  "scripts/ediel-at-z02-supplier-native.test.ts"
+  "scripts/ediel-at-z15c-z18v-esco-native.test.ts"
  ]
 }
