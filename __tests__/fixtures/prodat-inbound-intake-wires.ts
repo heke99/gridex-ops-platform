@@ -17,13 +17,13 @@ export const registerCodes = ['Z04', 'Z06', 'Z10']
 /** Synthetic wire with only what selects the rule profile. Every object carries its own reason;
  * with `registers` the installation has a second register line that inherits it. */
 export function inboundProdatWire(kind: InboundProdatKind, reasons: readonly string[] = [kind.reason],
-  options: { application?: string; association?: string; references?: boolean; registers?: boolean } = {}) {
+  options: { application?: string; association?: string; references?: string[]; registers?: boolean } = {}) {
   return EdifactEnvelopeCodec.encode({ sender: '12345', receiver: '54321', senderQualifier: '14', receiverQualifier: '14',
     interchangeReference: 'INTAKE1', acknowledgementRequest: true, environment: 'test',
     applicationReference: options.application ?? kind.application, createdAt: new Date('2026-09-21T10:00:00Z'),
     messages: [{ messageReference: 'MSG1', messageTypeToken: `PRODAT:D:97A:UN:${options.association ?? 'E2SE6A'}`,
       businessSegments: [`BGM+${kind.code}+DOC1+9+AB`, 'DTM+137:202609211000:203', 'DTM+ZZZ:1:805',
         ...reasons.flatMap((reason, index) => [`LIN+${index + 1}++73599900000000000${index + 1}:::9${options.registers ? '+1:1' : ''}`,
-          'CCI++Z13', `CAV+${reason}`, ...(options.references === false ? [] : [`RFF+LI:OWN-${index + 1}`])]),
+          'CCI++Z13', `CAV+${reason}`, ...(options.references ?? [`OWN-${index + 1}`]).map(reference => `RFF+LI:${reference}`)]),
         ...(options.registers ? ['LIN+2++735999000000000001:::9+1:2'] : [])] }] })
 }
