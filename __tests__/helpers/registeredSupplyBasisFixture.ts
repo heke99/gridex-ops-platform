@@ -9,6 +9,8 @@ import { applyForwardMigration } from './forwardMigration'
 import { seedTwoTenants } from './twoTenantNativeSql'
 
 export const MIGRATION = '20261226700000_registered_supply_basis.sql'
+/** SV.07, NY.13: Z08H kräver att uppsägningen är en hävning och har svar på frågan om frånkoppling. */
+export const SAME_DAY_MIGRATION = '20261227100000_supplier_termination_same_day.sql'
 const id = (n: number) => `26700000-0000-4000-8000-${String(n).padStart(12, '0')}`
 export const GRID = { ediel: '54321', actor: id(0x10), area: 'TES' }
 export const OTHER_GRID = { ediel: '54322', actor: id(0x11), area: 'OVR' }
@@ -59,7 +61,10 @@ async function seedTenant(db: PGlite, t: Tenant) {
 /** Fyra användare: en som registrerar och en som granskar i vardera bolaget. */
 export async function createRegisteredSupplyDatabase(withMigration = true): Promise<PGlite> {
   const db = await createFullCanonicalDatabase()
-  if (withMigration) await applyForwardMigration(db, MIGRATION)
+  if (withMigration) {
+    await applyForwardMigration(db, MIGRATION)
+    await applyForwardMigration(db, SAME_DAY_MIGRATION)
+  }
   await seedTwoTenants(db, { companyA: A.company, companyB: B.company, adminA: A.registrar, adminB: B.registrar }, PERMISSIONS)
   await db.exec('set session_replication_role = replica')
   for (const t of [A, B]) {
@@ -207,7 +212,7 @@ export async function registerTermination(db: PGlite, t: Tenant, supplyEndOn: st
   await db.exec('set local session_replication_role = replica')
   await db.query(`insert into public.customer_contract_events(company_id, customer_contract_id, customer_id, event_type, happened_at, actor_user_id, metadata)
     values ($1, $2, $3, 'supplier_termination_withdrawal', now() - interval '1 hour', $4, $5::jsonb)`,
-  [t.company, t.contract, t.customer, actor, JSON.stringify({ supplyEndOn, ground: 'Väsentligt kontraktsbrott', energyDirection: 'consumption', meteringPointId: t.point, ...changes })])
+  [t.company, t.contract, t.customer, actor, JSON.stringify({ termination_kind: 'rescission', disconnectionRequested: false, supplyEndOn, ground: 'Väsentligt kontraktsbrott', energyDirection: 'consumption', meteringPointId: t.point, ...changes })])
   await db.exec('set local session_replication_role = origin')
 }
 

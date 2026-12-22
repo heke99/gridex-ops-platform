@@ -987,8 +987,16 @@ export function EditContractForm({
           </legend>
           <p className="text-sm text-slate-600 md:col-span-3">
             Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
-            Anmälan till systemansvarig ska göras samma dag och följs upp under Lagkrav.
+            Hävning anmäls till nätföretaget med Z08H samma dag. Annan uppsägning anmäls skriftligt till nätföretaget samma dag. Båda följs upp under Lagkrav.
+            Det här gäller förbrukning. Ett produktionsavtal avslutas aldrig med Z08H, utan med nätföretagets Z05L eller egen Z09D.
           </p>
+          <Field label="Slag av uppsägning">
+            <select name="termination_kind" defaultValue="" className={inputClassName()}>
+              <option value="">Välj slag</option>
+              <option value="rescission">Hävning (Z08H)</option>
+              <option value="other">Annan uppsägning (skriftlig anmälan)</option>
+            </select>
+          </Field>
           <Field label="Uppsägningstid (svensk tid)">
             <input
               type="datetime-local"
@@ -1004,7 +1012,7 @@ export function EditContractForm({
               <option value="60">Vintertid (UTC+1)</option>
             </select>
           </Field>
-          <Field label="Leveransens slutdag (valfri)">
+          <Field label="Sista leveransdag (krävs vid hävning, i dag eller senare)">
             <input
               type="date"
               name="supply_end_on"
@@ -1021,6 +1029,22 @@ export function EditContractForm({
               className={inputClassName()}
             />
           </Field>
+          <Field label="Vid hävning: har frånkoppling begärts?">
+            <select name="disconnection_requested" defaultValue="" className={inputClassName()}>
+              <option value="">Välj svar</option>
+              <option value="no">Nej</option>
+              <option value="yes">Ja</option>
+            </select>
+          </Field>
+          <Field label="Om ja: dagen då frånkoppling begärdes">
+            <input type="date" name="disconnection_requested_on" defaultValue="" className={inputClassName()} />
+          </Field>
+          <Field label="Orsak till rättelse (bara när en registrerad uppsägning fick fel slag eller fel dag)">
+            <input type="text" name="termination_correction_reason" maxLength={2000} defaultValue="" className={inputClassName()} />
+          </Field>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Har frånkoppling begärts måste det ha gått minst sex månader innan avtalet hävs. Ett anvisat avtal får inte hävas.
+          </p>
           <p className="text-sm text-slate-600 md:col-span-3">
             Avtalet får inte sägas upp på en omständighet som är föremål för ett obesvarat klagomål eller tvistlösning utanför domstol.
             Registrera prövningen av omständigheten samma dag under Hävningsunderlag; ange samma omständighet här.

@@ -159,16 +159,16 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
         </section>
 
         <section aria-labelledby="t26-kanaler" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h3 id="t26-kanaler" className="text-base font-bold text-slate-950">Godkända kanaler för anmälan av uppsägning (utöver Ediel)</h3>
+          <h3 id="t26-kanaler" className="text-base font-bold text-slate-950">Kontaktväg för skriftlig anmälan av uppsägning</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Ediel är standardkanal när leverantören anmäler en uppsägning till systemansvarig. Godkänn en annan kanal här först när
-            nätägaren uttryckligen har godkänt den, och ange var beviset finns. Kanalen gäller bara den här nätägaren och bara
-            anmälningar som görs efter godkännandet. Ett internt köbesked kan aldrig godkännas.
+            När en leverantör säger upp ett uttagsavtal på annat sätt än genom hävning anmäls det skriftligt till nätföretaget samma dag.
+            Registrera en kontaktväg som nätföretaget uttryckligen har godkänt, och ange var beviset finns. Den gäller bara det här nätföretaget och bara
+            anmälningar som görs efter godkännandet. Ett internt köbesked kan aldrig godkännas. Hävning anmäls med Z08H och behöver ingen kontaktväg här.
           </p>
           {noticeRead.error ? (
             <p role="alert" className="mt-3 text-sm text-red-800">Godkännandena kunde inte läsas.</p>
           ) : noticeChannels.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-600">Ingen annan kanal än Ediel är godkänd.</p>
+            <p className="mt-3 text-sm text-slate-600">Ingen kontaktväg är godkänd. En uppsägning kan inte anmälas skriftligt förrän en finns.</p>
           ) : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {noticeChannels.map((row) => (

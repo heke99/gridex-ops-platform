@@ -150,6 +150,7 @@
     "/api/ediel/signed-brp-declarations/[artifactId]/revoke",
     "/api/ediel/signed-brp-declarations/scope",
     "/api/ediel/supply-rescission-sources/[artifactId]/queue",
+    "/api/ediel/supply-rescission-sources/[artifactId]/review",
     "/api/internal/billing/generate-underlay",
     "/api/internal/billing/qualify-mixed-e66",
     "/api/internal/contracts/[contractId]/price-addenda",

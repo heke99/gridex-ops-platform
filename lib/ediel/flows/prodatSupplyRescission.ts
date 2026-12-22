@@ -13,7 +13,7 @@ import {evaluateOwnSendWindow} from '@/lib/ediel/rulebook/ownSendWindow'
  * Only its exact actually sent H original can authorize a later Z05/L end. */
 export async function prepareAndQueueSupplyRescissionZ08(input:{companyId:string;actorUserId:string;mandateId:string;preferredRouteId?:string|null}){
  const b=await readSupplyRescissionMandate(input);if(b.status==='held')return b
- // C2-SANDFRIST: Z08H sänds senast hävningsdagen (Z08H-SANDFONSTER).
+ // C2-SANDFRIST: Z08H sänds senast hävningsdagen, som är sista leveransdagen (Z08H-SANDFONSTER).
  const window=evaluateOwnSendWindow('Z08H-SANDFONSTER',b.effectiveAt);if(!window.ok)return {status:'held' as const,missing:['z08h_rescission_day_passed']}
  const applicationReference='23-DDQ-PRODAT',route=await resolveCanonicalOutboundContext({companyId:b.companyId,environment:b.environment,requestType:'supplier_switch',receiverEdielId:b.legalReceiverId,preferredRouteId:input.preferredRouteId,applicationReference})
  assertSupplyRescissionRoute(b,route);const routeProfileId=route.routeRuntime?.route_profile_id;if(!routeProfileId)throw Error('supply_rescission_route_profile_required')
@@ -21,4 +21,16 @@ export async function prepareAndQueueSupplyRescissionZ08(input:{companyId:string
  const{data,error}=await(tenantDb(b.companyId).from('outbound_requests').select('id') as ScopedSelect).eq('source_type','manual').eq('source_id',intent.id).eq('request_type','supplier_switch_cancellation').limit(2).returns<Array<{id:string}>>();if(error)throw error;if(data&&data.length>1)throw Error('supply_rescission_outbound_request_ambiguous')
  const requestId=data?.[0]?.id??(await createOutboundRequest({actorUserId:input.actorUserId,customerId:b.customerId,siteId:b.siteId,meteringPointId:b.pointId,requestType:'supplier_switch_cancellation',sourceType:'manual',sourceId:intent.id,communicationRouteId:route.route.id,operationId:b.mandateId,environment:b.environment,failOnMissingEnvironment:true,payload:{supplyRescissionMandateId:b.mandateId,intentId:intent.id}})).id
  return renderAndQueueSupplyRescission({...input,intentId:intent.id,routeContext:route,outboundRequestId:requestId})
+}
+
+/** NY.47: Z08H sänds samma dag som avtalet hävs, så ett godkänt underlag köas direkt.
+ * Ett fel här tar inte tillbaka godkännandet. Handläggaren kan då köa på nytt från underlaget. */
+export async function queueReviewedSupplyRescission(input:{companyId:string;actorUserId:string;mandateId:string}):Promise<{status:'queued'|'existing'|'failed'}|{status:'held';missing:string[]}>{
+ try{
+  const result=await prepareAndQueueSupplyRescissionZ08(input)
+  return result.status==='held'?{status:'held',missing:[...result.missing]}:{status:result.status}
+ }catch(error){
+  console.error('[supply-rescission] approved Z08H not queued',{companyId:input.companyId,mandateId:input.mandateId,error:error instanceof Error?error.message:'unknown'})
+  return{status:'failed'}
+ }
 }
