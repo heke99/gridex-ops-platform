@@ -1316,7 +1316,7 @@ export async function processInboundEdielMessage(params: {
   const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
     errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect)) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));
