@@ -38,7 +38,7 @@ Verified against schema/code 2026-07-03.
 | Raw inbound emails/attachments | keep ≥ 12 months (parsing/dispute evidence), then archive/delete | **manual — no automatic job; decide policy before launch** |
 | Raw EDIFACT payloads | keep per market rules (Ediel dispute window), review yearly | manual |
 | Audit/legal (audit_logs, legal acceptances, POA, price snapshots) | do NOT auto-delete; bookkeeping/legal retention (7–10 years for invoice data) | protected (immutability triggers on snapshots/sent invoices) |
-| Metering values | contract + settlement lifetime | keep |
+| Metering values | behind an invoice: through the 7th calendar year after the year the fiscal year ended; other values: through the 6th calendar year after the year they concern | `gridex_metering_earliest_erasure_day_v1`, listed on `/admin/ediel/metering-retention`. **Deletion is not activated** |
 
 ## Deletion / access requests (DSR)
 
