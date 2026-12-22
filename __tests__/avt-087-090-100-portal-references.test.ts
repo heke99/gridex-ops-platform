@@ -110,7 +110,7 @@ insert into public.powers_of_attorney(id, company_id, customer_id, contract_id, 
   signed_scope_snapshot, created_at) values
   ('${poaA}', '${companyA}', '${customerB}', '${contractA}', '${siteB1}', '${siteB1}', 'supplier_switch', 'signed', '2026-11-05T10:00:00Z', '2026-11-05T10:00:00Z', '["supplier_switch"]', '2026-11-05T10:00:00Z'),
   ('${poaBSite}', '${companyB}', '${customerB}', '${contractB1}', '${siteB1}', '${siteB1}', 'supplier_switch', 'signed', '2026-11-04T10:00:00Z', '2026-11-04T10:00:00Z', '["supplier_switch"]', '2026-11-04T10:00:00Z'),
-  ('${poaBWide}', '${companyB}', '${customerB}', null, null, null, 'facility_information_lookup', 'signed', '2026-11-08T10:00:00Z', '2026-11-08T10:00:00Z', '["facility_information_lookup"]', '2026-11-08T10:00:00Z'),
+  ('${poaBWide}', '${companyB}', '${customerB}', null, null, null, 'supplier_switch', 'signed', '2026-11-08T10:00:00Z', '2026-11-08T10:00:00Z', '["facility_information_lookup"]', '2026-11-08T10:00:00Z'),
   ('${poaBMove}', '${companyB}', '${customerB}', '${contractB3}', '${siteB2}', '${siteB2}', 'move_out', 'draft', null, null, '[]', '2026-11-09T10:00:00Z');
 set session_replication_role = origin;`)
   contracts = (await import('@/app/api/v1/customer/contracts/route')).GET

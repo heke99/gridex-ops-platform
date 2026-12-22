@@ -195,10 +195,10 @@ describe('AVT-003, 004, 040, 042, 052: bolaget väljer text per produkt', () => 
   it('publicerade erbjudanden vars låsta text inte längre gäller listas', async () => {
     const locked = await bundle(A, V.mixBusiness)
     await db.exec(`set session_replication_role = replica;
-      insert into public.contract_offers(id, company_id, name, slug, contract_type, energy_direction, lifecycle_status,
+      insert into public.contract_offers(id, company_id, offer_version, name, slug, contract_type, energy_direction, lifecycle_status,
         contract_product_id, contract_product_version_id, legal_bundle_version_id, vat_rate, version_snapshot)
-      values ('${id(40)}','${A}','Mix Fast Företag','mix','mixed','consumption','published','${MIX}','${V.mixBusiness}','${locked.id}',0.25,'{}'),
-        ('${id(41)}','${A}','Mix Fast Privat','mix-privat','mixed','consumption','draft','${MIX}','${V.mixPrivate}',null,0.25,'{}');
+      values ('${id(40)}','${A}','v1','Mix Fast Företag','mix','mixed','consumption','published','${MIX}','${V.mixBusiness}','${locked.id}',0.25,'{}'),
+        ('${id(41)}','${A}','v1','Mix Fast Privat','mix-privat','mixed','consumption','draft','${MIX}','${V.mixPrivate}',null,0.25,'{}');
       set session_replication_role = origin;`)
     const status = () => one<{ offer_kind: string; offer_name: string; outdated_modules: string[] }>(
       'select * from public.gridex_published_offer_legal_status_v1($1)', [A])

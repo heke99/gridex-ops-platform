@@ -60,14 +60,14 @@ beforeAll(async () => {
   await db.query(`insert into public.customer_sites(id, company_id, customer_id, street, postal_code, city) values
     ($1, $5, $6, 'Gatan 1', '11122', 'Stockholm'), ($2, $5, $6, 'Gatan 2', '11122', 'Stockholm'),
     ($3, $5, $7, 'Gatan 3', '11122', 'Stockholm'), ($4, $8, $6, 'Gatan 4', '11122', 'Stockholm')`, [SA, SB, S_OTHER_CUSTOMER, S_OTHER_COMPANY, CO, CU, CU2, OTHER_CO])
-  await db.query(`insert into public.metering_points(id, company_id, customer_id, customer_site_id, metering_point_id) values ($1, $2, $3, $4, '735999000000000017')`, [METER, CO, CU, SA])
+  await db.query(`insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, meter_point_id, metering_point_id) values ($1, $2, $3, $4, $4, '735999000000000017', '735999000000000017')`, [METER, CO, CU, SA])
 }, 60_000)
 afterAll(async () => { await db?.close() })
 
 async function insertPoa(values: { site?: string | null; customerSite?: string | null; meter?: string | null; customer?: string } = {}) {
   await db.query(`insert into public.powers_of_attorney(id, company_id, customer_id, site_id, customer_site_id, metering_point_id, scope, status,
       accepted_at, valid_from, valid_to, evidence_payload, fullmakt_snapshot, metadata, signed_scope_snapshot, scope_summary)
-    values ($1, $2, $3, $4, $5, $6, 'facility_information_lookup', 'signed', '2026-10-01T10:00:00Z', '2026-10-01', '2027-09-30',
+    values ($1, $2, $3, $4, $5, $6, 'supplier_switch', 'signed', '2026-10-01T10:00:00Z', '2026-10-01', '2027-09-30',
       '{"verification_reference":"poa_verification_sql-1"}'::jsonb, '{}'::jsonb, $7::jsonb, '["facility_information_lookup"]'::jsonb, '{}'::jsonb)`,
   [POA, CO, values.customer ?? CU, values.site ?? null, values.customerSite ?? null, values.meter ?? null,
     JSON.stringify({ document_archive: { path: PATH, sha256: SHA } })])

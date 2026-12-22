@@ -20,9 +20,10 @@ beforeAll(async () => {
   db = await bootConstraintDatabase('main')
   await db.exec(ALIGNMENT)
   // Senare migreringar som ändrar en av spärrarna räknas in, så att vakten följer utvecklingen.
+  // Nya kolumner läggs till först, eftersom en ny spärr kan gälla en ny kolumn.
   const later = readdirSync('supabase/migrations').filter((file) => file > '20261222050000_prod_value_constraints_alignment.sql').sort()
   const changes = later.flatMap((file) => [...readFileSync(join('supabase/migrations', file), 'utf8')
-    .matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:DROP|ADD) CONSTRAINT[^;]*;/gi)].map((match) => match[0]))
+    .matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:(?:DROP|ADD) CONSTRAINT|ADD COLUMN)[^;]*;/gi)].map((match) => match[0]))
     // Satser inbäddade i en migrerings objektlista ($q$…$q$) speglar produktionens befintliga objekt och kan inte köras som egen sats här.
     .filter((sql) => !sql.includes('$'))
   const rows = async () => (await db.query<{ k: string; d: string }>(`select conrelid::regclass::text || '.' || a.attname k, pg_get_constraintdef(c.oid) d

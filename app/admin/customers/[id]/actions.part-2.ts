@@ -114,7 +114,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
       customer_id: customerId,
       site_id: siteId,
       // The column type in lib/operations/db predates the move-out and information scopes.
-      scope: poaStoredScope(poaScopes) as "supplier_switch",
+      scope: poaStoredScope(poaScopes),
       status: markAsSigned ? "signed" : "sent",
       signed_at: signedAtIso,
       accepted_at: signedAtIso,

@@ -320,7 +320,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
       customer_id: customerId,
       site_id: siteId,
       // The column type in lib/operations/db predates the move-out and information scopes.
-      scope: poaStoredScope(poaScopes) as 'supplier_switch',
+      scope: poaStoredScope(poaScopes),
       status: markAsSigned ? 'signed' : 'sent',
       signed_at: signedAtIso,
       accepted_at: signedAtIso,
@@ -749,7 +749,7 @@ export async function verifyCustomerAuthorizationDocumentAndRequestDataAction(
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: existingDocument.site_id,
-      scope: poaStoredScope(metadataScopes) as 'supplier_switch',
+      scope: poaStoredScope(metadataScopes),
       status: 'signed',
       signed_at: new Date().toISOString(),
       valid_from: null,

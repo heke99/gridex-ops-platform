@@ -148,6 +148,8 @@ async function createDb(options: { timestamptz: boolean }): Promise<PGlite> {
   await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_ends_on_v1[\s\S]*?\n\$body\$;/)![0])
   await pg.exec(endNoticeList.match(/CREATE OR REPLACE FUNCTION public\.gridex_list_due_contract_end_notices_v1[\s\S]*?\n\$body\$;/)![0])
   await pg.exec(calendarFix.match(/ALTER FUNCTION public\.gridex_list_due_contract_end_notices_v1[\s\S]*?;/)![0])
+  await pg.exec(`create schema gridex_protected_customers;
+    create function gridex_protected_customers.hidden_from_caller_v1() returns setof uuid language sql stable as 'select null::uuid where false';`)
   await pg.exec(migration)
 
   await pg.query(`insert into public.companies(id, name, status) values ($1, 'Bolag A AB', 'active'), ($2, 'Bolag B AB', 'active')`, [A, B])

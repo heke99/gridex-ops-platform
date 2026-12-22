@@ -65,6 +65,7 @@ beforeAll(async () => {
     where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
   await db.exec(`insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
   await db.exec(readFileSync('supabase/migrations/20261208550000_supplier_switch_power_of_attorney_send_gate.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261224999996_poa_scope_facility_information.sql', 'utf8'))
   await db.exec('set session_replication_role = replica')
   await db.query(`insert into auth.users(id) values ($1)`, [ACTOR])
   await seed('companies', { id: COMPANY, name: 'Bolag A' })

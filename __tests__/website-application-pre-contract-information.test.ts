@@ -122,7 +122,7 @@ describe('a website application and the pre-contract information', () => {
     expect((account.body as { data: Row }).data).toMatchObject({ customer_id: customer, contract_signature: { reason: 'identity_not_confirmed' } })
     expect(harness.portCalls('signature')).toEqual([])
 
-    await db.query(`INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, user_id, is_active, status) VALUES ($1, $2, $3, $3, true, 'active')`, [COMPANY, customer, login])
+    await db.query(`INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, user_id, match_method, is_active, status) VALUES ($1, $2, $3, $3, 'test', true, 'active')`, [COMPANY, customer, login])
     await db.query(`UPDATE public.customer_portal_identities SET auth_user_id = $2, customer_portal_user_id = $2 WHERE customer_id = $1`, [customer, login])
     const loggedIn = await application({ ...applicant, auth_user_id: login, customer_portal_user_id: login, pre_contract_information: shown() })
     expect(loggedIn.body).toMatchObject({ data: { customer_id: customer, contract_signature: { status: 'signed', reason: null } } })

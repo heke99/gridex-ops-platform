@@ -26,6 +26,11 @@
 -- gridex_decide_website_portal_claim_v1 is the staff decision on that claim.
 BEGIN;
 
+-- A website application may lack a login: the claim then waits for staff. Every other claim is made by a login (20261223900000).
+ALTER TABLE public.customer_portal_claims ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE public.customer_portal_claims ADD CONSTRAINT customer_portal_claims_login_required_check
+  CHECK (user_id IS NOT NULL OR claim_type = 'website_application');
+
 CREATE UNIQUE INDEX customer_portal_claims_website_application_uidx
   ON public.customer_portal_claims USING btree (company_id, (metadata ->> 'application_id'))
   WHERE claim_type = 'website_application';

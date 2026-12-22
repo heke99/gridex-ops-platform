@@ -171,6 +171,8 @@ async function createDb(): Promise<PGlite> {
   await pg.exec(termSource.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_end_v1[\s\S]*?\n\$body\$;/)![0])
   await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_start_v1[\s\S]*?\n\$body\$;/)![0])
   await pg.exec(bindingStart.match(/CREATE OR REPLACE FUNCTION public\.gridex_contract_binding_ends_on_v1[\s\S]*?\n\$body\$;/)![0])
+  await pg.exec(`create schema gridex_protected_customers;
+    create function gridex_protected_customers.hidden_from_caller_v1() returns setof uuid language sql stable as 'select null::uuid where false';`)
   await pg.exec(noticesMigration)
   await pg.exec(migration)
   await pg.exec(rulesMigration)

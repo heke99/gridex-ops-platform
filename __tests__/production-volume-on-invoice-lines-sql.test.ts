@@ -29,9 +29,9 @@ beforeEach(async () => {
             '{"informational":true,"production_series":"production","produced_kwh":"123.25"}');
     insert into public.invoice_export_items(id, company_id, export_run_id, customer_id, billing_underlay_id, pricing_run_id, status)
     values ('${item}','${company}','${id(60)}','${customer}','${underlay}','${run}','pending');
-    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_export_item_id, invoice_reference,
+    insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_export_item_id, partner_invoice_reference, invoice_reference,
       status, currency, amount_ex_vat, vat_amount, amount_inc_vat, source_system)
-    values ('${invoice}','${company}','${customer}','${underlay}','${item}','ref','draft','SEK',100.00,25.00,125.00,'canonical_invoice_export');
+    values ('${invoice}','${company}','${customer}','${underlay}','${item}','P-1','ref','draft','SEK',100.00,25.00,125.00,'canonical_invoice_export');
   `)
 })
 

@@ -302,7 +302,7 @@ describe('a login that came to the website account after the application', () =>
   it('is not moved when it is active on another customer', async () => {
     const { customer, login, claim } = await waiting()
     const other = await storedCustomer()
-    await db.query('INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id) VALUES ($1, $2, $3)', [COMPANY, other.id, login])
+    await db.query('INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, match_method) VALUES ($1, $2, $3, \'test\')', [COMPANY, other.id, login])
     await expect(decide(claim.id, 'approve', COMPANY, login)).rejects.toThrow('portal_claim_login_linked_elsewhere')
     expect(await portalAccess(db, COMPANY, customer.id)).toMatchObject({ accounts: [], claims: [{ status: 'pending' }] })
     expect(await portalAccess(db, COMPANY, other.id)).toMatchObject({ accounts: [{ portal_user_id: login, is_active: true }] })
@@ -350,7 +350,10 @@ describe('the tables behind portal access', () => {
       CREATE FUNCTION public.gridex_user_company_ids() RETURNS SETOF uuid LANGUAGE sql AS $f$ SELECT '${COMPANY}'::uuid $f$;
       CREATE FUNCTION public.gridex_can_read_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
       CREATE FUNCTION public.gridex_can_write_company(c uuid) RETURNS boolean LANGUAGE sql AS $f$ SELECT c = '${COMPANY}' $f$;
-      GRANT USAGE ON SCHEMA public TO authenticated;`)
+      CREATE SCHEMA gridex_protected_customers;
+      CREATE FUNCTION gridex_protected_customers.hidden_links_from_caller_v1(boolean) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT null::uuid WHERE false';
+      CREATE FUNCTION gridex_protected_customers.hidden_owned_from_caller_v1(boolean) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT null::uuid WHERE false';
+      GRANT USAGE ON SCHEMA public, gridex_protected_customers TO authenticated;`)
     try {
       for (const table of tables) {
         await db.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`)
@@ -361,7 +364,7 @@ describe('the tables behind portal access', () => {
         try { return (await db.query<Row>(sql)).affectedRows } catch (error) { return (error as Error).message } finally { await db.exec('ROLLBACK TO SAVEPOINT staff; RESET ROLE;') }
       }
       const approve = `UPDATE public.customer_portal_claims SET status = 'approved' WHERE customer_id = '${customer.id}'`
-      const link = `INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id) VALUES ('${COMPANY}', '${customer.id}', '${uuid()}')`
+      const link = `INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, match_method) VALUES ('${COMPANY}', '${customer.id}', '${uuid()}', 'test')`
       // The hole: the policies alone let every member with write access do this.
       expect(await asStaff(approve)).toBe(1)
       expect(await asStaff(link)).toBe(1)
@@ -411,7 +414,7 @@ describe('the staff decision', () => {
   it('does not move a login that belongs to another customer or reopen a closed access', async () => {
     const [first, second] = [await storedCustomer(), await storedCustomer()]
     const login = uuid()
-    await db.query(`INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id) VALUES ($1, $2, $3)`, [COMPANY, first.id, login])
+    await db.query(`INSERT INTO public.customer_portal_accounts(company_id, customer_id, portal_user_id, match_method) VALUES ($1, $2, $3, 'test')`, [COMPANY, first.id, login])
     await apply(second.personalNumber, { login })
     const claim = (await portalAccess(db, COMPANY, second.id)).claims[0]
     await expect(decide(claim.id, 'approve')).rejects.toThrow('portal_claim_login_linked_elsewhere')

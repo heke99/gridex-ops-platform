@@ -113,8 +113,8 @@ beforeEach(async () => {
     await db.query(`insert into public.invoice_export_items(id, company_id, export_run_id, provider, environment, status)
       values ($1,$2,$3,$4,$5,$6)`, [item(invoice), company, run, provider, environment, status])
     await db.query(`insert into public.customer_invoices(id, company_id, customer_id, customer_contract_id, invoice_export_item_id,
-      invoice_number, invoice_reference, status, currency, amount_inc_vat, source_system)
-      values ($1,$2,$3,$4,$5,$6,$6,$7,'SEK',$8,'canonical_invoice_export')`,
+      invoice_number, invoice_reference, partner_invoice_reference, status, currency, amount_inc_vat, source_system)
+      values ($1,$2,$3,$4,$5,$6,$6,'P-'||$6::text,$7,'SEK',$8,'canonical_invoice_export')`,
     [invoice, company, customer, contract, item(invoice), 'F-' + invoice.slice(-4), status === 'sent' ? 'sent' : 'draft', amount])
   }
   let sequence = 0

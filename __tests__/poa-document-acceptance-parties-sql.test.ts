@@ -55,7 +55,7 @@ beforeAll(async () => {
   await db.query(`insert into public.companies(id, name, org_number) values ($1, 'Other Tenant AB', '5599999976')`, [B])
   await db.query(`insert into public.customers(id, company_id, full_name, personal_number) values ($1, $2, 'Synthetic Alpha', '199001010000')`, [C, A])
   await db.query(`insert into public.customer_sites(id, company_id, customer_id, street, postal_code, city, facility_id) values ($1, $2, $3, 'Approved Street 1', '11122', 'Stockholm', '735999000000000017')`, [SITE, A, C])
-  await db.query(`insert into public.metering_points(id, company_id, customer_id, customer_site_id, metering_point_id) values ($1, $2, $3, $4, '735999000000000017')`, [METER, A, C, SITE])
+  await db.query(`insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, meter_point_id, metering_point_id) values ($1, $2, $3, $4, $4, '735999000000000017', '735999000000000017')`, [METER, A, C, SITE])
   // A capture accepted before the migration is installed.
   await insertPoa('00000000-0000-4000-8000-0000000000f1')
   await db.exec(migration)

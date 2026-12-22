@@ -59,8 +59,8 @@ const status = async (offer: string) => (await asService(() => db.query<{ offer_
   'select * from public.gridex_published_offer_legal_status_v1($1)', [A]))).rows.find((row) => row.offer_id === offer)!
 const publishOffer = (bundle: string, version = VERSION, customerType = 'private') => unlocked(async () => {
   const offer = id(++next)
-  await db.query(`insert into public.contract_offers(id,company_id,name,slug,contract_type,customer_type,energy_direction,lifecycle_status,contract_product_id,
-    contract_product_version_id,legal_bundle_version_id,vat_rate,version_snapshot) values ($1::uuid,$2,'Rörligt',$1::text,'variable_monthly',$6,'consumption','published',$3,$4,$5,0.25,'{}')`,
+  await db.query(`insert into public.contract_offers(id,company_id,offer_version,name,slug,contract_type,customer_type,energy_direction,lifecycle_status,contract_product_id,
+    contract_product_version_id,legal_bundle_version_id,vat_rate,version_snapshot) values ($1::uuid,$2,'v1','Rörligt',$1::text,'variable_monthly',$6,'consumption','published',$3,$4,$5,0.25,'{}')`,
   [offer, A, PRODUCT, version, bundle, customerType])
   return offer
 })
@@ -94,8 +94,8 @@ beforeAll(async () => {
   if (process.env.WITHOUT_FIX !== '1') await db.exec(migration('20261224991500_withdrawal_text_with_company_addendum.sql'))
   await db.exec(`create table public.test_signature_requests(company_id uuid, customer_id uuid, customer_contract_id uuid, channel text);
     create trigger guard before insert on public.test_signature_requests for each row execute function public.gridex_signature_request_offer_guard_v1();`)
-  await unlocked(() => db.exec(`insert into public.contract_offers(id,company_id,name,slug,contract_type,customer_type,energy_direction,lifecycle_status,contract_product_id,
-    contract_product_version_id,vat_rate,version_snapshot) values ('${id(40)}','${A}','Utkast','utkast','variable_monthly','private','consumption','draft','${PRODUCT}','${VERSION}',0.25,'{}')`))
+  await unlocked(() => db.exec(`insert into public.contract_offers(id,company_id,offer_version,name,slug,contract_type,customer_type,energy_direction,lifecycle_status,contract_product_id,
+    contract_product_version_id,vat_rate,version_snapshot) values ('${id(40)}','${A}','v1','Utkast','utkast','variable_monthly','private','consumption','draft','${PRODUCT}','${VERSION}',0.25,'{}')`))
 }, 300_000)
 afterAll(async () => { await db?.close() })
 

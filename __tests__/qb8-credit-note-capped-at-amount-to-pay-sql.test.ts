@@ -93,11 +93,11 @@ beforeEach(async () => {
     const prefix = company === companyA ? 'A' : 'B'
     await db.exec(`
       insert into public.fixture_permissions values ('${actor}','${company}','billing_adjustment.full_credit_decide');
-      insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,
+      insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,partner_invoice_reference,
         amount_ex_vat,vat_amount,amount_inc_vat)
-      values ('${x.original}','${company}','${customer}','canonical_invoice_export','sent','SEK','2026-11-02T08:00:00Z','F-${prefix}1','ref-${prefix}1',
+      values ('${x.original}','${company}','${customer}','canonical_invoice_export','sent','SEK','2026-11-02T08:00:00Z','F-${prefix}1','ref-${prefix}1','P-${prefix}1',
         800.00,200.00,1000.00),
-        ('${x.next}','${company}','${customer}','canonical_invoice_export','sent','SEK','2026-12-02T08:00:00Z','F-${prefix}2','ref-${prefix}2',
+        ('${x.next}','${company}','${customer}','canonical_invoice_export','sent','SEK','2026-12-02T08:00:00Z','F-${prefix}2','ref-${prefix}2','P-${prefix}2',
         400.00,100.00,500.00);
       insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
       values ('${x.originalLine}','${company}','${x.original}','El',800.00,200.00,1000.00,0.25,1),

@@ -28,10 +28,10 @@ beforeAll(async () => {
     insert into public.contract_document_templates(id, company_id, product_key, customer_kind) values ('${id(20)}','${A}','fastpris','private');
     insert into public.contract_document_template_versions(id, template_id, company_id, status) values
       ('${id(21)}','${id(20)}','${A}','published'),('${id(22)}','${id(20)}','${A}','draft');
-    insert into public.contract_offers(id, company_id, name, slug, contract_type, customer_type, lifecycle_status, vat_rate, version_snapshot, commercial_snapshot, valid_to) values
-      ('${id(30)}','${A}','Mix','mix','mixed','private','published',0.25,'{}','{"spot_weight_percent":40,"hemligt":1}',null),
-      ('${id(31)}','${A}','Slut','slut','fixed','private','published',0.25,'{}','{}','2020-01-01'),
-      ('${id(32)}','${A}','Utkast','utkast','fixed','private','draft',0.25,'{}','{}',null);
+    insert into public.contract_offers(id, company_id, offer_version, name, slug, contract_type, customer_type, lifecycle_status, vat_rate, version_snapshot, commercial_snapshot, valid_to) values
+      ('${id(30)}','${A}','v1','Mix','mix','mixed','private','published',0.25,'{}','{"spot_weight_percent":40,"hemligt":1}',null),
+      ('${id(31)}','${A}','v1','Slut','slut','fixed','private','published',0.25,'{}','{}','2020-01-01'),
+      ('${id(32)}','${A}','v1','Utkast','utkast','fixed','private','draft',0.25,'{}','{}',null);
     set session_replication_role = origin;`)
 }, 300_000)
 afterAll(async () => { await db?.close() })

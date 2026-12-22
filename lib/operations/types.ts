@@ -29,7 +29,8 @@ export type PowerOfAttorneyScope =
   | "supplier_switch"
   | "meter_data"
   | "billing_handoff"
-  | "move_out";
+  | "move_out"
+  | "facility_information_lookup";
 
 export type PowerOfAttorneyStatus =
   | "draft"

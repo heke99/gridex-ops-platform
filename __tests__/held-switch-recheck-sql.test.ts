@@ -55,7 +55,7 @@ it('only the service may call the functions', async () => {
 describe('held switches', () => {
   const list = async () => (await rows('select * from public.gridex_list_held_supplier_switches_v1()'))
   const request = async (columns: Record<string, unknown> = {}) => {
-    const row: Record<string, unknown> = { id: REQUEST, company_id: A, customer_id: NEW, site_id: SITE, metering_point_id: POINT, request_type: 'switch', status: 'manual_followup_required', lifecycle_blocked: true,
+    const row: Record<string, unknown> = { id: REQUEST, company_id: A, customer_id: NEW, site_id: SITE, metering_point_id: POINT, incoming_supplier_name: 'Bolag A', request_type: 'switch', status: 'manual_followup_required', lifecycle_blocked: true,
       lifecycle_block_source: 'power_of_attorney_missing', paused_at: day(-1), updated_at: day(-1), ...columns }
     const value = (v: unknown) => v === null ? 'null' : `'${String(v)}'`
     await stored(`insert into public.supplier_switch_requests(${Object.keys(row).join(', ')}) values (${Object.values(row).map(value).join(', ')})`)

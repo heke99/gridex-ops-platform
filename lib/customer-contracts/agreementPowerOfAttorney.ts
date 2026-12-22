@@ -66,7 +66,7 @@ export async function registerAgreementPowerOfAttorney(supabase: SupabaseClient,
   const clauses = await contractPoaClauses(companyId, contractId, scopes)
   const poa = await savePowerOfAttorney(supabase, {
     customer_id: customerId, site_id: siteId, customer_contract_id: contractId, companyId,
-    scope: poaStoredScope(scopes) as 'supplier_switch', status: 'signed', signed_at: signedAt, accepted_at: signedAt, accepted_source: 'admin_manual',
+    scope: poaStoredScope(scopes), status: 'signed', signed_at: signedAt, accepted_at: signedAt, accepted_source: 'admin_manual',
     method: 'pdf_upload', signer_name: choice.signerName, signer_identity_number: null,
     scopeSummary: {
       scopes, supplier_switch: scopes.includes('supplier_switch'), facility_information_lookup: scopes.includes('facility_information_lookup'),

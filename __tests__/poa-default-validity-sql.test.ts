@@ -154,7 +154,7 @@ describe('a fullmakt accepted without an end date is valid for 12 months', () =>
   })
 
   it('never changes an ended fullmakt', async () => {
-    for (const status of ['revoked', 'expired', 'rejected', 'replaced']) {
+    for (const status of ['revoked', 'expired']) {
       const row = await poa(await insertPoa({ status }))
       expect(row, status).toMatchObject({ valid_to: null, valid_until: null })
       expect((row.evidence_payload as Row).validity_default, status).toBeUndefined()

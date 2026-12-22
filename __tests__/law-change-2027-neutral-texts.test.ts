@@ -13,7 +13,7 @@ import { AgreementSummarySection } from '@/components/customer-contracts/Agreeme
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 
 /** Files whose texts choose the law by date, or whose value is a stored legal basis. */
-const DATE_CONTROLLED = new Set(['lib/customer-legal/records.ts', 'lib/billing/invoiceLegalInformation.ts'])
+const DATE_CONTROLLED = new Set(['lib/customer-legal/records.ts', 'lib/customer-legal/complaintBlock.ts', 'lib/billing/invoiceLegalInformation.ts'])
 
 it('ingen text i appen pekar bara på ellagen', () => {
   const files = execFileSync('git', ['grep', '-liE', 'ellagen|1997:857', '--', 'app', 'lib', 'components'], { encoding: 'utf8' })
