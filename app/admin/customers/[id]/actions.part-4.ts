@@ -639,7 +639,7 @@ export async function registerCustomerLifecycleDecisionAction(
       throw new ContractWithdrawalReviewError("Omfattningen har ändrats. Förhandsvisa avtalsstoppet igen och bekräfta de aktuella uppgifterna.");
     }
     if (error?.code === "23514" && error.message === "contract_withdrawal_followup_required") {
-      throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Granska ärendet innan du registrerar ett avtalsstopp.");
+      throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Levereras el redan enligt avtalet registrerar du ångern på avtalet på kundkortet, under Ånger av levererat avtal. Granska annars ärendet innan du registrerar ett avtalsstopp.");
     }
     if (error?.code === "23505" && error.message === "contract_withdrawal_case_already_open") {
       throw new ContractWithdrawalReviewError(await openWithdrawalCaseMessage(companyId, customerId, selectedContractId));

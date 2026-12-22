@@ -10,10 +10,12 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 const MIGRATION = '20261222980000_supply_contract_change.sql'
 const WITHDRAWAL = '20261222981000_supply_contract_change_withdrawal.sql'
+const SETTLEMENT = '20261222982000_withdrawal_after_supply_start.sql'
 const PREREQUISITES = ['20261222170000_withdrawal_fourteen_days_early_start.sql', '20261222340000_store_preliminary_reconciliation_pair.sql', '20261222341000_bill_supply_to_market_end.sql',
   '20261222390000_cap_market_end_billing_at_contract_end.sql', '20261222410000_bill_open_ended_contract_to_notice_end.sql', '20261222411000_fixed_term_supply_end_bills_to_agreed_end.sql',
   '20261222550000_contract_offer_window_stockholm_day.sql', '20261222620000_contract_term_single_source.sql',
-  '20261222670000_contract_binding_from_supply_start.sql', '20261222921000_supplier_termination_complaint_guard.sql']
+  '20261222670000_contract_binding_from_supply_start.sql', '20261222872000_withdrawal_information_standard_modules.sql',
+  '20261222873000_customer_withdrawal_links_and_late_review.sql', '20261222921000_supplier_termination_complaint_guard.sql']
 const id = (n: number) => `98000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 const FACTS = JSON.stringify({ syntaxDecision: 'accepted', applicationDecision: 'accepted', functionalDecision: 'accepted' })
@@ -137,6 +139,10 @@ async function value(t: T, n: number, from: string, to: string, period = t.perio
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await db.exec(`reset search_path; set timezone = 'UTC'`)
+  // Driftdata: standardmallarna för ångerinformation.
+  await db.exec(`insert into public.legal_templates (module_key, name) select m, m from unnest(array['withdrawal_right', 'withdrawal_form']) m where not exists (select from public.legal_templates t where t.module_key = m);
+    insert into public.legal_template_versions (legal_template_id, version_number, title, body, content_sha256, status) select id, 2, 'Gammal', 'Gammal text', module_key, 'published' from public.legal_templates
+      where module_key in ('withdrawal_right', 'withdrawal_form')`)
   for (const file of PREREQUISITES) await db.exec(readMigration(file))
   // Driftdata utanför schemafångsten: tabellerna som ändringsloggen följer.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgname = 'e035_process_after_write'
@@ -149,6 +155,7 @@ beforeAll(async () => {
     WHERE ((site_id IS NOT NULL) AND (status = ANY (ARRAY['signed'::text, 'active'::text])))`)
   await db.exec(readMigration(MIGRATION))
   await db.exec(readMigration(WITHDRAWAL))
+  await db.exec(readMigration(SETTLEMENT))
   // Ersatta innersta kontroller: läsning av rå Ediel-text och transportkvitto (oförändrade av migreringen).
   await db.exec(`set check_function_bodies = off;
     create or replace function gridex_bilateral_prodat.lock_supply_v1() returns void language sql as 'select null::void';
@@ -263,7 +270,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     const waiting = await plan(A)
     expect(waiting).toMatchObject({ status: 'planned', effectiveOn: free })
     await service(`select public.gridex_cancel_supply_contract_change_v1($1,$2,'prov',$3) r`, [A.company, waiting.changeId, A.user])
-    await replica(() => insert('public.customer_contract_evidence', { company_id: A.company, customer_contract_id: A.next, evidence_type: 'signing_early_start_choice_v1',
+    await replica(() => insert('public.customer_contract_evidence', { company_id: A.company, customer_contract_id: A.next, evidence_type: 'signing_early_start_choice_v1', evidence_sha256: 'e'.repeat(64),
       evidence_snapshot: { requested: true, signature_request_id: id(77) }, evidence_sha256: 'e'.repeat(64), captured_at: `${previous}T00:00:00Z` }))
     const [{ soon }] = await rows<{ soon: string }>(`select gridex_billing_source.next_month_start_v1((now() at time zone 'Europe/Stockholm')::date)::text soon`)
     const early = await plan(A)
@@ -431,12 +438,12 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     expect(await basis(A.company, A.period, change, end)).toBeNull()
     // Tiden före bytet gäller det tidigare avtalet och påverkas inte.
     expect(await basis(A.company, result.closedPeriodId, await midnight(previous), change)).toMatchObject({ qualified: true })
-    const task = await rows<{ title: string; description: string; status: string }>(`select title, description, status from public.customer_operation_tasks where company_id = $1`, [A.company])
+    const task = await rows<{ title: string; description: string; status: string }>(`select title, description, status from public.customer_operation_tasks where company_id = $1 and task_type = 'supply_contract_change_withdrawal'`, [A.company])
     expect(task).toHaveLength(1)
     expect(task[0].description).toMatch(/tidigare avtalet åter, nytt avtal, avsluta leveransen/)
     // Ett ärende till ger ingen dubblett. Bolag B är orört.
     await withdraw(A, A.next)
-    expect(await rows(`select id from public.customer_operation_tasks where company_id = $1`, [A.company])).toHaveLength(1)
+    expect(await rows(`select id from public.customer_operation_tasks where company_id = $1`, [A.company])).toHaveLength(2)
     await db.exec('savepoint d')
     await expect(decide(A, result.changeId, 'restore_old', B.company)).rejects.toThrow('supply_contract_withdrawal_not_found')
     await db.exec('rollback to d; reset role')
@@ -467,7 +474,7 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     expect(await basis(A.company, A.period, change, await midnight(next))).toMatchObject({ qualified: true })
     expect(await rows(`select billing_gate_status from public.normalized_metering_values where id = $1`, [inCurrent.normalized])).toEqual([{ billing_gate_status: 'pending_match' }])
     expect(await service(`select jsonb_agg(change_id) r from public.gridex_list_supply_contract_rechecks_v1($1)`, [10])).toEqual([result.changeId])
-    expect(await rows(`select status from public.customer_operation_tasks where company_id = $1`, [A.company])).toEqual([{ status: 'done' }])
+    expect(await rows(`select distinct status from public.customer_operation_tasks where company_id = $1`, [A.company])).toEqual([{ status: 'done' }])
     // Ett avslutat avtal kan inte aktiveras igen på något annat sätt.
     await db.exec('savepoint s')
     await expect(db.query(`update public.customer_contracts set status = 'active' where id = $1`, [A.next])).rejects.toThrow('customer_contract_transition_not_allowed')
@@ -517,7 +524,8 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     await plan(A, previous).then((r) => expect(r.status).toBe('refused'))
     await patchContract(A.next, { starts_at: previous })
     await replica(async () => { await db.query(`update public.contract_price_snapshots set valid_from = $1 where id = $2`, [previous, A.nextPrice]) })
-    expect(await plan(A, previous)).toMatchObject({ status: 'applied' })
+    const middle = await plan(A, previous)
+    expect(middle).toMatchObject({ status: 'applied' })
     const third = id(0x900)
     await replica(async () => {
       await db.query(`insert into public.customer_contracts select (jsonb_populate_record(c, $1::jsonb)).* from public.customer_contracts c where id = $2`,
@@ -527,17 +535,218 @@ describe('N7: nytt avtal på en pågående leverans', { timeout: 60_000 }, () =>
     // Kunden ångrade mellanavtalet: det binder inte, och dess dagar väntar även efter det tredje avtalet.
     await patchContract(A.next, { binding_months: 24 })
     await withdraw(A, A.next)
-    const result = await plan(A, current, 'staff', A.company, third)
-    expect(result).toMatchObject({ status: 'applied' })
+    const waiting = await plan(A, current, 'staff', A.company, third)
+    expect(waiting).toMatchObject({ status: 'planned', code: 'waiting_for_withdrawal' })
+    await decide(A, middle.changeId, 'new_contract')
+    expect(await settle(A, A.next, 'none')).toMatchObject({ status: 'decided' })
+    expect(await apply(A, waiting.changeId)).toMatchObject({ status: 'applied' })
     const all = await supplies(A)
     expect(all.map((row) => row.contract_id)).toEqual([A.old, A.next, third])
     expect(all[0].market_end_at).toEqual(all[1].market_start_at)
     expect(all[1].market_end_at).toEqual(all[2].market_start_at)
     const change = await midnight(current)
     expect(await basis(A.company, all[1].id, await midnight(previous), change)).toBeNull()
-    await replica(async () => { await db.query(`update public.customer_supply_contract_change_withdrawals set decision = 'withdrawal_invalid', decided_at = now(), decided_by = $1, reason = 'prov'`, [A.user]) })
+    await replica(async () => { await db.query(`update public.customer_supply_contract_change_withdrawals set decision = 'withdrawal_invalid', decided_at = now(), decided_by = $1, reason = 'prov'`, [A.user])
+      await db.query(`update public.customer_withdrawal_settlements set status = 'released'`) })
     for (const [row, from, to] of [[all[0], first, previous], [all[1], previous, current], [all[2], current, next]] as const) {
       expect(await basis(A.company, row.id, await midnight(from), await midnight(to)), String(from)).toMatchObject({ qualified: true, periodId: row.id })
     }
+  })
+
+  // ---- Ånger av ett levererat avtal (20261222982000) ----
+  const settle = (t: T, contractId: string, decision: string, company = t.company) =>
+    service(`select public.gridex_decide_withdrawal_settlement_v1($1,$2,$3,$4,'Prövat mot bevisen',$5) r`, [company, t.customer, contractId, decision, t.user])
+  const settlement = async (t: T, contractId: string) =>
+    (await service<Json[]>(`select public.gridex_read_withdrawal_settlements_v1($1,$2) r`, [t.company, t.customer])).find((row) => row.contractId === contractId)
+  const plusDays = async (day: string, days: number) => (await rows<{ d: string }>(`select ($1::date + $2::int)::text d`, [day, days]))[0].d
+  /** What the customer chose before signing, and the approved information shown then. */
+  async function evidence(t: T, contractId: string, { requested = true, information = true, late = false } = {}) {
+    const request = id(0xa00 + parseInt(contractId.slice(-3), 16)), bundle = id(3)
+    await patchContract(contractId, { metadata: { signature_request_id: request }, signature_snapshot: { signed: true, signature_request_id: request }, source_type: 'manual' })
+    await replica(async () => {
+      await insert('public.customer_contract_signature_requests', { id: request, company_id: t.company, customer_id: t.customer, customer_contract_id: contractId, token_hash: sha(contractId),
+        recipient_email: 'a@example.test', expires_at: `${next}T00:00:00Z`, used_at: `${previous}T08:00:00Z`, created_at: `${previous}T07:00:00Z` })
+      await insert('public.customer_contract_evidence', { id: id(0xc00 + parseInt(contractId.slice(-3), 16)), company_id: t.company, customer_contract_id: contractId, evidence_type: 'signing_early_start_choice_v1', evidence_sha256: 'e'.repeat(64),
+        captured_at: late ? `${previous}T09:00:00Z` : `${previous}T07:30:00Z`, evidence_snapshot: { requested, signature_request_id: request, contract_id: contractId, company_id: t.company } })
+      if (information) await db.query(`insert into public.legal_bundle_version_documents (legal_bundle_version_id, module_key, legal_template_version_id, title, rendered_body, content_sha256, tenant_customized)
+        select $1, t.module_key, v.id, v.title, replace(replace(replace(v.body, '{{legal_name}}', 'Elbolaget AB'), '{{company_address}}', 'Elgatan 1, 111 22 Stockholm'), '{{customer_service_email}}', 'kund@elbolaget.test'), 'x', false
+          from public.legal_templates t join public.legal_template_versions v on v.legal_template_id = t.id
+         where t.module_key in ('withdrawal_right', 'withdrawal_form') and v.version_number = (select max(x.version_number) from public.legal_template_versions x where x.legal_template_id = t.id)`, [bundle])
+    })
+  }
+  /** The customer's contract supplies the meter since `from`; the message was given on `on`. */
+  async function delivered(t: T, options: Parameters<typeof evidence>[2] = {}) {
+    await evidence(t, t.old, options)
+    const on = await plusDays(previous, 10)
+    await insert('public.customer_cases', { company_id: t.company, customer_id: t.customer, customer_contract_id: t.old, case_type: 'withdrawal', status: 'action_required', priority: 'high', title: 'Ånger mottagen',
+      withdrawal_requested_at: `${on}T12:00:00Z` })
+    return on
+  }
+
+  it('ånger av ett levererat avtal stoppar nya fakturadagar och ger en uppgift, bara i det egna bolaget', async () => {
+    const day = [await midnight(previous), await midnight(await plusDays(previous, 1))] as const
+    expect(await basis(A.company, A.period, ...day)).toMatchObject({ qualified: true })
+    await delivered(A)
+    expect(await basis(A.company, A.period, ...day)).toBeNull()
+    expect(await basis(B.company, B.period, ...day)).toMatchObject({ qualified: true })
+    expect(await rows(`select company_id, task_type, status from public.customer_operation_tasks`)).toEqual([{ company_id: A.company, task_type: 'withdrawal_settlement', status: 'open' }])
+    await db.exec('savepoint s')
+    await expect(settle(A, A.old, 'none', B.company)).rejects.toThrow('withdrawal_settlement_not_found')
+    await db.exec('rollback to s; reset role')
+    expect(await rows(`select has_table_privilege('anon', c.oid, 'select') anon, has_table_privilege('authenticated', c.oid, 'select') auth, has_table_privilege('service_role', c.oid, 'update') service,
+      relrowsecurity rls from pg_class c where relname = 'customer_withdrawal_settlements'`)).toEqual([{ anon: false, auth: false, service: false, rls: true }])
+    for (const fn of ['gridex_register_staff_withdrawal_v1', 'gridex_read_withdrawal_settlements_v1', 'gridex_decide_withdrawal_settlement_v1']) for (const role of ['anon', 'authenticated']) {
+      expect(await rows(`select has_function_privilege($1, p.oid, 'execute') ok from pg_proc p where proname = $2`, [role, fn])).toEqual([{ ok: false }])
+    }
+  })
+
+  it.each([
+    ['ingen begäran om tidig start', { requested: false }, ['early_start_not_requested']],
+    ['begäran sparad efter underskriften', { late: true }, ['early_start_not_requested']],
+    ['ingen godkänd ångerinformation', { information: false }, ['information_not_proven']],
+    ['varken begäran eller information', { requested: false, information: false }, ['early_start_not_requested', 'information_not_proven']],
+  ])('%s: kunden betalar inget och personalen kan inte ta betalt', async (_name, options, reasons) => {
+    await delivered(A, options)
+    expect(await settlement(A, A.old)).toMatchObject({ status: 'open', assessment: { entitled: false, reasons } })
+    expect(await settle(A, A.old, 'charge')).toMatchObject({ status: 'refused', message: expect.stringMatching(/ska inte betala/) })
+    expect(await settle(A, A.old, 'none')).toMatchObject({ status: 'decided' })
+    expect(await settle(A, A.old, 'none')).toMatchObject({ existing: true })
+    expect(await settle(A, A.old, 'charge')).toMatchObject({ status: 'refused' })
+    expect(await basis(A.company, A.period, await midnight(previous), await midnight(current))).toBeNull()
+    expect(await rows(`select status from public.customer_operation_tasks where company_id = $1`, [A.company])).toEqual([{ status: 'done' }])
+  })
+
+  it('begäran och information finns: elen före ångerdagen faktureras, dagarna från ångern aldrig', async () => {
+    const on = await plusDays(previous, 10), cut = await midnight(on), from = await midnight(previous)
+    const inside = await value(A, 21, from, await midnight(await plusDays(previous, 1)))
+    const outside = await value(A, 22, cut, await midnight(await plusDays(on, 1)))
+    await delivered(A)
+    expect(await settlement(A, A.old)).toMatchObject({ choiceRequired: false, releasable: true,
+      assessment: { entitled: true, reasons: [], deliveredKwh: '100', deliveredTo: await plusDays(on, -1), months: [{ month: previous.slice(0, 7), kwh: '100' }] } })
+    const decided = await settle(A, A.old, 'charge')
+    expect(decided).toMatchObject({ status: 'decided', message: expect.stringMatching(/utan andra avgifter/) })
+    const all = await supplies(A)
+    expect(all.map((row) => [row.contract_id, row.status])).toEqual([[A.old, 'ended'], [A.old, 'active']])
+    expect(all[0].market_end_at).toEqual(all[1].market_start_at)
+    const [{ charge_period_id: charge }] = await rows<Json>(`select charge_period_id from public.customer_withdrawal_settlements where company_id = $1`, [A.company])
+    expect(charge).toBe(all[0].id)
+    expect(await basis(A.company, charge, from, cut)).toMatchObject({ qualified: true, periodId: charge })
+    expect(await basis(A.company, A.period, cut, await midnight(await plusDays(on, 1)))).toBeNull()
+    expect(await rows(`select id, supply_period_id from public.normalized_metering_values where company_id = $1 order by id`, [A.company]))
+      .toEqual([{ id: inside.normalized, supply_period_id: charge }, { id: outside.normalized, supply_period_id: A.period }])
+    // Motorn och fakturan godtar delen trots att avtalet fortfarande är aktivt.
+    const ended = async (to: string) => (await rows<{ ok: boolean }>(`select gridex_billing_source.ordinary_ended_supply_v1(p, c, $3, $4) ok
+      from public.customer_supply_periods p, public.customer_contracts c where p.id = $1 and c.id = $2`, [charge, A.old, from, to]))[0].ok
+    expect(await ended(cut)).toBe(true)
+    expect(await ended(await midnight(await plusDays(on, 1)))).toBe(false)
+    // Ett ärende till är ingen ånger av ett avtalsbyte och ändrar inget beslut.
+    await withdraw(A, A.old)
+    expect(await rows(`select id from public.customer_supply_contract_change_withdrawals`)).toEqual([])
+    expect((await settlement(A, A.old))?.status).toBe('charge')
+    expect(await rows(`select action from public.audit_logs where company_id = $1 and action = 'withdrawal_settlement_decided'`, [A.company])).toHaveLength(1)
+  })
+
+  it('ett färdigt men ofakturerat underlag stoppar delningen', async () => {
+    await delivered(A)
+    await replica(async () => {
+      await insert('public.billing_underlays', { id: id(0x7010), company_id: A.company, customer_id: A.customer, metering_point_id: A.meter, supply_period_id: A.period, contract_id: A.old, status: 'validated' })
+      await db.query(`insert into gridex_billing_source.underlay_bindings(underlay_id, company_id, source_basis, source_basis_hash, exact_total_kwh) values ($1, $2, '{}'::jsonb, 'x', 1)`, [id(0x7010), A.company])
+    })
+    expect(await settle(A, A.old, 'charge')).toMatchObject({ status: 'refused', message: expect.stringMatching(/Makulera/) })
+    expect(await supplies(A)).toHaveLength(1)
+  })
+
+  it('ångern gällde inte: avtalet faktureras igen', async () => {
+    await delivered(A)
+    expect(await settle(A, A.old, 'released')).toMatchObject({ status: 'decided' })
+    expect(await basis(A.company, A.period, await midnight(previous), await midnight(current))).toMatchObject({ qualified: true })
+  })
+
+  it('efter ett avtalsbyte väljs först vad som gäller, sedan ersättningen för det nya avtalets dagar', async () => {
+    await patchContract(A.next, { starts_at: previous })
+    await replica(async () => { await db.query(`update public.contract_price_snapshots set valid_from = $1 where id = $2`, [previous, A.nextPrice]) })
+    const result = await plan(A, previous)
+    expect(result).toMatchObject({ status: 'applied' })
+    await evidence(A, A.next)
+    const on = await plusDays(previous, 10), cut = await midnight(on)
+    await insert('public.customer_cases', { company_id: A.company, customer_id: A.customer, customer_contract_id: A.next, case_type: 'withdrawal', status: 'action_required', priority: 'high', title: 'Ånger mottagen',
+      withdrawal_requested_at: `${on}T12:00:00Z` })
+    expect(await settlement(A, A.next)).toMatchObject({ choiceRequired: true, releasable: false })
+    expect(await settle(A, A.next, 'charge')).toMatchObject({ status: 'refused', message: expect.stringMatching(/Välj först/) })
+    expect(await decide(A, result.changeId, 'new_contract')).toMatchObject({ status: 'decided' })
+    expect(await settle(A, A.next, 'charge')).toMatchObject({ status: 'decided' })
+    const all = await supplies(A)
+    expect(all.map((row) => row.contract_id)).toEqual([A.old, A.next, A.next])
+    expect(await basis(A.company, all[0].id, await midnight(first), await midnight(previous))).toMatchObject({ qualified: true })
+    expect(await basis(A.company, all[1].id, await midnight(previous), cut)).toMatchObject({ qualified: true, periodId: all[1].id })
+    expect(await basis(A.company, all[2].id, cut, await midnight(current))).toBeNull()
+    expect(await decide(A, result.changeId, 'restore_old')).toMatchObject({ status: 'refused', message: expect.stringMatching(/redan godkänt/) })
+    // Ett nytt avtal tar över leveransen vid nästa månadsskifte; det ångrade binder inte.
+    await patchContract(A.next, { binding_months: 24 })
+    const third = id(0x900)
+    await replica(async () => {
+      await db.query(`insert into public.customer_contracts select (jsonb_populate_record(c, $1::jsonb)).* from public.customer_contracts c where id = $2`,
+        [JSON.stringify({ id: third, status: 'signed', starts_at: current, actual_start_date: null, binding_months: null, customer_contract_reference: 'ref-tredje', contract_price_snapshot_id: id(0x901) }), A.next])
+      await insert('public.contract_price_snapshots', { id: id(0x901), company_id: A.company, contract_id: third, customer_id: A.customer, price_plan_version_id: A.nextVersion, valid_from: current, snapshot_hash: 'f'.repeat(64), snapshot_json: {} })
+    })
+    expect(await plan(A, current, 'staff', A.company, third)).toMatchObject({ status: 'applied' })
+    const chain = await supplies(A)
+    expect(chain.map((row) => row.contract_id)).toEqual([A.old, A.next, A.next, third])
+    expect(await basis(A.company, chain[1].id, await midnight(previous), cut)).toMatchObject({ qualified: true })
+    expect(await basis(A.company, chain[2].id, cut, await midnight(current))).toBeNull()
+    expect(await basis(A.company, A.period, await midnight(current), await midnight(next))).toMatchObject({ qualified: true })
+  })
+
+  it('tidigare avtalet åter avslutar ersättningsfrågan', async () => {
+    const result = await plan(A, current)
+    await withdraw(A, A.next)
+    expect((await settlement(A, A.next))?.status).toBe('open')
+    await decide(A, result.changeId, 'restore_old')
+    expect((await settlement(A, A.next))?.status).toBe('superseded')
+    expect(await rows(`select distinct status from public.customer_operation_tasks where company_id = $1`, [A.company])).toEqual([{ status: 'done' }])
+    expect(await basis(A.company, A.period, await midnight(current), await midnight(next))).toMatchObject({ qualified: true })
+  })
+
+  it('leveransen börjar trots en öppen ånger: samma stopp', async () => {
+    await replica(async () => { await db.query(`update public.customer_supply_periods set status = 'confirmed_by_grid_owner' where id = $1`, [A.period]) })
+    await delivered(A)
+    expect(await settlement(A, A.old)).toBeUndefined()
+    await db.exec(`alter table public.customer_supply_periods disable trigger user; alter table public.customer_supply_periods enable trigger customer_supply_periods_withdrawal_settlement_v1`)
+    await db.query(`update public.customer_supply_periods set status = 'active' where id = $1`, [A.period])
+    await db.exec(`alter table public.customer_supply_periods enable trigger user`)
+    expect(await settlement(A, A.old)).toMatchObject({ status: 'open' })
+  })
+
+  it('personalens registrering: samma prövning, dagen då kunden lämnade meddelandet, ett ärende', async () => {
+    await evidence(A, A.old)
+    const on = await plusDays(previous, 9)
+    const at = `${on}T10:00:00Z`
+    const register = (receivedAt: string, channel = 'phone', contractId = A.old, company = A.company) => service<Json>(`select public.gridex_register_staff_withdrawal_v1($1,$2,$3,$4,$5,$6,'Ringde kundtjänst',$7,'Lag 2005:59 2 kap. 10 a §') r`,
+      [company, A.customer, contractId, A.user, receivedAt, channel, JSON.stringify({ receiptReference: 'ANGER-0A1B2C3D', channel: 'staff', receivedAt, receivedOn: receivedAt.slice(0, 10), lastWithdrawalDay: lastDay,
+        withinDeadline: true, actualSupplyStarted: true, earlyStartRequested: true, deadlineBasis: 'signed_at' })])
+    const lastDay = await plusDays(previous, 14)
+    const one = await register(at)
+    expect(one).toMatchObject({ existing: false, occurredOn: on })
+    expect(await register(at)).toMatchObject({ existing: true, recordId: one.recordId })
+    expect(await rows(`select source, metadata->>'receivedChannel' channel, description like '%kundtjänst%' described from public.customer_cases where company_id = $1`, [A.company]))
+      .toEqual([{ source: 'customer_staff_withdrawal_v1', channel: 'phone', described: true }])
+    expect(await settlement(A, A.old)).toMatchObject({ status: 'open', receivedOn: on, assessment: { entitled: true } })
+    await db.exec('savepoint s')
+    for (const [bad, error] of [
+      [() => register(at, 'phone', A.next, B.company), /scope_required|not_found/],
+      [() => register(at, 'fax'), /staff_withdrawal_invalid_input/],
+      [() => register(`${next}T10:00:00Z`), /staff_withdrawal_invalid_input/],
+      [() => register(`${first}T10:00:00Z`), /staff_withdrawal_before_signing/],
+    ] as const) {
+      await expect(bad()).rejects.toThrow(error)
+      await db.exec(`rollback to s; reset role; select set_config('request.jwt.claims', '', false)`)
+    }
+  })
+
+  it('personalens registrering efter fristen nekas när kunden fick rätt information', async () => {
+    await evidence(A, A.old)
+    const on = await plusDays(previous, 20), lastDay = await plusDays(previous, 14)
+    await expect(service(`select public.gridex_register_staff_withdrawal_v1($1,$2,$3,$4,$5,'letter',null,$6,'Lag 2005:59') r`, [A.company, A.customer, A.old, A.user, `${on}T10:00:00Z`,
+      JSON.stringify({ receiptReference: 'ANGER-0A1B2C3D', channel: 'staff', receivedAt: `${on}T10:00:00Z`, receivedOn: on, lastWithdrawalDay: lastDay })])).rejects.toThrow('portal_withdrawal_period_passed')
   })
 })

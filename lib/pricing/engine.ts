@@ -1,5 +1,6 @@
 import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
+import { isWithdrawalCompensationSupply } from "@/lib/customer-contracts/withdrawalSettlementRead";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
@@ -262,7 +263,7 @@ async function loadContract(
   return isObject(endedContract) && stringValue(endedContract.id) === contractId ? endedContract : null;
 }
 
-async function loadContractPriceSnapshot(
+export async function loadContractPriceSnapshot(
   companyId: string,
   underlay: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -281,7 +282,7 @@ async function loadContractPriceSnapshot(
   return (data as Record<string, unknown> | null) ?? null;
 }
 
-function normalizePricingSnapshot(
+export function normalizePricingSnapshot(
   underlay: Record<string, unknown>,
   snapshot: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
@@ -613,6 +614,8 @@ export async function calculatePricingPreviewForUnderlay(input: {
   // Fixed monthly/invoice fees were charged on the preliminary invoice.
   const energyComponentsOnly =
     underlay.energyDirection === "consumption_correction" ||
+    // Lag 2005:59 2 kap. 15 §: el före en ånger betalas med elpriset, utan andra avgifter.
+    await isWithdrawalCompensationSupply(input.companyId, underlayRow.supply_period_id) ||
     (Boolean(underlay.reconciliationOf) && !chargeFinal);
 
   if (underlay.energyDirection === "production") {
