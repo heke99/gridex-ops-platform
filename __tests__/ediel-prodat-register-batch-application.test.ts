@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, rejectEdielInboundCase, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { line, qty, common, characteristic, type Parts } from './fixtures/prodat-register'
@@ -23,9 +23,11 @@ const boundary=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn(),read:vi.fn(),graph:vi.f
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:boundary.from,rpc:boundary.rpc}}))
 vi.mock('@/lib/customers/canonicalOnboarding',async importOriginal=>({...await importOriginal<typeof import('@/lib/customers/canonicalOnboarding')>(),onboardCustomerGraph:boundary.graph}))
 vi.mock('@/lib/ediel/db',()=>({createEdielMessageEvent:boundary.event,linkEdielMessage:boundary.link,getEdielMessageById:boundary.read}))
+// Field 242 of object A and B, in wire order.
+let products:string[]=['L917','L917']
 const raw=(body:readonly Parts[],code='Z04')=>{
  const enhanced:Parts[]=[]
- for(let i=0;i<body.length;i++){const p=body[i];enhanced.push(p);if(p[0]==='CAV'&&body[i-1]?.[0]==='CCI'&&body[i-1]?.[2]==='Z04')enhanced.push(...characteristic('Z07','Z12'),...characteristic('Z12','W',3),...characteristic('Z15','Z32'),['CCI','','Z14'],['CAV',['','','','L917','8716867000030']]);if(p[0]==='NAD'&&p[1]==='UD'){const id=(p[2] as readonly string[])[0].replace('CUSTOMER-','');enhanced.push(['NAD','IT',[id,'','89'],'','','Street','City','','12345','SE'],['NAD','Z02',['11111','160','SVK']])}}
+ for(let i=0;i<body.length;i++){const p=body[i];enhanced.push(p);if(p[0]==='CAV'&&body[i-1]?.[0]==='CCI'&&body[i-1]?.[2]==='Z04')enhanced.push(...characteristic('Z07','Z12'),...characteristic('Z12','W',3),...characteristic('Z15','Z32'),['CCI','','Z14'],['CAV',['','','',products[enhanced.filter(x=>x[0]==='CCI'&&x[2]==='Z14').length]??'L917','8716867000030']]);if(p[0]==='NAD'&&p[1]==='UD'){const id=(p[2] as readonly string[])[0].replace('CUSTOMER-','');enhanced.push(['NAD','IT',[id,'','89'],'','','Street','City','','12345','SE'],['NAD','Z02',['11111','160','SVK']])}}
  return guideOrderedFixtureRaw([...head(),...enhanced],code).replace('+S+R+','+12345:14+54321:14+')
 }
 type Decision={meteringPointId:string;identityAgency:string;mode:'create_new_customer'|'update_existing_customer'|'link_existing_only';selectedCustomerId?:string;selectedSiteId?:string;selectedMeteringPointId?:string}
@@ -334,3 +336,84 @@ it('missing native original after partial completion cannot borrow the saved che
 
 it('reads the actual completed native result after source bytes become unavailable without new writes',async()=>{await approve(params());const before=structuredClone(stored);message.raw_payload=null;await boundary.rpc('batch_fixture_remove_source',{});boundary.graph.mockClear();boundary.event.mockClear();writes=[];expect(await approve(params())).toEqual(before);expect(writes).toEqual([]);expect(boundary.graph).not.toHaveBeenCalled();expect(boundary.event).not.toHaveBeenCalled()})
 it('current actor revoke still holds completed retained result without mutations',async()=>{await approve(params());const before=structuredClone(stored);message.raw_payload=null;await boundary.rpc('batch_fixture_revoke_actor',{});boundary.graph.mockClear();boundary.event.mockClear();writes=[];await expect(approve(params())).rejects.toThrow('current_read_actor');expect(stored).toEqual(before);expect(writes).toEqual([]);expect(boundary.graph).not.toHaveBeenCalled()})
+
+// r4456: NY.61, PM.14
+type Plan={commands:Record<string,Record<string,unknown>>[];commandHash:string}
+const storedPlan=()=>stored.review_decision!.objectApplication as unknown as Plan
+/** The exact plan shape that was locked before field 242 decided the direction, written out independently of the code. */
+function lockInOldShape(directions:string[],labels:string[],caseTypes?:string[]){
+ const plan=storedPlan(),canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value && typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical((value as Record<string,unknown>)[key])])):value
+ plan.commands.forEach((command,index)=>{
+  const point={...command.metering_point}
+  for(const key of ['metering_type','product_direction','ediel_metering_point_id','grid_area_code','grid_owner_ediel_id','consumption_point_reference'])delete point[key]
+  command.metering_point={...point,ediel_reference:null,measurement_type:directions[index]}
+  command.site={...command.site,site_type:directions[index],internal_notes:String(command.site.internal_notes).replace(/^Produkt: .*$/m,`Produkt: ${labels[index]}`)}
+  if(caseTypes){
+   const before=(command.application.payload_snapshot as Record<string,unknown>).caseType as string
+   command.site.internal_notes=String(command.site.internal_notes).replace(`Case: ${before}`,`Case: ${caseTypes[index]}`)
+   ;(command.application.payload_snapshot as Record<string,unknown>).caseType=caseTypes[index];(command.customer.metadata as Record<string,unknown>).caseType=caseTypes[index]
+  }
+ })
+ plan.commandHash=createHash('sha256').update(JSON.stringify(canonical(plan.commands))).digest('hex')
+}
+const oldLabel:Record<string,string>={L917:'L917 – månadsavräknad förbrukning/andelstal enligt äldre testdata',L641Q:'L641Q – mikroproduktion/produktion enligt PRODAT-testdata'}
+describe.each([['L635Q','L639Q'],['L641Q','L917']])('one fed-in and one withdrawn object in the same message: %s and %s',(fedIn,withdrawn)=>{
+ beforeAll(()=>{products=[fedIn,withdrawn]});afterAll(()=>{products=['L917','L917']})
+ it('gives each object its own direction from its own code',async()=>{
+  expect((await approve(params())).status).toBe('applied')
+  const commands=boundary.graph.mock.calls.map(c=>c[0])
+  expect(commands.map(c=>[c.site.site_type,c.metering_point.product_direction,c.metering_point.measurement_type,c.metering_point.metering_type])).toEqual([Array(4).fill('production'),Array(4).fill('consumption')])
+  expect(commands.map(c=>[c.metering_point.ediel_metering_point_id,c.metering_point.grid_area_code,c.metering_point.grid_owner_ediel_id])).toEqual([['A','NET-A','12345'],['B','NET-B','12345']])
+  expect(commands.every(c=>!('ediel_reference' in c.metering_point))).toBe(true)
+ })
+ it('states the direction when an update may create the point, and never for a selected one',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  graphRows.customer_sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',site_type:'consumption'}]
+  graphRows.metering_points=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',measurement_type:'consumption'}]
+  const p=params();p.objectDecisions=p.objectDecisions.map((d,i)=>({...d,mode:'update_existing_customer' as const,selectedCustomerId:customer,...(i?{selectedSiteId:site,selectedMeteringPointId:meter}:{})}))
+  await approve(p);const [created,selected]=boundary.graph.mock.calls.map(c=>c[0])
+  expect(created.site.site_type).toBe('production');expect(created.metering_point).toMatchObject({product_direction:'production',measurement_type:'production'})
+  expect(selected.site).not.toHaveProperty('site_type')
+  for(const key of ['product_direction','measurement_type','metering_type','ediel_metering_point_id','grid_area_code'])expect(selected.metering_point).not.toHaveProperty(key)
+ })
+ it('stops before any plan when a selected or matched point has the opposite direction',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  graphRows.customer_sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B'}]
+  graphRows.metering_points=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',normalized_metering_point_id:'B',measurement_type:'production'}]
+  for(const selection of [{},{selectedSiteId:site,selectedMeteringPointId:meter}]){
+   const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer,...selection}
+   await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  }
+  graphRows.metering_points[0].measurement_type='mixed'
+  const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+ it('resumes a plan locked in the old shape only when its directions match the original',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')
+  const label=(code:string)=>oldLabel[code]??`${code} – okänd/ej mappad kod i Gridex`,caseB=(storedPlan().commands[1].application.payload_snapshot as Record<string,unknown>).caseType as string
+  const right=fedIn==='L641Q'
+  lockInOldShape([right?'production':'consumption','consumption'],[label(fedIn),label(withdrawn)],right?['Mottagningspliktig mikroproduktion / Z04D',caseB]:undefined)
+  const plan=structuredClone(storedPlan());failB=false;boundary.graph.mockClear()
+  if(right){
+   expect((await approve(params())).status).toBe('applied')
+   expect(boundary.graph.mock.calls.map(c=>c[0])).toEqual([plan.commands[1]])
+  }else{
+   await expect(approve(params())).rejects.toThrow('PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE')
+   expect(boundary.graph).not.toHaveBeenCalled();expect(storedPlan()).toEqual(plan)
+  }
+ })
+ it('does not accept an old-shape plan that was changed afterwards',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow()
+  lockInOldShape(['production','production'],[oldLabel.L641Q,oldLabel.L917]);failB=false;boundary.graph.mockClear()
+  await expect(approve(params())).rejects.toThrow('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH');expect(boundary.graph).not.toHaveBeenCalled()
+ })
+})
+describe('an object without a direction',()=>{
+ beforeAll(()=>{products=['L917','6109']});afterAll(()=>{products=['L917','L917']})
+ it('stops the whole message before a plan is saved',async()=>{
+  await expect(approve(params())).rejects.toThrow('Riktningen måste avgöras');expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+})

@@ -729,7 +729,7 @@ function sc031ResultGraphs(f:Sc031Supplier,applied:EdielInboundCaseRow){
   const command=graph.operation.command_snapshot as {actor_user_id:string;company_id:string;customer:Sc031Row;site:Sc031Row;metering_point:Sc031Row;application:{source_record_type:string;source_record_id:string;payload_snapshot:Sc031Row}}
   expect(command).toMatchObject({company_id:f.companyId,actor_user_id:f.actorUserId})
   expect(graph.meter.ediel_reference).toBeNull()
-  expect(command.metering_point.ediel_reference).toBeNull()
+  expect(command.metering_point.ediel_reference??null).toBeNull()
   expect(graph.site.internal_notes).toBe(command.site.internal_notes)
   expect(String(graph.site.internal_notes)).not.toContain('SC031-IGNORED-')
   expect(JSON.stringify({customer:command.customer,site:command.site,meter:command.metering_point})).not.toContain('SC031-IGNORED-')

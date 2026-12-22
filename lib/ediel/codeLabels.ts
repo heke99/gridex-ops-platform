@@ -1,4 +1,5 @@
 // lib/ediel/codeLabels.ts
+import { prodatProductDirection } from '@/lib/ediel/prodat/productDirection'
 
 export type EdielCodeLabelKind =
   | 'prodat_code'
@@ -59,8 +60,21 @@ const LABELS: Record<EdielCodeLabelKind, Record<string, string>> = {
     Z32: 'Z32 – dygnsavräkning/kontinuerlig avräkning',
   },
   product_code: {
-    L641Q: 'L641Q – mikroproduktion/produktion enligt PRODAT-testdata',
-    L917: 'L917 – månadsavräknad förbrukning/andelstal enligt äldre testdata',
+    L633Q: 'L633Q – inmatning',
+    L634Q: 'L634Q – inmatning',
+    L635Q: 'L635Q – inmatning',
+    L636Q: 'L636Q – inmatning',
+    L637Q: 'L637Q – inmatning',
+    L638Q: 'L638Q – inmatning',
+    L641Q: 'L641Q – inmatning',
+    L642Q: 'L642Q – inmatning',
+    L651Q: 'L651Q – inmatning',
+    L652Q: 'L652Q – inmatning',
+    L639Q: 'L639Q – förbrukning',
+    L640Q: 'L640Q – förbrukning',
+    L653Q: 'L653Q – förbrukning',
+    L654Q: 'L654Q – förbrukning',
+    L917: 'L917 – förbrukning',
   },
   installation_status: {
     Z12: 'Z12 – anläggningen är aktiv/ansluten',
@@ -96,7 +110,8 @@ export function describeProdatCaseType(params: {
   const product = params.productCode?.trim().toUpperCase()
   const meteringMethod = params.meteringMethod?.trim().toUpperCase()
 
-  if (code === 'Z04' && product === 'L641Q') return 'Mottagningspliktig mikroproduktion / Z04D'
+  // The reason in field 223 names the case; a product code only describes the metering point.
+  if (code === 'Z04' && reason === 'Z70') return 'Mottagningspliktig inmatning / Z04D'
   if (code === 'Z03' && reason === 'Z23') return 'Kund- och leverantörsbyte / Z03LK'
   if (code === 'Z03' && reason === 'Z22') return 'Leverantörsbyte / Z03L'
   if (code === 'Z03' && reason === 'Z24') return 'Återtagande av förändringsprocess / Z03C'
@@ -105,6 +120,7 @@ export function describeProdatCaseType(params: {
   if (code === 'Z04' && reason === 'Z24') return 'Bekräftelse på återtagande / Z04C'
   if (code === 'Z05' && reason === 'Z24') return 'Tidigare leveransavslut återtaget / Z05C'
   if (code === 'Z15' && reason === 'Z24') return 'Rapporteringsavslut återtaget / Z15C'
+  if (code === 'Z04' && !reason && prodatProductDirection(product) === 'production') return 'Inmatning / Z04 utan transaktionsorsak'
   if (code === 'Z04' && meteringMethod === 'Z04') return 'PRODAT Z04 med 15-minutersmätt anläggning'
 
   return code ? edielCodeLabel('prodat_code', code) : 'Inbound PRODAT'

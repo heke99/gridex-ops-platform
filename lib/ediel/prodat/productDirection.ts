@@ -1,0 +1,45 @@
+import { PRODAT_EL_AGGREGATION_PRODUCTS } from '@/lib/ediel/prodat/prodatMeterChangeFacts'
+import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+
+/** PM.14: field 242 decides whether a metering point measures withdrawn or fed-in energy. */
+export type ProductDirection = 'consumption' | 'production'
+export type ProductDirectionIssue = 'unknown' | 'contradiction'
+
+// The catalogue owns the meaning (E31, first tuple value: Z01 fed in, Z04 withdrawn).
+// PRODAT field 242 allows only the aggregation products, not every E31 series.
+const directions: ReadonlyMap<string, ProductDirection> = new Map(PRODAT_EL_AGGREGATION_PRODUCTS.flatMap(code => {
+  const types = new Set(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.messageCode === 'E31' && row.productCode === code).map(row => row.tuple[0]))
+  const direction = types.size !== 1 ? null : types.has('Z01') ? 'production' as const : types.has('Z04') ? 'consumption' as const : null
+  return direction ? [[code, direction] as const] : []
+}))
+
+export function prodatProductDirection(productCode: string | null | undefined): ProductDirection | null {
+  return directions.get(productCode?.trim() ?? '') ?? null
+}
+
+/** Reason Z70 (duty to receive) without a code is fed-in energy. Z70 with a consumption code is a
+ * contradiction and any other missing or unknown code has no direction: neither is ever guessed. */
+export function resolveProdatDirection(input: { productCode?: string | null; reasonForTransaction?: string | null }): {
+  direction: ProductDirection | null
+  issue: ProductDirectionIssue | null
+} {
+  const code = input.productCode?.trim() || null
+  const mustReceive = input.reasonForTransaction?.trim() === 'Z70'
+  const direction = code ? prodatProductDirection(code) : mustReceive ? 'production' : null
+  if (mustReceive && direction === 'consumption') return { direction: null, issue: 'contradiction' }
+  return { direction, issue: direction ? null : 'unknown' }
+}
+
+/** Direction of a stored metering point. `mixed` and missing values are not evidence of the opposite. */
+export function storedPointDirection(row: { product_direction?: unknown; measurement_type?: unknown } | null | undefined): ProductDirection | null {
+  const value = row?.product_direction ?? row?.measurement_type
+  return value === 'production' || value === 'consumption' ? value : null
+}
+
+export const PRODAT_DIRECTION_ERRORS = {
+  unknown: 'PRODAT_DIRECTION_UNKNOWN: Riktningen måste avgöras först. Fält 242 säger inte om anläggningen tar ut eller matar in el. Skapa mätpunkten med rätt riktning och koppla ärendet till den.',
+  contradiction: 'PRODAT_DIRECTION_CONTRADICTION: Riktningen måste avgöras först. Meddelandet gäller mottagningsplikt men produktkoden i fält 242 gäller förbrukning.',
+  opposite: 'PRODAT_DIRECTION_OPPOSITE: Den befintliga anläggningen eller mätpunkten har en annan riktning än meddelandet. Inget har sparats.',
+  sameFacility: 'PRODAT_PRODUCTION_OWN_ID_REQUIRED: Inmatningen har samma id som förbrukningsanläggningen i fält 319. Inmatning ska ha ett eget anläggnings-id. Inget har sparats.',
+  obsoletePlan: 'PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE: Det låsta beslutet har en annan riktning än produktkoden i originalet och kan inte återupptas.',
+} as const
