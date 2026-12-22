@@ -44,6 +44,7 @@ async function activeV():Promise<Active>{
  return {f,permissionId,inbox:mailbox(f)}
 }
 /** History must lie before the request day and inside the fixture's grid contract (from 2026-05-01), so the request has its own past period. The Z14VH also arrives by mail. */
+let early=false
 async function activeVH():Promise<Active>{
  const base=await seed('VH');companies.push(base.ids.company)
  const fields={...base.fields,data_start:'2026-05-01T00:00:00Z',data_end:'2026-06-01T00:00:00Z'}
@@ -52,6 +53,8 @@ async function activeVH():Promise<Active>{
   FROM public.ediel_service_assignments a WHERE company_id=${lit(base.ids.company)} AND id=${lit(assignment)}`)
  const f:Fixture={...base,fields,assignment,current},{permissionId}=await prepare(f)
  const a={f,permissionId,inbox:mailbox(f)}
+ // IMAP keeps the arrival in whole seconds. An answer in the same second as the Z13 would look older than its own request.
+ await new Promise(resolve=>setTimeout(resolve,2000-Date.now()%1000))
  await mail(a,wire(a,'Z14','VH',{permissionStatus:'A74',permissionPurpose:'B72',permissionId:'SYNTHETIC-'+permissionId.slice(0,8),permissionTimestamp:new Date().toISOString(),
   reportStartDate:fields.data_start,reportEndDate:fields.data_end,reportingFrequency:'D',energyProductId:f.product,observationLength:'60',observationLengthFormat:'806',meteringMethod:'Z04',installationDirection:'E19',
   siteAddress:'Synthetic Street 1',siteCity:'Teststad',sitePostalCode:'12345',siteCountry:'SE'}))
@@ -74,7 +77,7 @@ const z15=(a:Active,variant:Variant,reason=variant==='VH'?'B77':variant==='C'?'E
 /** Append to the polled mailbox and run the ordinary engine once. */
 async function mail({f,inbox}:Active,raw:string){
  const client=inbox.imapClient();await client.connect()
- try{await client.append('INBOX',inbox.edifactMail({messageId:`${randomUUID()}@example.invalid`,edifact:raw}),[],new Date())}finally{await client.logout()}
+ try{await client.append('INBOX',inbox.edifactMail({messageId:`${randomUUID()}@example.invalid`,edifact:raw}),[],early?new Date(Date.now()-5000):new Date())}finally{await client.logout()}
  return poll({f,inbox})
 }
 async function poll({f,inbox}:Pick<Active,'f'|'inbox'>){
@@ -95,7 +98,9 @@ const state=(company:string)=>sql<State>(`SELECT jsonb_build_object(
 /** Jobs, inbound messages and their events, for the failure text only. */
 const trail=(company:string)=>JSON.stringify(sql(`SELECT jsonb_build_object(
  'jobs',(SELECT jsonb_agg(jsonb_build_object('status',status,'error',error_message)) FROM public.inbound_processing_jobs WHERE company_id=${lit(company)}),
- 'inbound',(SELECT jsonb_agg(jsonb_build_object('code',message_code,'status',status)) FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound'),
+ 'inbound',(SELECT jsonb_agg(jsonb_build_object('code',message_code,'status',status,'received',message_received_at,
+  'issues',validation_report#>'{canonicalRuntime,issues}','disposition',validation_report->'prodatProcessingDisposition')) FROM public.ediel_messages WHERE company_id=${lit(company)} AND direction='inbound'),
+ 'z13Sent',(SELECT jsonb_agg(message_sent_at) FROM public.ediel_messages WHERE company_id=${lit(company)} AND message_code='Z13'),
  'events',(SELECT jsonb_agg(jsonb_build_object('message',e.message,'reason',e.payload->'reason','error',e.payload->'error') ORDER BY e.created_at) FROM public.ediel_message_events e JOIN public.ediel_messages m ON m.id=e.ediel_message_id WHERE m.company_id=${lit(company)} AND m.direction='inbound'))`))
 /** Everything a mail to another company must leave alone. */
 const everything=(f:Fixture)=>sql<Row>(`SELECT jsonb_build_object(
@@ -113,7 +118,7 @@ function expectAnswered(company:string,raws:string[],variants:Variant[]){
  return now
 }
 
-it.each([['V',activeV],['VH',activeVH]] as const)('a correct Z15%s by mail is stored, answered once with CONTRL and APERAK and ends its permission; the same mail again gives no second answer',async(variant,active)=>{
+it.each([['V',activeV],['VH',activeVH],['VH',activeVH],['VH',activeVH],['VH',activeVH],['VH',activeVH],['VH',activeVH],['VH',()=>{early=true;return activeVH().finally(()=>{early=false})}],['VH',()=>{early=true;return activeVH().finally(()=>{early=false})}],['VH',()=>{early=true;return activeVH().finally(()=>{early=false})}]] as const)('a correct Z15%s by mail is stored, answered once with CONTRL and APERAK and ends its permission; the same mail again gives no second answer',async(variant,active)=>{
  const other=await activeV(),otherBefore=everything(other.f)
  const a=await active(),{f}=a
  expect(permission(f,a.permissionId).status,trail(f.ids.company)).toBe('active')
