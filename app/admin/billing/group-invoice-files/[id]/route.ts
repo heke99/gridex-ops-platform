@@ -36,7 +36,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return withheld(409, 'Samlingsfakturan är spärrad för granskning: en kund i den har en begränsning av behandling (GDPR art. 18).')
   }
   if (file.kind === 'corrected') {
-    return withheld(409, 'Samlingsfakturan har rättade mätvärden och filen lämnas inte ut. Avgör i uppgiften om fakturan står fast eller är krediterad.')
+    return withheld(409, 'Samlingsfakturan har rättade mätvärden och filen lämnas inte ut. Filen lämnas ut igen bara om uppgiften avgörs med att fakturan står fast. Är fakturan krediterad förblir filen spärrad.')
   }
   if (file.kind !== 'ready' || !GROUP_FILE_HASH.test(file.sha256)) {
     return withheld(409, 'Fakturafilens kontrollsumma kunde inte verifieras.')

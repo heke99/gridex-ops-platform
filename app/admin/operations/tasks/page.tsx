@@ -21,7 +21,7 @@ import {
  updateOperationTaskStatusFromAdminAction,
 } from '@/app/admin/operations/actions'
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
-import { needsUnderlayCorrectionDecision, UNDERLAY_CORRECTION_TASK_TYPE, UNDERLAY_DECISION_MESSAGES, UNDERLAY_DECISION_SAVED } from '@/lib/billing/underlayCorrectionTask'
+import { needsUnderlayCorrectionDecision, UNDERLAY_CORRECTION_TASK_TYPE, UNDERLAY_DECISION_MESSAGES, UNDERLAY_DECISION_SAVED, UNDERLAY_RELEASE_SETTLED } from '@/lib/billing/underlayCorrectionTask'
 import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import type {
@@ -234,6 +234,7 @@ export default async function AdminOperationsTasksPage({
  const decisionCode = resolvedSearchParams.decision ?? ''
  const decisionMessage = Object.hasOwn(UNDERLAY_DECISION_MESSAGES, decisionCode) ? UNDERLAY_DECISION_MESSAGES[decisionCode] : null
  const decisionSaved = UNDERLAY_DECISION_SAVED.includes(decisionCode)
+ const decisionSettled = decisionCode === UNDERLAY_RELEASE_SETTLED
  const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
  const correctionTasks = tasks.filter(task => task.task_type === UNDERLAY_CORRECTION_TASK_TYPE && !['done', 'cancelled', 'completed'].includes(task.status))
  const correctionExits = canDecideCorrection && correctionTasks.length > 0 ? await readCorrectedUnderlayExits(correctionTasks).catch(() => null) : undefined
@@ -346,7 +347,7 @@ export default async function AdminOperationsTasksPage({
  </p>
  ) : null}
  {decisionMessage ? (
- <p role={decisionSaved ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>
+ <p role={decisionSaved || decisionSettled ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : decisionSettled ? 'border-slate-200 bg-slate-50 text-slate-800' : 'border-red-200 bg-red-50 text-red-950'}`}>
  {decisionMessage}
  </p>
  ) : null}

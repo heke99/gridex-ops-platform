@@ -1,10 +1,10 @@
+import SubmitButton from '@/components/admin/customers/document-card/SubmitButton'
 import type { CorrectedUnderlayExit } from '@/lib/billing/correctedInvoiceHolds'
 import { needsUnderlayCorrectionDecision, UNDERLAY_CORRECTION_TASK_TYPE } from '@/lib/billing/underlayCorrectionTask'
 import type { CustomerOperationTaskRow } from '@/lib/operations/types'
 import { decideUnderlayCorrectionAction, releaseCorrectedUnderlayAction } from './correctionActions'
 
 const input = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm'
-const button = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50'
 
 function ReleaseForms({ taskId, underlayId, exit }: { taskId: string; underlayId: string; exit: CorrectedUnderlayExit }) {
   return (
@@ -18,7 +18,7 @@ function ReleaseForms({ taskId, underlayId, exit }: { taskId: string; underlayId
           <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
             <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={input} />
           </label>
-          <button className={`mt-2 ${button}`}>Makulera utkastet</button>
+          <div className="mt-2"><SubmitButton idleLabel="Makulera utkastet" pendingLabel="Makulerar…" tone="secondary" /></div>
         </form>
       ) : null}
       {exit.exports > 0 ? (
@@ -36,7 +36,7 @@ function ReleaseForms({ taskId, underlayId, exit }: { taskId: string; underlayId
           <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
             <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={input} />
           </label>
-          <button className={`mt-2 ${button}`}>Avbryt exporten</button>
+          <div className="mt-2"><SubmitButton idleLabel="Avbryt exporten" pendingLabel="Avbryter…" tone="secondary" /></div>
         </form>
       ) : null}
       {exit.lockedPrices > 0 ? (
@@ -48,7 +48,7 @@ function ReleaseForms({ taskId, underlayId, exit }: { taskId: string; underlayId
           <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
             <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={input} />
           </label>
-          <button className={`mt-2 ${button}`}>Släpp priset</button>
+          <div className="mt-2"><SubmitButton idleLabel="Släpp priset" pendingLabel="Släpper…" tone="secondary" /></div>
         </form>
       ) : null}
     </div>
@@ -74,7 +74,7 @@ export default function UnderlayCorrectionDecision({ task, canDecide, exit }: { 
         <label className="block text-xs font-semibold text-slate-800">Motivering
           <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={input} />
         </label>
-        <button className={`mt-2 ${button}`}>Fakturan står fast</button>
+        <div className="mt-2"><SubmitButton idleLabel="Fakturan står fast" pendingLabel="Sparar…" tone="secondary" /></div>
       </form>
       <form action={decideUnderlayCorrectionAction} className="rounded-xl border border-slate-200 p-3">
         <input type="hidden" name="task_id" value={task.id} />
@@ -85,7 +85,7 @@ export default function UnderlayCorrectionDecision({ task, canDecide, exit }: { 
         <label className="mt-2 block text-xs font-semibold text-slate-800">Motivering
           <textarea name="reason" required minLength={5} maxLength={1000} rows={2} className={input} />
         </label>
-        <button className={`mt-2 ${button}`}>Fakturan är krediterad</button>
+        <div className="mt-2"><SubmitButton idleLabel="Fakturan är krediterad" pendingLabel="Sparar…" tone="secondary" /></div>
       </form>
     </div> : null}
   </>)

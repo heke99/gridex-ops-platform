@@ -10,6 +10,8 @@ export function needsUnderlayCorrectionDecision(task: CorrectionTask): boolean {
 }
 
 export type UnderlayReleaseAction = 'void_draft' | 'cancel_export' | 'release_price'
+/** Underlaget är redan avgjort, till exempel efter ett dubbelklick. Ingenting har ändrats. */
+export const UNDERLAY_RELEASE_SETTLED = 'corrected_release_not_applicable'
 /** Besked om ett sparat beslut. Alla andra koder är avslag. */
 export const UNDERLAY_DECISION_SAVED: readonly string[] = ['invoice_stands', 'credited', 'void_draft', 'cancel_export', 'release_price', 'released_still_held']
 
@@ -30,7 +32,7 @@ export const UNDERLAY_DECISION_MESSAGES: Readonly<Record<string, string>> = {
   corrected_release_invalid: 'Ange en motivering på minst fem tecken.',
   corrected_release_not_found: 'Underlaget hör inte till uppgiften. Ladda om sidan.',
   protected_customer_handler_required: 'Kundens uppgifter är begränsade. Åtgärden kräver en handläggare med särskild behörighet.',
-  corrected_release_not_applicable: 'Det finns inget utkast, ingen stoppad export och inget låst pris att ta bort för underlaget. Ladda om sidan.',
+  corrected_release_not_applicable: 'Det finns inget utkast, ingen stoppad export och inget låst pris kvar att ta bort för underlaget. Ingenting har ändrats.',
   corrected_draft_already_sent: 'Fakturan kan ha lämnat systemet och kan inte makuleras. Avgör om den står fast eller är krediterad när den är utfärdad.',
   corrected_draft_link_missing: 'Utkastet är inte kopplat till sin fakturarad. Det går därför inte att se om fakturan har skickats, och den makuleras inte. Kontakta supporten.',
   corrected_draft_in_file: 'Fakturan ligger i en fakturafil. Öppna filen under Fakturering, så stoppas den. Makulera sedan utkastet.',
