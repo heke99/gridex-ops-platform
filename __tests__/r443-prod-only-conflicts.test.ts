@@ -42,16 +42,16 @@ describe('produktionens egna triggrar, index och läsare', () => {
     // Utan kundkopia gäller fortfarande objektet och mottagaradressen för manuell e-post.
     await expect(aligned.exec(insert('{}').replace(`'${point}'`, 'null').replace("'customer_masterdata'", "'meter_values'"))).rejects.toThrow(/missing metering_point_id/)
     const email = (routeId: string) => insert('{}').replace("'ediel_partner'", `'email_manual'`).replace('channel_type, payload)', 'channel_type, payload, communication_route_id)').replace(/\);$/, `, ${routeId});`)
-    await aligned.exec(`insert into public.communication_routes(id, company_id, route_name, route_scope, route_type, target_email) values
-      ('${id(60)}', '${company}', 'Utan adress', 'customer_masterdata', 'email_manual', ' '), ('${id(61)}', '${company}', 'Med adress', 'customer_masterdata', 'email_manual', 'nat@example.test')`)
+    await aligned.exec(`insert into public.communication_routes(id, company_id, route_name, route_scope, route_type, target_email, target_system) values
+      ('${id(60)}', '${company}', 'Utan adress', 'customer_masterdata', 'email_manual', ' ', 'partner_system'), ('${id(61)}', '${company}', 'Med adress', 'customer_masterdata', 'email_manual', 'nat@example.test', 'partner_system')`)
     await expect(aligned.exec(email('null'))).rejects.toThrow(/Email route requires target_email/)
     await expect(aligned.exec(email(`'${id(60)}'`))).rejects.toThrow(/Email route requires target_email/)
     await aligned.exec(email(`'${id(61)}'`))
   }, LIMIT)
 
   it('exportkön kan köa och hålla en rad; en export utan underlag stoppas', async () => {
-    const insert = `insert into public.partner_exports(company_id, customer_id, site_id, metering_point_id, billing_underlay_id, export_kind, target_system, status, payload, queued_at)
-      values ('${company}', '${customer}', '${site}', '${point}', '${underlay}', 'billing_underlay', 'capway', 'queued', '{"exportRunId":"r","underlay":{},"contract":{}}', now());`
+    const insert = `insert into public.partner_exports(company_id, customer_id, site_id, metering_point_id, billing_underlay_id, export_kind, target_system, status, payload, queued_at, adapter_key, payload_version)
+      values ('${company}', '${customer}', '${site}', '${point}', '${underlay}', 'billing_underlay', 'capway', 'queued', '{"exportRunId":"r","underlay":{},"contract":{}}', now(), 'gridex_billing_partner_v1', 'partner_export_v4c');`
     await blockedOnlyBefore('P0001', '', insert)
     await aligned.exec(`update public.partner_exports set status = 'restricted_review', failure_reason = 'customer_processing_restricted'`)
     await expect(aligned.exec(insert.replace(`'${underlay}'`, 'null'))).rejects.toThrow(/missing customer_id or billing_underlay_id/)

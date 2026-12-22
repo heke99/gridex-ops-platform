@@ -155,7 +155,8 @@ describe('r443 prod-objekt Ediel: TGT-testdata, ACK-regler och mätpunkter', () 
     await db.exec('set session_replication_role = replica')
     try {
       const [{ row }] = await q<{ row: Record<string, unknown> }>(`select public.gridex_insert_jsonb_row('public.metering_points'::regclass, $1::jsonb) as row`, [JSON.stringify({
-        company_id: COMPANY_A, metering_point_id: '735999999999999991', status: 'active', metering_type: 'production', start_date: '2027-01-01', installation_date: '2026-11-15',
+        // site_id är NOT NULL i produktionen; FK-kontrollen är avstängd i replikaläget.
+        company_id: COMPANY_A, site_id: '00000000-0000-4000-8000-000000000991', metering_point_id: '735999999999999991', status: 'active', metering_type: 'production', start_date: '2027-01-01', installation_date: '2026-11-15',
       })])
       expect(row).toMatchObject({ metering_type: 'production', start_date: '2027-01-01', installation_date: '2026-11-15' })
       await expect(db.query(`update public.metering_points set metering_type = 'bogus' where metering_point_id = '735999999999999991'`)).rejects.toThrow(/metering_points_metering_type_check/)

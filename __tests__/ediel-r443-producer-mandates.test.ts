@@ -50,10 +50,11 @@ beforeAll(async () => {
   await db.query('INSERT INTO grid_owners VALUES ($1, $2)', [uid(60), '91100'])
   await db.query(`INSERT INTO customers (id, company_id, customer_type, org_number) VALUES ($1,$2,'business','5560000001'), ($3,$2,'business','5560000002'), ($4,$5,'business','5560000003')`,
     [producer, companyA, otherCustomer, foreignCustomer, companyB])
-  await db.query(`INSERT INTO metering_points (id, company_id, customer_id, metering_point_id, measurement_type, grid_owner_id) VALUES
-    ($1,$2,$3,'735999000000000001','production',$8), ($4,$2,$3,'735999000000000002','consumption',$8), ($5,$2,$6,'735999000000000003','production',$8),
-    ($7,$9,$10,'735999000000000004','production',$8)`,
-  [point, companyA, producer, consumption, otherPoint, otherCustomer, foreignPoint, uid(60), companyB, foreignCustomer])
+  // Varje mätpunkt hör till kundens anläggning (site_id är NOT NULL i produktionen).
+  await db.query(`INSERT INTO metering_points (id, company_id, customer_id, metering_point_id, measurement_type, grid_owner_id, site_id) VALUES
+    ($1,$2,$3,'735999000000000001','production',$8,$11), ($4,$2,$3,'735999000000000002','consumption',$8,$11), ($5,$2,$6,'735999000000000003','production',$8,$12),
+    ($7,$9,$10,'735999000000000004','production',$8,$13)`,
+  [point, companyA, producer, consumption, otherPoint, otherCustomer, foreignPoint, uid(60), companyB, foreignCustomer, uid(71), uid(72), uid(73)])
 }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => { port.roles = []; forbidden.mockClear(); port.route.mockReset(); await db.exec('BEGIN') })
@@ -134,7 +135,10 @@ it.each([
 })
 
 it('dokumentet måste höra till samma bolag och producent', async () => {
-  await db.query(`INSERT INTO customer_authorization_documents (id, company_id, customer_id) VALUES ($1,$2,$3), ($4,$2,$5)`, [uid(41), companyA, producer, uid(42), otherCustomer])
+  // file_path som triggern gridex_fill_customer_authorization_document_file_path skriver (NOT NULL i produktionen).
+  const filePath = (id: string, customer: string) => `companies/${companyA}/customers/${customer}/authorizations/${id}.json`
+  await db.query(`INSERT INTO customer_authorization_documents (id, company_id, customer_id, file_path) VALUES ($1,$2,$3,$6), ($4,$2,$5,$7)`,
+    [uid(41), companyA, producer, uid(42), otherCustomer, filePath(uid(41), producer), filePath(uid(42), otherCustomer)])
   expect((await failure(register({ documentId: uid(42) }))).message).toBe('producer_mandate_document_not_owned')
   await register({ documentId: uid(41) })
 })

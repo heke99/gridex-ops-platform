@@ -225,9 +225,11 @@ describe('M09 och M10 vid leveransstart', () => {
       VALUES ($1,$2,$3,$4,$5,$6,gen_random_uuid()::text,'S02','forecast')`, [id, companyA, await message(receivedAt, { code: 'S02' }), point, from, to])
     return id
   }
-  const switchCase = async (variant: string) => {
+  // Ett byte gäller kundens mätpunkt och anläggning och bär det egna bolagets namn (NOT NULL i produktionen).
+  const switchCase = async (variant: string, point = monthlyPoint) => {
     const id = uid(serial++)
-    await db.query(`INSERT INTO supplier_switch_requests (id, company_id, z03_variant) VALUES ($1,$2,$3)`, [id, companyA, variant])
+    await db.query(`INSERT INTO supplier_switch_requests (id, company_id, z03_variant, customer_id, site_id, metering_point_id, incoming_supplier_name)
+      SELECT $1,$2,$3,p.customer_id,p.site_id,p.id,'Syntetisk Elhandel AB' FROM metering_points p WHERE p.id = $4`, [id, companyA, variant, point])
     return id
   }
   const start = '2027-01-03T23:00:00Z' // 4 januari 2027 i fast UTC+1

@@ -19,7 +19,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 const uid = (n: number) => `7a000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const alfa = uid(0xa), beta = uid(0xb), handler = uid(0xa1), ordinary = uid(0xa2), lawyer = uid(0xa3), foreign = uid(0xb1), reviewer = uid(0xe)
 const person = uid(0xc1), neighbour = uid(0xc2), foreignPerson = uid(0xc3)
-const site = uid(0xf1), point = uid(0xe1), openPoint = uid(0xe2), foreignPoint = uid(0xe3)
+const site = uid(0xf1), openSite = uid(0xf2), foreignSite = uid(0xf3), point = uid(0xe1), openPoint = uid(0xe2), foreignPoint = uid(0xe3)
 const contract = uid(0x51), openContract = uid(0x52), foreignContract = uid(0x53), mail = uid(0x61), document = uid(0x71)
 const MIGRATIONS = ['20261222100000', '20261222200000', '20261222200100', '20261222200400', '20261223200100', '20261223200300', '20261223400100',
   '20261223500000', '20261223520000', '20261223530000', '20261223540000', '20261223550000', '20261223560000']
@@ -40,7 +40,7 @@ async function resolve(node: unknown): Promise<ReactElement> {
 
 /** One row about the protected customer and one about a neighbour, per table named in the review. */
 const GUARDED: [string, string, Record<string, string>][] = [
-  ['ediel_messages', 'external_reference', { direction: 'inbound', message_family: 'PRODAT', raw_payload: 'NAD+UD+Skyddet' }],
+  ['ediel_messages', 'external_reference', { direction: 'inbound', message_family: 'PRODAT', message_code: 'Z04', raw_payload: 'NAD+UD+Skyddet' }],
   ['ediel_message_intents', 'message_reference', { message_family: 'PRODAT', message_code: 'Z03', business_process: 'x', sender_ediel_id: '1', receiver_ediel_id: '2', application_reference: 'a', interchange_reference: 'i' }],
   ['manual_inbound_messages', 'subject', {}],
   ['outbound_requests', 'external_reference', { request_type: 'x', channel_type: 'manual', status: 'queued' }],
@@ -80,24 +80,33 @@ beforeAll(async () => {
     await grant(foreign, beta, [...daily, 'contracts.write', 'customers.protected_identity.manage'])
     await db.query(`insert into public.customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Skyddet Testperson'),
       ($3,$2,'private','active','K-2','Vanlig Granne'),($4,$5,'private','active','K-1','Annan Kund')`, [person, alfa, neighbour, foreignPerson, beta])
-    await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name) values($1,$2,$3,'A')`, [site, alfa, person])
-    await db.query(`insert into public.metering_points(id,company_id,customer_id) values($1,$2,$3),($4,$2,$5),($6,$7,$8)`, [point, alfa, person, openPoint, neighbour, foreignPoint, beta, foreignPerson])
+    // Varje mätpunkt har anläggning och mätpunkts-id, varje fakturarad en faktura (NOT NULL i produktionen).
+    await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name) values($1,$2,$3,'A'),($4,$2,$5,'B'),($6,$7,$8,'C')`,
+      [site, alfa, person, openSite, neighbour, foreignSite, beta, foreignPerson])
+    await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values($1,$2,$3,$9,'735999000000007101'),
+      ($4,$2,$5,$10,'735999000000007102'),($6,$7,$8,$11,'735999000000007103')`, [point, alfa, person, openPoint, neighbour, foreignPoint, beta, foreignPerson, site, openSite, foreignSite])
+    const invoiceOf: Record<string, string> = { [person]: uid(0x81), [neighbour]: uid(0x82) }
+    await db.query(`insert into public.customer_invoices(id,company_id,customer_id,invoice_reference,partner_invoice_reference) values($1,$2,$3,'F-1','F-1'),($4,$2,$5,'F-2','F-2')`,
+      [invoiceOf[person], alfa, person, invoiceOf[neighbour], neighbour])
     await db.query(`insert into public.customer_contracts(id,company_id,customer_id) values($1,$2,$3),($4,$2,$5),($6,$7,$8)`, [contract, alfa, person, openContract, neighbour, foreignContract, beta, foreignPerson])
     for (const [table, label, more] of GUARDED) for (const [name, customer] of [['customer.skyddad', person], ['customer.granne', neighbour]]) {
       const values: Record<string, string> = { ...more, company_id: alfa, customer_id: customer, [label]: name }
       if (table === 'ediel_message_intents') values.idempotency_key = name
+      if (table === 'customer_invoice_lines') values.invoice_id = invoiceOf[customer]
       const keys = Object.keys(values)
       await db.query(`insert into public.${table}(${keys.join(',')}) values(${keys.map((_, i) => `$${i + 1}`).join(',')})`, keys.map(key => values[key]))
     }
-    await db.query(`insert into public.ediel_messages(company_id,site_id,external_reference,direction,message_family) values($1,$2,'skyddad.bara-anläggning','inbound','PRODAT')`, [alfa, site])
-    await db.query(`insert into public.grid_owner_data_requests(company_id,site_id,notes,request_scope) values($1,$2,'skyddad.bara-anläggning','meter_values')`, [alfa, site])
+    await db.query(`insert into public.ediel_messages(company_id,site_id,external_reference,direction,message_family,message_code) values($1,$2,'skyddad.bara-anläggning','inbound','PRODAT','Z04')`, [alfa, site])
+    // En begäran har alltid en kund (NOT NULL i produktionen); appen skriver anläggningens kund.
+    await db.query(`insert into public.grid_owner_data_requests(company_id,customer_id,site_id,notes,request_scope) values($1,$3,$2,'skyddad.bara-anläggning','meter_values')`, [alfa, site, person])
     await db.query(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by) values($1,$2,'U-1','2026-12-01',$3)`, [alfa, person, handler])
     await db.query(`insert into public.manual_inbound_messages(id,company_id,mailbox,from_email,subject,provider_message_id,resolution_status,processing_state,attachments)
       values($1,null,'gemensam','avsandare@example.invalid','Fullmakt','m1','ambiguous','needs_review',$2)`, [mail, JSON.stringify([attachment])])
     await db.query(`insert into public.inbound_email_messages(id,company_id,subject,from_address,received_at) values($1,$2,'Om Skyddet Testperson','anhorig@example.invalid','2026-12-20T08:00:00Z')`, [uid(0x62), alfa])
     await db.query(`insert into public.ediel_rule_reviews(company_id,environment,rule_id,subject_type,subject_key,status,input_refs,outcome,rule_edition,review_hash)
       values($1,'production','M08','metering_error','x','action_required','{}','{}','EMH 26B',$2)`, [alfa, 'a'.repeat(64)])
-    await db.query(`insert into public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title) values($1,$2,$3,'power_of_attorney','active','x')`, [document, alfa, neighbour])
+    await db.query(`insert into public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_path)
+      values($1,$2,$3,'power_of_attorney','active','x',$4)`, [document, alfa, neighbour, `companies/${alfa}/customers/${neighbour}/authorizations/${document}.json`])
     await db.query(`insert into public.ediel_producer_mandates(company_id,environment,producer_customer_id,metering_point_id,operations,scope_description,document_reference,document_id,valid_from,recorded_by)
       values($1,'production',$2,$3,'{start}','Uppdrag','DOK-7',$4,'2027-01-01',$5)`, [alfa, neighbour, openPoint, document, handler])
     await db.exec('set session_replication_role = origin')
@@ -245,8 +254,11 @@ describe('producentmandat och gallring av dokument (punkt 6)', { timeout: 30_000
     const db = stack.db(), customer = uid(0xc9), testPoint = uid(0xe9), testDocument = uid(0x79)
     await db.exec('set session_replication_role = replica')
     await db.query(`insert into public.customers(id,company_id,customer_type,status,source,is_test_data) values($1,$2,'business','active','test',true)`, [customer, alfa])
-    await db.query('insert into public.metering_points(id,company_id,customer_id) values($1,$2,$3)', [testPoint, alfa, customer])
-    await db.query(`insert into public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title) values($1,$2,$3,'power_of_attorney','active','x')`, [testDocument, alfa, customer])
+    const testSite = uid(0xf9)
+    await db.query(`insert into public.customer_sites(id,company_id,customer_id,site_name) values($1,$2,$3,'T')`, [testSite, alfa, customer])
+    await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values($1,$2,$3,$4,'735999000000007109')`, [testPoint, alfa, customer, testSite])
+    await db.query(`insert into public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_path)
+      values($1,$2,$3,'power_of_attorney','active','x',$4)`, [testDocument, alfa, customer, `companies/${alfa}/customers/${customer}/authorizations/${testDocument}.json`])
     await db.query(`insert into public.ediel_producer_mandates(company_id,environment,producer_customer_id,metering_point_id,operations,scope_description,document_reference,document_id,valid_from,recorded_by)
       values($1,'test',$2,$3,'{start}','Uppdrag','DOK-9',$4,'2027-01-01',$5)`, [alfa, customer, testPoint, testDocument, handler])
     await db.exec('set session_replication_role = origin')

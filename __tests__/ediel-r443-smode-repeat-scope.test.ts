@@ -32,7 +32,8 @@ async function vFlow(sentAt: string, status: string, point: string | null = poin
       VALUES ($1,'outbound','PRODAT','Z13','test','sent',$2,'22222',$3,'{}') RETURNING id`, [companyA, customerA, sentAt])).rows[0].id
     let mp: string | null = null
     if (point) {
-      mp = (await db.query<{ id: string }>(`INSERT INTO public.metering_points (company_id, metering_point_id) VALUES ($1,$2) RETURNING id`,
+      // En anläggning per mätpunkt (site_id är NOT NULL i produktionen).
+      mp = (await db.query<{ id: string }>(`INSERT INTO public.metering_points (company_id, metering_point_id, site_id) VALUES ($1,$2,md5('site:'||$2)::uuid) RETURNING id`,
         [companyA, point])).rows[0].id
     }
     const permission = (await db.query<{ id: string }>(`INSERT INTO public.metering_permissions (company_id, customer_id, metering_point_id,

@@ -82,7 +82,7 @@ beforeAll(async () => {
     insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations');
     insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${COMPANY}','production','${id(40)}','EdielId','${RECEIVER}',now()-interval '1 day');
     insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox) values ('${MAILBOX}',null,'production','Ediel','ediel@example.invalid','shared',true,true);
-    insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active) values ('${ROUTE}','${COMPANY}','CONTRL','ediel_ack','production','sender@example.invalid',true);
+    insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${ROUTE}','${COMPANY}','CONTRL','ediel_ack','production','sender@example.invalid',true,'production_ediel');
     insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,message_family,business_code,sender_ediel_id,sender_sub_address,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
       values ('${PROFILE}','${COMPANY}','${ROUTE}','production',true,true,'CONTRL','CONTRL','${RECEIVER}','SUB1','${SENDER}','23-DDQ-UTILTS','ediel@example.invalid','smtp.example.invalid',465)`)
 }, 240_000)

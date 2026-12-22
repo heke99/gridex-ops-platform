@@ -34,7 +34,7 @@ const uid = (n: number) => `6e000000-0000-4000-8000-${String(n).padStart(12, '0'
 const alfa = uid(0xa), beta = uid(0xb), operatorA = uid(0xa1), readerA = uid(0xa2), operatorB = uid(0xb1)
 const gridActor = uid(0x90), actorA = uid(0x91), actorB = uid(0x92), profileA = uid(0x93)
 const pointA = '735999260731000007', pointB = '735999260731000014', grid = '91100', legalA = '55001', legalB = '55002'
-const customerA = uid(0xa3), siteA = uid(0xa4), meterA = uid(0xa5), ownerA = uid(0xa6), customerB = uid(0xb3), meterB = uid(0xb5), ownerB = uid(0xb6)
+const customerA = uid(0xa3), siteA = uid(0xa4), meterA = uid(0xa5), ownerA = uid(0xa6), customerB = uid(0xb3), siteB = uid(0xb4), meterB = uid(0xb5), ownerB = uid(0xb6)
 const peakSource = uid(0x101), timedSource = uid(0x102), dgiSource = uid(0x103), foreign = uid(0x104)
 const queue = uid(0x105)
 
@@ -102,12 +102,13 @@ beforeAll(async () => {
     ($1,'test',$2,'EdielId',$3,'2025-01-01'),($4,'test',$5,'EdielId',$6,'2025-01-01')`, [alfa, actorA, legalA, beta, actorB, legalB])
   await db.query(`insert into public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values
     ($1,'test',$2,'electricity_supplier','2025-01-01'),($1,'test',$2,'energy_service_company','2025-01-01'),($3,'test',$4,'electricity_supplier','2025-01-01')`, [alfa, actorA, beta, actorB])
-  await db.query(`insert into public.grid_owners(id,company_id,name,ediel_id,environment,is_active,platform_market_actor_id) values
-    ($1,$2,'Synthetic grid','${grid}','test',true,$3),($4,$5,'Synthetic grid','${grid}','test',true,$3)`, [ownerA, alfa, gridActor, ownerB, beta])
+  await db.query(`insert into public.grid_owners(id,company_id,name,ediel_id,environment,is_active,platform_market_actor_id,owner_code) values
+    ($1,$2,'Synthetic grid','${grid}','test',true,$3,'${grid}'),($4,$5,'Synthetic grid','${grid}','test',true,$3,'${grid}')`, [ownerA, alfa, gridActor, ownerB, beta])
   await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,grid_owner_id,metering_point_id,meter_point_id,ediel_metering_point_id)
     values($1,$2,$3,$4,$4,$5,$6,$6,$6)`, [meterA, alfa, customerA, siteA, ownerA, pointA])
-  await db.query(`insert into public.metering_points(id,company_id,customer_id,grid_owner_id,metering_point_id,meter_point_id) values($1,$2,$3,$4,$5,$5)`,
-    [meterB, beta, customerB, ownerB, pointB])
+  // Varje mätpunkt hör till kundens anläggning; mätvärdet läses vid periodens slut (NOT NULL i produktionen).
+  await db.query(`insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,grid_owner_id,metering_point_id,meter_point_id) values($1,$2,$3,$6,$6,$4,$5,$5)`,
+    [meterB, beta, customerB, ownerB, pointB, siteB])
   const add = async (id: string, company: string, role: string, raw: string, app: string, report: unknown) => {
     await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,application_reference,raw_payload,validation_report,message_received_at)
       values($1,$2,'test','inbound','edifact','UTILTS','E66',$3,$4,$5::jsonb,'2026-07-02T08:00:00Z')`, [id, company, app, raw, JSON.stringify(report)])
@@ -123,8 +124,8 @@ beforeAll(async () => {
   await add(queue, alfa, 'electricity_supplier', wire({ app: '23-DDQ-E66-S', legal: legalA, point: pointA }), '23-DDQ-E66-S', {})
   await db.query(`insert into gridex_e66_intake.separate_peak_holds(source_id,company_id,environment,mailbox_id,reception_id,payload_sha256,profile_checksum,actor_id,lease_token,assessment_id,transaction_id,energy_transaction_id)
     values($1,$2,'test',$1,$1,repeat('a',64),repeat('b',64),$3,$1,$1,'PEAK1','ENERGY1')`, [queue, alfa, operatorA])
-  await db.query(`insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,source_ediel_message_id,period_start,period_end,value_kwh)
-    values($1,$2,$3,$4,$5,'2026-05-31T23:00:00Z','2026-06-30T23:00:00Z',500)`, [alfa, customerA, siteA, meterA, peakSource])
+  await db.query(`insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,source_ediel_message_id,period_start,period_end,read_at,value_kwh)
+    values($1,$2,$3,$4,$5,'2026-05-31T23:00:00Z','2026-06-30T23:00:00Z','2026-06-30T23:00:00Z',500)`, [alfa, customerA, siteA, meterA, peakSource])
   await db.query(`insert into public.ediel_inbound_business_decisions(company_id,ediel_message_id,message_family,message_code,decision_status,matched_metering_point_id) values($1,$2,'UTILTS','E66','pending_review',$3)`, [alfa, peakSource, meterA])
   await db.exec('set session_replication_role = origin')
 }, 180_000)

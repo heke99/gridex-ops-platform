@@ -123,7 +123,7 @@ beforeAll(async () => {
   for (const table of ['customer_contracts', 'ediel_messages']) await db.exec(`alter table public.${table} disable trigger user`)
   await db.query(`insert into public.customer_contracts(id,company_id,customer_id) values($1,$2,$3)`, [agreement, alfa, person])
   await db.query(`insert into public.customer_contract_documents(id,company_id,customer_contract_id,document_type,document_sha256) values($1,$2,$3,'signed_agreement',$4)`, [agreementFile, alfa, agreement, 'a'.repeat(64)])
-  await db.query(`insert into public.ediel_messages(id,company_id,customer_id,direction,message_family) values($1,$2,$3,'outbound','PRODAT')`, [sentMessage, alfa, person])
+  await db.query(`insert into public.ediel_messages(id,company_id,customer_id,direction,message_family,message_code) values($1,$2,$3,'outbound','PRODAT','Z03')`, [sentMessage, alfa, person])
   await db.query(`insert into gridex_requested_customer_changes.artifacts(id,company_id,environment,agreement_id,supply_period_id,contract_id,raw_payload,claims,claims_hash,source_bytes,source_hash,source_reference,source_version,submitted_by)
     values($1,$2,'test',$3,$3,$4,'x','{}',$5,'\\x41',encode(sha256('\\x41'),'hex'),'r','1',$6)`, [changeSource, alfa, uid(0x35), agreement, 'a'.repeat(64), handler])
   await db.exec('set session_replication_role = origin')

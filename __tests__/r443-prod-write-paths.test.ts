@@ -46,7 +46,8 @@ async function seed() {
     const result = await (client.from(table).insert as (row: unknown) => PromiseLike<{ error: unknown }>)(row)
     expect(result.error).toBeNull()
   }
-  await write('supplier_switch_requests', { id: switchId, company_id: company, customer_id: customer, site_id: site, metering_point_id: point, request_type: 'switch', status: 'queued' })
+  await write('supplier_switch_requests', { id: switchId, company_id: company, customer_id: customer, site_id: site, metering_point_id: point, request_type: 'switch', status: 'queued',
+    incoming_supplier_name: 'Syntetisk Elhandel AB' })
   await write('outbound_requests', { id: request, company_id: company, customer_id: customer, site_id: site, metering_point_id: point, request_type: 'supplier_switch',
     source_type: 'supplier_switch_request', source_id: switchId, status: 'sent', sent_at: '2026-12-01T08:00:00Z', channel_type: 'ediel_partner', payload: customerPayload })
   await write('ediel_messages', { id: original, company_id: company, environment: 'test', direction: 'outbound', message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z03',
@@ -160,9 +161,11 @@ describe('skrivvägar mot produktionens spärrar', () => {
   }, LIMIT)
 
   it('supplier_switch_requests: bytet kan bindas till sitt Z03 (prepared) och nyckeln återanvändas efter ett avslutat byte', async () => {
+    // Automationen byter en annan anläggning än seedens öppna byte; den bär sin anläggning och mätpunkt.
+    const otherSite = id(15), otherPoint = id(16)
     const bind = () => db.query(`update public.supplier_switch_requests set status = 'prepared', outbound_z03_message_id = $1 where id = $2`, [original, switchId])
-    const again = () => db.query(`insert into public.supplier_switch_requests(company_id, customer_id, request_type, status, automation_key, automation_origin)
-      values ($1, $2, 'switch', 'queued', $3, 'customer_operation_job')`, [company, customer, `customer_site_${site}_supplier_switch`])
+    const again = () => db.query(`insert into public.supplier_switch_requests(company_id, customer_id, site_id, metering_point_id, incoming_supplier_name, request_type, status, automation_key, automation_origin)
+      values ($1, $2, $4, $5, 'Syntetisk Elhandel AB', 'switch', 'queued', $3, 'customer_operation_job')`, [company, customer, `customer_site_${otherSite}_supplier_switch`, otherSite, otherPoint])
     const close = () => db.query(`update public.supplier_switch_requests set status = 'failed' where automation_key is not null`)
     use(production); await seed()
     await expect(bind()).rejects.toMatchObject({ code: '23514' })
@@ -208,8 +211,8 @@ describe('skrivvägar mot produktionens spärrar', () => {
       [`insert into public.customer_operation_tasks(company_id, customer_id, task_type, title, status, priority) values ($1, $2, 'grid_termination_notice', 'Anmäl', 'open', 'urgent')`, [company, customer]],
       [`insert into public.customer_operation_tasks(company_id, customer_id, task_type, title, status) values ($1, $2, 'grid_agreement_missing', 'Nätavtal', 'action_required')`, [company, customer]],
       [`insert into public.customer_operation_tasks(company_id, customer_id, task_type, title, status) values ($1, $2, 'grid_termination_notice', 'Anmäld', 'completed')`, [company, customer]],
-      [`insert into public.metering_points(company_id, customer_id, status) values ($1, $2, 'pending_verification')`, [company, customer]],
-      [`insert into public.metering_points(company_id, customer_id, status) values ($1, $2, 'closed')`, [company, customer]],
+      [`insert into public.metering_points(company_id, customer_id, site_id, metering_point_id, status) values ($1, $2, $3, '735999000000000011', 'pending_verification')`, [company, customer, site]],
+      [`insert into public.metering_points(company_id, customer_id, site_id, metering_point_id, status) values ($1, $2, $3, '735999000000000012', 'closed')`, [company, customer, site]],
       [`insert into public.powers_of_attorney(company_id, customer_id, scope, status) values ($1, $2, 'supplier_switch', 'pending_verification')`, [company, customer]],
       [`insert into public.powers_of_attorney(company_id, customer_id, scope, status) values ($1, $2, 'move_out', 'signed')`, [company, customer]],
       [`insert into public.customer_contacts(company_id, customer_id, type) values ($1, $2, 'operations')`, [company, customer]],
