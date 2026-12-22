@@ -11,7 +11,7 @@ const FINANCE = ['owner', 'company_admin']
 const PRIVATE = ['198112189876', '197001011118', '198103122225', '198204133337', '198305144449']
 const BUSINESS = ['556036-0793', '556012-5790', '556074-3212', '556056-6258', '556016-0680']
 const FACILITIES = ['735123456789000105', '735123456789000112', '735123456789000129', '735123456789000136', '735123456789000143']
-const FORBIDDEN = ['communication.write', 'ediel.production.activate', 'contracts.create', 'pricing.write', 'pricing.approve', 'contracts.publish', 'billing_adjustment.full_credit_decide', 'billing_underlay.write', 'users.write', 'roles.write']
+const FORBIDDEN = ['communication.write', 'ediel.production.activate', 'contracts.create', 'contracts.edit_draft', 'contracts.create_version', 'contracts.publish', 'pricing.write', 'pricing.publish', 'billing_adjustment.full_credit_decide', 'billing_underlay.write', 'users.write', 'roles.manage', 'tenants.write']
 type Refusal = { status: string; message?: string; fieldErrors?: Record<string, string>; createdCustomerId?: string }
 
 describe('rollerna i kundresan', () => {
@@ -77,6 +77,44 @@ describe('rollerna i kundresan', () => {
     expect(await call(people.customer_service_agent, otherCompany)).toBe('contract_facility_permission_denied')
     expect(await call(people.customer_service_agent)).toBe('tilläts')
   })
+
+  it('behörigheterna som nekas finns på riktigt', async () => {
+    const found = await j.stack.query<{ key: string }>('select key from public.permissions where is_active and key = any(select jsonb_array_elements_text($1::jsonb))', [JSON.stringify(FORBIDDEN)])
+    expect(found.map(row => row.key).sort()).toEqual([...FORBIDDEN].sort())
+  })
+
+  it.each(['sales_manager', 'customer_service_agent', 'customer_service_manager'])('%s nekas av åtgärderna för priser, mallar, inkommande Ediel, certifikat, larm och kredit', async (role) => {
+    await j.actAs(people[role], company.companyId)
+    const { publishContractVersionAction } = await import('@/app/admin/contracts/actions')
+    const templates = await import('@/app/admin/company-settings/avtalsmallar/actions')
+    const overview = await import('@/lib/contract-template-editor/overview')
+    const { approveEdielInboundCaseAction } = await import('@/app/admin/ediel/actions.part-5')
+    const { proposeTrustEditionAction } = await import('@/app/admin/ediel/certificate-trust/actions')
+    const { decideCrlSourceAction } = await import('@/app/admin/ediel/certificate-trust/certificates/actions')
+    const { invoicePaymentAction } = await import('@/app/admin/billing/invoice-payment-actions')
+    const { rebillAction } = await import('@/app/admin/billing/rebill-actions')
+    const { decideCustomerRefundAction } = await import('@/app/admin/customers/[id]/customer-refund-actions')
+    const attempt = (run: () => Promise<unknown>) => run().then((value) => JSON.stringify(value ?? 'tilläts'), (error: Error & { digest?: string }) => `${error.message} ${error.digest ?? ''}`)
+    const before = await j.stack.query('select (select count(*)::int from public.contract_offers) as offers, (select count(*)::int from gridex_invoice_groups.manual_invoice_lines) as lines')
+    const idle = { status: 'idle', message: null } as never
+    const credit = form({ company_id: company.companyId, customer_id: contracts[role].customerId, invoice_id: randomUUID(), request_key: randomUUID(), decision: 'paid', reason: 'Prov' })
+    const refusals = {
+      pris: decodeURIComponent((await attempt(() => publishContractVersionAction(form({ id: offers.private, offer_id: offers.private, company_id: company.companyId })))).replaceAll('+', ' ')),
+      mall: await attempt(() => templates.loadStarterContractTemplateAction((overview.CONTRACT_TEMPLATE_KEYS[0]) as never)),
+      ediel: await attempt(() => approveEdielInboundCaseAction(form({ caseId: randomUUID() }))),
+      certifikat: await attempt(() => proposeTrustEditionAction(form({}))),
+      sparrlista: await attempt(() => decideCrlSourceAction(form({}))),
+      betalning: await attempt(() => invoicePaymentAction(idle, credit)),
+      omfakturering: await attempt(() => rebillAction(idle, credit)),
+      aterbetalning: await attempt(() => decideCustomerRefundAction(idle, credit)),
+    }
+    const wrong = Object.entries(refusals).filter(([, answer]) => !/behörighet|Forbidden|Unauthorized|Bara bolagets ägare/i.test(answer))
+    expect(wrong).toEqual([])
+    expect(await j.stack.query('select (select count(*)::int from public.contract_offers) as offers, (select count(*)::int from gridex_invoice_groups.manual_invoice_lines) as lines')).toEqual(before)
+    const { canOpenAdminHref } = await import('@/lib/admin/hrefAccess')
+    const permissions = (await j.stack.query<{ p: string[] }>('select public.gridex_get_user_permissions_in_company($1,$2) as p', [people[role], company.companyId]))[0].p
+    for (const path of ['/admin/ediel/certificate-trust', '/admin/ediel/certificate-trust/certificates', '/admin/ediel/transport-exception-alarms', '/admin/billing/full-credit-reviews', '/admin/roles', '/admin/pricing']) expect([path, canOpenAdminHref({ permissions, isPlatformAdmin: false } as never, path)]).toEqual([path, false])
+  }, 60_000)
 
   it.each(['sales_manager', 'customer_service_agent', 'customer_service_manager'])('%s får inget utöver flödet', async (role) => {
     for (const permission of FORBIDDEN) expect([permission, await may(people[role], permission)]).toEqual([permission, false])
