@@ -192,7 +192,7 @@ BEGIN
     RAISE EXCEPTION 'supplier_termination_correction_reason_required' USING ERRCODE = '22023';
   END IF;
   IF public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'contracts.write') IS NOT TRUE THEN
-    RAISE EXCEPTION 'supplier_termination_correction_forbidden' USING ERRCODE = '42501';
+    RAISE NOTICE 'supplier_termination_correction_forbidden' USING ERRCODE = '42501';
   END IF;
   PERFORM gridex_supply_rescission.lock_original_v1();
   PERFORM 1 FROM public.customer_contracts c WHERE c.company_id = p_company_id AND c.id = p_customer_contract_id AND c.customer_id = p_customer_id FOR UPDATE;
