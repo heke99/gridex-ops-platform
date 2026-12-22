@@ -23,6 +23,8 @@ import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { payloadContractId } from '@/lib/customer-operations/payloadContract'
 import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
+import { readSwitchOrderer } from '@/lib/customer-operations/switchOrderer'
+import { isSwitchPerson } from '@/lib/operations/businessActions/supplierSwitchWorkerAuthority'
 import { z02EnqueueDiagnosticPortObserver, type Z02EnqueueDiagnosticPort, type Z02EnqueueDiagnosticPortObserver } from '@/lib/onboarding/z02EnqueueFailureClassification'
 // Internal fixed evidence only, observed at an actual returned SDK error or
 // rejected thenable. Diagnostic callbacks can never replace the original error.
@@ -812,8 +814,14 @@ export async function enqueueSupplierSwitchAutomation(input: {
   }
 
   const siteSnapshot = await captureSiteOperationSnapshot(normalized)
+  // The automation account continues an order; it never replaces the person who placed it.
+  const orderedBy = isSwitchPerson(normalized.actorUserId) ? normalized.actorUserId : await readSwitchOrderer({
+    companyId: normalized.companyId, customerId: normalized.customerId, siteId: normalized.siteId, contractId: normalized.contractId,
+    switchRequestId: normalizeUuidOrNull(input.payloadContext?.supplier_switch_request_id, 'supplier_switch_request_id'),
+  }) ?? normalized.actorUserId
   const job = await enqueue({
     ...normalized,
+    actorUserId: orderedBy,
     jobType: 'start_supplier_switch',
     idempotencyKey: `supplier-switch:${normalized.customerId}:${normalized.siteId}`,
     payload: {

@@ -145,6 +145,60 @@ describe('rollerna i kundresan', () => {
     expect((await document(company.companyId, 'complete_agreement')).error).toBeTruthy()
   }, 200_000)
 
+  it('sälj och kundtjänst får inte ändra villkoren i ett publicerat erbjudande; ett oförändrat värde är ingen ändring', async () => {
+    const values = (more: Record<string, string>) => ({ ...CUSTOMERS.private.form, personalNumber: '198406155559', ...ADDRESS, street: 'Villkorsvägen 1', email: 'villkor@kund.example', invoiceEmail: 'villkor@kund.example', phone: '0701234377', annualConsumptionKwh: '8000',
+      contractOfferId: offers.private, contractStartDate: START, moveInDate: START, contractSigningMethod: 'send_for_signing', sales_channel: 'distance_customer_initiative', sales_withdrawal_information: 'yes', ...more })
+    const register = async (more: Record<string, string>) => await registerByStaff(j, { ...company, seller: people.customer_service_agent }, values(more)) as unknown as Refusal & { createdContractId: string }
+    const count = () => j.stack.query(`select count(*)::int as n from public.customers`)
+    const before = await count()
+    for (const change of [{ bindingMonths: '36' }, { bindingMonths: '0' }, { noticeMonths: '3' }, { monthlyFeeSek: '1' }, { startFeeSek: '5' }, { breakFeeSek: '5' }] as Record<string, string>[]) {
+      expect(await register(change), JSON.stringify(change)).toMatchObject({ status: 'error', fieldErrors: { overrideReason: 'Ange orsak när pris eller villkor ändras.' } })
+      expect(JSON.stringify(await register({ ...change, overrideReason: 'Överenskommet' }))).toContain('egna villkor')
+    }
+    expect(await count()).toEqual(before)
+    // Erbjudandets egna värden, så som formuläret fyller i dem.
+    const same = await register({ bindingMonths: '6', noticeMonths: '1', monthlyFeeSek: '39' })
+    expect(same).toMatchObject({ status: 'success', signingLinkStatus: 'sent' })
+    const id = same.createdContractId
+    const stored = async () => (await j.stack.query(`select source_type, binding_months, notice_months from public.customer_contracts where id = $1`, [id]))[0]
+    expect(await stored()).toEqual({ source_type: 'catalog', binding_months: 6, notice_months: 1 })
+
+    // Databasen prövar samma sak, vilken väg avtalet än har skapats.
+    const allowed = (person: string) => refused(`with app as materialized (select set_config('request.jwt.claims', '{"role":"service_role"}', true)) select public.gridex_assert_customer_contract_registration_v1($1,$2,$3) from app`, [person, company.companyId, id])
+    const agent = people.customer_service_agent, platform = company.admin
+    expect(await allowed(agent)).toBe('tilläts')
+    const [original] = await j.stack.query<{ row: Record<string, unknown> }>('select to_jsonb(c) as row from public.customer_contracts c where id = $1', [id])
+    const changes: Record<string, string> = {
+      binding_months: '36', notice_months: '3', auto_renew_enabled: 'false', auto_renew_term_months: '24', spot_markup_ore_per_kwh: '0.01', variable_fee_ore_per_kwh: '3', monthly_fee_sek: '1', start_fee_sek: '5', admin_fee_sek: '5', break_fee_sek: '500',
+      fixed_price_ore_per_kwh: '10', discount_value: '10', discount_months: '3', ends_at: `'2027-12-31'`, optional_fee_lines: `'[{"name":"Rabatt","amount":-50,"unit":"sek_month"}]'`,
+    }
+    for (const [column, value] of Object.entries(changes)) {
+      await j.stack.query(`update public.customer_contracts set ${column} = ${value} where id = $1`, [id])
+      expect([column, await allowed(agent), await allowed(platform)]).toEqual([column, 'contract_own_price_permission_denied', 'tilläts'])
+      await j.stack.query(`update public.customer_contracts c set ${column} = o.${column}${column === 'ends_at' ? '' : ', ends_at = o.ends_at'} from jsonb_populate_record(null::public.customer_contracts, $2::jsonb) o where c.id = $1`, [id, JSON.stringify(original.row)])
+      expect([column, await allowed(agent)]).toEqual([column, 'tilläts'])
+    }
+    await j.stack.query(`update public.customer_contracts set notice_months = null, notice_days = 10 where id = $1`, [id])
+    expect(await allowed(agent)).toBe('contract_own_price_permission_denied')
+
+    // Den som har contracts.create får ändra, med orsak.
+    const own = await registerByStaff(j, { ...company, seller: company.admin }, values({ personalNumber: '199001012385', street: 'Villkorsvägen 2', email: 'v2@kund.example', invoiceEmail: 'v2@kund.example', phone: '0701234378', bindingMonths: '12', overrideReason: 'Överenskommet' })) as unknown as Refusal & { createdContractId: string }
+    expect(own).toMatchObject({ status: 'success', signingLinkStatus: 'sent' })
+    expect(await j.stack.query(`select source_type, binding_months from public.customer_contracts where id = $1`, [own.createdContractId])).toEqual([{ source_type: 'manual_override', binding_months: 12 }])
+  }, 300_000)
+
+  it('avtal från kundkortet: slutdatum och ändrad förlängning är egna villkor', async () => {
+    const { createContractFromOfferAction } = await import('@/components/admin/customers/contracts/actions')
+    const customerId = contracts.sales_manager.customerId
+    const [site] = await j.stack.query<{ id: string }>(`update public.customer_sites set price_area_code = 'SE3' where customer_id = $1 returning id`, [customerId])
+    const create = async (role: string, more: Record<string, string>) => {
+      await j.actAs(role === 'platform' ? company.admin : people[role], company.companyId)
+      return createContractFromOfferAction(form({ customer_id: customerId, site_id: site.id, contract_offer_id: offers.private, signing_method: 'draft', starts_at: START, ...more })).then((value) => value ?? 'skapat', (error: Error & { digest?: string }) => `${error.message} ${error.digest ?? ''}`)
+    }
+    expect(JSON.stringify(await create('sales_manager', { ends_at: '2027-12-31', override_reason: 'Prov' }))).toContain('inte ändra villkoren')
+    expect(JSON.stringify(await create('platform', { ends_at: '2027-12-31' }))).toContain('Ange orsak när slutdatum')
+  })
+
   it('sälj och kundtjänst nekas certifikat, transportlarm och manuella fakturarader i sidvakt och åtgärd', async () => {
     const { requireAdminActionAccess } = await import('@/lib/admin/guards')
     const { EDIEL_TRUST_ADMIN_REQUIREMENT } = await import('@/lib/admin/accessModel')

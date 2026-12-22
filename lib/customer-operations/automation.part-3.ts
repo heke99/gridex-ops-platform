@@ -12,7 +12,8 @@ import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
 import { createSupplierSwitchRequest, findCustomerSiteById, findOpenSupplierSwitchRequestForSite, listMeteringPointsForSite, listPowersOfAttorneyByCustomerId, syncOperationTasksFromReadiness } from '@/lib/operations/db'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { startSupplierSwitchForWorker } from '@/lib/operations/businessActions/startSupplierSwitch'
-import { authorizeSupplierSwitchWorkerJob } from '@/lib/operations/businessActions/supplierSwitchWorkerAuthority'
+import { authorizeSupplierSwitchWorkerJob, SwitchOrdererNotAuthorizedError } from '@/lib/operations/businessActions/supplierSwitchWorkerAuthority'
+import { closeSwitchOrdererTask, openSwitchOrdererTask, SWITCH_ORDERER_CODE, SWITCH_ORDERER_MESSAGE } from '@/lib/customer-operations/switchOrderer'
 import type { SupplierSwitchRequestType } from '@/lib/operations/types'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
@@ -39,6 +40,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   if (!siteId) return { status: 'failed', result: { reason: 'missing_site_id' } }
   const authority = await authorizeSupplierSwitchWorkerJob(job, supabaseService)
   const actorUserId = authority.actorUserId
+  await closeSwitchOrdererTask({ companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId: job.created_by })
   let site = await findCustomerSiteById(supabaseService, siteId)
   if (!site || site.company_id !== job.company_id || site.customer_id !== job.customer_id) {
     return { status: 'failed', result: { reason: 'site_not_found_or_wrong_tenant' } }
@@ -508,8 +510,17 @@ export async function processJob(job: JobRow): Promise<JobOutcome> {
     case 'request_customer_data': return processCustomerDataRequest(job)
     case 'apply_inbound_grid_owner_response': return processInboundResponse(job)
     case 'start_supplier_switch':
-    case 'recheck_switch_readiness': return processSupplierSwitch(job)
+    case 'recheck_switch_readiness': return processSupplierSwitch(job).catch((error) => ordererWithoutAccess(job, error))
   }
+}
+
+/** Staff start the switch themselves instead. Every other error is retried as before. */
+async function ordererWithoutAccess(job: JobRow, error: unknown): Promise<JobOutcome> {
+  if (!(error instanceof SwitchOrdererNotAuthorizedError) || !job.customer_site_id) throw error
+  await openSwitchOrdererTask({ companyId: job.company_id, customerId: job.customer_id, siteId: job.customer_site_id })
+  return { status: 'needs_review', result: {
+    reason_code: SWITCH_ORDERER_CODE, reason: SWITCH_ORDERER_MESSAGE, blockers: [{ code: SWITCH_ORDERER_CODE, message: SWITCH_ORDERER_MESSAGE }],
+  } }
 }
 
 type WorkerJobResult = {

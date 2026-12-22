@@ -29,6 +29,86 @@ join public.roles r on r.key = wanted.role_key
 join public.permissions p on p.key = wanted.permission_key
 where not exists (select 1 from public.role_permissions existing where existing.role_id = r.id and existing.permission_id = p.id);
 
+-- Har avtalet andra villkor än det publicerade erbjudandet? Jämför med erbjudandets rad och dess prisval. Ett tomt värde på
+-- avtalet följer erbjudandet och är ingen ändring; noll och inget angivet i erbjudandet är samma sak. Avtal från webben,
+-- kundportalen och partner har villkor som servern själv hämtat från publiceringen och jämförs inte.
+-- Fakturaavgiften är borttagen (ägarbeslut 2026-12-19) och räknas inte.
+create or replace function public.gridex_customer_contract_has_own_terms_v1(p_company_id uuid, p_contract_id uuid)
+returns boolean language plpgsql stable security definer set search_path to 'public', 'pg_temp' as $$
+declare
+  c public.customer_contracts%rowtype;
+  o public.contract_offers%rowtype;
+  v_offer_days integer;
+begin
+  select * into c from public.customer_contracts where id = p_contract_id and company_id = p_company_id;
+  if not found then return false; end if;
+  if coalesce(c.source_type, '') in ('manual', 'manual_override') or (c.contract_offer_id is null and c.public_contract_offer_id is null) then
+    return true;
+  end if;
+  if c.contract_offer_id is null or coalesce(c.source_type, 'catalog') in ('api', 'external_website', 'website_application', 'website_application_review', 'customer_portal') then
+    return false;
+  end if;
+  select * into o from public.contract_offers where id = c.contract_offer_id and company_id = p_company_id;
+  if not found then return true; end if;
+  select case when jsonb_typeof(v.snapshot_json -> 'notice_days') = 'number' then (v.snapshot_json ->> 'notice_days')::numeric::integer end into v_offer_days
+    from public.price_plan_versions v where v.id = coalesce(c.price_plan_version_id, o.price_plan_version_id) and v.company_id = p_company_id;
+
+  if c.contract_type is distinct from o.contract_type
+    or c.spot_markup_ore_per_kwh <> coalesce(o.spot_markup_ore_per_kwh, 0)
+    or c.variable_fee_ore_per_kwh <> coalesce(o.variable_fee_ore_per_kwh, 0)
+    or c.monthly_fee_sek <> coalesce(o.monthly_fee_sek, 0)
+    or c.start_fee_sek <> coalesce(o.start_fee_sek, 0)
+    or c.admin_fee_sek <> coalesce(o.admin_fee_sek, 0)
+    or c.break_fee_sek <> coalesce(o.break_fee_sek, 0)
+    or c.green_fee_value <> coalesce(o.green_fee_value, 0)
+    or (coalesce(c.green_fee_value, 0) <> 0 and coalesce(c.green_fee_mode, 'none') <> coalesce(o.green_fee_mode, 'none'))
+    or c.discount_value <> coalesce(o.discount_value, 0)
+    or (coalesce(c.discount_value, 0) <> 0 and coalesce(c.discount_unit, 'sek_month') <> coalesce(o.discount_unit, 'sek_month'))
+    or c.discount_months <> coalesce(o.discount_months, 0) then
+    return true;
+  end if;
+  -- Ett fast pris får vara erbjudandets eller priset för ett elområde i något av dess prisval.
+  if c.fixed_price_ore_per_kwh <> coalesce(o.fixed_price_ore_per_kwh, 0) and not exists (
+    select 1 from public.contract_price_option_area_prices a join public.contract_price_options x on x.id = a.contract_price_option_id and x.company_id = a.company_id
+    where a.company_id = p_company_id and x.contract_product_version_id = o.contract_product_version_id and x.price_plan_version_id = o.price_plan_version_id
+      and abs(c.fixed_price_ore_per_kwh - case when a.unit = 'sek_per_kwh' then a.amount * 100 else a.amount end) < 0.000001) then
+    return true;
+  end if;
+  -- Bindningstid, uppsägningstid och automatisk förlängning: erbjudandets egna, eller ett av dess prisval i sin helhet.
+  if not exists (
+    select 1 from (
+      select o.default_binding_months as binding, o.default_notice_months as notice, o.automatic_renewal as renews,
+             coalesce(o.automatic_renewal_term_months, o.default_binding_months) as term
+      union all
+      select x.binding_months, x.notice_months, x.auto_renew_enabled, coalesce(x.renewal_term_months, x.binding_months)
+        from public.contract_price_options x
+       where x.company_id = p_company_id and x.contract_product_version_id = o.contract_product_version_id and x.price_plan_version_id = o.price_plan_version_id
+    ) allowed
+    where (c.binding_months is null or c.binding_months = coalesce(allowed.binding, 0))
+      and case when c.notice_days is not null then c.notice_days = coalesce(v_offer_days, 0) and (v_offer_days is not null or coalesce(allowed.notice, 0) = 0)
+               else c.notice_months is null or c.notice_months = o.default_notice_months or (v_offer_days is null and c.notice_months = coalesce(allowed.notice, 0)) end
+      and coalesce(c.auto_renew_enabled, false) = coalesce(allowed.renews, false)
+      and (not coalesce(c.auto_renew_enabled, false) or c.auto_renew_term_months is null or c.auto_renew_term_months = coalesce(allowed.term, 0))
+  ) then
+    return true;
+  end if;
+  -- Ett slutdatum som inte följer av bindningstiden.
+  if c.signed_at is null and c.termination_notice_date is null and c.ends_at is not null
+    and c.ends_at is distinct from public.gridex_contract_binding_ends_on_v1(c) then
+    return true;
+  end if;
+  -- Tillägg: varje rad ska finnas i erbjudandet med samma belopp och enhet. Prisval har egna, kontrollerade komponenter.
+  return coalesce(c.metadata ->> 'source_of_truth', '') <> 'contract_price_options' and exists (
+    select 1 from jsonb_array_elements(case when jsonb_typeof(c.optional_fee_lines) = 'array' then c.optional_fee_lines else '[]'::jsonb end) line
+    where not exists (
+      select 1 from jsonb_array_elements(case when jsonb_typeof(o.optional_fee_lines) = 'array' then o.optional_fee_lines else '[]'::jsonb end) offered
+      where lower(btrim(coalesce(offered ->> 'name', offered ->> 'label', ''))) = lower(btrim(coalesce(line ->> 'name', line ->> 'label', '')))
+        and replace(coalesce(offered ->> 'amount', offered ->> 'value', ''), ',', '.')::text is not distinct from replace(coalesce(line ->> 'amount', line ->> 'value', ''), ',', '.')
+        and coalesce(offered ->> 'unit', 'sek_month') = coalesce(line ->> 'unit', 'sek_month')));
+end $$;
+revoke all on function public.gridex_customer_contract_has_own_terms_v1(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.gridex_customer_contract_has_own_terms_v1(uuid, uuid) to service_role;
+
 -- Får personen registrera eller skicka just det här avtalet i just det här bolaget?
 create or replace function public.gridex_assert_customer_contract_registration_v1(p_actor_user_id uuid, p_company_id uuid, p_contract_id uuid)
 returns void language plpgsql stable security definer set search_path to 'public', 'auth', 'pg_temp' as $$
@@ -39,12 +119,7 @@ begin
   if not public.gridex_contract_actor_has_permission(p_actor_user_id, p_company_id, 'customer_contracts.register') then
     raise exception using errcode = '42501', message = 'contract_permission_denied:customer_contracts.register';
   end if;
-  if exists (
-    select 1 from public.customer_contracts c
-    where c.id = p_contract_id and c.company_id = p_company_id
-      and (coalesce(c.source_type, '') in ('manual', 'manual_override')
-        or (c.contract_offer_id is null and c.public_contract_offer_id is null))
-  ) then
+  if public.gridex_customer_contract_has_own_terms_v1(p_company_id, p_contract_id) then
     raise exception using errcode = '42501', message = 'contract_own_price_permission_denied';
   end if;
 end $$;

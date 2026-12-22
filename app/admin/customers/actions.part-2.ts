@@ -39,7 +39,7 @@ import { intakeErrorText } from "@/lib/customers/intakeErrorText"
 import { canonicalIdempotencyKey, onboardCustomerGraph, signedAuthorizationScopes, type CanonicalOnboardingSuccess } from "@/lib/customers/canonicalOnboarding"
 import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
-import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
+import { IntakeValidationError, SIGNED_AGREEMENT_REQUIRES_CONTRACT_MESSAGE, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { missingIntakeFrozenFees } from '@/lib/customers/intakeFrozenPrices'
@@ -220,6 +220,7 @@ export async function uploadCustomerIntakeDocuments(params: {
   }
 
   if (params.signedAgreementFile) {
+    if (!params.contractId) throw new Error(SIGNED_AGREEMENT_REQUIRES_CONTRACT_MESSAGE);
     // G2-DYNPRIS-SAMTYCKE: the staff-confirmed consent is recorded before the
     // import insert fires the signing trigger; unconfirmed dynamic contracts fail.
     if (params.contractId) {
@@ -888,6 +889,9 @@ export async function createCustomerGraph(
         greenFeeMode: params.greenFeeMode,
         greenFeeValue: params.greenFeeValue,
         optionalFeeLines: params.optionalFeeLines,
+        bindingMonths: params.bindingMonths,
+        noticeMonths: params.noticeMonths,
+        noticeDays: params.noticeDays,
       }) || Boolean(offer && params.optionalFeeLines?.length === 0 && offer.optional_fee_lines?.length),
       fixedPriceOrePerKwh: params.fixedPriceOrePerKwh,
       spotMarkupOrePerKwh: params.spotMarkupOrePerKwh,

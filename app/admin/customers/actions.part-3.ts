@@ -10,7 +10,7 @@ import { AGREEMENT_POA_FORBIDDEN_MESSAGE } from "@/lib/customer-contracts/agreem
 import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_REGISTRATION_REQUIREMENT, hasPermissionRequirement } from "@/lib/admin/accessModel"
 import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
-const OWN_PRICE_FORBIDDEN_MESSAGE = "Du får sälja publicerade erbjudanden men inte sätta ett eget pris. Välj ett erbjudande, eller be bolagets administratör.";
+const OWN_PRICE_FORBIDDEN_MESSAGE = "Du får sälja publicerade erbjudanden men inte sätta ett eget pris eller egna villkor. Välj ett erbjudande, eller be bolagets administratör.";
 const SIGNED_AGREEMENT_FORBIDDEN_MESSAGE = "Du saknar behörighet att registrera signerade avtal. Be bolagets administratör.";
 
 // The same requirement as the manual signing-link action and the database.

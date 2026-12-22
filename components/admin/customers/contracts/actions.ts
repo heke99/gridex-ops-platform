@@ -6,7 +6,8 @@ import { catalogPricesOverridden, firstContractPricingError, validateContractPri
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
-import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { REGISTER_POA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { isConsumerCustomerType } from '@/lib/customers/consumer'
@@ -86,6 +87,9 @@ import {
   storedContractMixShares,
   type ContractMixShares,
 } from '@/lib/customer-contracts/documentFields'
+
+const OWN_TERMS_FORBIDDEN_MESSAGE = 'Du får sälja publicerade erbjudanden men inte ändra villkoren. Lämna slutdatum tomt och förlängningen som i erbjudandet, eller be bolagets administratör.'
+const OWN_TERMS_REASON_MESSAGE = 'Ange orsak när slutdatum eller förlängning skiljer sig från erbjudandet.'
 
 function manualContractVatRate(formData: FormData, contract?: CustomerContractRow): number | null {
   // Bound or frozen commercial terms keep their authoritative historic rate.
@@ -766,6 +770,16 @@ export async function createContractFromOfferAction(formData: FormData) {
     assertFrozenFeesComplete({ contract: { ...offer, optional_fee_lines: null }, snapshot: priceSnapshot }, 'signing')
   }
 
+  // Terms other than the offer's are the contract's own, as in the customer registration. A chosen price option decides
+  // its own renewal, so only an entered last day differs there.
+  const ownTerms = catalogPricesOverridden(offer, { endsAt, ...(resolvedSelection ? {} : { autoRenewEnabled, autoRenewTermMonths }) })
+  if (ownTerms) {
+    if (!isPlatformAdminContext(guard) && !hasPermissionRequirement(guard.permissions, { allOf: ['contracts.create'] })) {
+      return { status: 'invalid' as const, message: OWN_TERMS_FORBIDDEN_MESSAGE, field: endsAt ? 'ends_at' : 'auto_renew_enabled' }
+    }
+    if (!overrideReason) return { status: 'invalid' as const, message: OWN_TERMS_REASON_MESSAGE, field: 'override_reason' }
+  }
+
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
         p_company_id: companyId,
@@ -800,7 +814,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     siteId,
     meteringPointId,
     contractOfferId: offer.id,
-    sourceType: 'catalog',
+    sourceType: ownTerms ? 'manual_override' : 'catalog',
     status,
     contractName: offer.name,
     contractType: offer.contract_type,

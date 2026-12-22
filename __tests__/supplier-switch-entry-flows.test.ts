@@ -273,7 +273,7 @@ describe('registrering', () => {
     })
     const values = { contractOfferId: id(70), spotMarkupOrePerKwh: '', optionalFeeLinesOfferId: id(70), optionalFeeLines: 'Elbil | 20 | kr/mån' }
     for (const change of [{ monthlyFeeSek: '59' }, { startFeeSek: '100' }, { greenFeeMode: 'sek_month', greenFeeValue: '15' }, { optionalFeeLines: '' }] as Record<string, string>[]) {
-      await expect(register({ ...values, ...change, overrideReason: '' }), JSON.stringify(change)).rejects.toThrow('Ange orsak när katalogpriser ändras.')
+      await expect(register({ ...values, ...change, overrideReason: '' }), JSON.stringify(change)).rejects.toThrow('Ange orsak när pris eller villkor ändras.')
     }
     expect(io.db.rows('customer_contracts')).toEqual([])
     await register({ ...values, monthlyFeeSek: '59', startFeeSek: '100', overrideReason: 'Överenskommet med kunden' })
