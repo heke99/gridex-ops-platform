@@ -12,6 +12,33 @@ import {hasProdatRejectedIdentityDiagnostic} from './prodatRejectedIdentityScope
 import type {ProdatAckObjectScope} from '@/lib/ediel/ack/sourceCorrelation'
 import type {AperakEngineApplicationError,AperakEngineOutcome} from '@/lib/ediel/aperakEngine'
 
+/** R5.22 (P26.A annex 4, P-17): LIN/314 must be 1, 2, 3, ... through the message. A skipped,
+ * repeated, reversed or late starting number rejects the entire PRODAT. Requires both the original
+ * physical defect and its source-qualified error; a caller-supplied field number alone grants
+ * nothing. The answer and the inbound consumer use this same check. */
+export function prodatSequenceRejection(params:{
+ sourceWire:ReturnType<typeof tokenizeEdifact>|null;messageCode?:string|null
+ errors?:readonly AperakEngineApplicationError[]|null
+}):{defect:boolean;qualified:boolean}{
+ const {sourceWire}=params
+ if(!sourceWire)return {defect:false,qualified:false}
+ const owner=prodatRegisterGroups(prodatRegisterMessageSegments(sourceWire.segments,sourceWire.una),sourceWire.una,params.messageCode)
+ const problems=owner.problems.filter(problem=>problem.fieldNumber==='314'&&problem.reason==='global_sequence_must_increment_from_one')
+ if(!problems.length)return {defect:false,qualified:false}
+ const unh=sourceWire.segments.find(token=>token.tag==='UNH')
+ const messageReference=unh?segmentComposite(unh,1,sourceWire.una)[0]||null:null
+ return {defect:true,qualified:problems.every(problem=>params.errors?.some(error=>{
+  const group=owner.groups.find(row=>row.lineIndex===problem.lineIndex),occurrence=error.prodatOccurrence
+  return Boolean(group&&error.fieldCode==='314'&&
+   validProdatWireDiagnostic(error.prodatFieldDiagnostic)&&error.prodatFieldDiagnostic.kind==='field'&&
+   error.prodatFieldDiagnostic.fieldNumber==='314'&&isQualifiedProdatApplicationError(error)&&
+   occurrence?.scope==='register'&&occurrence.lineIndex===group.lineIndex&&
+   occurrence.lineNumber===group.lineNumber&&occurrence.registerPosition===group.registerPosition&&
+   occurrence.objectId===group.itemId&&occurrence.identityAgency===group.identityAgency&&
+   occurrence.messageReference===messageReference)
+ }))}
+}
+
 /** The existing source-owned P27/P34 selector and qualification, shared by
  * fresh rendering and operational preparation. No guide/clock/registry choice.
  * Protected existing originals must be read before invoking this fresh check. */
@@ -25,17 +52,8 @@ export function resolveProdatAckMessageFunction(params:{
   if (hasProdatWire && params.applicationErrors?.some(error => ['41', '42'].includes(String(error.ercCode)) && PRODAT_GREY_FIELDS.has(String(error.fieldCode)))) {
     throw new Error('aperak_prodat_grey_field_rejection_forbidden')
   }
-  // P26.A annex 4 p.119 (P-17) rejects the entire PRODAT when LIN/314 is
-  // discontinuous. A negative response for a processed object's other field
-  // remains BGM 34. Require both the original physical LIN defect and its
-  // source-qualified error; a caller-supplied field number alone grants nothing.
-  const sequenceOwner = sourceWire ? prodatRegisterGroups(
-    prodatRegisterMessageSegments(sourceWire.segments, sourceWire.una), sourceWire.una, params.messageCode
-  ) : null
-  const sequenceProblems = sequenceOwner?.problems.filter(problem =>
-    problem.fieldNumber === '314' && problem.reason === 'global_sequence_must_increment_from_one') ?? []
-  const sourceUnh = sourceWire?.segments.find(token => token.tag === 'UNH')
-  const messageReference = sourceUnh && sourceWire ? segmentComposite(sourceUnh, 1, sourceWire.una)[0] || null : null
+  // A negative response for a processed object's other field remains BGM 34.
+  const sequence = prodatSequenceRejection({sourceWire, messageCode: params.messageCode, errors: params.applicationErrors})
   // P26.A §2.2 and §3.3: source-owned invalid 202 or missing/invalid 313/205/206 in the actual
   // header rejects the entire message. The inbound consumer uses this same
   // qualification before entering any case or business writer.
@@ -63,20 +81,8 @@ export function resolveProdatAckMessageFunction(params:{
     (params.outcome !== 'negative' || !header206.qualified)) {
     throw new Error('aperak_prodat_header_206_response_unqualified')
   }
-  if (sequenceProblems.length && (params.outcome !== 'negative' || !sequenceProblems.every(problem =>
-    params.applicationErrors?.some(error => {
-      const group = sequenceOwner?.groups.find(row => row.lineIndex === problem.lineIndex)
-      const occurrence = error.prodatOccurrence
-      return Boolean(group && error.fieldCode === '314' &&
-        validProdatWireDiagnostic(error.prodatFieldDiagnostic) && error.prodatFieldDiagnostic.kind === 'field' &&
-        error.prodatFieldDiagnostic.fieldNumber === '314' && isQualifiedProdatApplicationError(error) &&
-        occurrence?.scope === 'register' && occurrence.lineIndex === group.lineIndex &&
-        occurrence.lineNumber === group.lineNumber && occurrence.registerPosition === group.registerPosition &&
-        occurrence.objectId === group.itemId && occurrence.identityAgency === group.identityAgency &&
-        occurrence.messageReference === messageReference)
-    })
-  ))) throw new Error('aperak_prodat_sequence_response_unqualified')
-  return sequenceProblems.length || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
+  if (sequence.defect && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
+  return sequence.defect || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
 }
 
 // R44.3 Z14N excludes both 209 and 258. A positive object response may

@@ -33,6 +33,7 @@ import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receive
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
+import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -1311,8 +1312,11 @@ export async function processInboundEdielMessage(params: {
     errors:headerPlan?.applicationErrors}) : null;
   const header206 = headerWire ? prodatHeaderFieldRejection({field:'206',sourceWire:headerWire,
     errors:headerPlan?.applicationErrors}) : null;
+  // R5.22: a wrong LIN sequence (314) also rejects the whole message.
+  const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
+    errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header313?.defect || header205?.defect || header206?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));

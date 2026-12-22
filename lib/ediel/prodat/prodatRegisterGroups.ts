@@ -144,6 +144,18 @@ export function prodatRegisterMessageSegments(source: readonly ProdatRegisterSeg
   return end < 0 ? selected : selected.slice(0,end)
 }
 
+/** R5.22: a wrong LIN number (314) rejects the whole message, but it does not decide which lines form
+ * one identified meter. Its later registers still owe no field that only the first register carries.
+ * Returns those lines by lineIndex. The chain itself stays invalid for every other consumer. */
+export function prodatLaterRegistersWithWrongSequence(source: readonly ProdatRegisterSegment[], una = parseUna(null), code?: string | null): ReadonlySet<number> {
+  if (!['Z04','Z06','Z10'].includes(code ?? '')) return new Set()
+  const {groups,problems} = prodatRegisterGroups(prodatRegisterMessageSegments(source,una),una,code)
+  return new Set(groups.filter(group => group.registerPosition > 1 && !group.validRegisterChain && group.itemId && group.identityAgency
+    && groups.filter(row => row.messageIndex === group.messageIndex && row.itemId === group.itemId && row.identityAgency === group.identityAgency)
+      .every(row => problems.every(problem => problem.lineIndex !== row.lineIndex || ['314','258'].includes(problem.fieldNumber))))
+    .map(group => group.lineIndex))
+}
+
 /** Pick actual wire scopes; first-register-only fields are not revalidated in
  * later repeats. Invalid chains have no inheritance/omission privileges. */
 export function prodatRegisterRuleScopes(fieldNumberOrKey: string, source: readonly ProdatRegisterSegment[], una = parseUna(null), code?: string | null): EdifactTokenizedSegment[][] | null {

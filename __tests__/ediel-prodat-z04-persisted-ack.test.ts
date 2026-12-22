@@ -924,3 +924,99 @@ it.each([['first LIN 2',['2','3','4']],['global order 1,3,2',['1','3','2']]] as 
  expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
  expect(state.effects).toEqual([])
 })
+
+// R5.22: a skipped, repeated, reversed or late starting LIN number (field 314) rejects the whole PRODAT.
+const numbered=(parts:ReturnType<typeof mixedZ04Parts>,numbers:readonly string[])=>{
+ const lines=parts.flatMap((part,index)=>part[0]==='LIN'?[index]:[])
+ expect(lines).toHaveLength(numbers.length)
+ lines.forEach((index,position)=>{parts[index]=[parts[index][0],numbers[position],...parts[index].slice(2)]})
+ return raw(parts,'Z04')
+}
+/** One meter with two registers followed by a second meter. */
+const threeLines=(numbers:readonly string[])=>{
+ const parts=mixedZ04Parts()
+ parts.splice(parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')+1,0,qty('20'))
+ return numbered(parts,numbers)
+}
+/** Two meters with one register each. */
+const twoMeters=(numbers:readonly string[])=>{
+ const parts=mixedZ04Parts(),second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
+ parts.splice(second,1)
+ const first=parts.findIndex(part=>part[0]==='LIN');parts[first]=parts[first].slice(0,4)
+ return numbered(parts,numbers)
+}
+const permissionWire=(code:'Z14'|'Z15',reason:string,numbers:readonly string[])=>String(permissionMessage(code,reason,'CASE-0',
+ numbers.flatMap((number,index)=>permissionObject(code,reason,'CASE-'+index,String(index+1)).map(part=>part[0]==='LIN'?[part[0],number,...part.slice(2)]:part) as never)).raw_payload)
+const recordedFacets=()=>{
+ const args=state.authorityCalls.filter(call=>call.name==='gridex_record_prodat_source_validation_v6').at(-1)!.args
+ const read=(key:string)=>args[key]?JSON.parse(String(args[key])):null
+ return {application:read('p_application_facts_text'),own:read('p_object_facts_text'),response:read('p_response_facts_text')}
+}
+const receiveSequence=async(code:string,wire:string)=>{
+ state.source={...state.source!,message_code:code,application_reference:code==='Z04'?'23-DDQ-PRODAT':'23-DGI-PRODAT',raw_payload:wire} as EdielMessageRow
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source.id})
+}
+it.each([
+ ['1, 2, 3','Z04',()=>threeLines(['1','2','3'])],
+ ['1, 2','Z04',()=>twoMeters(['1','2'])],
+ ['1, 2','Z14',()=>permissionWire('Z14','S17',['1','2'])],
+ ['1, 2','Z14',()=>permissionWire('Z14','Z96',['1','2'])],
+ ['1, 2','Z15',()=>permissionWire('Z15','S17',['1','2'])],
+])('accepts LIN numbers %s in %s (case %#) and records no rejection',async(_name,code,wire)=>{
+ await receiveSequence(code,wire())
+ const decision=resolveCanonicalRuntimeDecision(state.source!)
+ expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'accepted'})
+ expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'positive'})
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ const {application,response}=recordedFacets()
+ expect(application.objects.map((object:{applicationDecision:string})=>object.applicationDecision)).not.toContain('rejected')
+ expect((response?.responses??[]).filter((row:{ercCode:string})=>row.ercCode!=='100')).toEqual([])
+ expect(state.messages.filter(row=>row.ack_outcome==='negative')).toEqual([])
+})
+it.each([
+ ['skips a number','Z04',()=>threeLines(['1','3','4'])],
+ ['skips a number at the last object','Z04',()=>threeLines(['1','2','4'])],
+ ['is reversed','Z04',()=>threeLines(['2','1','3'])],
+ ['is repeated within one meter','Z04',()=>threeLines(['1','1','2'])],
+ ['starts at two','Z04',()=>threeLines(['2','3','4'])],
+ ['skips a number between two meters','Z04',()=>twoMeters(['1','3'])],
+ ['is reversed between two meters','Z04',()=>twoMeters(['2','1'])],
+ ['is repeated for two meters','Z04',()=>twoMeters(['1','1'])],
+ ['starts at two with two meters','Z04',()=>twoMeters(['2','3'])],
+ ['skips a number in a permission answer','Z14',()=>permissionWire('Z14','S17',['1','3'])],
+ ['is repeated in a permission answer','Z14',()=>permissionWire('Z14','S17',['1','1'])],
+ ['starts at two in a denied permission','Z14',()=>permissionWire('Z14','Z96',['2'])],
+ ['skips a number in a denied permission','Z14',()=>permissionWire('Z14','Z96',['1','3'])],
+ ['skips a number when a service ends','Z15',()=>permissionWire('Z15','S17',['1','3'])],
+ ['is missing for the second meter','Z04',()=>twoMeters(['1','']),'41'],
+ ['is missing in a denied permission','Z14',()=>permissionWire('Z14','Z96',['']),'41'],
+ ['is missing when a service ends','Z15',()=>permissionWire('Z15','S17',['']),'41'],
+] as ReadonlyArray<readonly [string,string,()=>string,string?]>)('answers the whole message with field 314 and BGM 27 when the LIN number %s (%s)',async(_name,code,wire,erc='42')=>{
+ await receiveSequence(code,wire())
+ // The real database rules accept the evidence, so the answer is not lost.
+ expect(await recordInDatabase(undefined,code)).toMatchObject({version:6,companyId:fixtureCompany})
+ const {application,own,response}=recordedFacets()
+ expect(application?.headerDecision).not.toBe('accepted')
+ expect((application?.objects??[]).map((object:{applicationDecision:string})=>object.applicationDecision)).not.toContain('accepted')
+ expect((own?.objects??[]).map((object:{disposition:string})=>object.disposition)).not.toContain('accepted')
+ expect(response.responses.length).toBeGreaterThan(0)
+ expect(response.responses.every((row:{scope:string;ercCode:string;fieldCode:string})=>row.scope==='message'&&row.ercCode===erc&&row.fieldCode==='314')).toBe(true)
+ // One APERAK for the message reaches the outbox row and is not sent.
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events.map(row=>row.message))).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ const aperak=String(state.messages[1].raw_payload)
+ expect(aperak).toContain('BGM+++27')
+ expect(new Set(aperak.match(/ERC\+\d+::260/g))).toEqual(new Set([`ERC+${erc}::260`]))
+ expect(new Set(aperak.match(/FTX\+AAO\+\+\d+::260/g))).toEqual(new Set(['FTX+AAO++314::260']))
+ expect(state.outbox.map(row=>[row.message_family,row.ack_outcome,row.status,row.company_id])).toEqual([
+  ['CONTRL','positive','queued',fixtureCompany],['APERAK','negative','queued',fixtureCompany]])
+ // No case, supply, permission, metering point or link is written.
+ expect(state.effects).toEqual([])
+ expect(state.mutationPorts).not.toContain('linkEdielMessage')
+ const retained=structuredClone({messages:state.messages,outbox:state.outbox})
+ await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source!.id})
+ expect({messages:state.messages,outbox:state.outbox}).toEqual(retained)
+})
+it('the database refuses the sequence evidence for another company',async()=>{
+ await receiveSequence('Z04',threeLines(['1','3','4']))
+ expect(await recordInDatabase('00000000-0000-4000-8000-000000000999')).toEqual({refused:expect.any(String)})
+})

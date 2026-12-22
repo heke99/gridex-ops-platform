@@ -19,7 +19,7 @@ import {hasOutboundUtiltsEnergyTimestamp} from '@/lib/ediel/utilts/e66Observatio
 import { resolveUtiltsFieldConditions } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {DEFAULT_UNA,serializeUna} from '@/lib/ediel/core/una'
-import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
+import {prodatLaterRegistersWithWrongSequence,prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {projectProdatRegisterValidation, type ProdatRegisterValidationEvidence} from '@/lib/ediel/prodat/prodatRegisterValidationEvidence'
 import { prodatFreeTextField, validateProdatFreeText } from '@/lib/ediel/prodat/prodatFreeText'
 import {evaluateIncomingSelectedProdatAck} from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
@@ -345,7 +345,12 @@ export function validateCanonicalPolicyFields(input: {
   // R5.22, GR.01–GR.22: a received grey field is noted, never rejected. Settle this before every
   // projection, so no register, object or header decision is taken from such a finding.
   const received = input.policy.direction === 'inbound'
-  const settled = (found: readonly EdielRulebookIssue[]) => received ? greyFindingsAsInternalNotes(found) : [...found]
+  // R5.22: with a wrong LIN number the answer names 314, not fields a later register never carries.
+  const laterRegisters = received ? prodatLaterRegistersWithWrongSequence(input.rawSegments ?? [], input.una, input.policy.code) : new Set<number>()
+  const owedByFirstRegister = (issue: EdielRulebookIssue) => issue.prodatDiagnostic?.kind === 'field'
+    && prodatRegisterFieldScope(issue.prodatDiagnostic.fieldNumber) === 'first' && laterRegisters.has(issue.prodatDiagnostic.occurrence.lineIndex ?? -1)
+  const settled = (found: readonly EdielRulebookIssue[]) => received
+    ? greyFindingsAsInternalNotes(found.filter(issue => !owedByFirstRegister(issue))) : [...found]
   const registerIssues = settled(register.issues)
   const registerEvidence=projectProdatRegisterValidation({
     code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una,
