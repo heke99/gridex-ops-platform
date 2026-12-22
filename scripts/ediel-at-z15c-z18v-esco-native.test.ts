@@ -25,13 +25,16 @@ import {omitPermissionField,permissionRequiredFields} from './helpers/ediel-perm
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {buildReceivedSourceValidationEvidence} from '@/lib/ediel/core/receivedSourceValidationEvidence'
 import {supabaseService} from '@/lib/supabase/service'
+import {stockholmDateForInstant} from '@/lib/time/stockholm'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 beforeEach(resetNativeEscoFixture)
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
 type Fixture=Awaited<ReturnType<typeof seed>>
 type Authority=Awaited<ReturnType<typeof qualify>>
-const end='2026-09-01T00:00:00Z'
+// NY.43: the agreement ended earlier, the Z18V says the Swedish date of the day it is sent.
+const agreementEnd='2026-09-01T00:00:00Z'
+const end=`${stockholmDateForInstant(new Date())}T00:00:00+01:00`
 
 function ackRoute(f:Fixture){
  const smtp=edielSmtpConfig()
@@ -449,7 +452,7 @@ async function secondMission(f:Fixture){
  return {...f,ids:{...f.ids,beneficiary,key},fields,assignment,current}
 }
 it('actual ESCO terminate command protects a shared active mission then sends its source-qualified Z18 and consumes physical ACKs and matching Z15',async()=>{
- const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:end}),second=await secondMission(f),b=await qualify(second,a,{reason:'B79',at:end}),profile=ackRoute(f)
+ const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:agreementEnd}),second=await secondMission(f),b=await qualify(second,a,{reason:'B79',at:agreementEnd}),profile=ackRoute(f)
  expect(b.permissionId).toBe(a.permissionId)
  const terminate=()=>f.command({action:'terminate_permission',assignmentId:f.assignment,expectedVersion:f.current().version,permissionId:a.permissionId,preferredRouteId:f.ids.route})
  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'assignment_ended',permissionId:a.permissionId})
@@ -543,7 +546,7 @@ it('actual ESCO terminate command protects a shared active mission then sends it
 })
 
 it('actual Z18 origination rejects a foreign tenant actor and a missing current legal ESCO role before any wire or provider effect',async()=>{
- const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:end})
+ const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:agreementEnd})
  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'market_termination_required'})
  const before=market(f,a.permissionId),effects=f.effects(),sends=nativeEscoExternal.send.mock.calls.length
  const command={action:'terminate_permission',assignmentId:f.assignment,expectedVersion:f.current().version,permissionId:a.permissionId,preferredRouteId:f.ids.route}
@@ -556,7 +559,7 @@ it('actual Z18 origination rejects a foreign tenant actor and a missing current 
 })
 
 it('every required common/own/UD Z18V omission is rejected by the actual registry and send consumer without modifying the queued original or entering SMTP',async()=>{
- const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:end})
+ const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:agreementEnd})
  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'market_termination_required'})
  const queued=await f.command({action:'terminate_permission',assignmentId:f.assignment,expectedVersion:f.current().version,permissionId:a.permissionId,preferredRouteId:f.ids.route})
  expect(queued).toMatchObject({status:'queued',blockingReasons:[]})
