@@ -60,8 +60,6 @@ export const CONTRACT_DOCUMENT_CONDITION_KEYS = [
   'faktura_avvikande',
   'foretag',
   'privat',
-  'bolag_telefon',
-  'bolag_utan_telefon',
   'kund_telefon',
   'foretradare_personnummer',
   'arsforbrukning',
@@ -80,8 +78,6 @@ export const CONTRACT_DOCUMENT_CONDITIONS: Readonly<Record<ContractDocumentCondi
   faktura_avvikande: 'Fakturaadressen skiljer sig från kundens adress: kund.fakturaadress har ett värde.',
   foretag: 'Mallen gäller företagskunder.',
   privat: 'Mallen gäller privatpersoner.',
-  bolag_telefon: 'Bolaget har ett telefonnummer: bolag.telefon har ett värde.',
-  bolag_utan_telefon: 'Bolaget har inget telefonnummer: bolag.telefon saknar värde.',
   kund_telefon: 'Kunden har ett telefonnummer: kund.telefon har ett värde.',
   foretradare_personnummer: 'Företrädarens personnummer är angivet: kund.foretradare_personnummer har ett värde.',
   arsforbrukning: 'Beräknad årsförbrukning är angiven: anlaggning.arsforbrukning har ett värde.',
@@ -90,6 +86,16 @@ export const CONTRACT_DOCUMENT_CONDITIONS: Readonly<Record<ContractDocumentCondi
 export function isContractDocumentConditionKey(value: unknown): value is ContractDocumentConditionKey {
   return typeof value === 'string' && (CONTRACT_DOCUMENT_CONDITION_KEYS as readonly string[]).includes(value)
 }
+
+/**
+ * Conditions that older company templates may still contain. The company's phone number is
+ * mandatory in the contract (ellagen 9 kap. 17 § 1, elmarknadslagen 12 kap. 14 § 1), so there is
+ * no text for a company without one any more.
+ */
+export const CONTRACT_DOCUMENT_RETIRED_CONDITIONS: Readonly<Record<string, string>> = Object.freeze({
+  bolag_telefon: 'Bolagets telefonnummer är obligatoriskt och finns alltid. Ta bort raderna {{#om bolag_telefon}} och {{/om}} och behåll texten mellan dem.',
+  bolag_utan_telefon: 'Bolagets telefonnummer är obligatoriskt och finns alltid. Ta bort hela blocket {{#om bolag_utan_telefon}} … {{/om}}.',
+})
 
 // ---------------------------------------------------------------------------
 // Checkboxes: [ ] key: text
@@ -184,4 +190,66 @@ export type ContractDocumentSignatureRole = (typeof CONTRACT_DOCUMENT_SIGNATURE_
 
 export function isContractDocumentSignatureRole(value: unknown): value is ContractDocumentSignatureRole {
   return typeof value === 'string' && (CONTRACT_DOCUMENT_SIGNATURE_ROLES as readonly string[]).includes(value)
+}
+
+// ---------------------------------------------------------------------------
+// Sections the law requires: [[avsnitt:klagomal]]
+// ---------------------------------------------------------------------------
+
+const MARKET_LAW = 'ellagen 9 kap. 17 § och från 2027 elmarknadslagen 12 kap. 14 §'
+const CHANGE_LAW = 'ellagen 9 kap. 18 b § och från 2027 elmarknadslagen 12 kap. 17 §'
+const RISK_LAW = 'ellagen 9 kap. 23 a § och från 2027 elmarknadslagen 12 kap. 23 §'
+const WITHDRAWAL_LAW = 'distansavtalslagen 2 kap. 2 §'
+
+export type ContractDocumentLegalSectionDefinition = {
+  key: string
+  label: string
+  /** The rule that requires the section, for the editor. */
+  law: string
+  /** What the section must say, in plain words. */
+  content: string
+  /** Only for these products; absent means every product. */
+  products?: readonly ContractDocumentProductKey[]
+  /** Required only in contracts where this condition holds; absent means every contract. */
+  when?: 'tidsbestamt' | 'angerratt'
+}
+
+/**
+ * Contents the law requires that no field, checkbox or signature block already guarantees.
+ * The template marks where each one is with a line of its own, `[[avsnitt:key]]`, directly before
+ * the section. The marker is never printed. The validation checks that the marked text is shown
+ * in every contract that needs it; it does not search the text for words, so the company is free
+ * in its wording and remains responsible for it.
+ */
+export const CONTRACT_DOCUMENT_LEGAL_SECTIONS: readonly ContractDocumentLegalSectionDefinition[] = Object.freeze([
+  { key: 'leverans', label: 'vad bolaget levererar', law: MARKET_LAW, content: 'Vilka tjänster bolaget tillhandahåller och åtar sig.' },
+  { key: 'avtalets_ingaende', label: 'när avtalet ingås', law: MARKET_LAW, content: 'När avtalet träffas.' },
+  { key: 'avtalstid', label: 'avtalstid', law: MARKET_LAW, content: 'Hur länge avtalet gäller, eller att det gäller tills vidare.' },
+  { key: 'forlangning', label: 'vad som händer när avtalstiden går ut', law: MARKET_LAW, when: 'tidsbestamt',
+    content: 'Om avtalet förlängs eller upphör, vilket besked kunden får och vad som gäller därefter.' },
+  { key: 'uppsagning', label: 'uppsägning', law: MARKET_LAW, content: 'Hur kunden säger upp avtalet och om det kan ske utan avgift.' },
+  { key: 'fortida_uppsagning', label: 'ersättning vid förtida uppsägning', law: MARKET_LAW, when: 'tidsbestamt',
+    content: 'Hur ersättningen beräknas om kunden säger upp i förtid, eller att ingen ersättning tas ut.' },
+  { key: 'fakturering', label: 'fakturering och betalning', law: MARKET_LAW, content: 'Hur fakturering och betalning går till.' },
+  { key: 'ersattning', label: 'ersättning till kunden', law: MARKET_LAW, content: 'Vilken ersättning kunden har rätt till om bolaget inte uppfyller avtalet.' },
+  { key: 'information', label: 'var information finns', law: MARKET_LAW, content: 'Var kunden hittar priser, övriga tjänster, avtalsvillkor och sina rättigheter.' },
+  { key: 'klagomal', label: 'klagomål', law: 'distansavtalslagen 2 kap. 2 § och ellagen 9 kap. 19 §, från 2027 elmarknadslagen 12 kap. 18 §', content: 'Hur och var kunden lämnar klagomål.' },
+  { key: 'tvist', label: 'tvistlösning', law: MARKET_LAW, content: 'Hur kunden inleder ett förfarande för tvistlösning utanför domstol.' },
+  { key: 'prisandring', label: 'ändring av pris och villkor', law: CHANGE_LAW,
+    content: 'Särskilt meddelande om ändringen, i vilken tid det kommer, skälen och rätten att säga upp avtalet.' },
+  { key: 'risker', label: 'möjligheter, kostnader och risker', law: RISK_LAW,
+    products: ['kvartspris', 'timpris', 'fastpris', 'mixpris_fast'],
+    content: 'Möjligheter, kostnader och risker med fast pris eller dynamiskt elpris.' },
+  { key: 'angerfunktion', label: 'hur och var kunden ångrar avtalet', law: WITHDRAWAL_LAW, when: 'angerratt',
+    content: 'Ångerfristen, hur kunden ångrar sig, var ångerfunktionen finns och vad som gäller om informationen har uteblivit.' },
+  { key: 'angerblankett', label: 'ångerblanketten', law: WITHDRAWAL_LAW, when: 'angerratt', content: 'Standardformuläret för ånger.' },
+] satisfies ContractDocumentLegalSectionDefinition[])
+
+export function contractDocumentLegalSection(key: string): ContractDocumentLegalSectionDefinition | null {
+  return CONTRACT_DOCUMENT_LEGAL_SECTIONS.find((section) => section.key === key) ?? null
+}
+
+/** The sections a template for the product must have. */
+export function contractDocumentLegalSectionsFor(productKey: ContractDocumentProductKey): readonly ContractDocumentLegalSectionDefinition[] {
+  return CONTRACT_DOCUMENT_LEGAL_SECTIONS.filter((section) => !section.products || section.products.includes(productKey))
 }

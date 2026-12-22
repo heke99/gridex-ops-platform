@@ -444,8 +444,8 @@ export async function loadContractDocumentFacts(input: { companyId: string; cont
   if (!companyContext.organizationNumber) missing['company.organizationNumber'] = 'Bolagets organisationsnummer saknas.'
   if (!companyContext.postalAddress) missing['company.postalAddress'] = 'Bolagets adress saknas.'
   if (!companyContext.supportEmail) missing['company.supportEmail'] = 'Bolagets kundtjänstadress saknas.'
-  if (!companyContext.website) missing['company.website'] = 'Bolagets webbplats saknas.'
-  if (!companyContext.phone) missing['company.phone'] = 'Bolaget har inget telefonnummer (valfritt fält).'
+  if (!companyContext.website) missing['company.website'] = 'Bolagets webbplats saknas. Lagen kräver att den står i avtalet. Fyll i fältet Webbplats under Bolagsinställningar.'
+  if (!companyContext.phone) missing['company.phone'] = 'Bolagets telefonnummer saknas. Lagen kräver att det står i avtalet. Fyll i fältet Telefon under Bolagsinställningar.'
   const paymentTermsDays = billingSettings?.values?.paymentTermsDueDays ?? null
   if (paymentTermsDays === null) missing['company.paymentTermsDays'] = 'Betalvillkor saknas i bolagets fakturainställningar.'
   const angerrattWebb = text(companyRow?.contract_withdrawal_info_url)

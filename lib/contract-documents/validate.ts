@@ -11,7 +11,9 @@
  * - no `samtycke.kvartspris` (Kvartspris) or `samtycke.timpris` (Timpris);
  * - no `villkor.accept`, no `[[underskrift:kund]]`;
  * - (private) no `{{#om angerratt}}` withdrawal section with a heading;
- * - (business) no fullmakt checkboxes (owner decision 2).
+ * - (business) no fullmakt checkboxes (owner decision 2);
+ * - no marked text (`[[avsnitt:…]]`) for a content the law requires, in some contract that
+ *   the template can produce (CONTRACT_DOCUMENT_LEGAL_SECTIONS).
  *
  * A valid template gets a validation hash that the publish RPC recomputes from
  * the stored version, so a publish can only use a validation of exactly that
@@ -38,6 +40,9 @@ import {
   CONTRACT_DOCUMENT_CUSTOMER_KIND_LABELS,
   CONTRACT_DOCUMENT_PRODUCT_LABELS,
   CONTRACT_DOCUMENT_REQUIRED_CONSENT,
+  CONTRACT_DOCUMENT_RETIRED_CONDITIONS,
+  contractDocumentLegalSection,
+  contractDocumentLegalSectionsFor,
   isContractDocumentConditionKey,
   isContractDocumentCustomerKind,
   isContractDocumentProductKey,
@@ -46,7 +51,10 @@ import {
   type ContractDocumentProductKey,
 } from './registry'
 
-/** Bump when the rules change; the database recomputes the hash with the same tag. */
+/**
+ * Names the format of the hash input; the database recomputes the hash with the same tag. Stricter
+ * rules do not change it: the publish RPC re-checks the required content itself (20261222910000).
+ */
 export const CONTRACT_TEMPLATE_VALIDATION_VERSION = 'gridex-contract-document-validation-v1'
 
 export function sha256Hex(value: string): string {
@@ -88,10 +96,11 @@ export type ContractTemplateValidation = {
 type Occurrence = { kind: 'field' | 'checkbox'; key: string; line: number; conditions: readonly string[]; textAfter?: string }
 
 function collect(blocks: TemplateBlock[]): { occurrences: Occurrence[]; conditionLines: { key: string; line: number }[];
-  signatureLines: { role: string; line: number }[]; withdrawalSections: number } {
+  signatureLines: { role: string; line: number }[]; sectionLines: { key: string; line: number }[]; withdrawalSections: number } {
   const occurrences: Occurrence[] = []
   const conditionLines: { key: string; line: number }[] = []
   const signatureLines: { role: string; line: number }[] = []
+  const sectionLines: { key: string; line: number }[] = []
   let withdrawalSections = 0
   const inline = (content: TemplateInline[], line: number, conditions: readonly string[]) => {
     content.forEach((node, index) => {
@@ -132,6 +141,9 @@ function collect(blocks: TemplateBlock[]): { occurrences: Occurrence[]; conditio
         case 'signature':
           signatureLines.push({ role: block.role, line: block.line })
           break
+        case 'legal_section':
+          sectionLines.push({ key: block.key, line: block.line })
+          break
         case 'conditional':
           conditionLines.push({ key: block.condition, line: block.line })
           if (block.condition === 'angerratt' && block.children.some((child) => child.type === 'heading')) withdrawalSections += 1
@@ -141,7 +153,96 @@ function collect(blocks: TemplateBlock[]): { occurrences: Occurrence[]; conditio
     }
   }
   walk(blocks, [])
-  return { occurrences, conditionLines, signatureLines, withdrawalSections }
+  return { occurrences, conditionLines, signatureLines, sectionLines, withdrawalSections }
+}
+
+/** A few words are no section; the shortest text that can say anything. */
+const LEGAL_SECTION_MIN_CHARACTERS = 20
+
+function contentLength(block: TemplateBlock, active: ReadonlySet<string>): number {
+  const inline = (content: TemplateInline[]) =>
+    content.reduce((sum, node) => sum + (node.type === 'text' ? node.text.trim().length : 5), 0)
+  const rows = (items: TemplateTableRowItem[]): number => items.reduce((sum, item) =>
+    sum + (item.type === 'row' ? inline(item.cells[0]) + inline(item.cells[1]) : active.has(item.condition) ? rows(item.rows) : 0), 0)
+  if (block.type === 'paragraph') return block.lines.reduce((sum, line) => sum + inline(line), 0)
+  if (block.type === 'list') return block.items.reduce((sum, item) => sum + inline(item.content), 0)
+  if (block.type === 'table') return rows(block.rows)
+  return 0
+}
+
+/** The marked sections that have text in a contract where exactly these conditions hold. */
+function shownLegalSections(blocks: TemplateBlock[], active: ReadonlySet<string>): Set<string> {
+  const flat: TemplateBlock[] = []
+  const walk = (list: TemplateBlock[]) => {
+    for (const block of list) {
+      if (block.type !== 'conditional') flat.push(block)
+      else if (active.has(block.condition)) walk(block.children)
+    }
+  }
+  walk(blocks)
+  const shown = new Set<string>()
+  flat.forEach((block, index) => {
+    if (block.type !== 'legal_section') return
+    // The marker stands before the section: other markers and the section's headings may come between.
+    let next = index + 1
+    while (next < flat.length && (flat[next].type === 'legal_section' || flat[next].type === 'heading')) next += 1
+    if (next < flat.length && contentLength(flat[next], active) >= LEGAL_SECTION_MIN_CHARACTERS) shown.add(block.key)
+  })
+  return shown
+}
+
+type LegalScenario = { active: ReadonlySet<string>; text: string | null }
+
+/**
+ * The contracts the template can produce that differ in what the law requires: running on, with a
+ * binding, or ending on a day; and for a business, with or without the right of withdrawal.
+ * Every other optional condition is false, so a section inside for example `kampanj` does not count.
+ */
+function legalScenarios(template: ParsedContractTemplate, productKey: ContractDocumentProductKey,
+  customerKind: ContractDocumentCustomerKind): LegalScenario[] {
+  const terms: { conditions: string[]; text: string | null }[] = []
+  // Fastpris always has a term; other templates show one only when they have the section for it.
+  if (productKey !== 'fastpris') terms.push({ conditions: ['tillsvidare', 'loper_vidare'], text: 'gäller tills vidare utan bindningstid' })
+  if (productKey === 'fastpris' || template.conditionKeys.includes('tidsbestamt')) {
+    if (contractFieldRequiredIn(contractDocumentField('avtal.bindning_manader')!, productKey, customerKind)) {
+      terms.push({ conditions: ['tidsbestamt', 'loper_vidare'], text: 'löper vidare efter bindningstiden' })
+    }
+    terms.push({ conditions: ['tidsbestamt', 'upphor_vid_slutdatum'], text: 'upphör vid avtalstidens slut' })
+  }
+  const kinds = customerKind === 'private'
+    ? [{ conditions: ['privat', 'angerratt'], text: null }]
+    : [{ conditions: ['foretag'], text: null }, { conditions: ['foretag', 'angerratt', 'enskild_firma'], text: 'gäller en enskild firma' }]
+  return terms.flatMap((term) => kinds.map((kind) => ({
+    active: new Set([...term.conditions, ...kind.conditions]),
+    text: [term.text, kind.text].filter(Boolean).join(' och ') || null,
+  })))
+}
+
+function legalSectionIssues(template: ParsedContractTemplate, sectionLines: { key: string; line: number }[],
+  productKey: ContractDocumentProductKey, customerKind: ContractDocumentCustomerKind): ContractTemplateIssue[] {
+  const issues: ContractTemplateIssue[] = []
+  for (const { key, line } of sectionLines) {
+    if (!contractDocumentLegalSection(key)) {
+      issues.push({ code: 'okant_avsnitt', line, key, message: `Rad ${line}: avsnittsmarkeringen [[avsnitt:${key}]] finns inte.` })
+    }
+  }
+  const scenarios = legalScenarios(template, productKey, customerKind)
+    .map((scenario) => ({ ...scenario, shown: shownLegalSections(template.blocks, scenario.active) }))
+  for (const section of contractDocumentLegalSectionsFor(productKey)) {
+    const needed = scenarios.filter(({ active }) => !section.when || active.has(section.when))
+    const lacking = needed.filter(({ shown }) => !shown.has(section.key))
+    if (!lacking.length) continue
+    const marked = sectionLines.filter(({ key }) => key === section.key)
+    const line = marked.length && lacking.length === needed.length ? marked[0].line : undefined
+    const problem = !marked.length
+      ? `Mallen saknar avsnittet om ${section.label}.`
+      : line
+        ? `Rad ${line}: avsnittet om ${section.label} saknar text direkt efter [[avsnitt:${section.key}]], eller står inom ett villkor som inte alltid gäller.`
+        : `Avsnittet om ${section.label} visas inte i ett avtal som ${lacking[0].text}.`
+    issues.push({ code: 'lagavsnitt_saknas', key: section.key, ...(line ? { line } : {}),
+      message: `${problem} Lagen kräver det (${section.law}). ${section.content} Skriv texten och sätt raden [[avsnitt:${section.key}]] direkt före den, eller hämta texten från startmallen.` })
+  }
+  return issues
 }
 
 function semanticIssues(
@@ -152,10 +253,12 @@ function semanticIssues(
   const issues: ContractTemplateIssue[] = []
   const product = CONTRACT_DOCUMENT_PRODUCT_LABELS[productKey]
   const kind = CONTRACT_DOCUMENT_CUSTOMER_KIND_LABELS[customerKind].toLowerCase()
-  const { occurrences, conditionLines, signatureLines, withdrawalSections } = collect(template.blocks)
+  const { occurrences, conditionLines, signatureLines, sectionLines, withdrawalSections } = collect(template.blocks)
 
   for (const { key, line } of conditionLines) {
-    if (!isContractDocumentConditionKey(key)) {
+    if (Object.prototype.hasOwnProperty.call(CONTRACT_DOCUMENT_RETIRED_CONDITIONS, key)) {
+      issues.push({ code: 'villkor_utgatt', line, key, message: `Rad ${line}: ${CONTRACT_DOCUMENT_RETIRED_CONDITIONS[key]}` })
+    } else if (!isContractDocumentConditionKey(key)) {
       issues.push({ code: 'okant_villkor', line, key, message: `Rad ${line}: villkoret "${key}" finns inte. Tillåtna villkor finns i mallens hjälptext.` })
     }
   }
@@ -247,6 +350,7 @@ function semanticIssues(
       }
     }
   }
+  issues.push(...legalSectionIssues(template, sectionLines, productKey, customerKind))
   return issues
 }
 

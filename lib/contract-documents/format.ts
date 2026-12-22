@@ -10,6 +10,7 @@
  *   [ ] villkor.accept: Kunden bekräftar …
  *   {{#om tidsbestamt}} … {{/om}}            (egen rad, får nästlas, även mellan tabellrader)
  *   [[underskrift:kund]]  [[underskrift:bolag]]
+ *   [[avsnitt:klagomal]]                      (egen rad före ett avsnitt som lagen kräver; skrivs inte ut)
  *
  * The parser checks syntax only and keeps the source line of every node.
  * Registry checks (unknown keys, required content) are in validate.ts.
@@ -45,6 +46,7 @@ export type TemplateBlock =
   | { type: 'table'; header: [TemplateInline[], TemplateInline[]] | null; rows: TemplateTableRowItem[]; line: number }
   | { type: 'checkbox'; key: string; content: TemplateInline[]; line: number }
   | { type: 'signature'; role: string; line: number }
+  | { type: 'legal_section'; key: string; line: number }
   | { type: 'conditional'; condition: string; children: TemplateBlock[]; line: number; endLine: number }
 
 export type ParsedContractTemplate = {
@@ -66,6 +68,7 @@ const CHECKBOX_LINE = new RegExp(`^\\[ \\] (${KEY}):[ \\t]+(\\S.*)$`)
 const CONDITION_OPEN = /^\{\{#om(?:[ \t]+(.*?))?\}\}$/
 const CONDITION_CLOSE = '{{/om}}'
 const SIGNATURE_LINE = /^\[\[underskrift:([a-z_]+)\]\]$/
+const LEGAL_SECTION_LINE = /^\[\[avsnitt:([a-z_]+)\]\]$/
 
 /** Sorted the way PostgreSQL sorts with COLLATE "C" (keys are ASCII). */
 function sortedDistinct(values: Iterable<string>): string[] {
@@ -93,7 +96,7 @@ function parseInline(text: string, line: number, errors: ContractTemplateIssue[]
       return
     }
     if (value.includes('[[') || value.includes(']]')) {
-      errors.push({ code: 'underskrift_pa_egen_rad', line, message: `Rad ${line}: ett underskriftsblock [[…]] måste stå ensamt på en egen rad.` })
+      errors.push({ code: 'underskrift_pa_egen_rad', line, message: `Rad ${line}: ett underskriftsblock eller en avsnittsmarkering [[…]] måste stå ensamt på en egen rad.` })
       return
     }
     const last = out[out.length - 1]
@@ -267,6 +270,15 @@ export function parseContractTemplate(source: string): ContractTemplateParseResu
 
     if (text.startsWith('[[')) {
       closeOpen()
+      const section = LEGAL_SECTION_LINE.exec(text)
+      if (section) {
+        container().push({ type: 'legal_section', key: section[1], line })
+        return
+      }
+      if (text.startsWith('[[avsnitt')) {
+        errors.push({ code: 'ogiltig_avsnittsmarkering', line, message: `Rad ${line}: en avsnittsmarkering skrivs [[avsnitt:namn]], till exempel [[avsnitt:klagomal]].` })
+        return
+      }
       const match = SIGNATURE_LINE.exec(text)
       if (!match) {
         errors.push({ code: 'ogiltigt_underskriftsblock', line, message: `Rad ${line}: ett underskriftsblock skrivs [[underskrift:kund]] eller [[underskrift:bolag]].` })

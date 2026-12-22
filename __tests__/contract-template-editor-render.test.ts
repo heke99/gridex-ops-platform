@@ -138,7 +138,7 @@ describe('settings form', () => {
     expect(markup).toContain('Används i: Rörligt månadspris, privatperson (publicerad)')
     expect(markup).toContain('Ingen av bolagets mallar använder fältet ännu.')
     expect(markup).toContain('data-testid="contract-document-settings-phone"')
-    expect(markup).toMatch(/telefonnummer[\s\S]*bolagsinställningarna[\s\S]*visas i avtalen bara när det är ifyllt/)
+    expect(markup).toMatch(/telefonnummer och webbplats är obligatoriska[\s\S]*bolagsinställningarna[\s\S]*Saknas de kan avtalen inte skickas/)
     for (const input of markup.match(/<input[^>]*>/g)!) {
       const id = /\sid="([^"]+)"/.exec(input)![1]
       expect(/aria-describedby="([^"]+)"/.exec(input)![1].split(' ')).toEqual([`${id}-hint`, `${id}-uses`])
@@ -202,6 +202,16 @@ describe('list page', () => {
 })
 
 describe('editor page', () => {
+  it('warns when the published template lacks what the law requires', async () => {
+    const published = editorMock.store.contract_document_template_versions.find((row) => row.id === V_A1)!
+    published.source_text = String(published.source_text).replace('[[avsnitt:tvist]]\n', '')
+    published.body_sha256 = sha256Hex(String(published.source_text))
+    editorMock.user = { userId: OWNER_A, companyId: A }
+    const markup = await editorPage()
+    expect(markup).toContain('data-testid="contract-templates-outdated"')
+    expect(markup).toContain('Nya avtal kan inte skickas med dem förrän')
+  })
+
   it('opens the draft for the owner with history, preview, help and settings', async () => {
     signIn(OWNER_A, A)
     const markup = await editorPage()
@@ -216,6 +226,8 @@ describe('editor page', () => {
     expect(markup).toContain('Ägare Testkraft')
     expect(markup).toContain('Exempel Kund')
     expect(markup).toContain('data-field-key="bolag.telefon"')
+    expect(markup).toContain('[[avsnitt:klagomal]]')
+    expect(markup).not.toContain('contract-templates-outdated')
     expect(markup).toContain('Spara avtalsinställningar')
     expect(markup).toContain('Används i: Rörligt månadspris, privatperson')
     expect(markup).toContain(`/api/admin/avtalsmallar/preview?version=${V_A2}`)

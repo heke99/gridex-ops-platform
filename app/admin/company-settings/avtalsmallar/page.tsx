@@ -3,6 +3,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import ContractDocumentSettingsForm from '@/components/admin/contract-templates/ContractDocumentSettingsForm'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { ContractDocumentTemplateError, isContractDocumentTemplateOwner } from '@/lib/contract-documents/db'
+import { publishedTemplateErrorCount } from '@/lib/contract-documents/publishedStatus'
 import { CONTRACT_TEMPLATE_PAGE_KEY, contractTemplateEditorPath } from '@/lib/contract-template-editor/access'
 import {
   loadContractDocumentCompanySettingsView,
@@ -14,6 +15,7 @@ import {
   type ContractTemplateOverviewRow,
 } from '@/lib/contract-template-editor/overview'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
+import OutdatedTemplateNotice from './OutdatedTemplateNotice'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,6 +58,7 @@ export default async function ContractTemplatesPage() {
 
   let rows: ContractTemplateOverviewRow[] = []
   let isOwner = false
+  let outdated: string[] = []
   let loadError: string | null = null
   let settings: ContractDocumentCompanySettingsView | null = null
   if (companyId) {
@@ -66,6 +69,9 @@ export default async function ContractTemplatesPage() {
         // The settings section is optional: the templates are shown even if it cannot be read.
         loadContractDocumentCompanySettingsView(companyId).catch(() => null),
       ])
+      outdated = (await Promise.all(rows.map(async (row) =>
+        row.published && (await publishedTemplateErrorCount(companyId, row.published.versionId))
+          ? `${row.productLabel}, ${row.kindLabel.toLowerCase()}` : null))).filter((label) => label !== null)
     } catch (error) {
       loadError = error instanceof ContractDocumentTemplateError ? error.message : 'Avtalsmallarna kunde inte läsas.'
     }
@@ -105,6 +111,7 @@ export default async function ContractTemplatesPage() {
                 Produkter utan publicerad mall använder tills vidare den vanliga avtalsbekräftelsen.
               </p>
             </section>
+            <OutdatedTemplateNotice templates={outdated} canEdit={isOwner} />
             <section aria-labelledby="avtalsmallar-lista" className="rounded-2xl border border-slate-200 bg-white p-4">
               <h2 id="avtalsmallar-lista" className="text-lg font-semibold text-slate-950">Mallar</h2>
               <div className="mt-3 overflow-x-auto">

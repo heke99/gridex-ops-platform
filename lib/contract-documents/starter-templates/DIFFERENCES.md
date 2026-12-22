@@ -2,6 +2,7 @@
 
 Startmallarna i den här mappen är bolagets utgångspunkt när ägaren skapar sina
 avtalsmallar (steg E i `quality/audits/samlad-atgardsplan-20261219/avtalsmallar-plan.md`).
+Avsnitt 7 beskriver lagrättningen 2026-12-22, som gäller före avsnitt 1–6.
 Åtta mallar är konverterade från bolagets åtta avtalsdokument. Sex mallar är
 nyskrivna (Fastpris, Timpris och Portföljpris, privat och företag).
 
@@ -55,7 +56,7 @@ Det här räknas inte som innehållsändringar men listas för fullständighet:
 
 ## 2. Ändringar i alla konverterade mallar
 
-1. **Telefon är villkorad.** Varje nämnande av bolagets telefon står i
+1. **Telefon var villkorad (gäller inte längre, se avsnitt 7).** Varje nämnande av bolagets telefon står i
    `{{#om bolag_telefon}}` med en motsvarande text utan telefon i
    `{{#om bolag_utan_telefon}}`. Utan telefon visas ingen tom rad "Telefon:".
    Texter som räknar upp kontaktvägar saknar då ordet telefon:
@@ -319,8 +320,28 @@ Avsnitt 2–5 motsvarar privatmallen med företagens formuleringar. Priserna ang
 | 5.3–5.4 Uppsägning och avslut | Uppsägning även under avtalstiden; "Ingen särskild brytavgift utgår enligt denna produkt", även före avtalstidens slut. | 12 kap. 7–8 §§: kostnadsfritt byte och ingen brytavgift utan fast pris för små företag. Mallen tar inte ut någon avgift av något företag. |
 | UNDERSKRIFTER | `villkor.accept` (avsnitt 1–9), `bekraftelse.forvaltning` (obligatorisk; finns inte i Mixpris Förvaltat företag) och `anger.tidig_start` inom `{{#om angerratt}}`. | Ångerrätten för enskild firma är ett ägarbeslut (3); distansavtalslagen gäller bara konsumenter. |
 
-**Anmärkning om telefonnummer (gäller alla mallar).** 12 kap. 14 § 1 elmarknadslagen kräver att
-avtalet innehåller elleverantörens telefonnummer. Enligt ägarbeslut 6.4 är bolagets telefon
-frivillig tills vidare, och utan nummer visar mallarna ingen telefonrad. Ett avtal som skickas
-utan telefonnummer saknar då en uppgift som lagen kräver. Portföljprismallarna följer ägarbeslutet
-som de övriga mallarna; frågan lämnas till ägaren.
+## 7. Lagrättning 2026-12-22 – gäller alla fjorton mallar och ersätter det som sägs ovan
+
+**Sparade bolagsmallar ändras inte av detta.** En mall som ett bolag har publicerat från en äldre
+startmall saknar avsnitten nedan. Nya avtal kan inte skickas med den förrän bolagets ägare har hämtat
+den nya startmallen, fört in bolagets egna ändringar och publicerat på nytt. Avtalsmallssidan visar
+vilka mallar det gäller. Redan skickade avtal påverkas inte.
+
+Paragraferna avser ellagen (1997:857) 9 kap. och, från 2027-01-01, elmarknadslagen (2026:1281) 12 kap.
+
+| Ändring | Lagkrav |
+|---|---|
+| Bolagets telefon och webbplats är obligatoriska. Villkoren `bolag_telefon` och `bolag_utan_telefon` är borttagna. Ägarbeslut 6.4 om frivillig telefon gäller inte längre, eftersom lagen kräver numret. | 9 kap. 17 § 1; 12 kap. 14 § 1 |
+| Varje innehåll som lagen kräver och som inte redan garanteras av ett fält är märkt med en egen rad, `[[avsnitt:nyckel]]`. Raden skrivs aldrig ut. | 9 kap. 17 §; 12 kap. 14 § |
+| Pris- och villkorsändring: särskilt meddelande skilt från fakturan, med skäl, villkor, dag och rätt att säga upp utan avgift. Privat två månader, företag två veckor, Portföljpris företag två månader. Texterna om att ändringen framgår av nästkommande faktura är borttagna. | 9 kap. 18 b §; 12 kap. 17 § |
+| Fastpris (5.2): avtalet förlängs automatiskt till ett nytt fast elpris eller ett rörligt månadspris enligt bolagets val (ägarbeslut F2, 2026-12-22). Meddelandet lämnas tidigast 90 dagar och senast den tidigaste dagen av två månader och 60 dagar före. Utan meddelande i tid höjs inte priset. Ingen ny bindningstid eller brytavgift utan kundens uttryckliga godkännande. | 9 kap. 15, 17 § 7 och 18 b §§; 12 kap. 11, 14 § 7 och 17 §§ |
+| Mixpris Fast (5 och 5.2): samma regel för den fasta andelen. | Som ovan |
+| Avtal som upphör: avtalet säger att leveransen enligt lag fortsätter tills kunden har bytt eller slutat ta ut el. Löftet om övergång till Rörligt Månadspris i Portföljpris och företagens Mixpris Förvaltat, Kvartspris och Timpris är borttaget. | 9 kap. 14 §; 12 kap. 10 § |
+| Mixpris Fast 3.6: möjligheter, kostnader och risker med den fasta delen. | 9 kap. 23 a §; 12 kap. 23 § |
+| Ångerrätt: hur och var ångerfunktionen finns, upp till ett år längre rätt om informationen uteblivit och ångerblanketten som bilaga. Avsnittet tilltalar kunden med "du" så att orden är desamma som på webben och i mejlet. | Distansavtalslagen (2005:59) 2 kap. |
+| Ersättning, klagomål, tvistlösning och var information finns. | 9 kap. 17 och 19 §§; 12 kap. 14 och 18 §§; distansavtalslagen 2 kap. 2 § |
+
+**Två saker som kräver systemstöd.** Den exakta meningen "Elpriset efter bindningstiden är antingen ett
+nytt fast elpris eller ett rörligt månadspris." i Fastpris är det som databasen söker efter i det signerade
+avtalet innan ett fastprisavtal får gå över till rörligt månadspris. Ändra den inte utan att ändra kontrollen.
+Mixpris Fast har en egen mening om den fasta andelen och får inte den övergången automatiskt.

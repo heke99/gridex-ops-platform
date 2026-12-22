@@ -468,7 +468,7 @@ export default function ContractTemplateEditor(props: ContractTemplateEditorProp
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={toggles.phone} onChange={(event) => changeToggles({ ...toggles, phone: event.target.checked })} />
-              Telefonnummer angivet (bolag och kund)
+              Kundens telefonnummer angivet
             </label>
           </div>
         </fieldset>

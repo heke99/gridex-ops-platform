@@ -82,13 +82,14 @@ describe('sample values', () => {
     expect(rendered).toBe(CONTRACT_DOCUMENT_PRODUCT_KEYS.length * (1 + 2) * 8)
   })
 
-  it('show the phone only when the phone toggle is on', () => {
+  it('show the customer phone only when the phone toggle is on, and the company phone always', () => {
     const sourceText = starterSource('rorligt_manadspris', 'private')
     const base = { sourceText, productKey: 'rorligt_manadspris' as const, customerKind: 'private' as const, now: NOW }
     const withPhone = renderContractTemplateHtmlPreview({ ...base, toggles: { phone: true } })
     const withoutPhone = renderContractTemplateHtmlPreview({ ...base, toggles: { phone: false } })
     expect(withPhone.ok && withPhone.html).toContain('070-000 00 00')
     expect(withoutPhone.ok && withoutPhone.html).not.toContain('070-000 00 00')
+    expect(withoutPhone.ok && withoutPhone.html).toContain('010-000 00 00')
   })
 
   it('round-trip the toggles through query parameters', () => {
@@ -150,7 +151,7 @@ describe('help', () => {
     expect(contractTemplateCheckboxHelp('kvartspris', 'business').map((checkbox) => checkbox.key).sort())
       .toEqual([...CONTRACT_DOCUMENT_CHECKBOX_KEYS].sort())
     const phone = fields.find((field) => field.key === 'bolag.telefon')
-    expect(phone).toMatchObject({ token: '{{bolag.telefon}}', required: false, condition: 'bolag_telefon' })
+    expect(phone).toMatchObject({ token: '{{bolag.telefon}}', required: true, condition: null })
   })
 
   it('marks the newly written starter products', () => {
