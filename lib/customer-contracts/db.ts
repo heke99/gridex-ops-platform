@@ -1342,7 +1342,7 @@ export async function updateCustomerContract(input: {
   const { data: existing, error: existingError } = await supabaseService
     .from("customer_contracts")
     .select(
-      "contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek,binding_start_basis,actual_start_date,confirmed_start_date,grid_owner_confirmed_start_at,ediel_confirmed_start_at,requested_start_date",
+      "contract_offer_id,contract_publication_version_id,source_type,invoice_fee_sek,ends_at,binding_start_basis,actual_start_date,confirmed_start_date,grid_owner_confirmed_start_at,ediel_confirmed_start_at,requested_start_date",
     )
     .eq("id", input.id)
     .eq("customer_id", input.customerId)
