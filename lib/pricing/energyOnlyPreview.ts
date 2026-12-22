@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { calculateBasePrice } from '@/lib/pricing/basePriceCalculator'
 import { isConsumptionCorrectionVariableComponent } from '@/lib/pricing/consumptionCorrectionSettlement'
@@ -26,9 +27,7 @@ export async function previewEnergyOnlyCharge(input: {
   if (!pricingSnapshot || !priceArea) return null
   const fixedOre = priceNumber(contract.fixed_price_ore_per_kwh)
 
-  let incVat = 0
-  let approximate = false
-  for (const { month, kwh } of input.months) {
+  const parts = await mapWithConcurrency([...input.months], 4, async ({ month, kwh }) => {
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
     const underlay: BillingUnderlayInput = {
       companyId: input.companyId, customerId: String(contract.customer_id), meteringPointId: String(contract.metering_point_id), contractId: input.contractId,
@@ -36,7 +35,7 @@ export async function previewEnergyOnlyCharge(input: {
       priceArea, quantityKwh: Number(kwh), energyDirection: 'consumption', settlementType: 'invoice', periodStart: `${month}-01`, periodEnd: last, pricingSnapshot,
     }
     const config = await resolvePricingConfiguration({ companyId: input.companyId, underlay, contract })
-    approximate ||= config.baseComponents.some((component) => (component.sourceType === 'spot' || component.sourceType === 'portfolio') && component.weightPercent > 0)
+    const approximate = config.baseComponents.some((component) => (component.sourceType === 'spot' || component.sourceType === 'portfolio') && component.weightPercent > 0)
     const base = calculateBasePrice({ underlay, components: config.baseComponents, sourceValues: await resolveBasePriceSourceValues({
       companyId: input.companyId, priceArea, billingMonth: month, pricePlanVersionId: underlay.pricePlanVersionId, fixedSekPerKwh: fixedOre === null ? null : fixedOre / 100, purpose: 'quote_preview',
     }) })
@@ -46,7 +45,12 @@ export async function previewEnergyOnlyCharge(input: {
       vatRate: config.vatRate, startSortOrder: 100,
     })
     if (base.errors.length || component.errors.length) return null
-    incVat += finalizePricingPreview({ billingUnderlayId: null, lines: [...base.lines, ...component.lines], warnings: [], errors: [], vatRate: config.vatRate }).totalIncVat
-  }
-  return { incVat: Math.round(incVat * 100) / 100, approximate }
+    const { totalIncVat } = finalizePricingPreview({ billingUnderlayId: null, lines: [...base.lines, ...component.lines], warnings: [], errors: [], vatRate: config.vatRate })
+    return { totalIncVat, approximate }
+  })
+  // One month that cannot be priced leaves the whole amount unknown.
+  if (parts.some((part) => part === null)) return null
+  const priced = parts.filter((part) => part !== null)
+  const incVat = priced.reduce((sum, part) => sum + part.totalIncVat, 0)
+  return { incVat: Math.round(incVat * 100) / 100, approximate: priced.some((part) => part.approximate) }
 }
