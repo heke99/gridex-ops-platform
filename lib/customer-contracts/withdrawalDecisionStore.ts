@@ -31,7 +31,7 @@ export async function listContractWithdrawals(companyId: string | null | undefin
     const open = !CLOSED.includes(String(row.status)), decision = decisionOf(metadata)
     if (!contractId || (!open && !decision) || (views.has(contractId) && (views.get(contractId)!.open || !open))) continue
     views.set(contractId, {
-      caseId: String(row.id), receivedOn: stockholmDateForInstant(String(row.withdrawal_requested_at ?? row.created_at)), open, decision, refunds: [],
+      caseId: String(row.id), receivedOn: stockholmDateForInstant(String(row.withdrawal_requested_at ?? row.created_at)), open, decision, refunds: [], paymentChecks: [],
       withinDeadline: typeof metadata.informationReviewRequired === 'boolean' ? !metadata.informationReviewRequired : null,
     })
   }
@@ -41,6 +41,13 @@ export async function listContractWithdrawals(companyId: string | null | undefin
   if (refunds.error && !isUndeployedSchemaError(refunds.error)) throw refunds.error
   for (const row of (refunds.data ?? []) as unknown as Row[]) {
     views.get(String(row.contract_id))?.refunds.push({ amountIncVat: String(row.amount_inc_vat), dueOn: text(row.due_on), status: row.status as 'open' | 'paid' | 'cancelled' })
+  }
+  const checks = await scopedSelect(companyId, 'customer_operation_tasks', 'title,metadata')
+    .eq('customer_id', customerId).eq('task_type', 'invoice_payment_check').in('status', ['open', 'in_progress', 'blocked']).order('created_at', { ascending: true })
+  if (checks.error) throw checks.error
+  for (const row of (checks.data ?? []) as unknown as Row[]) {
+    const metadata = (row.metadata ?? {}) as Row
+    views.get(String(metadata.contractId))?.paymentChecks.push({ title: String(row.title), dueOn: text(metadata.last_day) })
   }
   return views
 }

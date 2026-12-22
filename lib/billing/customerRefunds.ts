@@ -1,3 +1,4 @@
+import { createDashboardAlert } from '@/lib/analytics/alerts'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -10,7 +11,7 @@ export const CUSTOMER_REFUND_PERMISSION = 'billing_adjustment.full_credit_decide
 
 export type CustomerRefund = {
   id: string
-  sourceType: 'credit_note' | 'manual_invoice_line' | 'withdrawal'
+  sourceType: 'credit_note' | 'manual_invoice_line' | 'withdrawal' | 'overpayment'
   amountIncVat: number
   reason: string
   dueOn: string | null
@@ -56,7 +57,7 @@ const optional = (value: unknown): string | null => (typeof value === 'string' &
 
 function parse(row: Row): CustomerRefund {
   const amount = priceNumber(row.amount_inc_vat)
-  if (typeof row.id !== 'string' || !['credit_note', 'manual_invoice_line', 'withdrawal'].includes(row.source_type as string)
+  if (typeof row.id !== 'string' || !['credit_note', 'manual_invoice_line', 'withdrawal', 'overpayment'].includes(row.source_type as string)
     || !['open', 'paid', 'cancelled'].includes(row.status as string) || amount === null || !(amount > 0)
     || typeof row.reason !== 'string' || typeof row.created_at !== 'string') throw new Error('customer_refund_row_invalid')
   return {
@@ -78,7 +79,7 @@ export async function readCustomerRefunds(companyId: string, customerId: string)
 }
 
 /** An amount as staff write it ("1 250,50"), or null when it is not one. */
-function writtenAmount(value: string): string | null {
+export function writtenAmount(value: string): string | null {
   const plain = value.replace(/\s|kr$/g, '').replace(',', '.')
   return /^\d{1,11}(\.\d{1,2})?$/.test(plain) ? plain : null
 }
@@ -130,6 +131,23 @@ export async function reopenCustomerRefund(input: {
   const row = (data ?? {}) as Row, amount = priceNumber(row.amountIncVat)
   if (row.status !== 'open' || typeof row.existing !== 'boolean' || amount === null || !(amount > 0)) throw new Error('customer_refund_receipt_invalid')
   return { amountIncVat: amount, existing: row.existing }
+}
+
+const REFUND_WARNING_DAYS = 3
+
+/** Daily, per company: money that must be back with the customer within a few days, or already should be. The same alert is updated, not repeated. */
+export async function alertRefundsNearLastDay(companyId: string, now: Date): Promise<number> {
+  const { data, error } = await tenantSelect(companyId, 'customer_operation_tasks', 'id,due_at').in('task_type', ['customer_refund', 'invoice_payment_check'])
+    .in('status', ['open', 'in_progress', 'blocked']).lte('due_at', new Date(now.getTime() + (REFUND_WARNING_DAYS + 1) * 86_400_000).toISOString()).limit(1000)
+  if (error) throw error
+  const due = ((data ?? []) as unknown as Row[]).map(row => Date.parse(String(row.due_at)))
+  if (due.length === 0) return 0
+  const passed = due.filter(day => day <= now.getTime()).length
+  await createDashboardAlert({
+    companyId, alertType: 'customer_refund_last_day', severity: passed > 0 ? 'critical' : 'warning', source: 'invoice_deadline_control', title: 'Pengar ska tillbaka till kunder',
+    message: `${due.length} ${due.length === 1 ? 'uppgift' : 'uppgifter'} om återbetalning har sista dag inom ${REFUND_WARNING_DAYS} dagar eller har passerat den${passed > 0 ? ` (${passed} har passerat)` : ''}. Öppna Uppgifter och betala ut, eller kontrollera om kunden har betalat.`,
+  })
+  return due.length
 }
 
 /** Daily, per company: a refund with a staff task for every credit that no later invoice can carry. */

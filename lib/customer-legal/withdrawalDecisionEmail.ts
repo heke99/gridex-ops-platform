@@ -27,7 +27,10 @@ export function withdrawalDecisionText(contract: Pick<PortalWithdrawalContract, 
     ] }
   }
   const ended = contract.status === 'cancelled'
-  const due = withdrawal.refunds.filter((refund) => refund.status === 'open').map((refund) => refund.dueOn).filter(Boolean).sort().at(-1)
+  const last = (days: Array<string | null>) => days.filter(Boolean).sort().at(-1)
+  const due = last(withdrawal.refunds.filter((refund) => refund.status === 'open').map((refund) => refund.dueOn))
+  // Nobody knows yet whether the customer has paid: staff have a task with the same last day.
+  const checkDue = last(withdrawal.paymentChecks.map((check) => check.dueOn))
   return { subject: 'Besked: ångern gäller', paragraphs: [
     `Du har ångrat avtalet ${name}. Vi tog emot ditt meddelande ${withdrawal.receivedOn} och ångern gäller.${ended ? ' Avtalet är avslutat.' : ''}`,
     ...reason,
@@ -35,6 +38,7 @@ export function withdrawalDecisionText(contract: Pick<PortalWithdrawalContract, 
     'Fullmakten som du lämnade med avtalet är återkallad.',
     ...(ended ? [] : ['Vi avslutar leveransen och skickar ett särskilt besked om du ska betala något för el som levererades innan du ångrade dig.']),
     ...(due ? [due >= today ? `Det du har betalat enligt avtalet betalar vi tillbaka senast ${due}.` : 'Det du har betalat enligt avtalet betalar vi tillbaka så snart som möjligt.'] : []),
+    ...(checkDue ? [`Vi kontrollerar om du har betalat ${due ? 'fler fakturor' : 'någon faktura'} enligt avtalet. ${ended ? 'Har du det betalar vi tillbaka det du har betalat enligt avtalet' : 'Har du betalat för mycket betalar vi tillbaka det'} ${checkDue >= today ? `senast ${checkDue}` : 'så snart som möjligt'}.`] : []),
   ] }
 }
 

@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   status: 'issued', amount: 950 as number | null, paidAt: null as string | null, providerStatus: null as string | null,
   credited: 0 as number | null, remaining: 950 as number | null,
   deducted: undefined as number | undefined, toPay: undefined as number | undefined,
+  registered: null as null | { paid: number; toPay: number } | 'unavailable',
   notes: [] as Array<{ creditNumber: string; originalInvoiceNumber: string; amountIncVat: number; released: boolean }>,
 }))
 
@@ -14,6 +15,10 @@ vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
     React.createElement('a', { href }, children),
 }))
+vi.mock('@/lib/billing/invoicePayments', () => ({ readInvoicePayments: async () => {
+  if (fixture.registered === 'unavailable') throw new Error('synthetic failure')
+  return new Map(fixture.registered ? [['test-invoice', fixture.registered]] : [])
+} }))
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('notFound') } }))
 vi.mock('@/lib/customer-portal/portalInvoicePdf', () => ({ resolvePortalInvoicePdfSource: async () => null }))
 vi.mock('@/lib/customer-portal/consolidatedInvoiceDocument', () => ({
@@ -42,6 +47,18 @@ async function render(status: string, amount: number | null = 950, paidAt: strin
 }
 
 describe('OPS-1711-57 portal invoice payment label', () => {
+  it('asks only for what is left when staff have registered part of the payment', async () => {
+    const page = async (registered: typeof fixture.registered) => {
+      fixture.registered = registered
+      try { return (await render('sent')).replace(/[\u00a0\u202f]/g, ' ') } finally { fixture.registered = null }
+    }
+    const html = await page({ paid: 300, toPay: 950 })
+    expect(html).toMatch(/>Att betala<[\s\S]*650,00 kr/)
+    expect(html).toMatch(/Betalt hittills[\s\S]*300,00 kr/)
+    expect(await page({ paid: 0, toPay: 950 })).not.toContain('Betalt hittills')
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    expect(await page('unavailable')).toMatch(/>Att betala<[\s\S]*950,00 kr/)
+  })
   it.each(['issued', 'sent', 'overdue'])('shows amount due for an unpaid %s invoice', async (status) => {
     expect(await render(status)).toContain('>Att betala<')
   })

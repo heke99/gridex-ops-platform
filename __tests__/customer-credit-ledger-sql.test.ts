@@ -37,18 +37,19 @@ async function underlay(owner: string) {
 }
 const itemOf = (invoice: string) => `${invoice.slice(0, 9)}f${invoice.slice(10)}`
 async function invoice(owner: string, amount: number, o: { status?: string; also?: string; compensation?: number; underlay?: string; over?: Json } = {}) {
-  const key = next(), status = o.status ?? 'sent', ex = amount * 0.8, run = next()
+  const key = next(), status = o.status === 'paid' ? 'sent' : o.status ?? 'sent', ex = amount * 0.8, run = next()
   const sources = o.underlay ? [o.underlay] : await Promise.all((o.also ? [owner, o.also] : [owner]).map(underlay))
   if (!o.also) await insertFixture(db, 'public.pricing_runs', { id: run, company_id: company, customer_id: customer, billing_underlay_id: sources[0], status: 'locked', total_ex_vat: ex, vat_amount: amount - ex, total_inc_vat: amount, warnings: [], errors: [], metadata: {}, energy_direction: 'consumption', settlement_type: 'invoice', created_at: at.created_at })
   await insertFixture(db, 'public.invoice_export_items', { id: itemOf(key), company_id: company, customer_id: customer, export_run_id: id(9), pricing_run_id: run, provider: 'file_export', environment: 'production',
     status: status === 'draft' ? 'pending' : 'sent', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, attempt_count: 0, ...at })
   await insertFixture(db, 'public.customer_invoices', { id: key, company_id: company, customer_id: customer, customer_contract_id: owner, billing_underlay_id: o.also ? null : sources[0], invoice_export_item_id: itemOf(key), invoice_number: `F-${key.slice(-4)}`,
-    invoice_reference: `R-${key.slice(-4)}`, status, currency: 'SEK', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, source_system: 'canonical_invoice_export', paid_at: status === 'paid' ? at.created_at : null, metadata: {}, ...at, ...o.over })
+    invoice_reference: `R-${key.slice(-4)}`, status, currency: 'SEK', amount_ex_vat: ex, vat_amount: amount - ex, amount_inc_vat: amount, source_system: 'canonical_invoice_export', paid_at: null, metadata: {}, ...at, ...o.over })
   for (const [n, contractId] of (o.also ? [owner, o.also] : []).entries()) {
     await insertFixture(db, 'gridex_invoice_groups.sources', { company_id: company, billing_underlay_id: sources[n], invoice_id: key, snapshot: { contractId } })
   }
   if (o.compensation) await insertFixture(db, 'gridex_invoice_groups.manual_invoice_lines', { id: next(), company_id: company, customer_id: customer, customer_contract_id: owner, request_key: next(), kind: 'compensation', description: 'Avbrottsersättning',
     amount_ex_vat: -o.compensation * 0.8, vat_rate: 0.25, reason: 'Avbrott', status: 'applied', created_by: staff, created_by_label: 'Anna', created_at: at.created_at, applied_pricing_run_id: run, applied_at: at.created_at, decided_by: id(4), decided_by_label: 'Bo', decided_at: at.created_at, decision_reason: 'Rätt' })
+  if (o.status === 'paid') await pay(key)
   return key
 }
 /** A credit note as it is issued; the rule for a withdrawn contract runs when the transaction ends. */
@@ -76,8 +77,16 @@ async function send(target: string) {
     from gridex_invoice_groups.single_credit_allocations where target_invoice_id = $1 and released_at is null) x where i.id = $1`, [target])
   await silently(`update public.invoice_export_items set status = 'sent' where id = $1`, [itemOf(target)])
 }
-/** A credited invoice stays credited when a payment arrives. */
-const pay = (target: string) => db.query(`update public.customer_invoices set status = case when status = 'credited' then status else 'paid' end, paid_at = now() where id = $1`, [target])
+type Paid = { paymentId: string; existing: boolean; paidIncVat: string; toPayIncVat: string; overpaidIncVat: string; refundIncVat: string; alreadyRefunded?: boolean }
+const register = async (target: string, amount: number, o: { over?: boolean; on?: string; key?: string; actor?: string; owner?: string; reference?: string } = {}) => (await asRole<{ r: Paid }>(db, 'service_role',
+  'select public.gridex_register_invoice_payment_v1($1,$2,$3,$4,$5,$6,$7,$8) r', [o.owner ?? company, target, o.actor ?? staff, o.key ?? next(), o.on ?? '2026-12-10', amount, o.reference ?? 'BG 1', o.over ?? false]))[0].r
+const reverse = async (target: string, payment: string, reason = 'Fel faktura') => (await asRole<{ r: Paid }>(db, 'service_role', 'select public.gridex_reverse_invoice_payment_v1($1,$2,$3,$4,$5) r', [company, target, payment, staff, reason]))[0].r
+const payments = async (target: string) => (await asRole<{ to_pay: number; registered: number; paid: number; known: boolean; takes_payments: boolean; payments: Array<{ id: string; amountIncVat: string; reversesId: string | null; reversed: boolean }> }>(db, 'service_role',
+  'select to_pay_inc_vat::float to_pay, registered_inc_vat::float registered, paid_inc_vat::float paid, known, takes_payments, payments from public.gridex_invoice_payments_v1($1, array[$2::uuid])', [company, target]))[0]
+/** Staff register what is left to pay. The status is never written by the test. */
+const pay = async (target: string) => { const { to_pay, registered } = await payments(target); return register(target, to_pay - registered) }
+const invoiceRow = async (target: string) => (await rows<{ status: string; paid: string | null }>(`select status, (paid_at at time zone 'Europe/Stockholm')::date::text paid from public.customer_invoices where id = $1`, [target]))[0]
+const checks = async () => rows<{ title: string; status: string; due: string | null; priority: string }>(`select title, status, metadata->>'last_day' due, priority from public.customer_operation_tasks where task_type = 'invoice_payment_check' order by created_at, title`)
 const cancelInvoice = async (target: string) => {
   await db.query(`update public.customer_invoices set status = 'cancelled' where id = $1`, [target])
   await silently(`update public.invoice_export_items set status = 'cancelled' where id = $1`, [itemOf(target)])
@@ -203,13 +212,13 @@ describe('refund and credit amounts', () => {
     await contract(oldContract, 'terminated')
     const unpaid = await invoice(oldContract, 1000)
     await creditNote(unpaid, 1000)
-    expect(await job()).toBe(1)
+    await register(unpaid, 400)
     await decide((await refunds())[0].id, 'cancelled')
     expect([await job(), await job()]).toEqual([0, 0])
-    expect(await amounts()).toEqual(['1000 cancelled'])
+    expect(await amounts()).toEqual(['400 cancelled'])
     await pay(unpaid)
-    expect([await job(), await job()]).toEqual([1, 0])
-    expect(await amounts()).toEqual(['1000 cancelled', '1000 open'])
+    expect([await job(), await job()]).toEqual([0, 0])
+    expect(await amounts()).toEqual(['400 cancelled', '1000 open'])
   })
 
   it('a refund on a withdrawn contract does not lock a credit note on another invoice', async () => {
@@ -293,11 +302,9 @@ describe('a cancelled refund can be opened again', () => {
 
   it('for a credit note whose amount was left out when the rest of the withdrawn invoice was paid back', async () => {
     await contract(oldContract, 'cancelled')
-    const bill = await invoice(oldContract, 800)
-    await creditNote(bill, 250)
+    await creditNote(await invoice(oldContract, 800, { status: 'paid' }), 250)
     await job()
     await withdraw(oldContract)
-    await pay(bill)
     expect(await amounts()).toEqual(['250 open', '550 open'])
     const [credit] = await refunds()
     await decide(credit.id, 'cancelled')
@@ -313,6 +320,179 @@ describe('a cancelled refund can be opened again', () => {
       status: 'cancelled', created_at: at.created_at, decided_by: staff, decided_by_label: 'Anna', decided_at: at.created_at, decision_note: 'Fel' })
     expect(await reopen(refund)).toMatchObject({ amountIncVat: '100.00', existing: false })
     expect(await rows(`select count(*)::int n from public.customer_operation_tasks where task_type = 'customer_refund' and status = 'open'`)).toEqual([{ n: 1 }])
+  })
+})
+
+describe('payments that staff register', () => {
+  it('make an invoice paid in parts, once per request, and a wrong one is reversed', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000), key = next()
+    expect(await register(bill, 400, { key })).toMatchObject({ existing: false, paidIncVat: '400.00', toPayIncVat: '1000.00', overpaidIncVat: '0.00', refundIncVat: '0.00' })
+    expect(await register(bill, 400, { key })).toMatchObject({ existing: true, paidIncVat: '400.00' })
+    expect(await refusal(() => register(bill, 500, { key }))).toBe('invoice_payment_request_changed')
+    expect(await invoiceRow(bill)).toEqual({ status: 'sent', paid: null })
+    const last = await register(bill, 600, { on: '2026-12-12' })
+    expect(await invoiceRow(bill)).toEqual({ status: 'paid', paid: '2026-12-12' })
+    expect(await reverse(bill, last.paymentId)).toMatchObject({ existing: false, paidIncVat: '400.00', alreadyRefunded: false })
+    expect(await reverse(bill, last.paymentId)).toMatchObject({ existing: true })
+    expect(await invoiceRow(bill)).toEqual({ status: 'sent', paid: null })
+    expect((await payments(bill)).payments.map(p => [p.amountIncVat, p.reversed])).toEqual([['400.00', false], ['600.00', true], ['-600.00', false]])
+    expect(await rows(`select action, count(*)::int n from public.audit_logs where action like 'invoice_payment%' group by 1 order by 1`)).toEqual([{ action: 'invoice_payment.registered', n: 2 }, { action: 'invoice_payment.reversed', n: 1 }])
+    expect(await refusal(() => db.query('update public.customer_invoice_payments set amount_inc_vat = 1'))).toBe('invoice_payment_immutable')
+    expect(await refusal(() => cancelInvoice(bill))).toBe('invoice_payment_registered_on_cancelled_invoice')
+  })
+
+  it('are refused without the right, in another company, in the future, on a draft and where the provider reports them', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000)
+    expect(await refusal(() => register(bill, 100, { actor: customer }))).toBe('invoice_payment_forbidden')
+    expect(await refusal(() => register(bill, 100, { owner: id(8) }))).toBe('invoice_payment_forbidden')
+    expect(await refusal(() => register(next(), 100))).toBe('invoice_payment_invoice_missing')
+    expect(await refusal(() => register(bill, 100, { on: '2099-01-01' }))).toBe('invoice_payment_paid_on_in_future')
+    expect(await refusal(() => register(bill, 0.001))).toBe('invoice_payment_input_invalid')
+    expect(await refusal(async () => register(await invoice(oldContract, 1000, { status: 'draft' }), 100))).toBe('invoice_payment_invoice_not_issued')
+    await silently(`update public.invoice_export_items set provider = 'capway_aptic', provider_status = 'unpaid' where id = $1`, [itemOf(bill)])
+    expect(await refusal(() => register(bill, 100))).toBe('invoice_payment_reported_by_provider')
+    // Capway tells that it is partly paid, not how much. Capway keeps the status.
+    await silently(`update public.invoice_export_items set provider_status = 'partially_paid' where id = $1`, [itemOf(bill)])
+    await register(bill, 1000)
+    expect((await invoiceRow(bill)).status).toBe('sent')
+    expect(await refusal(() => asRole(db, 'authenticated', 'select * from public.customer_invoice_payments'))).toMatch(/permission denied/)
+  })
+
+  it('over the amount only when staff say so, and then it is paid back', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000)
+    expect(await refusal(() => register(bill, 1200))).toBe('invoice_payment_over_amount')
+    const first = await register(bill, 1200, { over: true })
+    expect(first).toMatchObject({ paidIncVat: '1000.00', overpaidIncVat: '200.00', refundIncVat: '200.00' })
+    expect(await amounts()).toEqual(['200 open'])
+    expect(await job()).toBe(0)
+    await decide((await refunds())[0].id, 'cancelled')
+    expect(await job()).toBe(0)
+    expect(await reopen((await refunds())[0].id)).toMatchObject({ amountIncVat: '200.00' })
+    await reverse(bill, first.paymentId)
+    expect([await amounts(), await job()]).toEqual([['200 cancelled'], 0])
+  })
+
+  it('on a cancelled invoice are paid back in full', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 300)
+    await cancelInvoice(bill)
+    await register(bill, 300, { over: true })
+    expect(await amounts()).toEqual(['300 open'])
+  })
+
+  it('part of a withdrawn invoice: the paid part goes back, and the next part when it comes', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000)
+    await register(bill, 400)
+    expect(await withdraw(oldContract)).toMatchObject({ amountIncVat: '400.00', dueOn: '2026-12-29' })
+    expect(await checks()).toEqual([])
+    await register(bill, 600)
+    expect(await amounts()).toEqual(['400 open', '600 open'])
+    expect(await job()).toBe(0)
+  })
+
+  it('unknown on a withdrawn invoice: staff check it before the last day of the law, and a payment gives the refund', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000)
+    expect(await withdraw(oldContract)).toBeNull()
+    const title = `Kontrollera om kunden har betalat faktura F-${bill.slice(-4)}, betala tillbaka senast 2026-12-29`
+    expect(await checks()).toEqual([{ title, status: 'open', due: '2026-12-29', priority: 'high' }])
+    await job(); await job()
+    expect(await checks()).toHaveLength(1)
+    await db.query(`update public.customer_operation_tasks set due_at = now() + interval '2 days' where task_type = 'invoice_payment_check'`)
+    await job()
+    expect((await checks())[0].priority).toBe('critical')
+    await register(bill, 250)
+    expect([await amounts(), (await checks())[0].status]).toEqual([['250 open'], 'done'])
+    await job()
+    expect(await checks()).toHaveLength(1)
+  })
+
+  it('unknown when a contract is withdrawn: also while the compensation is undecided, not for the compensation itself', async () => {
+    await contract(oldContract, 'active')
+    await invoice(oldContract, 1000)
+    await settleAtNothing(oldContract)
+    await silently(`update public.customer_withdrawal_settlements set status = 'open', decided_at = null, decided_by = null`)
+    expect(await withdraw(oldContract)).toEqual({ status: 'awaits_settlement' })
+    expect(await checks()).toHaveLength(1)
+    await silently(`update public.customer_withdrawal_settlements set status = 'charge', decided_at = '2026-12-16', decided_by = $1`, [staff])
+    await invoice(oldContract, 200, { over: { created_at: '2026-12-17T00:00:00Z' } })
+    await job()
+    expect(await checks()).toHaveLength(1)
+  })
+
+  it('unknown on a credited invoice without a next invoice: a check instead of a refund, then what was paid', async () => {
+    await contract(oldContract, 'terminated')
+    const bill = await invoice(oldContract, 1000)
+    const note = await creditNote(bill, 1000)
+    expect([await job(), await amounts(), await states()]).toEqual([0, [], ['1000 awaiting_payment']])
+    expect(await checks()).toEqual([{ title: `Kontrollera om kunden har betalat faktura F-${bill.slice(-4)}`, status: 'open', due: null, priority: 'high' }])
+    expect(await refusal(() => db.query(`select gridex_invoice_groups.request_customer_refund_v1($1,$2,$3,'credit_note',$4,null,'Skäl',null,$5)`, [company, customer, oldContract, note, staff]))).toBe('customer_refund_invoice_not_paid')
+    await register(bill, 400)
+    expect([await amounts(), (await checks())[0].status]).toEqual([['400 open'], 'done'])
+    await decide((await refunds())[0].id, 'paid')
+    await register(bill, 600)
+    expect(await amounts()).toEqual(['400 paid', '600 open'])
+    expect(await invoiceRow(bill)).toMatchObject({ status: 'credited', paid: '2026-12-10' })
+  })
+
+  it('after a partial credit: a customer who paid the rest gets nothing back', async () => {
+    await contract(oldContract, 'terminated')
+    const bill = await invoice(oldContract, 1000)
+    await creditNote(bill, 200)
+    await register(bill, 800)
+    expect([await job(), await amounts()]).toEqual([0, []])
+    await register(bill, 50)
+    expect(await amounts()).toEqual(['50 open'])
+  })
+
+  it('part of a consolidated invoice: credited after the withdrawal, and the credit is paid out in the parts that are paid', async () => {
+    await contract(oldContract, 'active'); await contract(newContract, 'active')
+    const bill = await invoice(oldContract, 1000, { also: newContract })
+    await register(bill, 700)
+    await withdraw(oldContract)
+    expect(await rows(`select description like '%betalat en del av fakturan%' part from public.customer_operation_tasks where task_type = 'invoice_correction_manual'`)).toEqual([{ part: true }])
+    await creditNote(bill, 600)
+    expect(await amounts()).toEqual(['300 open'])
+    await decide((await refunds())[0].id, 'paid')
+    await register(bill, 300)
+    expect(await amounts()).toEqual(['300 paid', '300 open'])
+  })
+
+  it('a reversal counts the open refund again, and warns when the money is already out', async () => {
+    await contract(oldContract, 'active')
+    const bill = await invoice(oldContract, 1000)
+    const wrong = await register(bill, 1000)
+    await withdraw(oldContract)
+    await register(bill, 100, { over: true })
+    expect(await amounts()).toEqual(['1000 open', '100 open'])
+    expect(await reverse(bill, wrong.paymentId)).toMatchObject({ alreadyRefunded: false })
+    expect((await amounts()).filter(a => a.endsWith('open'))).toEqual(['100 open'])
+    const refund = (await refunds()).find(r => r.status === 'open')!
+    await decide(refund.id, 'paid')
+    expect(await reverse(bill, (await payments(bill)).payments[1].id)).toMatchObject({ alreadyRefunded: true })
+    expect(await rows(`select status from public.customer_operation_tasks where task_type = 'invoice_payment_reversed'`)).toEqual([{ status: 'open' }])
+    await register(bill, 1000)
+    expect((await amounts()).filter(a => a.endsWith('open'))).toEqual(['900 open'])
+  })
+
+  it('a deducted credit on an unpaid withdrawn invoice goes back to the customer when the invoice is credited', async () => {
+    await contract(oldContract, 'terminated'); await contract(newContract, 'active')
+    await creditNote(await invoice(oldContract, 1000, { status: 'paid' }), 300)
+    const bill = await invoice(newContract, 1000, { status: 'draft' })
+    await send(bill)
+    expect(await withdraw(newContract)).toBeNull()
+    expect(await checks()).toHaveLength(1)
+    await creditNote(bill, 1000)
+    expect(await amounts()).toEqual(['300 open'])
+    await register(bill, 100)
+    expect(await job()).toBe(0)
+    await decide((await refunds())[0].id, 'paid')
+    await job()
+    expect(await amounts()).toEqual(['300 paid', '100 open'])
   })
 })
 
@@ -392,7 +572,7 @@ const random = (seed: number) => () => {
 
 describe('any chain keeps the customer\'s money', () => {
   // The test's own book: what was invoiced and which contracts are withdrawn. Money moved is read from the system.
-  type Bill = { key: string; amount: number; contracts: string[]; compensation: number; credited: number; state: 'sent' | 'paid' | 'cancelled'; rebilled?: boolean; underlay?: string }
+  type Bill = { key: string; amount: number; contracts: string[]; compensation: number; credited: number; paid: number; state: 'sent' | 'cancelled'; rebilled?: boolean; underlay?: string }
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
   async function chain(seed: number, steps: number) {
@@ -412,7 +592,7 @@ describe('any chain keeps the customer\'s money', () => {
         const compensation = !also && rnd() < 0.3 ? 50 : 0, amount = 100 * (1 + Math.floor(rnd() * 10))
         const key = await invoice(owner, amount, { status: 'draft', also, compensation })
         await send(key)
-        bills.push({ key, amount, contracts: also ? [owner, also] : [owner], compensation, credited: 0, state: 'sent' })
+        bills.push({ key, amount, contracts: also ? [owner, also] : [owner], compensation, credited: 0, paid: 0, state: 'sent' })
         return `faktura ${key.slice(-3)} ${amount}${also ? ' samling' : ''}${compensation ? ' med ersättning 50' : ''}`
       },
       rebill: async () => {
@@ -437,17 +617,35 @@ describe('any chain keeps the customer\'s money', () => {
           where i.id = $1 and m.customer_contract_id = $2 and m.status = 'approved' returning m.id`, [itemOf(key), base.contract])
         await send(key)
         waitingBases.splice(waitingBases.indexOf(base), 1)
-        bills.push({ key, amount: base.amount, contracts: [base.contract], compensation: 50 * lines.length, credited: 0, state: 'sent', underlay: base.underlay })
+        bills.push({ key, amount: base.amount, contracts: [base.contract], compensation: 50 * lines.length, credited: 0, paid: 0, state: 'sent', underlay: base.underlay })
         return `ny faktura ${key.slice(-3)} ${base.amount}`
       },
       pay: async () => {
         const bill = pick(bills.filter(b => b.state === 'sent'))
-        if (!bill || await toPay(bill) === 0) return null
-        await pay(bill.key); bill.state = 'paid'
-        return `betala ${name(bill)}`
+        if (!bill) return null
+        const left = await toPay(bill) - bill.paid
+        if (left <= 0) return null
+        const amount = rnd() < 0.5 ? left : Math.min(left, 50 * (1 + Math.floor(rnd() * 8)))
+        await register(bill.key, amount); bill.paid += amount
+        return `betala ${name(bill)} ${amount}`
+      },
+      overpay: async () => {
+        const bill = pick(bills)
+        if (!bill || rnd() < 0.5) return null
+        const amount = await billPaid(bill) + 25
+        await register(bill.key, amount, { over: true }); bill.paid += amount
+        return `överbetala ${name(bill)} ${amount}`
+      },
+      reverse: async () => {
+        // Money that is already out cannot be counted back; that case has a test of its own.
+        const bill = pick(bills.filter(b => b.paid > 0))
+        if (!bill || (await refunds()).some(r => r.status === 'paid')) return null
+        const entry = pick((await payments(bill.key)).payments.filter(p => !p.reversesId && !p.reversed))!
+        await reverse(bill.key, entry.id); bill.paid -= Number(entry.amountIncVat)
+        return `rätta ${name(bill)} ${entry.amountIncVat}`
       },
       credit: async () => {
-        const bill = pick(bills.filter(b => (b.state === 'sent' || b.state === 'paid') && b.credited < b.amount))
+        const bill = pick(bills.filter(b => b.state === 'sent' && b.credited < b.amount))
         if (!bill) return null
         const left = bill.amount - bill.credited, amount = rnd() < 0.4 ? left : Math.min(left, 50 * (1 + Math.floor(rnd() * 6)))
         await creditNote(bill.key, amount); bill.credited += amount
@@ -456,6 +654,10 @@ describe('any chain keeps the customer\'s money', () => {
       cancelBill: async () => {
         const bill = pick(bills.filter(b => b.state === 'sent' && b.credited === 0 && !b.compensation))
         if (!bill || (bill.contracts.length === 1 && contracts.get(bill.contracts[0]) === 'withdrawn' && await toPay(bill) === 0)) return null
+        if (bill.paid > 0) {
+          expect(await refusal(() => cancelInvoice(bill.key))).toBe('invoice_payment_registered_on_cancelled_invoice')
+          return `makulera ${name(bill)} nekas`
+        }
         await cancelInvoice(bill.key); bill.state = 'cancelled'
         if (bill.underlay) waitingBases.push({ underlay: bill.underlay, contract: bill.contracts[0], amount: bill.amount })
         return `makulera ${name(bill)}`
@@ -505,18 +707,40 @@ describe('any chain keeps the customer\'s money', () => {
     const waitingParts = async () => (await rows<{ left: number }>(`select coalesce(sum(greatest(-n.amount_inc_vat
         + coalesce((select sum(a.amount_inc_vat) from gridex_invoice_groups.single_credit_allocations a where a.credit_note_id = n.id and a.released_at is null), 0)
         - (select sum(r.amount_inc_vat) from public.customer_refunds r where r.source_id = n.id and r.status <> 'cancelled'), 0)), 0)::float "left"
-      from gridex_invoice_groups.single_credit_notes n where exists (select from public.customer_refunds r where r.source_id = n.id and r.source_type = 'credit_note' and r.status = 'open')`))[0].left
+      from gridex_invoice_groups.single_credit_notes n where exists (select from public.customer_refunds r where r.source_id = n.id and r.status = 'open')
+        -- A refund of the whole invoice takes the rest of its credit notes.
+        and not exists (select from public.customer_refunds r where n.original_invoice_id = any (r.invoice_ids) and r.status <> 'cancelled' and not exists (select from gridex_invoice_groups.single_credit_notes o where o.id = r.source_id))`))[0].left
 
-    /** Paid minus what the customer is to stand for, where an unpaid invoice is still to be paid. */
+    /** What is left to pay on the invoice, never below zero. A cancelled one is not to be paid. */
+    const billPaid = async (bill: Bill) => bill.state === 'cancelled' ? 0 : Math.max(await toPay(bill) - bill.paid, 0)
+
+    /**
+     * What the customer is to have. `least`: for the money they have paid. `most`: with the credit on invoices that are still to be paid.
+     * The same when everything is paid. `cash`: what may be paid out at the most.
+     */
     async function entitled() {
-      let total = 0
-      for (const bill of bills.filter(b => b.state !== 'cancelled')) {
-        const owed = await toPay(bill), settled = bill.state === 'paid' || owed === 0
-        const withdrawn = settled && bill.contracts.length === 1 && contracts.get(bill.contracts[0]) === 'withdrawn'
-        total += owed - (withdrawn ? -bill.compensation : bill.amount - bill.credited)
+      const total = { least: 0, most: 0, cash: 0 }
+      // A withdrawn contract is settled as a whole: a credit that was deducted before its invoice was paid counts against the other invoices.
+      const whole = new Map<string, { back: number; used: number }>()
+      for (const bill of bills) {
+        const owed = bill.state === 'cancelled' ? 0 : await toPay(bill), paid = Math.min(bill.paid, owed), over = bill.paid - paid
+        total.least += over; total.most += over; total.cash += over
+        if (bill.state === 'cancelled') continue
+        const taken = bill.amount - owed, settled = paid + taken, withdrawn = bill.contracts.length === 1 && contracts.get(bill.contracts[0]) === 'withdrawn'
+        const { used } = (await rows<{ used: number }>(`select coalesce(sum(coalesce((select -sum(a.amount_inc_vat) from gridex_invoice_groups.single_credit_allocations a where a.credit_note_id = n.id and a.released_at is null), 0)
+          + coalesce((select sum(r.amount_inc_vat) from public.customer_refunds r where r.source_id = n.id and r.status <> 'cancelled'), 0)), 0)::float used from gridex_invoice_groups.single_credit_notes n where n.original_invoice_id = $1`, [bill.key]))[0]
+        const back = withdrawn && (paid > 0 || owed === 0) ? settled + bill.compensation : Math.max(settled - bill.amount + bill.credited, 0)
+        const key = withdrawn ? bill.contracts[0] : bill.key, sofar = whole.get(key) ?? { back: 0, used: 0 }
+        whole.set(key, { back: sofar.back + back, used: sofar.used + used })
+        total.least -= taken
+        total.most += Math.max(bill.credited, back) - taken
+        total.cash += back
       }
+      total.least += sum([...whole.values()].map(w => Math.max(w.back, w.used)))
       // A compensation outside an invoice is the customer's until it is on the next one, or paid out.
-      return total + (await rows<{ left: number }>(`select coalesce(-sum(round(amount_ex_vat * (1 + vat_rate), 2)), 0)::float "left" from gridex_invoice_groups.manual_invoice_lines where status in ('approved', 'refunded')`))[0].left
+      const { lines, out } = (await rows<{ lines: number; out: number }>(`select coalesce(-sum(round(amount_ex_vat * (1 + vat_rate), 2)), 0)::float lines, coalesce(-sum(round(amount_ex_vat * (1 + vat_rate), 2)) filter (where status = 'refunded'), 0)::float out
+        from gridex_invoice_groups.manual_invoice_lines where status in ('approved', 'refunded')`))[0]
+      return { least: total.least + lines, most: total.most + lines, cash: total.cash + out }
     }
 
     async function balanced(noneDeclined = false) {
@@ -526,19 +750,25 @@ describe('any chain keeps the customer\'s money', () => {
       await db.exec('rollback to savepoint probe')
       const all = await refunds()
       const live = sum(all.filter(r => r.status !== 'cancelled').map(r => r.amount)), declined = sum(all.filter(r => r.status === 'cancelled').map(r => r.amount))
-      const expected = await entitled(), context = `seed ${seed}: ${log.join(', ')} -> ska ha ${expected}, återbetalas ${live}, dras av ${deductible}, avbrutet ${declined}`
+      const expected = await entitled(), context = `seed ${seed}: ${log.join(', ')} -> ska ha ${expected.least}-${expected.most}, återbetalas ${live}, dras av ${deductible}, avbrutet ${declined}`
       // One refund at a time for a credit note: a part released meanwhile is paid out when the open one is decided.
       const waiting = await waitingParts() + (await rows<{ left: number }>(`select coalesce(-sum(round(amount_ex_vat * (1 + vat_rate), 2)), 0)::float "left" from gridex_invoice_groups.manual_invoice_lines where status = 'approved'`))[0].left
       // Money may only wait for an invoice that can come.
       const comes = [...contracts.values()].includes('active') || waitingBases.some(b => contracts.get(b.contract) !== 'withdrawn')
-      if (!comes && declined === 0) expect(deductible + waiting - await waitingParts(), `${context}: väntar på en faktura som inte kommer`).toBe(0)
-      expect(live + deductible + waiting, `${context}: för mycket`).toBeLessThanOrEqual(expected)
+      if (!comes && declined === 0) expect(deductible + waiting - await waitingParts(), `${context}: väntar på en faktura som inte kommer`).toBeLessThanOrEqual(expected.most - expected.least)
+      expect(live + deductible + waiting, `${context}: för mycket`).toBeLessThanOrEqual(expected.most)
+      expect(live, `${context}: mer än kunden har betalat`).toBeLessThanOrEqual(expected.cash)
       // What staff declined is theirs to decide; nothing else may be missing.
-      expect(live + deductible + waiting + (noneDeclined ? 0 : declined), `${context}: borttappat`).toBeGreaterThanOrEqual(expected)
+      expect(live + deductible + waiting + (noneDeclined ? 0 : declined), `${context}: borttappat`).toBeGreaterThanOrEqual(expected.least)
+      // Nobody has said whether a withdrawn invoice is paid: then staff have been asked, once.
+      for (const bill of bills.filter(b => b.state === 'sent' && b.contracts.some(k => contracts.get(k) === 'withdrawn'))) {
+        const asked = (await rows(`select from public.customer_operation_tasks where task_type = 'invoice_payment_check' and metadata->>'sourceId' = $1`, [bill.key])).length
+        if (!(await payments(bill.key)).known) expect(asked, `${context}: ingen kontroll av ${name(bill)}`).toBe(1)
+      }
     }
 
     for (let step = 0; step < steps; step++) {
-      const weights = ['bill', 'bill', 'bill', 'pay', 'pay', 'pay', 'credit', 'credit', 'credit', 'cancelBill', 'cancelBill', 'rebill', 'rebill', 'rebill', 'billAgain', 'billAgain', 'withdraw', 'change', 'payOut', 'payOut', 'decline', 'reopen']
+      const weights = ['bill', 'bill', 'bill', 'pay', 'pay', 'pay', 'pay', 'overpay', 'reverse', 'credit', 'credit', 'credit', 'cancelBill', 'cancelBill', 'rebill', 'rebill', 'rebill', 'billAgain', 'billAgain', 'withdraw', 'change', 'payOut', 'payOut', 'decline', 'reopen']
       const done = await actions[pick(weights)!]()
       if (!done) continue
       log.push(done)
@@ -546,6 +776,17 @@ describe('any chain keeps the customer\'s money', () => {
       await job()
       expect(await job(), `seed ${seed}: ${log.join(', ')} -> jobbet är inte färdigt`).toBe(0)
       await balanced()
+    }
+    // Every other chain ends with all invoices paid: then the two limits are the same amount.
+    if (seed % 2 === 0) {
+      for (const bill of bills.filter(b => b.state === 'sent')) {
+        const left = await billPaid(bill)
+        if (left > 0) { await register(bill.key, left); bill.paid += left }
+      }
+      await job()
+      log.push('betala allt')
+      const all = await entitled()
+      expect(all.most).toBeCloseTo(all.least, 2)
     }
     // Every cancelled refund is opened again: then all the money is accounted for without what staff declined.
     for (const refund of (await refunds()).filter(r => r.status === 'cancelled')) await openAgain(refund.id)
@@ -575,6 +816,6 @@ describe('any chain keeps the customer\'s money', () => {
       // Each chain is a transaction of its own; one for all of them runs out of memory.
       await db.exec('rollback; begin')
     }
-    expect([...used].sort()).toEqual(['avbryt', 'avsluta', 'betala', 'byt', 'faktura', 'fakturera', 'kreditera', 'makulera', 'ny', 'ångra', 'öppna'])
-  }, 600000)
+    expect([...used].sort()).toEqual(['avbryt', 'avsluta', 'betala', 'byt', 'faktura', 'fakturera', 'kreditera', 'makulera', 'ny', 'rätta', 'ångra', 'öppna', 'överbetala'])
+  }, 1500000)
 })
