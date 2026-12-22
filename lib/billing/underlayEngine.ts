@@ -21,7 +21,7 @@ import { meteringResolutionForContract } from "@/lib/metering/contractMeteringRe
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
-import { heldUnderlayScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
+import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
 import {
   addDays,
@@ -1323,9 +1323,7 @@ async function generateBillingUnderlaysOnce(
           );
         }
 
-        if (canonicalContractDirection === "production" && energyDirection !== "production") {
-          warnings.push("energy_direction_mismatch: Avtalet avser produktion men mätvärdena är sparade som förbrukning. Kontrollera mätpunktens riktning.");
-        }
+        warnings.push(...directionMismatchWarnings(canonicalContractDirection, energyDirection));
 
         const totalKwh = sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
         // A complete consumption period can still incur contracted fixed fees at 0 kWh.
@@ -1740,9 +1738,7 @@ async function generateBillingUnderlaysOnce(
       // kräver rättelse eller riktningen är okänd. Bara den mätpunkten hålls för granskning; resten
       // av bolagets batch skickas om.
       const held = heldUnderlayScope(error, input.companyId);
-      const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => held !== null &&
-        underlay.metering_point_id === held.meteringPointId &&
-        (held.energyDirection === null || underlay.energy_direction === held.energyDirection);
+      const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => inHeldScope(held, underlay);
       if (held && eligibleStores.some(overlaps)) {
         heldPoints.push(held);
         for (const { result } of eligibleStores.filter(overlaps)) {

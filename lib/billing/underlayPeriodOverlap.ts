@@ -67,3 +67,15 @@ export function heldUnderlayScope(error: unknown, companyId: string): HeldUnderl
 export function underlayWriteError(error: unknown): unknown {
   return isUnderlayPeriodOverlap(error) ? new Error(UNDERLAY_PERIOD_OVERLAP, { cause: error }) : error
 }
+
+/** Hör underlaget till den mätpunkt och riktning som databasen nekade? */
+export function inHeldScope(held: HeldUnderlayPoint | null, underlay: Record<string, unknown>): boolean {
+  return held !== null && underlay.metering_point_id === held.meteringPointId &&
+    (held.energyDirection === null || underlay.energy_direction === held.energyDirection)
+}
+
+/** Varning när avtalet avser produktion men mätvärdena är sparade i en annan riktning. */
+export function directionMismatchWarnings(contractDirection: string | null | undefined, energyDirection: string | null | undefined): string[] {
+  return contractDirection === 'production' && energyDirection !== 'production'
+    ? ['energy_direction_mismatch: Avtalet avser produktion men mätvärdena är sparade som förbrukning. Kontrollera mätpunktens riktning.'] : []
+}
