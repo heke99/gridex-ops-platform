@@ -48,7 +48,8 @@ function query(table: string, inTurn: <T>(run: () => Promise<T>) => Promise<T>) 
   const add = (sql: string, ...values: unknown[]) => { where.push(sql.replace(/\?/g, () => { params.push(values.shift()); return `$${params.length}` })) }
   const run = () => inTurn(async () => !(await rows('select to_regclass($1) as t', [`public.${table}`]))[0].t ? [] : (await rows<{ row: Row }>(`select to_jsonb(t) as row from public.${table} t ${where.length ? `where ${where.join(' and ')}` : ''} ${order.length ? `order by ${order.join(',')}` : ''} ${limit} ${offset}`, params)).map(({ row }) => row))
   const chain: Record<string, unknown> = {}
-  chain.select = () => chain
+  const aliases: Array<[string, string]> = []
+  chain.select = (columns = '') => { aliases.push(...[...columns.matchAll(/(\w+):payload->>(\w+)/g)].map(([, alias, key]): [string, string] => [alias, key])); return chain }
   chain.order = (name: string, options?: { ascending?: boolean; nullsFirst?: boolean }) => { order = [...order, `${column(name)} ${options?.ascending === false ? 'desc' : 'asc'} ${options?.nullsFirst ? 'nulls first' : ''}`]; return chain }
   chain.limit = (n: number) => { limit = `limit ${n}`; return chain }
   chain.range = (from: number, to: number) => { limit = `limit ${to - from + 1}`; offset = `offset ${from}`; return chain }
@@ -63,7 +64,7 @@ function query(table: string, inTurn: <T>(run: () => Promise<T>) => Promise<T>) 
   }
   chain.maybeSingle = async () => ({ data: (await run())[0] ?? null, error: null })
   chain.single = chain.maybeSingle
-  chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => run().then(data => ({ data, error: null })).then(resolve, reject)
+  chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => run().then(data => ({ data: aliases.length ? data.map(row => ({ ...row, ...Object.fromEntries(aliases.map(([alias, key]) => [alias, (row.payload as Row | null)?.[key] ?? null])) })) : data, error: null })).then(resolve, reject)
   return chain
 }
 
@@ -273,6 +274,14 @@ describe('what staff see and approve', () => {
     expect(await rows('select 1 from gridex_consumption_estimates.approvals')).toEqual([])
     expect(await approveEstimatedInvoice({ ...scope, shown: sha, reason })).toEqual({ kind: 'ready', underlays: 1 })
     expect((await listEstimateCandidates(A)).map(row => row.month)).toEqual([monthOf(-3), monthOf(-2)])
+  }, 60_000)
+
+  it('counts a rebill as the month it bills, not the month it is stored in', async () => {
+    const underlay = (payload: Row) => fixture(() => insert('public.billing_underlays', { id: id(200), company_id: A, customer_id: customer, metering_point_id: point, contract_id: contract,
+      underlay_year: Number(MONTH.slice(0, 4)), underlay_month: Number(MONTH.slice(5)), billing_period_start: `${monthOf(-3)}-01`, billing_period_end: `${monthOf(-2)}-01`, status: 'validated', readiness_status: 'ready',
+      energy_direction: 'consumption', settlement_type: 'invoice', total_kwh: 1, currency: 'SEK', payload, pricing_snapshot: {}, created_at: now.toISOString(), updated_at: now.toISOString() }))
+    await underlay({ rebill_of: id(1), rebilled_month: monthOf(-3) })
+    expect((await listEstimateCandidates(A)).map(row => row.month)).toEqual([monthOf(-2), MONTH])
   }, 60_000)
 
   it('offers the last month of an ended delivery when the final invoice is due', async () => {

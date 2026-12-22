@@ -3,11 +3,14 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import { loadInvoiceFile, parseInvoiceFileFormat, renderInvoiceFile, rowsSha256 } from '@/lib/billing/invoiceFileExport'
 import { InvalidInvoiceFileArtifactError, loadInvoiceFileArtifact } from '@/lib/billing/invoiceFileArtifactRead'
+import { readInvoiceFileOutcomes } from '@/lib/billing/invoiceFileOutcome'
 import { checkInvoiceFileBeforeHandoff, type InvoiceFileHandoff } from '@/lib/billing/invoiceFileRestriction'
 import { normalizeNordfinClientId } from '@/lib/billing/providers/registry'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 
 export const dynamic = 'force-dynamic'
+
+const rejectedFile = () => new NextResponse('Filen är markerad som avvisad och lämnas inte ut igen. Skapa en ny fakturafil.', { status: 409, headers: { 'cache-control': 'no-store' } })
 
 type RouteProps = {
   params: Promise<{ id: string }>
@@ -50,6 +53,8 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       return new NextResponse('Fakturafilen får inte längre lämnas ut.', { status: 410, headers: { 'cache-control':'no-store' } })
     }
     const invalid = error instanceof InvalidInvoiceFileArtifactError
+    // The invoices of a rejected file are free for a new one, so its archive no longer verifies.
+    if (invalid && await readInvoiceFileOutcomes(scope.companyId, [file.id]).then(found => found.get(file.id)?.outcome === 'rejected', () => false)) return rejectedFile()
     return new NextResponse(
       invalid ? 'Fakturafilens sparade innehåll kunde inte verifieras.' : 'Fakturafilen kan inte hämtas just nu.',
       { status: invalid ? 409 : 503, headers: { 'cache-control': 'no-store' } },
@@ -75,7 +80,10 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   let handoff: InvoiceFileHandoff
   try {
     handoff = await checkInvoiceFileBeforeHandoff({ companyId: scope.companyId, fileId: file.id, actorUserId: admin.userId })
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'invoice_file_rejected') {
+      return rejectedFile()
+    }
     return new NextResponse('Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Filen lämnas inte ut.', {
       status: 503, headers: { 'cache-control': 'no-store' },
     })

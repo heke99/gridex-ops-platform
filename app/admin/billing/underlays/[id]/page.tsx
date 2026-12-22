@@ -34,7 +34,7 @@ export default async function BillingUnderlayDetailPage({ params, searchParams }
   try {
     const result = await readBillingPage('billing_underlays', companyId, { equals: { id }, pageSize: 1, order: [{ column: 'id' }] })
     underlay = result.rows[0] ?? null
-    if (underlay) {
+    if (underlay && companyId) {
       try {
         replaced = (await readRebilledUnderlayIds(companyId, [id])).has(id)
         canRecalculate = !replaced && underlay.status === 'validated' && underlay.energy_direction === 'consumption' && underlay.settlement_type === 'invoice' &&

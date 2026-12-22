@@ -100,7 +100,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
   const pendingFilePath = !fileExport && !reservation && invoice.status === 'draft' &&
     detail.lifecycleStage === 'approved' && detail.item.status === 'pending' && isFileProvider(detail.item.provider)
   const pendingFileLabel = detail.reservationReadFailed ? 'Fakturavägen behöver kontrolleras' : 'Väntar på fakturafil'
-  const fileReceipt = detail.lifecycleStage === 'file_created' && fileExport?.id &&
+  const fileReceipt = (detail.lifecycleStage === 'file_created' || detail.lifecycleStage === 'dispatched') && fileExport?.id &&
     hasInvoiceFileDownloadPermission(admin.permissions)
     ? new URLSearchParams({ ...(billingMonth ? { month: billingMonth } : {}), file: fileExport.id })
     : null

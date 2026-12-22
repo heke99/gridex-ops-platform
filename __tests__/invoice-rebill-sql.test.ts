@@ -80,7 +80,7 @@ const CREDITS = ['20261222282000_capway_credit_note_deduction_on_next_invoice.sq
   '20261222890400_single_credit_note_preview_and_read.sql', '20261222890500_credit_guards_run_as_owner.sql', '20261222890700_group_invoice_credit_notes.sql']
 // The supply contract change and the takeover of a facility, which the last two build on.
 const LATER = ['20261222980000_supply_contract_change.sql', '20261222995100_customer_refunds.sql', '20261222995200_credit_follows_customer_to_next_invoice.sql', '20261222995300_contract_without_metering_point_follows_site.sql', '20261222990100_facility_takeover_after_previous_customer.sql',
-  '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql',
+  '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql', '20261222998600_invoice_file_delivery_issues_invoices.sql',
   '20261222999100_invoice_rebill_after_full_credit.sql']
 
 beforeAll(async () => {
@@ -196,6 +196,46 @@ const lowerPrice = () => fixture(async () => {
   await db.query(`update public.contract_price_snapshots set valid_to = ($1||'-01')::date - 1`, [MONTH])
   await insert('public.contract_price_snapshots', { ...(await rows<{ row: Row }>('select to_jsonb(s) as row from public.contract_price_snapshots s where id=$1', [snapshot]))[0].row, id: id(60), valid_from: `${MONTH}-01`, valid_to: null,
     snapshot_json: lower, base_price_components_snapshot: lower.base_price_components_snapshot })
+})
+
+describe('a portfolio contract', () => {
+  const portfolio = id(70), settlement = id(71)
+  it('is invoiced again with the settled price of the delivery month', async () => {
+    const method = { portfolio_method: { pricing_model: 'portfolio_monthly_settlement', portfolio_id: portfolio } }
+    const change = (json: Row, base: Row[], type: string, model: string) => fixture(async () => {
+      await db.query(`update public.price_plan_versions set snapshot_json=$2::jsonb where id=$1`, [version, JSON.stringify(json)])
+      await db.query(`update public.contract_price_snapshots set snapshot_json=$2::jsonb, base_price_components_snapshot=$3::jsonb, pricing_model=$4 where id=$1`, [snapshot, JSON.stringify(json), JSON.stringify(base), model])
+      await db.query(`update public.customer_contracts set contract_type=$2 where id=$1`, [contract, type])
+    })
+    const [{ j: fixed }] = await rows<{ j: Row & { base_price_components_snapshot: Row[] } }>('select snapshot_json j from public.contract_price_snapshots where id=$1', [snapshot])
+    const base = [{ source_type: 'portfolio', label: 'Portföljpris', weight_percent: 100, price_area: 'SE3' }]
+    await change({ ...fixed, ...method, pricing_model: 'portfolio', contract_type: 'portfolio', fixed_price_ore_per_kwh: null, base_price_components_snapshot: base }, base, 'portfolio', 'portfolio')
+    try {
+      await fixture(async () => {
+        await db.query(`insert into auth.users(id) values ($1) on conflict do nothing`, [staff])
+        await insert('public.portfolios', { id: portfolio, company_id: A, code: 'P1', name: 'Portfölj', status: 'active', metadata: {}, created_at: now.toISOString(), updated_at: now.toISOString() })
+        await insert('public.portfolio_monthly_settlements', { id: settlement, company_id: A, portfolio_id: portfolio, price_area_code: 'SE3', delivery_month: `${MONTH}-01`, price_plan_version_id: version, revision_no: 1, is_current: true, status: 'locked', source: 'manual',
+          hedging_result_sek: 0, balancing_cost_sek: 0, other_allowed_cost_sek: 0, portfolio_price_ore_per_kwh: 80, vat_included: false, management_fee_ore_per_kwh: 0, calculation_base: 'portfolio_cost', vat_rate: 0.25, currency: 'SEK', settlement_timing: 'after_month_close',
+          calculation_snapshot: {}, calculation_snapshot_sha256: 'a'.repeat(64), created_by: staff, locked_by: staff, locked_at: now.toISOString(), created_at: now.toISOString(), updated_at: now.toISOString() })
+      })
+      const { underlay, priced } = await billedMonth()
+      const energy = (result: typeof priced) => result.lines.find(line => /portfölj/i.test(line.description))
+      expect(energy(priced)).toMatchObject({ unitPriceExVat: 0.8 })
+      await invoiced(underlay.id, priced, false)
+      await credit()
+      await rebill()
+      const next = (await underlays()).find(row => row.id !== underlay.id)!
+      expect(next).toMatchObject({ underlay_year: Number(CURRENT.slice(0, 4)), underlay_month: Number(CURRENT.slice(5)), payload: { rebilled_month: MONTH } })
+      const again = await price(next.id)
+      expect(again).toMatchObject({ status: 'success', errors: [] })
+      expect(energy(again)).toMatchObject({ unitPriceExVat: 0.8 })
+      expect(again.totalIncVat).toBe(priced.totalIncVat)
+      await lock(again.pricingRunId!)
+      expect(await rows('select status from public.pricing_runs where id=$1', [again.pricingRunId])).toEqual([{ status: 'locked' }])
+      // The unused command that would write the settlement on a basis refuses every generated basis, an ordinary one too.
+      await expect(rpc('gridex_bind_locked_portfolio_settlement_to_underlay', { p_company_id: A, p_billing_underlay_id: underlay.id, p_portfolio_monthly_settlement_id: settlement, p_actor_user_id: staff, p_idempotency_key: 'bind-ordinary' })).rejects.toThrow('billing_source_finalized_underlay_immutable')
+    } finally { await change(fixed, fixed.base_price_components_snapshot, 'fixed', 'fixed'); await fixture(() => db.exec('delete from public.portfolio_monthly_settlements; delete from public.portfolios')) }
+  }, 60_000)
 })
 
 describe('a fully credited invoice is invoiced again', () => {
