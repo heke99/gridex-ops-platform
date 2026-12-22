@@ -67,7 +67,7 @@ describe('AVT-015/016/037: the agreement PDF prints the term from one source', (
   it('prints a binding without renewal as a fixed term in months, for another company', async () => {
     const text = pdfLines(await renderAgreementPdfBuffer(companyB)).join(' ')
     expect(text).toContain('Uppsägningstid: 1 månad')
-    expect(text).toContain('Avtalet gäller i 24 månader räknat från leveransstart.')
+    expect(text).toContain('Avtalet är tecknat för 24 månader räknat från leveransstart.')
     expect(text).not.toContain('Alfa')
   })
 
@@ -83,7 +83,7 @@ describe('AVT-015/016/037: the agreement PDF prints the term from one source', (
     expect(contractBillingEndText({ bindingMonths: 1, startsOn: '2027-01-31', automaticRenewal: true })[0])
       .toContain('med 1 månad bindningstid räknat från leveransstart (till och med 27 februari 2027).')
     expect(contractBillingEndText({ bindingMonths: 12, startsOn: '2027-03-15', automaticRenewal: false })[0])
-      .toContain('Avtalet gäller i 12 månader räknat från leveransstart, till och med 15 mars 2028.')
+      .toContain('Avtalet är tecknat för 12 månader räknat från leveransstart, till och med 14 mars 2028.')
   })
 })
 

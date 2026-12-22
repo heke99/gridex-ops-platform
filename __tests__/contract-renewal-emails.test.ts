@@ -19,6 +19,7 @@ import {
   CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE,
   CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES,
   PREVIOUS_CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE,
+  PREVIOUS_CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES,
 } from '@/lib/email/contractRenewalEmails'
 
 type Row = Record<string, unknown>
@@ -28,6 +29,7 @@ const FACTS = ['term_end_date', 'contract_form_text', 'binding_text', 'after_ter
   'termination_text', 'customer_service_contact'] as const
 const read = (name: string) => fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', name), 'utf8')
 const SEED = read('20261222791000_seed_contract_renewal_mail_templates.sql')
+const NEW_TEXTS = read('20261222881000_contract_renewal_mail_templates_price_reason_summary.sql')
 const VIEW_BEFORE = [read('20261222370000_legal_mail_platform_sender_readiness.sql'), read('20261222710000_email_readiness_contract_delivery_mails.sql'),
   read('20261222761000_email_readiness_contract_copy_mail.sql')]
 const VIEW = read('20261222792000_email_readiness_contract_renewal_mails.sql')
@@ -67,7 +69,7 @@ describe('the renewal and end notice registry', () => {
       }
       expect(rendered.text, key).toContain('1 mars 2027')
       expect(rendered.text, key).toContain('e-post support@example.invalid')
-      if (key !== 'contract.term_end_reminder') expect(rendered.text, key).toContain('Moms (25 %) tillkommer')
+      if (key !== 'contract.term_end_reminder') expect(rendered.text, key).toContain('Priserna anges inklusive moms (25 %)')
     }
   })
 
@@ -102,8 +104,21 @@ describe('the renewal and end notice registry', () => {
   })
 })
 
+describe('N11/N14: the notice of a new price reads as one', () => {
+  it('has its own sections for the price, the right to terminate, doing nothing and the summary, one item per line', () => {
+    const rendered = renderEmailTemplate(asTemplate(defaultTemplate('contract.renewal_information')),
+      sampleEmailVariablesForEvent('contract.renewal_information'), { eventKey: 'contract.renewal_information' })
+    const order = ['Pris och villkor efter bindningstiden', 'Din rätt att säga upp avtalet', 'Om du inte gör något', 'Avtalssammanfattning']
+    const at = order.map((heading) => rendered.html.indexOf(`<h3>${heading}</h3>`))
+    expect(at.every((position, index) => position > (at[index - 1] ?? -1))).toBe(true)
+    expect(rendered.html).toContain('<p style="white-space:pre-line">Elavtal: ')
+    expect(rendered.text).toMatch(/AVTALSSAMMANFATTNING\nElavtal: .*\nElhandlare: /)
+  })
+})
+
 describe('migration 20261222791000 seeds the renewal templates and moves the earlier end_information default', () => {
   let db: PGlite
+  let seeded: Row[] = []
   const templates = async (companyId: string, key: string) => (await db.query<Row>(
     `select template_key, name, subject, body_html, body_text, language, is_active from company_email_templates
       where company_id = $1 and template_key = $2`, [companyId, key])).rows
@@ -130,13 +145,22 @@ describe('migration 20261222791000 seeds the renewal templates and moves the ear
     await db.query(`insert into company_email_templates (company_id, template_key, name, subject, body_html, body_text)
       values ($1, 'contract.end_information', $2, 'B egen rad', $3, $4)`, [B, earlier.name, earlier.body_html, earlier.body_text])
     await db.exec(SEED)
+    // B keeps the seeded information text; its confirmation is edited after the seed.
+    await db.query(`update company_email_templates set subject = 'B egen bekräftelse' where company_id = $1 and template_key = 'contract.renewal_confirmation'`, [B])
+    seeded = [...await templates(B, 'contract.renewal_information'), ...await templates(B, 'contract.renewal_confirmation')]
+    await db.exec(NEW_TEXTS)
+    await db.exec(NEW_TEXTS)
   }, 60_000)
   afterAll(async () => { await db?.close() })
 
   it('gives B the three defaults exactly, active and in Swedish, with enabled rules', async () => {
-    for (const row of CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES) {
-      expect(await templates(B, row.template_key)).toEqual([{ ...row, language: 'sv', is_active: true }])
-    }
+    const [information, reminder] = CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES
+    const [seededInformation, seededConfirmation] = PREVIOUS_CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES
+    expect(seeded).toEqual([{ ...seededInformation, language: 'sv', is_active: true },
+      { ...seededConfirmation, subject: 'B egen bekräftelse', language: 'sv', is_active: true }])
+    // 20261222881000: the unchanged default gets the new text; the edited confirmation is untouched.
+    for (const row of [information, reminder]) expect(await templates(B, row.template_key)).toEqual([{ ...row, language: 'sv', is_active: true }])
+    expect(await templates(B, 'contract.renewal_confirmation')).toEqual([seeded[1]])
     expect(await rules(B)).toEqual(NEW_KEYS.map((key) => ({ event_key: key, enabled: true })).sort((x, y) => x.event_key.localeCompare(y.event_key)))
   })
 

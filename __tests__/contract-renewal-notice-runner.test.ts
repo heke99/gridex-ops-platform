@@ -4,6 +4,9 @@
 // skipped reminder. A held notice stays due and is retried, never sent from the platform sender.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('server-only', () => ({}))
+
+
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/email/withdrawalLateNotice', () => ({ readCustomerServiceContact: vi.fn() }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: vi.fn() }))
@@ -16,7 +19,7 @@ import {
 } from '@/lib/contract-renewals/runner'
 import { CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/contractRenewalEmails'
 import type { ContractNoticeKind, DueContractNotice } from '@/lib/contract-renewals/types'
-import { CONTACT, FOLLOW_ON, dueRow } from './helpers/contractRenewalFixtures'
+import { CONTACT, FOLLOW_ON, dueRow, noticeAgreement } from './helpers/contractRenewalFixtures'
 
 const COMPANY_B = '00000000-0000-4000-8000-0000000000b1'
 const TODAY = '2026-12-16'
@@ -29,7 +32,8 @@ function lockedDecision(overrides: Partial<Decision> = {}): Decision {
   return { id: 'decision-1', company_id: dueRow().company_id, customer_id: dueRow().customer_id, contract_id: dueRow().contract_id,
     effective_on: '2027-03-01', price_area: 'SE3', status: 'locked', choice: 'new_prices', decided_by: 'company',
     fixed_price_ore_per_kwh: '99.5000', monthly_fee_sek: '39.00', price_option_id: null, product_name: null, choice_due_by: '2026-12-15',
-    lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null, successor_snapshot_id: 'snapshot-2', locked_on: '2026-12-16', ...overrides }
+    lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null, successor_snapshot_id: 'snapshot-2', locked_on: '2026-12-16',
+    price_change_reason: 'Våra inköpskostnader för el har ökat.', spot_markup_ore_per_kwh: null, variable_terms: null, continued_snapshot_id: null, ...overrides }
 }
 
 function deps(rows: DueContractNotice[], options: { verified?: Record<string, boolean>; send?: ContractRenewalRunnerDeps['sendNotice'];
@@ -60,6 +64,7 @@ function deps(rows: DueContractNotice[], options: { verified?: Record<string, bo
     closeTask: vi.fn(async (companyId: string, taskId: string) => { closed.push([companyId, taskId]) }),
     recordLegalEvent: vi.fn(async () => 'legal-1'),
     loadRenewalPrice: vi.fn(async () => options.decision ?? null),
+    loadAgreement: vi.fn(async (row) => noticeAgreement(row as DueContractNotice)),
   }
   return { d, recorded, tasks, closed, sent }
 }
@@ -106,10 +111,11 @@ describe('runner: send, hold, task or skip', () => {
     const { d, sent, recorded } = deps([dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision: lockedDecision() })
     expect(await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)).toMatchObject({ sent: 1 })
     expect(d.loadRenewalPrice).toHaveBeenCalledWith(dueRow().company_id, dueRow().contract_id)
-    expect(sent[0].variables.price_after_term).toBe('Fast elpris: fast elpris 99,5 öre/kWh; månadsavgift 39 kr/mån. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+    expect(sent[0].variables.price_after_term).toBe('Fast elpris: fast elpris 124,375 öre/kWh inkl. moms; månadsavgift 48,75 kr/mån inkl. moms. '
+      + 'Priserna anges inklusive moms (25 %). Skäl till prisändringen: Våra inköpskostnader för el har ökat.')
     expect(sent[0].variables.after_term_text).toContain('Det tidigare fasta priset gäller inte efter bindningstiden')
     expect(sent[0].variables.after_term_text).not.toContain('Rörligt månadspris')
-    expect(sent[0].variables.terms_summary_text).toContain('Pris efter bindningstiden: Fast elpris: fast elpris 99,5 öre/kWh')
+    expect(sent[0].variables.terms_summary_text).toContain('Pris efter bindningstiden: Fast elpris: fast elpris 124,375 öre/kWh inkl. moms')
     expect(recorded[0]).toMatchObject({ status: 'sent', details: expect.objectContaining({ price_model: 'renewal_price',
       renewal_price: { fixed_price_ore_per_kwh: 99.5, monthly_fee_sek: 39 } }) })
     // A notice that did not go out has stated nothing.
@@ -122,7 +128,7 @@ describe('runner: send, hold, task or skip', () => {
   it('runs the price step before the notices and counts its failures', async () => {
     const order: string[] = []
     const { d } = deps([dueRow()])
-    d.runPriceStep = vi.fn(async () => { order.push('prices'); return { scanned: 2, reminded: 1, locked: 0, blocked: 0, cancelled: 0, failed: 1 } })
+    d.runPriceStep = vi.fn(async () => { order.push('prices'); return { scanned: 2, reminded: 1, locked: 0, blocked: 0, cancelled: 0, failed: 1, oldPriceContinued: 0, oldPriceReview: 0 } })
     d.listDue = vi.fn(async () => { order.push('notices'); return [dueRow()] })
     const result = await runContractRenewalNotices({ today: TODAY, limit: 50 }, d)
     expect(order).toEqual(['prices', 'notices'])
@@ -176,7 +182,7 @@ describe('runner: send, hold, task or skip', () => {
     const { d, sent } = deps([dueRow({ kind: 'renewal_confirmation', due_by: '2027-03-31', contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON })], { decision })
     expect(await runContractRenewalNotices({ today: '2027-03-01', limit: 50 }, d)).toMatchObject({ sent: 1 })
     expect(sent[0].variables.after_term_text).toBe('Avtalet gäller nu tills vidare som Fast pris tills vidare med det nya priset, utan ny bindningstid.')
-    expect(sent[0].variables.price_after_term).toContain('Fast pris tills vidare: fast elpris 95 öre/kWh.')
+    expect(sent[0].variables.price_after_term).toContain('Fast pris tills vidare: fast elpris 118,75 öre/kWh inkl. moms; ingen månadsavgift.')
   })
 
   it('isolates companies and failures: each company gets its own contact and sender, one failure does not stop the rest', async () => {

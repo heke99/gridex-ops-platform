@@ -132,6 +132,9 @@ function termText(term: ContractTerm, confirmedStart: boolean): string {
 }
 
 function renewalText(term: ContractTerm, fixedPrice: boolean): string {
+  if (term.kind === 'fixed_term_months' && fixedPrice) {
+    return 'Avtalet får ingen ny bindningstid. Fortsätter leveransen efter avtalstiden gäller det som avtalsvillkoren säger om priset därefter. Du får information innan avtalstiden går ut.'
+  }
   if (term.kind !== 'open_ended') return 'Avtalet förlängs inte automatiskt. Du får information innan det löper ut.'
   if (!term.bindingMonths) return 'Avtalet löper tills vidare och behöver inte förlängas.'
   return fixedPrice

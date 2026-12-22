@@ -71,7 +71,7 @@ export const CONTRACT_DOCUMENT_CONDITIONS: Readonly<Record<ContractDocumentCondi
   tidsbestamt: 'Avtalet är tidsbestämt, eller ett avtal med fast pris som har en bindningstid: avtal.bindning_manader har ett värde.',
   tillsvidare: 'Avtalet gäller tills vidare: avtal.bindning_manader saknar värde.',
   loper_vidare: 'Avtalet har inget slutdatum: det gäller tills vidare, med eller utan bindningstid, och fortsätter efter en bindningstid.',
-  upphor_vid_slutdatum: 'Avtalet upphör på avtal.slutdatum och förlängs inte automatiskt.',
+  upphor_vid_slutdatum: 'Avtalet är tecknat till och med avtal.slutdatum och förlängs inte automatiskt. Avsnittet säger också vad som gäller om leveransen fortsätter.',
   kampanj: 'Avtalet har en kampanj eller rabatt: pris.kampanj har ett värde.',
   angerratt: 'Kunden har ångerrätt: en privatperson, eller ett företag som är en enskild firma (enskild näringsidkare).',
   enskild_firma: 'Kunden är ett företag vars organisationsnummer är ägarens personnummer (enskild firma).',

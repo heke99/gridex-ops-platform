@@ -11,17 +11,21 @@
 //      only area product); without one the decision is blocked and a blocking operator task is
 //      raised (billing of the period after the binding end stays held by the billing engine's
 //      fixed_price_binding_ended rule until a price is locked). A blocked decision is retried
-//      every day, so a product published later or a company choice resolves it, until 60 days
-//      before the binding end. After that, or when the customer notice was sent without the
-//      price, no price can be locked: the task says so and nothing changes for the customer.
+//      every day, so a product published later or a company choice resolves it, until the last
+//      notice day (noticeDeadline.ts). After that, or when the customer notice was sent without
+//      the price, no price can be locked: the task says so and nothing changes for the customer.
+// 3. F2: from the binding end, the old price continues for a customer who was not told in time,
+//    when the signed contract text says so (gridex_continue_contract_old_price_v1). Older contract
+//    text stays held for staff.
 // Each contract is isolated: one failure never stops the rest.
 import { createHash } from 'node:crypto'
 import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { stockholmDayEndUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { swedishLongDate } from './facts'
+import { RENEWAL_NOTICE_RULE } from './noticeDeadline'
 import { isRenewalPriceNoticeBlock, RENEWAL_PRICE_BLOCKED_LABELS, renewalPriceAction, type RenewalPriceDecision, type RenewalPriceWorkRow } from './renewalPrice'
-import { cancelStaleRenewalPriceDecisions, listRenewalPriceWork, lockRenewalPrice, openRenewalPriceDecision } from './renewalPriceDb'
+import { cancelStaleRenewalPriceDecisions, continueOldPrice, listOldPriceWork, listRenewalPriceWork, lockRenewalPrice, openRenewalPriceDecision } from './renewalPriceDb'
 
 export const RENEWAL_PRICE_TASK_TYPE = 'contract_renewal_price_choice'
 export const RENEWAL_PRICE_BLOCKED_TASK_TYPE = 'contract_renewal_price_blocked'
@@ -45,30 +49,38 @@ function contractLabel(row: Pick<RenewalPriceWorkRow, 'contract_name' | 'contrac
   return `${row.customer_name ?? 'Kund'}, ${row.contract_name ?? 'Elavtal'}${number ? ` (${number})` : ''}`
 }
 
+/** What applies when the customer was not told a new price in time. */
+export const OLD_PRICE_RULE = 'Får kunden inte beskedet i tid gäller inget nytt pris. Säger avtalet kunden signerade att det tidigare priset ' +
+  'då fortsätter, fortsätter det automatiskt från bindningstidens slut. Annars hålls faktureringen från den dagen tills ansvarig på bolaget har beslutat vad som ska gälla.'
+
 /** The company's notice: what happens at the binding end, the two choices, the deadline and the default. */
 export function renewalPriceTaskDescription(kind: RenewalPriceTaskKind, row: RenewalPriceWorkRow,
   blockedReason?: RenewalPriceDecision['blocked_reason']): string {
   const end = swedishLongDate(row.effective_on)
+  const mixed = row.contract_type === 'mixed'
   const lines = kind === 'choice'
     ? [
-      `Bindningstiden för det fasta priset i ${contractLabel(row)} löper ut ${swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}. Avtalet förlängs, men det gamla fasta priset får inte fortsätta.`,
-      `Välj senast ${swedishLongDate(row.choice_due_by)} på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}):`,
-      `(a) nya priser som avtalet automatiskt får från ${end}, eller`,
-      `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris.`,
-      'Gör bolaget inget val används standardvalet i inställningarna, annars bolagets enda aktiva fastprisprodukt för elområdet. Finns inget sådant pris blockeras avtalet och faktureringen efter bindningstidens slut hålls.',
-      `Kunden får sedan beskedet enligt 12 kap. 11 § elmarknadslagen med det valda priset, ${swedishLongDate(row.lock_on)} eller kort därefter.`,
+      `Bindningstiden för ${mixed ? 'den fasta andelen' : 'det fasta priset'} i ${contractLabel(row)} löper ut ${swedishLongDate(lastBindingDay(row.effective_on) ?? row.effective_on)}. Avtalet fortsätter tills vidare utan ny bindningstid.`,
+      `Välj senast ${swedishLongDate(row.choice_due_by)} på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}), och ange skälet till det nya priset:`,
+      `(a) ett nytt fast pris ${mixed ? 'för den fasta andelen' : 'som avtalet får'} från ${end},`,
+      mixed ? '(b) bolagets fastprisprodukt används inte för mixavtal; andelarna, påslaget och månadsavgiften ändras inte,' : `(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet ${row.price_area ?? '(okänt)'} med bolagets aktuella pris,`,
+      row.variable_allowed
+        ? mixed ? '(c) rörligt månadspris även för den fasta andelen.' : '(c) rörligt månadspris enligt bolagets publicerade produkt för elområdet.'
+        : '(c) rörligt månadspris går inte att välja: avtalet kunden signerade säger inte att priset kan bli rörligt efter bindningstiden.',
+      'Gör bolaget inget val används standardvalet i inställningarna. Kan standardvalet inte användas skapas en uppgift och inget nytt pris gäller.',
+      `Kunden får sedan beskedet med det valda priset, skälet och rätten att säga upp avtalet, ${swedishLongDate(row.lock_on)} eller kort därefter.`,
       `Sista dagen ett pris kan låsas är ${swedishLongDate(row.last_choice_on)}, eftersom kunden måste få beskedet med priset senast då. Därefter går det inte att välja ett nytt pris.`,
     ]
     : isRenewalPriceNoticeBlock(blockedReason) ? [
       `Inget nytt pris kan börja gälla vid bindningstidens slut (${end}) för ${contractLabel(row)}: ${RENEWAL_PRICE_BLOCKED_LABELS[blockedReason]}.`,
-      `Kunden måste få besked om det nya priset senast 60 dagar före bindningstidens slut, det vill säga senast ${swedishLongDate(row.last_choice_on)}.`,
-      'Priset har inte ändrats och går inte att välja på sidan. Faktureringen från bindningstidens slut hålls för granskning tills ansvarig på bolaget har beslutat vad som ska gälla.',
+      `Kunden måste få besked om det nya priset ${RENEWAL_NOTICE_RULE}, det vill säga senast ${swedishLongDate(row.last_choice_on)}.`,
+      `Priset har inte ändrats och går inte att välja på sidan. ${OLD_PRICE_RULE}`,
     ]
     : [
       `Priset efter bindningstidens slut (${end}) för ${contractLabel(row)} kunde inte bestämmas: ${blockedReason ? RENEWAL_PRICE_BLOCKED_LABELS[blockedReason] : 'okänd orsak'}.`,
-      `Välj nya priser eller en fastprisprodukt för elområdet på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}).`,
+      `Välj pris och ange skälet på sidan Priser efter bindningstiden (${RENEWAL_PRICE_ADMIN_PATH}).`,
       `Sista dagen att välja är ${swedishLongDate(row.last_choice_on)}, eftersom kunden måste få beskedet med priset senast då.`,
-      'Fakturering av perioden efter bindningstidens slut hålls och kundbeskedet skickas inte förrän priset är låst.',
+      `Kundbeskedet skickas inte förrän priset är låst. ${OLD_PRICE_RULE}`,
     ]
   return lines.join(' ')
 }
@@ -142,7 +154,9 @@ export async function closeRenewalPriceTasks(companyId: string, taskIds: readonl
   }
 }
 
-export type RenewalPriceStepResult = { scanned: number; reminded: number; locked: number; blocked: number; cancelled: number; failed: number }
+export type RenewalPriceStepResult = { scanned: number; reminded: number; locked: number; blocked: number; cancelled: number; failed: number
+  /** F2: contracts whose old price continues, and those the database refused (staff must look). */
+  oldPriceContinued: number; oldPriceReview: number }
 
 export type RenewalPriceStepDeps = {
   cancelStale: typeof cancelStaleRenewalPriceDecisions
@@ -151,6 +165,8 @@ export type RenewalPriceStepDeps = {
   lock: typeof lockRenewalPrice
   ensureTask: typeof ensureRenewalPriceTask
   closeTasks: typeof closeRenewalPriceTasks
+  listOldPrice: typeof listOldPriceWork
+  continueOldPrice: typeof continueOldPrice
 }
 
 export const defaultRenewalPriceStepDeps: RenewalPriceStepDeps = {
@@ -160,12 +176,16 @@ export const defaultRenewalPriceStepDeps: RenewalPriceStepDeps = {
   lock: lockRenewalPrice,
   ensureTask: ensureRenewalPriceTask,
   closeTasks: closeRenewalPriceTasks,
+  listOldPrice: listOldPriceWork,
+  continueOldPrice,
 }
 
 type Outcome = 'reminded' | 'locked' | 'blocked' | 'waited'
 
 /** One work row. Exported for tests; the step isolates every call. */
 export async function processRenewalPriceRow(deps: RenewalPriceStepDeps, row: RenewalPriceWorkRow, today: string): Promise<Outcome> {
+  // The old price already continues: no price can be locked for this binding end any more.
+  if (row.continued_snapshot_id) return 'waited'
   const action = renewalPriceAction(row, today)
   if (action === 'wait') return 'waited'
   if (action === 'remind') {
@@ -197,7 +217,7 @@ export async function runContractRenewalPriceStep(input: { today: string; limit:
   deps: RenewalPriceStepDeps = defaultRenewalPriceStepDeps): Promise<RenewalPriceStepResult> {
   const today = strictIsoDate(input.today, 'today')
   const limit = Math.min(Math.max(Math.floor(input.limit), 1), 1000)
-  const result: RenewalPriceStepResult = { scanned: 0, reminded: 0, locked: 0, blocked: 0, cancelled: 0, failed: 0 }
+  const result: RenewalPriceStepResult = { scanned: 0, reminded: 0, locked: 0, blocked: 0, cancelled: 0, failed: 0, oldPriceContinued: 0, oldPriceReview: 0 }
   result.cancelled = await deps.cancelStale(today, 500)
   const rows = await deps.listWork({ today, limit })
   result.scanned = rows.length
@@ -211,6 +231,23 @@ export async function runContractRenewalPriceStep(input: { today: string; limit:
         companyId: row?.company_id, contractId: row?.contract_id,
         error: error instanceof Error ? error.message : 'unknown',
       })
+    }
+  }
+  for (const row of await deps.listOldPrice(today, limit)) {
+    try {
+      await deps.continueOldPrice({ companyId: row.company_id, contractId: row.contract_id, effectiveOn: row.effective_on, today })
+      // The hold the blocked task described is over; the price page shows that the old price continues.
+      await deps.closeTasks(row.company_id, [
+        renewalPriceTaskId('blocked', row.company_id, row.contract_id, row.effective_on),
+        renewalPriceTaskId('choice', row.company_id, row.contract_id, row.effective_on),
+      ], null)
+      result.oldPriceContinued += 1
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown'
+      // Already invoiced, a later price version, or no readable old price: billing stays held for staff.
+      if (/contract_old_price_(already_invoiced|later_version_exists|unknown)/.test(message)) result.oldPriceReview += 1
+      else result.failed += 1
+      console.error('[contract-renewal-prices] old price not continued', { companyId: row?.company_id, contractId: row?.contract_id, error: message })
     }
   }
   return result

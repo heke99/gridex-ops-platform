@@ -50,6 +50,9 @@ export type ContractNoticeSource = {
   markup_ore_per_kwh: Numeric
   monthly_fee_sek: Numeric
   vat_rate: Numeric
+  /** The delivery start: the actual day when known (supply_started), else the agreed one. */
+  supply_start_on: string | null
+  supply_started: boolean
   contract_price_snapshot: Record<string, unknown> | null
   price_snapshot_id: string | null
   price_snapshot_pricing_model: string | null

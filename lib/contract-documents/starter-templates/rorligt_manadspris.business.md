@@ -132,7 +132,7 @@ Leverans påbörjas snarast möjligt efter genomfört leverantörsbyte och erfor
 
 Eventuella rabatter gäller under den angivna kampanjperioden och förutsätter ett aktivt elhandelsavtal för den aktuella uttagspunkten.
 
-När kampanjperioden upphör tillämpas avtalade ordinarie priser och avgifter utan att ett nytt avtal behöver ingås.
+När kampanjperioden upphör tillämpas avtalets priser och avgifter utan rabatt utan att ett nytt avtal behöver ingås.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte på grund av uppsägningen.
 

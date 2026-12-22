@@ -32,6 +32,7 @@ import {
   effectiveAutomaticRenewal,
   MAX_NOTICE_DAYS,
   plannedEndAfterNotice,
+  contractHasFixedShare,
   storedContractEndsAt,
 } from "./contractTerm";
 import { ensureGridTerminationNoticeTask, isGridTerminationNoticeEvent } from "./terminationGridNotice";
@@ -1056,6 +1057,12 @@ export async function listCustomerContractEventsByCustomerId(
   return (data ?? []) as CustomerContractEventRow[];
 }
 
+/** F2: an unsigned contract with a fixed price or share gets no end date from its binding (migration 20261222882000). */
+function runsOnAfterBinding(input: { contractType: string; priceSnapshot?: Record<string, unknown> | null; status?: string | null; signedAt?: string | null }): boolean {
+  return contractHasFixedShare(input.contractType, input.priceSnapshot) && !input.signedAt &&
+    !["signed", "active", "terminated", "cancelled", "expired"].includes(input.status ?? "");
+}
+
 export async function createCustomerContract(input: {
   customerId: string;
   siteId?: string | null;
@@ -1303,6 +1310,7 @@ export async function createCustomerContract(input: {
         noticeMonths: notice.notice_months,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
         autoRenewEnabled,
+        runsOnAfterBinding: runsOnAfterBinding(input),
       }),
       signed_at: input.signedAt ?? null,
       termination_notice_date: input.terminationNoticeDate ?? null,
@@ -1549,6 +1557,8 @@ export async function updateCustomerContract(input: {
         noticeMonths: notice.notice_months,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
         autoRenewEnabled,
+        // An unsigned contract that already has an end date keeps following its binding.
+        runsOnAfterBinding: !existing.ends_at && contractHasFixedShare(input.contractType, input.priceSnapshot),
       }),
       signed_at: input.signedAt ?? null,
       termination_notice_date: input.terminationNoticeDate ?? null,

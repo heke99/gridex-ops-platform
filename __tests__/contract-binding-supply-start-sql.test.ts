@@ -10,6 +10,7 @@ import {
   contractBindingEnd,
   contractBindingEndsOn,
   contractBindingStartOn,
+  contractHasFixedShare,
   storedContractEndsAt,
 } from '@/lib/customer-contracts/contractTerm'
 import { resolveContractStartDate, type ContractDateFields } from '@/lib/customer-contracts/operationalDates'
@@ -17,6 +18,8 @@ import { lastDayAfterMonths } from '@/lib/customers/poaValidity'
 
 const TERM_MIGRATION = readFileSync('supabase/migrations/20261222620000_contract_term_single_source.sql', 'utf8')
 const MIGRATION = readFileSync('supabase/migrations/20261222670000_contract_binding_from_supply_start.sql', 'utf8')
+const RULES = readFileSync('supabase/migrations/20261222880000_contract_renewal_notice_deadline_and_reason.sql', 'utf8')
+const RUNS_ON = readFileSync('supabase/migrations/20261222882000_fixed_price_contract_runs_on_after_binding.sql', 'utf8')
 const companyA = 'a6700000-0000-4000-8000-00000000000a'
 const companyB = 'b6700000-0000-4000-8000-00000000000b'
 
@@ -351,5 +354,53 @@ describe('QB22: the fullmakt end-day rule and the binding are independent', () =
       expect(readFileSync(`supabase/migrations/${name}`, 'utf8'), name).not.toMatch(/gridex_contract_binding_/)
     }
     expect(MIGRATION).not.toMatch(/power_of_attorney|poa_|fullmakt_/i)
+  })
+})
+
+describe('F2 (20261222882000): a new contract with a fixed price or share gets no end date from its binding', () => {
+  let legacy: Row
+  const mix = (fixed: unknown) => JSON.stringify({ base_price_components: [{ source_type: 'fixed', weight_percent: fixed }, { source_type: 'spot', weight_percent: 40 }] })
+  const fresh = (values: Record<string, unknown> = {}) => insert({ company_id: companyA, contract_type: 'fixed', binding_months: 12, starts_at: '2027-03-01', ...values })
+
+  beforeAll(async () => {
+    await db.exec(`alter table public.customer_contracts add column if not exists contract_type text, add column if not exists price_snapshot jsonb;`)
+    legacy = await fresh()
+    // The helper the later statements of the migration name; its own behaviour is proven in contract-renewal-price-decisions-sql.
+    expect(RULES).toContain('create function public.gridex_contract_runs_on_after_binding_v1(')
+    const guard = RUNS_ON.slice(0, RUNS_ON.indexOf('create or replace function public.gridex_cancel_stale_contract_renewal_notices_v1'))
+    await db.exec(`${guard}\ncommit;`)
+  }, 60_000)
+
+  it('stores fixed price and mix with a fixed share without an end date, also after signing and start', async () => {
+    for (const values of [{}, { contract_type: 'mixed', price_snapshot: mix(60) }, { contract_type: 'mixed', price_snapshot: mix('60') }, { company_id: companyB }]) {
+      const created = await fresh(values)
+      expect(created.ends_at).toBeNull()
+      await db.query(`update public.customer_contracts set status = 'signed', signed_at = now() where id = $1`, [created.id])
+      await db.query(`update public.customer_contracts set status = 'active', actual_start_date = '2027-03-05' where id = $1`, [created.id])
+      expect((await row(created.id)).ends_at).toBeNull()
+    }
+  })
+
+  it('keeps the end date for other products, a row stored signed, an explicit end and a registered notice', async () => {
+    expect((await fresh({ contract_type: 'variable_monthly' })).ends_at).toBe('2028-03-01')
+    expect((await fresh({ contract_type: 'mixed', price_snapshot: mix(0) })).ends_at).toBe('2028-03-01')
+    expect((await fresh({ contract_type: 'mixed' })).ends_at).toBe('2028-03-01')
+    expect((await fresh({ status: 'signed', signed_at: '2027-01-01' })).ends_at).toBe('2028-03-01')
+    expect((await fresh({ ends_at: '2027-12-31' })).ends_at).toBe('2027-12-31')
+    expect((await fresh({ termination_notice_date: '2027-06-01', notice_months: 1 })).ends_at).toBe('2028-03-01')
+  })
+
+  it('an unsigned contract from before keeps an end date that follows its binding', async () => {
+    expect(legacy.ends_at).toBe('2028-03-01')
+    await db.query(`update public.customer_contracts set starts_at = '2027-04-01' where id = $1`, [legacy.id])
+    expect((await row(legacy.id)).ends_at).toBe('2028-04-01')
+  })
+
+  it('TypeScript stores the same', async () => {
+    for (const [type, snapshot] of [['fixed', null], ['mixed', mix(60)], ['mixed', mix(0)], ['mixed', null], ['variable_monthly', null], ['portfolio', null]] as const) {
+      const stored = await fresh({ contract_type: type, price_snapshot: snapshot })
+      expect(storedContractEndsAt({ startsAt: '2027-03-01', bindingMonths: 12, autoRenewEnabled: false,
+        runsOnAfterBinding: contractHasFixedShare(type, snapshot ? JSON.parse(snapshot) : null) })).toBe(stored.ends_at)
+    }
   })
 })

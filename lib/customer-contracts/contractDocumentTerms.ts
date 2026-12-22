@@ -128,8 +128,11 @@ export function contractBillingEndText(input: {
   const fixedTermBilling = ' Elen faktureras fram till den dag leveransen upphör, aldrig efter avtalets sista dag. ' + moveOut
   if (term.kind === 'fixed_term_until') return [`Avtalet gäller till och med ${swedishLongDate(term.lastDay)}.${fixedTermBilling}`]
   if (term.kind === 'fixed_term_months') {
-    const until = term.lastDay ? `, till och med ${swedishLongDate(term.lastDay)}` : ''
-    return [`Avtalet gäller i ${months(term.months)} räknat från leveransstart${until}.${fixedTermBilling}`]
+    // F2: no end date is stored; the supply goes on until the customer leaves, at the price the contract states.
+    const last = lastBindingDay(term.lastDay)
+    const until = last ? `, till och med ${swedishLongDate(last)}` : ''
+    return [`Avtalet är tecknat för ${months(term.months)} räknat från leveransstart${until}. Elen faktureras fram till den dag leveransen upphör. ` +
+      `Fortsätter leveransen efter avtalstiden gäller det som avtalsvillkoren säger om priset därefter. ${moveOut}`]
   }
   const lastBoundDay = lastBindingDay(term.bindingEndsOn)
   const bindingUntil = lastBoundDay ? ` (till och med ${swedishLongDate(lastBoundDay)})` : ''

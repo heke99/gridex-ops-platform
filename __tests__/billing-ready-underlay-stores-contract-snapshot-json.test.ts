@@ -706,6 +706,66 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(JSON.stringify(commands[1].underlay.readiness_issues)).toContain('Kunden har inte fått besked om det nya priset')
   })
 
+  // F2: what gridex_continue_contract_old_price_v1 (20261222880000) writes: the signed price copied.
+  function seedContinuedOldPrice(effectiveOn: string, lockedSuccessor: boolean) {
+    const { original, successor } = seedRenewalSuccessor([zeroInvoiceFee])
+    putFee(original, [zeroInvoiceFee])
+    const continued = {
+      ...structuredClone(original), id: uuid(35), source: 'contract_old_price_continued_v1',
+      valid_from: lockedSuccessor ? '2026-09-14' : effectiveOn, valid_to: null,
+      snapshot_json: { ...structuredClone(original.snapshot_json as Row), renewal_decision_id: uuid(34), effective_on: effectiveOn },
+    }
+    renewalNotices.clear()
+    tables.contract_price_snapshots = lockedSuccessor ? [original, continued, successor] : [original, continued]
+    return { original, continued }
+  }
+
+  it.each([
+    ['no new price was ever locked', false],
+    ['a new price was locked but the customer got no notice in time', true],
+  ])('F2: the old price is billed after the binding when the signed text says so and %s', async (_label, lockedSuccessor) => {
+    const { original, continued } = seedContinuedOldPrice('2026-09-15', lockedSuccessor)
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    expect(result.results.flatMap(entry => entry.warnings).some(warning => warning.startsWith('fixed_price_binding_ended:'))).toBe(false)
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    const commands = store?.args.p_commands as Array<{ underlay: Row }>
+    expect(commands.map(({ underlay }) => [underlay.contract_price_snapshot_id, underlay.billing_period_start, underlay.total_kwh])).toEqual([
+      [SNAP, meteringValue.period_start, '336'], [continued.id, cutover, '384']])
+    // Never the new price: the continued version carries the signed one.
+    for (const { underlay } of commands) {
+      expect((underlay.pricing_snapshot as Row).fixed_price_ore_per_kwh).toBe((original.snapshot_json as Row).fixed_price_ore_per_kwh)
+    }
+  })
+
+  it('F2: a mix whose old price continues from the first of the month is billed whole on that version', async () => {
+    const { original, continued } = seedContinuedOldPrice('2026-09-01', false)
+    tables.customer_contracts = tables.customer_contracts.map(contract => ({ ...contract, contract_type: 'mixed', starts_at: '2025-09-01', confirmed_start_date: '2025-09-01' }))
+    const bases = [{ source_type: 'spot', label: 'Rörlig andel', weight_percent: 40, price_area: 'SE3' },
+      { source_type: 'fixed', label: 'Fast andel', weight_percent: 60, fixed_price_sek_per_kwh: 0.895, price_area: 'SE3' }]
+    for (const row of [original, continued] as Row[]) {
+      row.pricing_model = 'mixed'
+      row.base_price_components_snapshot = bases
+      row.snapshot_json = { ...(row.snapshot_json as Row), pricing_model: 'mixed', contract_type: 'mixed', interval_resolution: 'monthly', base_price_components_snapshot: bases }
+    }
+    original.valid_from = '2025-09-01'
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    const store = rpcCalls.find(({ fn }) => fn === 'gridex_store_billing_underlay_batch')
+    expect((store?.args.p_commands as Array<{ underlay: Row }>).map(({ underlay }) => underlay.contract_price_snapshot_id)).toEqual([continued.id])
+  })
+
+  it('F2: without a registered continuation (older contract text) the time after the binding stays held', async () => {
+    seedRenewalSuccessor([zeroInvoiceFee])
+    tables.contract_price_snapshots = tables.contract_price_snapshots.slice(0, 1)
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(result.readyForPricing).toBe(0)
+    expect(JSON.stringify([result, rpcCalls])).toContain('fixed_price_binding_ended:')
+  })
+
   // As a signed contract freezes it, and as the renewal lock writes it (migration 20261222820000).
   const signedFee = (amount: number) => ({ name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'monthly_fee',
     calculation_type: 'per_month', unit: 'sek_month', amount, status: 'active', vat_applicable: true })

@@ -110,7 +110,7 @@ Produkten innebär att hela Kundens faktiska elförbrukning prissätts genom den
 | Inköpsportfölj | {{pris.inkopsportfolj}} |
 | Prissättning | Hela elförbrukningen genom inköpsportföljen |
 | Fast påslag | {{pris.paslag}} öre/kWh |
-| Ordinarie månadsavgift | {{pris.manadsavgift}} kr/månad |
+| Månadsavgift | {{pris.manadsavgift}} kr/månad |
 | Förvaltat elpris och rörliga inköpskostnader | Enligt avsnitt 3, fastställs i efterhand per leveransmånad |
 {{#om kampanj}}
 | Kampanj och rabatt | {{pris.kampanj}} |
@@ -127,7 +127,7 @@ Samtliga angivna kundpriser och avgifter inkluderar mervärdesskatt.
 
 Rabatten gäller under angiven kampanjperiod och förutsätter ett aktivt elhandelsavtal.
 
-Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+Efter kampanjperiodens slut tillämpas avtalets priser och avgifter utan rabatt.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 

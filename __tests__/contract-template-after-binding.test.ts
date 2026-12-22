@@ -2,6 +2,7 @@
 // with a new fixed price or a variable monthly price, chosen by the company and told in a separate
 // notice by the earlier of two months and 60 days ahead. Without a timely notice the price is not
 // raised, no new binding arises, and the customer may leave without a fee.
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -9,6 +10,7 @@ vi.mock('server-only', () => ({}))
 import { renderContractDocument } from '@/lib/contract-documents/render'
 import { buildContractDocumentValues } from '@/lib/customer-contracts/templateDocumentValues'
 import { syntheticFacts } from './helpers/contractTemplateFacts'
+import { OLD_PRICE_CONTINUES_SENTENCE, RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, RENEWAL_VARIABLE_PERMISSION_SENTENCE } from '@/lib/contract-renewals/renewalPermission'
 import { starterSource, templateInput } from './helpers/contractDocumentFixtures'
 
 const ISSUED_AT = '2027-02-03T10:00:00.000Z'
@@ -80,18 +82,27 @@ describe('R12: vad som gäller efter bindningstiden', () => {
   })
 })
 
-describe('QB25 P2: ett fastprisavtal utan automatisk förlängning beskrivs som ett avtal som upphör', () => {
-  it.each(CASES)('%s/%s: avtalet upphör på slutdatumet och lovar inget om vad som följer', (productKey, kind) => {
+describe('F2: ett avtal utan automatisk förlängning säger vad som gäller när leveransen fortsätter', () => {
+  it.each(CASES)('%s/%s: ingen ny bindningstid, inget avbrott, samma val och samma besked som ett avtal som förlängs', (productKey, kind) => {
     const text = textOf(productKey, kind, 24, ending(productKey, kind))
+    const renewingText = textOf(productKey, kind)
     expect(text).toContain('Bindningstidens slut | 28 februari 2029')
-    expect(text).toContain('Avtalet gäller från leveransstart till och med bindningstidens slut enligt avsnitt 2.')
-    expect(text).toContain('Avtalet upphör vid bindningstidens slut och förlängs inte automatiskt.')
-    expect(text).toContain('Meddelandet anger vilken dag avtalet upphör och vad det innebär för Kunden.')
-    // The law's fact (ellagen 9 kap. 14 §), never the F2 choice: no price choice exists for a contract that ends.
-    expect(text).toMatch(/fortsätter .+ enligt lag att leverera el till Kunden/)
-    expect(text).not.toMatch(/är antingen ett nytt fast elpris/)
-    expect(text).not.toMatch(/tills vidare|fortsätter avtalet|nytt fast elpris|fastprisprodukt|efter bindningstidens slut(?: enligt avsnitt 5\.2)?,? utgår/i)
-    expect(text).not.toMatch(/får därefter|får .* justera/)
+    expect(text).toContain('Avtalet är tecknat från leveransstart till och med bindningstidens slut enligt avsnitt 2.')
+    expect(text).toContain('förlängs inte till någon ny bindningstid')
+    expect(text).toContain('varken har bytt elleverantör eller sagt upp avtalet avbryts inte leveransen')
+    expect(text).not.toContain('förlängs det automatiskt')
+    // Everything from the price sentence on is word for word the text of a contract that is extended.
+    const marker = productKey === 'fastpris' ? RENEWAL_VARIABLE_PERMISSION_SENTENCE : RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE
+    const rules = (value: string) => value.slice(value.indexOf(marker), value.indexOf('5.3 '))
+    expect(rules(text)).toBe(rules(renewingText))
+  })
+
+  it.each(CASES)('%s/%s: båda varianterna har exakt meningarna som databasen söker efter, och bara sin egen', (productKey, kind) => {
+    for (const text of [textOf(productKey, kind), textOf(productKey, kind, 24, ending(productKey, kind))]) {
+      expect(text.includes(RENEWAL_VARIABLE_PERMISSION_SENTENCE)).toBe(productKey === 'fastpris')
+      expect(text.includes(RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE)).toBe(productKey === 'mixpris_fast')
+      expect(text).toContain(OLD_PRICE_CONTINUES_SENTENCE)
+    }
   })
 
   it.each(CASES)('%s/%s: ett avtal som löper vidare säger inte att det upphör', (productKey, kind) => {
@@ -120,5 +131,17 @@ describe('QB25 P2: ett fastprisavtal utan automatisk förlängning beskrivs som 
     built.values.avtal.upphor_vid_slut = null
     expect(() => renderContractDocument({ template: templateInput(starterSource('fastpris', 'private'), 'fastpris', 'private'), values: built.values, issuedAt: ISSUED_AT }))
       .toThrow(/om avtalet upphör/)
+  })
+})
+
+describe('prisinformationslagen 7 a §: en rabatt beskrivs inte som en sänkning från ett ordinarie pris', () => {
+  const dir = 'lib/contract-documents/starter-templates'
+  const files = readdirSync(dir).filter((name) => /\.(private|business)\.md$/.test(name))
+
+  it.each(files)('%s', (name) => {
+    const source = readFileSync(`${dir}/${name}`, 'utf8')
+    expect(source).not.toMatch(/ordinarie/i)
+    expect(source).toContain('tillämpas avtalets priser och avgifter utan rabatt')
+    if (name.includes('.private.')) expect(source).toContain('| Månadsavgift | {{pris.manadsavgift}} kr/månad |')
   })
 })

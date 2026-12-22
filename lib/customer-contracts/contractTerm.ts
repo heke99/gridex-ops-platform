@@ -24,6 +24,7 @@
 //   (through the day before the same date, lib/customers/poaValidity.ts) is a separate rule;
 //   neither module uses the other.
 
+import { contractDocumentMixShares } from './documentProduct'
 import {
   contractCalendarDate,
   hasContractStartDate,
@@ -201,6 +202,16 @@ export function isFixedTermContract(input: {
 }
 
 /**
+ * F2 (owner decision 2026-12-22): a fixed price or a fixed share. The supply goes on after the binding, so
+ * such a contract gets no end date from it; the signed text decides the price that follows. Mirrors
+ * public.gridex_contract_has_fixed_share_v1 (migration 20261222882000).
+ */
+export function contractHasFixedShare(contractType: string | null | undefined, priceSnapshot: Record<string, unknown> | null | undefined): boolean {
+  if (contractType === 'fixed') return true
+  return contractType === 'mixed' && (contractDocumentMixShares(priceSnapshot).fixedPercent ?? 0) > 0
+}
+
+/**
  * ends_at as the contract store writes it, the same rule as the database trigger for an
  * unsigned row:
  * - an explicit last day is kept; with a registered notice it is moved to the latest of
@@ -208,7 +219,8 @@ export function isFixedTermContract(input: {
  * - without one, a registered notice ends the contract at the later of the binding end and
  *   the notice-period end;
  * - otherwise only a fixed-term contract (binding without renewal) ends at the binding
- *   end. A renewing contract keeps no end date (AVT-016).
+ *   end. A renewing contract keeps no end date (AVT-016), nor does a new contract with a fixed
+ *   share (F2, `runsOnAfterBinding`).
  */
 export function storedContractEndsAt(input: {
   startsAt?: string | null
@@ -218,6 +230,7 @@ export function storedContractEndsAt(input: {
   noticeMonths?: number | null
   terminationNoticeDate?: string | null
   autoRenewEnabled: boolean
+  runsOnAfterBinding?: boolean
 }): string | null {
   const bindingEnd = contractBindingEnd(input.startsAt, input.bindingMonths)
   const noticeOn = calendarDay(input.terminationNoticeDate)
@@ -230,7 +243,7 @@ export function storedContractEndsAt(input: {
   const explicit = calendarDay(input.endsAt)
   if (explicit) return noticeOn ? latest(explicit, bindingEnd, noticeEnd) : explicit
   if (noticeOn) return latest(bindingEnd, noticeEnd)
-  return !input.autoRenewEnabled ? bindingEnd : null
+  return !input.autoRenewEnabled && !input.runsOnAfterBinding ? bindingEnd : null
 }
 
 /**

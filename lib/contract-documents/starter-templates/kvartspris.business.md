@@ -137,7 +137,7 @@ Samtliga priser och avgifter anges exklusive mervärdesskatt.
 
 Avtalad rabatt gäller under angiven kampanjperiod och förutsätter ett aktivt elhandelsavtal.
 
-Efter kampanjperiodens slut tillämpas avtalade ordinarie priser och avgifter.
+Efter kampanjperiodens slut tillämpas avtalets priser och avgifter utan rabatt.
 
 Vid avslut upphör rätten till framtida rabatter. Redan erhållna rabatter återkrävs inte.
 

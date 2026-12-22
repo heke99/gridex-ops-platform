@@ -33,7 +33,7 @@ const scope = {
 }
 const input = { ...scope, dueBy: '2026-12-31', today: '2026-12-16', status: 'manual_post_required' as const, reasons: ['email_channel_not_agreed'],
   variables: { term_end_date: '1 mars 2027', contract_form_text: 'Rörligt elpris.', binding_text: '12 månader.', notice_period_text: '1 månad.',
-    price_after_term: 'Samma prisvillkor som i dag: 49 kr/mån.', after_term_text: 'Avtalet fortsätter tills vidare.', termination_text: 'Säg upp avtalet hos oss.' } }
+    price_after_term: 'Samma prisvillkor som i dag: 49 kr/mån.', after_term_text: 'Avtalet fortsätter tills vidare.', termination_text: 'Säg upp avtalet hos oss.', terms_summary_text: 'Elavtal: Rörligt elavtal.' } }
 
 beforeEach(() => {
   state.ops.length = 0
@@ -66,6 +66,7 @@ describe('operator task', () => {
     expect(description).toContain('Skicka beskedet per brev senast 2026-12-31')
     expect(description).toContain('kunden har inte valt e-post')
     expect(description).toContain('Samma prisvillkor som i dag: 49 kr/mån.')
+    expect(description).toContain('Elavtal: Rörligt elavtal.')
     expect(description).toContain('får inte innehålla marknadsföring')
   })
 
