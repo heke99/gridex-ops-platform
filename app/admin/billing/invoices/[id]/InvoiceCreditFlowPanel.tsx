@@ -127,11 +127,12 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
         setState({ kind: 'review', shown, message: typeof body?.error === 'string' ? body.error : unconfirmed })
         return
       }
-      if (typeof body?.credit_number !== 'string' || typeof body.credit_note_id !== 'string' || !isResult(body)) {
+      const number = body?.credit_number, noteId = body?.credit_note_id
+      if (typeof number !== 'string' || typeof noteId !== 'string' || !isResult(body)) {
         setState({ kind: 'review', shown, message: unconfirmed })
         return
       }
-      setState({ kind: 'issued', number: body.credit_number, noteId: body.credit_note_id, originalNumber: body.original_invoice_number, amount: body.amount_inc_vat })
+      setState({ kind: 'issued', number, noteId, originalNumber: body.original_invoice_number, amount: body.amount_inc_vat })
       router.refresh()
     } catch {
       setState({ kind: 'review', shown, message: unconfirmed })
