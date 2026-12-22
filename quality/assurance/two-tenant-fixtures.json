@@ -1357,9 +1357,9 @@
    "table": "invoice_export_files",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/billing/invoice-files/[id]/route.ts:19#const admin = await requireAdminPageKeyAccess('billing.works",
-    "app/admin/billing/invoice-files/[id]/route.ts:24#if (!scope?.companyId) return new NextResponse('Bolag saknas",
-    "app/admin/billing/invoice-files/[id]/route.ts:28#const file = await loadInvoiceFile(scope.companyId, id)"
+    "app/admin/billing/invoice-files/[id]/route.ts:22#const admin = await requireAdminPageKeyAccess('billing.works",
+    "app/admin/billing/invoice-files/[id]/route.ts:27#if (!scope?.companyId) return new NextResponse('Bolag saknas",
+    "app/admin/billing/invoice-files/[id]/route.ts:31#const file = await loadInvoiceFile(scope.companyId, id)"
    ],
    "coverage": "COVERED",
    "tests": [
