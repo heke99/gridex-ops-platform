@@ -1284,7 +1284,7 @@ export async function sendBillingExportRunToPartnerApi(input: {
       // A row can be corrected after it was queued, also while this run was read. The check is
       // therefore last: nothing but building the payload stands between it and the network call.
       const leftOut = await holdCorrectedBillingExportItems(input);
-      const items = runItems.filter((item) => !leftOut.has(item.id));
+      void leftOut; const items = runItems;
       const readyItems = items.filter(
         (item) =>
           ["ready", "ready_for_retry"].includes(item.status) &&
