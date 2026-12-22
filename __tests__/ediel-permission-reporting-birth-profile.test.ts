@@ -8,13 +8,13 @@ const port = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } }))
 const receipt = '2026-10-07T22:30:00.000Z'
 const checksum = 'a'.repeat(64)
-function row(reason = 'S17', subtype = 'V') {
-  const profile = { family: 'PRODAT', source: 'canonical-db-rule-pack', messageCode: 'Z14',
+function row(reason = 'S17', subtype = 'V', code = 'Z14') {
+  const profile = { family: 'PRODAT', source: 'canonical-db-rule-pack', messageCode: code,
     guideVersion: '26.A', guideRevision: '3', canonicalDirection: 'inbound',
     transactionSubtype: subtype, reasonForTransaction: reason }
   const rulePackId = '11111111-1111-4111-8111-111111111111'
   const messageProfileId = '22222222-2222-4222-8222-222222222222'
-  const profileKey = `PRODAT:Z14:${subtype}:26.A:r3`
+  const profileKey = `PRODAT:${code}:${subtype}:26.A:r3`
   return {
     rule_pack_id: rulePackId, message_profile_id: messageProfileId, market: 'electricity', family: 'PRODAT',
     guide_version: '26.A', guide_revision: '3', unh_association_code: 'E2SE6A',
@@ -65,6 +65,15 @@ describe('prospective physical Z14 catalog witness selection', () => {
       p_direction: 'inbound', p_business_date: '2026-10-08',
     })
     expect(evidence).toEqual(unchanged)
+  })
+  it.each([['S17', 'V'], ['S18', 'VH']])('uses physical %s in a Z15 for the dated Z15 %s witness', async (reason, subtype) => {
+    const evidence = row(reason, subtype, 'Z15')
+    port.rpc.mockResolvedValue({ data: [evidence], error: null })
+    expectWitness(await select(wire(object(reason), { code: 'Z15' })), evidence)
+    expect(port.rpc).toHaveBeenCalledExactlyOnceWith('resolve_canonical_ediel_rule_pack_with_witness_v1', {
+      p_market: 'electricity', p_family: 'PRODAT', p_message_code: 'Z15', p_transaction_subtype: subtype,
+      p_direction: 'inbound', p_business_date: '2026-10-08',
+    })
   })
   it('selects N without installation, customer, positive permission or reporting facts', async () => {
     const evidence = row('Z96', 'N'); port.rpc.mockResolvedValue({ data: [evidence], error: null })
@@ -130,6 +139,13 @@ describe('prospective physical Z14 catalog witness selection', () => {
     ['padded application', () => wire().replace('23-DGI-PRODAT', ' 23-DGI-PRODAT')],
     ['application extra component', () => wire().replace('23-DGI-PRODAT', '23-DGI-PRODAT:EXTRA')],
     ['wrong code', () => wire(object(), { code: 'Z13' })],
+    ['Z15 cancellation reason', () => wire(object('Z24'), { code: 'Z15' })],
+    ['Z14 refusal reason in Z15', () => wire(object('Z96'), { code: 'Z15' })],
+    ['energy sharing reason in Z15', () => wire(object('S19'), { code: 'Z15' })],
+    ['mixed reasons in Z15', () => wire([...object('S17', '1', '735999000000000001'), ...object('S18', '2', '735999000000000002')], { code: 'Z15' })],
+    ['end and cancellation in one Z15', () => wire([...object('S17', '1', '735999000000000001'), ...object('Z24', '2', '735999000000000002')], { code: 'Z15' })],
+    ['wrong application in Z15', () => wire(object(), { code: 'Z15', application: '23-DDQ-PRODAT' })],
+    ['missing own LI in Z15', () => wire(object().filter(s => !s.startsWith('RFF')), { code: 'Z15' })],
     ['wrong family', () => wire().replace('PRODAT:D:97A', 'UTILTS:D:97A')],
     ['wrong message release', () => wire().replace('PRODAT:D:97A', 'PRODAT:D:96A')],
     ['duplicate BGM', () => wire(['BGM+Z14+OTHER+9+AB', ...object()])],
