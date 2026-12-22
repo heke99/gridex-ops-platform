@@ -15,6 +15,7 @@ import {
   isCancelledOrCreditedInvoice,
 } from '@/lib/customer-portal/format'
 import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/PortalInvoiceCreditDeduction'
+import { portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
 import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
 
 export const dynamic = 'force-dynamic'
@@ -59,6 +60,8 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? AMOUNT_TO_PAY_LABEL : INVOICE_AMOUNT_LABEL
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
+
+  const legalInformation = portalInvoiceLegalInformation(invoice)
 
   return (
     <div className="space-y-6">
@@ -211,6 +214,18 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
           </div>
         </aside>
       </section>
+
+      {legalInformation ? (
+        <section aria-labelledby="invoice-legal-heading" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 id="invoice-legal-heading" className="text-lg font-semibold text-slate-950">Information om ditt elavtal</h2>
+          <dl className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
+            {legalInformation.lines.map(line => (
+              <div key={line.label}><dt className="font-semibold text-slate-950">{line.label}</dt><dd className="break-words">{line.text}</dd></div>
+            ))}
+          </dl>
+          <a href={legalInformation.page_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex text-sm font-semibold underline">Öppna sidan Fakturainformation</a>
+        </section>
+      ) : null}
     </div>
   )
 }

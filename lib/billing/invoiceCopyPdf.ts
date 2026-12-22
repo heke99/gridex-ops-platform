@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildLinesPdfBuffer, customerContractTypeLabel, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
+import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import type { FrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
+import { readFrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -277,6 +278,13 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
     push(`Att betala: ${money(toPay)}`)
   } else {
     push(`Att betala: ${money(totalInc)}`)
+  }
+  // FK-07: the legally required texts frozen at approval; an older invoice has none and its copy is unchanged.
+  const legal = readFrozenInvoiceLegalInformation(snapshot?.legal_information)
+  if (legal) {
+    push('')
+    push('INFORMATION OM DITT ELAVTAL', 'heading')
+    for (const line of legal.lines) lines.push(...wrapPdfLines(`${line.label}: ${line.text}`))
   }
   push('')
   push('Betalningsreferens (OCR) och betalningsmottagare står på originalfakturan.', 'small')

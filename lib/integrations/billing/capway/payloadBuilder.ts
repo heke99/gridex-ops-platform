@@ -1,4 +1,5 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
+import { invoiceLegalInformationText, type FrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 import type { CapwayInvoiceDelivery } from '@/lib/integrations/billing/capway/delivery'
 import type { CapwayCreditDeduction } from '@/lib/integrations/billing/capway/creditDeductions'
@@ -192,6 +193,11 @@ export function buildCapwayInvoicePayload(input: {
   delivery: CapwayInvoiceDelivery
   /** FK-02: credit notes deducted on this invoice, as listed by gridex_capway_credit_deductions_v2 (partial rows included). */
   creditDeductions?: CapwayCreditDeduction[]
+  /**
+   * FK-07: the frozen, legally required texts, sent in the documented field debts[].message after the company's own
+   * message. Whether Capway prints the whole message needs Capway's confirmation of its print template.
+   */
+  legalInformation?: FrozenInvoiceLegalInformation | null
 }): CapwayPutInvoice {
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -336,7 +342,8 @@ export function buildCapwayInvoicePayload(input: {
         invoiceDate,
         dueDate,
         paymentCondition: paymentConditionDays,
-        message: stringValue(input.config.rawSettings?.invoice_message) ?? `Elhandel. Elområde: ${priceArea}.`,
+        message: [stringValue(input.config.rawSettings?.invoice_message) ?? `Elhandel. Elområde: ${priceArea}.`,
+          ...(input.legalInformation ? [invoiceLegalInformationText(input.legalInformation)] : [])].join('\n'),
         receiverFullName: delivery.recipient ?? name,
         receiverStreet: delivery.street,
         receiverCity: delivery.city,

@@ -1,4 +1,5 @@
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
+import type { InvoiceLegalLine } from '@/lib/billing/invoiceLegalInformation'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   approval,
@@ -82,6 +83,11 @@ export type InvoiceFileRow = {
    * registration then, or its legal owner's for a workspace). Absent in older files and in Nordfin files.
    */
   seller?: InvoiceFileSeller | null
+  /**
+   * FK-07: the legally required texts frozen at approval, in the file for whoever prints the invoice. Absent for
+   * invoices approved before the freeze. Not written to Nordfin XML: no element for it is confirmed.
+   */
+  legal_information?: InvoiceLegalLine[]
   /** Deducted credit notes inc. VAT (positive); present only when something is deducted. */
   credit_deducted_inc_vat?: number
   /** The invoice's own total minus the deduction; what the customer is asked to pay. */
@@ -979,6 +985,7 @@ async function prepareInvoiceFileRows(
       Object.assign(row, await loadInvoiceFileCreditSection(input.companyId, invoiceId, context.invoice.amount_inc_vat, selected.provider))
     }
     if (selected.provider === 'file_export' && seller) row.seller = seller
+    if (snapshot?.legal_information) row.legal_information = snapshot.legal_information.lines
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country
     if (row.delivery_method === 'paper' && !completePostalAddress) {
@@ -1216,6 +1223,11 @@ const SELLER_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
   ['F-skatt', row => row.seller?.f_tax ?? null],
 ]
 
+/** FK-07: only in files with an invoice that carries the frozen texts (older files render unchanged). */
+const LEGAL_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Fakturainformation enligt lag', row => row.legal_information?.map(line => `${line.label}: ${line.text}`).join('\n') ?? null],
+]
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
   const raw = typeof value === 'number' ? plainNumber(value) : String(value)
@@ -1262,6 +1274,7 @@ export function renderInvoiceFile(
     // QB21: Nordfin's review formats show the deduction too; files without one render unchanged.
     ...(file.rows.some(row => row.credit_deducted_inc_vat !== undefined) ? CREDIT_COLUMNS : []),
     ...(neutral && file.rows.some(row => row.seller) ? SELLER_COLUMNS : []),
+    ...(file.rows.some(row => row.legal_information) ? LEGAL_COLUMNS : []),
   ]
   if (format === 'xlsx') {
     const headers = columns.map(([label]) => label)
