@@ -113,7 +113,7 @@ export function matchesSharedCertificate(cert: ExistingEdielCertificateRow, rout
     || cert.purpose !== 'encryption' || cert.environment !== 'production' || route.environment !== cert.environment
     || !route.ediel_id || route.ediel_id !== cert.owner_ediel_id || cert.has_private_material !== false
     || cert.is_private_material_available !== false || cert.needs_verification !== false) return false
-  if (certificateSubaddressScopeBlocker(cert.owner_subaddress, route.subaddress, route.message_family)
+  if (certificateSubaddressScopeBlocker(cert.owner_subaddress, route.subaddress, cert, { message_family: route.message_family })
     || certificateMessageScopeBlocker(cert, { message_family: route.message_family ?? 'PRODAT' })) return false
   const lookup = normalize(cert.metadata?.lookupMail)
   const address = normalize(route.lookup_address ?? route.communication_address)

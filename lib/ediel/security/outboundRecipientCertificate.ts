@@ -206,6 +206,8 @@ function recipientCertificateTenantScopeBlocker(row: CertificateRow, companyId: 
   return 'receiver_certificate_tenant_scope_mismatch'
 }
 
+const certificateMessage = (row: CertificateRow) => ({ message_family: textFrom(row, 'message_family', 'messageFamily'), message_type: textFrom(row, 'message_type', 'messageType') })
+
 export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, input: {
   companyId: string
   receiverEdielId: string; receiverSubaddress?: string | null; messageFamily?: string | null;
@@ -216,12 +218,10 @@ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, in
   if (inferUsage(row) !== 'outbound_recipient') return 'receiver_certificate_usage_mismatch'
   if (!['encryption', 'both'].includes(inferPurpose(row) ?? '')) return 'receiver_certificate_purpose_mismatch'
   if (!inferOwnerEdielId(row) || normalize(inferOwnerEdielId(row)) !== normalize(input.receiverEdielId)) return 'receiver_certificate_owner_mismatch'
-  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress, input.messageFamily)
+  const registered = certificateMessage(row), message = { message_family: input.messageFamily, message_code: input.businessCode }
+  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress, registered, message)
   if (subaddress) return subaddress
-  const family = certificateMessageScopeBlocker({
-    message_family: textFrom(row, 'message_family', 'messageFamily'),
-    message_type: textFrom(row, 'message_type', 'messageType'),
-  }, { message_family: input.messageFamily, message_code: input.businessCode })
+  const family = certificateMessageScopeBlocker(registered, message)
   if (family) return family
   const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
   if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
@@ -481,7 +481,7 @@ export async function resolveOutboundRecipientCertificate(input: {
     )
   }
 
-  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress, messageFamily)) {
+  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress, certificateMessage(data), { message_family: messageFamily, message_code: businessCode })) {
     throw new Error(
       `Sändning stoppad: valt S/MIME-certifikat har subadress ${ownerSubaddress}, men routen kräver ${receiverSubaddress}.`,
     )

@@ -440,7 +440,7 @@ async function upsertRouteProfile(params: {
   };
   const existing = await supabaseService
     .from("ediel_route_profiles")
-    .select("id,metadata")
+    .select("id,metadata,transport_security_mode")
     .eq("company_id", params.senderSettings.company_id)
     .eq("communication_route_id", params.communicationRouteId)
     .eq("environment", params.route.environment)
@@ -479,6 +479,8 @@ async function upsertRouteProfile(params: {
     mailbox: null,
     encryption_mode: params.messageFamily === "PRODAT" || encryptedUtilts ? "smime" : "none",
     ...(encryptedUtilts ? { allow_unencrypted_production: false } : {}),
+    // An explicit unencrypted mode wins over encryption_mode, so it has to go as well.
+    ...(encryptedUtilts && ["unencrypted", "none", "plain"].includes(text(match?.transport_security_mode)?.toLowerCase() ?? "") ? { transport_security_mode: "required_encrypted" } : {}),
     transport_type: "smtp",
     ack_policy: ackMode,
     is_active: true,

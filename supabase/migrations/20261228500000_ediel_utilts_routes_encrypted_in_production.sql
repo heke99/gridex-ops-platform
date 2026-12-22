@@ -19,6 +19,7 @@ $new$);
  definition:=replace(definition,previous_update,$new$        message_code = v_message_code,
         transport_type = 'smtp',
         encryption_mode = case when upper(coalesce(r.message_family, '')) = 'UTILTS' and v_env = 'production' and upper(coalesce(v_message_code, '')) <> 'ERR' then 'smime' else ediel_route_profiles.encryption_mode end,
+        transport_security_mode = case when upper(coalesce(r.message_family, '')) = 'UTILTS' and v_env = 'production' and upper(coalesce(v_message_code, '')) <> 'ERR' and lower(btrim(ediel_route_profiles.transport_security_mode)) in ('unencrypted', 'none', 'plain') then 'required_encrypted' else ediel_route_profiles.transport_security_mode end,
         allow_unencrypted_production = ediel_route_profiles.allow_unencrypted_production and not (upper(coalesce(r.message_family, '')) = 'UTILTS' and v_env = 'production' and upper(coalesce(v_message_code, '')) <> 'ERR'),
 $new$);
  EXECUTE definition;
@@ -26,6 +27,7 @@ END $migration$;
 
 -- Ett uttryckligt okrypterat läge vinner över encryption_mode och måste därför också ändras.
 -- needs_verification lämnas: den rutten hålls tills någon har kontrollerat den.
+-- En profil utan meddelandefamilj kan vara en kvittens.
 -- En kvittens stoppas om en annan profil på samma kommunikationsrutt kräver S/MIME. De rutterna lämnas därför också.
 UPDATE public.ediel_route_profiles p
 SET encryption_mode='smime',allow_unencrypted_production=false,
@@ -39,4 +41,4 @@ WHERE p.environment='production' AND upper(btrim(p.message_family))='UTILTS'
  AND NOT EXISTS(SELECT FROM public.communication_routes r WHERE r.id=p.communication_route_id AND r.route_scope='ediel_ack')
  AND NOT EXISTS(SELECT FROM public.ediel_route_profiles receipt WHERE receipt.communication_route_id=p.communication_route_id
   AND receipt.id<>p.id AND receipt.is_enabled AND receipt.is_active IS NOT FALSE
-  AND (upper(btrim(receipt.message_family)) IN ('CONTRL','APERAK','UTILTS_ERR') OR upper(btrim(receipt.message_code))='ERR'));
+  AND (nullif(btrim(receipt.message_family),'') IS NULL OR upper(btrim(receipt.message_family)) IN ('CONTRL','APERAK','UTILTS_ERR') OR upper(btrim(receipt.message_code))='ERR'));

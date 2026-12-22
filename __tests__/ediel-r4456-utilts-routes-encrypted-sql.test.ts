@@ -60,7 +60,7 @@ describe('the database creates the route', () => {
     await q(`INSERT INTO public.gridex_company_route_readiness_v VALUES($1,false,true,'platform_route_exists_but_not_materialized',$2,$3,$4,'Syntetiskt nät','22222',$5,$6,$7,'locked',false,NULL,NULL,NULL)`, [A, settings, route, owner, environment, family, code])
     const run = async () => { await q(`SELECT * FROM public.gridex_materialize_company_operational_routes($1,$2,$3,$4,$5,NULL,false)`, [A, environment, family, owner, route]) }
     await run()
-    return { run, rows: () => q('SELECT id,encryption_mode,allow_unencrypted_production FROM public.ediel_route_profiles') }
+    return { run, rows: () => q('SELECT id,encryption_mode,allow_unencrypted_production,transport_security_mode FROM public.ediel_route_profiles') }
   }
   it.each([
     ['UTILTS', 'production', 'E66', 'smime'], ['UTILTS', 'production', null, 'smime'], ['PRODAT', 'production', 'Z01', 'smime'],
@@ -71,10 +71,10 @@ describe('the database creates the route', () => {
   })
   it('a route that already exists is encrypted when it is created again', async () => {
     const { run, rows } = await materialize('UTILTS', 'production', 'E66')
-    await q("UPDATE public.ediel_route_profiles SET encryption_mode='none',allow_unencrypted_production=true")
+    await q("UPDATE public.ediel_route_profiles SET encryption_mode='none',allow_unencrypted_production=true,transport_security_mode='unencrypted'")
     await run()
     const after = await rows()
-    expect(after).toHaveLength(1); expect(after[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false })
+    expect(after).toHaveLength(1); expect(after[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, transport_security_mode: 'required_encrypted' })
   })
 })
 
@@ -96,9 +96,9 @@ describe('the routes that already exist', () => {
     expect(await security(id)).toEqual(before)
   })
   it('a route shared with a receipt is left alone, also when it is only the scope that says so', async () => {
-    const shared = uid(900), scoped = uid(901)
-    const ids = [await profile({ communication_route_id: shared }), await profile({ communication_route_id: scoped })]
-    await profile({ communication_route_id: shared, message_family: 'APERAK', message_code: null })
+    const shared = uid(900), scoped = uid(901), unnamed = uid(902)
+    const ids = [await profile({ communication_route_id: shared }), await profile({ communication_route_id: unnamed }), await profile({ communication_route_id: scoped })]
+    await profile({ communication_route_id: shared, message_family: 'APERAK', message_code: null }); await profile({ communication_route_id: unnamed, message_family: null, message_code: null })
     await q("INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,route_type,target_system) VALUES($1,$2,'kvittens','ediel_ack','ediel_partner','ediel')", [scoped, A])
     await db.exec(correction)
     for (const id of ids) expect(await security(id)).toMatchObject({ encryption_mode: 'none' })
@@ -125,8 +125,15 @@ describe('TR.11 the certificate registered as PRODAT also serves UTILTS', () => 
     expect(scope(certificate, { message_family: family, message_code: 'E66' }) === null).toBe(allowed)
   })
   it('ignores the subaddress PRODAT only for UTILTS', () => {
-    expect(certificateSubaddressScopeBlocker('PRODAT', null, 'UTILTS')).toBeNull()
-    expect(certificateSubaddressScopeBlocker('PRODAT', 'OTHER', 'PRODAT')).not.toBeNull()
-    expect(certificateSubaddressScopeBlocker('OTHER', null, 'UTILTS')).toEqual(certificateSubaddressScopeBlocker('OTHER', null))
+    const blocker = (certificate: Row, message: Row, own = 'PRODAT', route: string | null = null) => certificateSubaddressScopeBlocker(own, route, certificate, message)
+    const mismatch = 'receiver_certificate_subaddress_mismatch', prodat = { message_family: 'PRODAT' }, utilts = { message_family: 'UTILTS', message_code: 'E66' }
+    expect(blocker(prodat, utilts)).toBeNull(); expect(blocker({ message_type: 'PRODAT' }, utilts)).toBeNull()
+    expect([blocker({}, utilts), blocker({ message_family: 'UTILTS' }, utilts), blocker(prodat, { message_family: 'PRODAT' }, 'PRODAT', 'OTHER'), blocker(prodat, utilts, 'OTHER')]).toEqual([mismatch, mismatch, mismatch, mismatch])
+  })
+  it('E73 keeps its own registered certificate and the strict check', () => {
+    const e73 = { message_family: 'UTILTS', message_code: 'E73' }
+    for (const certificate of [{}, { message_family: 'UTILTS' }, { message_family: 'UTILTS', message_type: 'E73' }, { message_family: 'PRODAT', message_type: 'PRODAT' }])
+      for (const route of [null, 'OTHER']) expect(certificateSubaddressScopeBlocker('PRODAT', route, certificate, e73)).toBe('receiver_certificate_subaddress_mismatch')
+    expect(scope({ message_family: 'PRODAT' }, e73)).toBe('receiver_certificate_message_family_mismatch')
   })
 })
