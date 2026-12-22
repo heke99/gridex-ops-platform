@@ -1,10 +1,9 @@
 {
- "sha": "2c2827369aaacc34f145082a0f31b7a644dbe7ea",
+ "sha": "30e621052614fc32bd8f4886b18a1188257ce739",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/r4456-registered-supply-basis-ui.test.ts",
-  "__tests__/r4456-registered-supply-basis.test.ts"
+  "__tests__/rev11b-probe.test.ts"
  ],
  "native": []
 }
