@@ -214,6 +214,13 @@ Fler punkter i Ediel-zonen, funna av kundresetestet (oförändrade av oss):
 7. `app/admin/platform/go-live/[companyId]/route-wizard/actions.ts` skapar vägen med "PRODAT", men `routeDecisionEngine` väntar "23-DDQ-PRODAT".
 8. `__tests__/ediel-z03-dispatch-window.test.ts` (låst för oss) behöver tre mockar för de nya kontrollerna, annars är tre fall röda: `resolveSwitchEnvironment` → `{ ok: true, environment: input.requested ?? 'production' }`, `ensureSwitchSendBasis` → `{ ok: true, written: false }`, `missingSwitchSignedSources` → `[]`. Med dem är filen grön, 33 av 33.
 
+**Från Ediel-sessionen 2026-12-22 (uppgifter, #1607 kontrollerad mot GitHub):**
+
+- #1607 är i main (`e43bc03e30`, 2026-12-22 19:59 UTC). Högsta migrering där är `20261223920100`. Ediel-sessionen har reserverat `20261226200000`, `300000`, `400000` och `410000`.
+- Synken med main görs lokalt på `claude/lag-synk`. Migreringarna får nya nummer med ett skript som kan köras om.
+- Ediel-sessionen uppger att ägaren har lämnat dessa regler till vår DEL B: NY.07–NY.11, NY.36–NY.40, NY.57, PB.05, PB.07, PB.11, PB.13, PF.15 och PF.16. Bekräftas av ägaren innan de byggs. Regeltexten är privat och får inte läggas i Git.
+- Den gemensamma spärren för bolag under aktörstest byggs där. Vi bygger ingen egen.
+
 **Vid sammanslagning med #1607** (uppgifter från Ediel-sessionen 2026-12-22, prövas vid sammanslagningen)
 
 - `20261223820000` ersätter `gridex_store_billing_underlay`. Vår `20261222341000` kräver den gamla kroppens hash och behöver en ny migrering som behåller båda ändringarna.
