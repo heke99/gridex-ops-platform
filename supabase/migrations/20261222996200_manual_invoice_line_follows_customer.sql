@@ -8,7 +8,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 DO $prerequisites$
 BEGIN
-  IF to_regprocedure('gridex_invoice_groups.request_customer_refund_v1(uuid,uuid,uuid,text,uuid,numeric,text,date,uuid)') IS NULL
+  IF to_regproc('gridex_invoice_groups.request_customer_refund_v1') IS NULL
     OR to_regclass('public.customer_supply_contract_changes') IS NULL THEN
     RAISE EXCEPTION 'manual_invoice_line_prerequisite_missing' USING ERRCODE = '55000';
   END IF;

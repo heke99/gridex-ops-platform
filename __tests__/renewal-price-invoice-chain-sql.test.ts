@@ -4,7 +4,7 @@
 // it; the real pricing engine prices what was stored; the real invoice guard accepts or refuses the link.
 // Ported as given facts, with tests of their own: the qualified supply source and the qualification of
 // meter values, the signed price addendum (none), the locks, and the published average spot price.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OLD_PRICE_CONTINUES_SENTENCE, RENEWAL_MIX_VARIABLE_PERMISSION_SENTENCE, RENEWAL_VARIABLE_PERMISSION_SENTENCE } from '@/lib/contract-renewals/renewalPermission'
@@ -496,4 +496,175 @@ it('migreringen kräver exakt den kända versionen och ger ingen roll rätt att 
   for (const role of ['anon', 'authenticated', 'service_role']) {
     expect((await q<{ ok: boolean }>(`select has_function_privilege($1, 'gridex_billing_source.renewal_price_applies_v1(uuid,uuid,uuid,timestamptz,timestamptz)', 'execute') as ok`, [role]))[0].ok).toBe(false)
   }
+})
+
+describe('nytt pris efter meddelande om ändrade villkor (20261222996400)', () => {
+  const RIGHT = 'Vid avtal utan bindningstid, och efter bindningstidens slut, får Bolag A även justera påslaget på den rörliga prisandelen och månadsavgiften vid dokumenterade förändringar av relevanta kostnader.'
+  const NOTICE = uid(700)
+  const OCT = ['2026-09-30T22:00:00Z', '2026-10-31T23:00:00Z'] as const, SEP = ['2026-08-31T22:00:00Z', '2026-09-30T22:00:00Z'] as const
+  beforeAll(async () => {
+    await db.exec(migration('20261222996000_one_consumer_definition').split('create or replace function gridex_invoice_groups')[0].replace(/^begin;$/m, ''))
+    await db.exec(migration('20261222891300_contract_price_change_requires_notice'))
+    await db.exec(migration('20261222996400_terms_change_price_step'))
+  })
+  const sign = (sentences: string[]) => db.query('update public.customer_contract_signature_requests set contract_document = $1', [JSON.stringify({ blocks: sentences.map((text) => {
+    const cut = text.indexOf(' ', text.length / 2) // The company's name (with a full stop in it) and bold words are segments of their own.
+    return { type: 'paragraph', lines: [[{ text: text.slice(0, cut) }, ...text.slice(cut).split(/(Bolag A)/).map((part) => part === 'Bolag A' ? { text: 'El & Co. AB', field: 'bolag.kortnamn' } : { text: part })]] }
+  }) })])
+  const notice = async (sentOn: string, effectiveOn: string, extra: Row = {}) => {
+    const row = { id: NOTICE, company_id: A, customer_id: PRIVATE, contract_id: CONTRACT, kind: 'terms_change_notice', occurred_on: sentOn, due_by: effectiveOn, details: { noticeReference: 'BREV-1' }, ...extra }
+    await db.query(`insert into public.customer_legal_records (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(row))
+  }
+  const plan = (amounts: { fixed?: number; fee?: number; markup?: number }) => rpc<Row>('gridex_plan_terms_change_price_v1', [A, OWNER, NOTICE, amounts.fixed ?? null, amounts.fee ?? null, amounts.markup ?? null])
+  const apply = () => rpc<Row>('gridex_apply_terms_change_price_v1', [A, OWNER, NOTICE])
+  const state = async () => (await rpc<Row[]>('gridex_list_terms_change_prices_v1', [A]))[0]
+  const versions = () => q('select id, valid_from::text, source from public.contract_price_snapshots order by valid_from')
+  const running = async (sentences = [RIGHT]) => { await contract({ start: '2025-05-01', mix: true }); await db.exec('update public.customer_contracts set binding_months = 0'); await sign(sentences) }
+  beforeEach(async () => { await db.exec('delete from public.customer_legal_records') })
+
+  it('gamla priset gäller tills personalen har godkänt; därefter faktureras det nya från dagen i meddelandet', async () => {
+    await running()
+    await notice('2026-07-20', '2026-10-01')
+    expect(await state()).toMatchObject({ state: 'price_missing', current: { fixed_price_ore_per_kwh: 89.5, monthly_fee_sek: 49, spot_markup_ore_per_kwh: 6 }, rights: { fixed_price_ore_per_kwh: false, monthly_fee_sek: true, spot_markup_ore_per_kwh: true } })
+    await plan({ markup: 8, fee: 59 })
+    expect((await state()).state).toBe('ready')
+    expect(await versions()).toHaveLength(1)
+    const applied = await apply()
+    expect(applied).toMatchObject({ valid_from: '2026-10-01', unchanged: false })
+    expect(await apply()).toMatchObject({ valid_from: '2026-10-01', unchanged: true })
+    const [, next] = await versions()
+    expect(next).toMatchObject({ valid_from: '2026-10-01', source: 'contract_terms_change_price_v1' })
+    expect(await state()).toMatchObject({ state: 'applied', valid_from: '2026-10-01' })
+    await meter(...SEP); await meter(...OCT)
+    expect(await bill('2026-09')).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    expect(await bill('2026-10')).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    expect(await invoice('2026-09')).toEqual([[SIGNED, 720, 545.04, 49]]) // 720 × (0,4 × 0,40 + 0,6 × 0,895 + 0,06)
+    expect(await invoice('2026-10')).toEqual([[next.id, 745, 578.87, 59]]) // 745 × (0,4 × 0,40 + 0,6 × 0,895 + 0,08)
+    expect((await q(`select action from public.audit_logs where entity_type = 'terms_change_price' order by action`)).map((row) => row.action)).toEqual(['terms_change_price.applied', 'terms_change_price.planned'])
+  })
+
+  it('mitt i månaden delas månaden, och tid som redan är fakturerad behåller det tidigare priset', async () => {
+    await running()
+    await notice('2026-07-20', '2026-10-15')
+    await plan({ markup: 8 })
+    await apply()
+    const [, next] = await versions()
+    await meter(...OCT)
+    expect(await bill('2026-10')).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    expect(await invoice('2026-10')).toEqual([[SIGNED, 336, 254.35, 49], [next.id, 409, 317.79, 0]])
+  })
+
+  it('redan fakturerad tid: höjningen börjar efteråt, en sänkning stoppas', async () => {
+    await running()
+    await notice('2026-07-20', '2026-10-01')
+    await meter(...OCT)
+    await bill('2026-10'); await invoice('2026-10')
+    await db.query(`insert into public.customer_invoices(id, company_id, contract_id, status, period_start, period_end) values ($1, $2, $3, 'sent', '2026-10-01', '2026-10-31')`, [uid(800), A, CONTRACT])
+    await plan({ markup: 4 })
+    await expect(apply()).rejects.toThrow('terms_change_price_lower_already_invoiced')
+    await plan({ markup: 8 })
+    expect(await apply()).toMatchObject({ valid_from: '2026-11-01' })
+    await db.exec('delete from public.customer_invoices')
+  })
+
+  it('utan ändringsrätt i det signerade avtalet stoppas ändringen', async () => {
+    await running(['Vill Bolag A ändra det fasta elpriset, påslaget, månadsavgiften eller andra avtalsvillkor lämnar Bolag A ett särskilt meddelande till Kunden senast två månader innan ändringen träder i kraft.'])
+    await notice('2026-07-20', '2026-10-01')
+    expect(await state()).toMatchObject({ state: 'blocked', problem: 'terms_change_price_right_missing' })
+    await expect(plan({ markup: 8 })).rejects.toThrow('terms_change_price_right_missing')
+    await db.exec('update public.customer_contract_signature_requests set contract_document = null')
+    await expect(plan({ markup: 8 })).rejects.toThrow('terms_change_price_right_missing')
+    await sign([RIGHT])
+    await expect(plan({ fixed: 99 })).rejects.toThrow('terms_change_price_right_missing')
+    await plan({ markup: 8 })
+    // The right is checked again when the price is approved.
+    await sign(['Bolag A får inte justera påslaget eller månadsavgiften.'])
+    await expect(apply()).rejects.toThrow('terms_change_price_right_missing')
+    expect(await versions()).toHaveLength(1)
+  })
+
+  it('den fasta andelen ändras bara på årsdagen, och aldrig under bindningstid', async () => {
+    const yearly = 'Därefter får Bolag A justera den fasta prisdelen vid respektive årsdag utifrån dokumenterade förändringar i kostnaden.'
+    await running([yearly])
+    await db.exec(`update public.customer_contracts set actual_start_date = '2025-10-01', starts_at = '2025-10-01', binding_months = 0`)
+    await notice('2026-07-20', '2026-11-01')
+    await expect(plan({ fixed: 99 })).rejects.toThrow('terms_change_price_right_missing')
+    await db.exec('delete from public.customer_legal_records')
+    await notice('2026-07-20', '2026-10-01')
+    await plan({ fixed: 99 })
+    await db.exec('update public.customer_contracts set binding_months = 24')
+    expect(await state()).toMatchObject({ state: 'blocked', problem: 'terms_change_price_contract_bound' })
+    await expect(apply()).rejects.toThrow('terms_change_price_contract_bound')
+    await db.exec('update public.customer_contracts set binding_months = 0')
+    await apply()
+    await meter(...OCT); await bill('2026-10')
+    expect((await invoice('2026-10') as unknown[][])[0].slice(1)).toEqual([745, 606.43, 49]) // 745 × (0,4 × 0,40 + 0,6 × 0,99 + 0,06)
+  })
+
+  it('efter bindningstiden måste priset därefter vara avgjort först; sedan tar villkorsändringen över från det', async () => {
+    await contract({ start: '2025-09-01', mix: true })
+    await notice('2026-07-20', '2026-10-01')
+    expect(await state()).toMatchObject({ state: 'blocked', problem: 'terms_change_price_renewal_unsettled' })
+    await renew('2026-09-01', 'new_prices', { price: 99, told: false })
+    await expect(plan({ markup: 8 })).rejects.toThrow('terms_change_price_renewal_unsettled')
+    const continued = await continueOldPrice('2026-09-01')
+    await sign([RIGHT])
+    await plan({ markup: 8 })
+    await apply()
+    const next = (await versions()).at(-1)!
+    await meter(...SEP); await meter(...OCT)
+    expect(await bill('2026-09')).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    expect(await bill('2026-10')).toMatchObject({ readyForPricing: 1, needsReview: 0 })
+    expect(await invoice('2026-09')).toEqual([[continued, 720, 545.04, 49]])
+    expect(await invoice('2026-10')).toEqual([[next.id, 745, 578.87, 49]])
+  })
+
+  it('stoppas före dagen, vid för sent eller återkallat besked, uppsagt avtal, annat bolag och utan behörighet', async () => {
+    await running()
+    await notice('2026-12-01', '2099-01-01')
+    await plan({ markup: 8 })
+    expect((await state()).state).toBe('waiting')
+    await expect(apply()).rejects.toThrow('terms_change_price_not_due')
+    await expect(rpc('gridex_apply_terms_change_price_v1', [B, OWNER, NOTICE])).rejects.toThrow('terms_change_price_amount_required')
+    await expect(rpc('gridex_plan_terms_change_price_v1', [B, OWNER, NOTICE, null, null, 9])).rejects.toThrow('terms_change_price_notice_not_found')
+    expect(await rpc('gridex_list_terms_change_prices_v1', [B])).toEqual([])
+    await expect(plan({ markup: 6 })).rejects.toThrow('terms_change_price_unchanged')
+    await expect(plan({})).rejects.toThrow('terms_change_price_amount_required')
+    for (const [change, problem] of [[`update public.customer_legal_records set due_by = '2026-12-20'`, 'notice_not_valid'], [`update public.customer_legal_records set closed_at = now()`, 'notice_not_valid']]) {
+      await db.exec(`begin; ${change}`)
+      expect((await q('select gridex_billing_source.terms_change_price_basis_v1($1, $2) b', [A, NOTICE]))[0].b).toMatchObject({ problem: `terms_change_price_${problem}` })
+      await db.exec('rollback')
+    }
+    await db.exec(`update public.customer_contracts set termination_notice_date = '2026-12-10'`)
+    await expect(plan({ markup: 9 })).rejects.toThrow('terms_change_price_contract_terminated')
+    await db.exec(`create or replace function public.gridex_actor_has_company_permission(uuid, uuid, text) returns boolean language sql stable as $$select false$$`)
+    await expect(plan({ markup: 9 })).rejects.toThrow('terms_change_price_permission_required')
+    await expect(apply()).rejects.toThrow('terms_change_price_permission_required')
+    await db.exec(`create or replace function public.gridex_actor_has_company_permission(uuid, uuid, text) returns boolean language sql stable as $$select true$$`)
+    for (const role of ['anon', 'authenticated']) {
+      const { rows } = await db.query<{ ok: boolean }>(`select has_function_privilege($1, 'public.gridex_apply_terms_change_price_v1(uuid,uuid,uuid)', 'execute') or has_table_privilege($1, 'gridex_billing_source.terms_change_prices', 'select') ok`, [role])
+      expect(rows[0].ok).toBe(false)
+    }
+  })
+
+  it('en prisversion kan inte skrivas förbi godkännandet', async () => {
+    await running()
+    await notice('2026-07-20', '2026-10-01')
+    await expect(db.query(`insert into public.contract_price_snapshots(company_id, contract_id, customer_id, valid_from, source) values ($1, $2, $3, '2026-10-01', 'contract_terms_change_price_v1')`, [A, CONTRACT, PRIVATE]))
+      .rejects.toThrow('terms_change_price_origin_service_role_required')
+  })
+
+  it('läser rätten ur varje avtalsmall', async () => {
+    await running()
+    const folder = 'lib/contract-documents/starter-templates'
+    const rights: Record<string, string> = {}
+    for (const file of readdirSync(folder).filter((name) => name.endsWith('.md') && name !== 'DIFFERENCES.md')) {
+      const text = read(`${folder}/${file}`).replace(/\{\{#om tidsbestamt\}\}[\s\S]*?\{\{\/om\}\}/g, '').replace(/\{\{[#/]om.*?\}\}/g, '').replaceAll('{{bolag.kortnamn}}', 'Bolag A')
+      await sign(text.split(/\n\s*\n/).filter((part) => part.length > 40))
+      const found = (await q<{ r: Record<string, boolean> }>('select gridex_billing_source.signed_price_change_rights_v1($1, $2) r', [A, CONTRACT]))[0].r
+      rights[file] = ['spot_markup_ore_per_kwh', 'monthly_fee_sek', 'fixed_price_ore_per_kwh'].map((key) => found[key] ? 'x' : '.').join('')
+    }
+    expect(rights).toEqual(Object.fromEntries(Object.keys(rights).map((file) => [file, file.startsWith('fastpris') ? '...' : file.startsWith('mixpris_fast') ? 'xxx' : 'xx.'])))
+    expect(Object.keys(rights).length).toBeGreaterThan(10)
+  })
 })

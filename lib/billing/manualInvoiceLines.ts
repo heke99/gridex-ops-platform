@@ -51,6 +51,7 @@ const FAULTS: Record<string, string> = {
   manual_invoice_line_fee_above_highest: 'Beloppet är högre än lagens högsta belopp: 60 kr för betalningspåminnelse, 180 kr för inkassokrav och 170 kr för amorteringsplan, inklusive moms.',
   manual_invoice_line_support_required: 'Avgiften kräver stöd i det signerade avtalet. Ange var i avtalet den står, till exempel avtalspunkten.',
   manual_invoice_line_contract_unsigned: 'Avtalet är inte signerat och kan inte ge stöd för avgiften. Vänta tills avtalet är signerat.',
+  manual_invoice_line_no_upcoming_invoice: 'Avtalet får ingen fler faktura, så raden sparades inte. Välj kundens nuvarande avtal. Finns inget sådant betalar du ut ersättningen, eller tar ut avgiften på annat sätt.',
   manual_invoice_line_request_reused: 'Formuläret har redan skickats med andra uppgifter. Läs om sidan och försök igen.',
   manual_invoice_line_missing: 'Raden hittades inte för kunden.',
   manual_invoice_line_four_eyes_required: 'Du har själv lagt till raden. En annan person måste attestera den.',

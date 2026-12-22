@@ -324,6 +324,9 @@ export const RENEWAL_PRICE_SNAPSHOT_SOURCE = 'contract_renewal_price_v1'
 // renewal successor of the same end. valid_from is E, or E - 1 when the successor already has E (one
 // version per contract and day); effective_on in snapshot_json is always E.
 export const OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE = 'contract_old_price_continued_v1'
+// The price after a notice about changed terms, approved by staff (gridex_apply_terms_change_price_v1, 20261222996400).
+// It takes over from every version that began earlier, as a renewal version does.
+export const TERMS_CHANGE_PRICE_SNAPSHOT_SOURCE = 'contract_terms_change_price_v1'
 
 type SnapshotLike = Record<string, unknown>
 
@@ -363,6 +366,18 @@ function continuedFrom(snapshot: SnapshotLike): string | null {
  * then left out and the earlier version prices the whole segment.
  */
 export function renewalEffectivePriceVersions<T extends SnapshotLike>(snapshots: readonly T[], firstDate: string): T[] {
+  const changes = snapshots.filter(isTermsChangePrice)
+    .sort((left, right) => String(left.valid_from).localeCompare(String(right.valid_from)))
+  return changes.reduce<T[]>((versions, change) => endedBy(versions, change, String(change.valid_from), firstDate),
+    withoutTermsChanges(snapshots.filter((snapshot) => !isTermsChangePrice(snapshot)), firstDate))
+}
+
+function isTermsChangePrice(snapshot: SnapshotLike): boolean {
+  return snapshot.source === TERMS_CHANGE_PRICE_SNAPSHOT_SOURCE && snapshot.valid_to == null &&
+    /^\d{4}-\d{2}-\d{2}$/.test(text(snapshot.valid_from) ?? '')
+}
+
+function withoutTermsChanges<T extends SnapshotLike>(snapshots: readonly T[], firstDate: string): T[] {
   const successors = snapshots.filter(isRenewalSuccessor)
   const continued = snapshots.filter((snapshot) => continuedFrom(snapshot) !== null)
   if (continued.length === 1 && successors.length <= 1) {
@@ -396,9 +411,10 @@ function endedBy<T extends SnapshotLike>(others: readonly T[], successor: T, fro
   return [...earlier, successor, ...later]
 }
 
-/** True when the list holds exactly one renewal successor or continued old price (the engine may then split at it). */
+/** True when the list holds a price after changed terms, or exactly one renewal successor or continued old price (the engine may then split at it). */
 export function hasRenewalSuccessor(snapshots: readonly SnapshotLike[]): boolean {
   const continued = snapshots.filter((snapshot) => continuedFrom(snapshot) !== null).length
   const successors = snapshots.filter(isRenewalSuccessor).length
+  if (snapshots.some(isTermsChangePrice)) return continued <= 1 && successors <= 1
   return continued === 1 ? successors <= 1 : continued === 0 && successors === 1
 }

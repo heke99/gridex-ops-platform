@@ -96,7 +96,7 @@ beforeAll(async () => {
   await db.exec(readMigration('20261222965000_manual_invoice_lines.sql'))
   // The shared refund task is owned by 20261222995100; here only what the manual line sends to it.
   await db.exec(`create table public.fixture_refunds(source_type text, source_id uuid, amount numeric, reason text, primary key(source_type, source_id));
-    create function gridex_invoice_groups.request_customer_refund_v1(p_company uuid, p_customer uuid, p_contract uuid, p_source_type text, p_source_id uuid, p_amount_inc_vat numeric, p_reason text, p_due_on date, p_actor uuid)
+    create function gridex_invoice_groups.request_customer_refund_v1(p_company uuid, p_customer uuid, p_contract uuid, p_source_type text, p_source_id uuid, p_amount_inc_vat numeric, p_reason text, p_due_on date, p_actor uuid, p_invoice_ids uuid[] default '{}', p_credit_note_ids uuid[] default '{}')
     returns jsonb language sql as $$ insert into public.fixture_refunds values (p_source_type, p_source_id, p_amount_inc_vat, p_reason) returning '{}'::jsonb $$`)
   for (const file of LATER) await db.exec(readMigration(file))
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
