@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => ({ insert: async () => ({ error: null }) }) } }))
 
 import { databaseRefusal, databaseRefusalLink, databaseRefusalText, DatabaseRefusalError } from '@/lib/errors/databaseRefusals'
+import { rpcError } from '@/lib/billing/providers/registry'
 import { userFacingMessage } from '@/lib/http/userMessage'
 import { toSafeContractError } from '@/lib/errors/safeActionErrors'
 import { intakeErrorText } from '@/lib/customers/intakeErrorText'
@@ -27,6 +28,10 @@ describe('one text per stable code', () => {
     ['ends_at cannot be earlier than starts_at', 'P0001', /slutdatum/],
     ['legal_template_version_required', '22023', /version/],
     ['website_portal_account_customer_conflict', '23505', /Kontrollera kund/],
+    ['invoice_file_selection_invalid', '22023', /Ingen fil skapades/],
+    ['single_invoice_lines_source_missing', '23514', /Bered fakturan på nytt/],
+    ['preliminary_reconciliation_invoice_already_credited', '23505', /redan krediterad/],
+    ['billing_meter_value_scope_mismatch', '23514', /annan kund eller mätpunkt/],
   ])('%s is explained in Swedish', (message, code, text) => {
     // supabase-js returns a plain object; our own wrappers throw an Error. Both must be explained.
     for (const error of [{ message, code, details: null }, Object.assign(new Error(message), { code })]) {
@@ -62,6 +67,10 @@ describe('where the texts were lost', () => {
   it('customer registration', () => {
     expect(intakeErrorText({ code: 'P0001', message: 'ends_at cannot be earlier than starts_at' }, 'REF')).toMatchObject({ technical: false, message: expect.stringMatching(/slutdatum/) })
   })
+  it('invoice files', () => {
+    expect(rpcError({ message: 'invoice_file_credit_deduction_changed' })).toMatchObject({ code: 'invoice_file_credit_deduction_changed', message: expect.stringMatching(/Skapa filen igen/) })
+    expect(rpcError({ message: 'invoice_file_invoice_mirror_missing' }).message).toMatch(/saknas eller är återkallad/)
+  })
   it('stored manual e-mail errors', () => {
     expect(databaseRefusalText('manual_outbox_requires_case_fullmakt')).toMatch(/saknar fullmakt/)
     expect(databaseRefusalText('delivery failed')).toBeNull()
@@ -88,10 +97,12 @@ const TECHNICAL = [
 ]
 // Codes no form can cause: the server builds the value, a job runs it, or the page reports it under another code.
 const NOT_FOR_USERS = new Set(`
+  capway_credit_deduction_forbidden capway_purchase_credit_release_forbidden credit_note_email_forbidden customer_credit_balance_forbidden
+  invoice_copy_forbidden invoice_evidence_retention_forbidden invoice_file_credit_deduction_forbidden
   contract_document_checkboxes_required contract_document_invalid contract_document_scope_conflict contract_document_template_publish_requires_rpc contract_document_template_version_must_start_as_draft
   contract_old_price_customer_notified contract_old_price_later_version_exists contract_old_price_not_in_contract contract_old_price_unknown
   contract_renewal_notice_details_invalid contract_renewal_notice_kind_invalid contract_renewal_notice_sent_evidence_required contract_renewal_notice_status_invalid contract_renewal_price_snapshot_origin_required
-  contract_signature_failed_transition_failed customer_legal_details_not_minimal customer_match_review_company_mismatch
+  manual_invoice_line_law_reference_invalid contract_signature_failed_transition_failed customer_legal_details_not_minimal customer_match_review_company_mismatch
   partner_api_company_required partner_poa_facility_lookup_requires_switch partner_poa_move_out_scope_mismatch partner_poa_scope_declaration_invalid partner_poa_scope_snapshot_mismatch partner_poa_switch_scope_mismatch
   poa_explicit_scopes_invalid poa_revocation_actor_invalid poa_signer_ip_invalid poa_signer_ip_required poa_validity_mismatch
   poa_signing_link_archive_binding_invalid poa_signing_link_archive_document_invalid poa_signing_link_archive_pdf_invalid poa_signing_link_archive_scope_invalid poa_signing_link_delivery_outcome_invalid
@@ -101,8 +112,8 @@ const NOT_FOR_USERS = new Set(`
   supplier_termination_assessment_case_mismatch supplier_termination_assessment_invalid supplier_termination_contract_not_in_company
   website_portal_access_customer_missing website_portal_identity_pair_required withdrawal_link_not_valid
 `.trim().split(/\s+/))
-// Owned by the parallel invoice and contract change work: reported to the coordinator, not changed here.
-const OWNED_ELSEWHERE = /billing|billed|invoice|capway|credit|preliminary|manual_line|manual_invoice|terms_change/
+// Owned by the parallel price work: reported to the coordinator, not changed here.
+const OWNED_ELSEWHERE = /^contract_old_price_/
 
 it('no user-triggered refusal in the 20261222* migrations lacks a text', () => {
   const root = join(__dirname, '..')

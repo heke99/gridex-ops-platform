@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+// 20261222998100 replaces this cap by the invoice's whole amount (credit-deduction-mixed-vat-signs-sql.test.ts);
+// this file covers 20261222380000 as it was.
 // A credit note on an invoice that itself had credit notes deducted is capped at that invoice's
 // amount_to_pay_inc_vat: the customer can never get back more than it was charged. Crediting the
 // invoice's full total would otherwise hand back the earlier deduction a second time.

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import { errorCode, internalApiError, isSchemaError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { isValidIdempotencyKey } from '@/lib/api/idempotencyKey'
 import { readUnderlayGenerationReceipt, type UnderlayGenerationIntent } from '@/lib/billing/underlayGenerationReceipt'
@@ -162,6 +163,8 @@ async function generate(request: Request, observation: ReturnType<typeof observe
         return internalApiError({ context: 'billing-underlay-generate', error, code: 'billing_underlay_receipt_unavailable', message: 'Underlagskvittot är inte tillgängligt just nu.', status: 503 })
       }
     }
+    const refusal = databaseRefusal(error)
+    if (refusal) return internalApiError({ context: 'billing-underlay-generate', error, code: refusal.code, message: refusal.message, status: 409 })
     const internalMessage = error instanceof Error ? error.message : ''
     return internalApiError({ context: 'billing-underlay-generate', error, code: 'billing_underlay_generate_failed', message: 'Fakturaunderlaget kunde inte skapas.', status: isBillingPeriodLockError(internalMessage) ? 409 : 500 })
   }

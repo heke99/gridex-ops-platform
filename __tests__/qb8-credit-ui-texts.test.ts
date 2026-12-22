@@ -36,11 +36,11 @@ describe('QB8 gemensamma texter för kredit, avdrag och att betala', () => {
     expect(creditDeductionSummaryText(0, 300)).toBeNull()
     expect(creditDeductionSummaryText(null, null)).toBeNull()
     expect(plain(creditCapExceededMessage(250))).toBe(
-      'Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor. Högst 250,00 kr kan krediteras.')
+      'Krediten överstiger det som återstår att kreditera på fakturan. Högst 250,00 kr kan krediteras.')
     expect(creditCapExceededMessage(0)).toMatch(/Inget mer kan krediteras på fakturan\.$/)
-    expect(creditCapExceededMessage(null)).toBe('Krediten överstiger beloppet kunden debiterades på fakturan efter avdragna kreditnotor.')
+    expect(creditCapExceededMessage(null)).toBe('Krediten överstiger det som återstår att kreditera på fakturan.')
     expect(plain(creditableRemainingText(250))).toBe(
-      'Högst 250,00 kr kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat).')
+      'Högst 250,00 kr kan krediteras (fakturans hela belopp minus redan krediterat).')
     expect(pendingCreditStatusText({ remainingIncVat: 20, deductedIncVat: 355, deductible: true }))
       .toBe('Delvis avdragen, resten dras på nästa faktura')
   })
@@ -73,7 +73,7 @@ describe('QB8 gemensamma texter för kredit, avdrag och att betala', () => {
     expect(html).toContain('−145,00 kr')
     expect(html).toContain('Avdrag kreditnota KR-000002 (faktura F-1001) · frigjord, dras på en senare faktura')
     expect(html).toMatch(/data-testid="invoice-amount-to-pay"><td[^>]*>Att betala \(avdragna kreditnotor 200,00 kr\)<\/td><td[^>]*>300,00 kr</)
-    expect(html).toContain('Högst 250,00 kr kan krediteras (beloppet att betala efter avdragna kreditnotor, minus redan krediterat).')
+    expect(html).toContain('Högst 250,00 kr kan krediteras (fakturans hela belopp minus redan krediterat).')
     // Utan känd kredit visas inget tak, och utan avdrag inga rader alls.
     expect(table(createElement(InvoiceCreditDeductionRows, { deduction: { deducted: 200, amountToPay: 300, notes, maxCreditable: null } })))
       .not.toContain('invoice-max-creditable')

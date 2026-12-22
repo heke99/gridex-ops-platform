@@ -33,14 +33,14 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : invalid()
 }
 
-function money(value: unknown, negative: 'negative' | 'nonPositive'): string {
-  if (typeof value !== 'string' || !MONEY.test(value)) invalid()
-  const amount = Number(value)
-  if (negative === 'negative' ? !(amount < 0) : amount > 0) invalid()
-  return value
+function money(value: unknown): string {
+  return typeof value === 'string' && MONEY.test(value) ? value : invalid()
 }
 
-/** Strict reader for the RPC result: every note has rows whose sums are the note's amount. */
+/**
+ * Strict reader for the RPC result: every note is a deduction, and its rows sum to exactly that amount. A row may add:
+ * a credited compensation is taken back at its own VAT rate (20261222998000).
+ */
 export function parseCapwayCreditDeductions(value: unknown): CapwayCreditDeduction[] {
   if (!Array.isArray(value)) invalid()
   const seen = new Set<string>()
@@ -51,7 +51,8 @@ export function parseCapwayCreditDeductions(value: unknown): CapwayCreditDeducti
     const originalInvoiceId = typeof note.originalInvoiceId === 'string' && UUID.test(note.originalInvoiceId) ? note.originalInvoiceId : invalid()
     const originalInvoiceNumber = typeof note.originalInvoiceNumber === 'string' && note.originalInvoiceNumber.trim()
       ? note.originalInvoiceNumber.trim() : invalid()
-    const amountIncVat = money(note.amountIncVat, 'negative')
+    const amountIncVat = money(note.amountIncVat)
+    if (!(Number(amountIncVat) < 0)) invalid()
     if (seen.has(creditNoteId) || !Array.isArray(note.rows) || note.rows.length === 0) invalid()
     seen.add(creditNoteId)
     let totalOre = 0
@@ -60,8 +61,8 @@ export function parseCapwayCreditDeductions(value: unknown): CapwayCreditDeducti
       const vatRate = typeof row.vatRate === 'string' ? Number(row.vatRate) : NaN
       if (typeof row.rowReference !== 'string' || !row.rowReference.startsWith(creditNumber + '-') ||
           !Number.isFinite(vatRate) || vatRate < 0 || vatRate > 1) invalid()
-      const amountExVat = money(row.amountExVat, 'nonPositive')
-      const vatAmount = money(row.vatAmount, 'nonPositive')
+      const amountExVat = money(row.amountExVat)
+      const vatAmount = money(row.vatAmount)
       totalOre += Math.round(Number(amountExVat) * 100) + Math.round(Number(vatAmount) * 100)
       return { rowReference: row.rowReference, vatRate, amountExVat, vatAmount }
     })

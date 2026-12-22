@@ -117,7 +117,7 @@ Grindar (återanvända från `gridex_anonymize_customer_v1`):
 | `support_attachments` | `customer_case_attachments` + lagringsobjekt i `support-case-attachments` | Som ovan. | Raden tas bort, objektet köas för borttagning. |
 | `supporting_documents` | `customer_documents` utan avtals-/fullmakts-/fakturakoppling | Som ovan. | Raden tas bort, objektet köas för borttagning. |
 | `projections` | `customer_readiness_snapshots` (härledd, återskapbar) | Som ovan. Kundsökningen läser `customers` direkt och har inget separat index. | Raderna tas bort. |
-| `accounting_records` | `customer_invoices`, fakturarader/-dokument, `customer_billing_profile_revisions` | Bokföringslagen: verifikationer 7 år. | `retain`. Belopp, nummer och fakturor ändras aldrig. |
+| `accounting_records` | `customer_invoices`, fakturarader/-dokument, sparade fakturakopior (`gridex_invoice_copies.copies`), godkända uppskattningar (`gridex_consumption_estimates`) och manuella fakturaraders fritext (`gridex_invoice_groups.manual_invoice_lines`; en rad som aldrig fakturerades gallras efter 36 månader). De tre gallras av `gridex_purge_invoice_evidence_v1` när tiden gått ut och när `anonymized_at` sätts; `customer_billing_profile_revisions` | Bokföringslagen: verifikationer 7 år. | `retain`. Belopp, nummer och fakturor ändras aldrig. |
 | `legal_documents` | `customer_contracts`, fullmakter/avtal i `customer_documents` | Avtals- och fullmaktsbevis (Ediel record-retention styr gallring). | `retain`. |
 | `market_and_supply` | `customer_supply_periods`, `customer_sites` | Marknadsprocesser/Ediel-bevis, egen gallring. | `retain`. |
 | `case_history` | `customer_cases` | Ärendebevis (t.ex. ångerrätt). | `retain`. |

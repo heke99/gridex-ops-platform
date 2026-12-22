@@ -6,6 +6,7 @@ import { billingMeterLabels, fmt, readBillingPage, statusBadge } from '@/lib/pri
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
+import EstimatedInvoiceSection from './EstimatedInvoiceSection'
 import GenerateUnderlayForm from './GenerateUnderlayForm'
 
 export const dynamic = 'force-dynamic'
@@ -44,6 +45,7 @@ export default async function BillingUnderlaysPage({ searchParams }: { searchPar
           <GenerateUnderlayForm key={`${companyId}:${admin.userId}`} companyId={companyId} actorUserId={admin.userId}
             initialMonth={billingMonth} />
         ) : null}
+        {companyId && mayGenerate ? await EstimatedInvoiceSection({ companyId }) : null}
         {readFailed ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4">Faktureringsunderlagen kunde inte läsas fullständigt. Försök igen.</p> : null}
         <section className="grid gap-4 md:grid-cols-4">
           <div className="rounded-3xl border bg-white p-5 shadow-sm"><div className="text-sm text-slate-600">Underlag totalt</div><div className="mt-2 text-3xl font-semibold">{readFailed ? '—' : result.total}</div></div>

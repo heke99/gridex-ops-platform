@@ -19,6 +19,7 @@ import {
 import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/PortalInvoiceCreditDeduction'
 import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
 import { portalInvoiceIsConsumer, portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
+import { ESTIMATED_INVOICE_NOTICE, ESTIMATED_INVOICE_TITLE, hasEstimatedConsumption } from '@/lib/billing/estimatedConsumptionText'
 import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
 
 export const dynamic = 'force-dynamic'
@@ -78,6 +79,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   // EIFS 2024:2 4 kap. 1 §: a consumer sees the regulated price terms in order, and prices in öre per kWh.
   const consumer = portalInvoiceIsConsumer(invoice)
   const priceLines = consumer ? consumerPriceLines(lines) : lines.map(line => ({ line, term: null }))
+  const estimated = hasEstimatedConsumption(groupedDocument?.kind === 'ready' ? groupedDocument.document.sites.flatMap(site => site.pricing) : lines)
 
   return (
     <div className="space-y-6">
@@ -101,6 +103,9 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               Period {formatPeriod(invoice.period_start, invoice.period_end)}
               {paymentClosed ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
             </p>
+            {!paymentClosed && groupedDocument?.kind === 'ready' && groupedDocument.document.paymentReference ? (
+              <p className="mt-1 text-sm text-slate-500">Betalningsreferens {groupedDocument.document.paymentReference}</p>
+            ) : null}
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-right">
@@ -109,6 +114,12 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
             <p className="mt-1 text-sm text-slate-500">inkl. moms</p>
           </div>
         </div>
+        {estimated ? (
+          <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">{ESTIMATED_INVOICE_TITLE}</p>
+            <p className="mt-1">{ESTIMATED_INVOICE_NOTICE}</p>
+          </div>
+        ) : null}
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">

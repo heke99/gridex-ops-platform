@@ -1091,3 +1091,27 @@ describe('the payment terms the customer signed (AVT-017)', () => {
         expect(draftCalculation().payment_terms).toMatchObject({ due_days: 30 });
     });
 });
+
+describe('two invoices of the same contract in one run', () => {
+    it('are priced and locked one after the other, so an attested manual line is counted on one of them only', async () => {
+        const [first] = state.tables.billing_underlays;
+        state.tables.billing_underlays.push({ ...first, id: 'underlay-A2' });
+        const locked = vi.mocked(loadLockedUnderlayPricingWithCore);
+        locked.mockClear();
+        const ordinary = locked.getMockImplementation()!;
+        let running = 0, most = 0;
+        locked.mockImplementation(async (input) => {
+            most = Math.max(most, running += 1);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running -= 1;
+            return ordinary(input);
+        });
+        try {
+            await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A' });
+            expect(locked.mock.calls.map(([input]) => input.billingUnderlayId)).toEqual(expect.arrayContaining(['underlay-A', 'underlay-A2']));
+            expect(most).toBe(1);
+        } finally {
+            locked.mockImplementation(ordinary);
+        }
+    });
+});

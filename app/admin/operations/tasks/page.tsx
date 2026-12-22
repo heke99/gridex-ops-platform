@@ -50,7 +50,7 @@ function taskTypeLabel(value: string): string {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
-   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', customer_refund: 'Återbetalning till kund',
+   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', manual_invoice_line_left: 'Manuell avgift utan faktura', customer_refund: 'Återbetalning till kund',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas', supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande',
  }
  return labels[value] ?? 'Uppgift att följa upp'

@@ -6,6 +6,7 @@ import {
   isManualLinesChangedError, MANUAL_LINES_CHANGED_MESSAGE, withManualInvoiceLines,
 } from "@/lib/pricing/manualInvoiceLines";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
+import { ESTIMATED_LINE_PREFIX } from "@/lib/billing/estimatedConsumptionText";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
@@ -454,7 +455,8 @@ async function persistPricingRun(
     || typeof basis.qualified !== "boolean" || typeof basis.correctionRequired !== "boolean")
     throw new Error("pricing_source_basis_unavailable");
   const sourceCurrent = basis.qualified && !basis.correctionRequired;
-  const unbound = basis.sourceBasisHash === null && !basis.qualified && !basis.correctionRequired;
+  // The reconciliation credit is qualified by the issued invoice's stored lines and has no metering source of its own.
+  const unbound = basis.sourceBasisHash === null && !basis.correctionRequired;
   const bound = typeof basis.sourceBasisHash === "string" && /^[a-f0-9]{64}$/.test(basis.sourceBasisHash)
     && storedPricingSnapshot !== undefined;
   const diagnostics = result.status === "failed" || result.status === "needs_review";
@@ -828,7 +830,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
     description: underlay.reconciliationOf
       ? `Avräkning ${periodLabel} (${underlay.energyDirection === "consumption_correction" ? "preliminär förbrukning krediteras" : "faktisk förbrukning"}) – ${line.description}`
       : underlay.preliminary
-        ? `Preliminär – uppskattad förbrukning ${periodLabel} – ${line.description}`
+        ? `${ESTIMATED_LINE_PREFIX} ${periodLabel} – ${line.description}`
         : line.description,
   }));
   const calculatedLines = labelledLines;

@@ -120,6 +120,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/ui/AdminDisclosurePanel') return { default: ({ id, title, children }: { id: string; title: string; children: React.ReactNode }) => React.createElement('details', { id }, React.createElement('summary', null, title), children) }
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
+    if (name === '@/lib/customers/consumer') return load('lib/customers/consumer.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/billing/invoiceApprovalLegalInformation') return { consolidatedInvoiceLegalInformation: async () => undefined, InvoiceLegalInformationMissingError: class extends Error {} }
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
@@ -179,6 +180,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       previewInvoiceFileGroups: async () => [],
       listInvoiceFiles: async () => [],
     }
+    if (name === '@/lib/billing/issuedInvoiceCopies') return { saveInvoiceCopiesAfterIssue: () => undefined }
     if (name === '@/lib/billing/invoiceFileReconciliation') return load('lib/billing/invoiceFileReconciliation.ts')
     if (name === '@/lib/billing/invoiceFileIntentToken') return load('lib/billing/invoiceFileIntentToken.ts')
     if (name === '@/lib/billing/providers/registry') return {
@@ -204,6 +206,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
     if (name === '@/lib/admin/adminPathAccess') return load('lib/admin/adminPathAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
+    if (name === '@/lib/customer-contracts/withdrawalDecision') return load('lib/customer-contracts/withdrawalDecision.ts')
+    if (name === '@/lib/errors/databaseRefusals') return load('lib/errors/databaseRefusals.ts')
     throw new Error(`Unexpected page dependency ${name}`)
   }
   vm.runInNewContext(js, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Buffer, Date, Intl, URLSearchParams, console, Error }, { filename: relative })

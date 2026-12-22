@@ -55,8 +55,10 @@ function positiveField(source: Row, fields: string[]): boolean {
   return fields.some((field) => (priceNumber(source[field]) ?? 0) > 0);
 }
 
-/** Written only by the renewal functions (gridex_contract_renewal_price_snapshot_origin_v1). */
+/** Written only by the renewal functions (gridex_contract_renewal_price_snapshot_origin_v1), or copied from such a
+ * price when the terms were changed later (gridex_contract_terms_change_price_origin_v1). */
 function isPriceAfterBinding(snapshot: Row): boolean {
+  if (text(snapshot.source) === "contract_terms_change_price_v1") return snapshot.after_binding_price === true;
   return ["contract_renewal_price_v1", "contract_old_price_continued_v1"].includes(text(snapshot.source)) &&
     text(snapshot.renewal_decision_id) !== "";
 }

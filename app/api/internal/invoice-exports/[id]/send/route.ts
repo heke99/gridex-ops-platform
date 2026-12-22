@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
+import { saveInvoiceCopiesAfterIssue } from '@/lib/billing/issuedInvoiceCopies'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
@@ -29,6 +30,7 @@ export async function POST(request: Request, { params }: Props) {
     const companyId = requestedCompanyId?.trim()
       ? await assertUserCanOperateCompany(access.guard.userId, requestedCompanyId)
       : await requireAdminOperationalCompany(access.guard)
+    saveInvoiceCopiesAfterIssue(companyId)
     const result = await sendApprovedInvoiceExportRun({ companyId, exportRunId: id, actorUserId: access.guard.userId })
     return NextResponse.json({ data: result, approval_enforced: true })
   } catch (error) {

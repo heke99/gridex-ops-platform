@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { withCurrentRenewalPrice } from '@/lib/billing/renewedContractTerms'
 import { supabaseService } from '@/lib/supabase/service'
 import { publicSupportStatus } from '@/lib/customer-service/supportConversation'
 import { customerMayReadPortalRecords, isPortalCompletionCase } from '@/lib/customer-portal/caseProjection'
@@ -714,7 +715,7 @@ export async function listPortalContracts(
   const { data, error } = await portalContractQuery(context.companyId, context.customerIds, site)
     .order('created_at', { ascending: false }).limit(100)
   if (error) throw error
-  return (data ?? []) as CustomerPortalContractRow[]
+  return withCurrentRenewalPrice(context.companyId, (data ?? []) as CustomerPortalContractRow[])
 }
 
 function portalContractQuery(
@@ -779,7 +780,7 @@ export async function listPortalContractHistory(
   }
 
   const page = buildPortalDatabasePage(contracts, { ...scope, limit, orderColumn: 'created_at' })
-  return { contracts: page.items, continued: Boolean(position), nextCursor: page.page.next_cursor }
+  return { contracts: await withCurrentRenewalPrice(companyId, page.items), continued: Boolean(position), nextCursor: page.page.next_cursor }
 }
 
 function portalCaseTitle(row: { source: string | null; reason_category: string | null; support_case: unknown; title: string | null }): string {

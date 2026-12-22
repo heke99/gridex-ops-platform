@@ -1,4 +1,5 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
+import { withCurrentRenewalPrice } from '@/lib/billing/renewedContractTerms'
 import { supabaseService } from '@/lib/supabase/service'
 import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
@@ -292,13 +293,13 @@ async function listWithSchemaFallback(queries: PortalListQuery[]): Promise<Array
 
 export async function listPortalContracts(context: PortalCustomerContext, route = '/api/v1/customer/contracts') {
   await logPortalAccess({ context, route, action: 'read_contracts' })
-  return listWithSchemaFallback(CONTRACT_SELECTS.map(select => async () => await supabaseService
+  return withCurrentRenewalPrice(context.companyId, await listWithSchemaFallback(CONTRACT_SELECTS.map(select => async () => await supabaseService
     .from('customer_contracts')
     .select(select)
     .eq('company_id', context.companyId)
     .eq('customer_id', context.customerId)
     .order('created_at', { ascending: false })
-    .limit(100) as ListResult))
+    .limit(100) as ListResult)))
 }
 
 export async function listPortalContractsPage(
@@ -321,10 +322,11 @@ export async function listPortalContractsPage(
     ids = links.contracts.filter((contract) => contract.siteId === site.id).map((contract) => contract.id)
     resource = `contracts:facility:${site.id}`
   }
-  return portalTablePage({
+  const found = await portalTablePage({
     context, page, resource, table: 'customer_contracts',
     selects: CONTRACT_SELECTS, orderColumn: 'created_at', ids,
   })
+  return { ...found, items: await withCurrentRenewalPrice(context.companyId, found.items) }
 }
 
 /** A facility of the links by its stored or its derived public reference. */

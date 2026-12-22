@@ -129,7 +129,7 @@ describe('on the customer card', () => {
   function form(values: Row = {}) {
     const data = new FormData()
     for (const [key, value] of Object.entries({ company_id: company, customer_id: customer, contract_id: contract, line_id: line, request_key: uuid(9), kind: 'fee', description: 'Påminnelseavgift',
-      amount_ex_vat: '1 060,50', vat_rate: '0', reason: 'Sen betalning', support_kind: 'law', support_reference: '4 § lagen (1981:739)', ...values })) data.set(key, String(value))
+      amount_ex_vat: '1 060,50', vat_rate: '0', reason: 'Sen betalning', fee_type: 'payment_reminder', support_reference: 'Punkt 7', ...values })) data.set(key, String(value))
     return data
   }
   const receipt = { lineId: line, status: 'pending', existing: false }
@@ -137,12 +137,15 @@ describe('on the customer card', () => {
   it('sends the exact amount, the support and the signed-in person', async () => {
     io.answer = receipt
     expect(await createManualInvoiceLineAction(idle, form())).toEqual({ status: 'success', message: 'Raden är sparad och väntar på att en annan person attesterar den.' })
-    expect(io.calls).toEqual([{ name: 'gridex_create_manual_invoice_line_v1', args: { p_company_id: company, p_customer_id: customer, p_contract_id: contract, p_actor_user_id: clerk, p_request_key: uuid(9), p_kind: 'fee',
-      p_description: 'Påminnelseavgift', p_amount_ex_vat: '1060.50', p_vat_rate: '0', p_reason: 'Sen betalning', p_support_kind: 'law', p_support_reference: '4 § lagen (1981:739)' } }])
+    expect(io.calls).toEqual([{ name: 'gridex_create_manual_invoice_line_v2', args: { p_company_id: company, p_customer_id: customer, p_contract_id: contract, p_actor_user_id: clerk, p_request_key: uuid(9), p_kind: 'fee',
+      p_description: 'Påminnelseavgift', p_amount_ex_vat: '1060.50', p_vat_rate: '0', p_reason: 'Sen betalning', p_fee_type: 'payment_reminder', p_support_reference: 'Punkt 7' } }])
+    io.calls = []
+    await createManualInvoiceLineAction(idle, form({ kind: 'deduction' }))
+    expect(io.calls[0].args.p_fee_type).toBeNull()
     expect(['0', '-5', '1,005', 'abc', ''].map(manualLineAmount)).toEqual([null, null, null, null, null])
   })
 
-  it.each([['manual_invoice_line_support_required', 'kräver stöd i det signerade avtalet eller i lag'], ['manual_invoice_line_invoice_fee_forbidden', 'Avgift för faktura eller betalning får aldrig tas ut'],
+  it.each([['manual_invoice_line_support_required', 'kräver stöd i det signerade avtalet'], ['manual_invoice_line_invoice_fee_forbidden', 'Avgift för faktura, avi, porto eller betalsätt får aldrig tas ut'],
     ['manual_invoice_line_four_eyes_required', 'En annan person måste attestera'], ['unknown', 'Raden kunde inte sparas']])('says what is needed: %s', async (message, text) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     io.error = { message }
@@ -164,7 +167,7 @@ describe('on the customer card', () => {
     expect((await withdrawManualInvoiceLineAction(idle, form())).message).toBe('Raden är ångrad. Fakturautkastet är återkallat. Förbered fakturan igen under Fakturering.')
   })
 
-  const stored: ManualInvoiceLine = { lineId: line, contractNumber: 'AV-1', kind: 'fee', description: 'Påminnelseavgift', amountExVat: 60, vatRate: 0, reason: 'Sen betalning', supportKind: 'law',
+  const stored: ManualInvoiceLine = { lineId: line, contractNumber: 'AV-1', kind: 'fee', feeType: 'payment_reminder', description: 'Påminnelseavgift', amountExVat: 60, vatRate: 0, reason: 'Sen betalning', supportKind: 'law',
     supportReference: '4 § lagen (1981:739)', status: 'pending', createdBy: clerk, createdByLabel: 'Anna', createdAt: '2026-12-20T10:00:00Z', decidedByLabel: null, decidedAt: null, decisionReason: null,
     withdrawalReason: null, invoiceNumber: null, draftAvailable: false, withdrawable: true }
   const view = (change: Partial<ManualInvoiceLine>, viewer: Row = {}) => renderToStaticMarkup(CustomerManualInvoiceLinesView({ target: { companyId: company, customerId: customer }, lines: [{ ...stored, ...change }],
@@ -174,7 +177,7 @@ describe('on the customer card', () => {
     expect(view({})).toContain('En annan person måste attestera den.')
     expect(view({})).not.toContain('manual-line-decide')
     expect(view({}, { userId: uuid(8) })).toContain('manual-line-decide')
-    expect(view({})).toContain('måste ha stöd i kundens signerade avtal eller i lag')
+    expect(view({})).toMatch(/name="fee_type"[\s\S]*Inkassokrav \(högst 180 kr, enligt lag\)/)
     const reader = view({}, { mayWrite: false, mayAttest: false })
     expect(reader).toContain('Väntar på attest')
     expect(reader).not.toContain('<form')

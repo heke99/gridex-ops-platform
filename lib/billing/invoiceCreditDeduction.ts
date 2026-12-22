@@ -62,30 +62,31 @@ export type SingleCreditCap = {
 }
 
 /**
- * QB8-3 (owner decision 2026-12-19): the most a new credit note may take back on an invoice with deducted
- * credit notes: its amount to pay minus what is already credited, never below 0. Null when the invoice has
- * no deduction (the database's ordinary per-line and total caps apply) or the credited sum is unknown.
+ * The most a new credit note may take back on an invoice with deducted credit notes: its whole amount minus what is
+ * already credited, never below 0 (20261222998100). The earlier deduction was the customer's own money and stays used, so
+ * nothing is given back twice. Null when the invoice has no deduction (the database's ordinary per-line and total caps
+ * apply) or the credited sum is unknown.
  */
 export function singleCreditMaxCreditable(invoice: SingleCreditCap | null | undefined): number | null {
   const toPay = priceNumber(invoice?.amount_to_pay_inc_vat)
-  if (toPay === null) return null
-  if (toPay <= 0) return 0
+  const total = priceNumber(invoice?.amount_inc_vat)
   const credited = priceNumber(invoice?.credited_amount_inc_vat)
-  return credited === null ? null : Math.max(Math.round((toPay - credited) * 100), 0) / 100
+  if (toPay === null || total === null || credited === null) return null
+  return Math.max(Math.round((total - credited) * 100), 0) / 100
 }
 
 /**
- * QB8-3: true when a single-invoice credit request certainly exceeds what the customer was charged on an
- * invoice with deducted credit notes. The database enforces the cap (20261222380000); only decidable cases
+ * QB8-3: true when a single-invoice credit request certainly exceeds what is left to credit on an
+ * invoice with deducted credit notes. The database enforces the cap; only decidable cases
  * are refused here (nothing left to credit, or the requested amounts ex. VAT alone exceed the maximum).
  */
 export function singleCreditExceedsAmountToPay(
   invoice: SingleCreditCap | null | undefined,
   lines: ReadonlyArray<{ amount_ex_vat?: string | null }> | undefined,
 ): boolean {
-  const toPay = priceNumber(invoice?.amount_to_pay_inc_vat)
-  if (toPay === null) return false
-  const max = singleCreditMaxCreditable(invoice) ?? toPay
+  const total = priceNumber(invoice?.amount_inc_vat)
+  if (priceNumber(invoice?.amount_to_pay_inc_vat) === null || total === null) return false
+  const max = singleCreditMaxCreditable(invoice) ?? total
   if (max <= 0) return true
   const requested = (lines ?? []).map(line => priceNumber(line.amount_ex_vat))
   if (requested.length === 0 || requested.some(value => value === null)) return false
