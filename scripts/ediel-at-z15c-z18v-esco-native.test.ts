@@ -542,6 +542,26 @@ it('actual ESCO terminate command protects a shared active mission then sends it
  await process(f,received);expect(market(f,a.permissionId)).toEqual(completed);expect(z18Count(f)).toBe(1)
 })
 
+// r4456: NY.44. B80 is expected only after our own Z18V. The ending is applied and answered positively either way.
+it.each([['after',[]],['without',['z15_no_own_termination']]] as const)('received Z15V with status A75 and reason B80 %s our own sent Z18V ends the permission and gives the expected handler reviews',async(own,expected)=>{
+ const f=await seed(),a=await qualify(f,undefined,{reason:'B80',at:end}),profile=ackRoute(f)
+ if(own==='after'){
+  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'market_termination_required',permissionId:a.permissionId})
+  const queued=await f.command({action:'terminate_permission',assignmentId:f.assignment,expectedVersion:f.current().version,permissionId:a.permissionId,preferredRouteId:f.ids.route})
+  expect(queued).toMatchObject({status:'queued',message:{message_code:'Z18'}})
+  const outgoing=queued.message as EdielMessageRow
+  await sendEdielMessageViaSmtp(outgoing,{actorUserId:f.ids.actor,smtpMimeMode:'nodemailer-attachment'})
+  expect((await getEdielMessageById(outgoing.id))!.status).toBe('sent')
+ }
+ expect(z18Count(f)).toBe(own==='after'?1:0)
+ const received=await receive(f,z15(f,a,false,{permissionStatus:'A75',permissionEndReason:'B80'}),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
+ await process(f,received);await ownAcks(f,received,profile)
+ expect(market(f,a.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:received.id})
+ const reviews=()=>sql(`SELECT coalesce(jsonb_agg(outcome->>'result'),'[]') FROM public.ediel_rule_reviews WHERE company_id=${lit(f.ids.company)} AND rule_id='NY.44' AND subject_type='permission_ending' AND input_refs->>'edielMessageId'=${lit(received.id)}`)
+ expect(reviews()).toEqual(expected)
+ await process(f,received);expect(reviews()).toEqual(expected)
+})
+
 it('actual Z18 origination rejects a foreign tenant actor and a missing current legal ESCO role before any wire or provider effect',async()=>{
  const f=await seed(),a=await qualify(f,undefined,{reason:'B79',at:end})
  expect(await f.command({action:'end_assignment',assignmentId:f.assignment,expectedVersion:f.current().version})).toMatchObject({status:'market_termination_required'})
