@@ -1,9 +1,9 @@
 {
- "sha": "94fb0fe0c0560ade06fd0e711487b9809c36ec56",
+ "sha": "c2399fe78f0e543dd7a8b0530ca8eb2ee21c92a6",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z15c-z18v-esco-native.test.ts"
- ]
+ "files": [
+  "__tests__/granskning-1-7-motprov.test.ts"
+ ],
+ "native": []
 }
