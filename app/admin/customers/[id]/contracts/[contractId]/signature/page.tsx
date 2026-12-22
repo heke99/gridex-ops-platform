@@ -8,7 +8,10 @@ import {
   assertContractTenant,
   loadCustomerTenantContext,
 } from '@/lib/tenant/entityGuards'
-import { sendContractSignatureLinkAction } from './actions'
+import { registerSalesChannelAfterwardsAction, sendContractSignatureLinkAction } from './actions'
+import SalesChannelFields from '@/components/admin/customers/SalesChannelFields'
+import { SALES_CHANNEL_HEADING, SALES_CHANNEL_MISSING_TEXT, salesChannelSummary } from '@/lib/customer-contracts/salesChannel'
+import { contractsMissingSalesChannel, loadContractSalesChannels, salesChannelCustomerKind } from '@/lib/customer-contracts/salesChannelStore'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
@@ -161,7 +164,7 @@ export default async function ContractSignatureAdminPage({
     await Promise.all([
       supabaseService
         .from('customers')
-        .select('full_name,company_name,email,customer_number')
+        .select('full_name,company_name,email,customer_number,customer_type,org_number')
         .eq('id', customerId)
         .eq('company_id', companyId)
         .single(),
@@ -216,6 +219,11 @@ export default async function ContractSignatureAdminPage({
   }
   const templateFacility = templateView.status === 'ready' || templateView.status === 'missing_values' ? templateView.facility : null
   const templateBlocked = templateView.status === 'missing_values' && !templateView.facilityCompletableAtSend
+
+  // N37: shown as it is stored; an unread registration is never shown as missing.
+  const salesKind = salesChannelCustomerKind(customer)
+  const sales = await Promise.all([loadContractSalesChannels(companyId, [contractId]), contractsMissingSalesChannel(companyId, [contract])])
+    .then(([stored, missing]) => ({ read: true as const, stored: stored.get(contractId) ?? null, missing: missing.length > 0 }), () => ({ read: false as const, stored: null, missing: false }))
 
   const customerName = customer.full_name ?? customer.company_name ?? customer.email ?? customer.customer_number
 
@@ -302,6 +310,7 @@ export default async function ContractSignatureAdminPage({
                 className="rounded-2xl border border-slate-300 px-4 py-3"
               />
             </label>
+            <SalesChannelFields mode="signing_link" customerKind={salesKind} />
             <div className="grid gap-1">
               <PoaValidityFields today={currentStockholmCalendarDate()} />
               <p className="text-xs text-slate-500">Gäller fullmakten som kunden lämnar när avtalet signeras.</p>
@@ -326,6 +335,30 @@ export default async function ContractSignatureAdminPage({
                 ? 'Välj och spara rätt anläggning på kundkortets avtal för att kunna skicka signeringslänken.'
                 : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}
           </p>
+        </section>
+      ) : null}
+
+      {sales.stored || sales.missing || !sales.read ? (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 text-sm shadow-sm">
+          <h2 className="text-lg font-semibold">{SALES_CHANNEL_HEADING}</h2>
+          {!sales.read ? (
+            <p role="alert" className="mt-2 text-slate-700">Uppgiften kunde inte läsas just nu. Ladda om sidan.</p>
+          ) : sales.stored ? (
+            <ul className="mt-2 space-y-1 text-slate-800">{salesChannelSummary(sales.stored).map((line) => <li key={line}>{line}</li>)}</ul>
+          ) : (
+            <>
+              <p className="mt-2 text-amber-900">{SALES_CHANNEL_MISSING_TEXT} Avtalet signerades innan uppgiften började sparas och har inte ändrats.</p>
+              {canWrite ? (
+                <form action={registerSalesChannelAfterwardsAction} className="mt-4 space-y-4">
+                  <input type="hidden" name="customer_id" value={customerId} />
+                  <input type="hidden" name="contract_id" value={contractId} />
+                  <SalesChannelFields mode="uploaded_agreement" customerKind={salesKind} />
+                  <p className="text-xs text-slate-600">Fyll bara i det som går att visa. Uppgiften kan inte ändras när den har sparats.</p>
+                  <button className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white hover:bg-slate-800">Spara uppgiften</button>
+                </form>
+              ) : null}
+            </>
+          )}
         </section>
       ) : null}
 

@@ -8,6 +8,9 @@ import ts from 'typescript'
 import { beforeEach, expect, it } from 'vitest'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
 
+import * as salesChannelModule from '@/lib/customer-contracts/salesChannel'
+import { salesChannelStoreMock } from './helpers/salesChannelFixture'
+
 let permissions: string[], platform: boolean, operational: boolean, siteReady: boolean
 let intakeUI: Record<string, unknown>
 let receivedNextStepAccess: unknown
@@ -84,7 +87,11 @@ function load(file: string) {
     if (name === '@/app/admin/customers/actions') return { createCustomerAction: inertAction }
     if (name === '@/app/admin/customers/[id]/actions') return { createCustomerDataRequestPackageAction: inertAction }
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
-    if (name === './actions') return { sendContractSignatureLinkAction: inertAction }
+    // N37: a link without a registered sales channel; its own tests cover the fields.
+    if (name === '@/components/admin/customers/SalesChannelFields' || name === './SalesChannelFields') return { default: () => null }
+    if (name === '@/lib/customer-contracts/salesChannel') return salesChannelModule
+    if (name === '@/lib/customer-contracts/salesChannelStore') return salesChannelStoreMock()
+    if (name === './actions') return { registerSalesChannelAfterwardsAction: inertAction, sendContractSignatureLinkAction: inertAction }
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/components/admin/customers/PoaValidityFields') return { default: () => null }
     if (name === '@/lib/time/stockholm') return { currentStockholmCalendarDate: () => '2026-12-19' }

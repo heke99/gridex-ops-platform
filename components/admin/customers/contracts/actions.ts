@@ -11,6 +11,8 @@ import { redirect } from 'next/navigation'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
 import { checkSupplierTermination, supplierTerminationRefusal } from '@/lib/customer-contracts/supplierTermination'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
+import { registerSalesChannelFromForm, salesChannelFormProblem } from '@/lib/customer-contracts/salesChannelStore'
+import { salesChannelErrorFrom } from '@/lib/customer-contracts/salesChannel'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
@@ -323,12 +325,14 @@ async function completeContractSigningChoice(input: {
   choice: ResolvedCreateSigningChoice
   file: File | null
   dynamicPriceConsentConfirmed: boolean
+  form: FormData
 }) {
   const signaturePath = `/admin/customers/${input.customerId}/contracts/${input.contractId}/signature`
   if (input.choice.importSignedAgreement && input.file) {
     let param: 'notice' | 'warning' = 'notice'
     let message = SIGNED_AGREEMENT_IMPORTED_MESSAGE
     try {
+      await registerSalesChannelFromForm(input.form, { ...input, method: 'uploaded_agreement', signedOn: input.choice.signedDate })
       await importSignedAgreementForContract({
         companyId: input.companyId,
         customerId: input.customerId,
@@ -347,13 +351,17 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = salesChannelErrorFrom(error)?.message ?? SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
     }
     revalidatePath(`/admin/customers/${input.customerId}`)
     revalidatePath(signaturePath)
     redirect(`${signaturePath}?${param}=${encodeURIComponent(message)}`)
   }
   if (input.choice.sendSigningLink) {
+    // A failure leaves the link unsent: the automatic send reports the missing sales channel.
+    await registerSalesChannelFromForm(input.form, { ...input, method: 'signing_link' }).catch((error) => {
+      console.error('[contracts] sales channel registration failed', { contractId: input.contractId, error: error instanceof Error ? error.message : String(error) })
+    })
     await autoSendSigningLinkAndRedirect({
       companyId: input.companyId,
       customerId: input.customerId,
@@ -476,6 +484,8 @@ export async function createContractFromOfferAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
+  if (salesProblem) return salesProblem
 
   const startsAt = parseStringOrNull(formData.get('starts_at'))
   const signedAt: string | null = null
@@ -827,6 +837,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     choice: signingChoice,
     file: signedAgreementFile,
     dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
+    form: formData,
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }
@@ -879,6 +890,8 @@ export async function createContractAction(formData: FormData) {
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
+  const salesProblem = await salesChannelFormProblem(formData, { companyId, customerId, siteId, choice: signingChoice })
+  if (salesProblem) return salesProblem
 
   const contractType = parseContractType(formData.get('contract_type'))
   const startsAt = parseStringOrNull(formData.get('starts_at'))
@@ -1045,6 +1058,7 @@ export async function createContractAction(formData: FormData) {
     choice: signingChoice,
     file: signedAgreementFile,
     dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
+    form: formData,
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }

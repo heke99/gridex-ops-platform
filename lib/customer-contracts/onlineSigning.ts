@@ -22,6 +22,7 @@ import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
+import { withTelephoneSalesNotice, type SigningSalesChannel } from "./salesChannel";
 import { frozenPriceLines, frozenPriceSummary, priceCustomerKind, pricingFacts, type FrozenPriceTextOptions } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
@@ -420,6 +421,8 @@ export async function sendOnlineContractSignatureRequest(input: {
    * the frozen contract document; the result's `facility` lists what differs from the site.
    */
   facility?: ContractSendFacilityValues | null;
+  /** N37: how the contract was sold; a company call puts the notice of lag 2005:59 2 kap. 3 a § in the mail. */
+  salesChannel?: SigningSalesChannel | null;
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
   // Throws a Swedish staff message for an invalid choice; the database checks it again.
@@ -495,7 +498,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     const customer = customerResult.data;
     const contract = contractResult.data;
     const customerName = customer.full_name ?? customer.company_name ?? [customer.first_name, customer.last_name].filter(Boolean).join(' ');
-    const rendered = renderEmailTemplate(template, {
+    const rendered = withTelephoneSalesNotice(renderEmailTemplate(template, {
       customer_name: customerName || args.p_recipient_email,
       customer_number: customer.customer_number ?? '',
       company_name: company.name,
@@ -505,7 +508,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       support_email: customerSupportContactText(customerFacingSupportEmail({
         companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [args.p_recipient_email],
       }), company.name),
-    }, { eventKey: SIGNATURE_EVENT_KEY });
+    }, { eventKey: SIGNATURE_EVENT_KEY }), input.salesChannel);
     const branding = {
       sender_mode: sender.mode,
       sender_email: sender.senderEmail,

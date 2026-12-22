@@ -1,4 +1,7 @@
+import type { SalesChannelField } from '@/lib/customer-contracts/salesChannel'
+
 export type IntakeField =
+  | SalesChannelField
   | 'customerType'
   | 'intakeFlowType'
   | 'firstName'

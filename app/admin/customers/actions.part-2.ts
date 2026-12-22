@@ -20,6 +20,7 @@ import { getContractOfferById } from "@/lib/customer-contracts/db"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
+import { salesChannelFormFrom } from "@/lib/customer-contracts/salesChannel"
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod"
 
 
@@ -1127,6 +1128,23 @@ export async function createCustomerGraph(
     // An uncertain receipt write stops all later side effects. The caller keeps
     // the known core IDs and must never classify this as a fresh failed intake.
     await options.onCoreCommitted?.(result)
+  // N37: registered before the signed agreement is imported or the link is sent; both need it.
+  // An unsent link is reported by the automatic send, an upload goes to the committed review.
+  if (result.contract_id && resolvedChoice && resolvedChoice.method !== "draft") {
+    const { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } = await import("@/lib/customer-contracts/salesChannelStore");
+    // An existing customer's stored facility id or fullmakt counts; a new customer's form was checked before.
+    if (resolvedChoice.importSignedAgreement && !params.facilityId && !params.meterPointId && !params.signedPowerOfAttorneyFile
+      && !await facilityIdKnownOrPoaCovers({ companyId: params.companyId, customerId: result.customer_id, siteId: result.site_id })) {
+      throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE);
+    }
+    await registerSalesChannelFromForm(salesChannelFormFrom(params.salesChannelValues), {
+      companyId: params.companyId, customerId: result.customer_id, contractId: result.contract_id, actorUserId: params.actorUserId,
+      method: resolvedChoice.importSignedAgreement ? "uploaded_agreement" : "signing_link", signedOn: resolvedChoice.signedDate,
+    }).catch((error) => {
+      if (resolvedChoice.importSignedAgreement) throw error;
+      console.error("[customer-intake] sales channel registration failed", { contractId: result.contract_id, error: error instanceof Error ? error.message : String(error) });
+    });
+  }
   const documentUpload = await uploadCustomerIntakeDocuments({
     companyId: params.companyId,
     actorUserId: params.actorUserId,

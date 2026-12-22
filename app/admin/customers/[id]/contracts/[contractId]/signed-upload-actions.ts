@@ -8,6 +8,8 @@ import {
   importSignedAgreementForContractWithCopy,
   type SignedAgreementCopyOutcome,
 } from '@/lib/customer-contracts/importSignedAgreement'
+import { salesChannelErrorFrom, type SalesChannelField } from '@/lib/customer-contracts/salesChannel'
+import { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, registerSalesChannelFromForm } from '@/lib/customer-contracts/salesChannelStore'
 import { resolveContractSigningChoice } from '@/lib/customer-contracts/signingMethod'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -23,7 +25,7 @@ import { isUuid } from '@/lib/validation/uuid'
 // (customer_contracts_signed_operation_v1) and the customer gets one copy of
 // the archived PDF (QB23). Each upload is written to audit_logs.
 
-export type UploadSignedAgreementField = 'signed_agreement_file' | 'signed_date' | 'dynamic_price_consent'
+export type UploadSignedAgreementField = 'signed_agreement_file' | 'signed_date' | 'dynamic_price_consent' | SalesChannelField
 
 export type UploadSignedAgreementState =
   | { status: 'idle' }
@@ -54,7 +56,10 @@ function errorText(error: unknown): string {
 }
 
 function refusalFor(error: unknown): { message: string; code: string; field?: UploadSignedAgreementField } {
+  const sales = salesChannelErrorFrom(error)
+  if (sales) return { message: sales.message, code: `sales_channel_${sales.key}`, field: sales.field }
   const text = errorText(error)
+  if (text.includes(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)) return { message: FACILITY_ID_OR_POA_REQUIRED_MESSAGE, code: 'facility_id_or_poa_required' }
   if (text.includes('dynamic_price_consent_required')) {
     return { message: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE, code: 'dynamic_price_consent_required', field: 'dynamic_price_consent' }
   }
@@ -149,6 +154,12 @@ export async function uploadSignedAgreementForContractAction(
 
   let imported: Awaited<ReturnType<typeof importSignedAgreementForContractWithCopy>>
   try {
+    // Owner decision F9: the fullmakt is needed only to fetch a missing facility id from the grid owner.
+    if (!await facilityIdKnownOrPoaCovers({ companyId, customerId, siteId })) throw new Error(FACILITY_ID_OR_POA_REQUIRED_MESSAGE)
+    // N37: the database refuses the import without the registration and its evidence.
+    await registerSalesChannelFromForm(formData, {
+      companyId, customerId, contractId, actorUserId, method: 'uploaded_agreement', signedOn: choice.signedDate,
+    })
     imported = await importSignedAgreementForContractWithCopy({
       companyId, customerId, contractId, siteId, meteringPointId, file,
       declaredSignedDate: choice.signedDate,

@@ -14,6 +14,7 @@ const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>, staffView: vi.fn(), contract: vi.fn(), canWrite: true, identity: vi.fn(),
 }))
 
+vi.mock('@/lib/customer-contracts/salesChannelStore', async () => (await import('./helpers/salesChannelFixture')).salesChannelStoreMock())
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({

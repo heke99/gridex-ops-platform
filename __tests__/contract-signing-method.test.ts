@@ -182,21 +182,39 @@ describe("admin intake signing choice", () => {
     expect(SIGNING_EMAIL_REQUIRED_MESSAGE).toMatch(/e-post/);
     for (const email of [null, "", "   "]) {
       expect(
-        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email, duplicateResolution: "create_new_pending_review" })),
+        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", salesChannelValues: { sales_channel: "company_premises" }, email, duplicateResolution: "create_new_pending_review" })),
       ).toStrictEqual({ email: SIGNING_EMAIL_REQUIRED_MESSAGE });
     }
     expect(
-      validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email: "kund@example.se", duplicateResolution: "create_new_pending_review" })),
+      validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", salesChannelValues: { sales_channel: "company_premises" }, email: "kund@example.se", duplicateResolution: "create_new_pending_review" })),
     ).toEqual({});
   });
 
   it("does not demand a form email when the contract is added to an existing customer, or for draft/upload", () => {
     for (const duplicateResolution of ["add_contract_to_existing", "add_site_to_existing", "update_existing"] as const) {
       expect(
-        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email: null, duplicateResolution })),
+        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", salesChannelValues: { sales_channel: "company_premises" }, email: null, duplicateResolution })),
       ).toEqual({});
     }
     expect(validateContractSigningChoice(intakeParams({ contractSigningMethod: "draft", email: null, duplicateResolution: "create_new_pending_review" }))).toEqual({});
+  });
+
+  it("N37: requires how the contract was sold, with the evidence for a private customer sold by phone", () => {
+    const base = { contractSigningMethod: "send_for_signing", email: "kund@example.se", customerType: "private" } as const;
+    expect(validateContractSigningChoice(intakeParams(base))).toEqual({ sales_channel: expect.stringContaining("hur avtalet såldes") });
+    const phone = { sales_channel: "telephone_company_initiative" } as const;
+    expect(validateContractSigningChoice(intakeParams({ ...base, salesChannelValues: phone }))).toHaveProperty("sales_call_at");
+    expect(validateContractSigningChoice(intakeParams({ ...base, customerType: "business", orgNumber: "556677-8899", salesChannelValues: phone }))).toEqual({});
+    expect(validateContractSigningChoice(intakeParams({ ...base, salesChannelValues: { ...phone, sales_call_at: "2026-01-02T10:00" } }))).toEqual({});
+  });
+
+  it("N37: an uploaded signed agreement needs the facility id or the signed fullmakt", () => {
+    const file = new File(["%PDF-1.4"], "avtal.pdf", { type: "application/pdf" });
+    const base = { contractSigningMethod: "uploaded_signed", contractSignedDate: "2026-01-02", signedAgreementFile: file, customerType: "private",
+      duplicateResolution: "create_new_pending_review", facilityId: null, meterPointId: null, salesChannelValues: { sales_channel: "company_premises" } } as const;
+    expect(validateContractSigningChoice(intakeParams(base))).toEqual({ facilityId: expect.stringContaining("fullmakt") });
+    expect(validateContractSigningChoice(intakeParams({ ...base, facilityId: "735999000000000017" }))).toEqual({});
+    expect(validateContractSigningChoice(intakeParams({ ...base, signedPowerOfAttorneyFile: file }))).toEqual({});
   });
 
   it("rejects a signed agreement file without a contract", () => {

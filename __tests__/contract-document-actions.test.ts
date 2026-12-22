@@ -79,7 +79,7 @@ vi.mock('@/lib/customer-contracts/db', async (original) => ({
 vi.mock('@/lib/customer-contracts/signingMethod', async (original) => ({
   ...await original<typeof import('@/lib/customer-contracts/signingMethod')>(),
   resolveContractSigningChoice: (input: { method: string }) => ({
-    ok: true, createStatus: 'draft', importSignedAgreement: input.method === 'import', errors: {},
+    ok: true, createStatus: 'draft', importSignedAgreement: input.method === 'import', signedDate: '2026-12-01', errors: {},
   }),
 }))
 
@@ -234,10 +234,13 @@ describe('createContractAction: template fields', () => {
   })
 
   it('still enforces the quarter-hour consent for an imported Kvartspris agreement', async () => {
+    // N37: an upload also says how the contract was sold, for a site whose facility id is known.
+    const uploaded = { sales_channel: 'company_premises', customer_id: 'cust-ab', site_id: 'site-ab' }
+    io.tables.customer_sites = [{ id: 'site-ab', company_id: A, customer_id: 'cust-ab', facility_id: '735999000000000017' }]
     const result = await createContractAction(manualForm({ contract_type: 'variable_quarterly', signing_method: 'import' }))
     expect(result).toMatchObject({ status: 'invalid', field: 'dynamic_price_consent' })
     expect(io.created).not.toHaveBeenCalled()
-    expect(await created({ contract_type: 'variable_quarterly', signing_method: 'import', dynamic_price_consent: 'yes' })).toMatchObject({ contractType: 'variable_quarterly' })
+    expect(await created({ contract_type: 'variable_quarterly', signing_method: 'import', dynamic_price_consent: 'yes', ...uploaded })).toMatchObject({ contractType: 'variable_quarterly' })
   })
 
   it('reads the customer type and portfolio within the customer’s company only', async () => {

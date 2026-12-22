@@ -11,6 +11,9 @@ import { contractFacilityWriteBackNotice, registerContractSendFacility, type Con
 import { parseContractSendFacilityForm, type ContractSendFacility } from '@/lib/customer-contracts/contractSendFacility'
 import { poaValidityInputFromForm } from '@/lib/customers/poaValidity'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
+import { registerSalesChannelFromForm } from '@/lib/customer-contracts/salesChannelStore'
+import { SalesChannelError } from '@/lib/customer-contracts/salesChannel'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN, ELECTRICITY_INVOICE_FEE_INVALID } from '@/lib/pricing/electricityInvoiceFee'
@@ -212,6 +215,12 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       throw new Error('Kunden måste ha en giltig e-postadress för online-signering.')
     }
 
+    // N37: how the contract was sold is registered before the link exists; the database refuses a
+    // staff link without it.
+    const salesChannel = await registerSalesChannelFromForm(formData, {
+      companyId, customerId, contractId, actorUserId: guard.userId, method: 'signing_link',
+    })
+
     const result = await sendOnlineContractSignatureRequest({
       companyId,
       customerId,
@@ -223,6 +232,7 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
       // Validated and frozen on the signing request by the server and the database.
       poaValidity: poaValidityInputFromForm(formData),
       facility,
+      salesChannel,
     })
     deliveryStatus = result.deliveryStatus
     held = result.held === true
@@ -268,4 +278,32 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   }
   const sentWarning = facilityNotice ? `&warning=${encodeURIComponent(facilityNotice)}` : ''
   redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?sent=1&delivery=${encodeURIComponent(deliveryStatus)}${sentWarning}`)
+}
+
+/** N37: a contract signed before the rule gets the missing information, never another signature. */
+export async function registerSalesChannelAfterwardsAction(formData: FormData) {
+  const customerId = text(formData.get('customer_id'))
+  const contractId = text(formData.get('contract_id'))
+  if (!isUuid(customerId) || !isUuid(contractId)) throw new Error('customer_id och contract_id krävs')
+  const guard = await requireAdminActionAccess(['contracts.write'])
+  const { companyId } = await loadCustomerTenantContext(customerId, guard)
+  await assertContractTenant({ companyId, customerId, contractId })
+  if (!companyId) throw new Error('Bolag krävs för kundavtalet.')
+  const page = `/admin/customers/${customerId}/contracts/${contractId}/signature`
+  let query = `notice=${encodeURIComponent('Uppgiften om hur avtalet såldes är sparad.')}`
+  try {
+    const contract = await getCustomerContractById(contractId, { companyId })
+    if (!contract || contract.customer_id !== customerId || contract.company_id !== companyId) throw new SalesChannelError('contract_not_found')
+    if (!contract.signed_at) throw new SalesChannelError('contract_not_signed')
+    await registerSalesChannelFromForm(formData, {
+      companyId, customerId, contractId, actorUserId: guard.userId, method: 'recorded_afterwards',
+      signedOn: stockholmDateForInstant(contract.signed_at),
+    })
+    revalidatePath(page)
+    revalidatePath(`/admin/customers/${customerId}`)
+  } catch (error) {
+    unstable_rethrow(error)
+    query = `error=${encodeURIComponent((error instanceof SalesChannelError ? error : new SalesChannelError('failed')).message)}`
+  }
+  redirect(`${page}?${query}`)
 }

@@ -2,6 +2,8 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
+import type { SigningSalesChannel } from "@/lib/customer-contracts/salesChannel";
+import { loadSigningLinkSalesChannel } from "@/lib/customer-contracts/salesChannelStore";
 import { isVerifiedSenderRequiredError } from "@/lib/email/verifiedSenderRule";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -24,6 +26,8 @@ export const SIGNING_LINK_DRAFT_MESSAGE =
   "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.";
 export const SIGNING_LINK_SITE_REQUIRED_MESSAGE =
   'Avtalet behöver en verifierad koppling till kundens anläggning. Välj och spara anläggningen på kundkortets avtal innan signeringslänken skickas.';
+export const SIGNING_LINK_SALES_CHANNEL_REQUIRED_MESSAGE =
+  'Avtalet skapades, men uppgift om hur det såldes saknas. Ange säljkanalen och skicka signeringslänken från avtalets signeringssida.';
 /** Owner decision 2026-12-20 ("Alla kundmejl"): customer mail only from the company's verified domain. */
 export const SIGNING_LINK_SENDER_UNVERIFIED_MESSAGE =
   'Avtalet skapades, men signeringslänken skickas inte förrän bolagets avsändardomän är verifierad. Kundmejl skickas bara från bolagets verifierade domän. Verifiera domänen under Avsändare och F-skatt och skicka sedan länken från avtalets signeringssida.';
@@ -88,6 +92,8 @@ export type AutoSendSigningLinkDeps = {
   loadCustomerEmail: (input: { companyId: string; customerId: string }) => Promise<string | null>;
   hasActiveSignatureRequest: (input: { companyId: string; contractId: string }) => Promise<boolean>;
   hasValidSigningSite?: typeof contractHasValidSigningSite;
+  /** N37: the registered sales channel; a staff link is not sent without it. */
+  loadSalesChannel?: (input: { companyId: string; customerId: string; contractId: string }) => Promise<SigningSalesChannel | null>;
   send: typeof sendOnlineContractSignatureRequest;
   logError: (message: string, details: Record<string, unknown>) => void;
 };
@@ -101,6 +107,7 @@ export function normalizeSigningEmail(value: unknown): string | null {
 
 const defaultDeps: AutoSendSigningLinkDeps = {
   hasValidSigningSite: contractHasValidSigningSite,
+  loadSalesChannel: loadSigningLinkSalesChannel,
   async loadContract({ companyId, customerId, contractId }) {
     const { data, error } = await supabaseService
       .from("customer_contracts")
@@ -174,6 +181,9 @@ export async function autoSendSigningLinkAfterCreate(
       return { status: "skipped", reason: "active_request_exists", message: null };
     }
 
+    const salesChannel = await (d.loadSalesChannel ?? loadSigningLinkSalesChannel)(input);
+    if (!salesChannel) return { status: 'needs_review', email, message: SIGNING_LINK_SALES_CHANNEL_REQUIRED_MESSAGE };
+
     const delivery = await d.send({
       companyId: input.companyId,
       customerId: input.customerId,
@@ -181,6 +191,7 @@ export async function autoSendSigningLinkAfterCreate(
       recipientEmail: email,
       actorUserId: input.actorUserId,
       channel: "internal",
+      salesChannel,
     });
     if (delivery.deliveryStatus === 'sent') {
       return { status: "sent", email, message: signingLinkSentMessage(email) };

@@ -18,6 +18,8 @@ import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
 import SigningPageWithdrawal from './SigningPageWithdrawal'
 import { loadSigningPageWithdrawalView } from '@/lib/customer-legal/signingPageWithdrawal'
+import SigningSalesChannel from './SigningSalesChannel'
+import { loadSigningSalesChannel } from '@/lib/customer-contracts/salesChannelStore'
 import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, SigningIdentityStopped } from './SigningIdentityCheck'
 import { loadSigningIdentityView } from '@/lib/customer-contracts/signingIdentity'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
@@ -142,6 +144,7 @@ export default async function ContractSigningPage({
   }
 
   const signed = Boolean(receipt.signed_at)
+  const salesChannel = signed ? { status: 'none' as const } : await loadSigningSalesChannel(token)
   const confirmationState = signed
     ? await loadContractConfirmationState({
         companyId: receipt.company_id,
@@ -415,7 +418,7 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : summary ? <div className="mt-5">{keyTerms}<SignSubmitButton /></div> : summaryMissing}
+              ) : summary ? <div className="mt-5"><SigningSalesChannel view={salesChannel} token={token} error={errorParam}>{keyTerms}<SignSubmitButton /></SigningSalesChannel></div> : summaryMissing}
             </section>
           </form>
         ) : (
@@ -485,7 +488,7 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : summary ? <>{keyTerms}<SignSubmitButton /></> : summaryMissing}
+              ) : summary ? <SigningSalesChannel view={salesChannel} token={token} error={errorParam}>{keyTerms}<SignSubmitButton /></SigningSalesChannel> : summaryMissing}
             </form>
           </section>
         )}

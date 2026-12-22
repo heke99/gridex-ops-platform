@@ -3,6 +3,7 @@
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
+import { acknowledgeSigningSalesChannel } from '@/lib/customer-contracts/salesChannelStore'
 import { TemplateSigningChoiceError } from '@/lib/customer-contracts/templateSigningChoices'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -24,6 +25,10 @@ export async function signContractAction(formData: FormData) {
     ? String(formData.get('contract_document_sha256')).trim().toLowerCase()
     : null
   const contractCheckboxes = formData.getAll('contract_checkbox').filter((value): value is string => typeof value === 'string')
+
+  // N37: what the page showed and the customer agreed to, stored before the signature.
+  const acknowledged = await acknowledgeSigningSalesChannel(token, formData)
+  if (!acknowledged.ok) redirect(`/sign/contract/${token}?error=${acknowledged.reason === 'consent' ? 'digital_form_consent' : 'not_signed'}`)
 
   try {
     await finalizeOnlineContractSignature({

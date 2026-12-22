@@ -3,6 +3,8 @@
 import { BREAK_FEE_LABEL, breakFeeText } from "@/lib/pricing/breakFeePolicy"
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import SalesChannelFields from "./SalesChannelFields";
+import { SALES_CHANNEL_FIELDS } from "@/lib/customer-contracts/salesChannel";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,
   SIGNED_AGREEMENT_ACCEPT,
@@ -129,6 +131,7 @@ function ContractSigningMethodFields({
     setMethod(parseContractSigningMethod(state.values.contractSigningMethod) ?? "");
   }
   const email = customerEmail.trim();
+  const salesError = SALES_CHANNEL_FIELDS.find((name) => state.fieldErrors[name]) ?? null;
   return (
     <fieldset className="grid min-w-0 grid-cols-1 gap-2 text-sm md:col-span-2">
       <legend className="mb-2 font-semibold text-slate-900">Hur ska kunden signera avtalet?</legend>
@@ -202,6 +205,18 @@ function ContractSigningMethodFields({
             error={state.fieldErrors.dynamicPriceConsent ?? null}
           />
         </div>
+      ) : null}
+      {/* Keyed on the choice: evidence for an upload is never carried into a signing link. */}
+      {method === "uploaded_signed" || method === "send_for_signing" ? (
+        <SalesChannelFields
+          key={method}
+          mode={method === "uploaded_signed" ? "uploaded_agreement" : "signing_link"}
+          customerKind={null}
+          customerTypeFieldName="customerType"
+          initial={state.values}
+          errorField={salesError}
+          errorMessage={salesError ? state.fieldErrors[salesError] : null}
+        />
       ) : null}
     </fieldset>
   );

@@ -71,6 +71,8 @@ export function buildAdminIntakeIdempotencyKey(
     params.contractStatus ?? "",
     params.contractSigningMethod ?? "",
     params.contractSignedDate ?? "",
+    // Only when stated, so every other intake keeps its key.
+    ...(Object.keys(params.salesChannelValues ?? {}).length ? [JSON.stringify(params.salesChannelValues)] : []),
     String(params.fixedPriceOrePerKwh ?? ""),
     String(params.spotMarkupOrePerKwh ?? ""),
     String(params.variableFeeOrePerKwh ?? ""),
