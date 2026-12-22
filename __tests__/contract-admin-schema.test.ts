@@ -241,7 +241,7 @@ describe("admin contract canonical form", () => {
 
   it("allows an early termination fee only in time-limited contracts with a fixed price share", () => {
     for (const contract_type of ["variable_hourly", "variable_monthly", "mixed"]) {
-      expect(() => parseAdminContractForm(baseForm({ contract_type, break_fee_sek: "495", default_binding_months: "12" }))).toThrow(/fast pris \(9 kap\. 12 § ellagen\)/);
+      expect(() => parseAdminContractForm(baseForm({ contract_type, break_fee_sek: "495", default_binding_months: "12" }))).toThrow(/Enligt lag får brytavgift bara finnas i avtal där elen helt eller delvis har fast pris/);
     }
     expect(() => parseAdminContractForm(baseForm({ contract_type: "fixed", break_fee_sek: "495" }))).toThrow(/tidsbestämda avtal/);
     expect(parseAdminContractForm(baseForm({ break_fee_sek: "" })).breakFeeSek).toBeNull();
@@ -278,7 +278,7 @@ describe("admin contract canonical form", () => {
     expect(parseAdminContractForm(baseForm({ invoice_fee_sek: "0" })).invoiceFeeSek).toBe(0);
     expect(() =>
       parseAdminContractForm(baseForm({ invoice_fee_sek: "19" })),
-    ).toThrow(/avgift för fakturan.*9 kap\. 27 § ellagen/);
+    ).toThrow(/avgift för fakturan enligt lag/);
     expect(() =>
       parseAdminContractForm(
         baseForm({

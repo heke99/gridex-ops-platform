@@ -6,7 +6,7 @@ import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/l
 // because the staging and regression scripts load this file with only
 // "@/lib/pricing/vat" resolvable.
 const INVOICE_FEE_FORBIDDEN =
-  "Elavtal får inte ha någon avgift för fakturan (9 kap. 27 § ellagen). Fakturaavgiften har tagits bort och kan inte anges. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
+  "Elavtal får inte ha någon avgift för fakturan enligt lag. Fakturaavgiften har tagits bort och kan inte anges. Har avtalet en fast avgift ska den läggas in som månadsavgift.";
 const INVOICE_FEE_INVALID =
   "Fakturaavgiften har tagits bort. Lämna fältet tomt eller ange 0.";
 

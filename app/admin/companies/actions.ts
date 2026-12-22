@@ -26,9 +26,12 @@ import {
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
 import { seedCompanyOnboardingTasks } from '@/lib/onboarding/companyReadiness'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CompanyActionState = {
+  /** The refusal's code when it has a page of its own to solve it on. */
+  refusalCode?: string
   ok: boolean
   message: string
 }
@@ -472,7 +475,12 @@ export async function setCompanyOperationalStatusAction(
 
     return { ok: true, message: `${updated.name} har nu statusen ${formatStatusLabel(nextStatus)}.` }
   } catch (error) {
-    return { ok: false, message: userFacingMessage(error, { fallback: 'Bolagsstatus kunde inte uppdateras.', context: 'admin-companies' }) }
+    const refusal = databaseRefusal(error)
+    return {
+      ok: false,
+      message: userFacingMessage(error, { fallback: 'Bolagsstatus kunde inte uppdateras.', context: 'admin-companies' }),
+      ...(refusal?.link ? { refusalCode: refusal.code } : {}),
+    }
   }
 }
 

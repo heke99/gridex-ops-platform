@@ -24,7 +24,7 @@ describe("the removed invoice fee input", () => {
       expect(() => removedElectricityInvoiceFee(value)).toThrow(
         ELECTRICITY_INVOICE_FEE_FORBIDDEN,
       );
-    expect(ELECTRICITY_INVOICE_FEE_FORBIDDEN).toMatch(/9 kap\. 27 § ellagen/);
+    expect(ELECTRICITY_INVOICE_FEE_FORBIDDEN).toMatch(/avgift för fakturan enligt lag/);
     expect(ELECTRICITY_INVOICE_FEE_FORBIDDEN).toMatch(/månadsavgift/);
   });
 

@@ -47,7 +47,7 @@ export const PRICE_UNIT_OPTIONS: PricingUnitOption[] = [
  */
 export const PRICE_UNIT_HELP_TEXT =
   '8 öre/kWh räknas som 0,08 kr/kWh. 0,08 kr/kWh används direkt. Fasta avgifter i kr/mån delas inte med 100. '
-  + 'Elavtal har ingen fakturaavgift (9 kap. 27 § ellagen), så ingen avgift per faktura kan läggas till här. '
+  + 'Elavtal får enligt lag inte ha någon fakturaavgift, så ingen avgift per faktura kan läggas till här. '
   + 'En förvaltningsavgift per faktura för portföljavtal anges på portföljerbjudandet.'
 
 export function findPricingUnitOption(value: string | null | undefined): PricingUnitOption | null {

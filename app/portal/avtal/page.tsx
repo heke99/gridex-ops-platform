@@ -119,6 +119,9 @@ async function withdrawalNotice(
   if (outcome === "saknas") {
     return { tone: "warning", message: "Det här avtalet kan inte ångras här. Kontakta kundtjänst om du har frågor." };
   }
+  if (outcome === "avslutat") {
+    return { tone: "warning", message: "Avtalet är redan avslutat, så det finns inget att ångra. Kontakta kundtjänst om du har frågor." };
+  }
   if (outcome === "finns") {
     return { tone: "warning", message: "Det finns redan en begäran om att ångra avtalet. Kontakta kundtjänst om du har frågor." };
   }

@@ -1,3 +1,4 @@
+import { databaseRefusalText } from '@/lib/errors/databaseRefusals'
 import { readFacilityRequestDiagnostics } from '@/lib/customers/facilityRequestDiagnostics'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -234,7 +235,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                           <div key={o.id} className="mb-2">
                             <span className="font-semibold">{formatStatusLabel(o.status)}</span> · försök {o.attempts}
                             <div className="break-all text-slate-500">{o.provider_message_id ?? 'inget provider-ID'}{o.sent_at ? ` · ${formatDate(o.sent_at)}` : ''}</div>
-                            {o.last_error ? <div className="text-red-700">{o.last_error}</div> : null}
+                            {o.last_error ? <div className="text-red-700">{databaseRefusalText(o.last_error) ?? o.last_error}</div> : null}
                           </div>
                         ))}
                       </td>

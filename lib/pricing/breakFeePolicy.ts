@@ -12,9 +12,9 @@ export const BREAK_FEE_LABEL = 'Brytavgift, högsta belopp (kr)'
 export const BREAK_FEE_HELP =
   'Högsta belopp vid förtida uppsägning av ett tidsbestämt avtal med fast pris. Kunden betalar aldrig mer än er direkta ekonomiska förlust.'
 export const BREAK_FEE_NOT_ALLOWED =
-  'Brytavgift får bara finnas i avtal där elen helt eller delvis har fast pris (9 kap. 12 § ellagen). Ta bort beloppet.'
+  'Enligt lag får brytavgift bara finnas i avtal där elen helt eller delvis har fast pris. Ta bort beloppet.'
 const BREAK_FEE_NEEDS_TERM =
-  'Brytavgift får bara finnas i tidsbestämda avtal (9 kap. 12 § ellagen). Ange bindningstid eller ta bort beloppet.'
+  'Enligt lag får brytavgift bara finnas i tidsbestämda avtal. Ange bindningstid eller ta bort beloppet.'
 
 type Numeric = number | string | null | undefined
 const positive = (value: Numeric) => Number(value ?? 0) > 0
