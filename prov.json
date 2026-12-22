@@ -1,12 +1,13 @@
 {
- "sha": "d72aab9214bb9bd811dea68377f342a859c43442",
+ "sha": "c2e05be6bfbb61301abd7f50d8561ce23dffa151",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/ediel-prodat-grey-fields.test.ts",
-  "__tests__/ediel-prodat-register-validation-evidence.test.ts",
-  "__tests__/ediel-prodat-sequence-rejection.test.ts",
-  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/e20-send-timeout-uncertain-native.test.ts",
+  "scripts/ediel-outbound-requeue-native.test.ts",
+  "scripts/ediel-resend-proof-of-loss-native.test.ts",
+  "scripts/ediel-tr-05-recovery-native.test.ts",
+  "scripts/ediel-tr-10-reconciliation-native.test.ts"
+ ]
 }
