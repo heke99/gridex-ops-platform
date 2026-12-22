@@ -2,6 +2,8 @@
 // En blockerad, misslyckad eller osäker sändning köas om som ett nytt
 // meddelande och en ny outbox-post med samma affärsinnehåll och nytt UNB/0020.
 // Originalet ändras aldrig; ersättningen journalförs av databasen.
+// Kan filen ha lämnat oss kräver databasen att motparten har bekräftat att den saknas, och ett
+// mottaget svar stoppar alltid (NY.03, IN.14, E10).
 import { supabaseService } from '@/lib/supabase/service'
 import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegistry'
 import { isRequeueableOutboundStatus, readEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
