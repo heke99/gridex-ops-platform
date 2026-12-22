@@ -386,7 +386,7 @@ export async function setUserPermissionOverridesAction(
     const denyKeys = denyRaw.split(',').map((value) => value.trim()).filter(Boolean)
 
     if (allowKeys.length > 0) {
-      return { ok: false, message: 'Globala permission overrides kan endast neka behörighet. Listan allow_permissions måste vara tom.' }
+      return { ok: false, message: 'Globala behörighetsundantag kan bara neka en behörighet. De kan inte ge en ny.' }
     }
 
     const overlap = allowKeys.filter((key) => denyKeys.includes(key))
