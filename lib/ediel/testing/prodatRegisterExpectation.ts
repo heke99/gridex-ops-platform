@@ -1,8 +1,19 @@
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
+
 /** Exact expectation matching shared by both TGT comparison entry points.
  * Expected register indices are field258, never column ordinals or field314.
  * Anonymous one-column fixtures remain usable for a single actual object. */
 export type ExpectedRegister<T> = {data:T; ids:readonly string[]; index:string | null; agency?:string | null}
 export type ActualRegister<T> = {data:T; id:string | null; index:string | null; agency:string | null; first:boolean; valid:boolean}
+/** Lines of the first message whose object has a register fault. A received register number (258)
+ * never causes a rejection by itself, but a test comparison still has to report it. */
+export function prodatRegisterFaultLines(rawPayload:string | null | undefined):ReadonlySet<number> {
+  const wire = tokenizeEdifact(rawPayload ?? ''), {groups,problems} = prodatRegisterGroups(wire.segments,wire.una)
+  const objectKey = (group:(typeof groups)[number]) => JSON.stringify([group.messageIndex,group.itemId,group.identityAgency,group.itemId ? null : group.lineIndex])
+  const faulty = new Set(groups.filter(group=>problems.some(problem=>problem.lineIndex===group.lineIndex)).map(objectKey))
+  return new Set(groups.filter(group=>faulty.has(objectKey(group))).map(group=>group.lineIndex))
+}
 const numericIndex = (value:string | null) => value && /^\d{1,6}$/.test(value) && Number(value)>0 ? Number(value) : null
 export function matchProdatRegisterExpectations<A,E>(actual:readonly ActualRegister<A>[], expected:readonly ExpectedRegister<E>[]) {
   const used = new Set<ExpectedRegister<E>>()
