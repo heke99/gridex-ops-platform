@@ -1,6 +1,6 @@
-# Gridex Staff API — documentation 2026-12-19.1
+# Gridex Staff API — documentation 2026-12-22.1
 
-Current documentation: **2026-12-19.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-22.1**. Default response contract: **2026-10-09.1**.
 Documentation updates do not change the response contract. No documentation-version request header is required.
 
 Use the Staff API from your backend to manage staff accounts and handle customer service in your own application.
@@ -9,7 +9,7 @@ You do not need to match the latest documentation revision exactly to use a supp
 
 - Base URL: `https://app.gridex.se/api/v1/staff`
 - Current OpenAPI: `https://app.gridex.se/api/v1/openapi/staff-v1.json`
-- Immutable OpenAPI: `https://app.gridex.se/api/v1/openapi/2026-12-19.1/staff-v1.json`
+- Immutable OpenAPI: `https://app.gridex.se/api/v1/openapi/2026-12-22.1/staff-v1.json`
 - Release manifest: `https://app.gridex.se/api/v1/openapi/release-manifest.json`
 - Public guide: `https://app.gridex.se/developers/staff-api`
 
@@ -170,6 +170,29 @@ Send the optional `x-gridex-expected-project-ref: <20-character project ref>` he
 ## Query parameters
 
 List endpoints (`/users`, `/customers`, `/cases`, case `/events` and `/attachments`) reject unknown parameters with 422. By default each endpoint keeps the parsing it has always accepted, so existing integrations are unaffected. Send `x-gridex-query-parsing: strict` to opt in to one rule for all of them: every parameter at most once, and `page`, `page_size` and `limit` only as plain decimal digits (no sign, whitespace, exponent, fraction, hexadecimal prefix or leading zero). Violations return `422 invalid_field` with `error.field` naming the parameter. New integrations should use the strict profile. Defaults: `page=1`, `page_size=25` (max 100); `limit` is 1–100. Organization selector fields such as `company_id` are never accepted; the organization always comes from the credential.
+
+## Byta personnummer eller organisationsnummer (på svenska)
+
+Från dokumentation `2026-12-22.1`. Använd `POST /api/v1/staff/customers/{ref}/identity-change`.
+
+Numret får bara ändras om det är **samma person eller samma företag** som tidigare, till exempel när någon har skrivit fel. En ny person eller ett nytt företag är en ny kund och behöver ett eget avtal.
+
+| Du skickar | Det här händer |
+| --- | --- |
+| `same_party_confirmed: true` | Du intygar att det är samma part. Har kunden avtal måste kunden ändå godkänna ändringen via mejl. Annars ändras numret direkt. |
+| Inget värde | Kunden måste alltid godkänna ändringen via mejl. |
+| `same_party_confirmed: false` | Ändringen nekas med `422 identity_change_same_party_required`. Registrera en ny kund i stället. |
+
+Saknar kunden e-post och måste godkänna blir svaret `422 identity_change_email_missing`. Lägg till kundens e-post och försök igen.
+
+## Kundens betalsätt (på svenska)
+
+Betalsättet har ett eget dokument: `/api/v1/openapi/staff-payment-methods-v1.json`. Läs med `GET /api/v1/staff/customers/{ref}/payment-method` och ändra med `PATCH` på samma adress. Betalsättet är hur kunden betalar. Det är inte samma sak som hur fakturan skickas.
+
+- Skicka `expected_version` från senaste läsningen. Har någon annan ändrat under tiden blir svaret `409 payment_method_version_conflict`. Läs om och försök igen.
+- Det gamla betalsättet gäller tills personalen har ändrat det hos fakturaleverantören och kvitterat det på kundkortet.
+- Autogiro börjar gälla först när kundens medgivande är registrerat på kundkortet. Skicka aldrig kontonummer.
+- Varje steg skapar händelsen `customer.payment_method_changed`.
 
 ## Read complete case history
 

@@ -45,10 +45,11 @@ function asPrevious(name: string): Json {
 }
 
 describe('documentation release 2026-12-19.1', () => {
-  it('is the current documentation and every current document equals its immutable artifact', () => {
-    expect(API_DOCUMENTATION_VERSION).toBe(VERSION)
+  // 2026-12-22.1 superseded this release as the current documentation
+  // (__tests__/openapi-2026-12-22-1-release.test.ts); its artifacts stay immutable.
+  it('keeps every immutable artifact at its own version after the next release', () => {
+    expect(API_DOCUMENTATION_VERSION).not.toBe(VERSION)
     for (const name of NAMES) {
-      expect(read(`docs/openapi/${name}.json`)).toBe(read(`docs/openapi/releases/${VERSION}/${name}.json`))
       expect(release(VERSION, name).info.version).toBe(VERSION)
     }
   })

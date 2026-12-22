@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Website Integration API",
-    "version": "2026-12-19.1",
+    "version": "2026-12-22.1",
     "description": "Production API for electricity retail websites and backend integrations. Gridex owns published offers, authoritative pricing and quotes, legal document versions, customer and contract lifecycle state, and downstream processing. Integrations provide verified customer input and use public references only."
   },
   "servers": [
@@ -1837,7 +1837,7 @@
             }
           },
           "409": {
-            "description": "Published version conflict, idempotency payload conflict, prior failed attempt or identical request already processing.",
+            "description": "Published version conflict, idempotency payload conflict, prior failed attempt or identical request already processing. offer_republish_required: the electricity supplier must publish the offer again before it can be sold. Read the contract feed again and create a new quote.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2570,7 +2570,7 @@
             }
           },
           "409": {
-            "description": "Expired, consumed or mismatched quote/idempotency state power_of_attorney_offer_version_mismatch: powerOfAttorney.textVersionId is not the power-of-attorney document of the accepted legal bundle; nothing is stored. poa_acceptance_identity_uncertain and poa_pdf_unsupported_characters (action manual_review_required): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that.",
+            "description": "Expired, consumed or mismatched quote/idempotency state power_of_attorney_offer_version_mismatch: powerOfAttorney.textVersionId is not the power-of-attorney document of the accepted legal bundle; nothing is stored. poa_acceptance_identity_uncertain and poa_pdf_unsupported_characters (action manual_review_required): the signed power of attorney is stored, but its PDF cannot be archived until staff resolve the signer identity or the characters no font can draw; an identical retry cannot succeed before that. offer_republish_required: the electricity supplier must publish the offer again before it can be sold. Read the contract feed again and create a new quote.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2633,7 +2633,7 @@
             }
           },
           "422": {
-            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed.",
+            "description": "Application validation error power_of_attorney_validity_invalid: powerOfAttorney.validity is not a valid choice (unknown key, wrong type, start before the acceptance day, more than 36 months). power_of_attorney_validity_elapsed: the period has already ended, its last valid day is before today (Europe/Stockholm); a period ending today is accepted. field is powerOfAttorney.validity, or powerOfAttorney.acceptedAt when no validity was sent and the default 12-month period from the acceptance day has ended; nothing is stored. A retry with the same Idempotency-Key replays its original answer. dynamic_price_consent_required: the offer's price or settlement uses quarter-hour (or hourly) values, whatever its contract type, and dynamic_price_consent is missing or not accepted. dynamic_price_consent_outdated: dynamic_price_consent names another risk text version or text than the current one. field is dynamic_price_consent; details carries risk_information_version, risk_text_sha256 and risk_information (the lines to show, in order). Nothing is signed. one_application_per_site_required: the quote is for several sites. Create one quote with site_count 1 and send one application per site. power_of_attorney_missing: no facility id was sent and there is no signed power of attorney. Nothing is stored for either.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -9735,6 +9735,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-22.1/website-integration-v1.json": {
+      "get": {
+        "summary": "Immutable Website Integration OpenAPI release 2026-12-22.1",
+        "description": "Immutable Website Integration OpenAPI release 2026-12-22.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612221WebsiteIntegrationV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-19.1/website-integration-v1.json": {
       "get": {
         "summary": "Immutable Website Integration OpenAPI release 2026-12-19.1",
@@ -10316,6 +10400,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-22.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-22.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-22.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-22.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612221CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -11165,6 +11333,14 @@
               "$ref": "#/components/schemas/ContractPriceOption"
             }
           },
+          "notice_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The notice period in days, when the offer states it in days. notice_months is then 0 or null. Null when the notice period is in months."
+          },
           "pricing": {
             "type": "object",
             "additionalProperties": false,
@@ -11420,6 +11596,14 @@
             "items": {
               "$ref": "#/components/schemas/ContractPriceOption"
             }
+          },
+          "notice_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The notice period in days, when the offer states it in days. notice_months is then 0 or null. Null when the notice period is in months."
           },
           "pricing": {
             "type": "object",
@@ -11833,7 +12017,8 @@
             "type": "object",
             "properties": {
               "facility_id": {
-                "type": "string"
+                "type": "string",
+                "description": "Optional. Without site.facility_id and metering_point.metering_point_id a signed powerOfAttorney is required, so that the facility details can be fetched from the grid owner; otherwise 422 power_of_attorney_missing."
               },
               "site_name": {
                 "type": "string"
@@ -11862,7 +12047,8 @@
                 ]
               },
               "grid_area_code": {
-                "type": "string"
+                "type": "string",
+                "description": "Optional. Gridex finds the grid area from the address when it is left out."
               },
               "grid_owner_id": {
                 "type": "string",
@@ -12026,6 +12212,37 @@
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$",
                 "description": "Optional. SHA-256 of the risk text shown; must equal the current text when sent."
+              }
+            }
+          },
+          "pre_contract_information": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "shown",
+              "sha256",
+              "button_text",
+              "shown_at"
+            ],
+            "description": "States that the customer saw the quote's pre_contract_information and pressed a button with exactly its button_text. Without a correct statement the application is still accepted, but nothing binds the customer: contract_signature is customer_signature_required and Gridex e-mails the customer a signing link.",
+            "properties": {
+              "shown": {
+                "type": "boolean",
+                "const": true
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "pre_contract_information.sha256 of the quote the customer accepted."
+              },
+              "button_text": {
+                "type": "string",
+                "description": "The text of the button the customer pressed; must equal pre_contract_information.button_text."
+              },
+              "shown_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the information was shown; not after the acceptance."
               }
             }
           },
@@ -12293,7 +12510,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "sign_contract: the customer must sign the contract on the e-mailed link before anything starts."
           },
           "requested_start_date": {
             "type": [
@@ -12627,6 +12845,39 @@
                   "null"
                 ],
                 "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
+              }
+            }
+          },
+          "contract_signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason"
+            ],
+            "description": "signed: the contract is signed with this application. customer_signature_required: the contract is not binding until the customer signs on the link Gridex e-mails; next_step is sign_contract.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "signed",
+                  "customer_signature_required"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "not_available",
+                  "not_stated",
+                  "other_information",
+                  "other_button",
+                  "invalid_time",
+                  null
+                ],
+                "description": "Why the customer must sign: the quote has no pre-contract information (not_available), no statement was sent (not_stated), the sha256 (other_information) or button text (other_button) is another one, or shown_at is missing or after the acceptance (invalid_time). Null when signed."
               }
             }
           },
@@ -13466,6 +13717,17 @@
               "null"
             ]
           },
+          "prices_include_vat": {
+            "type": "boolean",
+            "const": false,
+            "description": "Every price of the option is excluding VAT. Show consumers prices including VAT."
+          },
+          "vat_rate": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "VAT as a fraction: 0.25 is 25 %."
+          },
           "is_default": {
             "type": "boolean",
             "description": "Canonical source of truth for whether this price option is the default."
@@ -13673,7 +13935,32 @@
           },
           "pricing": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "price_per_kwh_ore": {
+                "type": "number",
+                "description": "Price per kWh in öre, excluding VAT. price_per_kwh_scope says what it contains."
+              },
+              "price_per_kwh_includes_vat": {
+                "type": "boolean",
+                "const": false
+              },
+              "price_per_kwh_scope": {
+                "type": "string",
+                "enum": [
+                  "fixed_energy_price",
+                  "fixed_share_energy_price",
+                  "production_compensation",
+                  "energy_and_per_kwh_fees",
+                  "estimated_monthly_total"
+                ],
+                "description": "What price_per_kwh_ore contains."
+              },
+              "price_per_kwh_description": {
+                "type": "string",
+                "description": "The same in Swedish, ready to show."
+              }
+            }
           },
           "resolution": {
             "type": [
@@ -13782,6 +14069,17 @@
           "offer": {
             "type": "object",
             "additionalProperties": true
+          },
+          "pre_contract_information": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreContractInformation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the customer must see before ordering. Null when it could not be prepared; the customer then signs on a link."
           },
           "settlement": {
             "$ref": "#/components/schemas/WebsiteQuoteSettlement"
@@ -14487,7 +14785,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "sign_contract: the customer must sign the contract on the e-mailed link before anything starts."
           },
           "blocking_reason": {
             "type": [
@@ -16111,19 +16410,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -16131,7 +16430,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "released_at": {
             "type": "string",
@@ -16219,7 +16518,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-19.1"
+            "const": "2026-12-22.1"
           },
           "url": {
             "type": "string",
@@ -16631,7 +16930,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "sign_contract: the customer must sign the contract on the e-mailed link before anything starts."
           },
           "blocking_reason": {
             "type": [
@@ -17690,6 +17990,260 @@
             "description": "Required with ends=end_date: the last valid day (inclusive), within 36 months of the start."
           }
         }
+      },
+      "PreContractInformation": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What the customer must see before ordering, in Swedish. Show all of it, with summary.key_terms right before the button and button_text as the text of the button. Then send sha256 and button_text back to state that it was shown.",
+        "required": [
+          "version",
+          "sha256",
+          "language",
+          "button_text",
+          "company",
+          "missing_company_details",
+          "prices_include_vat",
+          "price_type",
+          "summary",
+          "fixed_price_information",
+          "withdrawal"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "sv"
+            ]
+          },
+          "button_text": {
+            "type": "string",
+            "description": "The exact text of the button that binds the customer."
+          },
+          "company": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "organization_number",
+              "address",
+              "phone",
+              "website",
+              "email"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "organization_number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "website": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "missing_company_details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Company details the electricity supplier has not registered yet. Empty when all are there."
+          },
+          "prices_include_vat": {
+            "type": "boolean",
+            "description": "true for a private customer: every price in summary includes VAT."
+          },
+          "price_type": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "variable",
+              "dynamic",
+              "mixed",
+              "unknown"
+            ]
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "items",
+              "key_terms",
+              "rights"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "lines"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "key_terms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "lines"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "rights": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "fixed_price_information": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "lines"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withdrawal": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "applies_to",
+              "version",
+              "information",
+              "form"
+            ],
+            "properties": {
+              "applies_to": {
+                "type": "string",
+                "enum": [
+                  "consumer",
+                  "sole_trader_only"
+                ],
+                "description": "sole_trader_only: a business customer has the right only as a sole trader."
+              },
+              "version": {
+                "type": "string"
+              },
+              "information": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "text"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              },
+              "form": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "text"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -18085,7 +18639,7 @@
     "website_openapi_url": "https://app.gridex.se/api/v1/openapi/website-integration-v1.json",
     "customer_portal_openapi_url": "https://app.gridex.se/api/v1/openapi/customer-portal-v1.json"
   },
-  "x-gridex-release-version": "2026-12-19.1",
+  "x-gridex-release-version": "2026-12-22.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

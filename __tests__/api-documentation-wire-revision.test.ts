@@ -171,6 +171,28 @@ describe('documentation releases preserve the business wire revision', () => {
             delete actual.properties![field]
           }
         }
+        // Documentation 2026-12-22.1: the pre-contract information with its statement and outcome, VAT and
+        // notice days, and the staff same-party statement. All optional.
+        const optional = ({
+          'website-integration-v1': {
+            WebsiteQuoteData: ['pre_contract_information'], CustomerApplicationRequest: ['pre_contract_information'],
+            WebsiteCustomerApplicationData: ['contract_signature'], PublicContract: ['notice_days'], ApiPublicContract: ['notice_days'],
+            ContractPriceOption: ['prices_include_vat', 'vat_rate'],
+          },
+          'customer-portal-v1': { CustomerContract: ['notice_days'] },
+          'staff-v1': { StaffIdentityChangeRequest: ['same_party_confirmed'] },
+        } as Record<string, Record<string, string[]>>)[name]?.[schema] ?? []
+        for (const field of optional) {
+          expect(actual.properties, `${schema}.${field}`).toHaveProperty(field)
+          expect((actual as { required?: string[] }).required ?? []).not.toContain(field)
+          delete actual.properties![field]
+        }
+        if (name === 'website-integration-v1' && schema === 'WebsiteQuoteData') {
+          const pricing = actual.properties!.pricing as { additionalProperties: boolean; properties?: Record<string, unknown> }
+          expect(pricing.additionalProperties).toBe(true)
+          expect(Object.keys(pricing.properties ?? {})).toEqual(['price_per_kwh_ore', 'price_per_kwh_includes_vat', 'price_per_kwh_scope', 'price_per_kwh_description'])
+          delete pricing.properties
+        }
         // AVT-100 and AVT-090 (documentation 2026-12-19.1): optional contract fields.
         if (name === 'customer-portal-v1' && schema === 'CustomerContract') {
           expect((actual.properties!.start_date_basis as { enum: string[] }).enum).toEqual(['actual', 'confirmed', 'planned', 'requested'])
