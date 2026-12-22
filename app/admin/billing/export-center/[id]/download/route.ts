@@ -1,3 +1,4 @@
+import { logProtectedExportHandover, protectedExportAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -46,6 +47,10 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   }
   const { run, items: runItems } = runWithItems
   if (run.company_id !== companyId) return new NextResponse('Exportkörningen hittades inte.', { status: 404 })
+  // R19. As for the invoice files: the permission is needed when a protected customer is in the run.
+  const scoped = { companyId, actorUserId: admin.userId }
+  const access = await protectedExportAccess(scoped, id)
+  if (access === 'denied') return new NextResponse(RESTRICTED_FILE_MESSAGE, { status: 403, headers: { 'cache-control': 'no-store' } })
   // GDPR art. 18 (owner decision 2026-12-02): the file is built and handed off in this request.
   // Rows of a customer restricted for invoice export, and whole consolidated invoices with such
   // rows, are left out and their invoices held as restricted_review; the rest is delivered.
@@ -84,6 +89,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     throw error
   }
 
+  if (access === 'allowed') await logProtectedExportHandover(scoped, id, 'export_run')
   const responseBody = typeof file.body === 'string' ? file.body : new Blob([file.body as BlobPart], { type: file.contentType })
 
   return new NextResponse(responseBody, {

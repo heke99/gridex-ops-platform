@@ -334,8 +334,8 @@
    "table": "customer_contract_documents",
    "expected": "deny_403",
    "evidence": [
-    "app/api/admin/customer-contract-documents/[documentId]/route.ts:20#const access = await requireAdminApiAccess([",
-    "app/api/admin/customer-contract-documents/[documentId]/route.ts:42#await assertCompanyAccessForGuard(document.company_id, acces"
+    "app/api/admin/customer-contract-documents/[documentId]/route.ts:21#const access = await requireAdminApiAccess([",
+    "app/api/admin/customer-contract-documents/[documentId]/route.ts:43#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -354,7 +354,7 @@
    "table": "customer_contract_documents",
    "expected": "deny_404",
    "evidence": [
-    "app/api/admin/customer-contract-documents/[documentId]/route.ts:42#await assertCompanyAccessForGuard(document.company_id, acces"
+    "app/api/admin/customer-contract-documents/[documentId]/route.ts:43#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -435,9 +435,9 @@
    "table": "customer_invoices",
    "expected": "error_page",
    "evidence": [
-    "app/admin/billing/invoices/[id]/page.tsx:87#const companyId = scope.companyId",
-    "app/admin/billing/invoices/[id]/page.tsx:89#const detail = await getInvoiceReviewDetail({ companyId, inv",
-    "app/admin/billing/invoices/[id]/page.tsx:111#invoice.company_id === companyId && detail.item.company_id ="
+    "app/admin/billing/invoices/[id]/page.tsx:89#const companyId = scope.companyId",
+    "app/admin/billing/invoices/[id]/page.tsx:95#const detail = await getInvoiceReviewDetail({ companyId, inv",
+    "app/admin/billing/invoices/[id]/page.tsx:117#invoice.company_id === companyId && detail.item.company_id ="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -456,9 +456,9 @@
    "table": "customer_invoices",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/billing/export-center/[id]/download/route.ts:21#const admin = await requireAdminPageKeyAccess('billing.expor",
-    "app/admin/billing/export-center/[id]/download/route.ts:29#if (!companyId) return new NextResponse('Välj ett bolag.', {",
-    "app/admin/billing/export-center/[id]/download/route.ts:38#return new NextResponse('Exportkörningen hittades inte.', {"
+    "app/admin/billing/export-center/[id]/download/route.ts:22#const admin = await requireAdminPageKeyAccess('billing.expor",
+    "app/admin/billing/export-center/[id]/download/route.ts:30#if (!companyId) return new NextResponse('Välj ett bolag.', {",
+    "app/admin/billing/export-center/[id]/download/route.ts:39#return new NextResponse('Exportkörningen hittades inte.', {"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -476,7 +476,7 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/billing/export-center/[id]/download/route.ts:29#if (!companyId) return new NextResponse('Välj ett bolag.', {"
+    "app/admin/billing/export-center/[id]/download/route.ts:30#if (!companyId) return new NextResponse('Välj ett bolag.', {"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -629,9 +629,9 @@
    "table": "customer_cases",
    "expected": "not_found_page",
    "evidence": [
-    "app/admin/customer-cases/[caseId]/page.tsx:33#const context = await requireAdminPageKeyAccess('support.cas",
-    "app/admin/customer-cases/[caseId]/page.tsx:39#const supportCase = await getCustomerCaseById(caseId, scope.",
-    "app/admin/customer-cases/[caseId]/page.tsx:40#if (!supportCase || supportCase.id !== caseId || supportCase"
+    "app/admin/customer-cases/[caseId]/page.tsx:34#const context = await requireAdminPageKeyAccess('support.cas",
+    "app/admin/customer-cases/[caseId]/page.tsx:40#let supportCase = await getCustomerCaseById(caseId, scope.",
+    "app/admin/customer-cases/[caseId]/page.tsx:41#if (!supportCase || supportCase.id !== caseId || supportCase"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -651,9 +651,9 @@
    "table": "customer_case_attachments",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:11#const context = await requireAdminPageKeyAccess('support.cas",
-    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:13#if (!scope.companyId) return new NextResponse('Not found', {",
-    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:15#const supportCase = await readTenantSupportCase(caseId, scop"
+    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:12#const context = await requireAdminPageKeyAccess('support.cas",
+    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:14#if (!scope.companyId) return new NextResponse('Not found', {",
+    "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:16#const supportCase = await readTenantSupportCase(caseId, scop"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -693,9 +693,9 @@
    "table": "customer_authorization_documents",
    "expected": "deny_403",
    "evidence": [
-    "app/api/admin/customer-documents/[documentId]/route.ts:51#const access = await requireAdminApiAccess(['documents.read'",
-    "app/api/admin/customer-documents/[documentId]/route.ts:60#.from('customer_authorization_documents')",
-    "app/api/admin/customer-documents/[documentId]/route.ts:72#await assertCompanyAccessForGuard(document.company_id, acces"
+    "app/api/admin/customer-documents/[documentId]/route.ts:52#const access = await requireAdminApiAccess(['documents.read'",
+    "app/api/admin/customer-documents/[documentId]/route.ts:61#.from('customer_authorization_documents')",
+    "app/api/admin/customer-documents/[documentId]/route.ts:73#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -714,8 +714,8 @@
    "table": "customer_authorization_documents",
    "expected": "deny_404",
    "evidence": [
-    "app/api/admin/customer-documents/[documentId]/route.ts:27#async function companyOwnedObjectName(document: { company_id",
-    "app/api/admin/customer-documents/[documentId]/route.ts:31#if (isCompanyPrefixedStorageObject(name, document.company_id"
+    "app/api/admin/customer-documents/[documentId]/route.ts:28#async function companyOwnedObjectName(document: { company_id",
+    "app/api/admin/customer-documents/[documentId]/route.ts:32#if (isCompanyPrefixedStorageObject(name, document.company_id"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -755,9 +755,9 @@
    "table": "powers_of_attorney",
    "expected": "deny_404",
    "evidence": [
-    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:16#if (!guard.isPlatformAdmin && !guard.companyId) return { res",
-    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:18#if (!guard.isPlatformAdmin) query = query.eq('company_id', g",
-    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:22#try { await assertCompanyAccessForGuard(data.company_id, gua"
+    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:17#if (!guard.isPlatformAdmin && !guard.companyId) return { res",
+    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:19#if (!guard.isPlatformAdmin) query = query.eq('company_id', g",
+    "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:23#try { await assertCompanyAccessForGuard(data.company_id, gua"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -777,9 +777,9 @@
    "table": "communication_logs",
    "expected": "error_page",
    "evidence": [
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:159#const access = await requireAdminPageAccess({ anyOf: ['contr",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:160#const { companyId } = await loadCustomerTenantContext(custom",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:85#.eq('company_id', scope.companyId)"
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:161#const access = await requireAdminPageAccess({ anyOf: ['contr",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:162#const { companyId } = await loadCustomerTenantContext(custom",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:87#.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -818,14 +818,14 @@
    "table": "manual_inbound_messages",
    "expected": "deny_403",
    "evidence": [
-    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:11#if (!access.guard.isPlatformAdmin) return jsonError('Endast"
+    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:15#if (!access.guard.isPlatformAdmin) {"
    ],
    "coverage": "COVERED",
    "tests": [
     "__tests__/manual-mail-review-attachment-access.test.ts"
    ],
    "risk": "critical",
-   "note": "Unscoped manual_inbound_messages read (line 14) is safe only because line 11 restricts it to platform admins."
+   "note": "Unscoped manual_inbound_messages read (line 21) is safe only because line 14 restricts it to platform admins."
   },
   {
    "id": "COM-04",
@@ -837,7 +837,7 @@
    "table": "manual_inbound_messages",
    "expected": "allow",
    "evidence": [
-    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:15#const { data, error } = await supabaseService.from('manual_i"
+    "app/api/admin/mail-review/[id]/attachments/[part]/route.ts:22#const { data, error } = await supabaseService.from('manual_i"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -864,6 +864,26 @@
    ],
    "risk": "medium",
    "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter. The bridge reads tables as table owner, so this proves the app's company/customer filters, not RLS; customer_portal_api_access_logs writes are acknowledged, not stored."
+  },
+  {
+   "id": "COM-06",
+   "domain": "communications",
+   "actor": "tenant_b_admin",
+   "operation": "export_download",
+   "surface": "api_route",
+   "path": "app/api/admin/assigned-mail-documents/[decisionId]/route.ts",
+   "table": "manual_inbound_messages",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/admin/assigned-mail-documents/[decisionId]/route.ts:17#if (!companyId) {",
+    "app/api/admin/assigned-mail-documents/[decisionId]/route.ts:22#const document = await readAssignedMailDocument({ companyId,"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/r443-bilagor-beslut-per-handling.test.ts"
+   ],
+   "risk": "critical",
+   "note": "PROV.A05: a mail with documents for several companies stays central. B on A's assigned part, on a centrally held part and on the raw mail -> 403, logged; B reads only its own part. Real route, guard, SQL and RLS in PGlite."
   },
   {
    "id": "AUD-01",
@@ -998,9 +1018,9 @@
    "table": "ediel_messages",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:12#const access = await requireAdminApiAccess(['communication.r",
-    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:20#const scope = { companyId: access.guard.companyId, actorUser",
-    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:44#return NextResponse.json({ error: 'Transportkopian kunde int"
+    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:13#const access = await requireAdminApiAccess(['communication.r",
+    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:21#const scope = { companyId: access.guard.companyId, actorUser",
+    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:49#return NextResponse.json({ error: 'Transportkopian kunde int"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1020,7 +1040,7 @@
    "table": "ediel_messages",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:14#if (!access.guard.companyId) return NextResponse.json({ erro"
+    "app/api/ediel/messages/[messageId]/transport-copy/route.ts:15#if (!access.guard.companyId) return NextResponse.json({ erro"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1038,9 +1058,9 @@
    "table": "ediel_messages",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:9#const access=await requireAdminApiAccess(['communication.rea",
-    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:11#if(!access.guard.companyId)return NextResponse.json({error:'",
-    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:14#try{return NextResponse.json(await readDsnSourceObservations"
+    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:10#const access=await requireAdminApiAccess(['communication.rea",
+    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:12#if(!access.guard.companyId)return NextResponse.json({error:'",
+    "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:15#try{return NextResponse.json(await readDsnSourceObservations"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1198,8 +1218,8 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "lib/staff-api/context.ts:27#/** Only this company's membership/overrides confer staff au",
-    "lib/staff-api/context.ts:133#export function createStaffApiContextResolver(ports: StaffCo"
+    "lib/staff-api/context.ts:37#/** Only this company's membership/overrides confer staff au",
+    "lib/staff-api/context.ts:143#export function createStaffApiContextResolver(ports: StaffCo"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1260,7 +1280,7 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "lib/admin/apiGuards.ts:123#export async function requireAdminApiAccess("
+    "lib/admin/apiGuards.ts:124#export async function requireAdminApiAccess("
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1357,9 +1377,9 @@
    "table": "invoice_export_files",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/billing/invoice-files/[id]/route.ts:22#const admin = await requireAdminPageKeyAccess('billing.works",
-    "app/admin/billing/invoice-files/[id]/route.ts:27#if (!scope?.companyId) return new NextResponse('Bolag saknas",
-    "app/admin/billing/invoice-files/[id]/route.ts:31#const file = await loadInvoiceFile(scope.companyId, id)"
+    "app/admin/billing/invoice-files/[id]/route.ts:23#const admin = await requireAdminPageKeyAccess('billing.works",
+    "app/admin/billing/invoice-files/[id]/route.ts:28#if (!scope?.companyId) return new NextResponse('Bolag saknas",
+    "app/admin/billing/invoice-files/[id]/route.ts:32#const file = await loadInvoiceFile(scope.companyId, id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1379,9 +1399,9 @@
    "table": "gridex_billing_source.price_series_invoice_neutral_files",
    "expected": "deny_403",
    "evidence": [
-    "app/admin/billing/group-invoice-files/[id]/route.ts:27#const file = await readConsolidatedInvoiceNeutralFileForAdmi",
-    "app/admin/billing/group-invoice-files/[id]/route.ts:28#if (file.kind === 'denied') return withheld(403, 'Saknar fil",
-    "lib/billing/consolidatedInvoiceFileAdmin.ts:46#if (!scope.companyId || !UUID_PATTERN.test(scope.companyId))"
+    "app/admin/billing/group-invoice-files/[id]/route.ts:28#const file = await readConsolidatedInvoiceNeutralFileForAdmi",
+    "app/admin/billing/group-invoice-files/[id]/route.ts:29#if (file.kind === 'denied') return withheld(403, 'Saknar fil",
+    "lib/billing/consolidatedInvoiceFileAdmin.ts:47#if (!scope.companyId || !UUID_PATTERN.test(scope.companyId))"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1462,9 +1482,9 @@
    "table": "invoice_export_items",
    "expected": "deny_500",
    "evidence": [
-    "app/api/internal/invoices/[id]/provider-status/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:29#const companyId = await requireAdminReadableCompany(access.g",
-    "app/api/internal/invoices/[id]/provider-status/route.ts:30#const { data: item, error } = await supabaseService.from('in"
+    "app/api/internal/invoices/[id]/provider-status/route.ts:28#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:30#const companyId = await requireAdminReadableCompany(access.g",
+    "app/api/internal/invoices/[id]/provider-status/route.ts:31#const { data: item, error } = await supabaseService.from('in"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1506,8 +1526,8 @@
    "table": "customer_invoices",
    "expected": "deny_404",
    "evidence": [
-    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:15#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:25#const companyId = await requireAdminOperationalCompany(acces"
+    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:16#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:26#const companyId = await requireAdminOperationalCompany(acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1526,9 +1546,9 @@
    "table": "invoice_export_runs",
    "expected": "deny_404",
    "evidence": [
-    "app/api/internal/invoice-exports/[id]/route.ts:17#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoice-exports/[id]/route.ts:19#const companyId = await requireAdminReadableCompany(access.g",
-    "app/api/internal/invoice-exports/[id]/route.ts:20#const result = await getInvoiceExportRun({ companyId, export"
+    "app/api/internal/invoice-exports/[id]/route.ts:18#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoice-exports/[id]/route.ts:20#const companyId = await requireAdminReadableCompany(access.g",
+    "app/api/internal/invoice-exports/[id]/route.ts:21#const result = await getInvoiceExportRun({ companyId, export"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1792,9 +1812,9 @@
    "table": "forecast_runs",
    "expected": "own_only",
    "evidence": [
-    "app/admin/analytics/export/route.ts:27#const admin = await requireAdminPageKeyAccess('analytics.wor",
-    "app/admin/analytics/export/route.ts:30#if (!companyId) return new NextResponse('Bolag saknas.', { s",
-    "app/admin/analytics/export/route.ts:40#(expectedCompanies.length !== 1 || expectedCompanies[0] !=="
+    "app/admin/analytics/export/route.ts:28#const admin = await requireAdminPageKeyAccess('analytics.wor",
+    "app/admin/analytics/export/route.ts:31#if (!companyId) return new NextResponse('Bolag saknas.', { s",
+    "app/admin/analytics/export/route.ts:41#(expectedCompanies.length !== 1 || expectedCompanies[0] !=="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1815,8 +1835,8 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/admin/analytics/portfolio/export/route.ts:9#const { companyId } = await requireAdminPageKeyAccess('analy",
-    "app/admin/analytics/portfolio/export/route.ts:14#if (expectedCompanies.length && (expectedCompanies.length !="
+    "app/admin/analytics/portfolio/export/route.ts:10#const { companyId } = await requireAdminPageKeyAccess('analy",
+    "app/admin/analytics/portfolio/export/route.ts:15#if (expectedCompanies.length && (expectedCompanies.length !="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1836,9 +1856,9 @@
    "table": "white_label_platform_memberships",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/whitelabel/portfolio/export/route.ts:9#await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })",
-    "app/admin/whitelabel/portfolio/export/route.ts:10#const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)",
-    "app/admin/whitelabel/portfolio/export/route.ts:12#const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404",
+    "app/admin/whitelabel/portfolio/export/route.ts:10#await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })",
+    "app/admin/whitelabel/portfolio/export/route.ts:11#const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)",
+    "app/admin/whitelabel/portfolio/export/route.ts:13#const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404",
     "app/admin/whitelabel/portfolio/scope.ts:21#const platforms = await listReadableWhiteLabelPlatforms()",
     "app/admin/whitelabel/portfolio/scope.ts:22#const platform = platformId ? platforms.find(row => row.id === platformId) : platforms[0]",
     "app/admin/whitelabel/portfolio/scope.ts:29#const tenants = await getWhiteLabelPortfolioOverview(platform.id, range.month)",
@@ -1922,10 +1942,10 @@
    "expected": "deny_403",
    "evidence": [
     "app/api/admin/ediel/contract-originals/route.ts:14#export async function GET(request:Request){try{const u=new U",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:24#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:25#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
+    "lib/ediel/production/contractOriginalSourceIntake.ts:25#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:27#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:31#p_company_id:context.companyId"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2029,9 +2049,9 @@
    "table": "metering_values",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:10#const access = await requireAdminApiAccess(['metering.read']",
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:12#if (!access.guard.companyId) return NextResponse.json({ erro",
-    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:16#return NextResponse.json(await readBeneficiaryExport({ benef"
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:12#const access = await requireAdminApiAccess(['metering.read']",
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:15#if (!access.guard.companyId) {",
+    "app/api/ediel/beneficiary/exports/[jobId]/route.ts:22#return NextResponse.json(await readBeneficiaryExport({ benef"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2051,9 +2071,9 @@
    "table": "metering_values",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:12#const access = await requireAdminApiAccess(['metering.read']",
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:14#if (!access.guard.companyId) return NextResponse.json({ erro",
-    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:24#companyId: access.guard.companyId, actorUserId: access.guard"
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:14#const access = await requireAdminApiAccess(['metering.read']",
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:17#if (!access.guard.companyId) {",
+    "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:30#companyId: access.guard.companyId, actorUserId: access.guard"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2151,7 +2171,7 @@
    "table": "gridex_requested_customer_changes.artifacts",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/requested-customer-change-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par"
+    "app/api/ediel/requested-customer-change-sources/[artifactId]/source/route.ts:7#export async function GET(_request:NextRequest,{params}:{par"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2233,8 +2253,8 @@
    "table": "gridex_regulated_supply.artifacts",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
-    "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:7#const artifactId=regulatedArtifactId.parse((await params).ar"
+    "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:7#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:8#const artifactId=regulatedArtifactId.parse((await params).ar"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2253,8 +2273,8 @@
    "table": "gridex_requested_changes.artifacts",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
-    "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9#const result=await readRequestedChangeArtifactBytes({company"
+    "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:8#return requestedChangeHttp(['communication.read','customers.",
+    "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:11#const result=await readRequestedChangeArtifactBytes({company"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2274,7 +2294,7 @@
    "table": "gridex_supply_rescission.artifacts",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/supply-rescission-sources/[artifactId]/source/route.ts:5#export async function GET(_request:NextRequest,{params}:{par"
+    "app/api/ediel/supply-rescission-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2334,7 +2354,7 @@
    "table": "gridex_bilateral_customer_sources.artifacts",
    "expected": "deny_403",
    "evidence": [
-    "app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts:6#return bilateralSourceHttp(['communication.read','customers.read','contracts.read'],async guard=>{"
+    "app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts:7#return bilateralSourceHttp(['communication.read','customers.read','contracts.read'],async guard=>{"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2362,7 +2382,7 @@
     "app/api/v1/staff/cases/[reference]/notes/route.ts:1#from '@/lib/staff-api/caseHandlers'",
     "app/api/v1/staff/cases/[reference]/phone-interactions/route.ts:1#from '@/lib/staff-api/caseHandlers'",
     "app/api/v1/staff/cases/[reference]/status/route.ts:1#from '@/lib/staff-api/caseHandlers'",
-    "lib/staff-api/cases.ts:67#if (!row || row.company_id !== companyId || publicReference('support_case', companyId, row.id) !== reference) {"
+    "lib/staff-api/cases.ts:68#if (!row || row.company_id !== companyId || publicReference('support_case', companyId, row.id) !== reference) {"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2382,7 +2402,7 @@
    "expected": "deny_404",
    "evidence": [
     "app/api/v1/staff/customers/[ref]/identity-change/route.ts:1#postStaffCustomerIdentityChange as POST",
-    "lib/staff-api/customers.ts:21#gridex_staff_customer_id_for_reference_v1', { p_company_id: companyId"
+    "lib/staff-api/customers.ts:22#gridex_staff_customer_id_for_reference_v1', { p_company_id: companyId"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2482,7 +2502,7 @@
    "table": "customer_invoices",
    "expected": "deny_404",
    "evidence": [
-    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:25#const companyId = await requireAdminOperationalCompany(access.guard)"
+    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:26#const companyId = await requireAdminOperationalCompany(access.guard)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2501,9 +2521,9 @@
    "table": "gridex_invoice_groups.full_credit_review_intents",
    "expected": "deny_404",
    "evidence": [
-    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:133#const companyId = await requireAdminOperationalCompany(access.guard)",
-    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:134#gridex_read_group_full_credit_finance_review_v1",
-    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:185#gridex_record_group_full_credit_finance_decision_v1"
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:134#const companyId = await requireAdminOperationalCompany(access.guard)",
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:135#gridex_read_group_full_credit_finance_review_v1",
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:186#gridex_record_group_full_credit_finance_decision_v1"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2524,13 +2544,13 @@
    "evidence": [
     "app/api/ediel/ai-purpose-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/bilateral-prodat-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
-    "app/api/ediel/customer-source-agreements/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/customer-source-agreements/[artifactId]/route.ts:7#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/network-registry-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
-    "app/api/ediel/regulated-supply-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
-    "app/api/ediel/requested-change-sources/[artifactId]/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
-    "app/api/ediel/requested-customer-change-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/regulated-supply-sources/[artifactId]/route.ts:7#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/requested-change-sources/[artifactId]/route.ts:8#return requestedChangeHttp(['communication.read','customers.",
+    "app/api/ediel/requested-customer-change-sources/[artifactId]/route.ts:7#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/signed-brp-declarations/[artifactId]/route.ts:9#return NextResponse.json(await readSignedBrpDeclaration(guar",
-    "app/api/ediel/supply-rescission-sources/[artifactId]/route.ts:5#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/supply-rescission-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "lib/ediel/production/requestedChangeHttp.ts:46#if(!access.guard.companyId)return NextResponse.json({error:'Välj ett behörigt bolag.'}"
    ],
    "coverage": "COVERED",
@@ -2569,7 +2589,7 @@
     "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
     "app/api/cron/reconciliation/end-to-end/route.ts:17#if (!authorizeScheduledRequest({",
-    "app/api/internal/customer-operations/cron/route.ts:34#function authorized(request: NextRequest) {",
+    "app/api/internal/customer-operations/cron/route.ts:35#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
     "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
@@ -2877,7 +2897,7 @@
     "app/portal/fakturor/[id]/pdf/route.ts:9#invoicePdfCopyResponse(getCustomerPortalContext,",
     "lib/customer-portal/invoicePdfCopyResponse.ts:84#await getPortalInvoiceDetail(context, id, { loadLines: false })",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
-    "lib/customer-portal/db.ts:235#.eq('company_id', context.companyId)"
+    "lib/customer-portal/db.ts:238#.eq('company_id', context.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

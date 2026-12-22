@@ -1,3 +1,5 @@
+import { customerFileAccess } from '@/lib/customers/protectedIdentity'
+import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import Link from 'next/link'
 import { unstable_rethrow } from 'next/navigation'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
@@ -86,6 +88,10 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const companyId = scope.companyId
   if (!companyId) throw new Error('Välj ett bolag innan fakturan granskas.')
+  // R19. The invoice shows name and address. Only a person with the permission opens it, and it is logged.
+  if (UUID_PATTERN.test(id) && await customerFileAccess({ companyId, userId: admin.userId }, id, 'invoice') === 'denied') {
+    return <RestrictedCustomerNotice title="Fakturan är begränsad" backHref="/admin/billing" backLabel="← Till fakturor" />
+  }
   const detail = await getInvoiceReviewDetail({ companyId, invoiceExportItemId: id })
   const invoice: Row = detail.invoice ?? {}
   const calculation = invoice.calculation_snapshot && typeof invoice.calculation_snapshot === 'object' && !Array.isArray(invoice.calculation_snapshot)

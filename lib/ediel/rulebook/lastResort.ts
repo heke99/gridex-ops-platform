@@ -85,7 +85,7 @@ function quantityMet(value: string | null) {
   return value.split('.')[0].replace(/^0+/, '').length < 6
 }
 
-const lastResortStart = '2027-07-01'
+export const lastResortStart = '2027-07-01'
 export type LastResortScenario = 'request' | 'takeover' | 'injection'
 
 // Keep localized manual input separate from canonical decimal strings.

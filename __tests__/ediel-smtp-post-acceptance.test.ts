@@ -23,6 +23,11 @@ vi.mock('@/lib/email/sendEdielEmail', () => ({ sendEdielEmail: mocks.send }))
 vi.mock('@/lib/ediel/mailReadiness', () => ({ assertEdielSmtpReadiness: () => ({ from: 'sender@example.test' }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {rpc:mocks.rpc, from: (table: string) => {
   const q={update:()=>q,eq:()=>q,then:(resolve:(r:{error:Error|null})=>unknown)=>Promise.resolve({error:mocks.auditError}).then(resolve)}
+  if (table === 'customer_protected_identities' || table === 'customers') {
+    // No protection and no merged customer card in these tests.
+    const empty = { select: () => empty, eq: () => empty, is: () => empty, or: () => empty, limit: async () => ({ data: [], error: null }) }
+    return empty
+  }
   if (table === 'ediel_messages') {
     const filters: Record<string, string> = {}
     return { update:q.update, select() { return this }, eq(key: string, value: string) { filters[key] = value; return this },

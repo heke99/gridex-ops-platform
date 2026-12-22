@@ -407,6 +407,8 @@ export async function upsertMeteringPoint(input: {
     customer_id: input.customerId,
     site_id: input.siteId,
     meter_point_id: input.meterPointId,
+    // r443: prod håller metering_point_id NOT NULL; båda identitetsfälten bär samma mätpunkts-id.
+    metering_point_id: input.meterPointId,
     site_facility_id: input.facilityId,
     status: 'pending_validation',
     measurement_type: 'consumption',

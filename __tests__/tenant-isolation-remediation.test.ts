@@ -259,8 +259,10 @@ describe('F-3: only protected technical originals and their own diagnostics may 
       CREATE TABLE public.ediel_message_events (id uuid PRIMARY KEY, company_id uuid, ediel_message_id uuid, message_id uuid);
       CREATE TABLE public.ediel_unresolved_items (
         id uuid PRIMARY KEY, company_id uuid, source_message_id uuid, environment text,
-        ediel_message_id uuid, inbound_email_message_id uuid
+        ediel_message_id uuid, inbound_email_message_id uuid,
+        status text NOT NULL DEFAULT 'open', extracted_identifiers jsonb NOT NULL DEFAULT '{}'
       );
+      CREATE TABLE public.inbound_email_messages (id uuid PRIMARY KEY, company_id uuid, environment text);
       CREATE TABLE public.ordinary_tenant_rows (id uuid PRIMARY KEY, company_id uuid);
       CREATE TABLE public.roles (id uuid PRIMARY KEY, key text, name text);
       CREATE TABLE public.user_roles (id uuid PRIMARY KEY, role_id uuid, company_id uuid);
@@ -268,6 +270,8 @@ describe('F-3: only protected technical originals and their own diagnostics may 
       SELECT c.relname, CASE WHEN c.relname IN ('platform_table_classification','roles') THEN 'system' ELSE 'tenant' END
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind='r';
+      UPDATE public.platform_table_classification SET kind='mixed', null_company_meaning='tenant not yet resolved'
+      WHERE table_name='inbound_email_messages';
       DO $$ DECLARE t record; BEGIN
         FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='public' AND c.relkind='r' LOOP
@@ -363,6 +367,44 @@ describe('F-3: only protected technical originals and their own diagnostics may 
   it.each(['test', null])('rejects unresolved environment %s', async environment => {
     await db.query('INSERT INTO public.ediel_unresolved_items(id,source_message_id,environment) VALUES($1,$2,$3)', [foreignId, sourceId, environment])
     await expect(db.exec(gate)).rejects.toThrow(/F-3: tenant table ediel_unresolved_items holds 1 row/)
+  })
+
+  describe('the platform notice about a retained original without a decided company', () => {
+    // 20261223310000: the notice names its original in responseRisk.eventKey and has no company.
+    const notice = (event: string, environment = 'production', status = 'open') => db.query(
+      `INSERT INTO public.ediel_unresolved_items(id,inbound_email_message_id,environment,status,extracted_identifiers)
+       VALUES($1,$2,$3,$4,jsonb_build_object('responseRisk',jsonb_build_object('eventKey',$5::text)))`,
+      [foreignId, mailId, environment, status, event])
+    const original = (company: string | null) => db.query(
+      "INSERT INTO public.inbound_email_messages(id,company_id,environment) VALUES($1,$2,'production')", [mailId, company])
+
+    it('is accepted while its original has no company', async () => {
+      await original(null)
+      await notice(mailId)
+      await expect(db.exec(gate)).resolves.toBeDefined()
+    })
+
+    it('is accepted as resolved once its original got a company', async () => {
+      await original(foreignId)
+      await notice(mailId, 'production', 'resolved')
+      await expect(db.exec(gate)).resolves.toBeDefined()
+    })
+
+    it.each([
+      ['is still open after its original got a company', foreignId, mailId, 'production', true],
+      ['names another original', null, sourceId, 'production', true],
+      ['has another environment than its original', null, mailId, 'test', true],
+      ['has no original', null, mailId, 'production', false],
+    ] as const)('is rejected when it %s', async (_label, company, event, environment, stored) => {
+      if (stored) await original(company)
+      await notice(event, environment)
+      await expect(db.exec(gate)).rejects.toThrow(/F-3: tenant table ediel_unresolved_items holds 1 row/)
+    })
+  })
+
+  it('keeps restrictive company guards mandatory when a client reaches only one column', async () => {
+    await db.exec('GRANT SELECT (id) ON public.ediel_messages TO authenticated')
+    await expect(db.exec(gate)).rejects.toThrow(/F-6: ediel_messages is reachable by a client role but has no restrictive company guard/)
   })
 
   it('retains the NULL rejection for ordinary tenant tables', async () => {

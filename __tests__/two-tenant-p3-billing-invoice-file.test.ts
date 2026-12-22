@@ -26,6 +26,9 @@ const io = vi.hoisted(() => ({
   store: null as unknown as TwoTenantBillingStore,
 }))
 
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', logProtectedExportHandover: async () => undefined }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 vi.mock('@/lib/admin/guards', () => ({

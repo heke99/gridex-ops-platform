@@ -88,8 +88,8 @@ BEGIN
     IF SQLERRM <> 'customer_processing_restricted' THEN RAISE; END IF;
   END;
   BEGIN
-    INSERT INTO public.partner_exports(company_id, customer_id, target_system, export_kind)
-    VALUES (c, restricted_customer, 'partner', 'customer');
+    INSERT INTO public.partner_exports(company_id, customer_id, target_system, export_kind, adapter_key, payload_version)
+    VALUES (c, restricted_customer, 'partner', 'customer_snapshot', 'gridex_billing_partner_v1', 'partner_export_v4c');
     RAISE EXCEPTION 'restricted partner export queued';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'customer_processing_restricted' THEN RAISE; END IF;

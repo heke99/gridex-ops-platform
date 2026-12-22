@@ -85,7 +85,7 @@ async function seed(bytes=Buffer.from('%PDF-1.4\nsynthetic signed context\n%%EOF
  .toEqual({'communication.send':1,'documents.read':1,'customers.read':1})
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions WHERE key IN ('documents.read','customers.read');
  INSERT INTO public.customers(id,company_id,customer_number,name,customer_type) VALUES(${literal(customer)},${literal(f.companyId)},${literal(customer)},'Synthetic document customer','private');
- INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status) VALUES(${literal(grid)},${literal(f.companyId)},'Synthetic document grid','12345','test',true,'active');
+ INSERT INTO public.grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code) VALUES(${literal(grid)},${literal(f.companyId)},'Synthetic document grid','12345','test',true,'active','12345');
  INSERT INTO public.customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) VALUES(${literal(site)},${literal(f.companyId)},${literal(customer)},'735123456789012345',${literal(grid)});
  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,grid_owner_id) VALUES(${literal(point)},${literal(f.companyId)},${literal(customer)},${literal(site)},${literal(site)},'735123456789012345','735123456789012345',${literal(grid)});
  INSERT INTO public.customer_contracts(id,company_id,customer_id,customer_site_id,site_id,metering_point_id) VALUES(${literal(contract)},${literal(f.companyId)},${literal(customer)},${literal(site)},${literal(site)},${literal(point)});

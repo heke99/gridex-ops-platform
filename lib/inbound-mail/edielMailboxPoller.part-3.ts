@@ -5,6 +5,7 @@
 
 import { postgrestEq } from "@/lib/ediel/matching/postgrestFilter"
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
+import { watchZ03lDeadlines } from "@/lib/ediel/operations/z03lDeadlineWatch"
 import { watchBrpLossDeadlines } from "@/lib/ediel/brpLoss"
 import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminationGridNotice"
 
@@ -115,6 +116,10 @@ export async function runInboundEdielMailEngine(
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
   });
   const overdueTasks = await createInboundOverdueTasks();
+  // T25, T05 och KQ7 för skickad Z03L prövas var för sig från styrkt mottagning.
+  await watchZ03lDeadlines().catch((error: unknown) => {
+    console.warn("[z03l-deadlines] Bevakningen kunde inte köras", error instanceof Error ? error.message : (error as { code?: string } | null)?.code);
+  });
   // BRP-bortfall (BRP-BORTFALL-FRIST): stänger återställda bortfall och larmar
   // efter fristen. Ett fel här stoppar inte pollningen; uppgifterna finns kvar.
   await watchBrpLossDeadlines().catch((error: unknown) => {

@@ -24,6 +24,8 @@ import { meteringResolutionForContract } from "@/lib/metering/contractMeteringRe
 import { approvedEstimateResult, estimateProposal, type EstimateProposal } from "@/lib/billing/estimatedUnderlay";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
+import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
+import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
 import {
   addDays,
@@ -67,6 +69,8 @@ type UnderlayResult = {
   sourceTable: "normalized_metering_values";
   sourceRows: number;
   warnings: string[];
+  /** Databasen nekade mätpunkten; det tidigare underlaget är oförändrat. Följer med i kvittot. */
+  heldPoint?: HeldUnderlayPoint;
   historyNeed?: {
     state: "awaiting_qualification";
     customerId: string;
@@ -257,7 +261,8 @@ async function loadNormalizedValues(
   // Keep values of one source together without changing the returned row order.
   const sourceOf = new Map(rows.map(row => [String(row.id), String(row.source_message_id ?? "")]));
   const qualified = await loadQualifiedBillingValues(companyId, rows.map(row => String(row.id)), sourceOf);
-  return rows.map(row => qualified.get(String(row.id))!);
+  // En nyare leverans med annan upplösning ersätter den äldre för samma register och tid.
+  return newestDeliveries(rows.map(row => qualified.get(String(row.id))!), (ids) => readValueVersions(companyId, ids));
 }
 
 async function loadSupplyPeriods(
@@ -1184,6 +1189,8 @@ function scopedContract(error: unknown, companyId: string): string | null {
 type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationReceipt>> & {
   priceTimelineReviewContractIds?: readonly string[];
   lockedEstimateReconciliationReviewCount?: number;
+  /** Mätpunkter som databasen nekade i den här körningen, och varför. Övriga är sparade. */
+  heldPoints?: readonly HeldUnderlayPoint[];
 };
 
 export async function generateBillingUnderlaysForMonth(input: GenerateUnderlaysInput): Promise<GeneratedUnderlays> {
@@ -1323,6 +1330,7 @@ async function generateBillingUnderlaysOnce(
 
   const results: UnderlayResult[] = [];
   const priceTimelineReviewContracts = new Set<string>();
+  const heldPoints: HeldUnderlayPoint[] = [];
   const pendingStores: Array<{
     underlay: JsonRecord;
     items: JsonRecord[];
@@ -1819,6 +1827,8 @@ async function generateBillingUnderlaysOnce(
           );
         }
 
+        warnings.push(...directionMismatchWarnings(canonicalContractDirection, energyDirection));
+
         const totalKwh = sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
         // A complete consumption period can still incur contracted fixed fees at 0 kWh.
         if (totalKwh === '0' && energyDirection !== "consumption") {
@@ -2194,6 +2204,9 @@ async function generateBillingUnderlaysOnce(
     try {
       await storeBatch(stores);
     } catch (error) {
+      // The database named the metering point: it is held below and the rest is sent again.
+      const held = heldUnderlayScope(error, input.companyId);
+      if (stores.some(({ underlay }) => inHeldScope(held, underlay))) throw error;
       const refusalWarning = singleCommandRefusalWarning(error);
       if (!refusalWarning) throw error;
       if (stores.length === 1) {
@@ -2277,6 +2290,25 @@ async function generateBillingUnderlaysOnce(
         }
         continue;
       }
+      // Databasen nekade en mätpunkt: ett levande underlag täcker redan dagarna, ett låst underlag
+      // kräver rättelse eller riktningen är okänd. Bara den mätpunkten hålls för granskning; resten
+      // av bolagets batch skickas om.
+      const held = heldUnderlayScope(error, input.companyId);
+      const overlaps = ({ underlay }: (typeof eligibleStores)[number]) => inHeldScope(held, underlay);
+      if (held && eligibleStores.some(overlaps)) {
+        heldPoints.push(held);
+        for (const { result } of eligibleStores.filter(overlaps)) {
+          results.push({
+            ...result,
+            underlayId: null,
+            status: "needs_review",
+            warnings: [...result.warnings, held.message],
+            heldPoint: held,
+          });
+        }
+        eligibleStores = eligibleStores.filter((store) => !overlaps(store));
+        continue;
+      }
       // A run with a receipt stores everything in one transaction, so the batch is not
       // split: hold the named contract, or the only command, and store the rest.
       const refusalWarning = singleCommandRefusalWarning(error);
@@ -2294,7 +2326,7 @@ async function generateBillingUnderlaysOnce(
       const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
       if (!contractId || !eligibleStores.some(({ underlay }) =>
         underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
-      )) throw error;
+      )) throw underlayWriteError(error);
 
       priceTimelineReviewContracts.add(contractId);
       const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
@@ -2323,6 +2355,7 @@ async function generateBillingUnderlaysOnce(
     },
     sourceTable: "normalized_metering_values" as const,
     sourceRows: values.length,
+    ...(heldPoints.length ? { heldPoints } : {}),
     ...(input.automationRun ? {
       priceTimelineReviewContractIds: [...priceTimelineReviewContracts],
       lockedEstimateReconciliationReviewCount: reviews.length,

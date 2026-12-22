@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { underlayIntervalPeriod } from '@/lib/billing/underlayIntervals'
+import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { parseBillingMonth, stockholmMonthBounds } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
@@ -403,7 +404,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const underlayResult = await query.order('id', { ascending: true }).range(from, from + pageSize - 1)
     if (underlayResult.error) throw underlayResult.error
     const page = (underlayResult.data ?? []) as Record<string, unknown>[]
-    underlays.push(...page)
+    underlays.push(...page.filter((row) => !isReplacedUnderlay(row)))
     if (page.length < pageSize) break
   }
 

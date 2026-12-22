@@ -1,3 +1,4 @@
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminApiAccess, jsonError } from '@/lib/admin/apiGuards'
 import type { GuardResult } from '@/lib/admin/guards'
@@ -20,6 +21,9 @@ async function resolveScope(guard: GuardResult, powerOfAttorneyId: string): Prom
   if (error) return { response: internalApiError({ context: 'poa-document-read', error, code: 'poa_document_read_failed', message: 'Fullmakten kunde inte hämtas.' }) }
   if (!data?.company_id || !data.customer_id) return { response: jsonError('Fullmakten hittades inte.', 404) }
   try { await assertCompanyAccessForGuard(data.company_id, guard) } catch { return { response: jsonError('Saknar behörighet till fullmakten.', 403) } }
+  // R19. The signed power of attorney shows name and personal number and cannot be masked.
+  if (await protectedCustomerAccess({ companyId: data.company_id, actorUserId: guard.userId, customerId: data.customer_id,
+    subject: 'power_of_attorney' }) === 'denied') return { response: jsonError(RESTRICTED_CUSTOMER_MESSAGE, 403) }
   return { scope: { companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId } }
 }
 

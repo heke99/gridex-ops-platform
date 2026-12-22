@@ -1,5 +1,5 @@
 /** N35: whose termination it is. The server and the database stop the supplier's while a complaint about the ground is unanswered. */
-export function SupplierTerminationFields() {
+export function SupplierTerminationFields({ initiatorAskedAbove = false }: { initiatorAskedAbove?: boolean }) {
   const inputClass = "mt-1 w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900";
   return (
     <fieldset className="mt-4 grid gap-4 rounded-2xl border border-slate-200 p-4 text-sm text-slate-700 md:grid-cols-2">
@@ -8,14 +8,16 @@ export function SupplierTerminationFields() {
         Kundens uppsägning går alltid att registrera. Vi får inte säga upp avtalet medan kunden väntar på svar på ett klagomål om grunden,
         eller medan grunden prövas av till exempel Allmänna reklamationsnämnden.
       </p>
-      <label>
-        Uppsägningen kommer från
-        <select name="termination_initiator" defaultValue="" className={inputClass}>
-          <option value="">Välj vid uppsägning</option>
-          <option value="customer">Kunden</option>
-          <option value="supplier">Oss som elleverantör</option>
-        </select>
-      </label>
+      {initiatorAskedAbove ? null : (
+        <label>
+          Uppsägningen kommer från
+          <select name="termination_initiator" defaultValue="" className={inputClass}>
+            <option value="">Välj vid uppsägning</option>
+            <option value="customer">Kunden</option>
+            <option value="supplier">Oss som elleverantör</option>
+          </select>
+        </label>
+      )}
       <label>
         Grund för vår uppsägning
         <input name="supplier_termination_ground" maxLength={2000} placeholder="Ex. obetald faktura" className={inputClass} />

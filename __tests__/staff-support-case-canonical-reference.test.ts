@@ -50,6 +50,8 @@ function simulateStorage(row: StoredCase | null) {
     const name = url.pathname.split('/').at(-1)!
     const method = init?.method ?? 'GET'
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : null
+    // No protected customer in this file; the register is asked before a case is answered.
+    if (name === 'customer_protected_identities') return Response.json([])
     operations.push({ name, method, params: url.searchParams, body })
 
     if (name === 'customer_cases' && method === 'GET') {

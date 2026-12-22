@@ -1,6 +1,11 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {NextRequest} from 'next/server'
 const io=vi.hoisted(()=>({access:vi.fn(),archive:vi.fn(),read:vi.fn(),bytes:vi.fn(),review:vi.fn(),apply:vi.fn()}))
+// No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
+vi.mock('@/lib/customers/protectedIdentity', () => ({
+  protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
+  maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
+}))
 vi.mock('@/lib/admin/apiGuards',()=>({requireAdminApiAccess:io.access}))
 vi.mock('@/lib/ediel/production/bilateralCustomerSource',()=>({archiveBilateralCustomerSource:io.archive,readBilateralCustomerSourceArtifact:io.read,readBilateralCustomerSourceBytes:io.bytes,reviewBilateralCustomerSourceArtifact:io.review}))
 vi.mock('@/lib/ediel/safeApplyReview',()=>({approveSafeMasterdataChanges:io.apply}))

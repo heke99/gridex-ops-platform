@@ -13,8 +13,8 @@ insert into ids select k, gen_random_uuid() from unnest(array['company','m1','m2
 create function pg_temp.id(text) returns uuid language sql as $$ select v from ids where k=$1 $$;
 
 insert into public.companies(id, name, status, is_active) values (pg_temp.id('company'), 'OPS-1811-16', 'active', true);
-insert into public.ediel_messages(id, company_id, environment, direction, message_family)
-  select pg_temp.id(m), pg_temp.id('company'), 'production', 'outbound', 'UTILTS' from unnest(array['m1','m2','m3','m4']) m;
+insert into public.ediel_messages(id, company_id, environment, direction, message_family, message_code)
+  select pg_temp.id(m), pg_temp.id('company'), 'production', 'outbound', 'UTILTS', 'UTILTS_UNKNOWN' from unnest(array['m1','m2','m3','m4']) m;
 insert into public.ediel_outbox(id, company_id, environment, ediel_message_id, lock_key, status, current_send_attempt_id, locked_by, locked_at)
   select pg_temp.id(o), pg_temp.id('company'), 'production', pg_temp.id(m), 'lock-'||o, 'sending', pg_temp.id('s1'), 'worker-1', now()
     from (values ('o1','m1'),('o2','m2'),('o3','m3'),('o4','m4')) v(o,m);

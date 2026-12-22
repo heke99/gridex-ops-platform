@@ -1,3 +1,4 @@
+import type { PostgrestError } from "@supabase/supabase-js";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
@@ -156,12 +157,16 @@ function rowStatusLabel(status: string | null | undefined): string {
 
 async function loadLegacyImportQueue(companyId: string, canReview: boolean, canSeeParserDetails: boolean) {
   const supabase = await createSupabaseServerClient();
-  const { data: batches, error: batchError } = await supabase
-    .from("customer_import_batches")
-    .select("*")
-    .eq("company_id", companyId)
-    .order("created_at", { ascending: false })
-    .limit(25);
+  // The file name can hold a person's name, so the row itself is read only by those who may import.
+  const { data: batches, error: batchError } = canReview
+    ? await supabase
+      .from("customer_import_batches")
+      .select("*")
+      .eq("company_id", companyId)
+      .order("created_at", { ascending: false })
+      .limit(25)
+    : await (supabase.rpc.bind(supabase) as unknown as (name: string, args: object) => PromiseLike<{ data: unknown[] | null; error: PostgrestError | null }>)(
+      "gridex_customer_import_batches_v1", { p_company_id: companyId });
   if (isMissingCustomerImportRelation(batchError, "customer_import_batches")) return null;
   if (batchError) throw batchError;
 
@@ -329,7 +334,7 @@ export default async function CustomerImportQueuePage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <h3 className="text-base font-semibold text-slate-950 ">
-                          {batch.file_name ?? "Klistrat underlag"}
+                          {canReview ? batch.file_name ?? "Klistrat underlag" : `Import ${batch.id.slice(0, 8)}`}
                         </h3>
                         <p className="mt-1 text-sm text-slate-700 ">
                           {batch.source_kind ?? batch.source_type ?? "underlag"}{" "}

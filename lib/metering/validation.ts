@@ -1,4 +1,5 @@
 import { normalizedEstimateKind } from '@/lib/metering/normalizedQuality'
+import { newestDeliveries, readValueVersions } from '@/lib/billing/newestDeliveries'
 import { instantMicros } from '@/lib/billing/underlayIntervals'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
@@ -42,6 +43,8 @@ function schemaMissing(error: unknown): boolean {
 
 type NormalizedValueRow = {
   id: string
+  register_code?: string | null
+  product_code?: string | null
   metering_point_id: string
   period_start: string
   period_end: string
@@ -86,7 +89,7 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
     for (;;) {
       const query = supabaseService
         .from('normalized_metering_values')
-        .select('id,metering_point_id,period_start,period_end,quantity_kwh,source_type,quality_status,customer_id,supply_period_id,direction,status,billing_status,billing_gate_status')
+        .select('id,metering_point_id,period_start,period_end,quantity_kwh,source_type,quality_status,customer_id,supply_period_id,direction,status,billing_status,billing_gate_status,register_code,product_code')
         .eq('company_id', input.companyId)
         .in('metering_point_id', ids)
         .eq('revision_status', 'current')
@@ -110,7 +113,8 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
       cursor = next
     }
   }
-  return rows
+  // Samma urval som månadsunderlaget: en nyare leverans med annan upplösning ersätter den äldre.
+  return newestDeliveries(rows, (ids) => readValueVersions(input.companyId, ids))
 }
 
 export async function evaluateMeteringCompletenessForMonth(input: {

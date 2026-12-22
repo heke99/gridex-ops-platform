@@ -218,7 +218,8 @@ export function websiteSiteCanonicalFields(
   return stripUndefined({
     site_name: clean(site?.site_name) ?? undefined,
     facility_id: options.facilityId ?? undefined,
-    site_type: clean(site?.site_type) ?? "consumption",
+    // Ansökans "combined" är anläggningens "mixed".
+    site_type: siteTypeForStorage(clean(site?.site_type)),
     status: options.status ?? "active",
     grid_area_code: gridAreaCode ?? undefined,
     price_area_code: priceAreaCode ?? undefined,
@@ -563,6 +564,11 @@ function firstDefined<T>(
     if (value !== undefined && value !== null) return value;
   }
   return undefined;
+}
+
+function siteTypeForStorage(value: string | null): string {
+  if (value === "combined") return "mixed";
+  return value ?? "consumption";
 }
 
 function normalizedSiteType(

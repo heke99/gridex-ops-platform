@@ -1,0 +1,146 @@
+'use server'
+// R44.3 rad 127, 128, 132, 270: plattformsadmin registrerar eller återkallar det valda operativa
+// bolagets aktiveringsbevis för S-läget. Databasen (SECURITY DEFINER, endast service_role)
+// prövar på nytt att aktören är plattformsadmin och att beviset uppfyller alla krav.
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { ENERGY_SHARING_PERMISSION } from '@/lib/ediel/energySharing/manualCases'
+import {
+  decideSModeRepeatHold, decideSModeRetroactive, defaultSModeOutboxDeps, handOffSModeEndToOutbox, handOffSModeRequestToOutbox,
+} from '@/lib/ediel/energySharing/sMode'
+import { decideSModeInbound } from '@/lib/ediel/energySharing/sModeInbound'
+import { requireOperationalCompanyId } from '@/lib/tenant/scope'
+import {
+  recordSModeActivation, revokeSModeActivation, sModeActionErrorCode, sModeActivationEvidenceFromForm, sModeEnvironmentFromForm,
+} from '@/lib/ediel/energySharing/sModeActivation'
+
+const PATH = '/admin/ediel/energy-sharing'
+
+async function serviceRpc() {
+  const { supabaseService } = await import('@/lib/supabase/service')
+  return async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await supabaseService.rpc(fn, args)
+    return { data, error: error ? { message: error.message } : null }
+  }
+}
+
+async function scope() {
+  const access = await requirePlatformAdminActionAccess()
+  const companyId = await requireOperationalCompanyId(access.userId)
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await supabaseService.rpc(fn, args)
+    return { data, error: error ? { message: error.message } : null }
+  }
+  return { actorUserId: access.userId, companyId, rpc }
+}
+
+function done(error: string | null): never {
+  revalidatePath(PATH)
+  redirect(error ? `${PATH}?error=${encodeURIComponent(error)}` : `${PATH}?ok=1`)
+}
+
+export async function recordSModeActivationAction(formData: FormData) {
+  const { actorUserId, companyId, rpc } = await scope()
+  let error: string | null = null
+  try {
+    await recordSModeActivation(rpc, { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      evidence: sModeActivationEvidenceFromForm(formData) })
+  } catch (caught) {
+    error = sModeActionErrorCode(caught)
+  }
+  done(error)
+}
+
+export async function revokeSModeActivationAction(formData: FormData) {
+  const { actorUserId, companyId, rpc } = await scope()
+  let error: string | null = null
+  try {
+    await revokeSModeActivation(rpc, { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      edition: String(formData.get('edition') ?? '').trim() })
+  } catch (caught) {
+    error = sModeActionErrorCode(caught)
+  }
+  done(error)
+}
+
+/**
+ * R44.3 rad 146–149: en person med behörigheten för energidelning i det valda bolaget beslutar om
+ * ett mottaget S-svar som hållits. Beslutsreferensen anger underlaget personen har prövat; databasen
+ * prövar på nytt behörighet, datumgräns, bolagets aktiveringsbevis och den egna Z13S:en.
+ */
+export async function decideSModeInboundAction(formData: FormData) {
+  const access = await requireAdminActionAccess({ allOf: [ENERGY_SHARING_PERMISSION] })
+  const companyId = await requireOperationalCompanyId(access.userId)
+  let error: string | null = null
+  try {
+    if (access.companyId !== companyId) throw new Error('ediel_smode_scope_mismatch')
+    const decision = String(formData.get('decision') ?? '')
+    if (decision !== 'apply' && decision !== 'dismiss') throw new Error('ediel_smode_invalid_command')
+    await decideSModeInbound(await serviceRpc(), { companyId, actorUserId: access.userId, environment: sModeEnvironmentFromForm(formData),
+      inboundId: String(formData.get('inbound_id') ?? ''), decision, decisionRef: String(formData.get('decision_ref') ?? '').trim() })
+  } catch (caught) {
+    error = sModeActionErrorCode(caught)
+  }
+  done(error)
+}
+
+/** Handläggare med energidelningsbehörighet i det valda bolaget; bolaget kommer aldrig från formuläret. */
+const text = (formData: FormData, key: string) => String(formData.get(key) ?? '').trim()
+
+async function run(command: (actor: { actorUserId: string, companyId: string }) => Promise<unknown>) {
+  const access = await requireAdminActionAccess({ allOf: [ENERGY_SHARING_PERMISSION] })
+  const companyId = await requireOperationalCompanyId(access.userId)
+  let error: string | null = null
+  try {
+    if (access.companyId !== companyId) throw new Error('ediel_smode_scope_mismatch')
+    await command({ actorUserId: access.userId, companyId })
+  } catch (caught) {
+    error = sModeActionErrorCode(caught)
+  }
+  done(error)
+}
+
+/**
+ * D43.6, Sak.S07: beslut om en Z13S med bakåtdaterad start. Ett beslut avgör både posten och
+ * Sak.S07-prövningen för samma fråga (20261223700400). Referensen anger det uttryckliga beskedet.
+ */
+export async function decideSModeRetroactiveAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    const decision = text(formData, 'decision')
+    if (decision !== 'approved' && decision !== 'rejected') throw new Error('ediel_smode_invalid_command')
+    await decideSModeRetroactive(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      requestId: text(formData, 'request_id'), decision, decisionRef: text(formData, 'decision_ref') })
+  })
+}
+
+/** R21 (rad 298): beslut om en Z13S som hålls av 21-dagarsregeln; ett avslag inom perioden släpps aldrig. */
+export async function decideSModeRepeatHoldAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    const decision = text(formData, 'decision')
+    if (decision !== 'release' && decision !== 'withdraw') throw new Error('ediel_smode_invalid_command')
+    await decideSModeRepeatHold(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      requestId: text(formData, 'request_id'), decision, decisionRef: text(formData, 'decision_ref') })
+  })
+}
+
+/**
+ * D43.1: lämnar en klar Z13S till den befintliga Ediel-utkorgen med ett förberett meddelande i
+ * samma bolag. Datumgräns, bolagets bevis, reservationen (21 dagar, F302, kund, motpart, F226)
+ * och förmågespärren prövas på nytt; ingenting skickas här.
+ */
+export async function handOffSModeRequestAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    await handOffSModeRequestToOutbox(await defaultSModeOutboxDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      requestId: text(formData, 'request_id'), preparedMessageId: text(formData, 'prepared_message_id') })
+  })
+}
+
+/** D43.5: lämnar ett eget Z18S-avslut till utkorgen med samma spärrar som Z13S. */
+export async function handOffSModeEndAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    await handOffSModeEndToOutbox(await defaultSModeOutboxDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      relationId: text(formData, 'relation_id'), preparedMessageId: text(formData, 'prepared_message_id') })
+  })
+}

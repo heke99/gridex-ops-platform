@@ -59,8 +59,8 @@ async function seed() {
   const endMinute = futureNativeSupplyDate(28).replaceAll('-', '') + '0000'
   const f = await seedNormalSwitchNativeFixture({ requestedStartDate: futureNativeSupplyDate(), provider: configureSmtp })
   const route = randomUUID(), profile = randomUUID(), config = assertEdielSmtpReadiness()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-    VALUES(${literal(route)},${literal(f.companyId)},'Synthetic cancellation ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(route)},${literal(f.companyId)},'Synthetic cancellation ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
     VALUES(${literal(profile)},${literal(f.companyId)},${literal(route)},'Synthetic cancellation ACK profile','test','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'edifact','unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(config.from)},${literal(config.host)},${config.port});`)
   return { ...f, endMinute }
@@ -641,8 +641,8 @@ async function seedGenuineEndedOwnStart(activate: boolean) {
   sql(`UPDATE public.supplier_switch_requests SET prodat_variant='LK',prodat_reason='Z23',request_type='move_in'
     WHERE id=${literal(stage.switchId)} AND company_id=${literal(stage.companyId)};`)
   const route=randomUUID(),profile=randomUUID(),config=assertEdielSmtpReadiness()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-    VALUES(${literal(route)},${literal(stage.companyId)},'Synthetic ended cancellation ACK route','ediel_ack',${literal(stage.gridId)},'bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(route)},${literal(stage.companyId)},'Synthetic ended cancellation ACK route','ediel_ack',${literal(stage.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
     VALUES(${literal(profile)},${literal(stage.companyId)},${literal(route)},'Synthetic ended cancellation ACK profile','test','edifact',${literal(stage.sender)},${literal(stage.receiver)},'23-DDQ-PRODAT',true,true,'edifact','unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(config.from)},${literal(config.host)},${config.port});`)
   const queued=await prepareAndQueueEdielZ03({actorUserId:stage.actorUserId,switchRequestId:stage.switchId,communicationRouteId:stage.routeId,environment:'test'})
@@ -1165,8 +1165,8 @@ describe('actual native supplier cancellation chains', () => {
     sql(`UPDATE public.supplier_switch_requests SET prodat_variant='LK',prodat_reason='Z23',request_type='move_in'
       WHERE id=${literal(stage.switchId)} AND company_id=${literal(stage.companyId)};`)
     const route=randomUUID(),profile=randomUUID(),config=assertEdielSmtpReadiness()
-    sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-      VALUES(${literal(route)},${literal(stage.companyId)},'Synthetic cancellation ACK route','ediel_ack',${literal(stage.gridId)},'bilateral_test',true,'recipient@example.invalid');
+    sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+      VALUES(${literal(route)},${literal(stage.companyId)},'Synthetic cancellation ACK route','ediel_ack',${literal(stage.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
       INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
       VALUES(${literal(profile)},${literal(stage.companyId)},${literal(route)},'Synthetic cancellation ACK profile','test','edifact',${literal(stage.sender)},${literal(stage.receiver)},'23-DDQ-PRODAT',true,true,'edifact','unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(config.from)},${literal(config.host)},${config.port});`)
     const queued=await prepareAndQueueEdielZ03({actorUserId:stage.actorUserId,switchRequestId:stage.switchId,communicationRouteId:stage.routeId,environment:'test'})

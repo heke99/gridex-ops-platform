@@ -37,6 +37,7 @@ function builder(table: string) {
       filters.push((row) => Object.entries(value).every(([key, v]) => (row[field] as Row | null)?.[key] === v))
       return api
     },
+    is: (field: string, value: unknown) => { filters.push((row) => (row[field] ?? null) === value); return api },
     or: (expression: string) => { filters.push(postgrestOr(expression)); return api },
     order: (column: string, options?: { ascending?: boolean }) => { orders.push({ column, ascending: options?.ascending ?? true }); return api },
     limit: (value: number) => { limit = value; return api },

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   apiErrorResponse,
@@ -73,6 +74,9 @@ export async function GET(
   } catch (tenantError) {
     return apiErrorResponse(tenantError, 403)
   }
+  // R19. The stored file shows the customer's name and cannot be masked.
+  if (document.customer_id && await protectedCustomerAccess({ companyId: document.company_id, actorUserId: access.guard.userId,
+    customerId: document.customer_id, subject: 'document' }) === 'denied') return jsonError(RESTRICTED_CUSTOMER_MESSAGE, 403)
 
   if (!document.file_path) {
     return jsonError('Dokumentet saknar lagringsväg', 422)

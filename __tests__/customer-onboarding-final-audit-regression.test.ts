@@ -108,6 +108,8 @@ function load(file: string) {
     if (name === '@/lib/contracts/offerNotice') return load('lib/contracts/offerNotice.ts')
     if (name === '@/lib/operations/supplyStartType') return load('lib/operations/supplyStartType.ts')
     if (name === '@/lib/pricing/breakFeePolicy') return load('lib/pricing/breakFeePolicy.ts')
+    if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
+    if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })

@@ -1,3 +1,4 @@
+import { customerFileAccess, RESTRICTED_CUSTOMER_MESSAGE } from "@/lib/customers/protectedIdentity";
 import { NextResponse } from "next/server";
 import {
   apiErrorResponse,
@@ -42,6 +43,10 @@ export async function GET(
     await assertCompanyAccessForGuard(document.company_id, access.guard);
   } catch (error) {
     return apiErrorResponse(error, 403);
+  }
+  // R19. The signed agreement shows the customer's name and address and cannot be masked.
+  if (await customerFileAccess({ companyId: document.company_id, userId: access.guard.userId }, document.id) === "denied") {
+    return jsonError(RESTRICTED_CUSTOMER_MESSAGE, 403);
   }
 
   try {

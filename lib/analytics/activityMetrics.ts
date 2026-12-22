@@ -183,6 +183,35 @@ export async function readActivityMetrics(
   const day = (q: TenantSelectQuery, field: string) => q.gte(field, period.from).lte(field, period.to)
   const values = (q: TenantSelectQuery) =>
     instant(q, 'period_start').eq('revision_status', 'current').neq('status', 'quarantined')
+  // PostgREST or() takes a raw filter, so only re-serialized dates and instants
+  // enter it. termination_notice_date is the Stockholm day the termination was
+  // registered (first wins; every terminated/cancelled event sets it), and
+  // withdrawal_requested_at the instant of a withdrawal (ånger). One contract row
+  // is counted once, whatever its reason, delivery dates or later contracts.
+  //
+  // Ägarbeslut 2026-12-21: bara en uppsägning eller ånger som kund eller
+  // leverantör gjort räknas som uppsägning. Status cancelled utan ångerbegäran
+  // betyder att avtalet avvisades eller att kundflödet avbröts (livscykelbeslut
+  // rejected/cancelled, arkivering, avbrott före avtalsstart); de raderna räknas
+  // i stället som avvisade och avbrutna. Kundens uppsägning (termination_notice_
+  // received), avslut (terminated vid flytt, byte och leveransslut) och ånger
+  // räknas som uppsägning. De två måtten delar alltså uppsägningsdagen utan överlapp.
+  // r443, ägarbeslut 2026-12-21: ett avtal som arkiveras (cancelled) efter kundens
+  // uppsägning räknas bara som uppsägning. termination_notice_received_at sätts bara
+  // av kundens uppsägning (termination_notice_received, 20261221500100), aldrig av
+  // arkivering eller andra avslut; dagen är fortfarande termination_notice_date.
+  const from = strictIsoDate(period.from)
+  const to = strictIsoDate(period.to)
+  const noticeDay = `termination_notice_date.gte.${from},termination_notice_date.lte.${to}`
+  const registered = [
+    `and(${noticeDay},status.neq.cancelled)`,
+    `and(${noticeDay},withdrawal_requested_at.not.is.null)`,
+    `and(${noticeDay},termination_notice_received_at.not.is.null)`,
+    `and(withdrawal_requested_at.gte.${new Date(period.start).toISOString()},withdrawal_requested_at.lt.${new Date(period.end).toISOString()})`,
+  ].join(',')
+  const rejectedOrCancelled = (q: TenantSelectQuery) =>
+    q.eq('status', 'cancelled').is('withdrawal_requested_at', null).is('termination_notice_received_at', null)
+      .gte('termination_notice_date', from).lte('termination_notice_date', to)
   const tasks: [string, string, Filter, string?][] = [
     [
       'Registrerade nätbegäranden för mätvärden och fakturaunderlag',
@@ -233,6 +262,8 @@ export async function readActivityMetrics(
     ['Registrerade kundposter', 'customers', (q) => instant(q, 'created_at')],
     ['Signerade avtal', 'customer_contracts', (q) => instant(q, 'signed_at')],
     ['Aktiva avtal nu', 'customer_contracts', (q) => q.eq('status', 'active')],
+    ['Uppsägningar (alla typer)', 'customer_contracts', (q) => q.or(registered)],
+    ['Avvisade och avbrutna avtal', 'customer_contracts', rejectedOrCancelled],
     ['Aktiva mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'active')],
     ['Avslutade mättillstånd nu', 'metering_permissions', (q) => q.eq('status', 'ended')],
   ]

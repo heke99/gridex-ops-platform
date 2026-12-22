@@ -30,7 +30,10 @@ import {
   contractHasFixedShare,
   storedContractEndsAt,
 } from "./contractTerm";
-import { ensureGridTerminationNoticeTask, isGridTerminationNoticeEvent } from "./terminationGridNotice";
+import {
+  SUPPLIER_TERMINATION_WITHDRAWAL_EVENT,
+  registerSupplierTerminationWithdrawal,
+} from "./terminationGridNotice";
 
 export class ContractReadModelError extends Error {
   readonly code: string;
@@ -252,15 +255,6 @@ export type LatestCustomerContractSummary = {
 
 export type LatestContractBucketFilter =
   "all" | "none" | "pending_signature" | "signed" | "active" | "closed";
-
-export type LatestContractBucketCounts = {
-  all: number;
-  none: number;
-  pending_signature: number;
-  signed: number;
-  active: number;
-  closed: number;
-};
 
 type CanonicalContractBinding = {
   contract_offer_id: string;
@@ -930,86 +924,12 @@ export async function listLatestCustomerContractsByCustomerIds(
   return result;
 }
 
-export async function getLatestContractBucketCounts(
-  options: {
-    query?: string | null;
-    customerStatus?: string | null;
-  } = {},
-): Promise<LatestContractBucketCounts> {
-  const { data, error } = await supabaseService.rpc(
-    "admin_customer_latest_contract_counts",
-    {
-      search_text: options.query?.trim() || null,
-      customer_status: options.customerStatus?.trim() || null,
-    },
-  );
-
-  if (error) throw error;
-
-  const rows = (data ?? []) as Array<{
-    bucket: string;
-    total: number | string;
-  }>;
-
-  const counts: LatestContractBucketCounts = {
-    all: 0,
-    none: 0,
-    pending_signature: 0,
-    signed: 0,
-    active: 0,
-    closed: 0,
-  };
-
-  for (const row of rows) {
-    const total = Number(row.total ?? 0);
-
-    if (row.bucket === "none") counts.none += total;
-    if (row.bucket === "pending_signature") counts.pending_signature += total;
-    if (row.bucket === "signed") counts.signed += total;
-    if (row.bucket === "active") counts.active += total;
-    if (row.bucket === "closed") counts.closed += total;
-
-    counts.all += total;
-  }
-
-  return counts;
-}
-
-export async function listCustomerIdsByLatestContractBucket(options: {
-  query?: string | null;
-  customerStatus?: string | null;
-  bucket: LatestContractBucketFilter;
-  page: number;
-  pageSize: number;
-  companyId?: string | null;
-}): Promise<{
-  customerIds: string[];
-  total: number;
-}> {
-  const { data, error } = await supabaseService.rpc(
-    "admin_customer_ids_by_latest_contract",
-    {
-      search_text: options.query?.trim() || null,
-      customer_status: options.customerStatus?.trim() || null,
-      contract_bucket: options.bucket,
-      page_num: options.page,
-      page_size: options.pageSize,
-      company_id: options.companyId ?? null,
-    },
-  );
-
-  if (error) throw error;
-
-  const rows = (data ?? []) as Array<{
-    customer_id: string;
-    total_count: number | string;
-  }>;
-
-  return {
-    customerIds: rows.map((row) => row.customer_id),
-    total: rows.length > 0 ? Number(rows[0].total_count ?? 0) : 0,
-  };
-}
+// r443: the former getLatestContractBucketCounts/listCustomerIdsByLatestContractBucket
+// wrappers called admin_customer_latest_contract_counts and the 6-argument
+// admin_customer_ids_by_latest_contract through service_role. Neither RPC exists in
+// main, nothing imported the wrappers, and the counts RPC has no company parameter
+// (cross-tenant totals under service_role). The live customer list filters latest-
+// contract buckets per company in lib/customers/getCustomers.ts instead.
 
 export async function getCustomerContractById(
   id: string,
@@ -1641,6 +1561,24 @@ export async function updateSealedCustomerContractLifecycle(input: {
   return data as CustomerContractRow;
 }
 
+/**
+ * C01/C05: om leverantörens uppsägning av avtalet registrerats (med omständighet och prövning
+ * mot klagomål och tvistlösning). Krävs innan leverantören anges som den som avslutar avtalet.
+ */
+export async function hasSupplierTerminationWithdrawal(input: {
+  companyId: string;
+  customerContractId: string;
+}): Promise<boolean> {
+  const { data, error } = await (tenantDb(input.companyId)
+    .from("customer_contract_events")
+    .select("id") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("customer_contract_id", input.customerContractId)
+    .eq("event_type", SUPPLIER_TERMINATION_WITHDRAWAL_EVENT)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
 export async function addCustomerContractEvent(input: {
   companyId?: string | null;
   customerContractId: string;
@@ -1653,6 +1591,28 @@ export async function addCustomerContractEvent(input: {
 }): Promise<CustomerContractEventRow> {
   if (!input.companyId) {
     throw new Error("Bolag krävs för att registrera en avtalslivscykelhändelse.");
+  }
+  // G2-UPPSAGNING-2027 (J03, T26): leverantörens uppsägning i en uttagspunkt har en
+  // egen atomisk väg. Den kräver faktisk uppsägningstid med klockslag och skapar
+  // anmälan till systemansvarig med fristen ankrad i uppsägningen.
+  if (input.eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
+    const registration = await registerSupplierTerminationWithdrawal({
+      companyId: input.companyId,
+      customerContractId: input.customerContractId,
+      customerId: input.customerId,
+      terminatedAt: input.happenedAt ?? "",
+      supplyEndOn:
+        typeof input.metadata?.supply_end_on === "string"
+          ? input.metadata.supply_end_on
+          : null,
+      note: input.note ?? null,
+      ground:
+        typeof input.metadata?.termination_ground === "string"
+          ? input.metadata.termination_ground
+          : "",
+      actorUserId: input.actorUserId ?? null,
+    });
+    return registration.event;
   }
   const eventPayload = {
     company_id: input.companyId,
@@ -1727,15 +1687,7 @@ export async function addCustomerContractEvent(input: {
   if (!result?.event?.id) {
     throw new Error("Kanoniskt avtalsevent saknas i RPC-svaret.");
   }
-  // G2-UPPSAGNING-2027: en registrerad uppsägning ska anmälas till nätföretaget
-  // samma dag. Fristen kommer ur regelregistret; uppgiften är idempotent per avtal.
-  if (isGridTerminationNoticeEvent(input.eventType)) {
-    await ensureGridTerminationNoticeTask({
-      companyId: input.companyId,
-      contractId: input.customerContractId,
-      sourceEvent: input.eventType,
-      registeredAt: result.event.created_at || new Date().toISOString(),
-    });
-  }
+  // Kundens uppsägning, avslut och slutdag startar ingen anmälan till
+  // systemansvarig (J03); den kräver leverantörens egen uppsägning ovan.
   return result.event;
 }

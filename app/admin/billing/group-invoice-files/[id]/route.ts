@@ -1,3 +1,4 @@
+import { RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { createHash } from 'node:crypto'
 import { readConsolidatedInvoiceNeutralFileForAdmin } from '@/lib/billing/consolidatedInvoiceFileAdmin'
 import { GROUP_FILE_HASH } from '../keys'
@@ -26,6 +27,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params
   const file = await readConsolidatedInvoiceNeutralFileForAdmin(id)
   if (file.kind === 'denied') return withheld(403, 'Saknar filbehörighet.')
+  if (file.kind === 'handler_required') return withheld(403, RESTRICTED_FILE_MESSAGE)
   if (file.kind === 'company_required') return withheld(403, 'Välj ett bolag.')
   if (file.kind === 'tombstoned') return withheld(410, 'Fakturafilen får inte längre lämnas ut.')
   if (file.kind === 'unavailable') return withheld(503, 'Fakturafilen kan inte hämtas just nu.')

@@ -40,6 +40,15 @@ BEGIN
   IF NEW.event_type <> 'supplier_termination_withdrawal' AND NEW.metadata->>'termination_initiator' = 'customer' THEN
     RETURN NEW;
   END IF;
+  -- "Vem avslutar avtalet" (20261223810000): the customer or a switch ends it, or the supplier's registered
+  -- termination, which this guard tested when it was given, now takes effect.
+  IF NEW.event_type = 'terminated' AND (NEW.metadata->>'ended_by' IN ('customer', 'switch')
+     OR (NEW.metadata->>'ended_by' = 'supplier' AND EXISTS (
+           SELECT 1 FROM public.customer_contract_events e
+            WHERE e.company_id = NEW.company_id AND e.customer_contract_id = NEW.customer_contract_id
+              AND e.event_type = 'supplier_termination_withdrawal'))) THEN
+    RETURN NEW;
+  END IF;
   v_supplier := NEW.event_type = 'supplier_termination_withdrawal'
     OR coalesce(NEW.metadata->>'termination_initiator' = 'supplier', false);
 

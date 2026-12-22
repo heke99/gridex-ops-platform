@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { parseSwedishAnnualKwh, reviewLastResortQuantity, type LastResortScenario } from '@/lib/ediel/rulebook/lastResort'
 
@@ -26,7 +27,8 @@ export default function LastResortGuide() {
       <summary className="cursor-pointer p-4 font-semibold focus-visible:outline-2">Pröva årsgränsen för sistahandsleverans</summary>
       <div className="space-y-4 px-4 pb-4">
         <p>Från 1 juli 2027 gäller gränsen under 100 000 kWh. Beräkningen görs lokalt och sparas inte.
-          Den verifierar inga avtal eller mandat och skickar inga meddelanden.</p>
+          Den verifierar inga avtal eller mandat och skickar inga meddelanden.
+          Registrera en verklig begäran eller anmälan under <Link className="underline" href="/admin/ediel/last-resort">Sistahandsleverans</Link>.</p>
         <label className="block font-medium">Händelse
           <select className={control} value={scenario} onChange={event => {
             setScenario(event.target.value as LastResortScenario)

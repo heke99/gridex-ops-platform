@@ -55,6 +55,7 @@ import { ContractEditFeedbackForm } from "./ContractEditFeedbackForm";
 import { BREAK_FEE_HELP, BREAK_FEE_LABEL } from "@/lib/pricing/breakFeePolicy";
 import { SupplierTerminationFields } from "./SupplierTerminationFields";
 import {usesAtomicUnsignedEdit, unsignedRevisionBlocker} from "@/lib/customer-contracts/revision";
+import { CONTRACT_ENDED_BY, CONTRACT_ENDED_BY_LABELS } from "@/lib/customer-contracts/endedBy";
 
 function pricingReadOnly(contract: CustomerContractRow) {
   if (usesAtomicUnsignedEdit(contract) && !unsignedRevisionBlocker(contract)) return false;
@@ -605,6 +606,10 @@ function CoreContractFields({
           {!contract.signed_at ? <span className="text-xs text-slate-600">Signering registreras via kundens signeringslänk eller import av ett redan signerat PDF-avtal. Behåll Väntar signering när anläggningen kopplas.</span> : null}
         </Field>
 
+        <Field label="Vem avslutar avtalet (vid Avslutat)">
+          <ContractEndedBySelect />
+        </Field>
+
         <Field label="Anläggning">
           <select
             name="site_id"
@@ -1000,6 +1005,9 @@ export function EditContractForm({
               <option value="termination_notice_received">
                 Uppsägning mottagen
               </option>
+              <option value="supplier_termination_withdrawal">
+                Leverantören sade upp uttagsavtalet
+              </option>
               <option value="terminated">Avslutat</option>
               <option value="cancelled">Avbrutet</option>
             </select>
@@ -1013,7 +1021,57 @@ export function EditContractForm({
               className={inputClassName()}
             />
           </Field>
+
+          <Field label="Vem avslutar avtalet (vid Avslutat)">
+            <ContractEndedBySelect />
+          </Field>
         </div>
+
+        <fieldset className="grid gap-4 rounded-xl border border-slate-200 p-3 md:grid-cols-3">
+          <legend className="px-1 text-sm font-semibold text-slate-800">
+            Leverantörens uppsägning av uttagsavtal
+          </legend>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
+            Anmälan till systemansvarig ska göras samma dag och följs upp under Lagkrav.
+          </p>
+          <Field label="Uppsägningstid (svensk tid)">
+            <input
+              type="datetime-local"
+              name="terminated_at"
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+          <Field label="Tidsval när klockslaget inträffar två gånger">
+            <select name="terminated_at_offset" defaultValue="" className={inputClassName()}>
+              <option value="">Automatiskt för entydig tid</option>
+              <option value="120">Sommartid (UTC+2)</option>
+              <option value="60">Vintertid (UTC+1)</option>
+            </select>
+          </Field>
+          <Field label="Leveransens slutdag (valfri)">
+            <input
+              type="date"
+              name="supply_end_on"
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+          <Field label="Omständighet som uppsägningen grundas på">
+            <input
+              type="text"
+              name="termination_ground"
+              maxLength={64}
+              defaultValue=""
+              className={inputClassName()}
+            />
+          </Field>
+          <p className="text-sm text-slate-600 md:col-span-3">
+            Avtalet får inte sägas upp på en omständighet som är föremål för ett obesvarat klagomål eller tvistlösning utanför domstol.
+            Registrera prövningen av omständigheten samma dag under Hävningsunderlag; ange samma omständighet här.
+          </p>
+        </fieldset>
 
         <Field label="Notering">
           <textarea
@@ -1032,6 +1090,23 @@ export function EditContractForm({
         </div>
       </form>
     </details>
+  );
+}
+
+// C01/C05: leverantörens avslut kräver registrerad leverantörsuppsägning; kund och byte registreras.
+function ContractEndedBySelect() {
+  return (
+    <>
+      <select name="ended_by" defaultValue="" className={inputClassName()}>
+        <option value="">Välj vid Avslutat</option>
+        {CONTRACT_ENDED_BY.map((value) => (
+          <option key={value} value={value}>{CONTRACT_ENDED_BY_LABELS[value]}</option>
+        ))}
+      </select>
+      <span className="text-xs text-slate-600">
+        När leverantören avslutar avtalet ska uppsägningen först registreras som &quot;Leverantören sade upp uttagsavtalet&quot;.
+      </span>
+    </>
   );
 }
 

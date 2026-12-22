@@ -8,6 +8,8 @@ import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, CUSTOMER_DETAIL_PAGE_READ, 
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { resolveCustomerCardLookup } from "./customer-lookup-outcome"
+import { protectedCustomerAccess } from "@/lib/customers/protectedIdentity"
+import { isUuid } from "@/lib/validation/uuid"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { isPlatformAdminContext, requireAdminPageAccess } from "@/lib/admin/guards"
 import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
@@ -131,6 +133,19 @@ export async function CustomerAdminDetailPage({
       <CustomerLookupProblem
         title="Bolagskoppling saknas"
         description="Kontot saknar aktiv bolagskoppling. Kundkort kan bara öppnas när användaren har ett aktivt bolag eller platform-behörighet."
+        lookupId={id}
+      />
+    );
+  }
+
+  // R19. A layout check would not keep the data out of the page payload, so the page
+  // itself stops here, before the row is read. The text does not say why the card is restricted.
+  if (tenantScope.companyId && isUuid(id) &&
+    await protectedCustomerAccess({ companyId: tenantScope.companyId, actorUserId: access.userId, customerId: id }) === "denied") {
+    return (
+      <CustomerLookupProblem
+        title="Kundkortet är begränsat"
+        description="Kunden hanteras av en behörig handläggare. Kontakta bolagsansvarig om du behöver hjälp med ärendet."
         lookupId={id}
       />
     );

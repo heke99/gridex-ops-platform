@@ -1,13 +1,15 @@
 'use server'
 
 // Lagkrav från 2027-01-01 (rättningsplanen steg 3, spår C): kvitto för anmälan av
-// uppsägning till nätföretaget och kvartalsinformation till kunder med anvisat
+// leverantörens uppsägning till systemansvarig (T26) och kvartalsinformation till kunder med anvisat
 // avtal. Bolaget kommer från uppgiften och prövas med gridex_can_write_company.
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
-import { completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  completeGridTerminationNotice, EDIEL_TERMINATION_NOTICE_CHANNEL, GRID_TERMINATION_NOTICE_TASK_TYPE,
+} from '@/lib/customer-contracts/terminationGridNotice'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -17,7 +19,7 @@ import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
 import {
-  safeMessage, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
+  safeMessage, noticeReceiptRefusal, NOTICE_CHANNEL_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
 } from './feedback'
 
 const PAGE = '/admin/operations/lagkrav'
@@ -63,15 +65,23 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
     const notifiedAt = stockholmDateTimeInputToUtc(text(formData, 'notified_at'), text(formData, 'offset') || null)
     const channel = text(formData, 'channel')
     const receiptReference = text(formData, 'receipt_reference')
-    if (!channel || !receiptReference) throw new Error('Ange kanal och kvittoreferens.')
+    const recipientEdielId = text(formData, 'recipient_ediel_id')
+    if (!channel || !receiptReference || !recipientEdielId) throw new Error('Ange mottagare, kanal och kvittoreferens.')
+    // Kanalen är ett kontrollerat val: Ediel eller id för en godkänd kanal, aldrig fri text.
+    if (channel !== EDIEL_TERMINATION_NOTICE_CHANNEL && !isUuid(channel)) throw new Error(NOTICE_CHANNEL_REQUIRED)
+    // Databasen prövar mottagare, kanalens godkännande för nätägaren, uppsägningstid och
+    // köbesked; uppgiften förblir öppen vid avslag.
     const result = await completeGridTerminationNotice({
-      companyId: task.company_id, taskId: task.id, notifiedAt, channel, receiptReference,
+      companyId: task.company_id, taskId: task.id, notifiedAt, channel, receiptReference, recipientEdielId,
       actorUserId: context.userId, recordedAt: new Date().toISOString(),
+    }).catch((error: unknown) => {
+      const refusal = noticeReceiptRefusal(error)
+      throw refusal ? new Error(refusal) : error
     })
     message = result.onTime ? 'notice-within' : 'notice-after'
     await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
       action: 'grid_termination_notice_receipt_registered',
-      metadata: { contractId: result.contractId, notifiedAt, channel, receiptReference, onTime: result.onTime } })
+      metadata: { contractId: result.contractId, notifiedAt, channel, receiptReference, recipientEdielId, onTime: result.onTime } })
   } catch (error) {
     if (message) {
       revalidatePath(PAGE)

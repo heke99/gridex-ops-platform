@@ -2,6 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { LatestContractBucketFilter } from '@/lib/customer-contracts/db'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { maskProtectedCustomers, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { isMissingRelationError } from '@/lib/tenant/scope'
 import {
   CONTRACT_BILLING_SELECTION, hasUniformConsolidatedInvoice, readCompletePages,
@@ -375,20 +376,21 @@ async function loadPagedCustomerRows(params: {
     .order('created_at', { ascending: false })
     .range(from, to)
 
-  const [{ data, error, count }, counts] = await Promise.all([
+  const [{ data, error, count }, counts, restricted] = await Promise.all([
     query,
     countCustomersByStatus({
       companyId: params.companyId,
       customerType: params.customerType,
       excludeTestData: params.excludeTestData,
     }),
+    protectedCustomerIds(params.companyId),
   ])
 
   if (error) throw error
 
   const rows = ((data ?? []) as unknown as RawCustomerRow[])
     .filter((row) => typeof row.id === 'string')
-    .map(normalizeCustomerRow)
+    .map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
 
   return {
     rows: await hydrateDerivedCustomerData(rows, params.companyId),
@@ -413,7 +415,9 @@ async function loadCustomerRows(
   if (read.rows.some(row => !row.company_id || (companyId && row.company_id !== companyId))) {
     throw new Error('customer_list_company_scope_mismatch')
   }
-  return read.rows.map(normalizeCustomerRow)
+  // R19. Restricted before the text search, so a name or number cannot find the customer.
+  const restricted = await protectedCustomerIds(companyId)
+  return read.rows.map((row) => maskProtectedCustomers(normalizeCustomerRow(row), restricted, { table: 'customers' }))
 }
 
 async function loadContractBillingSummaries(rows: CustomerListRow[], companyId: string | null): Promise<Map<string, ContractBillingSummary>> {
@@ -743,7 +747,7 @@ export async function listCustomersPageForCompany(options: {
   }
   const ids = result.customer_ids.filter((id): id is string => typeof id === 'string')
   if (ids.length !== result.customer_ids.length || ids.length > pageSize) throw new Error('staff_customer_search_result_invalid')
-  const total = light ? null : Number(result.total)
+  let total = light ? null : Number(result.total)
   let rows: CustomerListRow[] = []
   if (ids.length) {
     // Even the service-only search result is re-read with an explicit company predicate.
@@ -752,7 +756,14 @@ export async function listCustomersPageForCompany(options: {
     if (selected.error) throw selected.error
     const byId = new Map(((selected.data ?? []) as unknown as RawCustomerRow[])
       .filter(row => typeof row.id === 'string').map(row => [row.id!, normalizeCustomerRow(row)]))
+    // R19. The database search also matches names and numbers. A protected customer
+    // is returned without personal data, and only for its own customer number.
+    const restricted = await protectedCustomerIds(options.companyId)
+    const search = (options.query ?? '').trim()
     const orderedRows = ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
+      .filter(row => !search || !restricted.has(row.id) || row.customer_number === search)
+      .map(row => maskProtectedCustomers(row, restricted, { table: 'customers' }))
+    if (total !== null) total -= byId.size - orderedRows.length
     rows = options.summaryOnly ? orderedRows : await hydrateDerivedCustomerData(orderedRows, options.companyId)
   }
   if (total === null) {

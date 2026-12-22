@@ -158,7 +158,22 @@ it('a reviewed private mandate with a matching notice cannot prove its own payme
  expect(approved.status,JSON.stringify(approved)).toBe('authorized')
  const before=counts(f),calls=provider.mock.calls.length
  const result=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
- expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt']})
+ expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt','avbrottsprovning_saknas']})
+ expect(counts(f)).toEqual(before)
+ expect(provider).toHaveBeenCalledTimes(calls)
+ expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+},120000)
+
+// r443: C01, C05
+it('C01/C05: a reviewed business mandate without the same-day review of complaints and dispute resolution cannot queue Z08H',async()=>{
+ const f=await nationalRescissionArtifact('business','L',{disconnectionReview:false})
+ expect(f.customerIdentity.qualifier).toBe('SE1');expect(f.disconnectionReviewId).toBeNull()
+ expect(sql(`SELECT to_jsonb(count(*)) FROM public.customer_disconnection_reviews WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+ const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
+ expect(approved.status,JSON.stringify(approved)).toBe('authorized')
+ const before=counts(f),calls=provider.mock.calls.length
+ const result=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
+ expect(result).toEqual({status:'held',missing:['avbrottsprovning_saknas']})
  expect(counts(f)).toEqual(before)
  expect(provider).toHaveBeenCalledTimes(calls)
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}`)).toBe(0)

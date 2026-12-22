@@ -262,7 +262,7 @@ async function ensureOutboundForSwitch(params: {
     .from("outbound_dispatch_events")
     .insert({
       outbound_request_id: outboundRow.id,
-      event_type: route ? "queued" : "unresolved",
+      event_type: "queued",
       event_status: route ? "queued" : "missing_route",
       message: route
         ? `Outbound köad automatiskt via route ${route.route_name ?? route.id}.`
@@ -599,8 +599,14 @@ export async function createDynamicSupplierSwitchRequestAction(
     );
   }
 
-  if (switchDirection === "from_us" && !incomingSupplierName) {
-    throw new Error("Vid byte från oss måste ny/incoming leverantör anges.");
+  // r443: varje byte har en ny leverantör; prod håller incoming_supplier_name NOT NULL utan
+  // standardvärde, så även riktningen manual kräver den.
+  if (!incomingSupplierName) {
+    throw new Error(
+      switchDirection === "from_us"
+        ? "Vid byte från oss måste ny/incoming leverantör anges."
+        : "Ny/incoming leverantör måste anges för leverantörsbytet.",
+    );
   }
 
   if (markCurrentSupplierAsOwn) {

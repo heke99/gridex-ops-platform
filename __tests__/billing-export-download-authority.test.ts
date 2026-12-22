@@ -3,6 +3,9 @@
 import { NextRequest } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, logProtectedExportHandover: async () => undefined }))
 vi.mock('server-only', () => ({}))
 
 const io = vi.hoisted(() => ({

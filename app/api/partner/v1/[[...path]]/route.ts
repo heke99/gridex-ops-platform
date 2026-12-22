@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { withLegacyApiKeyDeprecation } from '@/lib/integrations/legacyCompatibilityStatus'
 import { NextRequest, NextResponse } from 'next/server'
@@ -104,9 +105,9 @@ async function dispatch(
   return canonical ?? handlePartnerApi(request, method, path)
 }
 
-export async function GET(request: NextRequest, context: RouteContext) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest, context: RouteContext) {
   return withLegacyApiKeyDeprecation(request, await dispatch(request, 'GET', context))
-}
+})
 
 export async function POST(request: NextRequest, context: RouteContext) {
   return withLegacyApiKeyDeprecation(request, await dispatch(request, 'POST', context))

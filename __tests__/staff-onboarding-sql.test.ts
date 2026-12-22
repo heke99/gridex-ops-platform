@@ -5,7 +5,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, it } from 'vitest'
 
 const root = path.resolve(import.meta.dirname, '..')
-const { buildStaffOnboardingFixture } = createRequire(import.meta.url)('../scripts/lib/staff-onboarding-sql-fixture.cjs') as { buildStaffOnboardingFixture(root: string): string }
+const fixture = createRequire(import.meta.url)('../scripts/lib/staff-onboarding-sql-fixture.cjs') as { buildStaffOnboardingFixture(root: string): string }
+// The real table requires a token (PR #1607). The shared fixture is bound to the schema capture, so it is added here.
+const buildStaffOnboardingFixture = (from: string) =>
+  `${fixture.buildStaffOnboardingFixture(from)}\nALTER TABLE public.company_invitations ADD COLUMN token uuid NOT NULL;`
 const source = fs.readFileSync('supabase/migrations/20261005101527_staff_independent_onboarding_authority.sql', 'utf8')
 // Execute the real wrapper and unchanged canonical acceptance/hash functions.
 // This embedded scope is not full native replay/concurrency/hosted acceptance.

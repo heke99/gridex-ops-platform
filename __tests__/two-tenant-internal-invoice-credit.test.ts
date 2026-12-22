@@ -119,9 +119,9 @@ beforeEach(async () => {
     insert into public.fixture_permissions values ('${adminA}','${companyA}','billing_adjustment.full_credit_decide'),
       ('${adminB}','${companyB}','billing_adjustment.full_credit_decide');
     insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,
-      amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at)
+      amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at,partner_invoice_reference)
     values ('${invoiceA}','${companyA}','${customerA}','manual','issued','SEK','2026-11-02T08:00:00Z','F-100','ref-a',100.00,25.00,125.00,
-      '2026-11-30','2026-12-01T08:00:00Z');
+      '2026-11-30','2026-12-01T08:00:00Z','ref-a');
     insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
     values ('${lineA}','${companyA}','${invoiceA}','El',100.00,25.00,125.00,0.25,1);
     set session_replication_role = origin;

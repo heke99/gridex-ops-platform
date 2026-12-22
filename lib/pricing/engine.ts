@@ -8,6 +8,7 @@ import {
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { ESTIMATED_LINE_PREFIX } from "@/lib/billing/estimatedConsumptionText";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
+import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
@@ -906,14 +907,14 @@ export async function calculatePricingPreviewForBillingMonth(input: {
 
   const { data, error } = await supabaseService
     .from("billing_underlays")
-    .select("id,status,readiness_status,total_kwh")
+    .select("id,status,readiness_status,total_kwh,billing_block_reason")
     .eq("company_id", input.companyId)
     .eq("underlay_year", underlayYear)
     .eq("underlay_month", underlayMonth)
     .order("created_at", { ascending: true });
 
   if (error) throw error;
-  const underlays = (data ?? []) as Record<string, unknown>[];
+  const underlays = ((data ?? []) as Record<string, unknown>[]).filter((row) => !isReplacedUnderlay(row));
   if (underlays.length === 0) {
     return {
       billingMonth,

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
+import { accessDenialReason, logAccessDenied } from '@/lib/audit/accessDenial'
 import { queueBeneficiaryExport } from '@/lib/ediel/services/beneficiaryExport'
 import { EdielProjectionQueryError, parseEdielProjectionRequest } from '@/lib/ediel/services/projectionRequest'
 
@@ -9,9 +10,14 @@ const headers = { 'Cache-Control': 'private, no-store' }
 
 /** Queues one scoped page; the completed page retains its next position. */
 export async function POST(request: NextRequest, context: { params: Promise<{ seriesId: string }> }) {
-  const access = await requireAdminApiAccess(['metering.read'])
+  const resource = async () => ({ resourceType: 'ediel_meter_reading_series', resourceId: (await context.params).seriesId, operation: 'queue' }) as const
+  const access = await requireAdminApiAccess(['metering.read'], { denialAudit: resource })
   if (access.response) return access.response
-  if (!access.guard.companyId) return NextResponse.json({ error: 'Välj ett behörigt bolag.' }, { status: 403, headers })
+  const actor = { actorUserId: access.guard.userId, companyId: access.guard.companyId }
+  if (!access.guard.companyId) {
+    await logAccessDenied({ ...await resource(), ...actor, reason: 'company_not_selected' })
+    return NextResponse.json({ error: 'Välj ett behörigt bolag.' }, { status: 403, headers })
+  }
   try {
     const body: unknown = await request.json()
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
@@ -26,6 +32,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
     return NextResponse.json(await queueBeneficiaryExport(input, body.idempotencyKey), { status: 202, headers })
   } catch (error) {
     if (error instanceof EdielProjectionQueryError || error instanceof SyntaxError) return NextResponse.json({ error: 'Ogiltig exportförfrågan.' }, { status: 400, headers })
+    await logAccessDenied({ ...await resource(), ...actor, reason: accessDenialReason(error) })
     return NextResponse.json({ error: 'Exporten kunde inte auktoriseras eller köläggas.' }, { status: 403, headers })
   }
 }

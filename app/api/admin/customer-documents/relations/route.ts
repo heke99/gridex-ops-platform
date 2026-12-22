@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   apiErrorResponse,
@@ -100,7 +101,7 @@ async function loadManualMailChain(companyId: string, customerId: string): Promi
   }
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   const customerId = request.nextUrl.searchParams.get('customerId')
 
   if (!customerId) {
@@ -184,4 +185,4 @@ export async function GET(request: NextRequest) {
     documentAuditPage,
     manualMail,
   })
-}
+})

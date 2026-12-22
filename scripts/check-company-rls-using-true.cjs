@@ -29,7 +29,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 51
+const MAX_EXCEPTIONS_CEILING = 50
 const CLIENT_ROLES = ['authenticated', 'anon', 'public']
 const READ_COMMANDS = new Set(['ALL', 'SELECT'])
 const KNOWN_REASONS = new Set(['restrictive_company_guard'])
@@ -176,13 +176,28 @@ function calledFunctions(atom) {
     .map((match) => match[1]).filter((name) => !SQL_KEYWORDS.has(name))
 }
 
+/** A name as literal text in a regular expression. */
+function escapeRegExp(name) {
+  return name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+}
+
 function referencesRow(atom, columns, table) {
   const text = atom.replace(/'(?:[^']|'')*'/g, "''")
-  const short = table.split('.').pop().toLowerCase().replace(/[$]/g, '\\$')
+  const short = escapeRegExp(table.split('.').pop().toLowerCase())
   return [...columns].some((column) => {
-    const name = column.toLowerCase().replace(/[$]/g, '\\$')
+    const name = escapeRegExp(column.toLowerCase())
     return new RegExp(`(?<![\\w.$])(?:(?:[a-z_][a-z0-9_]*\\.)?${short}\\.)?${name}(?![\\w$(])`).test(text)
   })
+}
+
+/** The file's text, or null when it does not exist. */
+function readIfPresent(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
 }
 
 /** Result expressions (THEN and ELSE branches) of a whole-atom CASE, or null. */
@@ -501,7 +516,8 @@ function main() {
     process.exit(1)
   }
   // The ceiling is read from the checked-out script, so --prune and the check agree.
-  const ceilingSource = fs.existsSync(scriptPath) ? CEILING_PATTERN.exec(fs.readFileSync(scriptPath, 'utf8'))?.[0] : null
+  const scriptSource = readIfPresent(scriptPath)
+  const ceilingSource = scriptSource === null ? null : CEILING_PATTERN.exec(scriptSource)?.[0]
   const ceiling = ceilingSource ? Number(ceilingSource.split('=')[1]) : MAX_EXCEPTIONS_CEILING
   const pending = fs.readdirSync(migrationsDir).filter((name) => /^\d{14}_.+\.sql$/.test(name) && name > captured).sort()
     .map((name) => ({ name, sql: fs.readFileSync(path.join(migrationsDir, name), 'utf8') }))
@@ -517,8 +533,7 @@ function main() {
     ratchet.maxExceptions = Math.min(ratchet.maxExceptions, ratchet.exceptions.length)
     fs.writeFileSync(ratchetPath, `${JSON.stringify(ratchet, null, 2)}\n`)
     if (ceilingSource && ratchet.maxExceptions < ceiling) {
-      const source = fs.readFileSync(scriptPath, 'utf8')
-      fs.writeFileSync(scriptPath, source.replace(CEILING_PATTERN, `const MAX_EXCEPTIONS_CEILING = ${ratchet.maxExceptions}`))
+      fs.writeFileSync(scriptPath, scriptSource.replace(CEILING_PATTERN, `const MAX_EXCEPTIONS_CEILING = ${ratchet.maxExceptions}`))
     } else if (!ceilingSource) {
       console.log(`Set MAX_EXCEPTIONS_CEILING to ${ratchet.maxExceptions} in scripts/check-company-rls-using-true.cjs.`)
     }

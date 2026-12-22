@@ -12,6 +12,7 @@ import { isPartnerDeclaredPoaScope, PARTNER_DECLARED_SCOPE_NOTE } from '@/lib/pa
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { resolvePoaReplyAction, revokePowerOfAttorneyAction } from './actions'
 import PoaArchiveActions from './PoaArchiveActions'
+import AssignedMailDocuments from './AssignedMailDocuments'
 
 export const dynamic = 'force-dynamic'
 const text = (value: unknown) => typeof value === 'string' ? value : ''
@@ -126,6 +127,7 @@ export default async function PowersOfAttorneyPage({ searchParams }: { searchPar
           </tbody>
         </table>
       </section>
+      {!admin.isPlatformAdmin && admin.companyId && admin.permissions.includes('documents.read') && <AssignedMailDocuments companyId={admin.companyId} actorUserId={admin.userId} />}
       <nav aria-label="Sidindelning för fullmakter" className="flex items-center gap-4">{result.page > 1 && <Link className="underline" href={pageHref(result.page - 1)}>Föregående</Link>}<span>Sida {result.page}</span>{result.hasMore && <Link className="underline" href={pageHref(result.page + 1)}>Nästa</Link>}</nav>
     </main>
   </div>

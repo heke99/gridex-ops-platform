@@ -20,6 +20,7 @@ export type BillingReadinessIssue = {
     | 'period_missing'
     | 'underlay_failed'
     | 'underlay_not_received'
+    | 'underlay_correction_open'
     | 'metering_point_missing'
     | 'ediel_source_scope_invalid'
     | 'ediel_qualified_month_underlay_required'
@@ -42,6 +43,30 @@ export type BillingReadinessResult = {
   matchedMeterValueCount: number
   existingExportId: string | null
   targetAction: 'queue_export' | 'skip_already_exported' | 'review' | 'wait_for_data'
+}
+
+const CORRECTION_BLOCKS = new Set([
+  'billing_underlay_replaced', 'billing_underlay_awaiting_month', 'billing_underlay_correction_review_required', 'billing_source_correction_required',
+])
+
+export const UNDERLAY_CORRECTION_ISSUE: BillingReadinessIssue = {
+  code: 'underlay_correction_open',
+  severity: 'error',
+  title: 'Mätvärdena är rättade',
+  description: 'Beräkna månaden på nytt eller avgör uppgiften om det rättade underlaget innan raden exporteras.',
+}
+
+/** Databasen nekar export av ett underlag med en rättelse som inte är avgjord. */
+export function isUnderlayCorrectionBlock(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+  return code === '23514' && typeof message === 'string' && CORRECTION_BLOCKS.has(message)
+}
+
+/** Samma spärr som databasens, för listor. Ett beslut att fakturan står fast släpper underlaget. */
+function hasOpenCorrection(underlay: BillingUnderlayRow): boolean {
+  const review = (underlay as { metadata?: { billing_correction_review?: { decision?: unknown } } | null }).metadata?.billing_correction_review
+  return CORRECTION_BLOCKS.has(underlay.billing_block_reason ?? '') &&
+    !(underlay.billing_block_reason === 'billing_underlay_correction_review_required' && review?.decision === 'invoice_stands')
 }
 
 function normalizeDate(value: string | null | undefined): Date | null {
@@ -228,6 +253,8 @@ export function evaluateBillingUnderlayReadiness(params: {
       description: underlay.failure_reason ?? 'Underlaget är markerat som felaktigt och måste hanteras innan export.',
     })
   }
+
+  if (hasOpenCorrection(underlay)) issues.push(UNDERLAY_CORRECTION_ISSUE)
 
   if (!['received', 'validated', 'exported'].includes(underlay.status)) {
     issues.push({

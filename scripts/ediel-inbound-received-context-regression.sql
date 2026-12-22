@@ -18,7 +18,7 @@ begin
  end if;
  insert into public.ediel_messages(company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at,execution_context_snapshot,
  canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
- values(company,env,'inbound',standard,family,case when family='PRODAT' then 'Z04' else null end,'received',payload,stamp,snapshot,
+ values(company,env,'inbound',standard,family,case when family='PRODAT' then 'Z04' else family end,'received',payload,stamp,snapshot,
  pack.id,profile.profile_key,profile.id,case when family='PRODAT' then pack.guide_version||':r'||pack.guide_revision else null end,pack.source_hash,coalesce(profile.profile,'{}'::jsonb))
  returning id into result;
  return result;

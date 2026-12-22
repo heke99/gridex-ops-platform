@@ -24,10 +24,20 @@ export type StaffApiRequirements = { scopes: readonly string[]; permission: stri
 export type StaffMembership = { user_id: string; role_key: string | null; membership_role: string; status: string; is_active: boolean }
 export type StaffPermissionOverride = { permission_key: string | null; effect: string; status: string; is_active: boolean }
 
+/**
+ * A company's owner has the company administrator's staff permissions (owner decision 2026-12-22).
+ * Kept out of normalizeRoleKey, whose admin guards and role changes tell the two roles apart.
+ * gridex_staff_normalize_role_v1 must agree, or the owner can read but not write.
+ */
+function staffRoleKey(roleKey: string | null): string | null {
+  const role = normalizeRoleKey(roleKey)
+  return role === 'owner' ? 'company_admin' : role
+}
+
 /** Only this company's membership/overrides confer staff authority; no session/global grants. */
 export function staffPermissions(membership: StaffMembership, overrides: StaffPermissionOverride[]): string[] {
   if (membership.status !== 'active' || membership.is_active !== true) return []
-  const role = normalizeRoleKey(membership.role_key)
+  const role = staffRoleKey(membership.role_key)
   if (!role || !Object.hasOwn(ROLE_PERMISSION_PROFILES, role) || isPlatformAdminRole(role)
     || role === 'white_label_platform_admin' || role === 'customer') return []
   const permissions = new Set(getRoleProfilePermissions(role))

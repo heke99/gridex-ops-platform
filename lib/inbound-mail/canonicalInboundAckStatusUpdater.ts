@@ -43,7 +43,7 @@ function ackColumns(parsed: ParsedEdifactEnvelope, receivedAt: string): Record<s
   if (classification.family === 'CONTRL') {
     return {
       contrl_status: negative ? 'rejected' : 'accepted',
-      syntax_check_status: negative ? 'rejected' : 'accepted',
+      syntax_check_status: negative ? 'failed' : 'ok',
       ack_outcome: negative ? 'negative' : 'positive',
       failed_at: negative ? receivedAt : null,
       acknowledged_at: negative ? null : receivedAt,
@@ -53,7 +53,7 @@ function ackColumns(parsed: ParsedEdifactEnvelope, receivedAt: string): Record<s
 
   return {
     aperak_status: negative ? 'rejected' : 'accepted',
-    functional_check_status: negative ? 'rejected' : 'accepted',
+    functional_check_status: negative ? 'failed' : 'ok',
     ack_outcome: negative ? 'negative' : 'positive',
     failed_at: negative ? receivedAt : null,
     acknowledged_at: negative ? null : receivedAt,

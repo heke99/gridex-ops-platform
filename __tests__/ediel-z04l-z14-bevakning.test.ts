@@ -26,6 +26,7 @@ vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
 import { evaluateRule } from '@/lib/ediel/rules/registry'
 import { closeZ14ReminderOnArrival, createInboundOverdueTasks } from '@/lib/inbound-mail/inboundOverdueMonitor'
+import { watchZ03lDeadlines } from '@/lib/ediel/operations/z03lDeadlineWatch'
 
 const db = () => { if (!port.db) throw Error('PGlite not initialized'); return port.db }
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
@@ -40,7 +41,7 @@ async function rpc(name: string, args: Row) {
     const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')})`
     const values = keys.map((key) => args[key])
     // Set-returning functions come back as JSON rows, as PostgREST returns them.
-    if (name === 'gridex_z04l_watch_candidates_v1') {
+    if (['gridex_z04l_watch_candidates_v1', 'gridex_z03l_deadline_candidates_v1'].includes(name)) {
       return { data: JSON.parse(JSON.stringify((await db().query<Row>(`SELECT * FROM ${call}`, values)).rows)) as Row[], error: null }
     }
     const result = await db().query<{ result: unknown }>(`SELECT ${call} result`, values)
@@ -87,10 +88,21 @@ beforeAll(async () => {
     CREATE TABLE customer_operation_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL,customer_id uuid,site_id uuid,
       metering_point_id uuid,task_type text,status text,priority text,title text,description text,due_at timestamptz,resolved_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
-    GRANT SELECT,INSERT,UPDATE ON outbound_requests,supplier_switch_requests,customer_operation_tasks TO service_role;`)
+    CREATE TABLE ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text,
+      outbound_request_id uuid,related_message_id uuid,transaction_reference text,sender_ediel_id text,receiver_ediel_id text,ack_outcome text,
+      message_sent_at timestamptz,message_received_at timestamptz,raw_payload text);
+    ALTER TABLE outbound_requests ADD COLUMN receiver_ediel_id text;
+    CREATE TABLE companies(id uuid PRIMARY KEY);INSERT INTO companies VALUES('${companyA}'),('${companyB}');
+    CREATE TABLE metering_points(id uuid PRIMARY KEY,company_id uuid,UNIQUE(company_id,id));
+    CREATE TABLE platform_table_classification(table_name text PRIMARY KEY,kind text,rationale text,null_company_meaning text,classified_by text);
+    CREATE FUNCTION gridex_can_read_company(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    CREATE FUNCTION gridex_actor_has_company_permission(uuid,uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    GRANT SELECT,INSERT,UPDATE ON outbound_requests,supplier_switch_requests,customer_operation_tasks,ediel_messages TO service_role;`)
   await db().exec(migration('20261123204700_register_atomic_ediel_overdue_task.sql'))
   await db().exec(migration('20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql'))
   await db().exec(migration('20261219000100_ediel_z04l_estimated_watch.sql'))
+  await db().exec(migration('20261223200100_ediel_rule_reviews.sql'))
+  await db().exec(migration('20261223200200_ediel_z03l_reception_deadlines.sql'))
 }, 30_000)
 beforeEach(async () => { port.lage = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
@@ -347,5 +359,139 @@ describe('Z14-påminnelsen är intern och stängs när Z14 kommer', () => {
     // En stängd påminnelse skapas inte igen.
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-12T10:00:00Z' })).toMatchObject({ z14Overdue: 0 })
     expect(await tasks('ediel_z14_reminder')).toHaveLength(2)
+  })
+})
+
+// r443: T25, J02 (R44.3 rad 26 och 120)
+describe('T25, T05 och KQ7 från nätföretagets styrkta mottagning', () => {
+  const unb = (stamp: string) => `UNB+UNOC:3+91100:ZZ+21660:ZZ+${stamp}+X'UNZ+0+X'`
+  let origin = ''
+  async function sentZ03l(sentAt: string, companyId = companyA) {
+    const id = await z03({ sentAt, companyId })
+    origin = uid(serial++)
+    await db().query(`INSERT INTO ediel_messages(id,company_id,environment,direction,message_family,message_code,outbound_request_id,transaction_reference,message_sent_at)
+      VALUES($1,$2,'production','outbound','PRODAT','Z03',$3,$4,$5)`, [origin, companyId, id, 'LI-' + id, sentAt])
+    return id
+  }
+  async function inbound(family: string, code: string | null, requestId: string, receivedAt: string, stamp: string | null, extra: Row = {}) {
+    const id = uid(serial++)
+    const row: Row = { id, company_id: companyA, environment: 'production', direction: 'inbound', message_family: family, message_code: code,
+      related_message_id: family === 'PRODAT' ? null : origin, outbound_request_id: family === 'PRODAT' ? requestId : null,
+      transaction_reference: family === 'PRODAT' ? 'LI-' + requestId : null, ack_outcome: family === 'PRODAT' ? null : 'positive',
+      message_received_at: receivedAt, raw_payload: stamp && unb(stamp), ...extra }
+    const keys = Object.keys(row)
+    await db().query(`INSERT INTO ediel_messages(${keys.join(',')}) VALUES(${keys.map((_, i) => `$${i + 1}`).join(',')})`, keys.map(key => row[key]))
+    return id
+  }
+  const reviews = async (requestId: string, companyId = companyA) => Object.fromEntries((await db().query<Row>(
+    `SELECT rule_id, status, due_at, due_on::text, outcome, input_refs FROM ediel_rule_reviews WHERE company_id=$1 AND subject_key=$2`,
+    [companyId, requestId])).rows.map(row => [row.rule_id, row]))
+  const watch = (checkedAt: string) => watchZ03lDeadlines({ checkedAt })
+
+  it('larmet räknas från CONTRL:s uppgivna tid och inte från sändtiden; exakt 24 timmar är i tid', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    // 09:03 svensk tid = 08:03Z.
+    const contrl = await inbound('CONTRL', null, id, '2027-01-12T08:04:10.5Z', '270112:0903')
+    for (const checkedAt of ['2027-01-13T08:01:00Z', '2027-01-13T08:03:00Z', '2027-01-13T08:03:00.000000Z']) {
+      expect(await createInboundOverdueTasks({ checkedAt })).toMatchObject({ z04Overdue: 0, z04Failed: 0, failedWrites: 0 })
+    }
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T08:03:00.000001Z' })).toMatchObject({ z04Overdue: 1, failedWrites: 0 })
+    const [task] = await tasks('ediel_z04_overdue')
+    expect(task).toMatchObject({ company_id: companyA, title: 'Z04L saknas efter fristen',
+      metadata: { sourceId: id, anchor: 'Z03L_MOTTAGEN', anchorMessageId: contrl } })
+    expect(task.metadata).not.toHaveProperty('estimated')
+    expect(iso(task.due_at)).toBe('2027-01-13T08:03:00.000Z')
+    expect(iso((task.metadata as Row).anchorAt)).toBe('2027-01-12T08:03:00.000Z')
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T09:00:00Z' })).toMatchObject({ z04Overdue: 0 })
+  })
+
+  it('oläsbar UNB-tid ger kvittensens ankomst som senaste styrkta mottagning, med mikrosekunder', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    await inbound('APERAK', null, id, '2027-01-12T08:09:10.123456Z', null)
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T08:09:10.123456Z' })).toMatchObject({ z04Overdue: 0 })
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T08:09:10.123457Z' })).toMatchObject({ z04Overdue: 1 })
+  })
+
+  it('ett annat bolags kvittens styrker aldrig mottagningen', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    const foreign = await inbound('CONTRL', null, id, '2027-01-12T08:04:00Z', '270112:0903', { company_id: companyB })
+    await watch('2027-01-13T10:00:00Z')
+    expect((await reviews(id)).T25).toMatchObject({ status: 'watch', outcome: { result: 'reception_not_proven' } })
+    const write = await rpc('gridex_record_z04l_overdue_task_v2', { p_company_id: companyA, p_request_id: id, p_checked_at: '2027-01-14T00:00:00Z',
+      p_due_at: '2027-01-13T08:03:00Z', p_rule_id: 'Z04L-FRIST', p_edition_hash: 'a'.repeat(64), p_period_from: '2026-12-31', p_period_mode: 'aktiv',
+      p_anchor_at: '2027-01-12T08:03:00Z', p_anchor_message_id: foreign })
+    expect(write.error).toMatchObject({ message: 'z04l_overdue_anchor_unproven' })
+    expect(await reviews(id, companyB)).toEqual({})
+  })
+
+  it('T25, T05 och KQ7 prövas var för sig och en omkörning ändrar inget', async () => {
+    // Torsdag 14 januari: tredje dagen är söndag 17 januari, som flyttas till måndag 18 januari.
+    const id = await sentZ03l('2027-01-14T08:00:00Z')
+    const contrl = await inbound('CONTRL', null, id, '2027-01-14T08:03:30Z', '270114:0903')
+    expect(await watch('2027-01-14T08:10:00Z')).toEqual({ reviewed: 1, changed: 3, late: 0, failed: 0 })
+    expect(await reviews(id)).toMatchObject({
+      T25: { status: 'watch', due_at: new Date('2027-01-15T08:03:00Z'), input_refs: { reception: { messageId: contrl, basis: 'receipt_declared' } } },
+      T05: { status: 'watch', due_on: '2027-01-18', due_at: new Date('2027-01-18T23:00:00Z'), outcome: { nominalDate: '2027-01-17' } },
+      KQ7: { status: 'watch', due_at: new Date('2027-01-14T08:33:00Z') },
+    })
+    expect(await watch('2027-01-14T08:20:00Z')).toMatchObject({ changed: 0 })
+    expect((await db().query('SELECT id FROM ediel_rule_review_events')).rows).toHaveLength(3)
+    await inbound('APERAK', null, id, '2027-01-14T08:20:00Z', '270114:0919')
+    await watch('2027-01-15T08:03:00.000000Z')
+    expect(await reviews(id)).toMatchObject({ T25: { status: 'watch' }, KQ7: { status: 'observed', outcome: { result: 'on_time' } } })
+    await watch('2027-01-15T08:03:00.000001Z')
+    // T25 är försenad men T05 löper vidare för sig.
+    expect(await reviews(id)).toMatchObject({ T25: { status: 'late', outcome: { result: 'missing', final: false } }, T05: { status: 'watch' } })
+    const z04l = await inbound('PRODAT', 'Z04', id, '2027-01-18T22:59:59.999999Z', null)
+    await watch('2027-01-19T00:00:00Z')
+    expect(await reviews(id)).toMatchObject({
+      T25: { status: 'late', outcome: { result: 'late', final: true, confirmationMessageId: z04l } },
+      T05: { status: 'observed', outcome: { result: 'on_time', final: true, confirmationMessageId: z04l } },
+    })
+    expect(await watch('2027-01-19T01:00:00Z')).toMatchObject({ reviewed: 0 })
+  })
+
+  it('Z04L med fel ärendereferens avslutar inte bevakningen', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    await inbound('CONTRL', null, id, '2027-01-12T08:03:30Z', '270112:0903')
+    await inbound('PRODAT', 'Z04', id, '2027-01-12T10:00:00Z', null, { transaction_reference: 'LI-annan' })
+    await watch('2027-01-13T09:00:00Z')
+    expect((await reviews(id)).T25).toMatchObject({ status: 'late', outcome: { result: 'missing' } })
+  })
+
+  it('Z04L exakt på 24 timmar är i tid och en mikrosekund senare är för sent', async () => {
+    for (const [at, result] of [['2027-01-13T08:03:00.000000Z', 'on_time'], ['2027-01-13T08:03:00.000001Z', 'late']] as const) {
+      const id = await sentZ03l('2027-01-12T08:00:00Z')
+      await inbound('CONTRL', null, id, '2027-01-12T08:03:30Z', '270112:0903')
+      await inbound('PRODAT', 'Z04', id, at, null)
+      await watch('2027-01-13T12:00:00Z')
+      expect((await reviews(id)).T25.outcome).toMatchObject({ result })
+    }
+  })
+
+  it('avvisad Z03L har ingen T25, men KQ7 är prövad', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    await inbound('CONTRL', null, id, '2027-01-12T08:03:30Z', '270112:0903')
+    await inbound('APERAK', null, id, '2027-01-12T08:50:00Z', '270112:0949', { ack_outcome: 'negative' })
+    await watch('2027-01-14T12:00:00Z')
+    expect(await reviews(id)).toMatchObject({ T25: { status: 'observed', outcome: { result: 'not_applicable' } },
+      T05: { outcome: { result: 'rejected' } }, KQ7: { status: 'late', outcome: { result: 'late' } } })
+  })
+
+  it('mottagen 31 december 2026 har T05 men ingen T25', async () => {
+    const id = await sentZ03l('2026-12-31T09:00:00Z')
+    await inbound('CONTRL', null, id, '2026-12-31T09:02:00Z', '261231:1001')
+    await watch('2027-01-02T09:00:00Z')
+    expect(await reviews(id)).toMatchObject({ T25: { status: 'observed', outcome: { result: 'not_applicable' } },
+      T05: { status: 'watch', due_on: '2027-01-04', outcome: { nominalDate: '2027-01-03' } } })
+  })
+
+  it('prövningen skickar inget och ändrar inte utskicket', async () => {
+    const id = await sentZ03l('2027-01-12T08:00:00Z')
+    await inbound('CONTRL', null, id, '2027-01-12T08:03:30Z', '270112:0903')
+    const before = await request(id)
+    await watch('2027-01-20T09:00:00Z')
+    expect(await request(id)).toEqual(before)
+    for (const row of Object.values(await reviews(id) as Record<string, Row>)) expect(row.outcome).toMatchObject({ canSend: false, grantAccess: false })
   })
 })

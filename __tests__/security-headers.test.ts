@@ -278,6 +278,7 @@ describe('security headers', () => {
 
   it.each([
     '/api/admin/mail-review/1/attachments/2',
+    '/api/admin/assigned-mail-documents/1',
     '/api/internal/contracts/c-1/price-addenda/d-1/review',
     '/api/v1/staff/cases/CASE-1/attachments/ATT-1/file',
     '/api/v1/customer/support/cases/CASE-1/attachments/ATT-1',

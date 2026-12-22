@@ -166,6 +166,12 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const filteredEnergy = consume && policy.code === 'E66' && !series.length && physicalQuantities.some(q => q.qualifier === '136')
     if (product.length > 1 && (items.length || filteredEnergy)) consumptionConflict('physical_product_ambiguous')
     const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
+    // Fält 513, typ av anläggning: E18 är inmatning. Övriga koder och ett saknat fält ändrar inget här;
+    // databasen håller underlaget när riktningen inte är känd (source_energy_direction_v1).
+    const header = physical.segments.filter(segment => segment.index < headerEnd)
+    const installations = header.filter((segment, position) => segment.tag === 'CAV' && header[position - 1]?.tag === 'CCI' &&
+      segmentComposite(header[position - 1], 3, wire.una)[0] === 'E12').map(segment => segmentComposite(segment, 1, wire.una)[0])
+    const production = policy.code === 'E66' && installations.length === 1 && installations[0] === 'E18'
     let sourceCursor = 0
     const observations = items.map((item, ordinal) => {
       const tx = item.rawItem.transaction as Record<string, unknown>
@@ -177,7 +183,8 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const original = physicalQuantities[sourceQuantity]
       const observation = physical.observations.find(observation=>observation.quantities.includes(original)) ?? null
       const quality = utiltsPhysicalQuantityQuality(observation, original, wire.una)
-      if (quality === '56') readingType = 'estimated'
+      if (production) readingType = 'production'
+      else if (quality === '56') readingType = 'estimated'
       const unit = policy.code==='E30' ? utiltsE30StandardEnergyUnit(physical,original,wire.una) : utiltsPhysicalQuantityUnit(physical,observation,original,wire.una)
       if (!unit) consumptionConflict('physical_quantity_unit')
       const quantity = utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(original.value!,wire.una.decimalMark),unit)

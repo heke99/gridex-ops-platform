@@ -1,3 +1,4 @@
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
 import {
@@ -105,6 +106,8 @@ export default async function ContractSigningPage({
   params: Promise<{ token: string }>
   searchParams?: Promise<{ error?: string | string[]; identity?: string | string[]; reason?: string | string[]; checkbox?: string | string[] }>
 }) {
+  // The holder of the personal link reads the agreement about themselves.
+  showsCustomersOwnData()
   const { token } = await params
   const query: { error?: string | string[]; identity?: string | string[]; reason?: string | string[]; checkbox?: string | string[] } = searchParams ? await searchParams : {}
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)

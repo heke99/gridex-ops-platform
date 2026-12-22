@@ -51,8 +51,8 @@ export async function seedSentE73ForUtiltsConsumption(sql: Sql, lit: Lit, ids: {
   sql(`BEGIN;
     INSERT INTO public.tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,bilateral)
     VALUES(${lit(ids.company)},'test','UTILTS','E73','outbound',true,true);
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-    VALUES(${lit(route)},${lit(ids.company)},'Synthetic E73 route','meter_values',${lit(ids.grid)},'bilateral_test',true,${lit(recipient)});
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${lit(route)},${lit(ids.company)},'Synthetic E73 route','meter_values',${lit(ids.grid)},'bilateral_test','ediel',true,${lit(recipient)});
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,
       sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,payload_format,transport_security_mode,smtp_to,receiver_email)
     VALUES(${lit(routeProfile)},${lit(ids.company)},${lit(route)},'Synthetic E73 profile','test','edifact',${lit(ids.ediel)},${lit(ids.issuer)},

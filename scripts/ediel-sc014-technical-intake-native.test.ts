@@ -98,8 +98,8 @@ async function fixture(options: { platformTransport?: boolean } = {}) {
   expect(parsed).toMatchObject({ rawPayload: wire, receiverEdielId: receiver, interchangeReference: interchange, messageFamily: 'PRODAT' })
   sql(`INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox)
     VALUES(${literal(mailboxId)},${literal(companyId)},'production','SYNTHETIC SC014 retained mailbox','configured@example.invalid','tenant',true,false);
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active)
-    VALUES(${literal(routeId)},${literal(companyId)},'SYNTHETIC SC014 current CONTRL route','ediel_ack','production','sender@example.invalid',true);
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,target_email,is_active)
+    VALUES(${literal(routeId)},${literal(companyId)},'SYNTHETIC SC014 current CONTRL route','ediel_ack','production','production_ediel','sender@example.invalid',true);
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,message_family,business_code,
       sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
     VALUES(${literal(profileId)},${literal(companyId)},${literal(routeId)},'production',true,true,'CONTRL','CONTRL',${literal(receiver)},'12345',
@@ -561,7 +561,7 @@ describe('SC014 actual native protected technical source birth', () => {
     expect((await f.read(null, p.source.id)).error).toBeNull()
     const ordinaryId = randomUUID()
     sql(`INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status)
-      VALUES(${literal(ordinaryId)},${literal(f.companyId)},'production','inbound','edifact','SC014_DIAGNOSTIC','SC014_DIAGNOSTIC','draft');
+      VALUES(${literal(ordinaryId)},${literal(f.companyId)},'production','inbound','edifact','OTHER','SC014_DIAGNOSTIC','draft');
       DELETE FROM public.ediel_messages WHERE id=${literal(ordinaryId)}`)
     expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE id=${literal(ordinaryId)}`)).toBe(0)
     expect(() => sql(`DELETE FROM public.ediel_messages WHERE id=${literal(p.source.id)}`)).toThrow(/original_immutable|foreign key/)
@@ -599,16 +599,18 @@ describe('SC014 actual native protected technical source birth', () => {
     // A different real mail now has a valid legal-company mailbox and an
     // actual matching public request. This forces the ordinary matched path;
     // the protected physical tuple must stop it before request/domain updates.
-    const secondMailboxId = randomUUID(), requestId = randomUUID(), outboundOriginalId = randomUUID()
+    // An outbound request always belongs to a customer (customer_id is NOT NULL in production).
+    const secondMailboxId = randomUUID(), requestId = randomUUID(), outboundOriginalId = randomUUID(), requestCustomerId = randomUUID()
     const outboundPayload = 'SYNTHETIC SC014 outbound matching control'
     sql(`INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox)
       VALUES(${literal(secondMailboxId)},${literal(f.companyId)},'production','SYNTHETIC later legal mailbox','legal@example.invalid','tenant',true,false);
-      INSERT INTO public.outbound_requests(id,company_id,request_type,source_type,status,external_reference,metadata)
-      VALUES(${literal(requestId)},${literal(f.companyId)},'SC014_NATIVE_HELD','SC014_NATIVE_UNQUALIFIED','queued',
+      INSERT INTO public.customers(id,company_id,status) VALUES(${literal(requestCustomerId)},${literal(f.companyId)},'active');
+      INSERT INTO public.outbound_requests(id,company_id,customer_id,request_type,source_type,status,external_reference,metadata)
+      VALUES(${literal(requestId)},${literal(f.companyId)},${literal(requestCustomerId)},'metering_access','manual','queued',
         ${literal(parseEdifactPayload(f.wire).interchangeReference)},'{"scope":"SYNTHETIC matching control, no source approval"}');
       INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,
         outbound_request_id,raw_payload,requires_contrl,requires_aperak)
-      VALUES(${literal(outboundOriginalId)},${literal(f.companyId)},'production','outbound','edifact','SC014_DIAGNOSTIC','SC014_DIAGNOSTIC',
+      VALUES(${literal(outboundOriginalId)},${literal(f.companyId)},'production','outbound','edifact','OTHER','SC014_DIAGNOSTIC',
         'draft',${literal(requestId)},${literal(outboundPayload)},false,false)`)
     // The matcher establishes the request environment from a persisted
     // non-ACK original. This diagnostic draft makes no canonical source claim.

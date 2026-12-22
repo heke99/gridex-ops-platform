@@ -82,10 +82,12 @@ async function seed() {
     select ('20000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, $1::uuid, 'customer_fixture_' || g
     from generate_series(1, 120) g`, [COMPANY])
   // 120 customers x one metering point x 500 hourly values = 60 000 rows; one customer is requested.
-  await db.query(`insert into public.metering_values (company_id, customer_id, metering_point_id, period_start, period_end, value_kwh, "timestamp")
+  // read_at som normalizeMeteringValues sätter den: periodens slut.
+  await db.query(`insert into public.metering_values (company_id, customer_id, metering_point_id, period_start, period_end, read_at, value_kwh, "timestamp")
     select $1::uuid, ('20000000-0000-4000-8000-' || lpad(c::text, 12, '0'))::uuid,
            ('30000000-0000-4000-8000-' || lpad(c::text, 12, '0'))::uuid,
            '2026-01-31T00:00:00Z'::timestamptz + h * interval '1 hour',
+           '2026-01-31T00:00:00Z'::timestamptz + (h + 1) * interval '1 hour',
            '2026-01-31T00:00:00Z'::timestamptz + (h + 1) * interval '1 hour', 1.25,
            '2026-01-31T00:00:00Z'::timestamptz + h * interval '1 hour'
     from generate_series(1, 120) c, generate_series(0, 499) h`, [COMPANY])

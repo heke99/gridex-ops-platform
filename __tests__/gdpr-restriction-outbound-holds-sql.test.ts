@@ -78,7 +78,7 @@ const statusOf = async (table: string, itemId: string) =>
 let seq = 100
 async function edielRow(customerId: string, companyId = company) {
   const messageId = id(seq++), outboxId = id(seq++)
-  await db.query(`insert into public.ediel_messages(id, company_id, customer_id, direction, message_family) values($1, $2, $3, 'outbound', 'PRODAT')`, [messageId, companyId, customerId])
+  await db.query(`insert into public.ediel_messages(id, company_id, customer_id, direction, message_family, message_code) values($1, $2, $3, 'outbound', 'PRODAT', 'Z13')`, [messageId, companyId, customerId])
   await db.query(`insert into public.ediel_outbox(id, company_id, ediel_message_id, status, lock_key) values($1, $2, $3, 'queued', $4)`, [outboxId, companyId, messageId, `lk-${outboxId}`])
   return outboxId
 }

@@ -13,6 +13,7 @@ const CONTRACT_EVENT_LABELS: Record<string, string> = {
  signed: 'Signerat',
  activated: 'Aktiverat',
  termination_notice_received: 'Uppsägning mottagen',
+ supplier_termination_withdrawal: 'Leverantören sade upp uttagsavtalet',
  terminated: 'Avslutat',
  cancelled: 'Avbrutet',
 }

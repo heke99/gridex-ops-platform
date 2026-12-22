@@ -73,7 +73,6 @@ function externalIntakeStatusFromWebsiteStatus(
   | "created"
   | "partially_created"
   | "failed"
-  | "duplicate_ignored"
   | "cancelled" {
   if (["failed", "rejected", "switch_rejected"].includes(status))
     return "failed";

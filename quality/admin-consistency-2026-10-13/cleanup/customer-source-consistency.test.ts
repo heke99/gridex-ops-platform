@@ -24,7 +24,7 @@ beforeAll(async () => {
     create table public.metering_points(id uuid primary key,company_id uuid,customer_id uuid,site_id uuid,
       status text,bidding_zone_code text,estimated_annual_consumption_kwh numeric,grid_owner_id uuid,start_date date,end_date date,
       meter_point_id text,site_facility_id text,ediel_reference text,measurement_type text,reading_frequency text,
-      data_quality_status text,verification_status text,price_area_code text,is_settlement_relevant boolean,updated_by uuid);
+      data_quality_status text,verification_status text,price_area_code text,is_settlement_relevant boolean,updated_by uuid,metering_point_id text);
     create table public.metering_values(id uuid primary key,company_id uuid,metering_point_id uuid,value_kwh numeric,quantity_kwh numeric,period_start timestamptz);
     create table public.ediel_messages(id uuid,company_id uuid,status text);
     create table public.grid_owner_data_requests(id uuid,company_id uuid,status text,created_at timestamptz);

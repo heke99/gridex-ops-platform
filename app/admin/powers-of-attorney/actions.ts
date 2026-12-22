@@ -5,6 +5,8 @@ import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
+import { linkMailAttachmentCustomer } from '@/lib/customers/mailAttachmentCustomer'
+import { isUuid } from '@/lib/validation/uuid'
 import { resolveManualReplyReview } from '@/lib/inbound-mail/manualReplyReview'
 import { revokePowerOfAttorney } from '@/lib/customers/poaRevocation'
 
@@ -49,4 +51,14 @@ export async function revokePowerOfAttorneyAction(form: FormData) {
     actor: { kind: 'staff', userId: guard.userId, reason: String(form.get('revocation_reason') ?? '') } })
   revalidatePath('/admin/powers-of-attorney')
   revalidatePath(`/admin/customers/${data.customer_id}`)
+}
+
+/** PROV.A05 / R19: the database checks that the person holds customers.protected_identity.manage in the attachment's company. */
+export async function linkMailAttachmentCustomerAction(_previous: { ok: boolean; message: string } | null, form: FormData) {
+  const guard = await requireAdminActionAccess(['documents.read'])
+  const decisionId = String(form.get('decision_id') ?? ''), customerNumber = String(form.get('customer_number') ?? '').trim()
+  if (!isUuid(decisionId) || !customerNumber) return { ok: false, message: 'Ange kundnumret.' }
+  const result = await linkMailAttachmentCustomer({ actorUserId: guard.userId, decisionId, customerNumber })
+  revalidatePath('/admin/powers-of-attorney')
+  return result
 }

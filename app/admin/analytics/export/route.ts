@@ -1,3 +1,4 @@
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -23,7 +24,7 @@ function deviationCsvCell(value: string | null | undefined) {
   return (value ?? '').replace(/\r\n?/g, '\n')
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withProtectedCustomerMask(async function GET(request: NextRequest) {
   const admin = await requireAdminPageKeyAccess('analytics.workspace')
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const companyId = scope.companyId
@@ -77,4 +78,4 @@ export async function GET(request: NextRequest) {
   } catch {
     return new NextResponse('Rapportunderlaget kunde inte läsas. Försök igen.', { status: 503 })
   }
-}
+})

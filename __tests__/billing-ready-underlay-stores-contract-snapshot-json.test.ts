@@ -210,7 +210,7 @@ beforeAll(async () => {
     create schema gridex_bilateral_prodat; create schema gridex_regulated_supply;
     grant usage on schema public, gridex_billing_source, gridex_received_sources to service_role;
     create table public.billing_underlays(id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, underlay_year int, underlay_month int,
-      billing_period_start date, billing_period_end date, energy_direction text);
+      billing_period_start date, billing_period_end date, energy_direction text, status text);
     create table public.normalized_metering_values(id uuid primary key, company_id uuid);
     create table public.customer_supply_periods(id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, contract_id uuid, status text, start_date date, end_date date);
     create table public.customer_contracts(id uuid primary key, company_id uuid, customer_id uuid, metering_point_id uuid, status text, starts_at date, ends_at date, termination_reason text);

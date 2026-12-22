@@ -10,7 +10,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
 import { poaStatusIsAccepted, powerOfAttorneyEndedState } from "@/lib/customers/poaReadiness"
-import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, SupplierSwitchRequestRow } from "@/lib/operations/types"
+import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, PowerOfAttorneyScope, SupplierSwitchRequestRow } from "@/lib/operations/types"
 
 export async function getActorId(supabase: SupabaseClient): Promise<string | null> {
   const {
@@ -223,7 +223,7 @@ export async function savePowerOfAttorney(
     id?: string;
     customer_id: string;
     site_id?: string | null;
-    scope: "supplier_switch" | "meter_data" | "billing_handoff";
+    scope: PowerOfAttorneyScope;
     status: "draft" | "sent" | "signed" | "expired" | "revoked";
     signed_at?: string | null;
     valid_from?: string | null;

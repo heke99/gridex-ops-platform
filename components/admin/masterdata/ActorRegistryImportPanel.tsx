@@ -28,7 +28,7 @@ export default function ActorRegistryImportPanel({ importRuns }: { importRuns: I
           <p className="text-sm font-medium text-slate-700">Aktörsregister</p>
           <h2 className="mt-1 text-xl font-semibold text-slate-950">Importera XML/registerfil</h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-            Importen skapar eller uppdaterar aktörer idempotent. Motstridiga Ediel-ID, org.nr, route, subadress eller certifikat skickas till granskning i stället för att gissas.
+            Importen skapar eller uppdaterar aktörer idempotent. Motstridiga Ediel-ID, org.nr, route, subadress eller certifikat skickas till granskning i stället för att gissas. Bara nätägare, elleverantörer och balansansvariga importeras; övriga rader hoppas över och ändrar inget som redan finns i registret.
           </p>
         </div>
 

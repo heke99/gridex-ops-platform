@@ -1,3 +1,4 @@
+import { protectedExportAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
@@ -30,6 +31,11 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return new NextResponse('Fakturafilen hittades inte.', { status: 404 })
   const file = await loadInvoiceFile(scope.companyId, id)
   if (!file) return new NextResponse('Fakturafilen hittades inte.', { status: 404 })
+
+  // R19. The file carries every detail. With a protected customer in it, only a person with the permission hands it over.
+  if (await protectedExportAccess({ companyId: scope.companyId, actorUserId: admin.userId }, file.id) === 'denied') {
+    return new NextResponse(RESTRICTED_FILE_MESSAGE, { status: 403, headers: { 'cache-control': 'no-store' } })
+  }
 
   const requestedFormat = request.nextUrl.searchParams.get('format')
   const mixed = file.preparation_kind === 'mixed_neutral_v1'

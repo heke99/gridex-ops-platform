@@ -9,6 +9,8 @@ const state: {
 
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // Leveransernas versionstid är okänd i detta prov: ett överlapp får då inte väljas bort.
+    rpc: async () => ({ data: {}, error: null }),
     from(table: string) {
       const rows = (state.tables[table] ?? []).map((row, index) => ({
         id: String(index + 1).padStart(8, '0'),

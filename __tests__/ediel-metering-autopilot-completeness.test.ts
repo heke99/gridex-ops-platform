@@ -91,6 +91,8 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
     return io.taskApi(url, init)
   }
   const query = url.searchParams
+  // Leveransernas versionstid är okänd i detta prov: överlappet får då inte väljas bort.
+  if (url.pathname.endsWith('/rpc/gridex_read_metering_value_versions_v1')) return Response.json({})
   expect(query.get('company_id')).toBe(`eq.${company}`)
   if (url.pathname === '/rest/v1/metering_points') {
     return json([{ id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])

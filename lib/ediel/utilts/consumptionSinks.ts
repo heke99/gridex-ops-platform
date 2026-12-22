@@ -109,8 +109,14 @@ function contracts(input: BoundSinkInput, sink: 'metering' | 'billing') {
 }
 
 export function needsSeparatePeakReview(input: BoundSinkInput) {
-  return input.message.message_code === 'E66' && (input.boundOutcomes?.length ?? 0) > 1 &&
-    contracts(input, 'billing').hold
+  if (input.message.message_code !== 'E66' || (input.boundOutcomes?.length ?? 0) < 2) return false
+  const { accepted, hold } = contracts(input, 'billing')
+  // Meter-only requests skip billing on both IDEs. Match only a verified
+  // current energy/peak pair, after checking the stored source of each IDE.
+  if (hold) return true
+  const raw = input.message.raw_payload
+  return !!raw && accepted.some(c => c.billing.requestScope === 'meter_values') &&
+    separatePeakReviewPair(raw, accepted) !== null
 }
 export function ingestBoundUtiltsMetering(input: BoundSinkInput): Promise<MeteringValueRow[]>
 export function ingestBoundUtiltsMetering(input: BoundSinkInput, result: 'ids'): Promise<Array<Pick<MeteringValueRow, 'id'>>>

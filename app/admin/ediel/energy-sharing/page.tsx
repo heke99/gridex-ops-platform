@@ -10,6 +10,9 @@ import {
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { SModeActivationForm } from './SModeActivationForm'
+import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
+import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SModeRequestList'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
@@ -93,6 +96,28 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       .in('case_id', caseIds)
       .order('point_type')
       .order('metering_point_id')
+  const { data: inboundData, error: inboundError } = await supabase
+    .from('ediel_energy_sharing_s_inbound' as never)
+    .select('id,environment,profile,hold_reason,fields,created_at')
+    .eq('company_id', guard.companyId)
+    .eq('status', 'held')
+    .order('created_at', { ascending: true })
+    .limit(200)
+  const { data: requestData, error: requestError } = await supabase
+    .from('ediel_energy_sharing_s_requests' as never)
+    .select('id,environment,reference,status,hold_reason,hold_until,requested_start')
+    .eq('company_id', guard.companyId)
+    .in('status', ['held', 'ready'])
+    .order('prepared_at', { ascending: true })
+    .limit(200)
+  const { data: endData, error: endError } = await supabase
+    .from('ediel_energy_sharing_s_relations' as never)
+    .select('id,environment,permission_ref,end_reason,end_time,end_queue_key,end_requested_at')
+    .eq('company_id', guard.companyId)
+    .eq('end_source', 'Z18S')
+    .is('end_handed_off_at', null)
+    .order('end_requested_at', { ascending: true })
+    .limit(200)
   const pointsByCase = new Map<string, PointRow[]>()
   for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   return (
@@ -101,6 +126,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart och DGI är fortfarande spärrade och görs inte automatiskt. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
+      {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
+      <SModeInboundList rows={(inboundData ?? []) as SModeInboundRow[]} failed={Boolean(inboundError)} />
+      <SModeRequestList requests={(requestData ?? []) as SModeRequestRow[]} ends={(endData ?? []) as SModeEndRow[]}
+        failed={Boolean(requestError || endError)} />
 
       <form action={registerEnergySharingCaseAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
         <h2 className="text-lg font-medium sm:col-span-2">Registrera anmälan</h2>

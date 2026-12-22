@@ -43,8 +43,8 @@ BEGIN
  INSERT INTO public.tenant_ediel_profiles(company_id,environment,market,is_enabled) VALUES(c,'test','electricity',true);
  INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) VALUES(c,'test',actor,'EdielId',own_ediel_id);
  INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code) VALUES(c,'test',actor,'electricity_supplier');
- INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active)
- VALUES(route,c,'Synthetic ACK route','ediel_ack','bilateral_test',true);
+ INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active)
+ VALUES(route,c,'Synthetic ACK route','ediel_ack','bilateral_test','ediel',true);
  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled)
  VALUES(profile,c,route,'Synthetic ACK profile','test','edifact',own_ediel_id,'12345','23-DDQ-PRODAT',true);
  -- Same physically scoped source as mixedZ04Parts: only LIN2 lacks its own
@@ -160,7 +160,7 @@ BEGIN
  SELECT jsonb_build_object(
   'messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.ediel_messages m WHERE m.id IN(original,contrl,aperak)),
   'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM public.ediel_outbox o WHERE o.source_message_id=original),
-  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference) FROM gridex_ediel_wire_namespace.reservations r WHERE r.source_message_id IN(contrl,aperak)),
+  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference,r.source_message_id) FROM gridex_ediel_wire_namespace.reservations r WHERE r.source_message_id IN(contrl,aperak)),
   'coverage',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_wire_namespace.coverage r WHERE r.source_message_id IN(contrl,aperak)),
   'identifiers',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.tenant_actor_identifiers i WHERE i.company_id=c),
   'identity',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_inbound_context.receipts r WHERE r.source_message_id IN(original,contrl,aperak))) INTO before_retry;
@@ -196,7 +196,7 @@ BEGIN
  SELECT jsonb_build_object(
   'messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.ediel_messages m WHERE m.id IN(original,contrl,aperak)),
   'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM public.ediel_outbox o WHERE o.source_message_id=original),
-  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference) FROM gridex_ediel_wire_namespace.reservations r WHERE r.company_id=c),
+  'reservations',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.reference_kind,r.wire_reference,r.source_message_id) FROM gridex_ediel_wire_namespace.reservations r WHERE r.company_id=c),
   'coverage',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_wire_namespace.coverage r WHERE r.company_id=c),
   'identifiers',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.tenant_actor_identifiers i WHERE i.company_id=c),
   'identity',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.source_message_id) FROM gridex_ediel_inbound_context.receipts r WHERE r.company_id=c)) INTO after_retry;

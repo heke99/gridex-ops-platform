@@ -36,6 +36,7 @@ import {
 } from '@/lib/customer-contracts/signingMethod'
 import {
   addCustomerContractEvent,
+  hasSupplierTerminationWithdrawal,
   createCustomerContract,
   getContractOfferById,
   getCustomerContractById,
@@ -72,7 +73,14 @@ import {
 } from '@/lib/pricing/commercialModel'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
-import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { currentStockholmCalendarDate, stockholmDateTimeInputToUtc, strictIsoDate } from '@/lib/time/stockholm'
+import { SUPPLIER_TERMINATION_WITHDRAWAL_EVENT } from '@/lib/customer-contracts/terminationGridNotice'
+import {
+  CONTRACT_ENDED_BY_REQUIRED_MESSAGE,
+  SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE,
+  parseContractEndedBy,
+  type ContractEndedBy,
+} from '@/lib/customer-contracts/endedBy'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import {
   companyCustomerType,
@@ -193,6 +201,22 @@ function buildCampaignSnapshot(input: {
   }
 }
 
+/**
+ * C01/C05: 'Avslutat' kräver uppgift om vem som avslutar avtalet. När leverantören avslutar
+ * ska uppsägningen redan ha registrerats som leverantörens uppsägning (omständighet prövad mot
+ * obesvarade klagomål och tvistlösning). Kundens uppsägning och leverantörsbyte spärras inte.
+ * Prövas före varje skrivning.
+ */
+async function requireContractEndedBy(formData: FormData, scope: { companyId: string; customerContractId: string }, stated?: 'customer' | 'supplier') {
+  // "Vem säger upp avtalet?" is the same question; either answer counts, as does the customer's own reason.
+  const endedBy = parseContractEndedBy(formData.get('ended_by') || formData.get('termination_initiator') || (stated ?? null))
+  if (!endedBy) throw new Error(CONTRACT_ENDED_BY_REQUIRED_MESSAGE)
+  if (endedBy === 'supplier' && !(await hasSupplierTerminationWithdrawal(scope))) {
+    throw new Error(SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE)
+  }
+  return endedBy
+}
+
 async function emitLifecycleEventsForStatus(params: {
   companyId: string
   customerId: string
@@ -204,6 +228,7 @@ async function emitLifecycleEventsForStatus(params: {
   endsAt: string | null
   actorUserId: string
   context: 'create' | 'update'
+  endedBy?: ContractEndedBy | null
 }) {
   const noteSuffix =
     params.context === 'create'
@@ -279,6 +304,7 @@ async function emitLifecycleEventsForStatus(params: {
       eventType: 'terminated',
       happenedAt: params.endsAt ?? params.terminationNoticeDate ?? undefined,
       note: `Avtal avslutat ${noteSuffix}`,
+      ...(params.endedBy ? { metadata: { ended_by: params.endedBy } } : {}),
       actorUserId: params.actorUserId,
     })
     return
@@ -481,6 +507,40 @@ export async function logContractEventAction(formData: FormData) {
   const terminationInitiator = await checkSupplierTermination({ companyId, customerId, contractId: customerContractId, eventType, formData, actorUserId: user.id })
   await assertContractTenant({ companyId, customerId, contractId: customerContractId })
 
+  if (eventType === SUPPLIER_TERMINATION_WITHDRAWAL_EVENT) {
+    // J03/T26: leverantörens uppsägning kräver faktisk tid med klockslag (svensk tid).
+    // Registreringstiden sätts av servern och hålls separat från uppsägningstiden.
+    const terminatedAtInput = getString(formData, 'terminated_at')
+    if (!terminatedAtInput) throw new Error('Ange när leverantören sade upp avtalet (datum och klockslag).')
+    const terminatedAt = stockholmDateTimeInputToUtc(terminatedAtInput, getString(formData, 'terminated_at_offset') || null)
+    const supplyEndOn = getString(formData, 'supply_end_on')
+    if (supplyEndOn) strictIsoDate(supplyEndOn, 'Leveransens slutdag')
+    // C01/C05: omständigheten som uppsägningen grundas på prövas mot klagomål och tvistlösning.
+    const terminationGround = getString(formData, 'termination_ground')
+    if (!terminationGround || terminationGround.length > 64) {
+      throw new Error('Ange den omständighet som uppsägningen grundas på (högst 64 tecken).')
+    }
+    try {
+      await addCustomerContractEvent({
+        companyId,
+        customerContractId,
+        customerId,
+        eventType,
+        note,
+        happenedAt: terminatedAt,
+        metadata: { termination_ground: terminationGround, ...(supplyEndOn ? { supply_end_on: supplyEndOn } : {}) },
+        actorUserId: user.id,
+      })
+    } catch (error) {
+      throw supplierTerminationRefusal(error) ?? new Error(supplierTerminationMessage(error))
+    }
+    revalidatePath(`/admin/customers/${customerId}`)
+    revalidatePath('/admin/operations/lagkrav')
+    return
+  }
+
+  const endedBy = eventType === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId }, terminationInitiator.termination_initiator) : null
+
   try {
     await addCustomerContractEvent({
       companyId,
@@ -489,7 +549,7 @@ export async function logContractEventAction(formData: FormData) {
       eventType,
       note,
       happenedAt,
-      ...(terminationInitiator.termination_initiator ? { metadata: terminationInitiator } : {}),
+      ...(terminationInitiator.termination_initiator || endedBy ? { metadata: { ...terminationInitiator, ...(endedBy ? { ended_by: endedBy } : {}) } } : {}),
       actorUserId: user.id,
     })
   } catch (error) {
@@ -497,6 +557,37 @@ export async function logContractEventAction(formData: FormData) {
   }
 
   revalidatePath(`/admin/customers/${customerId}`)
+}
+
+const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = [
+  ['supplier_termination_requires_withdrawal_contract', 'Leverantörens uppsägning enligt anmälningskravet gäller bara avtal om uttag (förbrukning).'],
+  ['supplier_termination_metering_point_required', 'Avtalet saknar mätpunkt i bolaget. Koppla uttagspunkten innan uppsägningen registreras.'],
+  ['supplier_termination_already_recorded', 'En annan uppsägningstid är redan registrerad för avtalet. Kontrollera den befintliga uppgiften.'],
+  ['supplier_termination_after_registration', 'Uppsägningstiden kan inte ligga efter registreringen.'],
+  ['supplier_termination_contract_not_in_company', 'Kundavtalet hittades inte för valt bolag.'],
+  ['supplier_termination_ground_required', 'Ange den omständighet som uppsägningen grundas på.'],
+  ['_klagomal_obesvarat', 'Omständigheten är föremål för ett obesvarat klagomål. Avtalet får inte sägas upp på den grunden.'],
+  ['_tvistlosning_pagar', 'Omständigheten är föremål för tvistlösning utanför domstol. Avtalet får inte sägas upp på den grunden.'],
+  ['_provning_saknas', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
+  ['flera_oppna_avbrottsprovningar', 'Registrera dagens prövning av klagomål och tvistlösning för omständigheten innan uppsägningen.'],
+  ['_provning_avser_annan_atgardsdag', 'Prövningen ska gälla uppsägningsdagen.'],
+  ['_provning_inaktuell', 'Prövningen ska vara gjord på uppsägningsdagen.'],
+  ['_provning_ofullstandig', 'Prövningen saknar underlag eller prövning av tillämplig lag.'],
+  ['_provning_avser_annan_omstandighet', 'Prövningen gäller en annan omständighet än den uppsägningen grundas på.'],
+  ['manuellt_beslut_saknas', 'Den som prövat omständigheten har inte beslutat att gå vidare.'],
+]
+
+function supplierTerminationMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : ''
+  // C01/C05-spärren kan ange flera hinder samtidigt; alla visas.
+  const blocked = /supplier_termination_blocked:([A-Za-z0-9_,]+)/.exec(text)?.[1].split(',')
+  if (blocked) {
+    const messages = blocked.map(gap => SUPPLIER_TERMINATION_MESSAGES.find(([code]) => gap.endsWith(code))?.[1])
+    if (messages.every(Boolean)) return [...new Set(messages)].join(' ')
+    return 'Uppsägningen är spärrad tills omständigheten har prövats mot klagomål och tvistlösning.'
+  }
+  return SUPPLIER_TERMINATION_MESSAGES.find(([code]) => text.includes(code))?.[1]
+    ?? 'Uppsägningen kunde inte registreras. Kontrollera avtalet och försök igen.'
 }
 
 export async function createContractFromOfferAction(formData: FormData) {
@@ -1244,11 +1335,11 @@ async function updateSealedContractFromCustomerCard(params: {
     throw new Error(SEALED_CONTRACT_TRANSITION_REFUSED_MESSAGE)
   }
   const terminalEvent = statusChanged && (nextStatus === 'terminated' || nextStatus === 'cancelled') ? nextStatus : null
-
   const terminationInitiator = await checkSupplierTermination({
     companyId, customerId, contractId, formData, actorUserId,
     eventType: terminalEvent ?? (nextNotice && !previousNotice ? 'termination_notice_received' : null),
   })
+  const endedBy = terminalEvent === 'terminated' ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId }, terminationInitiator.termination_initiator) : null
 
   let lifecycleWriteSucceeded = false
   try {
@@ -1279,6 +1370,7 @@ async function updateSealedContractFromCustomerCard(params: {
           previousStatus: before.status,
           ...terminationInitiator,
           ...(terminationReason ? { termination_reason: terminationReason, reason_code: terminationReason } : {}),
+          ...(endedBy ? { ended_by: endedBy } : {}),
         },
         actorUserId,
       })
@@ -1433,6 +1525,9 @@ export async function updateContractAction(formData: FormData) {
     endsAt,
   }))
   if (updatePricingError) throw new Error(updatePricingError)
+  const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
+    ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
+    : null
 
   let updated: Awaited<ReturnType<typeof updateCustomerContract>>
   try {
@@ -1558,6 +1653,7 @@ export async function updateContractAction(formData: FormData) {
       endsAt,
       actorUserId: user.id,
       context: 'update',
+      endedBy,
     })
   }
 

@@ -70,10 +70,10 @@ function worksheetXml(headers: string[], rows: XlsxRow[]): string {
 </worksheet>`
 }
 
-function workbookXml(): string {
+function workbookXml(sheetName: string): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="Faktureringsunderlag" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="${xmlEscape(sheetName)}" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`
 }
 
@@ -210,13 +210,14 @@ function zip(entries: Array<{ name: string; data: string | Uint8Array }>): Uint8
   return Uint8Array.from(output)
 }
 
-export function buildXlsxWorkbook(headers: string[], rows: XlsxRow[]): Uint8Array {
+/** `sheetName`: at most 31 characters and none of : \ / ? * [ ] (Excel's own limits). */
+export function buildXlsxWorkbook(headers: string[], rows: XlsxRow[], sheetName = 'Faktureringsunderlag'): Uint8Array {
   const safeHeaders = headers.length > 0 ? headers : ['empty']
 
   return zip([
     { name: '[Content_Types].xml', data: contentTypesXml() },
     { name: '_rels/.rels', data: rootRelsXml() },
-    { name: 'xl/workbook.xml', data: workbookXml() },
+    { name: 'xl/workbook.xml', data: workbookXml(sheetName) },
     { name: 'xl/_rels/workbook.xml.rels', data: workbookRelsXml() },
     { name: 'xl/styles.xml', data: stylesXml() },
     { name: 'xl/worksheets/sheet1.xml', data: worksheetXml(safeHeaders, rows) },

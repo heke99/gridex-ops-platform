@@ -1,3 +1,4 @@
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import type { Metadata } from 'next'
 import { loadIdentityChangeForApproval } from '@/lib/customer-service/identityChange'
 import { decideIdentityChangeAction } from './actions'
@@ -50,6 +51,8 @@ export default async function IdentityChangeApprovalPage({
     )
   }
 
+  // The holder of the personal link confirms their own details.
+  showsCustomersOwnData()
   let view: Awaited<ReturnType<typeof loadIdentityChangeForApproval>> | null = null
   try {
     view = await loadIdentityChangeForApproval(token)

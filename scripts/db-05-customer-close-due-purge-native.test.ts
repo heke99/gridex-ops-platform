@@ -69,7 +69,7 @@ async function actor(company:string,permissions:string[]) {
 }
 async function fixture(activeSupply=false) {
  const company=randomUUID(),customer=randomUUID(),otherCompany=randomUUID(),otherCustomer=randomUUID()
- const site=randomUUID(),point=randomUUID(),portal=randomUUID(),claim=randomUUID()
+ const site=randomUUID(),point=randomUUID(),portal=randomUUID(),claim=randomUUID(),claimUser=randomUUID()
  const invoice=randomUUID(),meter=randomUUID(),message=randomUUID(),ack=randomUUID(),journal=randomUUID()
  sql(`INSERT INTO public.companies(id,name,status) VALUES
   (${literal(company)},'Synthetic DB05 native','active'),(${literal(otherCompany)},'Synthetic DB05 other','active');
@@ -80,12 +80,12 @@ async function fixture(activeSupply=false) {
   VALUES(${literal(site)},${literal(company)},${literal(customer)},'Synthetic site','consumption','active','SE');
   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,metering_point_id,reading_frequency,measurement_type,is_settlement_relevant,status)
   VALUES(${literal(point)},${literal(company)},${literal(customer)},${literal(site)},'735999999999999992','monthly','consumption',true,'active');
-  INSERT INTO public.customer_portal_accounts(id,company_id,customer_id,status,is_active,email)
-  VALUES(${literal(portal)},${literal(company)},${literal(customer)},'active',true,'synthetic@example.invalid');
-  INSERT INTO public.customer_portal_claims(id,company_id,customer_id,status)
-  VALUES(${literal(claim)},${literal(company)},${literal(customer)},'active');
-  INSERT INTO public.customer_invoices(id,company_id,customer_id,status,source_system)
-  VALUES(${literal(invoice)},${literal(company)},${literal(customer)},'paid','manual');
+  INSERT INTO public.customer_portal_accounts(id,company_id,customer_id,status,is_active,email,match_method)
+  VALUES(${literal(portal)},${literal(company)},${literal(customer)},'active',true,'synthetic@example.invalid','gridex_web_auth_user_auto_link');
+  INSERT INTO public.customer_portal_claims(id,company_id,customer_id,status,user_id)
+  VALUES(${literal(claim)},${literal(company)},${literal(customer)},'active',${literal(claimUser)});
+  INSERT INTO public.customer_invoices(id,company_id,customer_id,status,source_system,partner_invoice_reference)
+  VALUES(${literal(invoice)},${literal(company)},${literal(customer)},'paid','manual',${literal(`synthetic-${invoice}`)});
   INSERT INTO public.metering_values(id,company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
   VALUES(${literal(meter)},${literal(company)},${literal(customer)},${literal(site)},${literal(point)},1.25,'2020-01-01','2020-01-01','2020-01-02');
   INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,customer_id,site_id,metering_point_id,message_received_at,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)

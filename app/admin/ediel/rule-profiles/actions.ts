@@ -1,9 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { compileRuleProfile } from '@/lib/ediel/rulebook/compileRuleProfile'
 import { parseFieldMatrixImport, summarizeFieldMatrixRows } from '@/lib/ediel/rulebook/fieldMatrixImport'
+import { activateRuleProfileVersion, RuleProfileActivationError } from '@/lib/ediel/rulebook/ruleProfileActivation'
+import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 
 function formString(value: FormDataEntryValue | null): string | null {
@@ -151,6 +154,21 @@ export async function importEdielFieldMatrixAction(formData: FormData) {
     throw new Error(`Inga regler kunde importeras. ${parsed.warnings.join(' ')}`)
   }
 
+  // G24: en aktiv version är bunden till sitt kontrollunderlag. Samma versionsnamn får inte
+  // skriva över den, varken reglerna eller statusen.
+  const profileKeys = [...new Set(parsed.rows.map((row) => row.profileKey))]
+  const { data: activeVersions, error: activeVersionError } = await supabaseService
+    .from('ediel_rule_profile_versions')
+    .select('profile_key')
+    .in('profile_key', profileKeys)
+    .eq('version', parsed.version)
+    .eq('status', 'active')
+    .limit(1)
+  if (activeVersionError) throw activeVersionError
+  if ((activeVersions ?? []).length > 0) {
+    redirect('/admin/ediel/rule-profiles?status=error&message=rule_profile_import_version_active')
+  }
+
   const summary = summarizeFieldMatrixRows(parsed.rows)
 
   const { error: importError } = await supabaseService.from('ediel_field_matrix_imports').insert({
@@ -250,68 +268,34 @@ export async function importEdielFieldMatrixAction(formData: FormData) {
   revalidatePath('/admin/ediel/certification')
 }
 
+/** G24: aktivering kräver dokumenterad källa, utgåva, giltighet och kontroll. */
 export async function activateEdielRuleProfileVersionAction(formData: FormData) {
   const context = await requirePlatformAdminAccess()
   const profileKey = formString(formData.get('profileKey'))
   const version = formString(formData.get('version'))
-
   if (!profileKey || !version) throw new Error('Profil och version krävs.')
 
-  const { data: versionRow, error: versionError } = await supabaseService
-    .from('ediel_rule_profile_versions')
-    .select('id, profile_key, version, rules')
-    .eq('profile_key', profileKey)
-    .eq('version', version)
-    .maybeSingle()
-
-  if (versionError) throw versionError
-  if (!versionRow) throw new Error('Regelprofilversionen finns inte.')
-
-  const rules = (versionRow as { rules?: { conflicts?: unknown } }).rules ?? {}
-  const conflicts = Array.isArray(rules.conflicts) ? rules.conflicts : []
-  if (conflicts.length > 0) {
-    throw new Error(`Versionen har canonical conflicts och kan inte aktiveras: ${conflicts.join(' | ')}`)
-  }
-
-  await supabaseService
-    .from('ediel_rule_profile_versions')
-    .update({ status: 'review' })
-    .eq('profile_key', profileKey)
-    .eq('status', 'active')
-
-  const { error: activateError } = await supabaseService
-    .from('ediel_rule_profile_versions')
-    .update({ status: 'active', activated_at: new Date().toISOString() })
-    .eq('id', (versionRow as { id: string }).id)
-
-  if (activateError) throw activateError
-
-  const { error: profileError } = await supabaseService
-    .from('ediel_rule_profiles')
-    .update({
-      active_version: version,
-      is_active: true,
-      updated_by: context.userId,
-      payload: {
-        activeVersion: version,
-        activatedAt: new Date().toISOString(),
-        activatedBy: context.userId,
-        canonicalRulesLocked: true,
-        rules: (versionRow as { rules?: unknown }).rules ?? {},
+  let outcome: string
+  let ok = false
+  try {
+    const field = (name: string) => formString(formData.get(name)) ?? ''
+    const controlledAt = field('controlledAt')
+    const activation = await activateRuleProfileVersion({
+      profileKey, version, actorUserId: context.userId,
+      evidence: {
+        rule: field('evidenceRule'), source: field('evidenceSource'), edition: field('evidenceEdition'),
+        validFrom: field('evidenceValidFrom'), validThrough: field('evidenceValidThrough'), control: field('evidenceControl'),
+        recordedAt: controlledAt ? stockholmDateTimeInputToUtc(controlledAt, formString(formData.get('controlledAtOffset'))) : '',
       },
     })
-    .eq('profile_key', profileKey)
-
-  if (profileError) throw profileError
-
-  await supabaseService.from('ediel_rule_activation_log').insert({
-    profile_key: profileKey,
-    version,
-    action: 'activate',
-    payload: { canonicalRulesLocked: true },
-    created_by: context.userId,
-  }).throwOnError()
+    outcome = activation.result
+    ok = true
+  } catch (error) {
+    outcome = error instanceof RuleProfileActivationError ? error.code : 'rule_profile_activation_failed'
+    if (!(error instanceof RuleProfileActivationError)) console.error('[ediel-rule-profiles] activation failed', error)
+  }
 
   revalidatePath('/admin/ediel/rule-profiles')
   revalidatePath('/admin/ediel/certification')
+  redirect(`/admin/ediel/rule-profiles?status=${ok ? 'ok' : 'error'}&message=${outcome}`)
 }

@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { parseContractEndedBy } from '@/lib/customer-contracts/endedBy'
 
 /**
  * N35: ellagen 9 kap. 23 c § / elmarknadslagen 12 kap. 25 §. The supplier may not terminate a supply
@@ -77,6 +78,12 @@ export async function checkSupplierTermination(input: {
 }): Promise<TerminationInitiatorMetadata> {
   const { eventType, formData } = input
   if (!eventType || !TERMINATION_EVENTS.has(eventType)) return {}
+  // "Vem avslutar avtalet" (endedBy.ts) is the same question. Its supplier answer requires a registered
+  // termination, which was checked when it was registered; a switch is the customer's own act.
+  if (eventType === 'terminated' && parseContractEndedBy(formData.get('ended_by'))) return {}
+  // The registration has its own assessment of the ground (C01/C05). Ours is only saved when staff made
+  // one here; the database refuses an unanswered complaint either way.
+  if (eventType === SUPPLIER_TERMINATION_EVENT && !text(formData, 'complaint_assessment')) return {}
   const chosen = text(formData, 'termination_initiator')
   const supplier = chosen === 'supplier' || eventType === SUPPLIER_TERMINATION_EVENT
   if (!supplier) {
@@ -85,22 +92,16 @@ export async function checkSupplierTermination(input: {
     if (eventType === 'termination_notice_received') return {}
     // The database asks the same question, so the event has to carry the answer.
     if (CUSTOMER_REASONS.has(text(formData, 'termination_reason'))) return { termination_initiator: 'customer' }
-    const { data, error } = await tenantSelect(input.companyId, 'customer_contracts', 'status,termination_reason,termination_notice_date')
-      .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
-    if (error) throw error
-    const contract = data as { status?: string | null; termination_reason?: string | null; termination_notice_date?: string | null } | null
-    if (!contract || !CONCLUDED_STATUSES.has(contract.status ?? '') || contract.termination_notice_date
-      || CUSTOMER_REASONS.has(contract.termination_reason ?? '')) return {}
-    // Nobody has said who terminates. It only matters when something could stop the supplier.
-    if ((await blockers(input)).length === 0) return {}
-    throw new Error(TERMINATION_INITIATOR_REQUIRED_MESSAGE)
+    // Nobody has said who terminates. The database stops it when a complaint or dispute is open.
+    return {}
   }
   return checkSupplierGround(input)
 }
 
 async function checkSupplierGround(input: { companyId: string; customerId: string; contractId: string; formData: FormData; actorUserId: string }): Promise<TerminationInitiatorMetadata> {
   const { formData } = input
-  const ground = text(formData, 'supplier_termination_ground')
+  // The supplier's own termination event states its ground in termination_ground (T26).
+  const ground = text(formData, 'supplier_termination_ground') || text(formData, 'termination_ground')
   let found = await blockers(input)
   const assessment = text(formData, 'complaint_assessment')
   if (found.length > 0 && (assessment === 'unrelated' || assessment === 'improper_purpose')) {

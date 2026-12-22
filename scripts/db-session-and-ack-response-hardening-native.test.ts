@@ -70,13 +70,13 @@ describe('F-DB2 UTILTS transaction-result finalizer response binding',()=>{
   -- Synthetic graph only: unrelated intake/legal-profile triggers are out of scope.
   SET LOCAL session_replication_role = replica;
   INSERT INTO public.companies(id,name,status) VALUES(${literal(company)},'Synthetic finalizer','active'),(${literal(other)},'Synthetic other','active');
-  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family) VALUES
-   (${literal(source)},${literal(company)},'test','inbound','UTILTS'),
-   (${literal(good)},${literal(company)},'test','outbound','APERAK'),
-   (${literal(good2)},${literal(company)},'test','outbound','APERAK'),
-   (${literal(foreign)},${literal(other)},'test','outbound','APERAK'),
-   (${literal(production)},${literal(company)},'production','outbound','APERAK'),
-   (${literal(inbound)},${literal(company)},'test','inbound','APERAK');
+  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,message_code) VALUES
+   (${literal(source)},${literal(company)},'test','inbound','UTILTS','E66'),
+   (${literal(good)},${literal(company)},'test','outbound','APERAK','APERAK'),
+   (${literal(good2)},${literal(company)},'test','outbound','APERAK','APERAK'),
+   (${literal(foreign)},${literal(other)},'test','outbound','APERAK','APERAK'),
+   (${literal(production)},${literal(company)},'production','outbound','APERAK','APERAK'),
+   (${literal(inbound)},${literal(company)},'test','inbound','APERAK','APERAK');
   INSERT INTO public.ediel_ack_transaction_results(company_id,environment,source_message_id,source_transaction_id,
    syntax_result,guide_validation_result,processability_result)
   VALUES(${literal(company)},'test',${literal(source)},'TX-1','positive','positive','positive');

@@ -4,6 +4,7 @@
 // ersatt av samma PGlite-databas.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
@@ -23,6 +24,7 @@ function from(table: string) {
     const where = filters.map(([col, op, value]) => {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
+      if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
       const field = col === 'details->>supplyPeriodId' ? "details->>'supplyPeriodId'" : col
       params.push(value); return `${field} = $${params.length}`
     }).join(' AND ')
@@ -47,6 +49,7 @@ function from(table: string) {
     insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
+    gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },
@@ -93,6 +96,7 @@ beforeAll(async () => {
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+    ${DISCONNECTION_FRESHNESS_TABLES_SQL}
     CREATE TABLE public.customer_operation_tasks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, site_id uuid,
       metering_point_id uuid, task_type text NOT NULL, status text NOT NULL DEFAULT 'open', title text NOT NULL DEFAULT 't', description text, due_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}');
@@ -119,6 +123,10 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
   await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
   await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
@@ -169,34 +177,44 @@ describe('hävning: socialnämnden före avbrott', () => {
   }
 
   it('håller konsumentärendet tills avtal, mätpunkt och rätt uppmaning kan styrkas', async () => {
-    expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad', 'avbrottsprovning_saknas'] })
     const record = await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-1', paymentDemandSentOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avvaktan' }, actorUserId: actor })
-    expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott', 'avbrottsprovning_saknas'] })
     await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE id = $1`, [record])
-    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker'] }
+    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker', 'avbrottsprovning_saknas'] }
     expect(await mandate()).toEqual(mismatch)
     for (const [k, m] of [[id(60), point], [contract, id(61)]]) {
       await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [k, m, record])
       expect(await mandate()).toEqual(mismatch)
     }
     await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [contract, point, record])
-    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt', 'avbrottsprovning_saknas'] })
     await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-02',
       contractId: contract, meteringPointId: point,
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-2', paymentDemandSentOn: '2027-02-02', protectedCustomer: false, chosenMeasure: 'avbrott' }, actorUserId: actor })
-    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser'] })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser', 'avbrottsprovning_saknas'] })
   })
 
-  it('bevarar företagsmandatet men godtar inte ett annat bolags företagskund', async () => {
-    expect(await mandate(biz)).toMatchObject({ status: 'authorized', companyId: A, customerId: biz })
+  it('företagskund: bara C01/C05-prövningen gäller; annat bolags företagskund godtas inte', async () => {
+    // C01/C05 gäller varje elanvändare; socialnämnden bara konsumenter.
+    expect(await mandate(biz)).toEqual({ status: 'held', missing: ['avbrottsprovning_saknas'] })
+    await db().query(`INSERT INTO customer_disconnection_reviews (company_id, customer_id, contract_id, metering_point_id, matter,
+      action_on, assessed_on, source, applicable_law_reviewed, complaint, resolution, decision, created_by)
+      VALUES ($1,$2,$3,$4,'F1','2026-10-16',(now() AT TIME ZONE 'Europe/Stockholm')::date,'register R1',true,'none','none','proceed',$5)`,
+      [A, biz, contract, point, actor])
+    try {
+      expect(await mandate(biz)).toMatchObject({ status: 'authorized', companyId: A, customerId: biz })
+    } finally {
+      await db().query('DELETE FROM customer_disconnection_reviews WHERE customer_id=$1', [biz])
+    }
     await db().query("UPDATE customers SET customer_type='business' WHERE id=$1", [custB])
     try {
-      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad', 'avbrottsprovning_saknas'] })
     } finally {
       await db().query("UPDATE customers SET customer_type='private' WHERE id=$1", [custB])
     }
-  })
+  }, 30_000)
 })
 
 describe('preliminär fakturering', () => {

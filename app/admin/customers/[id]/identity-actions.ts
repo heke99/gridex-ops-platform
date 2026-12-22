@@ -1,5 +1,6 @@
 "use server";
 
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from "@/lib/customers/protectedIdentity"
 import { revalidatePath } from "next/cache"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
@@ -29,7 +30,12 @@ async function resolveCustomerCompany(actorUserId: string, customerId: string, e
   if (expectedCompanyId && expectedCompanyId !== customerCompanyId) {
     throw new CustomerActionError("tenant_mismatch", "Kunden tillhör en annan organisation än den du arbetar i. Ladda om sidan.")
   }
-  return assertUserCanOperateCompany(actorUserId, customerCompanyId)
+  const companyId = await assertUserCanOperateCompany(actorUserId, customerCompanyId)
+  // R19. The answer shows part of the customer's e-mail address.
+  if (await protectedCustomerAccess({ companyId, actorUserId, customerId }) === "denied") {
+    throw new CustomerActionError("customer_restricted", RESTRICTED_CUSTOMER_MESSAGE)
+  }
+  return companyId
 }
 
 function toActionError(error: unknown): never {

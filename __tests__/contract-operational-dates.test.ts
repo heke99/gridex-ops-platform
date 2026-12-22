@@ -38,8 +38,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
   rpc: async (name: string, params: Record<string, unknown>) => {
     if (name === 'gridex_manual_invoice_lines_for_pricing_v1') return { data: [], error: null }
-    // G2-UPPSAGNING-2027: en uppsägning från 2027 skapar anmälningsuppgiften (egen svit).
-    if (name === 'gridex_record_termination_grid_notice_task_v1') {
+    // G2-UPPSAGNING-2027: kundens uppsägning får aldrig nå anmälningsvägarna (J03; egen svit).
+    if (name === 'gridex_record_termination_grid_notice_task_v1' || name === 'gridex_record_supplier_termination_withdrawal_v1') {
       pricingFixture.tasks.push({ ...params })
       return { data: 'created', error: null }
     }
@@ -274,25 +274,24 @@ describe('actual notice application port with a scoped query and mocked RPC boun
     } as CustomerContractRow)).toMatchObject({ noticeEffectiveEndDate: expectedEnd, effectiveEndDate: expectedEnd })
   })
 
+  // J03/T26 (R44.3 R10): en kunds uppsägning och ett avslut eller en slutdag är inte
+  // leverantörens uppsägning i en uttagspunkt och startar ingen anmälan till systemansvarig.
   it.each([
-    ['2026-12-31T22:59:59Z', '2026-12-31T23:00:01Z', '2027-01-01T22:59:59.999Z'],
-    ['2027-01-03T08:00:00Z', '2027-01-31T22:59:59Z', '2027-01-31T22:59:59.999Z'],
-    ['2027-02-28T08:00:00Z', '2027-01-31T23:00:01Z', '2027-02-01T22:59:59.999Z'],
-  ])('keeps the OPS registration deadline for notice %s registered at %s', async (value, registered, due) => {
+    ['2026-12-31T22:59:59Z', '2026-12-31T23:00:01Z'],
+    ['2027-01-03T08:00:00Z', '2027-01-31T22:59:59Z'],
+    ['2027-02-28T08:00:00Z', '2027-01-31T23:00:01Z'],
+  ])('starts no grid notice for a customer notice %s registered at %s', async (value, registered) => {
     pricingFixture.registeredAt = registered
     await notice('unit-company', value)
-    expect(pricingFixture.tasks).toEqual([expect.objectContaining({
-      p_company_id: 'unit-company', p_customer_contract_id: 'unit-contract',
-      p_source_event: 'termination_notice_received', p_registered_at: registered, p_due_at: due,
-    })])
+    expect(pricingFixture.noticeCommands).toHaveLength(1)
+    expect(pricingFixture.tasks).toEqual([])
   })
 
-  it.each(['2027-01-02', '2027-02-28'])('keeps termination registration independent of end date %s', async happenedAt => {
+  it.each(['2027-01-02', '2027-02-28'])('starts no grid notice for an end date alone %s', async happenedAt => {
     await addCustomerContractEvent({ companyId: 'unit-company', customerContractId: 'unit-contract',
       customerId: 'unit-customer', eventType: 'terminated', happenedAt, actorUserId: 'unit-actor' })
-    expect(pricingFixture.tasks).toEqual([expect.objectContaining({
-      p_registered_at: '2027-02-05T05:00:00Z', p_due_at: '2027-02-05T22:59:59.999Z',
-    })])
+    expect(pricingFixture.noticeCommands).toEqual([expect.objectContaining({ p_event_type: 'terminated' })])
+    expect(pricingFixture.tasks).toEqual([])
   })
 
   it('keeps the explicit stored end while deriving the notice date independently', async () => {

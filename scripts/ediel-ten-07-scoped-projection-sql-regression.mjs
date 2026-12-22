@@ -12,6 +12,15 @@ const marker = " console.log('Projection provenance SQL:"
 assert.equal(base.split(marker).length, 2)
 const extension = String.raw`
  await db.exec(readFileSync(new URL('../supabase/migrations/20261001035402_ediel_beneficiary_receipt_read_before_write_replay.sql',import.meta.url),'utf8'))
+ // G03 (20261221300000): the final filtered_v2 body also fences reads after the
+ // Z15 permission end day boundary. Install that column, the committed helper and
+ // the forward migration so the consumer below is the final committed body.
+ await db.exec('ALTER TABLE public.metering_permission_sites ADD COLUMN IF NOT EXISTS permission_end_at timestamptz')
+ const helperSchema=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
+ const helperStart=helperSchema.indexOf('CREATE FUNCTION public.gridex_stockholm_next_day_boundary_v1(')
+ assert.ok(helperStart>=0)
+ await db.exec(helperSchema.slice(helperStart,helperSchema.indexOf('$$;',helperSchema.indexOf('AS $$',helperStart)+5)+3))
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261221300000_ediel_g03_permission_end_read_fence.sql',import.meta.url),'utf8'))
  // Use the final committed graph lock too. Its extra permission-override table
  // is an empty finite schema port; the existing actor-permission function is
  // still explicitly substituted by the parent fixture, not native RBAC.

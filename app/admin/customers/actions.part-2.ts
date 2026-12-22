@@ -6,6 +6,7 @@ import { resolveIntakeOptionalFeeLines } from "@/lib/customers/intakeOptionalFee
 import { supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType"
 import type { CustomerIntakeDecision } from "@/lib/customer-operations/customerIntakeOrchestrator"
 import { offerNoticeDays } from "@/lib/contracts/offerNotice";
+import { protectedCustomerAccess, protectedCustomerIds } from "@/lib/customers/protectedIdentity";
 import { catalogPricesOverridden, validateContractPricing } from "@/lib/customer-contracts/pricingValidation"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -429,7 +430,7 @@ export async function findMatchingCustomersByColumn(params: {
   try {
     let query = supabaseService
       .from("customers")
-      .select("id, customer_number, full_name, company_name, email, phone")
+      .select("id, customer_number")
       .eq("company_id", params.companyId)
       .limit(5);
 
@@ -450,7 +451,7 @@ export async function findMatchingCustomersByColumn(params: {
       severity: params.severity,
       customerId: typeof row.id === "string" ? row.id : null,
       matchType: params.column,
-      message: `${params.label} matchar kund ${String(row.customer_number ?? row.full_name ?? row.company_name ?? row.email ?? row.id)} i detta bolag.`,
+      message: `${params.label} matchar kund ${String(row.customer_number ?? row.id)} i detta bolag.`,
     }));
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
@@ -598,7 +599,7 @@ export async function findIntakeIdentityDuplicateMatches(
       orgNumber: params.orgNumber,
       email: params.email,
       phone: params.phone,
-      select: "id, customer_number, full_name, company_name, email, phone",
+      select: "id, customer_number",
     });
 
     return decision.candidates.map((candidate) => {
@@ -609,13 +610,34 @@ export async function findIntakeIdentityDuplicateMatches(
         severity: presentation.severity,
         customerId: typeof row.id === "string" ? row.id : null,
         matchType: presentation.matchType,
-        message: `${presentation.label} matchar kund ${String(row.customer_number ?? row.full_name ?? row.company_name ?? row.email ?? row.id)} i detta bolag.`,
+        message: `${presentation.label} matchar kund ${String(row.customer_number ?? row.id)} i detta bolag.`,
       } satisfies IntakeDuplicateMatch;
     });
   } catch (error) {
     if (databaseObjectMissing(error)) return [];
     throw error;
   }
+}
+
+/** Says nothing about why: neither that the person is a customer nor that the customer is protected. */
+export const INTAKE_FOR_AUTHORISED_HANDLER = "Kundintaget kan inte slutföras här. Lämna ärendet till en behörig handläggare.";
+
+/**
+ * R19. A name, e-mail or phone number must not tell staff that a protected customer exists.
+ * A number or facility that belongs to one stops the intake with a neutral text. The stop is
+ * logged on the customer's register row, where the person with the permission takes it over.
+ */
+async function withoutProtectedCustomers(params: CreateCustomerGraphParams, matches: IntakeDuplicateMatch[]): Promise<IntakeDuplicateMatch[]> {
+  if (!matches.some((match) => match.customerId)) return matches;
+  const hidden = await protectedCustomerIds(params.companyId);
+  const own = matches.filter((match) => match.customerId && hidden.has(match.customerId));
+  if (own.length === 0) return matches;
+  const stopping = own.find((match) => match.severity === "critical");
+  if (!stopping?.customerId) return matches.filter((match) => !own.includes(match));
+  const access = await protectedCustomerAccess({ companyId: params.companyId, actorUserId: params.actorUserId,
+    customerId: stopping.customerId, subject: "intake" });
+  if (access === "denied") throw new IntakeValidationError(INTAKE_FOR_AUTHORISED_HANDLER, {});
+  return matches;
 }
 
 export async function findIntakeDuplicateMatches(
@@ -650,12 +672,12 @@ export async function findIntakeDuplicateMatches(
     meterPointId: params.meterPointId,
   });
 
-  const matches = [
+  const matches = await withoutProtectedCustomers(params, [
     ...personOrOrgMatches.flat(),
     ...nameMatches,
     ...siteMatches,
     ...pointMatches,
-  ];
+  ]);
 
   const unique = new Map<string, IntakeDuplicateMatch>();
   for (const match of matches) {

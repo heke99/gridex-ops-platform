@@ -100,7 +100,7 @@ const company='00000000-0000-4000-8000-0000000002a0',customer='00000000-0000-400
  await db.query('INSERT INTO public.companies(id,name)VALUES($1,\'Synthetic tenant\')',[company]);
  await db.query("INSERT INTO public.customers(id,company_id,status,full_name,personal_number,customer_number,metadata)VALUES($1,$2,'active','Old name','199001011234','C-001','{\"crm\":\"kept\"}')",[customer,company]);
  await db.query("INSERT INTO public.customer_sites(id,company_id,customer_id,facility_id,status,street)VALUES($1,$2,$3,'735999999999999911','active','Old street')",[site,company,customer]);
- await db.query("INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,status)VALUES($1,$2,$3,$4,'735999999999999911','active')",[point,company,customer,site]);
+ await db.query("INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,metering_point_id,status)VALUES($1,$2,$3,$4,'735999999999999911','735999999999999911','active')",[point,company,customer,site]);
  const row=async (table: 'customers' | 'customer_sites' | 'metering_points'): Promise<Row> =>(await db.query<{ row: Row }>('SELECT to_jsonb(t) row FROM public.'+table+' t WHERE id=$1',[{customers:customer,customer_sites:site,metering_points:point}[table]])).rows[0].row;
  const snapshots=async()=>({customer:await row('customers'),site:await row('customer_sites'),metering_point:await row('metering_points')});
  const basis=async(companyId=company,customerId: string|null=customer,siteId: string|null=site,pointId: string|null=point): Promise<Snapshot> => {

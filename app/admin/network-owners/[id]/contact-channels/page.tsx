@@ -9,6 +9,8 @@ import {
   toggleGridOwnerContactChannelAction,
   upsertGridOwnerContactChannelAction,
 } from './actions'
+import { approveTerminationNoticeChannelAction, revokeTerminationNoticeChannelAction } from './terminationNoticeChannelActions'
+import type { TerminationNoticeChannel } from '@/lib/customer-contracts/terminationGridNotice'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +39,12 @@ const CHANNEL_TYPES: Array<{ value: string; label: string }> = [
   { value: 'power_of_attorney', label: 'Fullmakt' },
   { value: 'ai_list', label: 'AI-lista' },
   { value: 'escalation', label: 'Eskalering' },
+]
+
+const NOTICE_CHANNEL_TYPES: Array<{ value: string; label: string }> = [
+  { value: 'email', label: 'E-post' },
+  { value: 'portal', label: 'Portal' },
+  { value: 'other', label: 'Annan kanal' },
 ]
 
 function channelLabel(value: string): string {
@@ -68,6 +76,14 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
     .order('channel_type', { ascending: true })
 
   const channels = (data ?? []) as ContactChannelRow[]
+  // T26: godkända alternativa kanaler för anmälan av leverantörens uppsägning (plattformsadmin läser via RLS).
+  const noticeRead = await supabase
+    .from('grid_owner_termination_notice_channels')
+    .select('id,grid_owner_id,channel_type,address,evidence_reference,approved_by,approved_at,revoked_by,revoked_at')
+    .eq('grid_owner_id', id)
+    .order('approved_at', { ascending: false })
+    .limit(100)
+  const noticeChannels = (noticeRead.data ?? []) as TerminationNoticeChannel[]
   const platformDefaults = channels.filter((row) => !row.company_id)
   const tenantOverrides = channels.filter((row) => row.company_id)
 
@@ -140,6 +156,62 @@ export default async function GridOwnerContactChannelsPage({ params, searchParam
               </table>
             </div>
           )}
+        </section>
+
+        <section aria-labelledby="t26-kanaler" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h3 id="t26-kanaler" className="text-base font-bold text-slate-950">Godkända kanaler för anmälan av uppsägning (utöver Ediel)</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            Ediel är standardkanal när leverantören anmäler en uppsägning till systemansvarig. Godkänn en annan kanal här först när
+            nätägaren uttryckligen har godkänt den, och ange var beviset finns. Kanalen gäller bara den här nätägaren och bara
+            anmälningar som görs efter godkännandet. Ett internt köbesked kan aldrig godkännas.
+          </p>
+          {noticeRead.error ? (
+            <p role="alert" className="mt-3 text-sm text-red-800">Godkännandena kunde inte läsas.</p>
+          ) : noticeChannels.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-600">Ingen annan kanal än Ediel är godkänd.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-100 text-sm">
+              {noticeChannels.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <span>
+                    <strong>{NOTICE_CHANNEL_TYPES.find((entry) => entry.value === row.channel_type)?.label ?? row.channel_type}:</strong>{' '}
+                    {row.address} · bevis {row.evidence_reference} · godkänd {formatDate(row.approved_at)}
+                    {row.revoked_at ? ` · återkallad ${formatDate(row.revoked_at)}` : ''}
+                  </span>
+                  {row.revoked_at ? null : (
+                    <form action={revokeTerminationNoticeChannelAction}>
+                      <input type="hidden" name="grid_owner_id" value={id} />
+                      <input type="hidden" name="channel_id" value={row.id} />
+                      <button className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50">Återkalla</button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <form action={approveTerminationNoticeChannelAction} className="mt-4 grid gap-3 md:grid-cols-2">
+            <input type="hidden" name="grid_owner_id" value={id} />
+            <label className="text-sm font-semibold text-slate-800">
+              Kanaltyp
+              <select name="channel_type" required defaultValue="email" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                {NOTICE_CHANNEL_TYPES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+              </select>
+            </label>
+            <label className="text-sm font-semibold text-slate-800">
+              Adress eller identifierare
+              <input name="address" required maxLength={320} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </label>
+            <label className="text-sm font-semibold text-slate-800 md:col-span-2">
+              Bevisreferens för nätägarens godkännande
+              <input name="evidence_reference" required maxLength={500} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </label>
+            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 md:col-span-2">
+              <input type="checkbox" name="confirmed" required /> Nätägaren har uttryckligen godkänt kanalen för anmälan av uppsägning
+            </label>
+            <div className="md:col-span-2">
+              <button className="rounded-2xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800">Godkänn kanal</button>
+            </div>
+          </form>
         </section>
 
         <section className="rounded-3xl border border-sky-200 bg-sky-50/60 p-4 text-sm text-sky-900 shadow-sm">

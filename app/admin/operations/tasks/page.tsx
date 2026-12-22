@@ -22,6 +22,8 @@ import {
  updateOperationTaskStatusFromAdminAction,
 } from '@/app/admin/operations/actions'
 import { isTaskLikelyResolved } from '@/lib/operations/taskResolution'
+import { needsUnderlayCorrectionDecision, UNDERLAY_DECISION_MESSAGES } from '@/lib/billing/underlayCorrectionTask'
+import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import type {
  CustomerSiteRow,
  MeteringPointRow,
@@ -40,6 +42,7 @@ type TasksPageProps = {
  status?: string
  priority?: string
  q?: string
+ decision?: string
  }>
 }
 
@@ -54,6 +57,11 @@ function taskTypeLabel(value: string): string {
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura', manual_invoice_line_left: 'Manuell avgift utan faktura', customer_refund: 'Återbetalning till kund', invoice_payment_check: 'Kontrollera kundens betalning', invoice_payment_reversed: 'Rättad betalning', invoice_correction_manual: 'Kreditera eller rätta faktura', contract_metering_point: 'Mätpunkt för signerat avtal',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas', supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande',
+   ediel_response_risk: 'Hotad svarstid i Ediel',
+   billing_underlay_correction_review: 'Rättad mätuppgift för fakturaunderlag',
+   last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
+   last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
+   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
  }
  return labels[value] ?? 'Uppgift att följa upp'
 }
@@ -70,6 +78,20 @@ function LastDay({ task }: { task: CustomerOperationTaskRow }) {
  if (!day) return null
  const passed = day < stockholmDateForInstant(new Date().toISOString())
  return <p className={`mt-1 text-sm font-semibold ${passed ? 'text-red-700' : 'text-slate-900'}`}>{label}: {day}{passed ? ' (har passerat)' : ''}</p>
+}
+
+/** R-ALLM-X-063: vem uppgiften är tilldelad, svarsfristen och vägen till meddelandet. */
+function ResponseRiskNote({ task, userId }: { task: CustomerOperationTaskRow; userId: string }) {
+ if (task.task_type !== 'ediel_response_risk') return null
+ const metadata = task.metadata && typeof task.metadata === 'object' ? task.metadata as Record<string, unknown> : {}
+ const messageId = typeof metadata.edielMessageId === 'string' ? metadata.edielMessageId : null
+ const environment = metadata.environment === 'production' ? 'production' : 'test'
+ return (
+ <p className="mt-2 text-xs font-semibold text-slate-900">
+ {task.assigned_to === userId ? 'Tilldelad dig.' : task.assigned_to ? 'Tilldelad en annan användare.' : 'Ingen ansvarig är registrerad.'}
+ {messageId ? <>{' '}<Link href={`/admin/ediel/process-watches?environment=${environment}&sourceId=${encodeURIComponent(messageId)}`} className="underline focus-visible:outline">Öppna bevakningen</Link></> : null}
+ </p>
+ )
 }
 
 function statusStyle(status: string): string {
@@ -103,6 +125,22 @@ function priorityStyle(priority: string): string {
 /** The task closes through the decision on the contract, never by hand. */
 const waitsForWithdrawalDecision = (task: { task_type: string; status: string }) =>
   task.task_type === WITHDRAWAL_FOLLOWUP_TASK_TYPE && !['done', 'cancelled'].includes(task.status)
+
+// Uppgifter om sistahandsleverans avslutas i ärendet, där steget och underlaget registreras.
+function lastResortCaseId(task: CustomerOperationTaskRow): string | null {
+ const id = task.task_type.startsWith('last_resort_') ? task.metadata?.lastResortCaseId : null
+ return typeof id === 'string' ? id : null
+}
+
+function LastResortCaseLink({ id }: { id: string | null }) {
+ return <Link href={`/admin/ediel/last-resort/${id}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna ärendet</Link>
+}
+
+function LastResortNoticeLink({ task }: { task: CustomerOperationTaskRow }) {
+ const id = task.task_type === 'last_resort_notice' && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
+ if (typeof id !== 'string') return null
+ return <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Registrera ärende</Link>
+}
 
 function ActionButton({
  taskId,
@@ -217,6 +255,10 @@ export default async function AdminOperationsTasksPage({
 
  const selectedCompany = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true })
  const canEditTasks = await canPresentAdminAction(['masterdata.write'])
+ const decisionCode = resolvedSearchParams.decision ?? ''
+ const decisionMessage = Object.hasOwn(UNDERLAY_DECISION_MESSAGES, decisionCode) ? UNDERLAY_DECISION_MESSAGES[decisionCode] : null
+ const decisionSaved = decisionCode === 'invoice_stands' || decisionCode === 'credited'
+ const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
  let writableCompanyIds = new Set<string>()
  if (canEditTasks && tenantScope.isPlatformAdmin) {
    writableCompanyIds = await readWritableCompanyIds(supabase, [selectedCompany.companyId, ...tasks.map(task => task.company_id)])
@@ -261,6 +303,7 @@ export default async function AdminOperationsTasksPage({
  const openTasks = tasks.filter((task) =>
  ['open', 'in_progress', 'blocked'].includes(task.status)
  )
+ const ownResponseRisks = openTasks.filter((task) => task.task_type === 'ediel_response_risk' && task.assigned_to === context.userId)
  const blockedTasks = tasks.filter((task) => task.status === 'blocked')
  const criticalTasks = tasks.filter((task) => task.priority === 'critical')
  const likelyResolvedTasks = openTasks.filter((task) =>
@@ -319,6 +362,16 @@ export default async function AdminOperationsTasksPage({
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ {decisionMessage ? (
+ <p role={decisionSaved ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${decisionSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>
+ {decisionMessage}
+ </p>
+ ) : null}
+ {ownResponseRisks.length > 0 ? (
+ <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-950">
+ {ownResponseRisks.length === 1 ? 'Ett Ediel-svar är tilldelat dig och svarstiden hotas.' : `${ownResponseRisks.length} Ediel-svar är tilldelade dig och svarstiden hotas.`}
+ </section>
+ ) : null}
  <section className="grid gap-4 xl:grid-cols-4">
  <KpiCard
  label="Öppna uppgifter"
@@ -447,6 +500,7 @@ export default async function AdminOperationsTasksPage({
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <LastDay task={task} />
+ <ResponseRiskNote task={task} userId={context.userId} />
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
  <div>Kund: <CustomerName id={task.customer_id} /></div>
@@ -472,12 +526,14 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
+ <LastResortNoticeLink task={task} />
  {waitsForWithdrawalDecision(task) ? (
  <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
- ) : task.status !== 'done' ? (
+ ) : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
  </div>
  )
  })}
@@ -635,6 +691,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-2 text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <ResponseRiskNote task={task} userId={context.userId} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}
  </td>
 
@@ -660,7 +717,7 @@ export default async function AdminOperationsTasksPage({
  </td>
 
  <td className="px-6 py-4">
- {canReadCustomer ? <Link
+ {!task.customer_id ? <span className="text-xs text-slate-600">Ingen kund</span> : canReadCustomer ? <Link
  href={task.task_type === 'customer_refund' ? customerRefundsPath(task.customer_id) : task.task_type === 'invoice_payment_check' ? customerInvoicesPath(task.customer_id) : `/admin/customers/${task.customer_id}`}
  className="text-sm font-medium text-slate-700 underline-offset-4 hover:underline "
  >
@@ -702,9 +759,10 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
+ <LastResortNoticeLink task={task} />
  {waitsForWithdrawalDecision(task) ? (
  <Link href={withdrawalDecisionHref(task.customer_id)} className="text-sm font-semibold text-slate-900 underline">Besluta om ångern på avtalet</Link>
- ) : task.status !== 'done' ? (
+ ) : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done"
@@ -712,6 +770,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  </div></details> : <span className="text-xs text-slate-600">Läsbehörighet</span>}
+ <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} />
  </td>
  </tr>
  )

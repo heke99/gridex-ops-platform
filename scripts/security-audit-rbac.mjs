@@ -181,6 +181,12 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires
+  //    requirePlatformAdminActionAccess, every other action requireAdminActionAccess with the
+  //    energy sharing permission. The company comes from the session (requireOperationalCompanyId)
+  //    and must equal the access company. The service client only calls gridex_ediel_smode_* RPCs
+  //    with that company and actor, and each function checks the actor again.
+  "app/admin/ediel/energy-sharing/s-mode-actions.ts",
   // Reviewed 2026-12-08 (step-3 train PR #1354):
   //  - ediel/ombud page + actions: requirePlatformAdminAccess / requirePlatformAdminActionAccess
   //    before any service read or audit insert; reads filter by the chosen company_id, writes go

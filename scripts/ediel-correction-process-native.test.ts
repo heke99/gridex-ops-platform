@@ -11,8 +11,8 @@ import {literal,sql,seed} from './helpers/correctionContextNative'
 
 it('a rolled-back process deletion leaves the producer and immutable facts unchanged',async()=>{
  const f=await seed(),taskId=randomUUID()
- sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status)
-  VALUES(${literal(taskId)},${literal(f.companyId)},'follow_up','Rollback process task','open');`)
+ sql(`INSERT INTO public.customer_operation_tasks(id,company_id,task_type,title,status,metadata)
+  VALUES(${literal(taskId)},${literal(f.companyId)},'route_follow_up','Rollback process task','open','{"source":"routeDecisionEngine"}');`)
  expect(()=>sql(`BEGIN; DELETE FROM public.customer_operation_tasks WHERE id=${literal(taskId)};
   SELECT to_jsonb(1/0); COMMIT;`)).toThrow()
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE id=${literal(taskId)}`)).toBe(1)
@@ -120,8 +120,8 @@ it.each([false,true])('the actual invoice-test archive retains committed contrac
   VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Archive',${literal(`synthetic-${customerId}@example.invalid`)},'invoice_test_center',true,${literal(marker)}::jsonb);
   INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,facility_id,is_test_data,metadata)
   VALUES(${literal(siteId)},${literal(companyId)},${literal(customerId)},'Archive site','735123456789012345',true,${literal(marker)}::jsonb);
-  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,is_test_data,metadata)
-  VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},'735123456789012345',true,${literal(marker)}::jsonb);
+  INSERT INTO public.metering_points(id,company_id,customer_id,site_id,meter_point_id,is_test_data,metadata,metering_point_id)
+  VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},'735123456789012345',true,${literal(marker)}::jsonb,'735123456789012345');
   INSERT INTO public.customer_contracts(id,company_id,customer_id,site_id,metering_point_id,
    contract_offer_id,status,metadata,created_by,contract_publication_version_id,
    contract_product_id,contract_product_version_id,price_plan_id,price_plan_version_id,

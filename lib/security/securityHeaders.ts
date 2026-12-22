@@ -181,6 +181,8 @@ export function apiSecurityHeaders() {
 export const API_ROUTE_HEADER_OVERRIDES = [
   // app/api/admin/mail-review/[id]/attachments/[part]/route.ts
   '/api/admin/mail-review/:id/attachments/:part',
+  // app/api/admin/assigned-mail-documents/[decisionId]/route.ts
+  '/api/admin/assigned-mail-documents/:decisionId',
   // app/api/internal/contracts/[contractId]/price-addenda/[documentId]/review/route.ts
   '/api/internal/contracts/:contractId/price-addenda/:documentId/review',
   // app/api/v1/staff/cases/[reference]/attachments/[attachmentReference]/file/route.ts (lib/staff-api/caseHandlers.ts)

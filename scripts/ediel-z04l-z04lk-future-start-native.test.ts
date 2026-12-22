@@ -211,7 +211,7 @@ async function prospective(name:string,subtype:Subtype,startDay:string,expireBef
   f.originalSeal=originalSeal(f);fixtures.push(f)
   expect((await supabaseService.auth.admin.updateUserById(f.actorUserId,{password,email_confirm:true})).error).toBeNull()
   const config=assertEdielSmtpReadiness(),route=randomUUID(),profile=randomUUID()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email) VALUES(${literal(route)},${literal(f.companyId)},'Synthetic Z04 future ACK','ediel_ack','bilateral_test',true,'recipient@example.invalid');
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,target_system,is_active,target_email) VALUES(${literal(route)},${literal(f.companyId)},'Synthetic Z04 future ACK','ediel_ack','bilateral_test','ediel',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
     VALUES(${literal(profile)},${literal(f.companyId)},${literal(route)},'Synthetic Z04 future ACK','test','edifact','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',${literal(config.from)},${literal(config.host)},${config.port});`)
   evidence.originals.push({name,subtype,companyId:f.companyId,originalId:original.id,originalHash:digest(original.raw_payload!),

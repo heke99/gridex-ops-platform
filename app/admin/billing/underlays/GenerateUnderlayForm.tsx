@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { saveUnderlayIntent, type UnderlayClientScope } from '@/lib/billing/underlayGenerationClient'
-import { hasPendingUnderlayHistoryQualification, parseUnderlayGenerationResult } from '@/lib/billing/underlayGenerationResult'
+import { hasPendingUnderlayHistoryQualification, heldUnderlayPoints, parseUnderlayGenerationResult } from '@/lib/billing/underlayGenerationResult'
 
 type Props = Omit<UnderlayClientScope, 'billingMonth'> & { initialMonth: string }
 type Saved = { key: string; data: ReturnType<typeof parseUnderlayGenerationResult> }
@@ -107,6 +107,11 @@ export default function GenerateUnderlayForm({ companyId, actorUserId, initialMo
               Mätvärdeshistorik behöver kontrolleras för {historyNeeds} {historyNeeds === 1 ? 'post' : 'poster'}.
               {' '}Kontrollera period, driftmiljö och aktuellt VH-uppdrag före beställning.
             </p>
+          ) : null}
+          {heldUnderlayPoints(saved.data.results).length ? (
+            <ul className="space-y-1 text-amber-900">
+              {heldUnderlayPoints(saved.data.results).map(point => <li key={point.meteringPointId}>Mätpunkt {point.meteringPointId}: {point.text}</li>)}
+            </ul>
           ) : null}
           {saved.data.results.some(row => row.underlayId) ? (
             <ul className="space-y-1">

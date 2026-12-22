@@ -43,6 +43,8 @@ vi.mock('@/lib/tenant/entityGuards', () => ({
 }))
 vi.mock('@/lib/customer-contracts/db', () => ({
   getCustomerContractById: async () => io.contract,
+  // The supplier's termination is registered before the contract is closed (C01/C05).
+  hasSupplierTerminationWithdrawal: async () => true,
   addCustomerContractEvent: async (e: Row) => insertEvent(String(e.eventType), (e.metadata ?? {}) as Row),
   updateSealedCustomerContractLifecycle: async (input: Row) => ({ ...io.contract, ...(input.status ? { status: input.status } : {}) }),
   updateCustomerContract: async () => { throw Error('not used') }, createCustomerContract: async () => { throw Error('not used') }, getContractOfferById: async () => null,
@@ -115,7 +117,7 @@ describe('the supplier may not terminate while a complaint or dispute is open', 
     await expect(logContractEventAction(event(supplier))).rejects.toThrow(/obesvarat klagomål/)
     await message(id, 'support_staff_reply', '2026-12-05T10:00:00Z')
     await logContractEventAction(event(supplier))
-    expect(await events()).toEqual([{ event_type: 'terminated', metadata: supplier }])
+    expect(await events()).toEqual([{ event_type: 'terminated', metadata: { ...supplier, ended_by: 'supplier' } }])
   })
 
   it('a dispute blocks even when answered, until the case is closed', async () => {
@@ -137,12 +139,13 @@ describe('the supplier may not terminate while a complaint or dispute is open', 
     expect(await events()).toHaveLength(1)
   })
 
-  it('asks who terminates only when something could stop the supplier', async () => {
-    await logContractEventAction(event({ termination_reason: 'other' }))
-    expect(await events()).toEqual([{ event_type: 'terminated', metadata: {} }])
+  it('always asks who ends the contract, and takes one answer', async () => {
+    await expect(logContractEventAction(event({ termination_reason: 'other' }))).rejects.toThrow(/Ange vem som avslutar avtalet/)
     await openCase()
-    await expect(logContractEventAction(event({}))).rejects.toThrow(/Ange vem som säger upp avtalet/)
-    expect(await events()).toHaveLength(1)
+    await expect(logContractEventAction(event({}))).rejects.toThrow(/Ange vem som avslutar avtalet/)
+    expect(await events()).toEqual([])
+    await logContractEventAction(event({ ended_by: 'switch' }))
+    expect(await events()).toEqual([{ event_type: 'terminated', metadata: { ended_by: 'switch' } }])
   })
 
   it('a reasoned assessment releases that case for this contract, is audited, and is void after a new customer message', async () => {

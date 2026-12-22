@@ -38,11 +38,13 @@ function Input({
   label,
   defaultValue,
   type = "text",
+  required = false,
 }: {
   name: string;
   label: string;
   defaultValue?: string | null;
   type?: string;
+  required?: boolean;
 }) {
   return (
     <label className="grid gap-2">
@@ -51,6 +53,7 @@ function Input({
         name={name}
         type={type}
         defaultValue={defaultValue ?? ""}
+        required={required}
         className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
       />
     </label>
@@ -78,9 +81,9 @@ export default function MeteringPointForm({
             {isEditing ? "Redigera mätpunkt" : "Ny mätpunkt"}
           </h2>
           <p className="mt-1 text-sm text-slate-700 ">
-            Koppla mätpunkt till anläggning. Mätpunkts-/anläggnings-ID kan
-            kompletteras senare, men Ediel blockeras tills nätägare och
-            nödvändiga ID:n finns.
+            Koppla mätpunkt till anläggning. Mätpunkts-ID krävs för att spara
+            mätpunkten; Ediel blockeras tills nätägare och övriga nödvändiga
+            ID:n finns.
           </p>
         </div>
 
@@ -118,8 +121,9 @@ export default function MeteringPointForm({
 
         <Input
           name="meter_point_id"
-          label="Mätpunkts-ID (valfritt vid kundintag)"
+          label="Mätpunkts-ID"
           defaultValue={meteringPoint?.meter_point_id}
+          required
         />
 
         <Input

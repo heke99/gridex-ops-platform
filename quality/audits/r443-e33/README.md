@@ -1,5 +1,7 @@
 # E33 – underlag för databasproducenten
 
+> **Ersatt 21 december 2026.** Spärren är införd som framåtmigrering `supabase/migrations/20261221100000_ediel_e33_settlement_recipient_guard.sql` med beteendeprov i `__tests__/ediel-r443-e33-settlement-guard.test.ts`. Migreringen speglar appens regel i `lib/ediel/utilts/settlementRecipientReview.ts` (paritet över 150 kombinationer), läser råmeddelandet och låser källan endast för inkommande E31/S01, och prövar ordinarie RPC, omtag samt direkta skrivningar med produktionens `service_role`-rättigheter. guard.sql nedan är historiskt förslag och ska inte köras.
+
 Utgångspunkt är edc087f57 i PR #1567. guard.sql är ett förslag för granskning i en isolerad databas. Filen ingår inte i migreringskedjan och får inte köras direkt i drift.
 
 ## Vad proven visar

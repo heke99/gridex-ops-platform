@@ -8,6 +8,9 @@ const COMPANY = '00000000-0000-4000-8000-0000000000a1'
 const RUN = '00000000-0000-4000-8000-0000000000b1'
 const io = vi.hoisted(() => ({ run: {} as Record<string, unknown>, items: [] as Array<Record<string, unknown>>, cap: 1000, itemFilters: [] as string[] }))
 
+// Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
+  protectedExportAccess: async () => 'none', customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, logProtectedExportHandover: async () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ permissions: ['billing_underlay.export'] }) }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: COMPANY }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {

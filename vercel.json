@@ -54,6 +54,14 @@
       "schedule": "17 * * * *"
     },
     {
+      "path": "/api/cron/ediel/ack-deadlines",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/ediel/alarm-mail",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/ediel/crl-refresh",
       "schedule": "19 * * * *"
     },

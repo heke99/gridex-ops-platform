@@ -11,7 +11,16 @@ export type GreenFeeMode = "none" | "sek_month" | "ore_per_kwh";
 export type ContractEnergyDirection = "consumption" | "production";
 
 export type CustomerContractTerminationReason =
-  "switch_supplier" | "stop_supply" | "move_out" | "manual_override" | "other";
+  | "switch_supplier"
+  | "stop_supply"
+  | "move_out"
+  | "manual_override"
+  | "other"
+  // Skrivs av SQL: leveransslut, ånger och kundens egen begäran.
+  | "supplier_switch"
+  | "supply_end"
+  | "customer_withdrawal"
+  | "customer_request";
 
 export type ContractOfferStatus = "draft" | "active" | "inactive";
 
@@ -308,7 +317,9 @@ export type CustomerContractEventType =
   | "termination_notice_received"
   | "terminated"
   | "cancelled"
-  | "note";
+  | "note"
+  // Leverantörens egen uppsägning av ett uttagsavtal (J03, T26).
+  | "supplier_termination_withdrawal";
 
 export type CustomerContractEventRow = {
   id: string;

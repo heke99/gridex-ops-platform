@@ -12,6 +12,8 @@ const underlay = '33333333-3333-4333-8333-333333333333'
 const otherUnderlay = '44444444-4444-4444-8444-444444444444'
 const event = '55555555-5555-4555-8555-555555555555'
 const legacyEvent = '66666666-6666-4666-8666-666666666666'
+const customer = '77777777-7777-4777-8777-777777777777'
+const otherCustomer = '88888888-8888-4888-8888-888888888888'
 const constraint = 'billing_underlay_events_company_underlay_fk'
 type EventRow = { id: string; company_id: string; billing_underlay_id: string | null }
 let db: PGlite
@@ -72,7 +74,10 @@ describe('billing underlay event company binding', () => {
     for (const policy of schema.matchAll(/CREATE POLICY [^\n]+ ON public\.billing_underlay_events [^\n]+;/g)) {
       await db.exec(policy[0])
     }
-    await db.exec(source(/GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public\.billing_underlay_events TO authenticated;/))
+    await db.exec(source(/GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public\.billing_underlay_events TO authenticated;/))
+    // PR #1607 withdraws SELECT on the events from signed-in users. An UPDATE that names a row needs it, so the
+    // fixture grants it back: otherwise the missing privilege, not the foreign key, would refuse the foreign parent.
+    await db.exec('grant select on public.billing_underlay_events to authenticated')
     // The finite parent policy makes the foreign parent invisible to the caller.
     // FK enforcement must still reject its known ID, independently of SELECT RLS.
     await db.exec(`alter table public.billing_underlays enable row level security;
@@ -84,7 +89,8 @@ describe('billing underlay event company binding', () => {
   beforeEach(async () => {
     await db.exec('begin')
     await db.query('insert into public.companies(id) values($1),($2)', [company, otherCompany])
-    await db.query('insert into public.billing_underlays(id,company_id) values($1,$2),($3,$4)', [underlay, company, otherUnderlay, otherCompany])
+    await db.query('insert into public.billing_underlays(id,company_id,customer_id) values($1,$2,$5),($3,$4,$6)',
+      [underlay, company, otherUnderlay, otherCompany, customer, otherCustomer])
     // Existing rows are deliberately not repaired or certified by a NOT VALID FK.
     await db.query(`insert into public.billing_underlay_events(id,company_id,billing_underlay_id,event_type)
       values($1,$2,$3,'historical_fixture')`, [legacyEvent, company, otherUnderlay])
@@ -92,6 +98,11 @@ describe('billing underlay event company binding', () => {
   })
   afterEach(async () => { await db.exec('rollback') })
   afterAll(async () => { await db.close() })
+
+  it('refuses a signed-in user a direct read of the events once the fixture grant is withdrawn', async () => {
+    await db.exec('revoke select on public.billing_underlay_events from authenticated')
+    await expect(asTenant(tx => tx.query('select id from public.billing_underlay_events'))).rejects.toMatchObject({ code: '42501' })
+  })
 
   it('allows owned and unattached events while the caller cannot select a foreign parent', async () => {
     expect((await asTenant(tx => tx.query('select id from public.billing_underlays order by id'))).rows)

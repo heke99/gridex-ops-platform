@@ -150,6 +150,25 @@ describe('staff API trust boundary', () => {
   it('does not import platform/global role authority into staff', () => {
     expect(staffPermissions({ user_id: actor, role_key: 'super_admin', membership_role: 'admin', status: 'active', is_active: true }, [])).toEqual([])
   })
+  it('gives the company owner exactly the company administrator permissions, in their own company only', async () => {
+    const member = { user_id: actor, membership_role: 'owner', status: 'active', is_active: true }
+    const admin = staffPermissions({ ...member, role_key: 'company_admin' }, [])
+    expect(admin).toEqual(expect.arrayContaining(['cases.read', 'cases.write', 'users.write']))
+    expect(staffPermissions({ ...member, role_key: 'owner' }, [])).toEqual(admin)
+    for (const platformOnly of ['tenants.write', 'roles.manage', 'permissions.manage']) expect(admin).not.toContain(platformOnly)
+    // Only role_key decides: the membership label alone must not lift another role.
+    expect(staffPermissions({ ...member, role_key: null }, [])).toEqual([])
+    expect(staffPermissions({ ...member, role_key: 'owner', status: 'disabled', is_active: false }, [])).toEqual([])
+    expect(staffPermissions({ ...member, role_key: 'owner' }, [
+      { permission_key: 'users.write', effect: 'deny', status: 'active', is_active: true },
+    ])).toEqual(admin.filter(permission => permission !== 'users.write'))
+
+    const { call, ports } = setup()
+    vi.mocked(ports.loadMembership).mockResolvedValue({ ...member, role_key: 'owner' })
+    expect((await call(token(), 'cases.read')).permissions).toEqual(admin)
+    vi.mocked(ports.loadMembership).mockResolvedValue(null)
+    await expect(call(token(), 'cases.read')).rejects.toMatchObject({ status: 403, code: 'staff_membership_inactive' })
+  })
   it.each([null, 'unknown_staff_role', 'customer', 'platform_admin', 'white_label_platform_admin'])('does not grant fallback or override authority to invalid staff role %s', role_key => {
     expect(staffPermissions({ user_id: actor, role_key, membership_role: 'admin', status: 'active', is_active: true }, [
       { permission_key: 'users.write', effect: 'allow', status: 'active', is_active: true },

@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-21T01:57:10.931183+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50710083873",
-  "sha256": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-  "latest_migration": "20261221000001_ediel_notice_precision.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 compares termination grid notice registration, notification and overdue deadlines at millisecond precision while retaining original timestamps.",
+  "generated_at": "2026-12-22T17:52:24.416816+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 51127144195",
+  "sha256": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
+  "latest_migration": "20261223920100_inert_client_policy_cleanup.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "eaa4ff79b652db6e837441893031ec96624e399d",
-    "source_tree": "6439b09137c29d380a0ddd1d64199c69a0160704",
+    "source_head": "fea58bd51f7cd086f68ffdec5cec193334886242",
+    "source_tree": "02075f4f9d0df68f4774f57dce1259dc40debc6b",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50710083873,
-    "workflow_job_id": 156478409517,
+    "workflow_run_id": 51127144195,
+    "workflow_job_id": 157887840092,
     "attempt": 1,
-    "artifact_id": 17400625678,
-    "artifact_name": "staff-schema-capture-eaa4ff79b652db6e837441893031ec96624e399d",
-    "artifact_archive_sha256": "bb970b3109023c0fae7ffbd3fa5fc481fcccf6e19a146cc2c833fd953078d286",
-    "artifact_archive_bytes": 2453471,
-    "capture_receipt_sha256": "1ac1217c4123abf74d0d67160a2353b362bc605f5b3c9f0653df18e5724a72fc",
+    "artifact_id": 17577391551,
+    "artifact_name": "staff-schema-capture-fea58bd51f7cd086f68ffdec5cec193334886242",
+    "artifact_archive_sha256": "c468123426d69f544539eb3465e7faa6a03af90001eb8367ede1f7efe294e36b",
+    "artifact_archive_bytes": 2587300,
+    "capture_receipt_sha256": "44b03d2e1f874143291ed82d58f7edcc97486a4a804d7c130ef5a5a9f2e9b571",
     "raw_output_sha256": {
-      "schema.sql": "7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d",
-      "database.types.ts": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-      "schema.fingerprint.json": "64e3812d15e318992e45afc321ba8060577b872c99d618dca87a823e7355fc46"
+      "schema.sql": "3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099",
+      "database.types.ts": "ea71cc8a740d2c8aa801b1784f39d5b0346198caa8b731370e2d22b04e1e2c4a",
+      "schema.fingerprint.json": "89ab0632aa919d37266ff51bae45736582d61595814c5a88a5fd9cc1523526db"
     },
-    "schema_fingerprint": "8a1a04a0c57f5343a93a56a69ef9dc16743c2a4ef92604b75ed80f3d75262001",
-    "actual_capture_completed_at": "2026-12-21T01:57:10.931183+00:00",
+    "schema_fingerprint": "195bdd88d81f8eb343dc26a5c43faebe870ce8e40b18383b33858160b57207bd",
+    "actual_capture_completed_at": "2026-12-22T17:52:24.416816+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1932,
-      "sha256": "451e3cbf37cded338047fc956d3ff12cdc17a837a06f30c5860065a84a00be00"
+      "count": 2005,
+      "sha256": "e264b10443d3ef593b3e545da4baf1e61965e79fa5bdca407daf08deb087f040"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
