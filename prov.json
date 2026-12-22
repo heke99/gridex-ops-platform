@@ -1,9 +1,11 @@
 {
- "sha": "3464d469c1312559f2146e74dde6300e68ee5677",
+ "sha": "7ccfc1ada01d210a166d1c19784825f45dd37b4e",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-r4456-switch-t24-watch.test.ts"
+  "__tests__/r4456-registered-supply-basis-ui.test.ts",
+  "__tests__/r4456-registered-supply-basis.test.ts",
+  "__tests__/r4456-rev2-probe.test.ts"
  ],
  "native": []
 }
