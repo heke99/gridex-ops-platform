@@ -50,15 +50,21 @@ assert(applicationProcess.includes('status: applicationStatus'), 'website applic
 // signed-contract legal evidence and are therefore not emitted by an initial
 // unsigned application.
 assert(
-  applicationCommunication.includes("'contract.application_received',") &&
-    /legalMailReady\s*\?\s*\['contract\.confirmation_sent', 'contract\.cooling_off_sent'\]\s*:\s*\[\]/.test(applicationCommunication),
+  // AVT-021: a signed contract has summary, package and confirmation; withdrawal information only for its holder.
+  /const WEBSITE_SIGNED_CONTRACT_DELIVERIES = \['contract\.summary_sent', 'contract\.package_sent', 'contract\.confirmation_sent'\]/.test(applicationCommunication) &&
+    /const events = \[\s*'contract\.application_received',\s*\.\.\.\(legalMailReady\s*\? \[\.\.\.WEBSITE_SIGNED_CONTRACT_DELIVERIES, \.\.\.\(withdrawalLastDayValue \? \['contract\.cooling_off_sent'\] : \[\]\)\]\s*: \[\]\),\s*\]/
+      .test(applicationCommunication.replace(/^\s*\/\/.*$/gm, '')) &&
+    /const legalMailReady = Boolean\(\s*input\.contract\?\.status === WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS &&\s*input\.contract\.signed_at &&\s*agreementAttachment &&\s*contractLegalMailEvidenceReady\(/.test(applicationCommunication),
   'initial application only triggers received email',
 )
 assert(!applicationProcess.includes("'switch.confirmed'") && !applicationCommunication.includes("'switch.confirmed'"), 'website submit does not trigger switch confirmation email')
 assert(reviewEngine.includes('canSendAgreementConfirmation'), 'readiness model separates agreement confirmation guard')
 assert(reviewEngine.includes('requestedStartDate') && reviewEngine.includes('confirmedStartDate') && reviewEngine.includes('actualStartDate'), 'requested/confirmed/actual start dates are separated')
 assert(applicationPage.includes('Kundansökningar') && applicationPage.includes('Kontrollera om redo'), 'admin UI exposes customer application work queue and readiness check')
-assert(applicationActions.includes('planApplicationMeteringPoint') && applicationActions.includes('gridex_save_website_application_review_v1') && applicationActions.includes('power_of_attorney_accepted'), 'admin actions can complete metering/fullmakt data in one transaction')
+assert(applicationActions.includes('planApplicationMeteringPoint') && applicationActions.includes('gridex_save_website_application_review_v1'), 'admin actions can complete metering data in one transaction')
+// H50: the consents are the customer's own. The review keeps them and never reads them from the staff form.
+assert(!/formData, '(?:power_of_attorney_accepted|terms_accepted)'/.test(applicationActions) &&
+  !/consents\.[a-z_]+ =[^=]/.test(applicationActions) && applicationActions.includes('base.consents = consents'), 'staff can neither give nor withdraw the customer consents')
 assert(migration.includes('needs_information') && migration.includes('ready_for_switch'), 'migration allows customer application lifecycle statuses')
 assert(hardeningMigration.includes('customers_intake_status_check') && hardeningMigration.includes('ready_for_operations') && hardeningMigration.includes('needs_completion'), 'hardening migration remaps old invalid customer intake statuses before recreating constraint')
 assert(
