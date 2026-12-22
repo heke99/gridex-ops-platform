@@ -1,3 +1,4 @@
+import { pricedIntervals } from '@/lib/billing/invoiceIntervalSpecification'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { loadCompanyInvoiceInformation, type CompanyInvoiceInformation } from '@/lib/billing/invoiceInformationStore'
@@ -89,7 +90,9 @@ function readCompany(companyId: string, shared?: CompanyInformationReads): Promi
 }
 
 async function siteInformation(companyId: string, { invoice, underlay, site, meteringPoint, contract }: SiteRows): Promise<SiteFacts> {
+  const underlayId = text(underlay.id)
   return {
+    priceInterval: underlayId ? (await pricedIntervals(companyId, [underlayId])).get(underlayId) ?? null : null,
     annualConsumptionKwh: priceNumber(meteringPoint?.estimated_annual_consumption_kwh) ?? priceNumber(site?.annual_consumption_kwh),
     contract: {
       name: text(contract?.contract_name), number: text(contract?.contract_number),

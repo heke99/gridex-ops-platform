@@ -76,6 +76,8 @@ export type InvoiceSiteInformation = {
   previousYearKwh: number | null
   /** False for an invoice on calculated quantities; the comparisons concern actual consumption only. */
   actualConsumption: boolean
+  /** Set when the energy was priced per hour or quarter-hour. */
+  priceInterval?: 'hour' | 'quarter' | null
 }
 
 export type InvoiceLegalInformationInput = InvoiceSiteInformation & {
@@ -232,6 +234,14 @@ export function buildInvoiceLegalInformation(input: InvoiceLegalInformationInput
       add('Jämförelse med genomsnittlig elanvändare', `En genomsnittlig elanvändare i din kategori använder ${wholeKwh(average)} per år (${basis}).`
         + (input.annualConsumptionKwh !== null && input.annualConsumptionKwh > 0 ? ` Din beräknade årsförbrukning är ${wholeKwh(input.annualConsumptionKwh)}.` : ''))
     } else need('average_user', 'Genomsnittlig elanvändares förbrukning och hur den är beräknad', 'Fakturainformation', ADMIN_INVOICE_INFORMATION_PATH, false)
+  }
+
+  const intervals = sites.map(site => site.priceInterval ?? null).filter(interval => interval !== null)
+  if (intervals.length > 0) {
+    // EIFS 2024:2 4 kap. 4 §: the specification is given on Mina sidor and the invoice says where.
+    const unit = intervals.every(interval => interval === 'hour') ? 'timme' : intervals.every(interval => interval === 'quarter') ? 'kvart' : 'timme eller kvart'
+    add(`Specifikation per ${unit}`, `Ditt elpris sätts per ${unit}. Förbrukning, pris och kostnad för varje ${unit} i perioden finns på Mina sidor: öppna fakturan och välj "Pris per timme eller kvart". `
+      + 'Du kan också få specifikationen av kundtjänst.')
   }
 
   add('Energirådgivning', 'Oberoende råd om energieffektivisering får du av din kommuns energi- och klimatrådgivare, se energiochklimatradgivningen.se.')

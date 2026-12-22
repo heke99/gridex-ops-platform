@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 import { resolvePortalInvoicePdfSource } from '@/lib/customer-portal/portalInvoicePdf'
+import { invoiceHasIntervalSpecification } from '@/lib/billing/invoiceIntervalSpecification'
 import { readInvoiceCreditNotes } from '@/lib/billing/creditNotes'
 import { readConsolidatedInvoiceDocument, readPriceSeriesInvoiceDocument } from '@/lib/customer-portal/consolidatedInvoiceDocument'
 import {
@@ -40,6 +41,10 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
       console.error('portal_credit_notes_failed', { code: (error as { code?: unknown })?.code ?? null })
       return []
     }) : []
+  const hasIntervalSpecification = context.companyId ? await invoiceHasIntervalSpecification(context.companyId, invoice).catch(error => {
+    console.error('portal_interval_specification_failed', { code: (error as { code?: unknown })?.code ?? null })
+    return false
+  }) : false
   const groupedDocument = invoice.source_system === 'invoice_group_v1'
     ? await readConsolidatedInvoiceDocument(context, invoice.id)
     : null
@@ -223,6 +228,13 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               </div>
             )}
           </div>
+          {hasIntervalSpecification ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-950">Pris per timme eller kvart</h2>
+              <p className="mt-2 text-sm text-slate-600">Se förbrukning, pris och kostnad för varje timme eller kvart i perioden.</p>
+              <Link href={`/portal/fakturor/${invoice.id}/specifikation`} className="mt-3 inline-flex text-sm font-semibold underline">Visa specifikationen</Link>
+            </div>
+          ) : null}
           {creditNotes.length > 0 ? (
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="text-lg font-semibold text-slate-950">Kreditnotor</h2>

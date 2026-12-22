@@ -50,6 +50,9 @@ export default async function PortalConsumptionPage() {
           från ditt nätbolag. Saknas en period har vi inte fått värdena eller inte kopplat dem
           till ditt konto ännu.
         </p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
+          Har du timpris eller kvartspris hittar du pris och kostnad för varje timme eller kvart på respektive faktura.
+        </p>
       </section>
 
       <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
