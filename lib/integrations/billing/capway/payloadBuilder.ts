@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import { invoiceLegalInformationText, type FrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
@@ -29,15 +30,6 @@ function stringValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-function numberValue(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (typeof value === 'string') {
-    const parsed = Number(value.replace(',', '.'))
-    return Number.isFinite(parsed) ? parsed : 0
-  }
-  return 0
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -65,7 +57,8 @@ function customerName(customer: Record<string, unknown>): string | null {
 
 // FK-14: only the Swedish rates map to a code. SE0 is sent only for a 0 % row without VAT; any other
 // rate stops the export instead of being sent as VAT-free.
-function vatCodeForRate(rate: number, vatOre: number, description: string): string {
+function vatCodeForRate(rate: number | null, vatOre: number, description: string): string {
+  if (rate === null) throw new Error(`Capway-export blockerad: ${description} saknar momssats.`)
   const normalizedRate = rate > 1 ? rate / 100 : rate
   const percent = normalizedRate * 100
   if (Math.abs(percent - 25) < 1e-9) return 'SE25'
@@ -80,13 +73,10 @@ function vatCodeForRate(rate: number, vatOre: number, description: string): stri
 // times unit price is the row amount to the öre; otherwise the price is the row amount per unit, so Capway's
 // count times price always reproduces the row. Rows without a positive quantity are one item at the row amount.
 function itemCountAndPrice(line: Record<string, unknown>, netOre: number): { itemCount: number; itemNetAmount: number } {
-  const quantity = numberValue(line.quantity)
-  if (!(quantity > 0)) return { itemCount: 1, itemNetAmount: netOre / 100 }
-  const unitPrice = line.unit_price_ex_vat ?? line.unit_price
-  if (unitPrice !== null && unitPrice !== undefined && unitPrice !== '') {
-    const stored = numberValue(unitPrice)
-    if (Number.isFinite(stored) && Math.round(quantity * stored * 100) === netOre) return { itemCount: quantity, itemNetAmount: stored }
-  }
+  const quantity = priceNumber(line.quantity)
+  if (quantity === null || !(quantity > 0)) return { itemCount: 1, itemNetAmount: netOre / 100 }
+  const stored = priceNumber(line.unit_price_ex_vat ?? line.unit_price)
+  if (stored !== null && Math.round(quantity * stored * 100) === netOre) return { itemCount: quantity, itemNetAmount: stored }
   return { itemCount: quantity, itemNetAmount: Math.round((netOre / 100 / quantity) * 1e6) / 1e6 }
 }
 
@@ -98,12 +88,12 @@ function invoiceLineDescription(line: Record<string, unknown>): string | null {
   const metadata = isObject(line.metadata) ? line.metadata : {}
   const regulatedLabel = stringValue(metadata.invoice_price_label)
   const unit = (stringValue(line.unit) ?? '').toLowerCase()
-  const unitPriceExVat = numberValue(line.unit_price_ex_vat)
+  const unitPriceExVat = priceNumber(line.unit_price_ex_vat)
   if (
     regulatedLabel &&
     ['Spotpris', 'Medelspotpris'].includes(regulatedLabel) &&
     unit === 'kwh' &&
-    Number.isFinite(unitPriceExVat)
+    unitPriceExVat !== null
   ) {
     const orePerKwh = Math.round(unitPriceExVat * 100 * 1000) / 1000
     return `${description} · ${orePerKwh.toLocaleString('sv-SE')} öre/kWh exkl. moms`
@@ -225,11 +215,14 @@ export function buildCapwayInvoicePayload(input: {
   })
   const rowLines = describedLines
     .map((line, index) => {
+      if ([line.amount_ex_vat, line.vat_amount].some(value => value === null || value === undefined || (typeof value === 'string' && !value.trim()))) {
+        throw new Error(`Capway-export blockerad: fakturarad ${stringValue(line.description) ?? index + 1} saknar belopp eller moms.`)
+      }
       const netOre = amountInOre(line.amount_ex_vat)
       const amountExVat = netOre / 100
       const vatOre = amountInOre(line.vat_amount)
       const vatAmount = vatOre / 100
-      const vatRate = numberValue(line.vat_rate)
+      const vatRate = priceNumber(line.vat_rate)
       const description = invoiceLineDescription(line)
       return {
         rowReference: stringValue(line.id) ?? `ROW-${index + 1}`,

@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { loadInvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 import type { CompanyEnergyMix, InvoiceInformationCompany } from '@/lib/billing/invoiceLegalInformation'
 import { isPublicCompanySlug, resolvePublicCompanySlug } from '@/lib/legal/publicLegalDocuments'
@@ -14,12 +15,6 @@ const companyTable = (table: 'company_energy_mixes' | 'company_invoice_informati
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function number(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 export type StoredEnergyMix = CompanyEnergyMix & { revision: number }
@@ -69,8 +64,8 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
       serviceHours: text(company.customer_service_hours),
       otherServices: text(settings.other_services),
       compensationTerms: text(settings.compensation_terms),
-      averageConsumerKwhPerYear: number(settings.average_consumer_kwh),
-      averageBusinessKwhPerYear: number(settings.average_business_kwh),
+      averageConsumerKwhPerYear: priceNumber(settings.average_consumer_kwh),
+      averageBusinessKwhPerYear: priceNumber(settings.average_business_kwh),
       averageUserBasis: text(settings.average_user_basis),
     },
     orgNumber: seller?.orgNumber ?? null,
@@ -80,12 +75,12 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
       address: complaintAddress || null, description: text(company.complaints_description) },
     energyMix: ((mixResult.data ?? []) as Row[]).map(row => ({
       year: Number(row.energy_year), revision: Number(row.revision), noSales: row.no_sales === true,
-      fossilPercent: number(row.fossil_percent), renewablePercent: number(row.renewable_percent), nuclearPercent: number(row.nuclear_percent),
-      co2GramsPerKwh: number(row.co2_g_per_kwh), nuclearWasteGramsPerKwh: number(row.nuclear_waste_g_per_kwh), guaranteesOfOriginPercent: number(row.guarantees_of_origin_percent),
+      fossilPercent: priceNumber(row.fossil_percent), renewablePercent: priceNumber(row.renewable_percent), nuclearPercent: priceNumber(row.nuclear_percent),
+      co2GramsPerKwh: priceNumber(row.co2_g_per_kwh), nuclearWasteGramsPerKwh: priceNumber(row.nuclear_waste_g_per_kwh), guaranteesOfOriginPercent: priceNumber(row.guarantees_of_origin_percent),
       basis: row.disclosure_basis === 'residual_mix' || row.disclosure_basis === 'guarantees_of_origin' ? row.disclosure_basis : null, source: text(row.source),
     })),
     salesYears: sales.flatMap(result => (result.data ?? []).map(row => Number(String(row.period_start).slice(0, 4)))),
-    revision: number(settings.revision) ?? 0,
+    revision: priceNumber(settings.revision) ?? 0,
   }
 }
 

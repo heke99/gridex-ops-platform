@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { supabaseService } from '@/lib/supabase/service'
 import { readInvoiceCreditTotalsV2, type DeductedCreditNote, type InvoiceCreditTotalsV2 } from '@/lib/billing/invoiceCreditDeduction'
 
@@ -25,12 +26,6 @@ type CreditTotalsRpc = (
 
 const MAX_INVOICES_PER_CALL = 500
 
-function amount(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
 function isMissingFunction(error: { code?: string; message?: string }) {
   return error.code === 'PGRST202' || error.code === '42883'
     || /could not find the function|function .* does not exist/i.test(error.message ?? '')
@@ -55,9 +50,9 @@ export async function readInvoiceCreditTotals(
     throw error
   }
   for (const row of data ?? []) {
-    const credited = amount(row.credited_amount_inc_vat)
+    const credited = priceNumber(row.credited_amount_inc_vat)
     if (typeof row.invoice_id !== 'string' || credited === null) continue
-    totals.set(row.invoice_id, { credited_amount: credited, remaining_amount: amount(row.remaining_amount_inc_vat) })
+    totals.set(row.invoice_id, { credited_amount: credited, remaining_amount: priceNumber(row.remaining_amount_inc_vat) })
   }
   return totals
 }
@@ -78,7 +73,7 @@ type CreditFields = {
  */
 function customerAmountToPay(row: { amount_inc_vat?: unknown }, found: InvoiceCreditTotals & Partial<InvoiceCreditTotalsV2>) {
   if (typeof found.amount_to_pay === 'number') return found.amount_to_pay
-  const own = amount(row.amount_inc_vat)
+  const own = priceNumber(row.amount_inc_vat)
   if (own !== null) return own
   // Rows read without their total: the read function's remaining amount plus what it subtracted.
   return found.remaining_amount === null ? null : Math.round((found.remaining_amount + found.credited_amount) * 100) / 100

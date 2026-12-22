@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { loadCompanyInvoiceInformation, type CompanyInvoiceInformation } from '@/lib/billing/invoiceInformationStore'
 import {
@@ -22,12 +23,6 @@ export class InvoiceLegalInformationMissingError extends Error {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function number(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 function day(value: unknown): string | null {
@@ -62,7 +57,7 @@ async function previousYearKwh(companyId: string, invoice: Row, underlay: Row): 
   if (underlays.error) throw underlays.error
   const matching = new Set((underlays.data ?? []).map(row => row.id))
   const same = candidates.filter(row => matching.has(String(row.billing_underlay_id)))
-  return same.length === 1 ? number(same[0].total_kwh) ?? number(same[0].consumption_kwh) : null
+  return same.length === 1 ? priceNumber(same[0].total_kwh) ?? priceNumber(same[0].consumption_kwh) : null
 }
 
 /** Company facts are read once per command and shared by its invoices. */
@@ -95,7 +90,7 @@ function readCompany(companyId: string, shared?: CompanyInformationReads): Promi
 
 async function siteInformation(companyId: string, { invoice, underlay, site, meteringPoint, contract }: SiteRows): Promise<SiteFacts> {
   return {
-    annualConsumptionKwh: number(meteringPoint?.estimated_annual_consumption_kwh) ?? number(site?.annual_consumption_kwh),
+    annualConsumptionKwh: priceNumber(meteringPoint?.estimated_annual_consumption_kwh) ?? priceNumber(site?.annual_consumption_kwh),
     contract: {
       name: text(contract?.contract_name), number: text(contract?.contract_number),
       startsOn: contract ? resolveContractStartDate(contract, 'planning') : null, endsOn: day(contract?.ends_at),
@@ -107,7 +102,7 @@ async function siteInformation(companyId: string, { invoice, underlay, site, met
       gridAreaCode: text(meteringPoint?.grid_area_code) ?? text(site?.grid_area_code),
       priceArea: text(invoice.price_area_code) ?? text(underlay.price_area),
     },
-    period: { start: day(invoice.period_start), end: day(invoice.period_end), kwh: number(underlay.total_kwh) },
+    period: { start: day(invoice.period_start), end: day(invoice.period_end), kwh: priceNumber(underlay.total_kwh) },
     previousYearKwh: await previousYearKwh(companyId, invoice, underlay),
     actualConsumption: !(text(underlay.source_system) ?? '').includes('consumption_estimate'),
   }

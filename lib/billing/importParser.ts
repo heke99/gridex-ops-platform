@@ -89,7 +89,7 @@ function pick(raw: Record<string, string>, keys: string[]): string | null {
 }
 
 function numberOrNull(value: string | null): number | null {
-  if (!value) return null
+  if (!value?.trim()) return null
   const normalized = value.replace(/\s/g, '').replace(',', '.')
   const parsed = Number(normalized)
   return Number.isFinite(parsed) ? parsed : null

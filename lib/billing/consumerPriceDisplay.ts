@@ -1,3 +1,5 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
+
 /**
  * How a consumer's invoice lines are shown: the price terms and their order in EIFS 2024:2 4 kap. 1 §, and prices per
  * kilowatt-hour in öre. Display only: amounts, quantities and stored descriptions are never changed.
@@ -38,8 +40,7 @@ export function describedWithTerm(term: PriceTerm | null, description: string): 
 /** "47,25 öre/kWh" for a price in SEK per kilowatt-hour; null for any other unit or currency. */
 export function orePerKwh(line: object, currency: unknown): string | null {
   const row = line as Line
-  const raw = row.unit_price
-  if (String(currency ?? 'SEK') !== 'SEK' || String(row.unit ?? '').toLowerCase() !== 'kwh' || raw === null || raw === undefined || raw === '') return null
-  const price = Number(raw)
-  return Number.isFinite(price) ? `${(Math.round(price * 1e8) / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: 4 }).replace(/[\u00a0\u202f]/g, ' ').replace('\u2212', '-')} öre/kWh` : null
+  const price = priceNumber(row.unit_price)
+  if (String(currency ?? 'SEK') !== 'SEK' || String(row.unit ?? '').toLowerCase() !== 'kwh' || price === null) return null
+  return `${(Math.round(price * 1e8) / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: 4 }).replace(/[\u00a0\u202f]/g, ' ').replace('\u2212', '-')} öre/kWh`
 }

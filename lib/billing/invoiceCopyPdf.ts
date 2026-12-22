@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -79,8 +80,8 @@ function formatDecimal(value: unknown): string | null {
 }
 
 function formatRate(value: unknown): string | null {
-  const rate = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
-  if (!Number.isFinite(rate) || rate < 0 || rate > 1) return null
+  const rate = priceNumber(value)
+  if (rate === null || rate < 0 || rate > 1) return null
   return `${Math.round(rate * 10000) / 100} %`.replace('.', ',')
 }
 
@@ -245,8 +246,8 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
       const vat = requireOre(line.vat_amount, 'line_vat')
       const inc = requireOre(line.amount_inc_vat, 'line_total')
       if (ex + vat !== inc) unavailable('line_inconsistent')
-      const rate = typeof line.vat_rate === 'number' ? line.vat_rate : Number(line.vat_rate)
-      if (!Number.isFinite(rate) || rate < 0 || rate > 1) unavailable('line_vat_rate')
+      const rate = priceNumber(line.vat_rate) ?? unavailable('line_vat_rate')
+      if (rate < 0 || rate > 1) unavailable('line_vat_rate')
       addVat(summary, rate, ex, vat)
       sumEx += ex; sumVat += vat
       const quantity = formatDecimal(line.quantity)

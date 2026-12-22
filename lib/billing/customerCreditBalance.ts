@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import type { CreditDeductionState, CreditReleaseReason } from '@/lib/billing/creditDisplay'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -61,9 +62,8 @@ type Row = Record<string, unknown>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function money(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : null
+  const parsed = priceNumber(value)
+  return parsed !== null && parsed >= 0 ? Math.round(parsed * 100) / 100 : null
 }
 
 function text(value: unknown): string | null {
