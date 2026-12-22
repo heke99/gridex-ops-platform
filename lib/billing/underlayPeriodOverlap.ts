@@ -10,6 +10,17 @@ export function isUnderlayPeriodOverlap(error: unknown): boolean {
   return code === '23P01' && typeof message === 'string' && message.includes(CONSTRAINT)
 }
 
+/** Raden är ersatt av ett annat underlag (gridex_billing_source.replace_underlay_v1). Den är historik
+ *  och ska varken faktureras, räknas som ofärdig eller visas som ett fel att åtgärda. */
+export function isReplacedUnderlay(row: unknown): boolean {
+  return (row as { billing_block_reason?: unknown } | null)?.billing_block_reason === 'billing_underlay_replaced'
+}
+
+/** Databasen avbröt för att en annan skrivning av samma underlag pågick. Skrivningen är idempotent och kan göras om. */
+export function isUnderlayWriteBusy(error: unknown): boolean {
+  return ['40P01', '40001', '55P03'].includes(String((error as WriteError | null)?.code))
+}
+
 /** Mätpunkten och riktningen som databasen nekade, ur DETAIL. Null när uppgiften saknas. */
 export function overlappingUnderlayScope(error: unknown): { meteringPointId: string; energyDirection: string } | null {
   if (!isUnderlayPeriodOverlap(error)) return null

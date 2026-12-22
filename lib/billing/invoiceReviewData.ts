@@ -1,4 +1,5 @@
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
+import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { readBillingRows } from '@/lib/pricing/adminData'
 import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { supabaseService } from '@/lib/supabase/service'
@@ -193,7 +194,7 @@ function deriveStatus(input: {
 
 async function loadUnderlays(companyId: string, billingMonth: string, customerId?: string | null): Promise<Row[]> {
   const { year, month } = monthParts(billingMonth)
-  return readInvoiceReviewPages(afterId => {
+  const rows = await readInvoiceReviewPages(afterId => {
     let query = supabaseService
       .from('billing_underlays')
       .select('id,customer_id,contract_id,customer_contract_id,status,readiness_status,total_kwh,billing_period_start,billing_period_end,missing_values_count,price_area,billing_block_reason')
@@ -206,6 +207,7 @@ async function loadUnderlays(companyId: string, billingMonth: string, customerId
     if (customerId) query = query.eq('customer_id', customerId)
     return afterId === null ? query : query.gt('id', afterId)
   }, 'invoice_review_underlay_cursor_not_advanced')
+  return rows.filter(row => !isReplacedUnderlay(row))
 }
 
 async function loadByIds(input: {

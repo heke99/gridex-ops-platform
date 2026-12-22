@@ -138,6 +138,7 @@ export type BillingUnderlayRow = {
   readiness_status?: 'not_checked' | 'ready' | 'warning' | 'blocked' | 'exported' | 'requires_correction' | string | null
   readiness_issues?: Array<Record<string, unknown>> | null
   invoice_readiness_status?: string | null
+  billing_block_reason?: string | null
   created_at: string
   updated_at: string
   created_by: string | null

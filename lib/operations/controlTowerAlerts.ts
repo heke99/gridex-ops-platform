@@ -14,6 +14,7 @@ import {
   summarizeReadinessIssues,
 } from '@/lib/operations/controlTower'
 import { evaluateBillingUnderlayReadiness } from '@/lib/cis/billingReadiness'
+import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 
 export type OperationsAlertSeverity = 'critical' | 'high' | 'medium' | 'low'
 
@@ -202,6 +203,7 @@ export function buildOperationsAlerts(params: {
   )
 
   for (const underlay of params.billingUnderlays) {
+    if (isReplacedUnderlay(underlay)) continue
     const readiness = evaluateBillingUnderlayReadiness({
       underlay,
       meterValues: params.meteringValues ?? [],

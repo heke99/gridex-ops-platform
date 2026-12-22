@@ -48,6 +48,7 @@ function taskTypeLabel(value: string): string {
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
    ediel_response_risk: 'Hotad svarstid i Ediel',
+   billing_underlay_correction_review: 'Rättad förbrukning för fakturaunderlag',
    last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
    last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',

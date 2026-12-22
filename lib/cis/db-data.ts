@@ -1,5 +1,5 @@
 import { isBillingPartner, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
-import { underlayWriteError } from '@/lib/billing/underlayPeriodOverlap'
+import { isUnderlayWriteBusy, underlayWriteError } from '@/lib/billing/underlayPeriodOverlap'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
@@ -895,7 +895,13 @@ export async function ingestBillingUnderlay(input: {
     const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_consume_utilts_billing_v1', args: {
       p_company_id: string; p_source_message_id: string; p_actor_id: string | null; p_expected_contracts: readonly UtiltsConsumptionContract[]
     }) => PromiseLike<{ data: unknown; error: unknown }>
-    const { data, error } = await rpc('gridex_consume_utilts_billing_v1', { p_company_id: companyId, p_source_message_id: input.boundSourceMessageId, p_actor_id: input.actorUserId, p_expected_contracts: input.boundContracts })
+    const args = { p_company_id: companyId, p_source_message_id: input.boundSourceMessageId, p_actor_id: input.actorUserId, p_expected_contracts: input.boundContracts }
+    let { data, error } = await rpc('gridex_consume_utilts_billing_v1', args)
+    // En samtidig export eller rättelse av samma underlag får inte fälla meddelandet.
+    for (let attempt = 1; attempt <= 3 && isUnderlayWriteBusy(error); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+      ({ data, error } = await rpc('gridex_consume_utilts_billing_v1', args))
+    }
     if (error) throw underlayWriteError(error)
     if (!data || typeof data !== 'object' || !('id' in data)) throw new Error('utilts_consumption_binding_conflict:billing_result_missing')
     return data as BillingUnderlayRow
