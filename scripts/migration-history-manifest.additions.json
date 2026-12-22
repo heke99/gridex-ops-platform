@@ -757,8 +757,9 @@
     "20261222998700_invoice_number_series_by_staff.sql": "5123aedf7323b022149d24d60bff69f633ea6c03ca1cbaf01cf282ddb8c668df",
     "20261222998710_full_credit_decision_by_role.sql": "3100d062bf1ea22e6e0cafdf5e21b07fde44fa5610cfdfc9061032c61ffc265d",
     "20261222991100_one_signed_poa_document_for_several_facilities.sql": "39826f9e0aa105421fc67ce69b81cb925a6161c942cc4e191e555cf0cc82ac42",
-    "20261222986000_customer_contract_registration_roles.sql": "941670cc40c3e690ca6bf9e316e5a3e20ca0da6c82ac42d9200aceb98a4ba99a",
+    "20261222986000_customer_contract_registration_roles.sql": "e6f3263253d204b8dd370211cbf5c8c852c50ba2760ecf84dc0cbdb589299b34",
     "20261222986100_owner_and_company_admin_credit_rights.sql": "0de89117bce0e797090252fc8d6a3f285d9cc83f49edec889e4bb6031abd5947",
-    "20261222999900_contract_facility_values_by_contract_registrar.sql": "4f727f6ace12bb59fcb2a8c1becc7246c72c65ec4765286572f756dfd2f9d5a4"
+    "20261222999900_contract_facility_values_by_contract_registrar.sql": "4f727f6ace12bb59fcb2a8c1becc7246c72c65ec4765286572f756dfd2f9d5a4",
+    "20261222986200_switch_orderer_review_task.sql": "60537e0c277cb8081ba7f41a119466ec5df7127cfb35f0b024f047a8fd56c38d"
   }
 }
