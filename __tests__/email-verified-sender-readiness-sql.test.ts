@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES } from '@/lib/email/creditNoteEmails'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const guard = readFileSync('supabase/migrations/20261222370000_legal_mail_platform_sender_readiness.sql', 'utf8')
@@ -21,6 +22,7 @@ let db: PGlite
 let dispatchColumnsBefore: Array<{ column_name: string; data_type: string }> = []
 let eventColumnsBefore: Array<{ column_name: string; data_type: string }> = []
 let eventsBefore: string[] = []
+let creditNoteBefore: unknown = null
 
 function settingsDdl() {
   const found = schema.match(/CREATE TABLE public\.company_email_settings \([\s\S]*?\n\);/)?.[0]
@@ -91,6 +93,10 @@ beforeAll(async () => {
   await db.exec(migration)
   // The latest definition: only {{withdrawal_url}} in the withdrawal information is added.
   await db.exec(readFileSync('supabase/migrations/20261222874000_email_readiness_withdrawal_link.sql', 'utf8'))
+  await db.exec(`insert into public.companies(id, name) values ('${A}', 'X')`)
+  creditNoteBefore = await dispatch(A, 'invoice.credit_note_issued')
+  await db.exec('delete from public.companies')
+  await db.exec(readFileSync('supabase/migrations/20261222891100_email_readiness_credit_note_mail.sql', 'utf8'))
 })
 afterAll(async () => { await db?.close() })
 
@@ -135,6 +141,17 @@ describe('gridex_tenant_email_dispatch_readiness_v kräver verifierad avsändare
     ])
   })
 
+  it('kreditnotans mejl finns i vyn från 891100 med standardmallens variabler', async () => {
+    expect(creditNoteBefore).toBeUndefined()
+    const [template] = CREDIT_NOTE_DEFAULT_EMAIL_TEMPLATES
+    const key = template.template_key
+    expect(await dispatch(A, key)).toMatchObject({ can_send: false, issues: expect.arrayContaining(['Mailmall saknas']) })
+    for (const company of [A, B]) await db.query(`insert into public.company_email_templates(company_id, template_key, language, name, subject, body_html, body_text, is_active)
+      values ($1, $2, 'sv', $3, $4, $5, $6, true)`, [company, key, template.name, template.subject, template.body_html, template.body_text])
+    expect(await dispatch(A, key)).toMatchObject({ can_send: true, issues: [] })
+    expect(await dispatch(B, key)).toMatchObject({ can_send: false, issues: expect.arrayContaining([ISSUE]) })
+  })
+
   it('det verifierade bolaget kan skicka, utan problemrad om avsändaren', async () => {
     for (const key of ['contract.confirmation_sent', 'contract.copy_sent']) {
       const row = await dispatch(A, key)
@@ -150,7 +167,7 @@ describe('gridex_tenant_email_dispatch_readiness_v kräver verifierad avsändare
 
   it('behåller alla händelser, contract.copy_sent inräknad, samma kolumner, security_invoker och behörigheter', async () => {
     const after = (await db.query<{ event_key: string }>(`select event_key from public.gridex_tenant_email_dispatch_readiness_v where company_id = '${A}' order by event_key`)).rows.map((r) => r.event_key)
-    expect(after).toEqual(eventsBefore)
+    expect(after).toEqual([...eventsBefore, 'invoice.credit_note_issued'].sort())
     expect(after).toContain('contract.copy_sent')
     for (const key of ['contract.renewal_information', 'contract.term_end_reminder', 'contract.renewal_confirmation']) expect(after).toContain(key)
     expect(await columns('gridex_tenant_email_dispatch_readiness_v')).toEqual(dispatchColumnsBefore)
