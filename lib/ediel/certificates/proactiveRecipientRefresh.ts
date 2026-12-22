@@ -35,6 +35,8 @@ export type ProactiveRefreshPorts = {
   listRecipientCertificates(): Promise<RecipientCertificateRow[]>
   /** Every certificate that could be used for this receiver is revoked in the current CRL. */
   onlyRevoked?(recipient: ExpiringRecipient): Promise<boolean>
+  /** Certificates shared by the platform, once per company with a route to the receiver. Only judged against the CRL. */
+  listSharedRecipientCertificates?(): Promise<RecipientCertificateRow[]>
   findGridOwnerId(companyId: string, edielId: string): Promise<string | null>
   refreshGridOwner(gridOwnerId: string): Promise<void>
 }
@@ -63,6 +65,16 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
       refreshed.push(gridOwnerId)
     } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'refresh_failed' }) }
   }
+  // A revoked certificate shared by the platform is remembered for each company (TR.12). It never takes a place among
+  // the searches of the day, and it runs last, so that it cannot delay them.
+  if (ports.onlyRevoked && ports.listSharedRecipientCertificates) {
+    const key = (row: { companyId: string; edielId: string; environment: string | null }) => `${row.companyId}|${row.edielId}|${row.environment ?? ''}`
+    const judged = new Set(selectExpiringRecipients(rows, now, Infinity).map(key))
+    const shared = selectExpiringRecipients(await ports.listSharedRecipientCertificates(), now, Infinity).filter(recipient => !judged.has(key(recipient)))
+    for (let i = 0; i < shared.length; i += 8) await Promise.all(shared.slice(i, i + 8).map(async recipient => {
+      try { await ports.onlyRevoked!(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
+    }))
+  }
   return { due: due.length, refreshed: refreshed.length, skipped: skipped.length, errors }
 }
 
@@ -82,12 +94,13 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
       // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
-      const rows = await readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
+      return readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
         .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('id').range(from, to))
-      // A certificate shared by the platform is judged for every company with a route to its receiver, as when sending.
+    },
+    async listSharedRecipientCertificates() {
       const shared = await (supabaseService.rpc.bind(supabaseService) as unknown as (name: string) => PromiseLike<{ data: RecipientCertificateRow[] | null; error: unknown }>)('gridex_ediel_shared_recipient_certificates_v1')
       if (shared.error) throw shared.error
-      return [...rows, ...(shared.data ?? []).filter(row => RECIPIENT_CERTIFICATE_READ_STATUSES.includes(row.status ?? ''))]
+      return (shared.data ?? []).filter(row => RECIPIENT_CERTIFICATE_READ_STATUSES.includes(row.status ?? ''))
     },
     async onlyRevoked({ companyId, edielId, environment }) {
       const { data, error } = await supabaseService.from('ediel_certificates').select('public_certificate_pem,valid_to')

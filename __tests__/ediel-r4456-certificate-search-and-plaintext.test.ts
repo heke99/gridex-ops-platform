@@ -507,6 +507,30 @@ describe('TR.15 one directory search per address and hour', () => {
       authority = null; expect(await decision(A)).toBe('revoked'); expect(await decision(B)).toBe('plaintext')
     } finally { await db.exec('DELETE FROM public.ediel_route_profiles') }
   })
+  it('a certificate shared by the platform never takes a place among the searches of the day', async () => {
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString(), row = { environment: 'production', status: 'active' }
+    const shared = Array.from({ length: 30 }, (_, i) => ({ ...row, company_id: uid(500 + i), owner_ediel_id: RECEIVER, valid_to: at(1) }))
+    const asked: string[] = [], judged: string[] = []
+    const result = await refreshExpiringRecipientCertificates({ ports: { listRecipientCertificates: async () => [{ ...row, company_id: A, owner_ediel_id: '33333', valid_to: at(3) }], listSharedRecipientCertificates: async () => shared,
+      onlyRevoked: async ({ companyId, edielId }) => { judged.push(companyId); return edielId === RECEIVER }, findGridOwnerId: async (_company, edielId) => { asked.push(edielId); return edielId }, refreshGridOwner: async () => undefined } })
+    expect(asked).toEqual(['33333']); expect(result).toMatchObject({ due: 1, refreshed: 1 }); expect(judged).toHaveLength(31)
+  })
+  it('the database lists shared certificates only, by receiver and environment', async () => {
+    try {
+      await registered('long'); await registered('long', { company_id: null, scope: 'platform_shared', owner_ediel_id: '33333' }); await registered('long', { company_id: null, scope: 'platform_shared', owner_ediel_id: '44444' })
+      await q(`INSERT INTO public.ediel_route_profiles(company_id,receiver_ediel_id,environment) VALUES($1,$2,'production'),($1,'33333','production'),($3,'33333','test')`, [A, RECEIVER, B])
+      const list = async () => (await asService<{ r: Row[] }>('SELECT public.gridex_ediel_shared_recipient_certificates_v1() r'))[0].r.map(item => [item.company_id, item.owner_ediel_id])
+      expect(await list()).toEqual([[A, '33333']])
+    } finally { await db.exec('DELETE FROM public.ediel_route_profiles') }
+  })
+  it('without an answer about remembered revocations nothing is decided', async () => {
+    await registered('long'); await q('UPDATE public.ediel_certificates SET valid_to=$1,certificate_valid_to=$1', [past])
+    const input = { companyId: A, receiverEdielId: RECEIVER, routeCertificateId: null, receiverSubaddress: null, smtpEmail: EMAIL }
+    expect(await recipientPlaintextDecision(input)).toBe('plaintext')
+    for (const answer of [{ data: null, error: { message: 'synthetic outage' } }, { data: null, error: null }]) {
+      io.rpc.mockImplementationOnce(async () => answer); await expect(recipientPlaintextDecision(input)).rejects.toBeDefined()
+    }
+  })
   it('the lead time is a setting with 30 days as default, the same in the daily job', async () => {
     const rows = [{ company_id: A, owner_ediel_id: RECEIVER, valid_to: new Date(Date.now() + 20 * 86_400_000).toISOString(), environment: 'production', status: 'active' }]
     expect(selectExpiringRecipients(rows, new Date())).toHaveLength(1)
