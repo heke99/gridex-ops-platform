@@ -141,7 +141,10 @@ must(
 )
 must(
   /commercial_components_json/.test(adminUi) &&
-    /Villkorade avgifter, tillval och särskilda komponenter/.test(adminUi) &&
+    // The heading of the conditional fees, options and discounts since the simplified contract editor.
+    /Egna rader på fakturan/.test(adminUi) &&
+    /Lägg till rad/.test(adminUi) &&
+    !/commercial_components_json/.test(tenantUi) &&
     /Publicera canonical avtal på hemsidan/.test(tenantUi),
   'pricing is edited only in canonical admin and tenant page is channel-only',
 )
@@ -151,7 +154,16 @@ must(
     !/name="invoice_fee_sek"/.test(tenantUi),
   'calculation is separated from visibility without duplicate tenant fields',
 )
-must(/invoice_fee: invoiceFee/.test(publicContracts) && /invoice_fee_sek: offer\.invoice_fee_sek/.test(publicContracts), 'invoice fee is always returned to tenant calculation API')
+// Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen). The API keeps both keys, always null, also when an
+// offer saved earlier still has an amount.
+must(
+  /const invoiceFee = null/.test(publicContracts) &&
+    /invoice_fee: invoiceFee/.test(publicContracts) &&
+    /invoice_fee_sek: null/.test(publicContracts) &&
+    !/invoice_fee(?:_sek)?: offer\./.test(publicContracts) &&
+    /return withoutInvoiceFeeRows\(/.test(publicContracts),
+  'invoice fee keys are always returned to the tenant calculation API and never carry a fee',
+)
 must(/calculation_inclusion/.test(publicContracts) && /website_visibility/.test(publicContracts), 'invoice fee calculation and presentation are separate')
 must(/website_summary_visible/.test(boundaryMigration), 'database supports summary visibility independently')
 must(openapi.info.version === currentDocumentationVersion, `OpenAPI contract version is ${currentDocumentationVersion}`)
