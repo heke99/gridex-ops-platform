@@ -71,7 +71,13 @@ export async function verifyEdielCertificateTrust(input: {
   const pkixHeld = 'certificate_trust_pkix_or_fresh_authenticated_crl_failed'
   const lists = readCrlTimes(authority.crls)
   if (!lists || lists.some(list => list.thisUpdate.getTime() > now.getTime())) return held(pkixHeld)
-  const issuers = chain.map(c => certificateSubjectDer(c))
+  // OpenSSL follows the chain past an intermediate anchor up to the root and checks the root's list too.
+  const checked = [...chain]
+  for (const child of checked) for (const parent of certificates)
+    if (parent.ca && certificateTimeValid(parent, now) && !seen.has(fingerprint(parent)) && child.checkIssued(parent) && child.verify(parent.publicKey)) {
+      seen.add(fingerprint(parent)); checked.push(parent)
+    }
+  const issuers = checked.map(c => certificateSubjectDer(c))
   const used = newestCrlPerIssuer(lists).filter(list => issuers.some(issuer => issuer.equals(list.issuerDer)))
   const previousCrl = used.some(list => list.nextUpdate.getTime() <= now.getTime())
   // -no_check_time is the only OpenSSL switch that accepts the previous list, and it also stops

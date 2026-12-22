@@ -15,7 +15,7 @@ import { verifyEdielCertificateTrust, type EdielCertificateTrustAuthority } from
 import { crlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
 import { effectiveCrlTimeLimit } from '@/lib/ediel/security/crl/crlSendGate'
 import { crlAlarmPreviousListText } from '@/lib/ediel/security/crl/crlAlarmText'
-import { parseCrl } from '@/lib/ediel/security/crl/derCrl'
+import { crlDerToPem, parseCrl } from '@/lib/ediel/security/crl/derCrl'
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 // En minut fram, så att test-CA:erna som skapas nedan redan gäller.
@@ -29,8 +29,11 @@ const p = (name: string) => join(dir, name)
 const openssl = (args: string[]) => execFileSync('openssl', args, { stdio: 'ignore' })
 
 type Ca = { pem: string; leaf: string; crl: (from: number, to: number) => string; issue: (name: string, options?: { bits?: string; to?: number }) => string; revoke: (name: string) => void }
-function createCa(name: string): Ca {
-  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.pem`), '-days', '30', '-subj', `/CN=Synthetic ${name}`,
+function createCa(name: string, parent?: string): Ca {
+  if (parent) {
+    openssl(['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.csr`), '-subj', `/CN=Synthetic ${name}`])
+    openssl(['ca', '-config', p(`${parent}.cnf`), '-batch', '-notext', '-extfile', p('old.ext'), '-extensions', 'ca', '-startdate', stamp(now.getTime() - 5 * DAY), '-in', p(`${name}.csr`), '-out', p(`${name}.pem`)])
+  } else openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.pem`), '-days', '30', '-subj', `/CN=Synthetic ${name}`,
     '-addext', 'keyUsage=critical,keyCertSign,cRLSign'])
   writeFileSync(p(`${name}.txt`), ''); writeFileSync(p(`${name}.serial`), '1000'); writeFileSync(p(`${name}.number`), '1000')
   writeFileSync(p(`${name}.cnf`), `[ca]\ndefault_ca=main\n[main]\ndatabase=${p(`${name}.txt`)}\nnew_certs_dir=${dir}\ncertificate=${p(`${name}.pem`)}\nprivate_key=${p(`${name}.key`)}\nserial=${p(`${name}.serial`)}\ncrlnumber=${p(`${name}.number`)}\ndefault_days=20\ndefault_crl_days=1\ndefault_md=sha256\npolicy=policy\nunique_subject=no\nx509_extensions=recipient\n[policy]\ncommonName=supplied\n[recipient]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,keyEncipherment\nextendedKeyUsage=emailProtection\n`)
@@ -50,20 +53,47 @@ function createCa(name: string): Ca {
   }
 }
 
-let v2: Ca, v3: Ca, expiredCa: string, expiredLeaf: string, shortKeyLeaf: string, revokedLeaf: string
+/** Samma lista utan nextUpdate (valfritt i DER). Underskriften stämmer inte längre, men tiden läses först. */
+function withoutNextUpdate(pem: string): string {
+  const read = (buffer: Buffer, at: number) => {
+    const first = buffer[at + 1], size = first < 128 ? 0 : first & 127
+    const length = size ? buffer.readUIntBE(at + 2, size) : first, start = at + 2 + size
+    return { tag: buffer[at], start, end: start + length }
+  }
+  const children = (buffer: Buffer) => {
+    const outer = read(buffer, 0), parts: Array<{ tag: number; raw: Buffer }> = []
+    for (let at = outer.start; at < outer.end;) { const { tag, end } = read(buffer, at); parts.push({ tag, raw: buffer.subarray(at, end) }); at = end }
+    return parts
+  }
+  const sequence = (parts: Buffer[]) => {
+    const body = Buffer.concat(parts), size = Buffer.alloc(4); size.writeUInt32BE(body.length)
+    return Buffer.concat([Buffer.from([0x30, 0x84]), size, body])
+  }
+  const [list, ...rest] = children(parseCrl(Buffer.from(pem)).der)
+  const fields = children(list.raw), times = fields.flatMap((field, index) => field.tag === 0x17 || field.tag === 0x18 ? [index] : [])
+  expect(times).toHaveLength(2)
+  return crlDerToPem(sequence([sequence(fields.filter((_, index) => index !== times[1]).map(field => field.raw)), ...rest.map(part => part.raw)]))
+}
+
+let v2: Ca, v3: Ca, sub: Ca, subCurrent: string, subPrevious: string, v2CurrentRevoked: string, v2SubRevoked: string, subTomorrow: string, noNextUpdate: string, expiredCa: string, expiredLeaf: string, shortKeyLeaf: string, revokedLeaf: string
 let v2Previous: string, v2Current: string, v2Tomorrow: string, v3Current: string, v3Previous: string, v2PreviousRevoked: string
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'ediel-previous-crl-'))
-  v2 = createCa('v2'); v3 = createCa('v3')
+  writeFileSync(p('old.ext'), '[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n')
+  v2 = createCa('v2'); v3 = createCa('v3'); sub = createCa('sub', 'v2')
   expiredLeaf = v2.issue('expired', { to: now.getTime() - HOUR }); shortKeyLeaf = v2.issue('short', { bits: '1024' }); revokedLeaf = v2.issue('revoked')
   const at = now.getTime()
   v2Previous = v2.crl(at - DAY, at - 2 * HOUR); v2Current = v2.crl(at - HOUR, at + DAY); v2Tomorrow = v2.crl(at + DAY, at + 2 * DAY)
+  subCurrent = sub.crl(at - HOUR, at + DAY); subPrevious = sub.crl(at - DAY, at - HOUR)
   v3Current = v3.crl(at - HOUR, at + DAY); v3Previous = v3.crl(at - DAY, at - HOUR)
   openssl(['req', '-new', '-key', p('v2.key'), '-out', p('v2-old.csr'), '-subj', '/CN=Synthetic v2'])
-  writeFileSync(p('old.ext'), '[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n')
   openssl(['ca', '-config', p('v2.cnf'), '-selfsign', '-batch', '-extfile', p('old.ext'), '-extensions', 'ca', '-startdate', stamp(at - 5 * DAY), '-enddate', stamp(at - HOUR), '-in', p('v2-old.csr'), '-out', p('v2-old.pem')])
   expiredCa = readFileSync(p('v2-old.pem'), 'utf8')
-  v2.revoke('revoked'); v2PreviousRevoked = v2.crl(at - DAY, at - 2 * HOUR)
+  v2.revoke('revoked'); v2PreviousRevoked = v2.crl(at - DAY / 2, at - 2 * HOUR)
+  v2CurrentRevoked = v2.crl(at - HOUR / 2, at + DAY)
+  subTomorrow = sub.crl(at + DAY, at + 2 * DAY)
+  openssl(['ca', '-config', p('v2.cnf'), '-revoke', p('sub.pem')]); v2SubRevoked = v2.crl(at - DAY / 2, at - 2 * HOUR)
+  noNextUpdate = withoutNextUpdate(v2Current)
 }, 60_000)
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
 
@@ -101,6 +131,30 @@ describe('SV.03 mottagarens certifikat prövas mot den föregående listan', () 
   it('den nyaste listan från samma CA gäller', async () => {
     expect(await verify(v2.leaf, [v2Previous, v2Current])).toMatchObject({ verified: true, previousCrl: false })
   })
+  it('läser alla listor i samma sparade text, så att en nyare spärr aldrig missas', async () => {
+    for (const newer of [v2PreviousRevoked, v2CurrentRevoked]) {
+      expect(await verify(revokedLeaf, [v2Previous + newer])).toEqual({ verified: false, code: HELD, revoked: true })
+      expect(await verify(revokedLeaf, [newer + v2Previous])).toEqual({ verified: false, code: HELD, revoked: true })
+    }
+    expect(await verify(v2.leaf, [v2Previous + v2Current])).toMatchObject({ verified: true, previousCrl: false, crlTimes: [{}, {}] })
+    expect(await verify(v2.leaf, [v2Previous + v2Tomorrow])).toEqual({ verified: false, code: HELD })
+    expect(await verify(v2.leaf, [v2Previous + v2Current.slice(0, 200)])).toEqual({ verified: false, code: HELD })
+  })
+  it('rotens lista räknas med också när en mellanliggande CA är betrodd', async () => {
+    for (const change of [{ anchors: [sub.pem, v2.pem] }, { anchors: [v2.pem], intermediates: [sub.pem] }]) {
+      for (const [crls, previousCrl] of [[[v2Previous, subCurrent], true], [[v2Current, subPrevious], true], [[v2Current, subCurrent], false]] as const)
+        expect(await verify(sub.leaf, [...crls], change)).toMatchObject({ verified: true, previousCrl, crlTimes: [{ usedForRecipient: true }, { usedForRecipient: true }] })
+      expect(await verify(sub.leaf, [subCurrent], change)).toEqual({ verified: false, code: HELD })
+    }
+  })
+  it('stoppar när en mellanliggande CA är spärrad i rotens föregående lista', async () => {
+    expect(await verify(sub.leaf, [v2SubRevoked, subCurrent], { anchors: [v2.pem], intermediates: [sub.pem] })).toEqual({ verified: false, code: HELD, revoked: true })
+  })
+  it('stoppar när en CA i kedjan har en lista från i morgon och en annan har den föregående', async () => {
+    const change = { anchors: [v2.pem], intermediates: [sub.pem] }
+    expect(await verify(sub.leaf, [v2Previous, subTomorrow], change)).toEqual({ verified: false, code: HELD })
+    expect(await verify(sub.leaf, [v2Tomorrow, subPrevious], change)).toEqual({ verified: false, code: HELD })
+  })
   it('stoppar ett utgånget certifikat också med föregående lista', async () => {
     expect(await verify(expiredLeaf, [v2Previous])).toEqual({ verified: false, code: 'certificate_trust_certificate_time_or_ca_invalid' })
   })
@@ -137,6 +191,11 @@ describe('R26 sändbeslutet bedömer listorna för sig', () => {
   })
   it('fortsätter efter mer än ett dygn: dygnsgränsen är intern och stoppar inget', () => {
     expect(decide([v2Previous], new Date(now.getTime() + 25 * HOUR))).toEqual({ action: 'encrypt', previousCrl: true })
+  })
+  it('en lista utan nextUpdate stoppar, också bredvid en föregående lista', () => {
+    const parsed = parseCrl(Buffer.from(noNextUpdate))
+    expect(parsed.thisUpdate).toEqual(parseCrl(Buffer.from(v2Current)).thisUpdate); expect(parsed.nextUpdate ?? null).toBeNull()
+    for (const crls of [[noNextUpdate], [v2Previous, noNextUpdate]]) expect(decide(crls)).toEqual({ action: 'hold', code: 'crl_missing_encrypted_send_stopped' })
   })
   it('saknad, oläsbar eller framtida lista och okänd kontrolltid stoppar', () => {
     const hold = { action: 'hold', code: 'crl_missing_encrypted_send_stopped' }

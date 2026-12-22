@@ -32,6 +32,7 @@ const io = vi.hoisted(() => ({
   rpcError: null as string | null,
   usedCrl: true as boolean | null,
   failPreviousEvent: false,
+  onPreviousEvent: null as (() => void) | null,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -83,7 +84,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 vi.mock('@/lib/ediel/db', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/db')>(),
   getEdielRouteProfileByCommunicationRouteId: async () => io.route,
-  createEdielMessageEvent: async (input: Record<string, unknown>) => { if (io.failPreviousEvent && JSON.stringify(input).includes('previous_crl_used')) throw Error('synthetic outage'); io.events.push(input); io.order.push(`event:${String(input.eventType)}`); return input },
+  createEdielMessageEvent: async (input: Record<string, unknown>) => { if (JSON.stringify(input).includes('previous_crl_used')) { io.onPreviousEvent?.(); if (io.failPreviousEvent) throw Error('synthetic outage') } io.events.push(input); io.order.push(`event:${String(input.eventType)}`); return input },
 }))
 vi.mock('@/lib/ediel/rulebook/sendGuards', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/rulebook/sendGuards')>(),
@@ -243,7 +244,7 @@ beforeEach(() => {
   io.onAgreementRead = null
   io.recipients = []; io.enter = null; io.onTrustRead = null
   io.message = null; io.route = null; io.certificates = []; io.authority = null; io.authorityReads = []
-  io.rpcCalls = []; io.events = []; io.dispatches = []; io.order = []; io.realRouteSecurity = false; io.rpcError = null; io.usedCrl = true; io.failPreviousEvent = false
+  io.rpcCalls = []; io.events = []; io.dispatches = []; io.order = []; io.realRouteSecurity = false; io.rpcError = null; io.usedCrl = true; io.failPreviousEvent = false; io.onPreviousEvent = null
 })
 afterEach(() => vi.useRealTimers())
 
@@ -314,6 +315,28 @@ describe('CRL-tidsgränsen i sändvägen (A-CRL-HAMTNING, TR-09)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).resolves.toMatchObject({ delivery: 'new_acceptance' })
     expect(warn).toHaveBeenCalled(); warn.mockRestore()
+  })
+
+  it('SV.03 en händelse som inte gick att spara försöks igen vid sista kontrollen', async () => {
+    const message = configure('UTILTS', 'smime', uid(20))
+    io.recipients = [leaf(20, 'a')]; io.authority = authority([crlPem]); atTime(afterLimit())
+    let attempts = 0
+    io.onPreviousEvent = () => { io.failPreviousEvent = ++attempts === 1 }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: actor })).resolves.toMatchObject({ delivery: 'new_acceptance' })
+    expect(warn).toHaveBeenCalledTimes(1); warn.mockRestore()
+    expect(attempts).toBe(2); expect(previousEvents()).toHaveLength(1)
+  })
+
+  it('SV.03 en utgåva som går ut medan händelsen sparas vid sista kontrollen stoppar sändningen', async () => {
+    const message = configure('UTILTS', 'smime', uid(20)), validTo = new Date(nextUpdate.getTime() + 60_000)
+    io.recipients = [leaf(20, 'a')]; io.authority = { ...authority([crlPem]), validTo: validTo.toISOString() }; atTime(beforeLimit())
+    const result = await assertCrlAllowsEncryptedSend({ message, actorUserId: actor, receiverEdielId: '22222', verifiedRecipients: [{
+      verified: true, registrationId: uid(30), registerVersion: 'first', leafFingerprint: 'a'.repeat(64),
+      crlSha256: [createHash('sha256').update(crlPem).digest('hex')], chainFingerprints: [], verifiedAt: new Date().toISOString() }] })
+    vi.setSystemTime(afterLimit()); io.onPreviousEvent = () => { vi.setSystemTime(validTo) }
+    await expect(result!.assertStillCurrent!()).rejects.toMatchObject({ disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' } })
+    expect(previousEvents()).toHaveLength(1)
   })
 
   it('SV.03 bolag A sänder med sin föregående lista, bolag B utan lista stoppas', async () => {
