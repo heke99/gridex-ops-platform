@@ -323,6 +323,9 @@ export const ApplicationSchema = z.object({
   // declaration (customerApplicationLegal.ts). Read from the request as sent.
   dynamic_price_consent: z.record(z.string(), z.unknown()).optional(),
   grid_agreement_holder: z.boolean().optional(),
+  // 2026-12-22.1, optional: the website states that the customer saw the quote's
+  // pre-contract information (lib/customer-contracts/preContractInformation.ts).
+  pre_contract_information: z.record(z.string(), z.unknown()).optional(),
 });
 
 type StructuredPowerOfAttorney = z.infer<typeof PowerOfAttorneySchema>;

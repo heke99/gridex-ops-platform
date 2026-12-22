@@ -4,6 +4,8 @@ import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
 import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
+import { loadPreContractInformation, type QuoteContractTerms } from "@/lib/website/preContractInformationData";
+import { offerNoticeDays } from "@/lib/contracts/offerNotice";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
@@ -773,7 +775,31 @@ export async function calculateOfferQuote(input: {
     textValue(sourceValues.spotSource?.market_data_timestamp) ??
     textValue(sourceValues.portfolioSource?.locked_at) ??
     textValue(sourceValues.portfolioSource?.estimate_generated_at) ?? null;
+  // The option's terms, stored with the price: the contract created from this quote gets exactly these.
+  const contractTerms: QuoteContractTerms = {
+    binding_months: commercialSelection?.priceOption.binding_months ?? null,
+    notice_months: commercialSelection?.priceOption.notice_months ?? null,
+    notice_days: offerNoticeDays({ commercial_snapshot: offer.pricing_snapshot }),
+    automatic_renewal: commercialSelection?.priceOption.auto_renew_enabled ?? null,
+    renewal_term_months: commercialSelection?.priceOption.renewal_term_months ?? null,
+  };
+  // What the customer must see before ordering; stored in the quote, so it can be shown again.
+  const preContractInformation = await loadPreContractInformation({
+    companyId: input.client.company_id,
+    customerType,
+    contractType: offer.contract_type,
+    startsOn: startDate,
+    priceArea: canonicalPriceArea,
+    terms: contractTerms,
+    pricingSnapshot,
+    startFeeSek: offer.start_fee_sek ?? null,
+    adminFeeSek: offer.administration_fee_sek ?? null,
+    breakFeeSek: offer.break_fee_sek ?? null,
+    invoiceDeliveryMethod,
+  });
   const quotePayload = {
+    contract_terms: contractTerms,
+    pre_contract_information: preContractInformation,
     offer: {
       id: offerReference,
       offer_reference: offerReference,

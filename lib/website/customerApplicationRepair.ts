@@ -10,6 +10,8 @@ import { evaluateAndRunNextCustomerStep } from "@/lib/customer-operations/custom
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { applicationMailRecipient, communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
+import { sendContractSignatureLink } from "./contractSignatureLink";
+import { SIGN_CONTRACT_NEXT_STEP } from "./publicCheckoutResult";
 import { applicationDetailsWithheld } from "./portalAccess";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication } from "./customerApplicationCore";
@@ -352,6 +354,79 @@ function continuationStateForDecision(
   return "switch_blocked";
 }
 
+async function requestCustomerSignature(input: {
+  companyId: string;
+  applicationId: string;
+  applicationNumber: string | null;
+  customerId: string;
+  contractId: string;
+  apiClientId: string | null;
+  recipientEmail: string | null;
+  responsePayload: Record<string, unknown>;
+}): Promise<WebsiteCustomerApplicationContinuationOutcome> {
+  const link = input.recipientEmail && input.apiClientId
+    ? await sendContractSignatureLink({
+        companyId: input.companyId,
+        customerId: input.customerId,
+        contractId: input.contractId,
+        apiClientId: input.apiClientId,
+        recipientEmail: input.recipientEmail,
+        channel: "website",
+      })
+    : { status: "blocked" as const, message: "Kunden saknar e-postadress. Lägg till den på kundkortet och skicka signeringslänken därifrån." };
+  const sent = link.status !== "blocked";
+  const state = sent ? "pending_customer_data" as const : "manual_review" as const;
+  const reasonCode = sent ? "contract_signature_required" : "contract_signature_link_not_sent";
+  await transitionCustomerApplicationWorkflow({
+    companyId: input.companyId,
+    applicationId: input.applicationId,
+    state,
+    eventCode: `workflow.${reasonCode}`,
+    reasonCode,
+    idempotencyKey: `workflow.${reasonCode}:${input.applicationId}`,
+    snapshotPatch: {
+      next_action: SIGN_CONTRACT_NEXT_STEP,
+      ...(link.status === "blocked" ? { operator_action: link.message } : {}),
+    },
+  });
+  const result = {
+    reason_code: reasonCode,
+    application_id: input.applicationId,
+    contract_id: input.contractId,
+    ...(link.status === "blocked" ? { message: link.message } : { signature_link_status: link.status, signature_link_expires_at: link.expires_at }),
+  };
+  const { error } = await supabaseService
+    .from("website_customer_applications")
+    .update({
+      status: sent ? "needs_information" : "pending_review",
+      next_step: SIGN_CONTRACT_NEXT_STEP,
+      response_payload: {
+        ...input.responsePayload,
+        status: "needs_customer_information",
+        workflow_state: state,
+        next_step: SIGN_CONTRACT_NEXT_STEP,
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.applicationId)
+    .eq("company_id", input.companyId);
+  if (error) throw error;
+  await emitDomainEvent({
+    companyId: input.companyId,
+    eventType: "customer_application.needs_information",
+    aggregateType: "website_customer_application",
+    aggregateId: input.applicationId,
+    subjectCustomerId: input.customerId,
+    source: "customer_application_continuation",
+    idempotencyKey: `customer-application-needs-signature:${input.companyId}:${input.applicationId}`,
+    payload: {
+      ...result,
+      ...(input.applicationNumber ? { application_number: input.applicationNumber, status: "needs_customer_information" } : {}),
+    },
+  });
+  return { status: sent ? "completed" : "needs_review", result };
+}
+
 /**
  * Durable post-commit continuation for website customer applications.
  *
@@ -481,6 +556,24 @@ export async function continueWebsiteCustomerApplication(input: {
     externalCustomerId;
   const offerReference = clean(snapshot.offer_reference) ?? clean(responsePayload.offer_reference);
   const startDate = clean(snapshot.requested_start_date) ?? clean(contract?.starts_at);
+
+  // Nothing is binding until the customer has signed: no confirmation, facility lookup or switch
+  // runs here. Signing on the link queues its own job (contract_signed), which continues the case.
+  if (snapshot.customer_signature_required === true && contractId && !["signed", "active"].includes(clean(contract?.status) ?? "")) {
+    return requestCustomerSignature({
+      companyId: input.companyId,
+      applicationId: input.applicationId,
+      applicationNumber,
+      customerId,
+      contractId,
+      apiClientId: clean(application.api_client_id),
+      // Never a stored customer's contract to an applicant who is not proven to be that customer.
+      recipientEmail: storedDetailsWithheld
+        ? normalizedEmail(customer.email)
+        : normalizedEmail(body.customer.email) ?? normalizedEmail(customer.email),
+      responsePayload,
+    });
+  }
 
   await transitionCustomerApplicationWorkflow({
     companyId: input.companyId,

@@ -1755,5 +1755,11 @@ export function publicWebsiteApplicationAdditions(value: unknown): Record<string
       risk_information_version: consent === "recorded" ? clean(input.dynamic_price_risk_information_version) ?? null : null,
     };
   }
+  // 2026-12-22.1: whether the contract is signed, or waits for the customer on the signing link and why.
+  const signature = isObject(input.contract_signature) ? input.contract_signature : null;
+  const signatureStatus = clean(signature?.status);
+  if (signatureStatus === "signed" || signatureStatus === "customer_signature_required") {
+    output.contract_signature = { status: signatureStatus, reason: clean(signature?.reason) ?? null };
+  }
   return output;
 }

@@ -1,6 +1,6 @@
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
-import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
+import { buildTenantCheckoutResult, SIGN_CONTRACT_NEXT_STEP } from '@/lib/website/publicCheckoutResult'
 import { applicationDetailsWithheld } from '@/lib/website/portalAccess'
 import type { Database } from '@/supabase/database.types'
 
@@ -410,16 +410,22 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   const workflowState = clean(workflow?.state)
   const supplierSwitchStatus = clean(switchRow?.status) ?? 'unknown'
   const supplyStatus = clean(supplyRow?.status)
-  const externalStatus = mapExternalStatus({
+  const recordedNextStep = clean(workflow?.next_action) ?? clean(application.next_step)
+  // The application waits for the signing link until the contract is signed; the stored step is not
+  // changed by the signature, so the contract's own status decides.
+  const signatureStep = recordedNextStep === SIGN_CONTRACT_NEXT_STEP || clean(application.next_step) === SIGN_CONTRACT_NEXT_STEP
+  const contractSigned = Boolean(clean(contract.signed_at))
+  const awaitingSignature = signatureStep && ['draft', 'pending_signature', 'signature_failed'].includes(clean(contract.status) ?? '')
+  const mappedStatus = mapExternalStatus({
     applicationStatus: clean(application.status),
-    workflowState,
+    workflowState: signatureStep && contractSigned ? null : workflowState,
     switchStatus: supplierSwitchStatus,
     supplyStatus,
-    jobStatus: clean(job?.status),
+    jobStatus: signatureStep && contractSigned ? null : clean(job?.status),
   })
+  const externalStatus = awaitingSignature && !['rejected', 'failed'].includes(mappedStatus) ? 'needs_customer_information' : mappedStatus
   const jobError = clean(job?.last_error_message) ?? clean(job?.last_error) ?? clean(job?.last_error_code)
   const workflowFailure = clean(workflow?.failure_code)
-  const recordedNextStep = clean(workflow?.next_action) ?? clean(application.next_step)
   const meteringPointMissing = externalStatus === 'needs_customer_information' &&
     workflowState === 'switch_blocked' &&
     recordedNextStep === 'blocked' &&
@@ -427,7 +433,9 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     job?.id === workflow?.last_job_id &&
     job?.status === 'needs_review' &&
     job.first_blocker_code === 'metering_point_missing'
-  const nextStep = meteringPointMissing ? 'provide_facility_information' : recordedNextStep
+  const nextStep = awaitingSignature ? SIGN_CONTRACT_NEXT_STEP
+    : signatureStep && contractSigned ? 'automatic_processing'
+      : meteringPointMissing ? 'provide_facility_information' : recordedNextStep
   const communication = summarizeCommunication(communicationLogs, outbox)
   const checkout = buildTenantCheckoutResult({
     applicationNumber: application.application_number,
