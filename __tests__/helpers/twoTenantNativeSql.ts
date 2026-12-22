@@ -163,6 +163,9 @@ export function postgrestBridgeFetch(db: () => PGlite, log: BridgeRequest[] = []
       } else if (key === 'or' && /^\(customer_id\.is\.null,customer_id\.not\.in\.\([0-9a-f,-]+\)\)$/.test(raw)) {
         values.push(raw.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)!)
         where.push(`(customer_id is null or customer_id::text <> all($${values.length}::text[]))`)
+      } else if (key === 'or' && path === 'customers' && /^\(id\.in\.\(([0-9a-f,-]+)\),merged_into_customer_id\.in\.\(\1\)\)$/.test(raw)) {
+        values.push(raw.slice('(id.in.('.length, raw.indexOf(')')).split(','))
+        where.push(`(id::text = any($${values.length}::text[]) or merged_into_customer_id::text = any($${values.length}::text[]))`)
       } else {
         const [op, ...rest] = raw.split('.')
         const value = rest.join('.')

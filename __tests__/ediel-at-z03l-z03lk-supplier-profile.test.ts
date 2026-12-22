@@ -29,7 +29,7 @@ const profiles = [
 ] as const
 type Profile = typeof profiles[number]
 type Row = Record<string, unknown>
-type Filter = { kind: 'eq' | 'is' | 'in' | 'notNull'; column: string; value: unknown }
+type Filter = { kind: 'eq' | 'is' | 'in' | 'notNull' | 'or'; column: string; value: unknown }
 type Order = { column: string; ascending: boolean; nullsFirst: boolean }
 type Operation = 'select' | 'insert' | 'upsert' | 'update'
 type Trace = { table: string; operation: Operation; columns: string; filters: Filter[]; orders: Order[]; limit: number | null; values: Row[]; rows: Row[] }
@@ -356,6 +356,7 @@ class FiniteQuery {
     if (operator !== 'is' || value !== null) this.boundary.deny(`not:${column}:${operator}`)
     this.filters.push({ kind: 'notNull', column, value }); return this
   }
+  or(expression: string) { this.filters.push({ kind: 'or', column: '', value: expression }); return this }
   order(column: string, options: Row = {}) {
     const ascending = options.ascending !== false
     this.orders.push({ column, ascending, nullsFirst: Boolean(options.nullsFirst ?? !ascending) }); return this
@@ -377,7 +378,9 @@ class FiniteQuery {
       grid_owners: [shape([eq('id', n.grid)])],
       customer_sites: [shape([eq('id', n.site)]), shape([eq('id', n.site), eq('company_id', n.company)])],
       metering_points: [shape([eq('id', n.point)]), shape([eq('id', n.point), eq('company_id', n.company)])],
-      customers: [shape([eq('id', n.customer), eq('company_id', n.company)])],
+      customers: [shape([eq('id', n.customer), eq('company_id', n.company)]),
+        // R19: the merged customer cards of the same company, in both directions.
+        shape([eq('company_id', n.company), { kind: 'or', column: '', value: `id.in.(${n.customer}),merged_into_customer_id.in.(${n.customer})` }], [], 500, 'id,merged_into_customer_id')],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
       customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer), { kind: 'is', column: 'revoked_at', value: null }], [], 500, 'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id')],
       customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1),
@@ -447,6 +450,8 @@ class FiniteQuery {
     if (this.operation === 'select') this.assertSelector()
     else this.assertWrite()
     let selected = b.rows[this.table].filter(row => this.filters.every(filter =>
+      // assertSelector admits only the merged card expression, whose one id is the own customer.
+      filter.kind === 'or' ? [row.id, row.merged_into_customer_id].includes(this.boundary.own.customer) :
       filter.kind === 'eq' || filter.kind === 'is' ? row[filter.column] === filter.value : filter.kind === 'notNull'
         ? row[filter.column] != null : (filter.value as unknown[]).includes(row[filter.column])))
     if (this.operation === 'update') {
