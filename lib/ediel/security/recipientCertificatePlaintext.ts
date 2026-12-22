@@ -13,22 +13,26 @@ export function missingRecipientCertificatePlaintextApplies(input: {
 }
 
 const LISTED = 1000
+/** A revoked or switched-off certificate holds the send, also after its end date. */
+const HOLDING_STATUSES = ['revoked', 'suspended', 'inactive', 'invalid', 'pending_identifier']
 
 /** Any receiver certificate (own tenant or platform-shared) for this Ediel id that has not ended counts as
- * present, in any environment. An unknown end date counts as not ended, and so does a route certificate that is
+ * present, in any environment. A revoked or switched-off one never counts as ended. An unknown end date counts as not ended, and so does a route certificate that is
  * not an ended receiver certificate of this receiver. The same selection decides in the database
  * (gridex_certificate_trust.recipient_certificates_v1, 20261228300000). */
 export async function recipientCertificatePresent(input: {
   companyId: string; receiverEdielId: string | null; routeCertificateId: string | null; now?: Date
 }): Promise<boolean> {
   if (!input.receiverEdielId) return true // unknown receiver: never downgrade
-  const { data, error } = await supabaseService.from('ediel_certificates').select('id,valid_to,certificate_valid_to')
+  const { data, error } = await supabaseService.from('ediel_certificates').select('id,valid_to,certificate_valid_to,status,encryption_status,metadata')
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('usage', 'outbound_recipient').eq('owner_ediel_id', input.receiverEdielId)
     .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(LISTED)
   if (error) throw error
   const rows = data ?? [], now = (input.now ?? new Date()).getTime()
   const ended = (row: (typeof rows)[number]) => {
+    const metadata = row.metadata as Record<string, unknown> | null
+    if ([row.status, row.encryption_status, metadata?.crlStatus, metadata?.crl_status].some(value => HOLDING_STATUSES.includes(String(value ?? '').trim().toLowerCase()))) return false
     const ends = [row.valid_to, row.certificate_valid_to].filter(Boolean).map(value => Date.parse(String(value)))
     return ends.length > 0 && Math.max(...ends) <= now // an unreadable date gives NaN: not ended
   }

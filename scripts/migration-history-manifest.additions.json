@@ -635,6 +635,6 @@
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
     "20261226600000_protected_person_across_merged_cards.sql": "523c3cc8af12169663d0836be9eebd3bfc316f22385c4bdad62669bb903bdcce",
     "20261228200000_ediel_crl_refresh_due_times.sql": "341fbcfcd3f40fdda5b735cd5c6543033d04e9f0fa87e96d591ed817c0baa5b1",
-    "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "76a7a308004ba40b5aaee457c267e096c8249af0f989aaeb0aa2bae7a64864bd"
+    "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "09b30a46838cc5a7c1de2c5e1bf6cb76d0c591787ac51066c890203c5cca91f8"
   }
 }

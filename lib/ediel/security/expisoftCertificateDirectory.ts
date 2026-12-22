@@ -1,5 +1,6 @@
 import { X509Certificate, createHash } from 'crypto'
 import { Client } from 'ldapts'
+import { resolveEdielCertificateTrustAuthority, verifyEdielCertificateTrust, type EdielCertificateTrustScope } from '@/lib/ediel/security/certificateTrust'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type ExpisoftCertificateLookupResult = {
@@ -441,7 +442,14 @@ export function directorySearchLeadDays(): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30
 }
 
-type SearchReason = 'missing' | 'expired' | 'expires_soon' | 'manual'
+type SearchReason = 'missing' | 'expired' | 'revoked' | 'expires_soon' | 'manual'
+/** TR.15: the current CRL says that this certificate is revoked. Without a trust edition nothing is known. */
+export async function recipientCertificateRevoked(scope: EdielCertificateTrustScope, pems: readonly string[]): Promise<boolean[]> {
+  const authority = await resolveEdielCertificateTrustAuthority(scope)
+  if (!authority) return pems.map(() => false)
+  return Promise.all(pems.map(async leafPem => { const result = await verifyEdielCertificateTrust({ scope, leafPem, authority }); return !result.verified && result.revoked === true }))
+}
+
 type RegisteredCertificate = { id: string; pem: string; cert: X509Certificate }
 
 /** The certificate that makes a search unnecessary: issued to this address, valid now and beyond the lead time,
@@ -473,9 +481,15 @@ async function searchReason(input: DirectoryScope, smtpEmail: string): Promise<{
       const from = Date.parse(cert.validFrom), to = Date.parse(cert.validTo)
       if (!issuedTo || !['', 'PRODAT'].includes(clean(row.message_family)?.toUpperCase() ?? '')) continue
       if (to <= now) { if (reason === 'missing') reason = 'expired'; continue }
+      const marked = [row.status, row.encryption_status, metadata?.crl_status, metadata?.crlStatus].some(value => text(value)?.toLowerCase() === 'revoked')
+      if (marked) { if (reason !== 'expires_soon') reason = 'revoked'; continue }
       if (!(from <= now) || row.needs_verification || !['valid', 'active', 'renewal_available', 'expiring', 'expires_soon', 'critical'].includes(row.status) ||
-        ['revoked', 'invalid', 'expired'].includes(row.encryption_status) ||
-        [metadata?.crl_status, metadata?.crlStatus].some(value => text(value)?.toLowerCase() === 'revoked')) continue
+        ['invalid', 'expired'].includes(row.encryption_status)) continue
+      // The row itself never learns of a later revocation, so the list decides here as when sending.
+      if (companyId !== null && (await recipientCertificateRevoked({ companyId, environment: 'production', receiverEdielId: edielId }, [row.public_certificate_pem!]))[0]) {
+        if (reason !== 'expires_soon') reason = 'revoked'
+        continue
+      }
       if (to > horizon) return { registered: { id: row.id, pem: row.public_certificate_pem!, cert } }
       reason = 'expires_soon'
     }

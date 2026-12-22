@@ -23,10 +23,13 @@ BEGIN
 END $pin$;
 
 -- Bolagets och plattformens delade mottagarcertifikat för en mottagare. ended är sant först när
--- radens senaste kända slutdatum har passerat. Samma urval som recipientCertificatePresent i koden.
+-- radens senaste kända slutdatum har passerat. En rad som är spärrad eller avstängd räknas aldrig som
+-- utgången, för den ska hålla sändningen. Samma urval som recipientCertificatePresent i koden.
 CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(p_company_id uuid,p_receiver_ediel_id text) RETURNS TABLE(certificate_id uuid,ended boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT x.id,coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false) FROM public.ediel_certificates x
+ SELECT x.id,coalesce(greatest(x.valid_to,x.certificate_valid_to)<=now(),false)
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[x.status,x.encryption_status,x.metadata->>'crlStatus',x.metadata->>'crl_status']) s
+   WHERE lower(btrim(s)) IN ('revoked','suspended','inactive','invalid','pending_identifier')) FROM public.ediel_certificates x
  WHERE (x.company_id=p_company_id OR (x.company_id IS NULL AND x.scope='platform_shared'))
   AND x.usage='outbound_recipient' AND x.owner_ediel_id=p_receiver_ediel_id
   AND x.purpose IN ('encryption','both') AND x.status NOT IN ('archived','deleted')
@@ -97,7 +100,7 @@ END $$;
 CREATE TABLE gridex_certificate_trust.directory_searches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  address text NOT NULL CHECK(address=lower(btrim(address)) AND position('@' IN address)>1 AND length(address)<=320),
- reason text NOT NULL CHECK(reason IN ('missing','expired','expires_soon','manual')),
+ reason text NOT NULL CHECK(reason IN ('missing','expired','expires_soon','revoked','manual')),
  company_id uuid REFERENCES public.companies(id),
  requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  answered_by uuid REFERENCES gridex_certificate_trust.directory_searches(id),

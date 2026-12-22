@@ -2,6 +2,7 @@
 // Klartext när mottagaren bara har utgångna certifikat, och en katalogsökning per adress och timme.
 // Migreringarna körs i PGlite. Koden läser och skriver samma databas; bara LDAP-svaret är låtsat.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc
 vi.mock('ldapts', () => ({ Client: class { constructor() { io.clients += 1 } search = io.search; async unbind() {} } }))
 
 import { checkedLookup } from '@/lib/ediel/certificates/inventoryStatus'
-import { selectExpiringRecipients } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
+import { refreshExpiringRecipientCertificates, selectExpiringRecipients, supabaseProactiveRefreshPorts } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { recipientCertificatePresent } from '@/lib/ediel/security/recipientCertificatePlaintext'
@@ -29,8 +30,9 @@ const TRUST = ['20260930163734_ediel_versioned_certificate_trust_authority_v1.sq
   '20261208810100_ediel_plaintext_alarm_and_trust_admin_reads.sql']
 const refusal = 'transport_exception_actual_approved_plaintext_source_required'
 const past = new Date(Date.now() - 86_400_000).toISOString(), future = new Date(Date.now() + 90 * 86_400_000).toISOString()
-let db: PGlite, dir: string
-const certs = {} as Record<'long' | 'short' | 'other' | 'old', { pem: string; der: Buffer }>
+let db: PGlite, dir: string, authority: Row | null = null
+let trust: { anchors: string[]; crls: string[] }
+const certs = {} as Record<'long' | 'short' | 'other' | 'old' | 'withdrawn', { pem: string; der: Buffer }>
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const table = (name: string) => new RegExp(`CREATE TABLE public\\.${name} \\([\\s\\S]*?\\n\\);`).exec(schema)![0]
@@ -84,11 +86,14 @@ beforeAll(async () => {
   const p = (name: string) => join(dir, name), stamp = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().replace(/\D/g, '').slice(0, 14) + 'Z'
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p('ca.key'), '-out', p('ca.pem'), '-days', '900', '-subj', '/CN=Synthetic search CA'], { stdio: 'ignore' })
   execFileSync('bash', ['-c', `cd ${dir} && touch index.txt && echo 1000 > serial && printf '[ca]\\ndefault_ca=m\\n[m]\\ndatabase=index.txt\\nnew_certs_dir=.\\ncertificate=ca.pem\\nprivate_key=ca.key\\nserial=serial\\ndefault_md=sha256\\npolicy=y\\ncopy_extensions=copy\\nunique_subject=no\\n[y]\\ncommonName=supplied\\n' > ca.cnf`])
-  for (const [name, start, end, email] of [['long', -5, 200, EMAIL], ['short', -5, 20, EMAIL], ['other', -5, 200, 'someone@example.invalid'], ['old', -9, -1, EMAIL]] as const) {
-    execFileSync('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.csr`), '-subj', `/CN=${name}`, '-addext', `subjectAltName=email:${email}`], { stdio: 'ignore' })
+  for (const [name, start, end, email] of [['long', -5, 200, EMAIL], ['short', -5, 20, EMAIL], ['other', -5, 200, 'someone@example.invalid'], ['old', -9, -1, EMAIL], ['withdrawn', -5, 200, EMAIL]] as const) {
+    execFileSync('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.csr`), '-subj', `/CN=${name}`, '-addext', `subjectAltName=email:${email}`, '-addext', 'certificatePolicies=1.2.752.54.9.2.16.1'], { stdio: 'ignore' })
     execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-batch', '-startdate', stamp(start), '-enddate', stamp(end), '-in', p(`${name}.csr`), '-out', p(`${name}.pem`), '-notext'], { stdio: 'ignore', cwd: dir })
     certs[name] = { pem: readFileSync(p(`${name}.pem`), 'utf8'), der: execFileSync('openssl', ['x509', '-in', p(`${name}.pem`), '-outform', 'DER']) }
   }
+  execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-revoke', 'withdrawn.pem'], { stdio: 'ignore', cwd: dir })
+  execFileSync('openssl', ['ca', '-config', 'ca.cnf', '-gencrl', '-crldays', '3', '-out', 'crl.pem'], { stdio: 'ignore', cwd: dir })
+  trust = { anchors: [readFileSync(p('ca.pem'), 'utf8')], crls: [readFileSync(p('crl.pem'), 'utf8')] }
   db = new PGlite()
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); CREATE SCHEMA gridex_transport_exception;
@@ -118,10 +123,11 @@ afterAll(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: true
 beforeEach(async () => {
   await db.exec(`DELETE FROM public.ediel_messages; DELETE FROM public.ediel_route_profiles; DELETE FROM public.ediel_certificates; DELETE FROM public.ediel_certificate_directory_cache;
     TRUNCATE gridex_certificate_trust.directory_searches, gridex_certificate_trust.plaintext_no_certificate_alarms`)
-  io.clients = 0
+  io.clients = 0; authority = null
   io.search.mockReset().mockResolvedValue({ searchEntries: [] })
   io.from.mockImplementation(from)
   io.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name === 'gridex_ediel_certificate_trust_read_v1') return { data: args.p_company_id === authority?.companyId ? authority : null, error: null }
     const keys = Object.keys(args)
     try {
       const rows = await asService<{ r: unknown }>(`SELECT public.${name}(${keys.map((key, i) => `${key}=>$${i + 1}`).join(',')}) r`, keys.map(key => Array.isArray(args[key]) ? JSON.stringify(args[key]) : args[key]))
@@ -170,6 +176,12 @@ describe('TR.12 production PRODAT in plaintext when every recipient certificate 
     await certificate({ valid_to: past }); await certificate(values)
     expect(await outcome()).toMatchObject(held)
   })
+  it.each<[string, Row]>([...['revoked', 'suspended', 'inactive', 'invalid', 'pending_identifier'].map(status => [status, { status }] as [string, Row]),
+    ['a revoked encryption status', { encryption_status: 'revoked' }], ['a revocation in the metadata', { metadata: { crlStatus: 'REVOKED' } }], ['an older revocation in the metadata', { metadata: { crl_status: 'revoked' } }]])(
+    'TR.14 %s holds also after the end date', async (_name, values) => {
+      const own = await certificate({ valid_to: past, ...values })
+      expect(await outcome({ routeCertificate: own })).toMatchObject(held)
+    })
   it('a route certificate that is not an ended certificate of this receiver stops plaintext', async () => {
     for (const values of [{ owner_ediel_id: '33333', valid_to: past }, { company_id: B, valid_to: past }, { usage: 'inbound_private', valid_to: past }]) {
       const id = await certificate(values)
@@ -299,12 +311,37 @@ describe('TR.15 one directory search per address and hour', () => {
     ['ends within 30 days', 'short', {}, 'expires_soon'],
     ['has ended', 'old', { valid_to: past }, 'expired'],
     ['is issued to another address', 'other', {}, 'missing'],
-    ['is revoked', 'long', { status: 'revoked' }, 'missing'],
+    ['is revoked', 'long', { status: 'revoked' }, 'revoked'],
+    ['is revoked and has ended', 'old', { status: 'revoked', valid_to: past }, 'expired'],
     ['belongs to another company', 'long', { company_id: B }, 'missing'],
     ['belongs to another receiver', 'long', { owner_ediel_id: '33333' }, 'missing'],
   ])('searches when the registered certificate %s', async (_name, name, values, reason) => {
     await registered(name, values); await lookup()
     expect(await log()).toEqual([expect.objectContaining({ reason, result: 'not_found' })])
+  })
+  it('searches when the current CRL revokes a certificate whose row still says active, for the company it concerns', async () => {
+    const edition = (...names: Array<keyof typeof certs>) => ({ companyId: A, environment: 'production', receiverEdielId: RECEIVER, registrationId: uid(70), registerVersion: '1', originalReference: 'synthetic', originalSha256: 'a'.repeat(64),
+      authorizationReference: 'synthetic', validFrom: past, validTo: future, intermediates: [], ...trust, recipientFingerprints: names.map(name => createHash('sha256').update(certs[name].der).digest('hex')) })
+    await registered('withdrawn'); authority = edition('withdrawn')
+    await lookup({ forceRefresh: true }); expect(io.search).toHaveBeenCalledTimes(1)
+    await registered('withdrawn', { company_id: B })
+    expect(await lookup({ companyId: B })).toMatchObject({ fetchedFromLdap: false, certificatesFound: 1 })
+    await db.exec('TRUNCATE gridex_certificate_trust.directory_searches'); await lookup()
+    expect(await log()).toEqual([expect.objectContaining({ reason: 'revoked', company_id: A })])
+    // Another certificate that is not in the list makes the search unnecessary again.
+    await registered('long'); authority = edition('withdrawn', 'long')
+    expect(await lookup()).toMatchObject({ fetchedFromLdap: false, certificatesFound: 1 }); expect(io.search).toHaveBeenCalledTimes(2)
+  })
+  it('the daily job also takes a receiver whose certificates are all revoked, in the row or in the current CRL', async () => {
+    authority = { companyId: A, environment: 'production', receiverEdielId: RECEIVER, registrationId: uid(70), registerVersion: '1', originalReference: 'synthetic', originalSha256: 'a'.repeat(64), authorizationReference: 'synthetic',
+      validFrom: past, validTo: future, intermediates: [], ...trust, recipientFingerprints: [createHash('sha256').update(certs.withdrawn.der).digest('hex')] }
+    await registered('withdrawn'); await registered('withdrawn', { company_id: B }); await registered('long', { owner_ediel_id: '33333' }); await registered('long', { owner_ediel_id: '44444', status: 'revoked' })
+    const asked: string[] = []
+    const result = await refreshExpiringRecipientCertificates({ ports: { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async (company, edielId) => { asked.push(`${company === A ? 'A' : 'B'}:${edielId}`); return null } } })
+    expect(asked).toEqual([`A:${RECEIVER}`, 'A:44444']); expect(result.errors).toEqual([])
+    await registered('long'); asked.length = 0
+    await refreshExpiringRecipientCertificates({ ports: { ...supabaseProactiveRefreshPorts(), findGridOwnerId: async (_company, edielId) => { asked.push(edielId); return null } } })
+    expect(asked).toEqual(['44444'])
   })
   it('the lead time is a setting with 30 days as default, the same in the daily job', async () => {
     const rows = [{ company_id: A, owner_ediel_id: RECEIVER, valid_to: new Date(Date.now() + 20 * 86_400_000).toISOString(), environment: 'production', status: 'active' }]
