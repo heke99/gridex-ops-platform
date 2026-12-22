@@ -734,6 +734,8 @@
     "20261222985400_registered_metering_point_ediel_identity.sql": "5eefe4e01f9073ac44d7fa48c574db02885f3c98ef97a3d15dbf9c9592481dba",
     "20261222985500_signed_contract_price_hash.sql": "6627a133418b22dc3cb002dae7f3a0713d75255f6033ec0328abca3a393822dd",
     "20261222995600_signed_contract_gets_its_metering_point.sql": "624abb638a7c1980acdd0c79e8fafd1babd0481b3c62db1bca8982e2dbe42fb9",
-    "20261222999000_renewal_notices_fair_and_held_for_contract_change.sql": "c0c2d45a873415a65e4eca819913627bcadc3c436b1801c5b7f768c5de34aa27"
+    "20261222999000_renewal_notices_fair_and_held_for_contract_change.sql": "c0c2d45a873415a65e4eca819913627bcadc3c436b1801c5b7f768c5de34aa27",
+    "20261222999410_terms_change_price_after_full_credit.sql": "2619cbeb97337d2ecbe0642dad52594448c98c8d88d3bfd9913ed4040a4e9396",
+    "20261222999490_consumer_definition_in_deadline_control.sql": "52cd7d8fc3b1fb971c9f12345a3f1f428e4cb9a524d09f71e4f8f06329c172e4"
   }
 }
