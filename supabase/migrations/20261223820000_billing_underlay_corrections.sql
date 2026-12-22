@@ -134,6 +134,88 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
  SELECT coalesce(count(*)>0 AND bool_and(EXISTS(SELECT FROM current_values m WHERE (m.meter_key,m.value_kwh)=(own.meter_key,own.quantity))),false) FROM own
 $$;
 
+-- När mätvärdet senast bekräftades av nätägaren: den nyaste versionstiden bland de meddelanden
+-- som har levererat just det värdet (även en oförändrad omsändning räknas).
+CREATE FUNCTION gridex_billing_source.value_versions_v1(p_company uuid,p_values uuid[]) RETURNS TABLE(value_id uuid,version_at timestamptz)
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT x.normalized_metering_value_id,max(coalesce(h.latest_update_date,h.registration_date))
+ FROM public.metering_value_sources x
+ JOIN public.meter_reading_series h ON h.company_id=x.company_id AND h.source_ediel_message_id=x.source_ediel_message_id
+  AND h.source_transaction_reference=x.source_transaction_reference
+ WHERE x.company_id=p_company AND x.normalized_metering_value_id=ANY(p_values) GROUP BY 1
+$$;
+CREATE FUNCTION public.gridex_read_metering_value_versions_v1(p_company_id uuid,p_value_ids uuid[]) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF coalesce(current_setting('role',true),'')<>'service_role' THEN RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
+ IF p_company_id IS NULL OR p_value_ids IS NULL OR cardinality(p_value_ids)>5000 THEN RAISE EXCEPTION 'metering_value_versions_scope_required' USING ERRCODE='22023'; END IF;
+ RETURN (SELECT coalesce(jsonb_object_agg(v.value_id,v.version_at),'{}'::jsonb) FROM gridex_billing_source.value_versions_v1(p_company_id,p_value_ids) v);
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_read_metering_value_versions_v1(uuid,uuid[]) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_read_metering_value_versions_v1(uuid,uuid[]) TO service_role;
+
+-- Versionstiden för den nyaste uppgift som underlaget bygger på.
+CREATE FUNCTION gridex_billing_source.underlay_version_v1(u public.billing_underlays) RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT CASE WHEN u.source_system='ediel_utilts' THEN (
+   SELECT max(coalesce(h.latest_update_date,h.registration_date)) FROM public.meter_reading_series h
+   WHERE h.company_id=u.company_id AND h.source_ediel_message_id=(u.payload->>'edielMessageId')::uuid)
+  ELSE (SELECT max(v.version_at) FROM gridex_billing_source.value_versions_v1(u.company_id,
+   ARRAY(SELECT i.source_normalized_metering_value_id FROM public.billing_underlay_items i
+    WHERE (i.company_id,i.billing_underlay_id)=(u.company_id,u.id) AND i.source_normalized_metering_value_id IS NOT NULL)) v) END
+$$;
+
+-- Uppgiften är oförändrad bara när varje observation inom underlagets period är exakt ett av de
+-- mätvärden, med samma id och mängd, som underlagets låsta rader bygger på. Samma summa räcker inte:
+-- en flyttad kvart eller timme ger ett annat belopp.
+CREATE FUNCTION gridex_billing_source.underlay_has_exact_values_v1(p_new public.billing_underlays,p_old public.billing_underlays) RETURNS boolean
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ WITH period AS MATERIALIZED (SELECT gridex_billing_source.underlay_time_v1(p_old) AS covered), own AS MATERIALIZED (
+  SELECT c.value->>'meterKey' AS meter_key,(c.value->>'quantity')::numeric AS quantity,(c.value->>'periodStart')::timestamptz AS starts_at
+  FROM gridex_billing_source.underlay_contributions_v1(p_new) c(value) CROSS JOIN period
+  WHERE period.covered && tstzrange((c.value->>'periodStart')::timestamptz,(c.value->>'periodEnd')::timestamptz,'[)')
+ ), billed AS MATERIALIZED (
+  SELECT m.canonical_dedupe_key AS meter_key,i.quantity_kwh AS quantity
+  FROM public.billing_underlay_items i
+  JOIN public.normalized_metering_values n ON n.company_id=i.company_id AND n.id=i.source_normalized_metering_value_id AND n.revision_status='current'
+  JOIN public.metering_values m ON m.company_id=n.company_id AND m.id=n.source_metering_value_id AND m.is_current AND m.value_kwh=n.quantity_kwh
+  WHERE (i.company_id,i.billing_underlay_id)=(p_old.company_id,p_old.id)
+ )
+ SELECT coalesce(count(*)>0 AND bool_and(EXISTS(SELECT FROM billed b WHERE (b.meter_key,b.quantity)=(own.meter_key,own.quantity))),false) FROM own
+$$;
+
+-- Riktningen enligt meddelandet: fält 513, typ av anläggning (SG7/CCI+++E12/CAV/C889/7111).
+-- E17 är förbrukning och E18 produktion. Saknas fältet gäller mätpunktens registrerade riktning.
+-- NULL när riktningen inte är känd: kombination eller utbyte, båda i samma meddelande, mätpunktens
+-- fastställda riktning säger emot, eller mätvärdena är sparade med en annan riktning.
+CREATE FUNCTION gridex_billing_source.source_energy_direction_v1(p_company uuid,p_source uuid,p_point uuid,p_transactions text[]) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
+DECLARE v_raw text; v_tokens jsonb; v_registered text; v_general text; v_result text; c record; v_codes text[]; v_direction text;
+BEGIN
+ SELECT s.raw_payload INTO v_raw FROM public.ediel_messages s WHERE s.company_id=p_company AND s.id=p_source;
+ SELECT p.product_direction,p.measurement_type INTO v_registered,v_general FROM public.metering_points p WHERE (p.company_id,p.id)=(p_company,p_point);
+ v_tokens:=gridex_utilts_binding.wire_tokens_v1(v_raw);
+ FOR c IN SELECT k.transaction_id,
+   CASE WHEN count(DISTINCT o->>'direction')=1 THEN min(o->>'direction') END AS stored
+  FROM gridex_utilts_binding.contracts k CROSS JOIN LATERAL jsonb_array_elements(k.contract->'observations') o
+  WHERE k.company_id=p_company AND k.source_message_id=p_source AND k.transaction_id=ANY(p_transactions)
+  GROUP BY k.transaction_id ORDER BY k.transaction_id
+ LOOP
+  WITH token AS (SELECT (t.value->>'index')::integer AS at,t.value->>'tag' AS tag,t.value->'elements' AS e FROM jsonb_array_elements(v_tokens) t),
+   ide AS (SELECT min(at) AS at FROM token WHERE tag='IDE' AND e#>>'{2,0}'=c.transaction_id),
+   stop AS (SELECT min(token.at) AS at FROM token,ide WHERE token.at>ide.at AND tag IN ('IDE','SEQ','UNT'))
+  SELECT array_agg(value.e#>>'{1,0}') INTO v_codes FROM token kind CROSS JOIN ide CROSS JOIN stop
+   LEFT JOIN token value ON value.at=kind.at+1 AND value.tag='CAV'
+   WHERE kind.tag='CCI' AND kind.e#>>'{3,0}'='E12' AND kind.at>ide.at AND kind.at<stop.at;
+  v_direction:=CASE WHEN v_codes IS NULL THEN CASE WHEN coalesce(v_registered,v_general) IN ('consumption','production') THEN coalesce(v_registered,v_general) END
+   WHEN v_codes=ARRAY['E17'] THEN 'consumption' WHEN v_codes=ARRAY['E18'] THEN 'production' END;
+  IF v_direction IS NULL OR v_direction IS DISTINCT FROM c.stored OR (v_registered IN ('consumption','production') AND v_registered<>v_direction)
+   OR (v_result IS NOT NULL AND v_result<>v_direction) THEN RETURN NULL; END IF;
+  v_result:=v_direction;
+ END LOOP;
+ RETURN v_result;
+END $$;
+
 -- Varför underlaget inte får ändras. NULL när det varken är fakturerat, exporterat eller låst.
 -- Läses efter radlåset och är därför VOLATILE.
 CREATE FUNCTION gridex_billing_source.underlay_finance_hold_v1(p_company uuid,p_underlay uuid) RETURNS text
@@ -194,10 +276,12 @@ BEGIN
   WHEN 'invoiced' THEN 'Underlaget ingår i en faktura och har inte ändrats. Kreditera och debitera om, eller avsluta uppgiften om fakturan ska stå fast.'
   WHEN 'exported' THEN 'Underlaget är exporterat och har inte ändrats. Kreditera och debitera om hos fakturapartnern, eller avsluta uppgiften om underlaget ska stå fast.'
   WHEN 'locked' THEN 'Underlaget eller fakturaperioden är låst och har inte ändrats. Kontrollera om perioden ska krediteras och debiteras om.'
+  WHEN 'direction_unknown' THEN 'Meddelandet och mätpunkten visar inte entydigt om mängden är förbrukning eller produktion. Kontrollera mätpunktens riktning och beräkna månadens underlag på nytt.'
   WHEN 'partial' THEN 'Den nya uppgiften täcker bara en del av underlagets period. Underlaget ligger kvar men faktureras inte. Beräkna månadens underlag på nytt.'
   ELSE 'Underlaget är ersatt. Beräkna månadens underlag på nytt innan perioden faktureras.' END;
  v_description:=format('Nätägaren har skickat en nyare mätuppgift. Tidigare underlag: %s kWh för %s. Ny uppgift: %s kWh för %s. %s',
   coalesce(p_old.total_kwh::text,'okänt antal'),coalesce(v_old_period,'okänd period'),coalesce(p_new.total_kwh::text,'okänt antal'),coalesce(v_new_period,'okänd period'),v_next);
+ IF p_reason='direction_unknown' THEN v_description:=format('Nätägaren har skickat %s kWh för %s. %s',coalesce(p_new.total_kwh::text,'okänt antal'),coalesce(v_new_period,'okänd period'),v_next); END IF;
  v_metadata:=jsonb_build_object('source','billing_underlay_correction','reasonCategory','billing_underlay_correction','reason',p_reason,
   'billingUnderlayId',p_old.id,'correctedUnderlayId',p_new.id,'existingKwh',p_old.total_kwh,'correctedKwh',p_new.total_kwh,
   'billingYear',p_old.underlay_year,'billingMonth',p_old.underlay_month,'nextAction',v_next);
@@ -211,24 +295,26 @@ BEGIN
  END IF;
  INSERT INTO public.customer_operation_tasks(company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata,created_by,updated_by)
  VALUES(p_new.company_id,coalesce(p_old.customer_id,p_new.customer_id),coalesce(p_old.customer_site_id,p_old.site_id,p_new.customer_site_id,p_new.site_id),p_old.metering_point_id,
-  'billing_underlay_correction_review','open','high','Rättad förbrukning för ett befintligt fakturaunderlag',v_description,v_metadata,p_new.created_by,p_new.created_by)
+  'billing_underlay_correction_review','open','high',CASE WHEN p_reason='direction_unknown' THEN 'Mätuppgift med okänd riktning' ELSE 'Rättad mätuppgift för ett befintligt fakturaunderlag' END,v_description,v_metadata,p_new.created_by,p_new.created_by)
  RETURNING id INTO v_task;
  RETURN v_task;
 END $$;
 
 -- Avgör vad ett mottaget underlag gör med det som redan är levande för samma dagar. Underlaget
 -- är redan sparat som icke levande. Låsordning: det nya underlaget, sedan befintliga efter id.
-CREATE FUNCTION gridex_billing_source.settle_source_underlay_v1(p_company uuid,p_underlay uuid,p_live_status text,p_predecessor uuid DEFAULT NULL)
+CREATE FUNCTION gridex_billing_source.settle_source_underlay_v1(p_company uuid,p_underlay uuid,p_live_status text,p_direction text,p_predecessor uuid DEFAULT NULL)
 RETURNS public.billing_underlays LANGUAGE plpgsql SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
 DECLARE n public.billing_underlays%rowtype; l public.billing_underlays%rowtype; n_time tstzmultirange; l_time tstzmultirange;
- n_current boolean; bound boolean; corrected boolean; raw boolean; engine boolean; covered boolean; hold text; wait text; v_text text;
+ n_current boolean; n_version timestamptz; l_version timestamptz; bound boolean; unchanged boolean; raw boolean; engine boolean; covered boolean; hold text; wait text; v_text text;
  same_time tstzmultirange; same_id uuid; replaced uuid[]; replaced_id uuid; review uuid[]; reasons text[]; parked uuid[];
 BEGIN
  SELECT * INTO STRICT n FROM public.billing_underlays b WHERE (b.company_id,b.id)=(p_company,p_underlay) FOR UPDATE;
  n_time:=gridex_billing_source.underlay_time_v1(n);
  n_current:=gridex_billing_source.source_underlay_is_current_v1(n);
+ n_version:=gridex_billing_source.underlay_version_v1(n);
  FOR attempt IN 1..5 LOOP
-  wait:=NULL;same_time:='{}';same_id:=NULL;replaced:='{}';review:='{}';reasons:='{}';parked:='{}';
+  wait:=CASE WHEN p_direction IS NULL THEN 'direction_unknown' END;same_time:='{}';same_id:=NULL;replaced:='{}';review:=CASE WHEN p_direction IS NULL THEN ARRAY[n.id] ELSE '{}'::uuid[] END;reasons:=CASE WHEN p_direction IS NULL THEN ARRAY['direction_unknown'] ELSE '{}'::text[] END;parked:='{}';
+  EXIT WHEN p_direction IS NULL;
   FOR l IN SELECT b.* FROM public.billing_underlays b
    WHERE b.company_id=p_company AND b.metering_point_id=n.metering_point_id AND b.energy_direction=n.energy_direction AND b.id<>n.id
     AND gridex_billing_source.is_live_underlay_v1(b) AND gridex_billing_source.underlay_days_v1(b) && gridex_billing_source.underlay_days_v1(n)
@@ -238,13 +324,15 @@ BEGIN
    raw:=l.source_system='ediel_utilts';
    engine:=l.source_system='normalized_metering_values';
    bound:=EXISTS(SELECT FROM gridex_billing_source.underlay_bindings s WHERE s.underlay_id=l.id);
-   corrected:=EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.underlay_id=l.id);
+   unchanged:=bound AND n_current AND gridex_billing_source.underlay_has_exact_values_v1(n,l);
+   l_version:=gridex_billing_source.underlay_version_v1(l);
    hold:=gridex_billing_source.underlay_finance_hold_v1(p_company,l.id);
-   covered:=l.id IS NOT DISTINCT FROM p_predecessor OR (n_current AND gridex_billing_source.underlay_covers_v1(n,l));
-   -- Månadsunderlaget är byggt av samma gällande mätvärden, eller mängden är densamma: inget att rätta.
-   IF (bound AND NOT corrected AND n_current) OR (l.total_kwh=n.total_kwh AND l_time=n_time AND (hold IS NOT NULL OR NOT raw)) THEN
+   -- En uppgift med annan upplösning har en egen lagringsnyckel; ordningen avgörs då av versionstiden.
+   covered:=l.id IS NOT DISTINCT FROM p_predecessor OR (n_current AND (n_version>l_version OR (engine AND n_version=l_version) OR NOT (raw OR engine) OR (engine AND l_version IS NULL)) IS TRUE AND gridex_billing_source.underlay_covers_v1(n,l));
+   IF unchanged THEN
     same_time:=same_time+l_time;same_id:=coalesce(same_id,l.id);
    ELSIF NOT (l_time && n_time) THEN wait:=coalesce(wait,'other_part');
+   ELSIF raw AND n_version<l_version THEN wait:=coalesce(wait,'older');
    ELSIF hold IS NOT NULL THEN wait:=hold;review:=review||l.id;reasons:=reasons||hold;
    ELSIF covered THEN
     replaced:=replaced||l.id;
@@ -260,6 +348,17 @@ BEGIN
     END IF;
    END IF;
   END LOOP;
+  -- Spärren mot fakturering och filer läser rättelsejournalen. Den fylls av mätvärdet självt men inte
+  -- när ett äldre, oförändrat värde blir gällande på nytt.
+  INSERT INTO gridex_billing_source.correction_journal(company_id,underlay_id,previous_normalized_value_id,new_normalized_value_id,old_source_basis_hash,new_source_message_id)
+  SELECT p_company,s.underlay_id,i.id,v.id,s.source_basis_hash,(n.payload->>'edielMessageId')::uuid
+  FROM gridex_billing_source.underlay_bindings s
+  CROSS JOIN LATERAL (SELECT li.source_normalized_metering_value_id AS id FROM public.billing_underlay_items li
+   WHERE (li.company_id,li.billing_underlay_id)=(p_company,s.underlay_id) ORDER BY li.period_start,li.id LIMIT 1) i
+  CROSS JOIN LATERAL (SELECT nv.id FROM public.normalized_metering_values nv WHERE nv.company_id=p_company AND nv.metering_point_id=n.metering_point_id
+   AND nv.revision_status='current' AND nv.period_start=(SELECT min((c.value->>'periodStart')::timestamptz) FROM gridex_billing_source.underlay_contributions_v1(n) c(value)) ORDER BY nv.created_at DESC,nv.id LIMIT 1) v
+  WHERE s.company_id=p_company AND s.underlay_id=ANY(review) AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.underlay_id=s.underlay_id)
+  ON CONFLICT DO NOTHING;
   IF same_id IS NOT NULL THEN
    IF wait IS NULL AND cardinality(replaced)=0 AND n_time <@ same_time THEN
     PERFORM gridex_billing_source.replace_underlay_v1(p_company,n.id,same_id,'already_included',n.created_by);
@@ -276,8 +375,8 @@ BEGIN
     -- Äldre uppgifter som väntade och som den nya täcker är inte längre aktuella.
     FOR l IN SELECT b.* FROM public.billing_underlays b WHERE b.company_id=p_company AND b.metering_point_id=n.metering_point_id
      AND b.energy_direction=n.energy_direction AND b.id<>n.id AND b.status='failed' AND b.billing_block_reason='billing_underlay_awaiting_month'
-     ORDER BY b.id FOR UPDATE LOOP
-     IF n_current AND gridex_billing_source.underlay_covers_v1(n,l) THEN
+     AND b.metadata#>>'{billing_replacement,reason}'<>'direction_unknown' ORDER BY b.id FOR UPDATE LOOP
+     IF n_current AND (n_version>=gridex_billing_source.underlay_version_v1(l)) IS TRUE AND gridex_billing_source.underlay_covers_v1(n,l) THEN
       PERFORM gridex_billing_source.replace_underlay_v1(p_company,l.id,n.id,'newer_metering_values',n.created_by); END IF;
     END LOOP;
     UPDATE public.billing_underlays b SET status=p_live_status,updated_at=now() WHERE b.id=n.id RETURNING * INTO n;
@@ -296,6 +395,7 @@ BEGIN
  -- Mängden är sparad men inte levande.
  wait:=coalesce(wait,'busy');
  v_text:=CASE WHEN wait IN ('invoiced','exported','locked') THEN 'Mätpunktens underlag för perioden är redan fakturerat, exporterat eller låst. Den nya uppgiften väntar på granskning.'
+  WHEN wait='direction_unknown' THEN 'Det framgår inte om mängden är förbrukning eller produktion. Uppgiften faktureras inte innan riktningen är känd.'
   ELSE 'Mätpunkten har redan ett underlag för andra eller fler dagar. Uppgiften räknas med när månadens underlag beräknas.' END;
  UPDATE public.billing_underlays b SET billing_block_reason='billing_underlay_awaiting_month',failure_reason=v_text,readiness_status='blocked',
   readiness_issues=jsonb_build_array(jsonb_build_object('code','billing_underlay_awaiting_month','severity','warning','title','Underlaget väntar','description',v_text,'message',v_text)),
@@ -324,7 +424,7 @@ DECLARE v_transaction text; v_contract jsonb; v_context jsonb; v_contracts jsonb
  v_sent_range tstzrange; v_scoped_total numeric; v_start timestamptz; v_end timestamptz;
  v_contribution_count integer:=0; v_scoped_count integer; v_scope jsonb; v_ordinals jsonb;
  v_receipt_id uuid; v_found_id uuid; v_month record; v_primary public.billing_underlays%rowtype;
- mixed_admission jsonb; v_multi jsonb; v_calendar_anchor uuid:=p_source_message_id; v_finance_contracts jsonb; v_calendar jsonb; v_contract_sha256 text; v_projected_count bigint:=0; v_projected_total numeric:=0; v_status text; v_constraint text;
+ mixed_admission jsonb; v_multi jsonb; v_calendar_anchor uuid:=p_source_message_id; v_finance_contracts jsonb; v_calendar jsonb; v_contract_sha256 text; v_projected_count bigint:=0; v_projected_total numeric:=0; v_status text; v_constraint text; v_direction text;
 BEGIN
  SELECT s.* INTO v_source FROM public.ediel_messages s WHERE s.id=p_source_message_id AND s.company_id=p_company_id FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'utilts_consumption_source_unavailable' USING ERRCODE='P0U01'; END IF;
@@ -432,6 +532,9 @@ BEGIN
   END IF;
  END IF;
  PERFORM gridex_utilts_binding.lock_attribution_v1(p_company_id,v_context,true);
+ -- Förbrukning eller produktion enligt meddelandet. En okänd riktning sparas men blir aldrig levande.
+ v_direction:=CASE WHEN v_multi IS NOT NULL THEN 'consumption' ELSE gridex_billing_source.source_energy_direction_v1(p_company_id,p_source_message_id,
+  (v_context->>'meteringPointId')::uuid,ARRAY(SELECT c.value->>'transactionId' FROM jsonb_array_elements(v_finance_contracts) c WHERE jsonb_array_length(c.value->'billingContributionOrdinals')>0)) END;
  -- A legacy scalar E66 writer takes a share lock on the same request row.
  -- Prevent it from creating a second raw financial projection after a mixed one.
  IF mixed_admission IS NULL AND v_multi IS NULL AND v_source.message_code='E66' AND v_source.environment='test'
@@ -543,11 +646,11 @@ BEGIN
     'contributors',v_month.contributors,'observationPeriods',v_month.observation_periods);
    -- Finns redan ett levande underlag för dagarna sparas raden som icke levande och
    -- gridex_billing_source.settle_source_underlay_v1 avgör vilket som gäller.
-   FOREACH v_status IN ARRAY ARRAY[v_context->>'status','failed'] LOOP
+   FOREACH v_status IN ARRAY ARRAY[CASE WHEN v_direction IS NULL THEN 'failed' ELSE v_context->>'status' END,'failed'] LOOP
     BEGIN
    INSERT INTO public.billing_underlays(company_id,customer_id,site_id,customer_site_id,metering_point_id,source_request_id,
     grid_owner_id,underlay_month,underlay_year,status,total_kwh,currency,source_system,payload,readiness_status,
-    readiness_issues,created_by,updated_by,received_at,source_meter_value_count,billing_block_reason)
+    readiness_issues,created_by,updated_by,received_at,source_meter_value_count,billing_block_reason,energy_direction)
    VALUES(p_company_id,(v_context->>'customerId')::uuid,(v_context->>'siteId')::uuid,(v_context->>'customerSiteId')::uuid,
     (v_context->>'meteringPointId')::uuid,(v_context->>'sourceRequestId')::uuid,(v_context->>'gridOwnerId')::uuid,
     v_month.month,v_month.year,v_status,v_month.total,v_context->>'currency',v_context->>'sourceSystem',
@@ -560,7 +663,7 @@ BEGIN
        ELSE '{}'::jsonb END,
     CASE WHEN v_multi IS NULL THEN 'not_checked' ELSE 'blocked' END,
     '[]'::jsonb,p_actor_id,p_actor_id,now(),v_month.contribution_count,
-    CASE WHEN v_multi IS NOT NULL THEN 'mixed_e66_multisource_pricing_unqualified' END)
+    CASE WHEN v_multi IS NOT NULL THEN 'mixed_e66_multisource_pricing_unqualified' END,coalesce(v_direction,'consumption'))
    RETURNING * INTO v_result;
    EXIT;
     EXCEPTION WHEN exclusion_violation THEN
@@ -572,7 +675,7 @@ BEGIN
    VALUES(p_company_id,v_calendar_anchor,v_source.environment,v_month.year,v_month.month,v_result.id,
     gridex_e66_intake.billing_calendar_member_hash_v1(v_result));
    IF v_status IS DISTINCT FROM v_context->>'status' THEN
-    v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status');
+    v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',v_direction);
    END IF;
    IF v_primary.id IS NULL THEN v_primary:=v_result; END IF;
    v_projected_count:=v_projected_count+v_month.contribution_count;
@@ -590,17 +693,17 @@ BEGIN
   END IF;
   RETURN v_primary;
  END IF;
- FOREACH v_status IN ARRAY ARRAY[v_context->>'status','failed'] LOOP
+ FOREACH v_status IN ARRAY ARRAY[CASE WHEN v_direction IS NULL THEN 'failed' ELSE v_context->>'status' END,'failed'] LOOP
   BEGIN
  INSERT INTO public.billing_underlays(company_id,customer_id,site_id,customer_site_id,metering_point_id,source_request_id,grid_owner_id,underlay_month,underlay_year,
   status,total_kwh,currency,source_system,payload,readiness_status,readiness_issues,created_by,updated_by,received_at,
-  source_meter_value_count)
+  source_meter_value_count,energy_direction)
  VALUES(p_company_id,(v_context->>'customerId')::uuid,(v_context->>'siteId')::uuid,(v_context->>'customerSiteId')::uuid,(v_context->>'meteringPointId')::uuid,(v_context->>'sourceRequestId')::uuid,
   (v_context->>'gridOwnerId')::uuid,(v_context->>'month')::integer,(v_context->>'year')::integer,v_status,v_total,v_context->>'currency',v_context->>'sourceSystem',
   jsonb_build_object('edielMessageId',p_source_message_id,'consumptionContracts',v_contracts,'tenant',jsonb_build_object('company_id',p_company_id,'issues','[]'::jsonb))
     || CASE WHEN v_scope IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('e73BillingScope',v_scope) END,
   'not_checked','[]'::jsonb,p_actor_id,p_actor_id,now(),
-  CASE WHEN v_scope IS NOT NULL THEN v_scoped_count END) RETURNING * INTO v_result;
+  CASE WHEN v_scope IS NOT NULL THEN v_scoped_count END,coalesce(v_direction,'consumption')) RETURNING * INTO v_result;
   EXIT;
   EXCEPTION WHEN exclusion_violation THEN
    GET STACKED DIAGNOSTICS v_constraint=CONSTRAINT_NAME;
@@ -608,7 +711,7 @@ BEGIN
   END;
  END LOOP;
  IF v_status IS DISTINCT FROM v_context->>'status' THEN
-  v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status');
+  v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',v_direction);
  END IF;
  RETURN v_result;
 END $$;
@@ -624,7 +727,7 @@ DECLARE v_transaction text; v_contract jsonb; v_context jsonb; v_contracts jsonb
  v_sent_range tstzrange; v_scoped_total numeric; v_start timestamptz; v_end timestamptz;
  v_contribution_count integer:=0; v_scoped_count integer; v_scope jsonb; v_ordinals jsonb;
  v_receipt_id uuid; v_found_id uuid; v_month record; v_primary public.billing_underlays%rowtype;
- mixed_admission jsonb; v_multi jsonb; v_calendar_anchor uuid:=p_source_message_id; v_finance_contracts jsonb; v_calendar jsonb; v_contract_sha256 text; v_projected_count bigint:=0; v_projected_total numeric:=0; v_status text; v_constraint text;
+ mixed_admission jsonb; v_multi jsonb; v_calendar_anchor uuid:=p_source_message_id; v_finance_contracts jsonb; v_calendar jsonb; v_contract_sha256 text; v_projected_count bigint:=0; v_projected_total numeric:=0; v_status text; v_constraint text; v_direction text;
 BEGIN
  SELECT s.* INTO v_source FROM public.ediel_messages s WHERE s.id=p_source_message_id AND s.company_id=p_company_id FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'utilts_consumption_source_unavailable' USING ERRCODE='P0U01'; END IF;
@@ -732,6 +835,9 @@ BEGIN
   END IF;
  END IF;
  PERFORM gridex_utilts_binding.lock_attribution_v1(p_company_id,v_context,true);
+ -- Förbrukning eller produktion enligt meddelandet. En okänd riktning sparas men blir aldrig levande.
+ v_direction:=CASE WHEN v_multi IS NOT NULL THEN 'consumption' ELSE gridex_billing_source.source_energy_direction_v1(p_company_id,p_source_message_id,
+  (v_context->>'meteringPointId')::uuid,ARRAY(SELECT c.value->>'transactionId' FROM jsonb_array_elements(v_finance_contracts) c WHERE jsonb_array_length(c.value->'billingContributionOrdinals')>0)) END;
  -- A legacy scalar E66 writer takes a share lock on the same request row.
  -- Prevent it from creating a second raw financial projection after a mixed one.
  IF mixed_admission IS NULL AND v_multi IS NULL AND v_source.message_code='E66' AND v_source.environment='test'
@@ -822,11 +928,11 @@ BEGIN
     'contributors',v_month.contributors,'observationPeriods',v_month.observation_periods);
    -- Finns redan ett levande underlag för dagarna sparas raden som icke levande och
    -- gridex_billing_source.settle_source_underlay_v1 avgör vilket som gäller.
-   FOREACH v_status IN ARRAY ARRAY[v_context->>'status','failed'] LOOP
+   FOREACH v_status IN ARRAY ARRAY[CASE WHEN v_direction IS NULL THEN 'failed' ELSE v_context->>'status' END,'failed'] LOOP
     BEGIN
    INSERT INTO public.billing_underlays(company_id,customer_id,site_id,customer_site_id,metering_point_id,source_request_id,
     grid_owner_id,underlay_month,underlay_year,status,total_kwh,currency,source_system,payload,readiness_status,
-    readiness_issues,created_by,updated_by,received_at,source_meter_value_count,billing_block_reason)
+    readiness_issues,created_by,updated_by,received_at,source_meter_value_count,billing_block_reason,energy_direction)
    VALUES(p_company_id,(v_context->>'customerId')::uuid,(v_context->>'siteId')::uuid,(v_context->>'customerSiteId')::uuid,
     (v_context->>'meteringPointId')::uuid,(v_context->>'sourceRequestId')::uuid,(v_context->>'gridOwnerId')::uuid,
     v_month.month,v_month.year,v_status,v_month.total,v_context->>'currency',v_context->>'sourceSystem',
@@ -839,7 +945,7 @@ BEGIN
        ELSE '{}'::jsonb END,
     CASE WHEN v_multi IS NULL THEN 'not_checked' ELSE 'blocked' END,
     '[]'::jsonb,p_actor_id,p_actor_id,now(),v_month.contribution_count,
-    CASE WHEN v_multi IS NOT NULL THEN 'mixed_e66_multisource_pricing_unqualified' END)
+    CASE WHEN v_multi IS NOT NULL THEN 'mixed_e66_multisource_pricing_unqualified' END,coalesce(v_direction,'consumption'))
    RETURNING * INTO v_result;
    EXIT;
     EXCEPTION WHEN exclusion_violation THEN
@@ -851,7 +957,7 @@ BEGIN
    VALUES(p_company_id,v_calendar_anchor,v_source.environment,v_month.year,v_month.month,v_result.id,
     gridex_e66_intake.billing_calendar_member_hash_v1(v_result));
    IF v_status IS DISTINCT FROM v_context->>'status' THEN
-    v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',p_previous);
+    v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',v_direction,p_previous);
    END IF;
    IF v_primary.id IS NULL THEN v_primary:=v_result; END IF;
    v_projected_count:=v_projected_count+v_month.contribution_count;
@@ -869,17 +975,17 @@ BEGIN
   END IF;
   RETURN v_primary;
  END IF;
- FOREACH v_status IN ARRAY ARRAY[v_context->>'status','failed'] LOOP
+ FOREACH v_status IN ARRAY ARRAY[CASE WHEN v_direction IS NULL THEN 'failed' ELSE v_context->>'status' END,'failed'] LOOP
   BEGIN
  INSERT INTO public.billing_underlays(company_id,customer_id,site_id,customer_site_id,metering_point_id,source_request_id,grid_owner_id,underlay_month,underlay_year,
   status,total_kwh,currency,source_system,payload,readiness_status,readiness_issues,created_by,updated_by,received_at,
-  source_meter_value_count)
+  source_meter_value_count,energy_direction)
  VALUES(p_company_id,(v_context->>'customerId')::uuid,(v_context->>'siteId')::uuid,(v_context->>'customerSiteId')::uuid,(v_context->>'meteringPointId')::uuid,(v_context->>'sourceRequestId')::uuid,
   (v_context->>'gridOwnerId')::uuid,(v_context->>'month')::integer,(v_context->>'year')::integer,v_status,v_total,v_context->>'currency',v_context->>'sourceSystem',
   jsonb_build_object('edielMessageId',p_source_message_id,'consumptionContracts',v_contracts,'tenant',jsonb_build_object('company_id',p_company_id,'issues','[]'::jsonb))
     || CASE WHEN v_scope IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('e73BillingScope',v_scope) END,
   'not_checked','[]'::jsonb,p_actor_id,p_actor_id,now(),
-  CASE WHEN v_scope IS NOT NULL THEN v_scoped_count END) RETURNING * INTO v_result;
+  CASE WHEN v_scope IS NOT NULL THEN v_scoped_count END,coalesce(v_direction,'consumption')) RETURNING * INTO v_result;
   EXIT;
   EXCEPTION WHEN exclusion_violation THEN
    GET STACKED DIAGNOSTICS v_constraint=CONSTRAINT_NAME;
@@ -887,7 +993,7 @@ BEGIN
   END;
  END LOOP;
  IF v_status IS DISTINCT FROM v_context->>'status' THEN
-  v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',p_previous);
+  v_result:=gridex_billing_source.settle_source_underlay_v1(p_company_id,v_result.id,v_context->>'status',v_direction,p_previous);
  END IF;
  RETURN v_result;
 END $$;
@@ -899,8 +1005,26 @@ END $$;
 -- och månadskörningen håller mätpunkten för granskning.
 CREATE FUNCTION gridex_billing_source.replace_before_batch_v1(p_company uuid,p_commands jsonb,p_actor uuid) RETURNS uuid[]
 LANGUAGE plpgsql SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
-DECLARE g record; c jsonb; l public.billing_underlays%rowtype; v_ids uuid[]:='{}'; v_known tstzmultirange; v_locked boolean:=false; v_bound boolean; v_time tstzmultirange;
+DECLARE g record; c jsonb; l public.billing_underlays%rowtype; v_direction text; v_ids uuid[]:='{}'; v_known tstzmultirange; v_locked boolean:=false; v_bound boolean; v_time tstzmultirange;
 BEGIN
+ -- En uppgift med okänd riktning prövas på nytt mot mätpunktens nuvarande riktning. Är den
+ -- fortfarande okänd hålls mätpunkten; mängden får inte faktureras som förbrukning på en gissning.
+ FOR l IN SELECT b.* FROM public.billing_underlays b
+  JOIN (SELECT (x.value#>>'{underlay,metering_point_id}')::uuid AS point,range_agg(tstzrange((x.value#>>'{underlay,billing_period_start}')::timestamptz,(x.value#>>'{underlay,billing_period_end}')::timestamptz,'[)')) AS periods
+   FROM jsonb_array_elements(p_commands) x(value)
+   WHERE (x.value#>>'{underlay,billing_period_start}')::timestamptz<(x.value#>>'{underlay,billing_period_end}')::timestamptz GROUP BY 1) q ON q.point=b.metering_point_id
+  WHERE b.company_id=p_company AND b.status='failed' AND b.billing_block_reason='billing_underlay_awaiting_month'
+   AND b.metadata#>>'{billing_replacement,reason}'='direction_unknown' AND gridex_billing_source.underlay_time_v1(b) && q.periods
+  ORDER BY b.id FOR UPDATE OF b
+ LOOP
+  v_direction:=gridex_billing_source.source_energy_direction_v1(p_company,(l.payload->>'edielMessageId')::uuid,l.metering_point_id,
+   ARRAY(SELECT DISTINCT i.value->>0 FROM jsonb_array_elements(coalesce(l.payload#>'{billingCalendar,contributors}',l.payload#>'{e73BillingScope,contributors}')) i));
+  IF v_direction IS NULL THEN
+   RAISE EXCEPTION 'billing_underlay_direction_unknown' USING ERRCODE='55000',DETAIL=jsonb_build_object('companyId',p_company,
+    'meteringPointId',l.metering_point_id,'energyDirection',NULL,'underlayId',l.id,'reason','direction_unknown')::text; END IF;
+  UPDATE public.billing_underlays b SET energy_direction=v_direction,
+   metadata=jsonb_set(b.metadata,'{billing_replacement,reason}','"other_part"'),updated_at=now() WHERE b.id=l.id;
+ END LOOP;
  FOR g IN
   SELECT q.point,q.direction,range_agg(q.period) AS every,coalesce(range_agg(q.period) FILTER(WHERE q.ready),'{}'::tstzmultirange) AS ready,
    jsonb_agg(q.segment) AS segments
@@ -977,7 +1101,7 @@ BEGIN
   UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),updated_by=coalesce(p_actor,t.updated_by),
    metadata=t.metadata||jsonb_build_object('resolvedByUnderlayId',v_by)
   WHERE t.company_id=p_company AND t.task_type='billing_underlay_correction_review' AND t.status IN ('open','in_progress','blocked','action_required')
-   AND t.metadata->>'reason' IN ('partial','recalculate')
+   AND t.metadata->>'reason' IN ('partial','recalculate','direction_unknown')
    AND (t.metadata->>'billingUnderlayId'=l.id::text OR t.metadata->>'correctedUnderlayId'=l.id::text);
  END LOOP;
 END $$;
@@ -990,6 +1114,10 @@ DECLARE v_status text:=to_jsonb(NEW)->>'status'; v_reason text;
 BEGIN
  IF NEW.billing_underlay_id IS NULL OR v_status='cancelled' OR (TG_TABLE_NAME='billing_export_run_items' AND v_status='blocked')
   OR (TG_TABLE_NAME='pricing_runs' AND v_status IS DISTINCT FROM 'locked') THEN RETURN NEW; END IF;
+ -- En redan skapad faktura eller export får fortsätta få ny status, till exempel krediterad.
+ IF TG_OP='UPDATE' AND TG_TABLE_NAME IN ('customer_invoices','invoice_export_items','partner_exports','sources') THEN
+  IF to_jsonb(NEW)->'billing_underlay_id'=to_jsonb(OLD)->'billing_underlay_id' THEN RETURN NEW; END IF;
+ END IF;
  SELECT b.billing_block_reason INTO v_reason FROM public.billing_underlays b WHERE b.id=NEW.billing_underlay_id FOR KEY SHARE;
  IF v_reason IN ('billing_underlay_replaced','billing_underlay_awaiting_month','billing_underlay_correction_review_required') THEN
   RAISE EXCEPTION '%',v_reason USING ERRCODE='23514',DETAIL='Underlaget är ersatt eller väntar på månadens underlag och får inte faktureras.'; END IF;
@@ -1010,13 +1138,89 @@ CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billin
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id,status ON public.pricing_runs FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 CREATE TRIGGER billing_underlay_replaced_guard BEFORE INSERT OR UPDATE OF billing_underlay_id ON gridex_invoice_groups.sources FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.refuse_replaced_underlay_v1();
 
+-- Beslutet att fakturan står fast gäller tills mätvärdena ändras igen.
+CREATE FUNCTION gridex_billing_source.invoice_stands_v1(p_company uuid,p_underlay uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=p_company AND t.task_type='billing_underlay_correction_review'
+  AND t.metadata->>'billingUnderlayId'=p_underlay::text AND t.metadata#>>'{decision,kind}'='invoice_stands'
+  AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.company_id=p_company AND j.underlay_id=p_underlay
+   AND j.created_at>(t.metadata#>>'{decision,decidedAt}')::timestamptz))
+$$;
+-- Nekar en ändring av ett låst underlag och anger mätpunkt och riktning, så att körningen kan
+-- hålla just den mätpunkten och spara resten.
+CREATE FUNCTION gridex_billing_source.refuse_finalized_v1(p_company uuid,p_underlay public.billing_underlays) RETURNS void
+LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE='55000',DETAIL=jsonb_build_object('companyId',p_company,
+  'meteringPointId',p_underlay.metering_point_id,'energyDirection',p_underlay.energy_direction,'underlayId',p_underlay.id,
+  'reason',coalesce(gridex_billing_source.underlay_finance_hold_v1(p_company,p_underlay.id),'not_ready'))::text;
+END $$;
+
+-- En persons beslut om en rättad uppgift för ett fakturerat, exporterat eller låst underlag.
+--   invoice_stands: fakturan står fast. De väntande uppgifterna är avgjorda och månaden kan stängas.
+--   credited: fakturan är krediterad. Det krediterade underlaget blir historik och ett nytt får skapas.
+CREATE FUNCTION public.gridex_decide_billing_underlay_correction_v1(p_company_id uuid,p_task_id uuid,p_actor_user_id uuid,p_decision text,p_reason text,p_credit_reference text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET lock_timeout TO '5s' AS $$
+DECLARE t public.customer_operation_tasks%rowtype; u public.billing_underlays%rowtype; n public.billing_underlays%rowtype;
+ v_reason text:=nullif(btrim(p_reason),''); v_reference text:=nullif(btrim(p_credit_reference),''); v_hold text; v_issued boolean; v_draft boolean; v_decision jsonb; v_count integer:=0;
+BEGIN
+ IF coalesce(current_setting('role',true),'')<>'service_role' THEN RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
+ IF p_company_id IS NULL OR p_task_id IS NULL OR p_actor_user_id IS NULL OR p_decision IS NULL OR p_decision NOT IN ('invoice_stands','credited')
+  OR v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 5 AND 1000 OR char_length(v_reference)>100
+  OR (p_decision='credited' AND v_reference IS NULL) THEN RAISE EXCEPTION 'billing_correction_decision_invalid' USING ERRCODE='22023'; END IF;
+ PERFORM 1 FROM public.companies c WHERE c.id=p_company_id AND c.status IN ('active','onboarding') AND c.is_active AND NOT c.is_paused FOR SHARE;
+ IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.write') IS NOT TRUE THEN
+  RAISE EXCEPTION 'billing_correction_decision_forbidden' USING ERRCODE='42501'; END IF;
+ -- Samma ordning som när uppgiften skapas: underlagen låses före uppgiften.
+ SELECT b.* INTO u FROM public.customer_operation_tasks x JOIN public.billing_underlays b ON b.company_id=x.company_id AND b.id::text=x.metadata->>'billingUnderlayId'
+ WHERE (x.company_id,x.id,x.task_type)=(p_company_id,p_task_id,'billing_underlay_correction_review') FOR UPDATE OF b;
+ IF NOT FOUND THEN RAISE EXCEPTION 'billing_correction_task_not_found' USING ERRCODE='P0002'; END IF;
+ SELECT * INTO STRICT t FROM public.customer_operation_tasks x WHERE (x.company_id,x.id)=(p_company_id,p_task_id) FOR UPDATE;
+ IF t.metadata ? 'decision' THEN
+  IF (t.metadata#>>'{decision,kind}',t.metadata#>>'{decision,actorUserId}')=(p_decision,p_actor_user_id::text) THEN RETURN t.metadata->'decision'||jsonb_build_object('taskId',t.id,'replayed',true); END IF;
+  RAISE EXCEPTION 'billing_correction_already_decided' USING ERRCODE='55000';
+ END IF;
+ v_hold:=gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id);
+ IF t.status NOT IN ('open','in_progress','blocked','action_required') OR t.metadata->>'reason' NOT IN ('invoiced','exported','locked') OR v_hold IS NULL
+  OR NOT gridex_billing_source.is_live_underlay_v1(u) THEN RAISE EXCEPTION 'billing_correction_decision_not_applicable' USING ERRCODE='55000'; END IF;
+ v_draft:=EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('draft','failed'))
+  OR EXISTS(SELECT FROM public.customer_invoices i JOIN gridex_invoice_groups.sources s ON (s.company_id,s.invoice_id)=(i.company_id,i.id)
+   WHERE (s.company_id,s.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('draft','failed'));
+ v_issued:=u.status='exported' OR u.exported_at IS NOT NULL
+  OR EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('issued','sent','paid','overdue','credited'))
+  OR EXISTS(SELECT FROM public.customer_invoices i JOIN gridex_invoice_groups.sources s ON (s.company_id,s.invoice_id)=(i.company_id,i.id)
+   WHERE (s.company_id,s.billing_underlay_id)=(p_company_id,u.id) AND i.status IN ('issued','sent','paid','overdue','credited'))
+  OR EXISTS(SELECT FROM public.partner_exports e WHERE (e.company_id,e.billing_underlay_id)=(p_company_id,u.id) AND e.status IN ('sent','acknowledged'))
+  OR EXISTS(SELECT FROM public.billing_export_run_items i WHERE (i.company_id,i.billing_underlay_id)=(p_company_id,u.id) AND (i.export_status IN ('sent','acknowledged') OR i.partner_result_type='accepted'));
+ -- Ett utkast med den gamla mängden kan varken stå fast eller krediteras.
+ IF v_draft OR (NOT v_issued AND (p_decision='credited' OR v_hold<>'locked')) THEN RAISE EXCEPTION 'billing_correction_invoice_not_issued' USING ERRCODE='55000'; END IF;
+ v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',clock_timestamp(),
+  'billingUnderlayId',u.id,'existingKwh',u.total_kwh,'correctedUnderlayId',t.metadata->'correctedUnderlayId','correctedKwh',t.metadata->'correctedKwh');
+ IF p_decision='credited' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'invoice_credited',p_actor_user_id); END IF;
+ FOR n IN SELECT b.* FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.metering_point_id=u.metering_point_id AND b.status='failed'
+  AND b.billing_block_reason='billing_underlay_awaiting_month' AND b.metadata#>'{billing_replacement,reviewUnderlayIds}' @> to_jsonb(u.id) ORDER BY b.created_at DESC,b.id DESC FOR UPDATE LOOP
+  IF p_decision='invoice_stands' THEN PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,n.id,u.id,'invoice_stands',p_actor_user_id);
+  ELSE PERFORM gridex_billing_source.settle_source_underlay_v1(p_company_id,n.id,'received',n.energy_direction); END IF;
+  v_count:=v_count+1;
+ END LOOP;
+ UPDATE public.customer_operation_tasks x SET status='done',resolved_at=now(),updated_at=now(),updated_by=p_actor_user_id,metadata=x.metadata||jsonb_build_object('decision',v_decision) WHERE x.id=t.id;
+ INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
+ VALUES(p_company_id,p_actor_user_id,'billing_underlay',u.id::text,'billing_underlay_correction.'||p_decision,
+  jsonb_build_object('status',u.status,'billing_block_reason',u.billing_block_reason,'total_kwh',u.total_kwh),v_decision,
+  jsonb_build_object('taskId',t.id,'hold',v_hold,'heldUnderlays',v_count));
+ RETURN v_decision||jsonb_build_object('taskId',t.id,'replayed',false);
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_decide_billing_underlay_correction_v1(uuid,uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_decide_billing_underlay_correction_v1(uuid,uuid,uuid,text,text,text) TO service_role;
+
 DO $acl$
 DECLARE f regprocedure;
 BEGIN
  FOR f IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p WHERE p.pronamespace='gridex_billing_source'::regnamespace AND p.proname IN (
   'is_live_underlay_v1','underlay_days_v1','underlay_contributions_v1','underlay_coverage_v1','underlay_time_v1','underlay_covers_v1',
   'source_underlay_is_current_v1','underlay_finance_hold_v1','replace_underlay_v1','open_correction_task_v1','settle_source_underlay_v1',
-  'replace_before_batch_v1','name_replacements_v1','refuse_replaced_underlay_v1','keep_underlay_replaced_v1') LOOP
+  'replace_before_batch_v1','name_replacements_v1','value_versions_v1','underlay_version_v1','underlay_has_exact_values_v1',
+  'source_energy_direction_v1','invoice_stands_v1','refuse_finalized_v1','refuse_replaced_underlay_v1','keep_underlay_replaced_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
  END LOOP;
 END $acl$;
@@ -1117,7 +1321,10 @@ BEGIN
 SELECT * INTO prior FROM gridex_billing_source.underlay_bindings WHERE underlay_id=u.id;
  IF NOT ready THEN
   PERFORM 1 FROM public.billing_underlays WHERE id=u.id FOR UPDATE;
-  IF prior.underlay_id IS NOT NULL THEN RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE='55000'; END IF;
+  IF prior.underlay_id IS NOT NULL THEN
+   IF gridex_billing_source.invoice_stands_v1(p_company_id,u.id) THEN RETURN u.id; END IF;
+   PERFORM gridex_billing_source.refuse_finalized_v1(p_company_id,u);
+  END IF;
   RETURN gridex_billing_source.gridex_store_billing_underlay_before_source_v2(p_company_id,p_underlay,p_items,p_actor_user_id);
  END IF;
  IF jsonb_array_length(p_items)=0 OR (SELECT count(DISTINCT value->>'source_normalized_metering_value_id') FROM jsonb_array_elements(p_items))<>jsonb_array_length(p_items) THEN RAISE EXCEPTION 'billing_underlay_unique_sources_required'; END IF;
@@ -1185,12 +1392,15 @@ SELECT * INTO prior FROM gridex_billing_source.underlay_bindings WHERE underlay_
  basis_hash:=encode(extensions.digest(convert_to(source_basis::text,'UTF8'),'sha256'),'hex');
  PERFORM 1 FROM public.billing_underlays WHERE id=u.id FOR UPDATE NOWAIT;
  IF prior.underlay_id IS NOT NULL THEN
-  IF prior.source_basis_hash IS NOT DISTINCT FROM basis_hash AND prior.exact_total_kwh IS NOT DISTINCT FROM total THEN RETURN prior.underlay_id; END IF;
+  IF prior.source_basis_hash IS NOT DISTINCT FROM basis_hash AND prior.exact_total_kwh IS NOT DISTINCT FROM total
+   AND (NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.underlay_id=u.id)
+    OR gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id) IS NOT NULL) THEN RETURN prior.underlay_id; END IF;
+  IF gridex_billing_source.invoice_stands_v1(p_company_id,u.id) THEN RETURN u.id; END IF;
   -- Rättade mätvärden: ett underlag som inte är fakturerat, exporterat eller låst ersätts av det
   -- nya i samma transaktion. Annars krävs rättelse av fakturan, som tidigare.
-  IF NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.underlay_id=u.id)
-   OR gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id) IS NOT NULL THEN
-   RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE='55000'; END IF;
+  IF gridex_billing_source.underlay_finance_hold_v1(p_company_id,u.id) IS NOT NULL OR (prior.source_basis->'values' IS NOT DISTINCT FROM source_basis->'values'
+   AND NOT EXISTS(SELECT FROM gridex_billing_source.correction_journal j WHERE j.underlay_id=u.id)) THEN
+   PERFORM gridex_billing_source.refuse_finalized_v1(p_company_id,u); END IF;
   PERFORM gridex_billing_source.replace_underlay_v1(p_company_id,u.id,NULL,'corrected_metering_values',p_actor_user_id);
   replaced_id:=u.id;
  END IF;
@@ -1234,6 +1444,33 @@ begin
   return v_ids;
 end
 $$;
+
+-- Rättelsejournalen: även ett nytt värde utan föregångare som ändrar ett låst underlag journalförs.
+CREATE OR REPLACE FUNCTION gridex_billing_source.capture_correction_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+ INSERT INTO gridex_billing_source.correction_journal(company_id,underlay_id,previous_normalized_value_id,new_normalized_value_id,old_source_basis_hash,new_source_message_id)
+ SELECT DISTINCT ON (hit.underlay_id) new.company_id,hit.underlay_id,hit.previous_id,new.id,hit.source_basis_hash,new.source_message_id FROM (
+  SELECT b.underlay_id,previous.id AS previous_id,b.source_basis_hash,0 AS rank,previous.period_start AS starts_at FROM public.normalized_metering_values previous
+  JOIN public.billing_underlay_items i ON i.source_normalized_metering_value_id=previous.id AND i.company_id=new.company_id
+  JOIN gridex_billing_source.underlay_bindings b ON b.underlay_id=i.billing_underlay_id AND b.company_id=new.company_id
+  WHERE previous.company_id=new.company_id AND (previous.id=new.previous_value_id OR previous.source_metering_value_id=new.previous_value_id)
+  UNION ALL
+  -- Ett värde med ny upplösning, nytt register eller ny produkt har ingen föregångare bland
+  -- underlagets rader, och inte heller en andra rättelse i rad, men ändrar ändå samma tid.
+  SELECT b.underlay_id,i.source_normalized_metering_value_id,b.source_basis_hash,1,i.period_start FROM public.billing_underlays u
+  JOIN gridex_billing_source.underlay_bindings b ON b.underlay_id=u.id AND b.company_id=u.company_id
+  CROSS JOIN LATERAL (SELECT li.source_normalized_metering_value_id,li.period_start,li.period_end FROM public.billing_underlay_items li
+   WHERE li.company_id=u.company_id AND li.metering_point_id=u.metering_point_id AND li.billing_underlay_id=u.id AND li.period_start<new.period_end
+    AND li.source_normalized_metering_value_id IS NOT NULL ORDER BY li.period_start DESC LIMIT 1) i
+  WHERE new.revision_status='current' AND u.company_id=new.company_id AND u.metering_point_id=new.metering_point_id
+   AND u.status<>'failed' AND u.billing_period_start<=(new.period_end AT TIME ZONE 'Europe/Stockholm')::date AND u.billing_period_end>=(new.period_start AT TIME ZONE 'Europe/Stockholm')::date
+   AND (u.energy_direction='production')=(new.direction IN ('production','net_production')) AND i.period_end>new.period_start
+ ) hit ORDER BY hit.underlay_id,hit.rank,hit.starts_at,hit.previous_id ON CONFLICT DO NOTHING;
+ RETURN new;
+END $$;
 
 -- En ersatt rad är inte en ofärdig rad: månaden kan stängas.
 CREATE OR REPLACE FUNCTION public.gridex_reconcile_invoice_export_period_v1(p_company_id uuid, p_file_id uuid) RETURNS jsonb

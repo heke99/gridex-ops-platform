@@ -1,0 +1,245 @@
+// r443: ändrade mätvärden på ett underlag som redan är fakturerat, personens beslut och energiriktning
+// SQL-funktionerna är de verkliga i PGlite, se helpers/billingUnderlayFixture.ts för utbytta gränser.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  A, ACTOR, B, LIMIT, NIGHT, billed, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, daily, db, day, deliver, live, manual, month, one, own,
+  receive, resetUnderlays, rows, seed, service, tasks, underlay, uuid, whole, type Reading, type Row,
+} from './helpers/billingUnderlayFixture'
+
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+
+const OUTSIDER = uuid(8), PERMISSION = uuid(9)
+beforeAll(async () => {
+  await bootUnderlayDatabase()
+  await seed(`insert into auth.users(id, email) values ($1, 'other@example.test')`, [OUTSIDER])
+  await seed(`insert into public.permissions(id, key, name, is_active) values ($1, 'billing_underlay.write', 'x', true)`, [PERMISSION])
+  await seed('update auth.users set email_confirmed_at = now()')
+  for (const [user, company] of [[ACTOR, A], [OUTSIDER, B]]) {
+    await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, $1::uuid::text, 'active') on conflict (id) do update set user_status = 'active'`, [user])
+    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [company, user])
+    await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, 'billing_underlay.write', 'allow', 'active', true)`, [user, company, PERMISSION])
+  }
+}, 180_000)
+afterAll(closeUnderlayDatabase)
+beforeEach(async () => { await resetUnderlays(); await seed('delete from public.audit_logs'); await seed(`update public.metering_points set product_direction = null, measurement_type = 'consumption' where id = $1`, [own.point]) })
+
+const invoice = (id: string, status = 'issued') => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $4)`, [A, own.id, id, status])
+const journal = (id: string) => one<{ n: number }>('select count(*)::int n from gridex_billing_source.correction_journal where underlay_id = $1', [id]).then((row) => row.n)
+const moved = (): Reading[] => daily(1, 30, 10).map((reading, i) => ({ ...reading, kwh: i === 0 ? 15 : i === 1 ? 5 : 10 }))
+
+// Mängderna är granskningens: samma innehåll får aldrig avgöras av summan, perioden eller journalen.
+const changes: [string, Reading[], Reading[], number, number][] = [
+  ['månadsvärde 500, sedan dygnsvärden 300', whole(500), daily(1, 30, 10), 500, 300],
+  ['dygnsvärden 300, sedan månadsvärde 200', daily(1, 30, 10), whole(200), 300, 200],
+  ['samma summa flyttad mellan dagar', daily(1, 30, 10), moved(), 300, 300],
+  ['ett nytt nattregister med 150', daily(1, 30, 10), daily(1, 30, 5, NIGHT), 300, 150],
+]
+describe('ändrade värden på ett fakturerat underlag', () => {
+  it.each(changes)('%s: fakturan är orörd, rättelsen är journalförd och en person får uppgiften', async (_name, first, second, was, now) => {
+    await deliver(first)
+    const [ready] = await calculate([month])
+    await invoice(ready)
+    const before = await underlay(ready)
+    const { underlay: changed } = await deliver(second)
+    expect(changed).toMatchObject({ status: 'failed', total_kwh: now, billing_block_reason: 'billing_underlay_awaiting_month' })
+    expect(await tasks()).toMatchObject([{ status: 'open', reason: 'invoiced', existing: ready, corrected: changed.id, was, now }])
+    expect(await journal(ready)).toBeGreaterThan(0)
+    expect(await underlay(ready)).toEqual(before)
+    expect(await billed()).toBe(was)
+  }, LIMIT)
+
+  it('en omsändning med exakt samma värden är fortfarande ingen ändring, även när bara en del sänds om', async () => {
+    await deliver(daily(1, 30, 10))
+    const [ready] = await calculate([month])
+    await invoice(ready)
+    for (const again of [daily(1, 30, 10), daily(5, 9, 10)]) {
+      expect((await deliver(again)).underlay).toMatchObject({ status: 'failed', billing_block_reason: 'billing_underlay_replaced', metadata: { billing_replacement: { reason: 'already_included', byUnderlayId: ready } } })
+    }
+    expect(await tasks()).toEqual([])
+    expect(await journal(ready)).toBe(0)
+    expect(await billed()).toBe(300)
+  }, LIMIT)
+
+  it('en leverans som bara är mätvärden, utan underlagsbegäran, journalförs och kan inte faktureras obemärkt', async () => {
+    await deliver(whole(500))
+    const [ready] = await calculate([month])
+    await receive(daily(1, 30, 10))
+    expect(await journal(ready)).toBe(30)
+    await expect(service('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow()
+    expect((await service<Row[]>('select public.gridex_read_billing_underlay_source_basis_v1($1, $2) r', [A, [ready]]))[0]).toMatchObject({ correctionRequired: true })
+    const [recalculated] = await calculate([month])
+    expect(await live()).toMatchObject([{ id: recalculated, kwh: 300 }])
+  }, LIMIT)
+})
+
+describe('ändrade värden innan underlaget är fakturerat', () => {
+  it.each(changes.slice(0, 3))('%s: underlaget ersätts och månaden får den nya mängden en gång', async (_name, first, second, _was, now) => {
+    await deliver(first)
+    const [ready] = await calculate([month])
+    const { underlay: changed } = await deliver(second)
+    expect(await live()).toMatchObject([{ id: changed.id, kwh: now }])
+    expect((await underlay(ready)).billing_block_reason).toBe('billing_underlay_replaced')
+    const [recalculated] = await calculate([month])
+    expect(await live()).toMatchObject([{ id: recalculated, kwh: now, source: 'normalized_metering_values' }])
+    expect(await calculate([month])).toEqual([recalculated])
+    expect(await billed()).toBe(now)
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+    // Mängden per dag är den nya, inte bara summan.
+    const items = await rows<{ q: number }>('select quantity_kwh::float8 q from public.billing_underlay_items where billing_underlay_id = $1 order by period_start', [recalculated])
+    expect(items.map((item) => item.q)).toEqual(second.map((reading) => reading.kwh))
+  }, LIMIT)
+
+  it('ett nytt register: det gamla underlaget spärras och ligger kvar tills en person har avgjort summan', async () => {
+    await deliver(daily(1, 30, 10))
+    const [ready] = await calculate([month])
+    await deliver(daily(1, 30, 5, NIGHT))
+    expect(await live()).toMatchObject([{ id: ready, kwh: 300 }])
+    expect(await journal(ready)).toBeGreaterThan(0)
+    expect(await tasks()).toMatchObject([{ status: 'open', reason: 'partial', was: 300, now: 150 }])
+    await expect(service('select gridex_billing_source.assert_invoice_sources_uncorrected_v1($1, $2)', [A, [ready]])).rejects.toThrow()
+  }, LIMIT)
+
+  it('ett äldre månadsvärde som kommer sent ändrar varken dygnsvärden eller summa', async () => {
+    const old = await receive(whole(500), { meter: false })
+    await deliver(daily(1, 30, 10))
+    const [ready] = await calculate([month])
+    const { storeValues } = await import('./helpers/billingUnderlayFixture')
+    await storeValues(old)
+    await consume(old)
+    const [again] = await calculate([month])
+    expect(await live()).toMatchObject([{ id: again, kwh: 300 }])
+    expect(again).not.toBe(ready)
+    expect(await journal(again)).toBe(0)
+    expect((await tasks()).every((task) => task.status === 'done')).toBe(true)
+  }, LIMIT)
+})
+
+describe('personens beslut', () => {
+  const decide = (task: unknown, decision: string, options: { actor?: string; company?: string; reason?: string; reference?: string | null } = {}) => service<Row>(
+    'select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [options.company ?? A, task, options.actor ?? ACTOR, decision, options.reason ?? 'Kunden är informerad', options.reference ?? null])
+  const held = async (status = 'issued') => {
+    await deliver(whole(500))
+    const [ready] = await calculate([month])
+    await invoice(ready, status)
+    const { underlay: changed } = await deliver(whole(11))
+    return { ready, changed, task: (await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)).id }
+  }
+  const audit = () => rows(`select actor_user_id actor, company_id company, action, entity_id entity, new_values->>'reason' reason, new_values->>'creditReference' reference from public.audit_logs where action like 'billing_underlay_correction.%'`)
+
+  it('fakturan står fast: den väntande raden är avgjord, månadskörningen nöjer sig och underlaget är orört', async () => {
+    const { ready, changed, task } = await held()
+    const before = await underlay(ready)
+    await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+    expect(await decide(task, 'invoice_stands')).toMatchObject({ kind: 'invoice_stands', existingKwh: 500, correctedKwh: 11, replayed: false })
+    expect(await underlay(ready)).toEqual(before)
+    expect((await underlay(changed.id)).metadata.billing_replacement).toMatchObject({ state: 'replaced', byUnderlayId: ready, reason: 'invoice_stands' })
+    expect(await rows(`select 1 from public.billing_underlays where company_id = $1 and status is distinct from 'validated' and billing_block_reason is distinct from 'billing_underlay_replaced'`, [A])).toEqual([])
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+    expect(await audit()).toEqual([{ actor: ACTOR, company: A, action: 'billing_underlay_correction.invoice_stands', entity: ready, reason: 'Kunden är informerad', reference: null }])
+    expect(await calculate([month])).toEqual([ready])
+    expect(await calculate([{ ...month, ready: false }])).toEqual([ready])
+    expect(await billed()).toBe(500)
+    // Samma beslut igen är samma beslut; ett annat beslut nekas; en ännu nyare uppgift ger en ny uppgift.
+    expect(await decide(task, 'invoice_stands')).toMatchObject({ replayed: true })
+    await expect(decide(task, 'credited', { reference: 'K-1' })).rejects.toThrow('billing_correction_already_decided')
+    expect(await audit()).toHaveLength(1)
+    await deliver(whole(12))
+    expect(await tasks()).toMatchObject([{ status: 'done' }, { status: 'open', was: 500, now: 12 }])
+    await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+  }, LIMIT)
+
+  it('fakturan är krediterad: ett nytt underlag skapas med den nya mängden, det gamla är historik', async () => {
+    const { ready, changed, task } = await held('credited')
+    await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+    await decide(task, 'credited', { reference: 'KR-1007' })
+    expect(await underlay(ready)).toMatchObject({ status: 'failed', total_kwh: 500, metadata: { billing_replacement: { reason: 'invoice_credited' } } })
+    expect(await live()).toMatchObject([{ id: changed.id, kwh: 11 }])
+    const [fresh] = await calculate([month])
+    expect(await live()).toEqual([{ id: fresh, kwh: 11, source: 'normalized_metering_values' }])
+    expect(await audit()).toMatchObject([{ action: 'billing_underlay_correction.credited', reference: 'KR-1007' }])
+    // Fakturapartnerns senare status på den krediterade fakturan går fortfarande att spara.
+    await db.exec('alter table public.customer_invoices disable trigger user; alter table public.customer_invoices enable trigger billing_underlay_replaced_guard')
+    try { await db.query(`update public.customer_invoices set status = 'credited' where billing_underlay_id = $1`, [ready]) } finally { await db.exec('alter table public.customer_invoices enable trigger user') }
+  }, LIMIT)
+
+  it.each([
+    ['ett annat bolags personal', { actor: OUTSIDER }, 'billing_correction_decision_forbidden'],
+    ['uppgiften under ett annat bolag', { actor: OUTSIDER, company: B }, 'billing_correction_task_not_found'],
+    ['motivering saknas', { reason: ' ' }, 'billing_correction_decision_invalid'],
+    ['kreditfakturans nummer saknas', {}, 'billing_correction_decision_invalid'],
+  ])('nekar när %s, och ändrar inget', async (_name, options, message) => {
+    const { task } = await held()
+    const before = await rows('select * from public.billing_underlays order by id')
+    await expect(decide(task, 'credited', { reference: message === 'billing_correction_decision_invalid' && !('reason' in options) ? null : 'K-1', ...options })).rejects.toThrow(message)
+    expect(await rows('select * from public.billing_underlays order by id')).toEqual(before)
+    expect(await tasks()).toMatchObject([{ status: 'open' }])
+    expect(await audit()).toEqual([])
+  }, LIMIT)
+
+  it('ett utkast som inte är utfärdat kan varken stå fast eller krediteras', async () => {
+    const { task } = await held('draft')
+    for (const decision of ['invoice_stands', 'credited']) await expect(decide(task, decision, { reference: 'K-1' })).rejects.toThrow('billing_correction_invoice_not_issued')
+    expect(await billed()).toBe(500)
+  }, LIMIT)
+
+  it('är bara anropbart av tjänsten', async () => {
+    expect(await rows(`select r.name, p.proname from pg_proc p, unnest(array['anon','authenticated']) r(name) where p.proname in ('gridex_decide_billing_underlay_correction_v1','gridex_read_metering_value_versions_v1') and has_function_privilege(r.name, p.oid, 'execute')`)).toEqual([])
+  }, LIMIT)
+})
+
+describe('energiriktning', () => {
+  const direction = (id: unknown) => one('select energy_direction d, settlement_type s, status from public.billing_underlays where id = $1', [id])
+  it('fält 513 E18 ger ett produktionsunderlag som aldrig ersätter en manuell förbrukning', async () => {
+    const imported = await manual()
+    const { underlay: produced } = await deliver(whole(700), { code: 'E18' })
+    expect(await direction(produced.id)).toEqual({ d: 'production', s: 'credit_invoice', status: 'received' })
+    expect(await direction(imported)).toEqual({ d: 'consumption', s: 'invoice', status: 'validated' })
+    expect(await tasks()).toEqual([])
+    const [ready] = await calculate([{ ...month, direction: 'production' }])
+    expect(await direction(ready)).toMatchObject({ d: 'production', status: 'validated' })
+    expect((await live()).map((row) => row.kwh).sort()).toEqual([500, 700])
+  }, LIMIT)
+
+  it('saknas fältet gäller mätpunktens riktning', async () => {
+    expect(await direction((await deliver(whole(5), { code: null })).underlay.id)).toMatchObject({ d: 'consumption', status: 'received' })
+    await seed(`update public.metering_points set measurement_type = 'production' where id = $1`, [own.point])
+    expect(await direction((await deliver(whole(6), { code: null, stored: 'production' })).underlay.id)).toMatchObject({ d: 'production', status: 'received' })
+  }, LIMIT)
+
+  it.each([
+    ['kombination (E19)', { code: 'E19' }, null],
+    ['utbyte (E20)', { code: 'E20' }, null],
+    ['fältet saknas och mätpunkten har båda', { code: null }, `measurement_type = 'mixed'`],
+    ['mätpunktens fastställda riktning säger emot', { code: 'E18' }, `product_direction = 'consumption'`],
+    ['mätvärdena är sparade med en annan riktning', { code: 'E18', stored: 'consumption' as const }, null],
+  ])('%s: mängden hålls, meddelandet går igenom och månaden faktureras inte på en gissning', async (_name, options, point) => {
+    if (point) await seed(`update public.metering_points set ${point} where id = $1`, [own.point])
+    const { message, underlay: unknown } = await deliver(whole(500), options)
+    expect(unknown).toMatchObject({ status: 'failed', total_kwh: 500, billing_block_reason: 'billing_underlay_awaiting_month' })
+    expect(await tasks()).toMatchObject([{ status: 'open', reason: 'direction_unknown', corrected: unknown.id, now: 500 }])
+    expect((await consume(message)).id).toBe(unknown.id)
+    await expect(calculate([month])).rejects.toMatchObject({ message: 'billing_underlay_direction_unknown', detail: expect.stringContaining(own.point) })
+    expect(await billed()).toBe(0)
+  }, LIMIT)
+
+  it('när mätpunktens riktning är rättad går månaden igenom och uppgiften avslutas', async () => {
+    await seed(`update public.metering_points set measurement_type = 'mixed' where id = $1`, [own.point])
+    await deliver(whole(500), { code: null })
+    await expect(calculate([month])).rejects.toThrow('billing_underlay_direction_unknown')
+    await seed(`update public.metering_points set measurement_type = 'consumption' where id = $1`, [own.point])
+    await calculate([month])
+    expect(await billed()).toBe(500)
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+  }, LIMIT)
+})
+
+it('dagens gräns: fakturans dagar och resten av månaden kan ha olika underlag', async () => {
+  await deliver(daily(1, 14, 10))
+  const [first] = await calculate([{ from: day(1), until: day(15) }])
+  await invoice(first)
+  const { underlay: rest } = await deliver(daily(15, 30, 20))
+  expect(rest.billing_block_reason).toBe('billing_underlay_awaiting_month')
+  expect(await tasks()).toEqual([])
+  await calculate([{ from: day(15), until: day(1, 12) }])
+  expect(await billed()).toBe(140 + 320)
+}, LIMIT)

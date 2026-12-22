@@ -40,9 +40,9 @@ export function committedServiceFetch(db: () => PGlite, calls: CommittedCall[] =
       return Response.json(rows[0]?.result ?? null)
     } catch (error) {
       await db().exec('rollback')
-      const failure = error as { code?: string; message?: string }
+      const failure = error as { code?: string; message?: string; detail?: string }
       call.error = failure.message ?? String(error)
-      return Response.json({ code: failure.code ?? 'XX000', message: call.error }, { status: 400 })
+      return Response.json({ code: failure.code ?? 'XX000', message: call.error, details: failure.detail ?? null }, { status: 400 })
     }
   })
 }
