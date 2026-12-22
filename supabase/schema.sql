@@ -10713,8 +10713,13 @@ CREATE FUNCTION gridex_certificate_trust.crl_sources_v1() RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT coalesce(jsonb_agg(jsonb_build_object('sourceId',s.id,'url',s.url,'caPems',v.anchors||v.intermediates) ORDER BY s.id),'[]'::jsonb)
+ SELECT coalesce(jsonb_agg(jsonb_build_object('sourceId',s.id,'url',s.url,'caPems',v.anchors||v.intermediates,
+  'nextUpdate',latest.next_update,'lastFailureAt',failure.failed_at) ORDER BY s.id),'[]'::jsonb)
  FROM gridex_certificate_trust.crl_sources s JOIN gridex_certificate_trust.authority_versions v ON v.id=s.authority_version_id
+ LEFT JOIN LATERAL (SELECT x.recorded_at,x.next_update FROM gridex_certificate_trust.crl_snapshots x
+  WHERE x.source_id=s.id ORDER BY x.this_update DESC,x.recorded_at DESC LIMIT 1) latest ON true
+ LEFT JOIN LATERAL (SELECT f.failed_at FROM gridex_certificate_trust.crl_fetch_alarms f
+  WHERE f.source_id=s.id AND (latest.recorded_at IS NULL OR f.recorded_at>=latest.recorded_at) ORDER BY f.failed_at DESC LIMIT 1) failure ON true
  WHERE v.valid_to>now()
 $$;
 
@@ -85982,25 +85987,26 @@ BEGIN
   IF r.matter IS DISTINCT FROM p_matter THEN RETURN ARRAY[v_rule || '_provning_avser_annan_omstandighet']; END IF;
   -- Samma efterhandskontroll som Z08H (lib/customer-legal/disconnectionReview.ts): en status som
   -- ändrar fordran för avtalet eller utan avtal, eller ett kundärende för kunden som skapats,
-  -- ändrats eller fått en händelse efter prövningen, kräver en ny prövning.
+  -- ändrats eller fått en händelse efter prövningen, kräver en ny prövning. Samma tidpunkt som
+  -- prövningen räknas som efter: ordningen är då okänd, och en ny prövning släpper spärren.
   IF EXISTS (SELECT 1 FROM public.invoice_export_items i
       WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
-        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at > r.created_at
+        AND (i.customer_contract_id IS NULL OR i.customer_contract_id = p_contract_id) AND i.updated_at >= r.created_at
         AND (i.provider_status IN ('partially_paid', 'paid', 'credited', 'cancelled', 'disputed')
           OR i.status IN ('cancelled', 'credited', 'disputed')))
     OR EXISTS (SELECT 1 FROM public.customer_invoices i
       WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id
-        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at > r.created_at
+        AND coalesce(i.customer_contract_id, i.contract_id, p_contract_id) = p_contract_id AND i.updated_at >= r.created_at
         AND i.status IN ('paid', 'cancelled', 'credited')) THEN
     v_gaps := v_gaps || 'betalningsstatus_andrad_efter_provning'::text;
   END IF;
   IF EXISTS (SELECT 1 FROM public.customer_cases c WHERE c.company_id = p_company_id AND c.customer_id = p_customer_id
-        AND (c.created_at > r.created_at OR c.updated_at > r.created_at))
+        AND (c.created_at >= r.created_at OR c.updated_at >= r.created_at))
     OR EXISTS (SELECT 1 FROM public.customer_case_events e WHERE e.company_id = p_company_id AND e.customer_id = p_customer_id
-        AND e.created_at > r.created_at)
+        AND e.created_at >= r.created_at)
     OR EXISTS (SELECT 1 FROM public.audit_logs a JOIN public.customer_cases c
           ON c.company_id = p_company_id AND c.customer_id = p_customer_id AND a.entity_id = c.id::text
-        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at > r.created_at) THEN
+        WHERE a.company_id = p_company_id AND a.entity_type = 'customer_cases' AND a.created_at >= r.created_at) THEN
     v_gaps := v_gaps || 'kundarende_efter_provning'::text;
   END IF;
   IF r.complaint = 'unanswered' AND NOT r.complaint_abuse_established THEN v_gaps := v_gaps || (v_rule || '_klagomal_obesvarat'); END IF;
@@ -97342,11 +97348,18 @@ DECLARE
   v_event text;
   v_key text;
   v_responsible uuid;
+  -- Det som reglerna eller klockan avgör i ett utfall. Allt annat i utfallet är fakta, t.ex. vilket
+  -- svar som har kommit (confirmationMessageId) eller mätpunktens avräkningsmetod. En ny nyckel
+  -- räknas därför som fakta tills den står här: ett ändrat faktum får aldrig tappas bort tyst.
+  v_verdict constant text[] := ARRAY['result', 'final', 'status', 'rule', 'question', 'route', 'externalCode', 'watch', 'standaloneChecks',
+    'date', 'at', 'before', 'target', 'nominalDate', 'advisoryDate', 'deadline', 'limitAt', 'months', 'nominalYears', 'calendar',
+    'assessment', 'missing', 'missingSteps', 'awaitsRegistration', 'alarm', 'decision', 'rulesSelected', 'regulationHeld'];
 BEGIN
   IF p_company_id IS NULL OR p_review IS NULL OR jsonb_typeof(p_review) <> 'object'
      OR EXISTS (SELECT FROM jsonb_object_keys(p_review) k WHERE k NOT IN ('environment', 'ruleId', 'subjectType', 'subjectKey',
        'meteringPointId', 'status', 'dueOn', 'dueAt', 'inputRefs', 'outcome', 'lockedFacts', 'ruleEdition', 'responsibleUserId'))
-     OR coalesce(p_review ->> 'status', '') NOT IN ('watch', 'action_required', 'observed', 'late') THEN
+     OR coalesce(p_review ->> 'status', '') NOT IN ('watch', 'action_required', 'observed', 'late')
+     OR coalesce(length(p_review ->> 'ruleEdition'), 0) NOT BETWEEN 3 AND 120 THEN
     RAISE EXCEPTION 'ediel_rule_review_invalid' USING ERRCODE = '22023';
   END IF;
   v_new.environment := p_review ->> 'environment';
@@ -97360,17 +97373,20 @@ BEGIN
   v_new.input_refs := p_review -> 'inputRefs';
   v_new.outcome := p_review -> 'outcome';
   v_new.locked_facts := coalesce(p_review -> 'lockedFacts', '{}'::jsonb);
-  v_new.rule_edition := p_review ->> 'ruleEdition';
   v_responsible := (p_review ->> 'responsibleUserId')::uuid;
-  v_new.review_hash := encode(sha256(convert_to(jsonb_build_array(v_new.status, v_new.due_on, v_new.due_at, v_new.input_refs,
-    v_new.outcome, v_new.locked_facts, v_new.rule_edition)::text, 'UTF8')), 'hex');
 
   PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'ediel_rule_review', p_company_id, v_new.rule_id,
     v_new.subject_type, v_new.subject_key), 0));
   SELECT * INTO v_row FROM public.ediel_rule_reviews r
     WHERE r.company_id = p_company_id AND r.rule_id = v_new.rule_id AND r.subject_type = v_new.subject_type
       AND r.subject_key = v_new.subject_key FOR UPDATE;
-  IF NOT FOUND THEN
+  -- Den aktiva utgåvan gäller bara en ny rad. En befintlig rad jämförs och sparas med sin egen, så
+  -- ett byte av aktiv utgåva är aldrig i sig en ändring. Utgåvan står kvar i hashen: sparade rader
+  -- har den där, och en annan beräkning hade fått varje rad att se ändrad ut.
+  v_new.rule_edition := coalesce(v_row.rule_edition, p_review ->> 'ruleEdition');
+  v_new.review_hash := encode(sha256(convert_to(jsonb_build_array(v_new.status, v_new.due_on, v_new.due_at, v_new.input_refs,
+    v_new.outcome, v_new.locked_facts, v_new.rule_edition)::text, 'UTF8')), 'hex');
+  IF v_row.id IS NULL THEN
     INSERT INTO public.ediel_rule_reviews (company_id, environment, rule_id, subject_type, subject_key, metering_point_id, status,
       due_on, due_at, input_refs, outcome, locked_facts, rule_edition, review_hash, responsible_user_id)
     VALUES (p_company_id, v_new.environment, v_new.rule_id, v_new.subject_type, v_new.subject_key, v_new.metering_point_id, v_new.status,
@@ -97387,7 +97403,12 @@ BEGIN
     IF v_row.environment IS DISTINCT FROM v_new.environment OR v_row.metering_point_id IS DISTINCT FROM v_new.metering_point_id THEN
       RAISE EXCEPTION 'ediel_rule_review_scope_changed' USING ERRCODE = '23514';
     END IF;
-    IF v_row.review_hash = v_new.review_hash THEN
+    -- Ett ärende som avgjordes enligt en annan utgåva än den aktiva prövas inte om på samma fakta:
+    -- en annan bedömning kan då bero på den nya utgåvans regler. Bara nya fakta kan ändra det.
+    IF v_row.review_hash = v_new.review_hash
+       OR (v_row.status = 'resolved' AND v_row.rule_edition <> p_review ->> 'ruleEdition'
+         AND v_row.input_refs = v_new.input_refs AND v_row.locked_facts = v_new.locked_facts
+         AND v_row.outcome - v_verdict = v_new.outcome - v_verdict) THEN
       -- Bara prövningstiden, så att nästa körning börjar med de rader som väntat längst.
       UPDATE public.ediel_rule_reviews r SET last_reviewed_at = now() WHERE r.company_id = p_company_id AND r.id = v_row.id;
       RETURN jsonb_build_object('result', 'unchanged', 'id', v_row.id, 'status', v_row.status);
@@ -97397,7 +97418,7 @@ BEGIN
     IF v_row.status = 'resolved' AND v_event = 'reviewed' THEN v_new.status := 'resolved'; END IF;
     UPDATE public.ediel_rule_reviews r
        SET status = v_new.status, due_on = v_new.due_on, due_at = v_new.due_at, input_refs = v_new.input_refs,
-           outcome = v_new.outcome, locked_facts = v_new.locked_facts, rule_edition = v_new.rule_edition,
+           outcome = v_new.outcome, locked_facts = v_new.locked_facts,
            review_hash = v_new.review_hash, last_reviewed_at = now(),
            responsible_user_id = coalesce(r.responsible_user_id, v_responsible),
            resolved_at = CASE WHEN v_new.status = 'resolved' THEN r.resolved_at END,
@@ -99108,6 +99129,27 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+--
+-- Name: gridex_ediel_source_decided_without_zero_rule_v1(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_source_decided_without_zero_rule_v1(p_source_message_id uuid, p_payload_sha256 text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT coalesce((
+  SELECT coalesce(
+   (SELECT NOT (f.facts_text::jsonb->'reasonCodes') ?| ARRAY['unt_count_leading_zero','unz_count_leading_zero','numeric_field_leading_zero'] FROM gridex_ediel_technical_ack.syntax_facets f
+     WHERE f.source_message_id=m.id AND f.environment=m.environment AND f.payload_sha256=p_payload_sha256),
+   EXISTS(SELECT FROM gridex_received_sources.validation_assessments a WHERE a.source_message_id=m.id AND a.environment=m.environment
+     AND a.source_payload_hash=p_payload_sha256 AND a.facts_text::jsonb->>'syntaxDecision'='accepted')
+   OR EXISTS(SELECT FROM public.ediel_messages r WHERE r.related_message_id=m.id AND r.environment=m.environment
+     AND (m.company_id IS NULL OR r.company_id=m.company_id) AND r.direction='outbound' AND r.message_family='CONTRL'
+     AND r.ack_outcome='positive' AND r.status IS DISTINCT FROM 'cancelled'))
+  FROM public.ediel_messages m WHERE m.id=p_source_message_id AND m.direction='inbound'
+   AND encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')=p_payload_sha256),false)
+$$;
 
 --
 -- Name: gridex_ediel_split_interchange_child_v1(uuid, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
@@ -106097,7 +106139,7 @@ CREATE FUNCTION public.gridex_finish_e66_technical_rejection_v1(p_company uuid, 
     SET search_path TO 'pg_catalog'
     AS $_$
 DECLARE w gridex_e66_intake.work; prior gridex_e66_intake.technical_rejections;
-  owned jsonb; source_wire text; tokens jsonb; unt_value text; own_unh integer; own_unt integer; owned_ack_hash text;
+  owned jsonb; source_wire text; tokens jsonb; unt_value text; reasons jsonb; own_unh integer; own_unt integer; owned_ack_hash text;
 BEGIN
   IF current_setting('role',true) IS DISTINCT FROM 'service_role' OR p_lease IS NULL OR p_ack IS NULL THEN
     RAISE EXCEPTION 'e66_technical_rejection_scope_required' USING ERRCODE='42501';
@@ -106133,12 +106175,12 @@ BEGIN
   END IF;
   w:=gridex_e66_intake.require_registration_rejection_claim_v1(p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
   SELECT raw_payload INTO STRICT source_wire FROM public.ediel_messages WHERE id=p_source;
-  IF NOT EXISTS (
-    SELECT FROM gridex_ediel_technical_ack.syntax_facets f WHERE f.source_message_id=w.source_id
+  SELECT f.facts_text::jsonb->'reasonCodes' INTO reasons
+    FROM gridex_ediel_technical_ack.syntax_facets f WHERE f.source_message_id=w.source_id
       AND f.company_id=w.company_id AND f.environment=w.environment AND f.payload_sha256=w.payload_sha256
       AND f.facts_text::jsonb->>'syntaxDecision'='rejected'
-      AND (f.facts_text::jsonb->'reasonCodes') ? 'unt_count_mismatch'
-  ) THEN RAISE EXCEPTION 'e66_technical_rejection_syntax_receipt_required' USING ERRCODE='55000'; END IF;
+      AND (f.facts_text::jsonb->'reasonCodes') ?| ARRAY['unt_count_mismatch','unt_count_leading_zero','unz_count_leading_zero','numeric_field_leading_zero'];
+  IF reasons IS NULL THEN RAISE EXCEPTION 'e66_technical_rejection_syntax_receipt_required' USING ERRCODE='55000'; END IF;
 
   tokens:=gridex_utilts_binding.wire_tokens_v1(source_wire);
   IF (SELECT count(*) FROM jsonb_array_elements(tokens) s WHERE s->>'tag'='UNH')<>1
@@ -106152,7 +106194,14 @@ BEGIN
 
   THEN RAISE EXCEPTION 'e66_technical_rejection_unt_mismatch_required' USING ERRCODE='55000'; END IF;
 
-  IF own_unt-own_unh+1=unt_value::integer THEN
+  -- TR.31 and TR.37: at least one recorded reason must be visible in the retained bytes.
+  IF NOT ((reasons ? 'unt_count_mismatch' AND own_unt-own_unh+1<>unt_value::integer)
+    OR (reasons ? 'unt_count_leading_zero' AND unt_value ~ '^0[0-9]')
+    OR (reasons ? 'unz_count_leading_zero' AND EXISTS (SELECT FROM jsonb_array_elements(tokens) s
+      WHERE s->>'tag'='UNZ' AND s#>>'{elements,1,0}' ~ '^0[0-9]'))
+    OR (reasons ? 'numeric_field_leading_zero' AND EXISTS (SELECT FROM jsonb_array_elements(tokens) WITH ORDINALITY AS s(token,ordinal),
+      jsonb_array_elements(s.token->'elements') e, jsonb_array_elements_text(e) c
+      WHERE s.ordinal>own_unh AND s.ordinal<own_unt AND c ~ '^-?0[0-9]'))) THEN
     RAISE EXCEPTION 'e66_technical_rejection_unt_mismatch_required' USING ERRCODE='55000';
   END IF;
 
@@ -199186,6 +199235,12 @@ CREATE INDEX withdrawal_intents_due_idx ON gridex_case_confirmation.withdrawal_i
 CREATE INDEX crl_fetch_alarms_company_time ON gridex_certificate_trust.crl_fetch_alarms USING btree (company_id, failed_at DESC);
 
 --
+-- Name: crl_fetch_alarms_source_time; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE INDEX crl_fetch_alarms_source_time ON gridex_certificate_trust.crl_fetch_alarms USING btree (source_id, failed_at DESC);
+
+--
 -- Name: crl_snapshots_latest; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -279390,6 +279445,13 @@ GRANT ALL ON FUNCTION public.gridex_ediel_smtp_throttle_limit_v1(p_company_id uu
 --
 
 REVOKE ALL ON FUNCTION public.gridex_ediel_smtp_throttle_outbox_fence_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_ediel_source_decided_without_zero_rule_v1(p_source_message_id uuid, p_payload_sha256 text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_source_decided_without_zero_rule_v1(p_source_message_id uuid, p_payload_sha256 text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_source_decided_without_zero_rule_v1(p_source_message_id uuid, p_payload_sha256 text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_ediel_split_interchange_child_v1(p_parent_id uuid, p_company_id uuid, p_raw_payload text, p_unh_message text); Type: ACL; Schema: public; Owner: -

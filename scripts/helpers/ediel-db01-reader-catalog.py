@@ -241,6 +241,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51156461620: owner in the staff role normalizer, OPS user management unchanged (20261222060000). Same reader scope.
     'f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51200425407: Collection 1 of R44.5.6 changes the rule review, interruption review, CRL source and leading zero functions. Same reader scope.
+    'db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
