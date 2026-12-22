@@ -12,6 +12,7 @@ const io = vi.hoisted(() => ({
   canActivate: false,
   canPause: false,
   roles: ['pricing_manager'] as string[],
+  permissions: [] as string[],
   queries: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }>,
 }))
 vi.mock('server-only', () => ({}))
@@ -25,7 +26,7 @@ vi.mock('@/app/admin/contracts/actions', () => ({
   publishContractVersionAction: vi.fn(), updateTenantContractChannelAction: vi.fn(),
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: async () => ({
-  userId: 'reader', email: 'reader@example.invalid', isPlatformAdmin: false, companyId: COMPANY, permissions: ['contracts.read'], roles: io.roles,
+  userId: 'reader', email: 'reader@example.invalid', isPlatformAdmin: false, companyId: COMPANY, permissions: io.permissions, roles: io.roles,
 }) }))
 vi.mock('@/lib/admin/actionPresentation', () => ({
   // Activating a channel needs both the channel publish permission and pricing.publish,
@@ -81,6 +82,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 
+import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import Page from '@/app/admin/contracts/page'
 
 const render = async (params: Record<string, string> = {}) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) }))
@@ -91,6 +93,7 @@ const contract = (n: number, extra: Row = {}): Row => ({
 
 beforeEach(() => {
   io.queries = []
+  io.permissions = ['contracts.read', 'customers.read']
   io.canActivate = false
   io.roles = ['pricing_manager']
   io.canPause = false
@@ -116,6 +119,22 @@ describe('OPS-1711-07 searchable, paged contract register', () => {
     expect(contractQuery.ops).toContainEqual(['eq', ['status', 'terminated']])
     const customerQuery = io.queries.find(query => query.table === 'customers')!
     expect(customerQuery.ops).toContainEqual(['eq', ['company_id', COMPANY]])
+  })
+})
+
+describe('kunduppgifter kräver kundbehörighet', () => {
+  it('prisgodkännaren ser avtalen utan kundens namn, nummer eller sökträffar på kund', async () => {
+    io.roles = ['pricing_approver']
+    io.permissions = [...getRoleProfilePermissions('pricing_approver')]
+    expect(io.permissions).toContain('contracts.read')
+    expect(io.permissions).not.toContain('customers.read')
+    const html = await render()
+    expect(html).toContain('Avtal 7')
+    expect(html).not.toContain('Äldre Kund')
+    expect(html).not.toContain('K-7')
+    expect(html).toContain('Kunduppgifter visas inte')
+    expect(await render({ contract_q: 'Äldre' })).toContain('Inga avtal matchar urvalet.')
+    expect(io.queries.filter(query => query.table === 'customers')).toEqual([])
   })
 })
 

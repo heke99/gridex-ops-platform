@@ -237,7 +237,7 @@ async function TenantCustomerContracts({
   const supabase = await createSupabaseServerClient();
   // OPS-1711-07: find customers by name/number inside this company before paging the register.
   let matchingCustomerIds: string[] = [];
-  if (register.q) {
+  if (register.q && canOpenCustomer) {
     const pattern = `*${register.q}*`;
     const { data, error } = await supabase
       .from("customers")
@@ -288,7 +288,9 @@ async function TenantCustomerContracts({
     new Set(contracts.map((contract) => contract.customer_id).filter(Boolean)),
   );
   const customersById = new Map<string, TenantCustomerSummary>();
-  if (customerIds.length > 0) {
+  // Contract readers without a customer read permission (for example the price approver) never get
+  // customer names, numbers or addresses, neither in the list nor through the search.
+  if (canOpenCustomer && customerIds.length > 0) {
     const { data, error } = await supabase
       .from("customers")
       .select("id,customer_number,full_name,company_name,email")
@@ -578,7 +580,7 @@ async function TenantCustomerContracts({
             </p>
             <form method="get" action="/admin/contracts" className="mt-4 flex flex-wrap items-end gap-3">
               <label className="grid gap-1 text-sm font-medium text-slate-700">
-                Sök kund, kundnummer eller avtal
+                {canOpenCustomer ? "Sök kund, kundnummer eller avtal" : "Sök avtal"}
                 <input name="contract_q" defaultValue={register.q} maxLength={100} className="h-10 rounded-xl border border-slate-300 px-3 text-sm" />
               </label>
               <label className="grid gap-1 text-sm font-medium text-slate-700">
@@ -623,7 +625,7 @@ async function TenantCustomerContracts({
                       <tr key={contract.id}>
                         <td className="px-6 py-4">
                           <div className="font-semibold">
-                            {customerDisplayName(customer)}
+                            {canOpenCustomer ? customerDisplayName(customer) : "Kunduppgifter visas inte"}
                           </div>
                           <div className="text-xs text-slate-500">
                             {customer?.customer_number ?? "—"}
