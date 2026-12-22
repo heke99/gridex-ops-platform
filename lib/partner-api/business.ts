@@ -1,3 +1,4 @@
+import { priceNumber as numberValue } from '@/lib/pricing/priceNumber'
 import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
@@ -77,13 +78,6 @@ function record(value: unknown): Json {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function numberValue(value: unknown): number | null {
-  const parsed = typeof value === 'number'
-    ? value
-    : Number(String(value ?? '').replace(',', '.'))
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 function normalizePostalCode(value: unknown): string | null {

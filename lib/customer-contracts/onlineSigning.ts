@@ -1,3 +1,4 @@
+import { requireFrozenFeesForSigning } from "@/lib/customer-contracts/frozenFeeGate";
 import { contractQuarterHourPriceConsentRequirement, DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, readQuarterHourPriceConsentEvidence } from "@/lib/customer-legal/dynamicPriceConsent";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
@@ -461,6 +462,7 @@ export async function sendOnlineContractSignatureRequest(input: {
   let frozen: FrozenContractDocument | null = null;
   let facility: ContractSendFacility | null = null;
   if (data === null) {
+    await requireFrozenFeesForSigning(input);
     // A published template for the contract's product and customer kind is filled and frozen on
     // the new request; without one the existing flow is unchanged. Missing values block the send.
     const prepared = await prepareContractTemplateDocument({

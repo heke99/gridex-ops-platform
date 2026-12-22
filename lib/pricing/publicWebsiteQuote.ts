@@ -279,16 +279,29 @@ function sourceWindow(value: unknown): JsonRecord | null {
   return start && end ? { start, end } : null
 }
 
-function pricePerKwhOre(source: JsonRecord, projectedLines: JsonRecord[]): number | null {
+/** What price_per_kwh_ore contains; always excluding VAT. */
+const PRICE_PER_KWH_SCOPES = {
+  fixed_energy_price: 'Det fasta elpriset per kWh, exklusive moms. Påslag, månadsavgift och andra avgifter ingår inte.',
+  fixed_share_energy_price: 'Elpriset per kWh för avtalets fasta andel, exklusive moms. Den rörliga andelen, påslag, månadsavgift och andra avgifter ingår inte.',
+  production_compensation: 'Ersättningen per kWh för såld el, exklusive moms. Avdrag och avgifter ingår inte.',
+  energy_and_per_kwh_fees: 'Beräknat elpris per kWh med påslag, avgifter och rabatter per kWh, exklusive moms. Månadsavgift och andra avgifter i kronor ingår inte.',
+  estimated_monthly_total: 'Beräknad månadskostnad delad med förbrukningen, exklusive moms. Månadsavgift och övriga avgifter ingår.',
+} as const
+type PricePerKwh = { ore: number; scope: keyof typeof PRICE_PER_KWH_SCOPES }
+
+function pricePerKwhOre(source: JsonRecord, projectedLines: JsonRecord[]): PricePerKwh | null {
   const selected = publicSelectedAreaPrice(source.selected_area_price)
   const fixed = finite(selected?.energy_price_ore_per_kwh)
-  if (fixed !== null) return fixed
+  if (fixed !== null) {
+    const mixed = text(record(source.offer)?.contract_type) === 'mixed'
+    return { ore: fixed, scope: mixed ? 'fixed_share_energy_price' : 'fixed_energy_price' }
+  }
 
   const production = publicProductionPricing(source.production_pricing)
   const productionPrice = finite(
     production?.compensation_ore_per_kwh ?? production?.fixed_compensation_ore_per_kwh,
   )
-  if (productionPrice !== null) return productionPrice
+  if (productionPrice !== null) return { ore: productionPrice, scope: 'production_compensation' }
 
   const input = record(source.input) ?? {}
   const monthlyKwh = finite(input.estimated_monthly_consumption_kwh)
@@ -302,12 +315,17 @@ function pricePerKwhOre(source: JsonRecord, projectedLines: JsonRecord[]): numbe
     const isPerKwh = unit.includes('kwh') || calculationType.includes('per_kwh') || componentCode.includes('per_kwh')
     return isPerKwh ? sum + (finite(line.amount_ex_vat) ?? 0) : sum
   }, 0)
-  if (perKwhAmount > 0) return Math.round((perKwhAmount / monthlyKwh) * 100 * 1_000_000) / 1_000_000
+  if (perKwhAmount > 0) {
+    return {
+      ore: Math.round((perKwhAmount / monthlyKwh) * 100 * 1_000_000) / 1_000_000,
+      scope: 'energy_and_per_kwh_fees',
+    }
+  }
 
   const estimate = record(source.estimate)
   const monthlyExVat = finite(estimate?.monthly_ex_vat)
   return monthlyExVat !== null
-    ? Math.round((monthlyExVat / monthlyKwh) * 100 * 1_000_000) / 1_000_000
+    ? { ore: Math.round((monthlyExVat / monthlyKwh) * 100 * 1_000_000) / 1_000_000, scope: 'estimated_monthly_total' }
     : null
 }
 
@@ -339,7 +357,7 @@ export function projectPublicWebsiteQuoteData(value: unknown): PublicWebsiteQuot
   const lines = publicLines(source.lines)
   const estimate = publicEstimate(source.estimate)
   const selectedAreaPrice = publicSelectedAreaPrice(source.selected_area_price)
-  const computedPricePerKwhOre = pricePerKwhOre(source, lines)
+  const pricePerKwh = pricePerKwhOre(source, lines)
   const priceOptionReference = text(source.price_option_reference)
   const invoiceDeliveryMethod = text(source.invoice_delivery_method)
   const siteCount = finite(source.site_count)
@@ -387,9 +405,14 @@ export function projectPublicWebsiteQuoteData(value: unknown): PublicWebsiteQuot
     input,
     estimate: estimate ?? undefined,
     lines,
-    pricing: computedPricePerKwhOre === null
+    pricing: pricePerKwh === null
       ? undefined
-      : { price_per_kwh_ore: computedPricePerKwhOre },
+      : {
+          price_per_kwh_ore: pricePerKwh.ore,
+          price_per_kwh_includes_vat: false,
+          price_per_kwh_scope: pricePerKwh.scope,
+          price_per_kwh_description: PRICE_PER_KWH_SCOPES[pricePerKwh.scope],
+        },
     energy_direction: text(source.energy_direction) ?? undefined,
     production_pricing: publicProductionPricing(source.production_pricing),
     market_reference: publicMarketReference(source.market_reference),

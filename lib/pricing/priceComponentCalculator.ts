@@ -14,10 +14,15 @@ import {
   sekPerKwhFromComponent,
 } from "@/lib/pricing/unitConversion";
 import { isElectricityInvoiceFeeRow, separateInvoiceFeeProblem } from "@/lib/pricing/electricityInvoiceFee";
+import { MarkupBasisError, markupSharePercent } from "@/lib/pricing/markupBasis";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
   return roundInvoiceMoney(value);
+}
+
+function roundKwh(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
 }
 
 function daysBetween(start: string, end: string): number {
@@ -214,6 +219,10 @@ export function calculatePriceComponents(input: {
   let sortOrder = input.startSortOrder ?? 100;
   let runningSubtotalExVat = input.baseAmountExVat;
   let monthlyFixedAmountExVat = 0;
+  // Every site has its own contract and invoice row (contract template: the
+  // monthly fee is charged in full per site), so a quote for several sites
+  // counts each amount in kronor once per site. An invoice is always one site.
+  const siteMultiplier = Math.max(input.underlay.siteCount ?? 1, 1);
   const exact = input.rounding === "invoice_decimal_v1";
   const exactBase = exact ? input.exactBaseAmounts?.total ?? invoiceDecimal(input.baseAmountExVat) : undefined;
   let exactSubtotal = exactBase;
@@ -323,30 +332,38 @@ export function calculatePriceComponents(input: {
         errors.push(`${component.name} kräver kWh för perioden.`);
         continue;
       }
-      quantity = quantityKwh;
+      let share: number;
+      try {
+        share = markupSharePercent(component);
+      } catch (error) {
+        if (!(error instanceof MarkupBasisError)) throw error;
+        errors.push(error.message);
+        continue;
+      }
+      quantity = share === 100 ? quantityKwh : roundKwh(quantityKwh * (share / 100));
       unit = "kWh";
       const sekPerKwh =
         type === "per_kwh_ore"
           ? component.amount / 100
           : sekPerKwhFromComponent(component);
       unitPriceExVat = sekPerKwh;
-      amountExVat = quantityKwh * sekPerKwh;
+      amountExVat = quantityKwh * (share / 100) * sekPerKwh;
       const exactUnit = exactPerKwh();
-      if (exactQuantity && exactUnit) unroundedAmountExVat = multiplyInvoiceDecimals(exactQuantity, exactUnit);
+      if (exactQuantity && exactUnit) {
+        const exactShare = share === 100 ? exactQuantity
+          : divideInvoiceDecimals(multiplyInvoiceDecimals(exactQuantity, invoiceDecimal(share)), hundred);
+        unroundedAmountExVat = multiplyInvoiceDecimals(exactShare, exactUnit);
+      }
     } else if (type === "fixed_monthly") {
       // Fixed monthly fees are charged once per billing period by default. The unit
       // conversion layer may normalize legacy `sek` rows to `sek_month`, but the
       // monetary rule is still: one monthly charge per invoice period.
-      const siteMultiplier =
-        component.unit === "sek_site_month"
-          ? Math.max(input.underlay.siteCount ?? 1, 1)
-          : 1;
       const period = explicitMonthlyProrationEnabled(component)
         ? periodizationFactor(input.underlay, component) : { days: 1, total: 1 };
       const monthlyQuantity = period.days / period.total * siteMultiplier;
       quantity = monthlyQuantity;
       unit =
-        component.unit === "sek_site_month"
+        component.unit === "sek_site_month" || siteMultiplier > 1
           ? "anläggningsmånad"
           : "månad";
       unitPriceExVat = component.amount;
@@ -358,15 +375,11 @@ export function calculatePriceComponents(input: {
         );
       }
     } else if (type === "fixed_once" || type === "event_only") {
-      const siteMultiplier =
-        component.lifecycle === "once_per_site"
-          ? Math.max(input.underlay.siteCount ?? 1, 1)
-          : 1;
       quantity = siteMultiplier;
       amountExVat = component.amount * siteMultiplier;
       if (exactComponent) unroundedAmountExVat = multiplyInvoiceDecimals(exactComponent, invoiceDecimal(siteMultiplier));
       unit =
-        component.lifecycle === "once_per_site" ? "anläggning" : "st";
+        component.lifecycle === "once_per_site" || siteMultiplier > 1 ? "anläggning" : "st";
     } else if (type === "percentage") {
       const calculationBase =
         component.calculationBase ??
@@ -451,9 +464,10 @@ export function calculatePriceComponents(input: {
       }
     } else if (type === "discount_fixed") {
       unitPriceExVat = -Math.abs(component.amount);
-      amountExVat = unitPriceExVat;
-      if (exactComponent) unroundedAmountExVat = exactComponent.numerator > BigInt(0)
-        ? negateInvoiceDecimal(exactComponent) : exactComponent;
+      if (siteMultiplier > 1) quantity = siteMultiplier;
+      amountExVat = unitPriceExVat * siteMultiplier;
+      if (exactComponent) unroundedAmountExVat = multiplyInvoiceDecimals(exactComponent.numerator > BigInt(0)
+        ? negateInvoiceDecimal(exactComponent) : exactComponent, invoiceDecimal(siteMultiplier));
     } else if (type === "rounding") {
       const roundedBase = Math.round(input.baseAmountExVat);
       amountExVat = roundedBase - input.baseAmountExVat;

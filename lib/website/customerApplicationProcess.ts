@@ -193,6 +193,21 @@ export async function processWebsiteCustomerApplication(input: {
       }),
     );
   }
+  // An application carries one site and creates one contract, which is billed
+  // for one site. A price for several sites must not end up on that contract.
+  if (body.site_count > 1) {
+    return failureResponse(
+      new WebsiteApplicationError({
+        message:
+          `Ansökan gäller ${body.site_count} anläggningar, men varje anläggning behöver ett eget avtal. Skicka en ansökan per anläggning eller kontakta elbolaget.`,
+        status: 422,
+        code: "one_application_per_site_required",
+        field: "site_count",
+        stage: "validation",
+        hint: "Skapa en ny quote med site_count 1 för varje anläggning och skicka en ansökan per anläggning.",
+      }),
+    );
+  }
   const authUserId = clean(body.auth_user_id);
   const customerPortalUserId = clean(body.customer_portal_user_id);
   const hasAuthUserId = Boolean(authUserId);

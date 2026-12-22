@@ -1,3 +1,4 @@
+import { priceNumber as numberValue } from '@/lib/pricing/priceNumber'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { loadPricingEnergyResolution } from '@/lib/energy/resolutionBinding'
 import { loadMarketPriceSourcePolicies, policySupports } from '@/lib/pricing/marketPriceSources'
@@ -61,11 +62,6 @@ export class CurrentMarketPriceError extends Error {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function numberValue(value: unknown): number | null {
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 // API-104: shared market data (interval cover and verified daily summary) is not

@@ -1,12 +1,14 @@
+import { firstYearEstimate } from "@/lib/pricing/annualEstimate";
+import { assertFrozenFeesComplete, FrozenFeesMissingError } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
+import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
-import { invoiceDecimal, scaleInvoiceMoney } from "@/lib/pricing/exactInvoiceDecimal";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import {
   MarketPriceResolutionError,
@@ -603,15 +605,38 @@ export async function calculateOfferQuote(input: {
     pricingSnapshot,
   };
 
+  // AVT-013: the offer must be published again before it can be sold.
+  if (hasOutdatedMarkupRule({ contractType: offer.contract_type, snapshot: pricingSnapshot })) {
+    throw new OfferQuoteError(
+      "Avtalet kan inte väljas just nu. Elbolaget behöver publicera en ny version av erbjudandet.",
+      "offer_republish_required",
+      409,
+      "offer_reference",
+    );
+  }
+
   let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
   try {
+    // AVT-009: the published offer's own fees must be in the price it is sold at.
+    if (offer.energy_direction !== "production") {
+      assertFrozenFeesComplete({
+        contract: {
+          monthly_fee_sek: offer.monthly_fee_sek,
+          spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh ?? offer.markup_ore_per_kwh,
+          variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,
+          green_fee_mode: offer.green_fee_mode,
+          green_fee_value: offer.green_fee_value,
+        },
+        snapshot: pricingSnapshot,
+      }, "quote");
+    }
     config = await resolvePricingConfiguration({
       companyId: input.client.company_id,
       underlay,
       contract: null,
     });
   } catch (error) {
-    if (error instanceof UnreadableSnapshotComponentError) {
+    if (error instanceof UnreadableSnapshotComponentError || error instanceof FrozenFeesMissingError) {
       throw new OfferQuoteError(error.message, error.code, 422, "offer_reference");
     }
     throw error;
@@ -718,9 +743,6 @@ export async function calculateOfferQuote(input: {
     );
   }
 
-  // monthlyConsumptionKwh is annualConsumptionKwh / 12, so the exact annual
-  // factor is 12; scaling the float ratio could drift (OPS-1811C-08).
-  const annualFactor = invoiceDecimal(12);
   const usedSpotFallback = sourceValues.spotSource?.is_indicative === true;
   const usedPortfolioEstimate = sourceValues.portfolioSource?.non_binding === true;
   const priceAssumptions = needsMarketSources ? [
@@ -736,6 +758,10 @@ export async function calculateOfferQuote(input: {
   ] : ["Förhandskalkylen utgår från prisbasen i den publicerade avtalsversionen."];
   const assumptions = [
     "Årsförbrukningen fördelas jämnt över 12 månader i förhandskalkylen.",
+    "Årskostnaden avser det första avtalsåret: engångsavgifter räknas en gång och tidsbegränsade rabatter bara de månader de gäller.",
+    ...(siteCount > 1
+      ? [`Priset avser ${siteCount} anläggningar med ett avtal var: månadsavgift, engångsavgifter och rabatter i kronor räknas en gång per anläggning.`]
+      : []),
     ...priceAssumptions,
     "Slutlig faktura använder verkliga mätvärden och prisperiodens låsta underlag.",
   ];
@@ -801,9 +827,7 @@ export async function calculateOfferQuote(input: {
       monthly_ex_vat: preview.totalExVat,
       monthly_vat: preview.vatAmount,
       monthly_inc_vat: preview.totalIncVat,
-      annual_ex_vat: scaleInvoiceMoney(preview.totalExVat, annualFactor),
-      annual_vat: scaleInvoiceMoney(preview.vatAmount, annualFactor),
-      annual_inc_vat: scaleInvoiceMoney(preview.totalIncVat, annualFactor),
+      ...firstYearEstimate(preview),
     },
     lines: preview.lines.map((line) => ({
       component_code:

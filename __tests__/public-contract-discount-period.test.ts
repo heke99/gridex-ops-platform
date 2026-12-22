@@ -27,7 +27,7 @@ describe('public offer discount period', () => {
     const response = publicContractResponse(offer({ discount_value: 10, discount_unit: 'ore_per_kwh', discount_months: 6 })) as Record<string, any>
     expect(response.pricing.discount).toMatchObject({
       amount: 10, unit: 'ore_per_kwh', duration_months: 6,
-      period_text: 'i 6 månader räknat från den månad leveransen startar, därefter ordinarie pris',
+      period_text: 'i 6 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt',
     })
   })
 

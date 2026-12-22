@@ -36,7 +36,7 @@ describe("AVT-060: discount end in the offer price text", () => {
   it("states the length, from when it counts and the ordinary price after", () => {
     const result = normalizeContractPricing(base);
     expect(result.publicPriceText).toContain(
-      "rabatt 32 kr/mån i 12 månader räknat från den månad leveransen startar, därefter ordinarie pris",
+      "rabatt 32 kr/mån i 12 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt",
     );
   });
 
@@ -46,7 +46,7 @@ describe("AVT-060: discount end in the offer price text", () => {
       discountStartsOnMode: "calendar_month",
     });
     expect(result.publicPriceText).toContain(
-      "i 12 månader från första hela kalendermånaden efter leveransstart, därefter ordinarie pris",
+      "i 12 månader från första hela kalendermånaden efter leveransstart, därefter gäller avtalets pris utan rabatt",
     );
   });
 
@@ -63,9 +63,9 @@ describe("AVT-060: discount end in the frozen contract price lines", () => {
   it("adds the rule to the discount line when the start is not known", () => {
     const line = frozenPriceLines(snapshot).find((text) => text.startsWith("Kampanjrabatt"));
     expect(line).toBe(
-      "Kampanjrabatt: 32 kr/mån exkl. moms i 12 månader räknat från den månad leveransen startar, därefter ordinarie pris",
+      "Kampanjrabatt: 32 kr/mån exkl. moms i 12 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt",
     );
-    expect(frozenPriceSummary(snapshot)).toContain("därefter ordinarie pris");
+    expect(frozenPriceSummary(snapshot)).toContain("därefter gäller avtalets pris utan rabatt");
   });
 
   it("gives the last discount day once the delivery start is known", () => {
@@ -73,7 +73,7 @@ describe("AVT-060: discount end in the frozen contract price lines", () => {
       text.startsWith("Kampanjrabatt"),
     );
     expect(line).toBe(
-      "Kampanjrabatt: 32 kr/mån exkl. moms i 12 månader till och med 31 december 2026, därefter ordinarie pris",
+      "Kampanjrabatt: 32 kr/mån exkl. moms i 12 månader till och med 31 december 2026, därefter gäller avtalets pris utan rabatt",
     );
   });
 
@@ -84,7 +84,7 @@ describe("AVT-060: discount end in the frozen contract price lines", () => {
       startsOnMode: "contract_start",
       deliveryStart: "2026-03-15",
     });
-    expect(text).toBe("i 12 månader till och med 28 februari 2027, därefter ordinarie pris");
+    expect(text).toBe("i 12 månader till och med 28 februari 2027, därefter gäller avtalets pris utan rabatt");
     const metadata = row.metadata as Record<string, unknown>;
     const covers = (periodStart: string) =>
       campaignCoversPeriod({ metadata }, { activeFrom: "2026-03-15", periodStart });
@@ -99,7 +99,7 @@ describe("AVT-060: discount end in the frozen contract price lines", () => {
         startsOnMode: "calendar_month",
         deliveryStart: "2026-01-31",
       }),
-    ).toBe("i 12 månader till och med 31 januari 2027, därefter ordinarie pris");
+    ).toBe("i 12 månader till och med 31 januari 2027, därefter gäller avtalets pris utan rabatt");
     const metadata = { duration_months: 12, starts_on_mode: "calendar_month" };
     expect(
       campaignCoversPeriod({ metadata }, { activeFrom: "2026-01-31", periodStart: "2027-01-01" }),
@@ -112,7 +112,7 @@ describe("AVT-060: discount end in the frozen contract price lines", () => {
   it("handles a leap day start", () => {
     expect(
       discountPeriodText({ durationMonths: 12, startsOnMode: "contract_start", deliveryStart: "2028-02-29" }),
-    ).toBe("i 12 månader till och med 31 januari 2029, därefter ordinarie pris");
+    ).toBe("i 12 månader till och med 31 januari 2029, därefter gäller avtalets pris utan rabatt");
   });
 
   it("leaves lines without a discount length unchanged", () => {
@@ -125,6 +125,6 @@ describe("AVT-060: only a calendar date gives a last day", () => {
   it("ignores a timestamp that could be the previous Swedish day", () => {
     expect(
       discountPeriodText({ durationMonths: 12, deliveryStart: "2025-12-31T23:00:00.000Z" }),
-    ).toBe("i 12 månader räknat från den månad leveransen startar, därefter ordinarie pris");
+    ).toBe("i 12 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt");
   });
 });

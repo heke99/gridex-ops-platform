@@ -1,3 +1,4 @@
+import { priceNumber as previewNumber } from '@/lib/pricing/priceNumber'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type MarketPriceSourcePolicy = {
@@ -124,11 +125,6 @@ export type MarketPricePreviewSelection<T extends Record<string, unknown>> = {
   requestedDays: number | null
   includedDays: number | null
   windowComplete: boolean
-}
-
-function previewNumber(value: unknown): number | null {
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
 }
 
 function previewMetadata(row: Record<string, unknown>): Record<string, unknown> {

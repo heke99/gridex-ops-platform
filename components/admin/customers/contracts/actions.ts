@@ -1,5 +1,7 @@
 'use server'
 
+import { offerHasOutdatedMarkupRule, OUTDATED_MARKUP_RULE_MESSAGE } from '@/lib/pricing/markupBasis'
+import { assertFrozenFeesComplete } from '@/lib/pricing/frozenFeeCompleteness'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -455,6 +457,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   if (!offer || !offer.is_active || offer.status !== 'active') {
     throw new Error('Avtalsmallen är inte aktiv eller tillhör inte valt bolag.')
   }
+  if (offerHasOutdatedMarkupRule(offer)) {
+    return { status: 'invalid' as const, message: OUTDATED_MARKUP_RULE_MESSAGE, field: 'contract_offer_id' }
+  }
 
   const { choice: signingChoice, file: signedAgreementFile } = parseCreateSigningChoice(formData, 'pending_signature')
   if (!signingChoice.ok) {
@@ -686,6 +691,12 @@ export async function createContractFromOfferAction(formData: FormData) {
     meteringPointId,
     offer,
   })
+
+  // AVT-009: never create a contract for signing whose frozen price lacks a fee
+  // the offer states. The offer's add-ons are choices and are not required.
+  if (status !== 'draft' && offer.energy_direction !== 'production') {
+    assertFrozenFeesComplete({ contract: { ...offer, optional_fee_lines: null }, snapshot: priceSnapshot }, 'signing')
+  }
 
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
@@ -1311,7 +1322,10 @@ export async function updateContractAction(formData: FormData) {
     contractType: parseContractType(formData.get('contract_type')),
     customPricing: false,
     catalogOverridden: before.contract_offer_id
-      ? catalogPricesOverridden(before, { fixedPriceOrePerKwh, spotMarkupOrePerKwh, variableFeeOrePerKwh, monthlyFeeSek, invoiceFeeSek })
+      ? catalogPricesOverridden(before, {
+        fixedPriceOrePerKwh, spotMarkupOrePerKwh, variableFeeOrePerKwh, monthlyFeeSek, invoiceFeeSek,
+        startFeeSek, adminFeeSek, breakFeeSek, greenFeeMode, greenFeeValue, discountValue, discountUnit, discountMonths,
+      })
       : false,
     overrideReason: getString(formData, 'override_reason') || null,
     startsAt,

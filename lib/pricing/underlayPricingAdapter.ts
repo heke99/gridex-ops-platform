@@ -1,3 +1,4 @@
+import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { supabaseService } from "@/lib/supabase/service";
 import { calculatePricingPreviewForUnderlay } from "@/lib/pricing/engine";
 
@@ -158,15 +159,6 @@ export async function calculateUnderlayPricingWithCore(input: {
       intervalEvidence: [],
     };
   }
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(",", "."));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 async function loadLockedIntervalEvidence(companyId: string, runId: string) {

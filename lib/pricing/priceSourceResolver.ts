@@ -1,10 +1,12 @@
 import { billableBreakFee } from "@/lib/pricing/breakFeePolicy";
+import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import {
   isSkippableLegacySnapshotComponent,
   normalizePriceComponent,
   UnreadableSnapshotComponentError,
 } from "@/lib/pricing/snapshotComponents";
+import { assertFrozenFeesComplete } from "@/lib/pricing/frozenFeeCompleteness";
 import { supabaseService } from "@/lib/supabase/service";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
@@ -16,6 +18,18 @@ import {
   type PriceComponent,
   type PriceArea,
 } from "@/lib/pricing/types";
+
+/** AVT-056: a discount limited in months cannot be billed without a first month. */
+export class DiscountStartMissingError extends Error {
+  readonly code = "discount_start_missing";
+
+  constructor(name: string) {
+    super(
+      `Rabatten "${name}" gäller ett visst antal månader, men avtalet saknar startdatum. Fyll i leveransens startdatum på avtalet.`,
+    );
+    this.name = "DiscountStartMissingError";
+  }
+}
 
 export class MarketPriceResolutionError extends Error {
   readonly code: "market_price_unavailable" | "market_price_stale" | "market_reference_window_incomplete"
@@ -38,15 +52,6 @@ export class MarketPriceResolutionError extends Error {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(",", "."));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 function stringValue(value: unknown): string | null {
@@ -262,12 +267,25 @@ function calendarMonthIndex(value: string | null | undefined): number | null {
   return Number(match[1]) * 12 + Number(match[2]) - 1;
 }
 
+function campaignStartDate(
+  component: Pick<PriceComponent, "metadata">,
+  underlay: Pick<BillingUnderlayInput, "activeFrom">,
+): string | null {
+  const contractStart = underlay.activeFrom ?? null;
+  const explicitStart = stringValue(component.metadata?.starts_on);
+  return stringValue(component.metadata?.starts_on_mode) === "contract_start" || !explicitStart
+    ? contractStart
+    : explicitStart;
+}
+
 /**
  * A timed discount covers whole billing months, like the monthly fee. The
  * first campaign month is the month the contract starts ("contract_start"),
  * the first whole calendar month after a mid-month start ("calendar_month"),
  * or the month of an explicit start date. A campaign of N months then covers
  * exactly N billing months; a period is never matched on a partial string.
+ * Without any start date the discount is not granted: the billed period must
+ * never stand in as the start, or the discount would last forever.
  */
 export function campaignCoversPeriod(
   component: Pick<PriceComponent, "metadata">,
@@ -276,12 +294,8 @@ export function campaignCoversPeriod(
   const duration = numberValue(component.metadata?.duration_months);
   if (duration === null || duration <= 0) return true;
   const startsOnMode = stringValue(component.metadata?.starts_on_mode);
-  const explicitStart = stringValue(component.metadata?.starts_on);
-  const contractStart = underlay.activeFrom ?? underlay.periodStart;
-  const startDate =
-    startsOnMode === "contract_start" || !explicitStart
-      ? contractStart
-      : explicitStart;
+  const startDate = campaignStartDate(component, underlay);
+  if (!startDate) return false;
   let firstMonth = calendarMonthIndex(startDate);
   const periodMonth = calendarMonthIndex(underlay.periodStart);
   if (firstMonth === null || periodMonth === null) return false;
@@ -403,6 +417,12 @@ async function filterComponentsForBillingLifecycle(input: {
       return Boolean(event && events.has(event));
     }
     if (lifecycle === "limited_campaign") {
+      const duration = numberValue(component.metadata?.duration_months);
+      if (
+        duration !== null && duration > 0 && component.selected !== false &&
+        !campaignStartDate(component, input.underlay)
+      )
+        throw new DiscountStartMissingError(component.name);
       return campaignCoversPeriod(component, input.underlay);
     }
     return true;
@@ -946,6 +966,20 @@ export async function resolvePricingConfiguration(input: {
   if (input.underlay.billingUnderlayId && baseComponents.length === 0) {
     throw new Error(
       "Prissnapshotet saknar en giltig baskomponent för fakturaperioden och elområdet.",
+    );
+  }
+
+  // AVT-009: fees on the contract that the frozen price lacks stop the invoice.
+  // A correction or settlement prices energy only and mirrors earlier lines.
+  if (
+    hasFrozenPriceSnapshot &&
+    input.underlay.energyDirection !== "production" &&
+    input.underlay.energyDirection !== "consumption_correction" &&
+    !input.underlay.reconciliationOf
+  ) {
+    assertFrozenFeesComplete(
+      { contract: input.contract, snapshot },
+      input.underlay.billingUnderlayId ? "billing" : "quote",
     );
   }
 
