@@ -11,6 +11,8 @@ import { INVOICE_SNAPSHOT_COLUMNS } from '@/lib/billing/invoiceApprovalSnapshot'
 const MIGRATION = 'supabase/migrations/20261222281000_freeze_invoice_delivery_columns_at_approval.sql'
 /** QB25: the contract's notice period in days is frozen too (the application list has it). */
 const NOTICE_DAYS = 'supabase/migrations/20261222863000_freeze_contract_notice_days_at_invoice_approval.sql'
+/** FK-07: the optional section with the legally required information. */
+const LEGAL_INFORMATION = 'supabase/migrations/20261222890100_freeze_invoice_legal_information_at_approval.sql'
 const PREDECESSOR_SHA256 = '38d1f68e4d72f790340886c29105b3b8be582be319b087d0cf069e3acf23c6b4'
 const SIG = `'public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)'::regprocedure`
 
@@ -110,7 +112,7 @@ async function bootstrap() {
 type Columns = { customer: readonly string[]; site: readonly string[]; contract: readonly string[] }
 
 /** The snapshot the application builds: only listed columns that the locked row has. */
-async function approve(db: PGlite, columns: Columns, overrides: Record<string, unknown> = {}) {
+async function approve(db: PGlite, columns: Columns, overrides: Record<string, unknown> = {}, sections: Record<string, unknown> = {}) {
   const { rows } = await db.query<{ result: { approved_now: boolean } }>(`
     with ctx as (
       select (select to_jsonb(i) from public.invoice_export_items i where i.id=$2) as item,
@@ -130,10 +132,10 @@ async function approve(db: PGlite, columns: Columns, overrides: Record<string, u
         'customer_invoice_id',invoice->>'id','calculation_snapshot_sha256',invoice->>'calculation_snapshot_sha256'),
       'invoice_snapshot',jsonb_build_object('schema','gridex_invoice_approval_snapshot_v1','customer',customer || $13::jsonb,'site',site,
         'metering_point',null,'contract',contract,'distribution',null,
-        'payment_terms',jsonb_build_object('basis','provider_config','payment_days',null)),
+        'payment_terms',jsonb_build_object('basis','provider_config','payment_days',null)) || $14::jsonb,
       'invoice_snapshot_sha256',repeat('d',64)),$7) as result from ctx`,
   [companyA, item, underlay, pricing, customer, actor, REVIEW_HASH, columns.customer, site, columns.site, contract, columns.contract,
-    JSON.stringify(overrides)])
+    JSON.stringify(overrides), JSON.stringify(sections)])
   return rows[0].result
 }
 
@@ -152,6 +154,7 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
     db = await bootstrap()
     await db.exec(fs.readFileSync(MIGRATION, 'utf8'))
     await db.exec(fs.readFileSync(NOTICE_DAYS, 'utf8'))
+    await db.exec(fs.readFileSync(LEGAL_INFORMATION, 'utf8'))
   })
   afterEach(async () => { await db.close() })
 
@@ -187,6 +190,19 @@ describe('FK-01 approval freezes the columns delivery is read from', () => {
     expect(stored.rows[0].contract).toMatchObject({ notice_months: null, notice_days: 30 })
     await expect(db.exec(fs.readFileSync(NOTICE_DAYS, 'utf8'))).rejects.toThrow('invoice_notice_days_preimage_changed')
     await db.exec('rollback')
+  })
+
+  it('FK-07: stores the legal information, accepts an approval without it, and refuses any other form', async () => {
+    const legal = { schema: 'gridex_invoice_legal_information_v1', regulation: 'ellagen_2023_242', page_url: 'https://ops.example.invalid/fakturainformation/testel',
+      lines: [{ label: 'Elområde', text: 'SE3' }] }
+    for (const invalid of [null, {}, { ...legal, schema: 'x' }, { ...legal, lines: [] }, { ...legal, page_url: 'https://ops.example.invalid/' }, { ...legal, extra: 'x'.repeat(20_001) }]) {
+      await expect(approve(db, INVOICE_SNAPSHOT_COLUMNS, {}, { legal_information: invalid })).rejects.toThrow('invoice_approval_snapshot_required')
+    }
+    await expect(approve(db, INVOICE_SNAPSHOT_COLUMNS, {}, { something_else: legal })).rejects.toThrow('invoice_approval_snapshot_required')
+    expect((await approve(db, INVOICE_SNAPSHOT_COLUMNS, {}, { legal_information: legal })).approved_now).toBe(true)
+    const stored = await db.query<{ item: unknown; invoice: unknown }>(`select i.metadata#>'{approval,invoice_snapshot,legal_information}' item,
+      c.metadata#>'{approval,invoice_snapshot,legal_information}' invoice from public.invoice_export_items i join public.customer_invoices c on c.invoice_export_item_id=i.id where i.id=$1`, [item])
+    expect(stored.rows[0]).toEqual({ item: legal, invoice: legal })
   })
 
   it('refuses a snapshot without the delivery columns (the previous lists)', async () => {

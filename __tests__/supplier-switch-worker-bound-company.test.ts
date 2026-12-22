@@ -57,7 +57,7 @@ beforeEach(() => {
     user_profiles: [{ id: id(7), user_status: 'active' }],
     customers: [{ id: id(3), company_id: id(2), status: 'active' }],
     customer_sites: [{ id: id(4), company_id: id(2), customer_id: id(3), facility_id: '735123456789012345',
-      move_in_date: '2027-01-01', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3', current_supplier_unknown: true }],
+      move_in_date: '2027-01-01', metadata: { process_type: 'move_in' }, grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3', current_supplier_unknown: true }],
     metering_points: [{ id: id(5), company_id: id(2), customer_id: id(3), site_id: id(4), status: 'active',
       meter_point_id: '735123456789012345', ediel_metering_point_id: '735123456789012345', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3' }],
     powers_of_attorney: [{ id: id(10), company_id: id(2), customer_id: id(3), site_id: id(4), scope: 'supplier_switch', signed_scope_snapshot: [], status: 'signed', signed_at: '2026-01-01' }],

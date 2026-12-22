@@ -120,6 +120,7 @@ export async function runOperationsAutomationSweepAction(): Promise<void> {
         (point) => point.site_id === site.id
       ),
       powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
+      requireSupplyStartType: true,
     })
 
     await syncOperationTasksFromReadiness(supabase, readiness)

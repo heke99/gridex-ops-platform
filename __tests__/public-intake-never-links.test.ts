@@ -69,7 +69,7 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   companySlug: 'bolag-a', offerReference: 'OFFER-1', customerType: 'private' as const,
   firstName: 'Test', lastName: 'Person', companyName: null, email: 'annan@example.test', phone: '0700000000',
   personalNumber: '19121212-1212', orgNumber: null, facilityId: '735999000000000006', meterPointId: null,
-  street: 'Gata 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
+  street: 'Gata 1', postalCode: '11111', city: 'Stad', startType: 'switch' as const, moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
   ...overrides,
 })
 

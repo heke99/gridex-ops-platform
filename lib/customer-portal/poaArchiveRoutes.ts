@@ -27,7 +27,7 @@ async function authorize(request: NextRequest, startedAt: number, authenticated:
   const proof = await gateCustomerAssertion({ companyId: auth.client.company_id, clientId: auth.client.id,
     expectedSubject: resolved.customer.customer_portal_user_id ?? resolved.customer.auth_user_id, token })
   if (!proof.allowed || !proof.verified) {
-    const unconfigured = proof.allowed && proof.enforcement === 'none'
+    const unconfigured = proof.allowed ? proof.enforcement === 'none' : proof.reason === 'not_configured'
     throw new ApiInputError('Kundens signerade inloggningsintyg kunde inte verifieras.',
       unconfigured ? 'customer_assertion_configuration_required' : 'customer_assertion_invalid', unconfigured ? 503 : 403)
   }

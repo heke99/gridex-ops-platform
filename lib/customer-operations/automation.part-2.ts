@@ -1,4 +1,5 @@
 // Extracted from automation.ts; keep public imports on the facade module.
+import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import { randomUUID } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -676,7 +677,8 @@ export async function applyInboundGridOwnerResponse(input: {
     priceAreaCode: resolution.result.priceArea,
     gridAreaCode: clean(line.gridAreaId) ?? resolution.result.gridAreaCode,
     // Inflyttningsdagen är bytesdagen när en tidigare kund hade samma mätpunkt.
-    effectiveDate: clean((site as Record<string, unknown>).move_in_date),
+    // En kund som bara byter elleverantör flyttar inte in, även om ett startdatum önskats.
+    effectiveDate: resolveSupplyStartType(site).type === 'switch' ? null : clean((site as Record<string, unknown>).move_in_date),
   })
 
   const applied = {

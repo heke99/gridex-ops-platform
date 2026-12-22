@@ -58,6 +58,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/billing/invoices/[id]': allOf('billing_underlay.read'),
   '/admin/billing/partner-invoices': redirectTo('/admin/billing'),
   '/admin/billing/quality': key('billing.workspace'),
+  '/admin/billing/invoice-information': anyOf('billing_underlay.read', 'billing.settings.manage'),
   '/admin/billing/settings': anyOf('billing_underlay.read', 'billing.settings.manage'),
   '/admin/billing/underlays': key('billing.workspace'),
   '/admin/billing/underlays/[id]': key('billing.workspace'),
@@ -69,6 +70,8 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/company-actor-status': platform,
   '/admin/company-settings': key('company.settings'),
   '/admin/company-settings/avsandare-och-f-skatt': key('company.settings'),
+  // The company's payment methods: read with the page key, change with tenants.invite or users.write.
+  '/admin/company-settings/betalsatt': key('company.settings'),
   // Contract templates (avtalsmallar): everyone with the company settings reads; the page and
   // the database let only the company's active owner edit and publish.
   '/admin/company-settings/avtalsmallar': key('company.settings'),

@@ -6,6 +6,7 @@ import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import MeteringRequalificationForm from './MeteringRequalificationForm'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 // app/admin/metering/page.tsx
+import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -81,6 +82,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ <Link href="/admin/platform/metering-period-attribution" className="inline-flex text-sm font-semibold text-emerald-800 underline">Periodkoppling av mätvärden</Link>
  <MeteringFilterBar query={query} />
  <MeteringOperationalSummary requests={requests} values={values} />
 

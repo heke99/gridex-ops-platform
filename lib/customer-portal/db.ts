@@ -242,7 +242,7 @@ export async function listPortalInvoices(
 }
 
 export async function getPortalInvoiceDetail(
-  context: CustomerPortalContext,
+  context: Pick<CustomerPortalContext, 'companyId' | 'customerIds'>,
   invoiceId: string,
   options: { loadLines?: boolean } = {},
 ): Promise<{
@@ -421,8 +421,8 @@ export async function listPortalMeteringValues(
   })
 }
 
-/** Number of Europe/Stockholm calendar months shown on the portal consumption cards. */
-export const PORTAL_CONSUMPTION_MONTHS = 12
+/** Europe/Stockholm calendar months on the portal's consumption page: the customer can see at least three years back (N39). */
+export const PORTAL_CONSUMPTION_MONTHS = 36
 
 function stockholmMonthStart(date: Date): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit' }).formatToParts(date)

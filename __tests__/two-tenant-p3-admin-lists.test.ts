@@ -13,6 +13,9 @@
 //   catalog assignments, legal rows and readiness rows are read and rendered.
 // - AUD-01 /admin/audit as B's admin: the page is NOT platform-only; it reads
 //   gridex_audit_business_v filtered to company B and renders only B's events.
+//   Each event shows who did it ("Vem") and, with customers.read, which customer
+//   ("Kund", linked to the customer card); without customers.read (pricing_approver)
+//   no Kund column or customer text is rendered.
 // - AUD-02 /admin/audit as a platform admin: reads audit_logs across companies
 //   (allow) and narrows to one company with ?company_id=.
 import React from 'react'
@@ -29,12 +32,13 @@ const io = vi.hoisted(() => ({
   userId: '',
   companyId: null as string | null,
   platform: false,
+  permissions: [] as string[],
   reads: [] as FakeRead[],
   tables: {} as Record<string, Row[]>,
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('span', null, children) }))
+vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 vi.mock('@/lib/supabase/service', async () => {
   const { twoTenantFrom } = await import('./helpers/twoTenantTableFake')
   return { supabaseService: { from: twoTenantFrom(() => io.tables, io.reads) } }
@@ -46,7 +50,7 @@ vi.mock('@/lib/supabase/server', async () => {
 })
 const guard = () => ({
   userId: io.userId, email: null, companyId: io.companyId, roles: io.platform ? ['platform_admin'] : ['company_admin'], isAdmin: true,
-  isPlatformAdmin: io.platform, permissions: ['contracts.read', 'customers.read', 'audit.read'],
+  isPlatformAdmin: io.platform, permissions: io.permissions,
 })
 vi.mock('@/lib/admin/guards', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/admin/guards')>(),
@@ -91,6 +95,7 @@ const auditRow = (rowId: string, companyId: string, suffix: string) => ({
 beforeEach(() => {
   io.reads.length = 0
   io.platform = false
+  io.permissions = ['contracts.read', 'customers.read', 'audit.read']
   const a = tenant('A', companyA, { customer: customerA, contract: contractA, assignment: assignmentA, override: overrideA, profile: profileA })
   const b = tenant('B', companyB, { customer: customerB, contract: contractB, assignment: assignmentB, override: overrideB, profile: profileB })
   const audit = [auditRow(auditA, companyA, 'a'), auditRow(auditB, companyB, 'b')]
@@ -98,7 +103,11 @@ beforeEach(() => {
     audit_logs: audit,
     // gridex_audit_business_v projection (company_id is not null) with distinguishable labels per tenant.
     gridex_audit_business_v: audit.map(row => ({ id: row.id, company_id: row.company_id, created_at: row.created_at,
-      action_label: `Synthetic event ${row.company_id === companyA ? 'A' : 'B'}`, entity_label: `Synthetic subject ${row.company_id === companyA ? 'A' : 'B'}` })),
+      action_label: `Synthetic event ${row.company_id === companyA ? 'A' : 'B'}`, entity_label: `Synthetic subject ${row.company_id === companyA ? 'A' : 'B'}`,
+      actor_label: `Synthetic person ${row.company_id === companyA ? 'A' : 'B'}`,
+      customer_id: row.company_id === companyA ? customerA : customerB,
+      customer_number: `SYN-${row.company_id === companyA ? 'A' : 'B'}-1`,
+      customer_label: `Synthetic Customer ${row.company_id === companyA ? 'A' : 'B'}` })),
   })
   vi.stubGlobal('React', React)
 })
@@ -141,6 +150,36 @@ describe('AUD-01 / AUD-02 admin audit log', () => {
     expect(io.reads.map(read => read.table)).toEqual(['gridex_audit_business_v'])
     expect(io.reads[0].filters).toEqual([['eq', 'company_id', companyB]])
     expect(returnedIds(io.reads)).toEqual([auditB])
+    // Vem + Kund: only B's person and customer, linked to B's customer card.
+    expect(html).toContain('>Vem</th>')
+    expect(html).toContain('>Kund</th>')
+    expect(html).toContain('Synthetic person B')
+    expect(html).toContain(`href="/admin/customers/${customerB}"`)
+    expect(html).toContain('SYN-B-1 · Synthetic Customer B')
+    for (const text of ['Synthetic person A', 'Synthetic Customer A', 'SYN-A-1', customerA]) expect(html).not.toContain(text)
+  })
+
+  it('AUD-01: finds events by person and customer text for the admin of company B, never A', async () => {
+    actAs(adminB, companyB)
+    expect(await render({ q: 'synthetic person b' })).toContain('Synthetic event B')
+    expect(await render({ q: 'SYN-B-1' })).toContain('Synthetic event B')
+    const foreign = await render({ q: 'Synthetic Customer A' })
+    expect(foreign).not.toContain('Synthetic event')
+    expect(foreign).toContain('Inga ändringar hittades')
+    expect(foreign).toMatch(/<td colSpan="5"/i)
+  })
+
+  it('AUD-01: shows no Kund column or customer text without customers.read (pricing_approver)', async () => {
+    actAs(adminB, companyB)
+    io.permissions = ['contracts.read', 'pricing.read', 'pricing.publish', 'reports.read', 'audit.read']
+    const html = await render()
+    expect(html).toContain('Synthetic event B')
+    expect(html).toContain('Synthetic person B')
+    expect(html).not.toContain('>Kund</th>')
+    for (const text of ['Synthetic Customer B', 'SYN-B-1', '/admin/customers/', 'Synthetic Customer A']) expect(html).not.toContain(text)
+    // Customer text is not searchable either.
+    expect(await render({ q: 'SYN-B-1' })).toContain('Inga ändringar hittades')
+    expect(await render({ q: 'SYN-B-1' })).toMatch(/<td colSpan="4"/i)
   })
 
   it('AUD-01: ignores a company_id query parameter naming company A for the admin of company B', async () => {

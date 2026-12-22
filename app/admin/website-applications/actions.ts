@@ -1,5 +1,6 @@
 'use server'
 
+import { parseSupplyStartType, supplyStartFieldsFromEntry } from '@/lib/operations/supplyStartType'
 import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 import { revalidatePath } from 'next/cache'
@@ -25,6 +26,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { websiteApplicationPayloadToIntakeRow } from '@/lib/website/applicationCustomerIntakeRow'
 import { buildCustomerParamsFromImportRow } from '@/app/admin/customers/actions.part-3'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 const WRITE_PERMISSIONS = { anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }
 
@@ -274,7 +276,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
     [site, 'city', text(formData, 'site_city')],
     [site, 'grid_area_code', text(formData, 'grid_area_code')],
     [site, 'price_area_code', text(formData, 'price_area_code')],
-    [site, 'move_in_date', text(formData, 'requested_start_date')],
     [meteringPoint, 'metering_point_id', text(formData, 'metering_point_id')],
     [meteringPoint, 'site_facility_id', text(formData, 'facility_id')],
     [meteringPoint, 'grid_area_code', text(formData, 'grid_area_code')],
@@ -292,6 +293,14 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
     if (value !== null) target[key] = value
   }
 
+  // Staff states the type explicitly; the date is then a move-in date or a wished start, never both.
+  const startType = parseSupplyStartType(text(formData, 'start_type'))
+  if (startType) {
+    site.start_type = startType === 'move_out_takeover' ? 'takeover' : startType
+    const startDate = text(formData, 'requested_start_date') ?? cleanReviewText(contract.requested_start_date)
+    site.move_in_date = startType === 'switch' ? null : startDate ?? cleanReviewText(site.move_in_date)
+  }
+
   const gridOwnerId = text(formData, 'grid_owner_id')
   const networkOwnerId = text(formData, 'network_owner_id')
   const electricitySupplierId = text(formData, 'electricity_supplier_id')
@@ -305,8 +314,6 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   const priceAreaCode = text(formData, 'price_area_code')
   const resolutionStatus = text(formData, 'resolution_status')
   const facilityDataVerified = checkbox(formData, 'facility_data_verified')
-  const powerOfAttorney = checkbox(formData, 'power_of_attorney_accepted')
-  const termsAccepted = checkbox(formData, 'terms_accepted')
 
   if (gridOwnerId) {
     base.grid_owner_id = gridOwnerId
@@ -331,14 +338,8 @@ function mergePayload(current: Record<string, unknown> | null, formData: FormDat
   if (priceAreaCode) base.price_area_code = priceAreaCode
   if (resolutionStatus) base.resolution_status = resolutionStatus
   if (facilityDataVerified !== null) base.facility_data_verified = facilityDataVerified
-  if (powerOfAttorney !== null) {
-    consents.power_of_attorney = powerOfAttorney
-    consents.fullmakt_accepted = powerOfAttorney
-  }
-  if (termsAccepted !== null) {
-    consents.terms_accepted = termsAccepted
-    consents.terms = termsAccepted
-  }
+  // H50: the consents are the customer's own. Staff can neither give nor withdraw them here, also
+  // not with a hand-made form; a signed document is uploaded on the customer card instead.
 
   base.customer = customer
   base.site = site
@@ -465,7 +466,12 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
   const gridOwnerId = isUuid(gridOwnerInput)
     ? (await normalizeGridOwnerIdToOps({ gridOwnerId: gridOwnerInput, companyId: application.company_id })).opsGridOwnerId
     : null
-  const moveInDate = cleanReviewText(site.move_in_date) ?? cleanReviewText(payload.requested_start_date)
+  const contract = isRecord(payload.contract) ? payload.contract : {}
+  const supplyStart = supplyStartFieldsFromEntry({
+    type: parseSupplyStartType(site.start_type ?? site.startType),
+    moveInDate: cleanReviewText(site.move_in_date),
+    requestedStartDate: cleanReviewText(contract.requested_start_date) ?? cleanReviewText(payload.requested_start_date),
+  })
 
   if (!facilityId && !street && !city) return null
 
@@ -478,17 +484,23 @@ async function planApplicationSite(application: ApplicationRecord, payload: Reco
     grid_area_code: cleanReviewText(site.grid_area_code) ?? cleanReviewText(payload.grid_area_code),
     price_area_code: cleanReviewText(site.price_area_code) ?? cleanReviewText(payload.price_area_code),
     resolution_status: cleanReviewText(payload.resolution_status),
-    move_in_date: moveInDate,
+    move_in_date: supplyStart.move_in_date,
   }
   if (asBooleanLike(payload.facility_data_verified)) common.facility_data_verified_at = new Date().toISOString()
-  if (application.customer_site_id) return common
+  if (application.customer_site_id) {
+    // The review writes the whole metadata object, so the site's other keys are kept here.
+    const { data, error } = await supabaseService.from('customer_sites').select('metadata')
+      .eq('company_id', application.company_id).eq('id', application.customer_site_id).maybeSingle()
+    if (error) throw error
+    return { ...common, metadata: { ...(isRecord(data?.metadata) ? data.metadata : {}), ...supplyStart.metadata } }
+  }
   return {
     ...common,
     site_name: facilityId ?? street ?? 'Anläggning',
     site_type: 'consumption',
     status: 'active',
     country: 'SE',
-    metadata: { source: 'website_application_review' },
+    metadata: { source: 'website_application_review', ...supplyStart.metadata },
   }
 }
 
@@ -1223,7 +1235,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
     }
   } catch (error) {
     if (isRedirectLikeError(error)) throw error
-    const message = error instanceof Error && error.message ? error.message : 'Kunden kunde inte skapas från ansökan.'
+    const message = userFacingMessage(error, { fallback: 'Ett tekniskt fel uppstod. Försök igen.', context: 'website-application' })
     redirect(withErrorMessage(detailPath, `Kunden kunde inte skapas: ${message}`))
   }
 

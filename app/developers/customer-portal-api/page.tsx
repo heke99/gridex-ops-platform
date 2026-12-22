@@ -412,11 +412,11 @@ export default function CustomerPortalApiDocumentationPage() {
               Upload a file as the raw request body (<code>application/pdf</code>, <code>image/png</code> or <code>image/jpeg</code>, at most 4&nbsp;MB) with an <code>Idempotency-Key</code>.
               Every file is quarantined and released only after a content check; rejected files return <code>422 attachment_rejected</code> and are never served.
             </p>
-            <h3 className="text-lg font-semibold text-slate-950">Verified customer login (optional)</h3>
+            <h3 className="text-lg font-semibold text-slate-950">Verified customer login</h3>
             <p className="leading-7 text-slate-700">
               Your organization can let Gridex verify the end customer&apos;s own login (OPS → Inställningar → Kundinloggning). Your server then forwards the login&apos;s signed assertion in <code>x-gridex-customer-assertion</code>:
               a compact JWS (RS256, PS256 or ES256) with your organization&apos;s <code>iss</code> and <code>aud</code>, <code>sub</code> = the linked portal user id, <code>exp</code> at most 15 minutes after <code>iat</code> and a unique <code>jti</code>.
-              In report mode a missing or invalid assertion is only logged; when verification is required the API returns <code>403 customer_assertion_required</code> or <code>403 customer_assertion_invalid</code>. Organizations without a configuration are unaffected.
+              In report mode a missing or invalid assertion is only logged; when verification is required the API returns <code>403 customer_assertion_required</code> or <code>403 customer_assertion_invalid</code>. New organizations must prove who the customer is: until a customer login is configured the API returns <code>503 customer_assertion_configuration_required</code>. Organizations created before 22 December 2026 without a configuration are unaffected.
             </p>
             <div role="group" aria-labelledby="poa-archive-heading" className="space-y-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-base leading-7 text-slate-700 sm:p-6 [&_code]:break-words [&_code]:text-[0.95em]">
               <h3 id="poa-archive-heading" className="text-xl font-semibold text-slate-950">Archived powers of attorney: PDF and verification</h3>

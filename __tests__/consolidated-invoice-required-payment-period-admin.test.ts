@@ -2,12 +2,15 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const port = vi.hoisted(() => ({ rpc: vi.fn(), revalidate: vi.fn(), redirect: vi.fn(), actor: vi.fn() }))
+const port = vi.hoisted(() => ({ rpc: vi.fn(), revalidate: vi.fn(), redirect: vi.fn(), actor: vi.fn(), legal: vi.fn() }))
 const [companyId, userId, invoiceId, customerId] = [1, 2, 3, 4].map(n => `73000000-0000-4000-8000-${String(n).padStart(12, '0')}`)
 const month = '2026-11'
 const reviewHash = 'a'.repeat(64)
 const nextHash = 'b'.repeat(64)
 
+vi.mock('@/lib/billing/invoiceApprovalLegalInformation', () => ({
+  consolidatedInvoiceLegalInformation: port.legal, InvoiceLegalInformationMissingError: class extends Error {},
+}))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: port.revalidate }))
 vi.mock('next/navigation', () => ({ redirect: port.redirect }))
@@ -27,6 +30,7 @@ vi.mock('@/app/admin/billing/group-invoice-files/actions', () => ({ createConsol
 import {
   applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction,
 } from '@/app/admin/billing/actions'
+import { InvoiceLegalInformationMissingError } from '@/lib/billing/invoiceApprovalLegalInformation'
 import ConsolidatedInvoiceReview from '@/app/admin/billing/ConsolidatedInvoiceReview'
 
 function form() {
@@ -114,4 +118,39 @@ it('renders the update button only for the refused unsent draft', async () => {
   expect(await render({ paymentPeriod: { kind: 'too_short', invoiceId, requiredDueDate: null } },
     { ...row, status: 'issued', invoiceNumber: 'F-1' })).not.toContain('Uppdatera till krävd förfallodag')
   expect(await render({ paymentPeriod: { kind: 'updated', invoiceId, requiredDueDate: null } })).toContain('attestera samlingsfakturan igen')
+})
+
+// FK-07: a consolidated invoice follows the same stop as a single invoice.
+const Missing = InvoiceLegalInformationMissingError as unknown as new (message: string) => Error
+it.each([['attest', approveConsolidatedInvoiceDraftAction], ['issue', issueConsolidatedInvoiceAction]] as const)(
+  'stops the %s before any database command when a mandatory fact is missing', async (_name, action) => {
+    port.legal.mockRejectedValue(new Missing('Telefonnummer saknas'))
+    await expect(action(form())).rejects.toThrow(`/admin/billing?information_invoice=${invoiceId}&month=${month}`)
+    expect(port.rpc).not.toHaveBeenCalled()
+  })
+
+it('records the frozen texts for the reviewed version before it issues, and does not issue if that fails', async () => {
+  const content = { schema: 'gridex_invoice_legal_information_v1' }
+  port.legal.mockResolvedValue(content)
+  port.rpc.mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce({ data: { invoiceId, reviewHash, outcome: 'issued', invoiceNumber: 'F-1' }, error: null })
+  await issueConsolidatedInvoiceAction(form())
+  expect(port.rpc.mock.calls.map(call => call[0])).toEqual(['gridex_record_consolidated_invoice_legal_information_v1', 'gridex_finish_consolidated_invoice_v1'])
+  expect(port.rpc.mock.calls[0][1]).toEqual({ p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: userId, p_review_hash: reviewHash, p_content: content })
+  port.rpc.mockReset().mockResolvedValue({ data: null, error: { message: 'x' } })
+  await expect(issueConsolidatedInvoiceAction(form())).rejects.toThrow('Fakturan är inte utfärdad')
+  expect(port.rpc).toHaveBeenCalledOnce()
+})
+
+it('shows what is missing on the refused draft', async () => {
+  port.legal.mockRejectedValue(new Missing('Telefonnummer saknas'))
+  port.rpc.mockResolvedValue({ error: null, data: [{
+    companyId, invoiceId, billingMonth: month, customerId, customerName: null, invoiceNumber: null, reviewHash,
+    canIssue: false, status: 'pending_review', currency: 'SEK', totalAmount: 420,
+    sources: [5, 6].map(n => ({ underlayId: `73000000-0000-4000-8000-${String(n).padStart(12, '0')}`, siteId: `73000000-0000-4000-9000-${String(n).padStart(12, '0')}`,
+      facilityReference: null, priceArea: 'SE3', periodStart: '2026-11-01', periodEnd: '2026-11-30', quantityKwh: n, totalAmount: 210 })),
+  }] })
+  const props = { companyId, billingMonth: month, customerId: null, canApprove: true }
+  expect(renderToStaticMarkup(await ConsolidatedInvoiceReview({ ...props, informationInvoiceId: invoiceId })!)).toContain('Telefonnummer saknas')
+  expect(renderToStaticMarkup(await ConsolidatedInvoiceReview(props)!)).not.toContain('Telefonnummer saknas')
 })

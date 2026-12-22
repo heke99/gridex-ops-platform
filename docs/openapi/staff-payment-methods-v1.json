@@ -1,0 +1,1299 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Gridex staff payment methods",
+    "version": "2026-12-22.1",
+    "description": "Independent additive contract for reading and changing a customer’s payment method from your own customer service backend. Authentication, errors and headers are the same as in the Gridex Staff API; the frozen Staff API release is unchanged."
+  },
+  "servers": [
+    {
+      "url": "https://app.gridex.se"
+    }
+  ],
+  "x-gridex-release-version": "2026-12-22.1",
+  "x-contract-schema-version": "2026-10-09.1",
+  "x-independent-contract": true,
+  "x-error-codes": [
+    "api_contract_profile_unavailable"
+  ],
+  "paths": {
+    "/api/v1/staff/customers/{ref}/payment-method": {
+      "get": {
+        "operationId": "getApiV1StaffCustomersRefPaymentMethod",
+        "summary": "Read the offered payment methods, the customer’s method in use, a pending change and the history",
+        "security": [
+          {
+            "bearerAuth": [],
+            "staffAssertion": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "x-gridex-staff-assertion",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 8192,
+              "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+            },
+            "description": "Compact JWT signed by your backend with RS256, PS256 or ES256. iss/aud must equal the configured staff identity provider. sub identifies the central OPS staff actor. iat/exp define a lifetime of at most 900 seconds; jti is unique and accepted only once. Each request checks the central account state, company membership and server-calculated permissions. Independent tenant Auth identities also require the current registered local-to-central binding ID/version and verified local identity claims. Tenant Auth getUser verifies the login during identity resolution, invitation acceptance and backend session verification; normal Staff API calls validate the already signed proof and current central binding without calling tenant Auth getUser again."
+          },
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$",
+              "description": "Opaque resource reference. Access always requires the organization credential and authorized staff identity."
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedProjectRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful staff operation.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/getApiV1StaffCustomersRefPaymentMethodResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or missing Idempotency-Key.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API credential or staff assertion missing or invalid.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient API scope, staff permission or active organization membership.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in this organization.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, membership, role safeguard or idempotency conflict.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "410": {
+            "$ref": "#/components/responses/OrganizationGone"
+          },
+          "412": {
+            "description": "storage_project_mismatch: x-gridex-expected-project-ref is malformed or names another storage project. Nothing was executed; call the deployment that serves the expected project.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request fields or business rules are invalid.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "423": {
+            "$ref": "#/components/responses/OrganizationPaused"
+          },
+          "429": {
+            "description": "API traffic limit exceeded.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal processing failure without private implementation details.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required service unavailable; retry only when the error is retryable.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "staff_customers.read"
+        ],
+        "x-required-permission": "customers.read",
+        "x-scope-mode": "all",
+        "x-idempotency-required": false,
+        "x-rate-limit-class": "read",
+        "x-cache-policy": "no-store",
+        "x-public-id-policy": "staff-identities-and-opaque-references",
+        "description": "The payment method is how the customer pays, not how the invoice is delivered. provider_status waiting_provider_field means that staff must change the method at the invoice provider and acknowledge it; the platform never reports a change as carried out at the provider without that acknowledgement."
+      },
+      "patch": {
+        "operationId": "patchApiV1StaffCustomersRefPaymentMethod",
+        "summary": "Choose one of the company’s payment methods for the customer using an expected version",
+        "security": [
+          {
+            "bearerAuth": [],
+            "staffAssertion": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "name": "x-gridex-staff-assertion",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 8192,
+              "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+            },
+            "description": "Compact JWT signed by your backend with RS256, PS256 or ES256. iss/aud must equal the configured staff identity provider. sub identifies the central OPS staff actor. iat/exp define a lifetime of at most 900 seconds; jti is unique and accepted only once. Each request checks the central account state, company membership and server-calculated permissions. Independent tenant Auth identities also require the current registered local-to-central binding ID/version and verified local identity claims. Tenant Auth getUser verifies the login during identity resolution, invitation acceptance and backend session verification; normal Staff API calls validate the already signed proof and current central binding without calling tenant Auth getUser again."
+          },
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$",
+              "description": "Opaque resource reference. Access always requires the organization credential and authorized staff identity."
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedProjectRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful staff operation.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                },
+                "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/patchApiV1StaffCustomersRefPaymentMethodResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or missing Idempotency-Key.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API credential or staff assertion missing or invalid.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient API scope, staff permission or active organization membership.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in this organization.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, membership, role safeguard or idempotency conflict.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "410": {
+            "$ref": "#/components/responses/OrganizationGone"
+          },
+          "412": {
+            "description": "storage_project_mismatch: x-gridex-expected-project-ref is malformed or names another storage project. Nothing was executed; call the deployment that serves the expected project.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "422": {
+            "description": "Request fields or business rules are invalid.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "423": {
+            "$ref": "#/components/responses/OrganizationPaused"
+          },
+          "429": {
+            "description": "API traffic limit exceeded.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal processing failure without private implementation details.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required service unavailable; retry only when the error is retryable.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-Gridex-Project-Ref": {
+                "$ref": "#/components/headers/ProjectRef"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "staff_customers.write"
+        ],
+        "x-required-permission": "masterdata.write",
+        "x-scope-mode": "all",
+        "x-idempotency-required": true,
+        "x-rate-limit-class": "write",
+        "x-cache-policy": "no-store",
+        "x-public-id-policy": "staff-identities-and-opaque-references",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffPaymentMethodChangeRequest"
+              }
+            }
+          }
+        },
+        "description": "Method in use stays active until the change is acknowledged at the invoice provider. direct_debit returns awaiting_consent until staff have recorded the customer’s written or electronic consent. Never send bank account numbers. No fee applies. Business conflicts: payment_method_version_conflict, payment_method_idempotency_conflict, payment_method_customer_archived, payment_method_company_not_operational (409); payment_method_not_offered (422). Approved invoices are not changed."
+      }
+    },
+    "/api/v1/openapi/staff-payment-methods-v1.json": {
+      "get": {
+        "operationId": "getApiV1OpenapiStaffPaymentMethodsV1Json",
+        "x-required-scopes": [],
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "private-revalidate",
+        "x-public-id-policy": "none",
+        "summary": "Read the independent staff payment method contract",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "This independent contract is separate from the frozen Staff API releases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged contract document"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Server-side Gridex API credential with the required staff scope."
+      },
+      "staffAssertion": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-gridex-staff-assertion",
+        "description": "Compact JWT signed by your backend with RS256, PS256 or ES256. iss/aud must equal the configured staff identity provider. sub identifies the central OPS staff actor. iat/exp define a lifetime of at most 900 seconds; jti is unique and accepted only once. Each request checks the central account state, company membership and server-calculated permissions. Independent tenant Auth identities also require the current registered local-to-central binding ID/version and verified local identity claims. Tenant Auth getUser verifies the login during identity resolution, invitation acceptance and backend session verification; normal Staff API calls validate the already signed proof and current central binding without calling tenant Auth getUser again."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9._:+~-]+$"
+        },
+        "description": "Reuse the same key and unchanged body for a retry. Sign a fresh assertion with a new jti for every attempt."
+      },
+      "RequestId": {
+        "name": "x-request-id",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": "Optional client correlation value (1-128 characters of A-Z, a-z, 0-9, \".\", \"_\", \":\" or \"-\"). It is recorded separately for support as the client correlation id and never replaces the server request id."
+      },
+      "ExpectedProjectRef": {
+        "name": "x-gridex-expected-project-ref",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{20}$"
+        },
+        "description": "Optional 20-character storage project reference you expect to serve this call. A malformed value, or a value that differs from the project served by this deployment, returns 412 storage_project_mismatch before authentication, rate limiting, audit or any write; nothing is executed."
+      }
+    },
+    "headers": {
+      "GridexContractVersion": {
+        "description": "Canonical contract version used for this response.",
+        "schema": {
+          "type": "string",
+          "const": "2026-10-09.1"
+        }
+      },
+      "RetryAfter": {
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "GridexDocumentationVersion": {
+        "description": "Current documentation revision of the deployment that served this business response (the info.version of the current OpenAPI document). It advances with new documentation revisions and does not change contract_schema_version or the supported wire schema.",
+        "schema": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
+        }
+      },
+      "ProjectRef": {
+        "description": "Storage project reference that served this call. Present when the deployment serves an identified project; compare it with x-gridex-expected-project-ref.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9]{20}$"
+        }
+      },
+      "RequestId": {
+        "description": "Server-issued request id for this call. The same value is returned as request_id in the body (including errors) and recorded in the request log. A client-supplied x-request-id is never echoed here.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas": {
+      "StaffPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "bankgiro_ocr",
+          "direct_debit",
+          "e_invoice_bank",
+          "swish",
+          "card"
+        ],
+        "description": "bankgiro_ocr: bankgiro with OCR number; direct_debit: autogiro; e_invoice_bank: e-invoice approved in the internet bank; swish; card."
+      },
+      "StaffPaymentMethodChangeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "expected_version"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/StaffPaymentMethod"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "StaffPaymentMethodChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "change_reference",
+          "method",
+          "method_label",
+          "status",
+          "requested_at",
+          "valid_from",
+          "valid_to",
+          "changed_by",
+          "channel",
+          "consent_status",
+          "provider_status"
+        ],
+        "properties": {
+          "change_reference": {
+            "type": "string",
+            "pattern": "^payment_method_[A-Za-z0-9_-]{20,64}$"
+          },
+          "method": {
+            "$ref": "#/components/schemas/StaffPaymentMethod"
+          },
+          "method_label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "awaiting_consent",
+              "active",
+              "failed",
+              "cancelled",
+              "replaced"
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "changed_by": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "staff"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "ops",
+              "portal",
+              "staff_api"
+            ]
+          },
+          "consent_status": {
+            "type": "string",
+            "enum": [
+              "not_required",
+              "awaiting",
+              "confirmed",
+              "refused"
+            ]
+          },
+          "provider_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "waiting_provider_field",
+              "acknowledged",
+              "failed",
+              "cancelled",
+              null
+            ]
+          }
+        }
+      },
+      "StaffCustomerPaymentMethod": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "customer_reference",
+          "version",
+          "offered_methods",
+          "current",
+          "pending",
+          "history"
+        ],
+        "properties": {
+          "customer_reference": {
+            "type": "string",
+            "pattern": "^customer_[A-Za-z0-9_-]{20,64}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Send back as expected_version in the next change."
+          },
+          "offered_methods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "method_label"
+              ],
+              "properties": {
+                "method": {
+                  "$ref": "#/components/schemas/StaffPaymentMethod"
+                },
+                "method_label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaffPaymentMethodChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaffPaymentMethodChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/StaffPaymentMethodChange"
+            }
+          }
+        }
+      },
+      "StaffPaymentMethodChangeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "customer_reference",
+          "change_reference",
+          "method",
+          "method_label",
+          "status",
+          "valid_from",
+          "version",
+          "unchanged"
+        ],
+        "properties": {
+          "customer_reference": {
+            "type": "string",
+            "pattern": "^customer_[A-Za-z0-9_-]{20,64}$"
+          },
+          "change_reference": {
+            "type": "string",
+            "pattern": "^payment_method_[A-Za-z0-9_-]{20,64}$"
+          },
+          "method": {
+            "$ref": "#/components/schemas/StaffPaymentMethod"
+          },
+          "method_label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "awaiting_consent",
+              "active",
+              "failed",
+              "cancelled",
+              "replaced"
+            ]
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Send back as expected_version in the next change."
+          },
+          "unchanged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "getApiV1StaffCustomersRefPaymentMethodResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "request_id",
+          "contract_schema_version"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StaffCustomerPaymentMethod"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contract_schema_version": {
+            "type": "string",
+            "const": "2026-10-09.1"
+          }
+        }
+      },
+      "patchApiV1StaffCustomersRefPaymentMethodResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "request_id",
+          "contract_schema_version"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StaffPaymentMethodChangeResult"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contract_schema_version": {
+            "type": "string",
+            "const": "2026-10-09.1"
+          }
+        }
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "request_id",
+          "correlation_id",
+          "contract_schema_version"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "retryable",
+              "field",
+              "blockers"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "blockers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ApiBlocker"
+                }
+              },
+              "details": {
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          },
+          "contract_schema_version": {
+            "type": "string",
+            "const": "2026-10-09.1"
+          }
+        },
+        "description": "Canonical error envelope. Business and provider failures use one nested error object; no parallel top-level aliases are emitted."
+      },
+      "ApiBlocker": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recommended_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "PayloadTooLarge": {
+        "description": "JSON body exceeds the allowed size (payload_too_large).",
+        "headers": {
+          "X-Gridex-Contract-Version": {
+            "$ref": "#/components/headers/GridexContractVersion"
+          },
+          "X-Request-ID": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Gridex-Documentation-Version": {
+            "$ref": "#/components/headers/GridexDocumentationVersion"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
+      "OrganizationPaused": {
+        "description": "Organization API access is paused. Error codes: organization_paused.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        },
+        "headers": {
+          "X-Gridex-Contract-Version": {
+            "$ref": "#/components/headers/GridexContractVersion"
+          },
+          "X-Request-ID": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Gridex-Documentation-Version": {
+            "$ref": "#/components/headers/GridexDocumentationVersion"
+          }
+        }
+      },
+      "OrganizationGone": {
+        "description": "Organization is closed or inactive. Error codes: organization_closed, organization_inactive.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        },
+        "headers": {
+          "X-Gridex-Contract-Version": {
+            "$ref": "#/components/headers/GridexContractVersion"
+          },
+          "X-Request-ID": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "X-Gridex-Documentation-Version": {
+            "$ref": "#/components/headers/GridexDocumentationVersion"
+          }
+        }
+      }
+    }
+  }
+}

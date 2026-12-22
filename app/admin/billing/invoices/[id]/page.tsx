@@ -11,6 +11,9 @@ import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAcces
 import { isFileProvider } from '@/lib/billing/providers/registry'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPanel'
+import InvoiceCreditFlowPanel from './InvoiceCreditFlowPanel'
+import { CREDITABLE_INVOICE_STATUSES, readInvoiceCreditFlow, type InvoiceCreditFlow } from '@/lib/billing/invoiceCreditFlow'
+import { CREDIT_DEDUCTION_APPROVAL_PERMISSION } from '@/lib/billing/creditDeductionApproval'
 import InvoiceCreditDeductionRows from '@/components/admin/billing/InvoiceCreditDeductionRows'
 
 export const dynamic = 'force-dynamic'
@@ -117,6 +120,26 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     }
   }
 
+  // N8: credit notes and corrections of an issued single invoice. The database checks the same rights again.
+  let creditFlow: { flow: InvoiceCreditFlow; canCredit: boolean; canCorrect: boolean } | 'unavailable' | null = null
+  if (invoiceId && UUID_PATTERN.test(invoiceId) && UUID_PATTERN.test(text(invoice.customer_id) ?? '') && invoice.company_id === companyId &&
+    invoice.source_system !== 'invoice_group_v1' && text(invoice.invoice_number) && text(invoice.issued_at) &&
+    [...CREDITABLE_INVOICE_STATUSES, 'credited'].includes(text(invoice.status) ?? '')) {
+    const allowed = async (permission: string) => user?.id === admin.userId && admin.permissions.includes(permission) &&
+      await canPresentOperationalAction([permission], companyId)
+    try {
+      const [flow, canExport, canDecide] = await Promise.all([
+        readInvoiceCreditFlow({ companyId, invoice, provider: text(detail.item.provider), underlayId }),
+        allowed('billing_underlay.export'), allowed(CREDIT_DEDUCTION_APPROVAL_PERMISSION),
+      ])
+      creditFlow = { flow, canCredit: canExport && canDecide, canCorrect: canExport }
+    } catch (error) {
+      unstable_rethrow(error)
+      console.error('invoice_credit_flow_failed', { code: (error as { code?: unknown })?.code ?? null })
+      creditFlow = 'unavailable'
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50/60">
       <AdminHeader
@@ -197,6 +220,9 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             Behörigheten för rättelseunderlaget kunde inte kontrolleras. Läs om sidan.
           </p>
         ) : null}
+        {creditFlow === 'unavailable' ? (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Kreditnotor och rättelser kunde inte läsas. Läs om sidan.</p>
+        ) : creditFlow ? <InvoiceCreditFlowPanel {...creditFlow} /> : null}
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[
             ['Kund', customerName(detail.customer)],

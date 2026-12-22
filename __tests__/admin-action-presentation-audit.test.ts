@@ -121,6 +121,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
+    if (name === '@/lib/billing/invoiceApprovalLegalInformation') return { consolidatedInvoiceLegalInformation: async () => undefined, InvoiceLegalInformationMissingError: class extends Error {} }
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
     if (name === '@/lib/performance/mapWithConcurrency') return load('lib/performance/mapWithConcurrency.ts')
     if (name === '@/lib/read-models/readResult') return load('lib/read-models/readResult.ts')
@@ -198,6 +199,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/outbound/ManualOutboundDeliveryForm') return load('components/admin/outbound/ManualOutboundDeliveryForm.tsx')
     if (name === '@/lib/cis/partnerExportHandling') return load('lib/cis/partnerExportHandling.ts')
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
+    if (name === '@/lib/operations/supplyStartType') return load('lib/operations/supplyStartType.ts')
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
     if (name === '@/lib/admin/adminPathAccess') return load('lib/admin/adminPathAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions

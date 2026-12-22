@@ -714,14 +714,15 @@ export function customerTypeLabel(value: string | null): string {
 
 
 
-export function customerStatusLabel(value: string | null): string {
+/** 'active' is set already at registration (H40): 'Aktiv' needs an active contract. */
+export function customerStatusLabel(value: string | null, options: { hasActiveContract?: boolean } = {}): string {
  switch (value) {
  case 'draft':
  return 'Förbereds'
  case 'pending_verification':
  return 'Väntar verifiering'
  case 'active':
- return 'Aktiv'
+ return options.hasActiveContract ? 'Aktiv' : 'Registrerad'
  case 'inactive':
  return 'Inaktiv'
  case 'moved':
@@ -733,7 +734,7 @@ export function customerStatusLabel(value: string | null): string {
  case 'archived':
  return 'Arkiverad'
  default:
- return value ?? 'Okänd'
+ return value ? 'Status behöver kontrolleras' : 'Okänd'
  }
 }
 

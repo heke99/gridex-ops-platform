@@ -158,7 +158,7 @@ export default async function PlatformArchivedCustomersPage({
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Arkiverade kunder"
-        subtitle="Platformvy över arkiverade kunder från alla tenants. Tenants ser endast sina egna arkiverade kunder i kundregistret."
+        subtitle="Arkiverade kunder från alla bolag. Varje bolag ser bara sina egna arkiverade kunder i kundregistret."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -170,7 +170,7 @@ export default async function PlatformArchivedCustomersPage({
               <p className="text-xs font-black uppercase tracking-[0.22em] text-slate-500">Platform only</p>
               <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">Alla arkiverade kunder</h1>
               <p className="mt-3 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
-                Arkivering betyder att historik bevaras, men kunden döljs från aktiv tenant-lista. Den här vyn är bara för superadmin och läcker inte tenantdata till andra tenants.
+                Arkivering betyder att historik bevaras, men kunden visas inte längre i bolagets kundlista. Bara Gridex kan öppna den här sidan.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -202,14 +202,14 @@ export default async function PlatformArchivedCustomersPage({
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-black text-slate-950">Arkivposter</h2>
-            <p className="mt-1 text-sm font-semibold text-slate-600">Visar tenant, arkivorsak och länk till kundkort i arkivläge.</p>
+            <p className="mt-1 text-sm font-semibold text-slate-600">Visar bolag, orsak till arkivering och länk till kundkortet.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600">
                 <tr>
                   <th className="px-6 py-4">Kund</th>
-                  <th className="px-6 py-4">Tenant</th>
+                  <th className="px-6 py-4">Bolag</th>
                   <th className="px-6 py-4">Arkiverad</th>
                   <th className="px-6 py-4">Arkiverad av</th>
                   <th className="px-6 py-4">Orsak</th>
@@ -226,7 +226,7 @@ export default async function PlatformArchivedCustomersPage({
                       </Link>
                       <div className="mt-1 text-xs font-semibold text-slate-500">{row.customer_number ?? 'Saknar kundnummer'} · {row.email ?? 'Saknar e-post'}</div>
                     </td>
-                    <td className="px-6 py-4 font-semibold text-slate-700">{row.company_id ? companyMap.get(row.company_id) ?? row.company_id : 'Saknar tenant'}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-700">{row.company_id ? companyMap.get(row.company_id) ?? 'Bolagsnamn saknas' : 'Saknar bolag'}</td>
                     <td className="px-6 py-4 text-slate-700">{formatDate(row.archived_at)}</td>
                     <td className="px-6 py-4 text-xs font-semibold text-slate-500">{row.archived_by ?? '—'}</td>
                     <td className="px-6 py-4 text-slate-700">{row.archive_reason ?? '—'}</td>

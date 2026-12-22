@@ -1,3 +1,4 @@
+import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import type {
   CustomerOperationTaskRow,
   PowerOfAttorneyRow,
@@ -104,8 +105,21 @@ export function isTaskLikelyResolved(params: {
       return Boolean(site?.current_supplier_name?.trim())
     }
 
+    case 'grid_area_missing': {
+      return Boolean(
+        site?.grid_area_code ||
+          siteMeteringPoints.some((point) => Boolean(point.grid_area_code))
+      )
+    }
+
+    // An ordinary switch needs no move-in date, so an old task is done as soon
+    // as the site is a switch.
     case 'move_in_date_missing': {
-      return Boolean(site?.move_in_date)
+      return Boolean(site && (site.move_in_date || resolveSupplyStartType(site).type === 'switch'))
+    }
+
+    case 'supply_start_type_unclear': {
+      return Boolean(site && resolveSupplyStartType(site).type)
     }
 
     default:

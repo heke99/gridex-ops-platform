@@ -1,3 +1,4 @@
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, parseSupplyStartType } from '@/lib/operations/supplyStartType'
 import { applicationCustomerDifferences, type ApplicationCustomerDifference } from '@/lib/website/applicationCustomerDifferences'
 import Link from 'next/link'
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
@@ -26,6 +27,7 @@ import {
   sourceLabel,
   energyResolutionStatusLabel,
 } from '@/lib/customers/statusLabels'
+import { WebsiteApplicationConsents } from '@/components/admin/website-applications/WebsiteApplicationConsents'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { matchReviewCaseHref } from '@/lib/customers/matchReviewCaseLink'
 import { listGridOwners } from '@/lib/masterdata/db'
@@ -403,19 +405,21 @@ function ReviewForm({ item, isPlatformAdmin, canWrite, gridOwners }: { item: Web
           <input name="price_area_code" defaultValue={item.price_area_code ?? firstPayloadValue(payload, ['price_area_code', 'price_area', 'site.price_area_code']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+          Hur ska leveransen starta?
+          <select name="start_type" defaultValue={parseSupplyStartType(firstPayloadValue(payload, ['site.start_type'])) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900">
+            <option value="">Kunden har inte angett det</option>
+            {SUPPLY_START_TYPES.map((type) => (
+              <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Önskat startdatum
           <input type="date" name="requested_start_date" defaultValue={item.requested_start_date ?? firstPayloadValue(payload, ['requested_start_date', 'contract.requested_start_date', 'contract.starts_at']) ?? ''} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900" />
         </label>
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-3">
-        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
-          <input type="checkbox" name="power_of_attorney_accepted" defaultChecked={defaultChecked(payload, ['consents.power_of_attorney', 'consents.fullmakt_accepted', 'power_of_attorney_accepted'])} />
-          Fullmakt finns
-        </label>
-        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
-          <input type="checkbox" name="terms_accepted" defaultChecked={defaultChecked(payload, ['consents.terms_accepted', 'consents.terms', 'terms_accepted'])} />
-          Villkor accepterade
-        </label>
+        <WebsiteApplicationConsents payload={payload} />
         <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
           <input type="checkbox" name="facility_data_verified" defaultChecked={Boolean(item.facility_data_verified_at) || defaultChecked(payload, ['facility_data_verified'])} />
           Anläggningsuppgifter verifierade

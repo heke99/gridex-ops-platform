@@ -230,6 +230,7 @@ export default async function CustomerMatchReviewsPage({ searchParams }: PagePro
           <p className="mt-1 text-sm text-slate-700">
             Ingenting kopplas automatiskt. Jämför uppgifterna i ansökan med de föreslagna kunderna och välj om ansökan ska kopplas till en befintlig kund, få en ny kund eller avvisas.
           </p>
+          <Link href="/admin/customers/duplicates" className="mt-2 inline-flex text-sm font-semibold text-emerald-800 underline">Se kunder som kan ha registrerats flera gånger</Link>
         </section>
 
         {!companyId ? (

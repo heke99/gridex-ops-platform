@@ -122,7 +122,7 @@ describe('notice facts', () => {
 
   it('every missing fact is a reason, never an empty text', () => {
     const missing = buildContractNoticeFacts({ row: noticeRow({ customer_name: ' ', contract_number: null, notice_months: null,
-      monthly_fee_sek: null, spot_markup_ore_per_kwh: null }), kind: 'binding_end_notice', contact: { ...CONTACT, email: null, phone: null } })
+      monthly_fee_sek: null, spot_markup_ore_per_kwh: null }), kind: 'binding_end_notice', contact: { ...CONTACT, email: null, phone: null }, agreement: AGREEMENT })
     expect(missing).toEqual({ ok: false, reasons: expect.arrayContaining(['customer_name_missing', 'contract_reference_missing',
       'company_contact_missing', 'company_phone_missing', 'price_unknown', 'notice_period_unknown']) })
     expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed' }), kind: 'binding_end_notice', contact: CONTACT, agreement: AGREEMENT }))

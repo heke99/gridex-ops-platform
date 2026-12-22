@@ -983,14 +983,41 @@ export async function resolveCustomerSiteGridOwner(input: {
     ? await getGridOwnerVerification(knownGridOwnerId).catch(() => null)
     : null
 
+  // N3: a verified owner alone is not enough for a switch. When the grid area or
+  // price area is missing the address is looked up; the owner staff verified is
+  // never replaced, and a lookup that points at another owner adds nothing.
+  let addressLookup: EnergyResolverResult | null = null
+  if (knownGridOwnerId && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow
+    && hasCompleteSiteAddress && (!knownGridAreaCode || !knownPriceArea)) {
+    // Without the site id: a lookup bound to the site would write its own owner there.
+    addressLookup = await resolveEnergyContext({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      street: clean(site.street),
+      postalCode: clean(site.postal_code),
+      city: clean(site.city),
+      country: clean(site.country) ?? 'SE',
+      gridAreaCode: knownGridAreaCode,
+      facilityId: input.facilityId ?? clean(site.facility_id),
+      meteringPointId: input.meteringPointId ?? null,
+    })
+  }
+  const lookupVerified = Boolean(addressLookup?.automationAllowed && addressLookup.gridOwnerId === knownGridOwnerId
+    && (!knownGridAreaCode || addressLookup.gridAreaCode === knownGridAreaCode))
+  const completedGridAreaCode = knownGridAreaCode ?? (lookupVerified ? addressLookup?.gridAreaCode ?? null : null)
+  const lookedUpPriceArea = lookupVerified && addressLookup?.priceAreaAssurance.status === 'verified' ? addressLookup.priceArea : null
+  const completedPriceArea = knownPriceArea ?? lookedUpPriceArea
+
   const resolved: EnergyResolverResult = knownGridOwnerId && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow
     ? {
-        gridAreaCode: knownGridAreaCode,
+        gridAreaCode: completedGridAreaCode,
         gridAreaName: null,
         gridOwnerId: knownGridOwnerId,
         gridOwnerName: null,
-        priceArea: knownPriceArea,
-        priceAreaAssurance: knownPriceArea
+        priceArea: completedPriceArea,
+        priceAreaAssurance: !knownPriceArea && lookedUpPriceArea && addressLookup
+          ? addressLookup.priceAreaAssurance
+          : knownPriceArea
           ? {
               status: 'verified',
               priceArea: knownPriceArea,
@@ -1080,7 +1107,7 @@ export async function resolveCustomerSiteGridOwner(input: {
     price_area_code: resolved.priceArea,
     resolution_status: resolved.resolutionStatus,
     resolution_confidence: resolved.confidence,
-    data_quality_status: 'complete',
+    data_quality_status: resolved.gridAreaCode && resolved.priceArea ? 'complete' : 'needs_review',
     updated_at: now,
   }
   const siteUpdate = await supabaseService
@@ -1097,6 +1124,18 @@ export async function resolveCustomerSiteGridOwner(input: {
     .eq('site_id', input.siteId)
     .is('grid_owner_id', null)
   if (meterUpdate.error && !missingSchema(meterUpdate.error)) throw meterUpdate.error
+  // Points that already had the owner only get the facts they still miss.
+  for (const [column, value] of [['grid_area_code', resolved.gridAreaCode], ['price_area_code', resolved.priceArea]] as const) {
+    if (!value) continue
+    const fill = await supabaseService
+      .from('metering_points')
+      .update({ [column]: value, updated_at: now })
+      .eq('company_id', input.companyId)
+      .eq('site_id', input.siteId)
+      .eq('grid_owner_id', String(resolved.gridOwnerId))
+      .is(column, null)
+    if (fill.error && !missingSchema(fill.error)) throw fill.error
+  }
 
   await emitCustomerOperationEvent({
     companyId: input.companyId,

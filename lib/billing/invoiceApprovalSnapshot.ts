@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFrozenInvoiceLegalInformation, type FrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 
 /**
  * OPS-1711-71, OPS-1811B-05, DELIVERY01.05: the approval freezes every fact the
@@ -81,6 +82,8 @@ export type InvoiceApprovalSnapshot = {
   contract: Row | null
   distribution: Row | null
   payment_terms: InvoicePaymentTerms
+  /** FK-07 (20261222890100): the legally required texts. Absent on older approvals, which are rendered as before. */
+  legal_information?: FrozenInvoiceLegalInformation
 }
 
 export class InvoiceApprovalSnapshotChangedError extends Error {
@@ -121,6 +124,7 @@ export function buildInvoiceApprovalSnapshot(input: {
   contract: Row | null
   distribution: Row | null
   paymentTerms: InvoicePaymentTerms
+  legalInformation?: FrozenInvoiceLegalInformation | null
 }): InvoiceApprovalSnapshot {
   const customer = pick(input.customer, INVOICE_SNAPSHOT_COLUMNS.customer)
   if (!customer || typeof customer.id !== 'string') throw new Error('Kunduppgifter saknas för fakturans godkännande.')
@@ -132,6 +136,7 @@ export function buildInvoiceApprovalSnapshot(input: {
     contract: pick(input.contract, INVOICE_SNAPSHOT_COLUMNS.contract),
     distribution: pick(input.distribution, INVOICE_SNAPSHOT_COLUMNS.distribution),
     payment_terms: input.paymentTerms,
+    ...(input.legalInformation ? { legal_information: input.legalInformation } : {}),
   }
 }
 
@@ -164,6 +169,7 @@ export function readApprovedInvoiceSnapshot(item: Row, invoice: Row): InvoiceApp
   for (const section of ['site', 'metering_point', 'contract', 'distribution'] as const) {
     if (snapshot[section] !== null && !isRow(snapshot[section])) throw new InvoiceApprovalSnapshotChangedError()
   }
+  try { readFrozenInvoiceLegalInformation(snapshot.legal_information) } catch { throw new InvoiceApprovalSnapshotChangedError() }
   return snapshot as InvoiceApprovalSnapshot
 }
 

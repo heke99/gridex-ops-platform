@@ -258,11 +258,11 @@ export function MeteringRequestsSection({
  defaultValue={request.status}
  className="h-11 rounded-2xl border border-slate-300 px-3 text-sm"
  >
- <option value="pending">Pending</option>
- <option value="sent">Sent</option>
- <option value="received">Received</option>
- <option value="failed">Failed</option>
- <option value="cancelled">Cancelled</option>
+ <option value="pending">Väntar</option>
+ <option value="sent">Skickad</option>
+ <option value="received">Mottagen</option>
+ <option value="failed">Misslyckad</option>
+ <option value="cancelled">Avbruten</option>
  </select>
  <input
  name="external_reference" aria-label="Extern referens"
@@ -307,10 +307,10 @@ export function MeteringIngestForm() {
  <input name="grid_owner_id" aria-label="Nätägar-id" placeholder="Nätägare-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
 
  <select name="reading_type" aria-label="Mätvärdestyp" defaultValue="consumption" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm">
- <option value="consumption">Consumption</option>
- <option value="production">Production</option>
- <option value="estimated">Estimated</option>
- <option value="adjustment">Adjustment</option>
+ <option value="consumption">Förbrukning</option>
+ <option value="production">Produktion</option>
+ <option value="estimated">Uppskattat</option>
+ <option value="adjustment">Justering</option>
  </select>
 
  <input name="value_kwh" aria-label="Energi, kWh" placeholder="kWh" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" required />

@@ -16,6 +16,7 @@ import { listCompanyWorkQueue } from '@/lib/performance/companySummaries'
 import { InvalidReadModelResponseError, readResult, type ReadResult } from '@/lib/read-models/readResult'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { readEdielProcessNextActions, type EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
 import { infoRequestProcessQueueState } from '@/lib/customer-operations/infoRequestProcessQueue'
 import {
@@ -85,6 +86,8 @@ type QueueItem = {
   status: string
   priority: 'low' | 'normal' | 'high' | 'critical'
   createdAt: string | null
+  /** Last day the law allows, for tasks about the final invoice or a late invoice (N32). */
+  lastDay?: string | null
   href: string
   actionLabel: string
 }
@@ -244,6 +247,12 @@ function textValue(value: unknown): string | null {
 
 function dateValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
+/** due_at is the start of the Swedish day after the last day. */
+function lastDayBefore(value: unknown): string | null {
+  const due = typeof value === 'string' ? Date.parse(value) : Number.NaN
+  return Number.isFinite(due) ? stockholmDateForInstant(new Date(due - 1).toISOString()) : null
 }
 
 function taskTypeLabel(value: unknown): string {
@@ -465,7 +474,7 @@ export default async function AdminWorkQueuePage() {
       supabase,
       'customer_operation_tasks',
       companyId,
-      'id, company_id, customer_id, task_type, status, priority, title, description, created_at',
+      'id, company_id, customer_id, task_type, status, priority, title, description, due_at, created_at',
       [{ column: 'status', op: 'or', value: `status.in.(${WORK_QUEUE_TASK_STATUSES.join(',')}),and(task_type.eq.${SUPPLY_END_TASK_TYPE},status.in.(${ACTIVE_SUPPLY_END_TASK_STATUSES.join(',')}))` }],
       customerIds,
       80,
@@ -612,6 +621,7 @@ export default async function AdminWorkQueuePage() {
       status: String(row.status ?? 'open'),
       priority: normalizePriority(row.priority),
       createdAt: dateValue(row.created_at),
+      lastDay: row.task_type === SUPPLY_END_TASK_TYPE || row.task_type === 'invoice_deadline' ? lastDayBefore(row.due_at) : null,
       href: `/admin/customers/${customer.id}`,
       actionLabel: 'Öppna kundkort',
     })
@@ -846,6 +856,7 @@ export default async function AdminWorkQueuePage() {
                         <div className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">{item.source}</div>
                         <div className="mt-1 font-semibold text-slate-900">{item.title}</div>
                         <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{item.description}</div>
+                        {item.lastDay ? <div className="mt-1 text-xs font-semibold text-slate-900">Sista dag för fakturan enligt lag: {item.lastDay}</div> : null}
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         <p>{operationActionStatusLabel(item.status)}</p>

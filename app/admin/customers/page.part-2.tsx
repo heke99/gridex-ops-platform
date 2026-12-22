@@ -320,7 +320,7 @@ export async function AdminCustomersPage({
              <label className="grid gap-1 text-xs font-medium text-slate-600">Kundstatus
                <select aria-label="Kundstatus" name="status" defaultValue={statusFilter} className={filterClass}>
                  <option value="all">Alla kundstatusar ({pageResult.counts.all})</option>
-                 {(['draft', 'pending_verification', 'active', 'inactive', 'moved', 'terminated', 'blocked', 'archived'] as const).map((value) => <option key={value} value={value}>{customerStatusLabel(value)} ({pageResult.counts[value]})</option>)}
+                 {(['draft', 'pending_verification', 'active', 'inactive', 'moved', 'terminated', 'blocked', 'archived'] as const).map((value) => <option key={value} value={value}>{value === 'active' ? 'Registrerad eller aktiv' : customerStatusLabel(value)} ({pageResult.counts[value]})</option>)}
                </select>
              </label>
              <label className="grid gap-1 text-xs font-medium text-slate-600">Kundtyp
@@ -362,7 +362,7 @@ export async function AdminCustomersPage({
                <td className="col-span-2 min-w-0 px-2 py-2 align-top md:w-[28%] md:px-4 md:py-4">
                  <div className="flex flex-wrap items-center gap-2">
                    <Link href={`/admin/customers/${customer.id}`} className="break-words font-semibold text-slate-950 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">{customerDisplayName(customer)}</Link>
-                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${customer.status === 'blocked' ? 'bg-red-50 text-red-800' : customer.status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{customerStatusLabel(customer.status)}</span>
+                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${customer.status === 'blocked' ? 'bg-red-50 text-red-800' : customer.status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{customerStatusLabel(customer.status, { hasActiveContract: latestContract?.status === 'active' })}</span>
                  </div>
                  <p className="mt-1 text-xs text-slate-600">{customer.customer_number ?? 'Kundnummer saknas'} · {customerTypeLabel(customer.customer_type)}</p>
                  {isGlobalRegistry ? <p className="mt-1 break-words text-xs text-slate-600">{customer.company_id

@@ -1,3 +1,4 @@
+import { resolveSupplyStartType } from "@/lib/operations/supplyStartType";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
@@ -32,7 +33,9 @@ import type { PowerOfAttorneyRow, CustomerAuthorizationDocumentRow, CustomerBloc
 import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
+import CustomerInvoicesCard from "@/components/admin/customers/CustomerInvoicesCard"
 import CustomerPendingCreditCard from "@/components/admin/customers/CustomerPendingCreditCard"
+import CustomerPaymentMethodCard from "@/components/admin/customers/CustomerPaymentMethodCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
 import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
@@ -589,6 +592,7 @@ export async function CustomerAdminDetailPage({
   );
 
   const hasSwitchData = sites.some((site) => {
+    const supplyStartType = resolveSupplyStartType(site).type;
     const siteMeteringPoints = meteringPoints.filter(
       (point) => point.site_id === site.id,
     );
@@ -604,8 +608,7 @@ export async function CustomerAdminDetailPage({
       candidateMeteringPoint?.meter_point_id?.trim() &&
       (candidateMeteringPoint?.grid_owner_id ?? site.grid_owner_id) &&
       (candidateMeteringPoint?.price_area_code ?? site.price_area_code) &&
-      site.current_supplier_name?.trim() &&
-      site.move_in_date,
+      (supplyStartType === "switch" || (supplyStartType && site.move_in_date)),
     );
   });
 
@@ -750,7 +753,9 @@ export async function CustomerAdminDetailPage({
                 customer.status,
               )}`}
             >
-              {customerStatusLabel(customer.status)}
+              {customerStatusLabel(customer.status, {
+                hasActiveContract: (customerContracts as CustomerContractRow[]).some((contract) => contract.status === "active"),
+              })}
             </span>
           </div>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 break-words text-xs text-slate-600">
@@ -1122,7 +1127,9 @@ export async function CustomerAdminDetailPage({
               outboundRequests={outboundRequests}
               isPlatformAdmin={isPlatformAdmin}
             />
+            <CustomerInvoicesCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
             <CustomerPendingCreditCard companyId={customerCompanyId} customerId={id} canReadBilling={canReadBilling} />
+            <CustomerPaymentMethodCard companyId={customerCompanyId} customerId={id} canEdit={isPlatformAdmin || canEditCustomer} />
           </div>
         </SectionAnchor>
       ) : null}

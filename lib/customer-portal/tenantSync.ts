@@ -1,3 +1,4 @@
+import { chosenSupplyStartType, parseSupplyStartType, supplyStartFieldsFromEntry } from '@/lib/operations/supplyStartType'
 import { createHash, randomUUID } from 'node:crypto'
 import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
@@ -96,6 +97,7 @@ type TenantFacilityDataInput = {
   grid_area_code?: string
   price_area_code?: string
   move_in_date?: string
+  start_type?: 'switch' | 'move_in' | 'takeover'
   requested_start_date?: string
   verified_at?: string
   address?: TenantFacilityAddressInput
@@ -1418,6 +1420,17 @@ async function openMeteringPointOwnerConflictTask(input: {
   return true
 }
 
+/** Free metadata from a tenant can never change how the supply starts; only the stated fields can. */
+function supplyStartMetadata(site: unknown, stated: ReturnType<typeof supplyStartFieldsFromEntry> | null): JsonRecord {
+  const stored = asRecord(asRecord(site).metadata)
+  return {
+    process_type: stored.process_type ?? stored.processType,
+    processType: undefined,
+    requested_start_date: stored.requested_start_date,
+    ...stated?.metadata,
+  }
+}
+
 async function syncFacilityData(input: {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
@@ -1485,14 +1498,29 @@ async function syncFacilityData(input: {
   const siteId = site.siteId
   const now = new Date().toISOString()
 
+  // How the supply starts is only written when the payload says something about it,
+  // and a type that is already chosen is kept when the payload states none.
+  const currentSite = await supabaseService.from('customer_sites').select('metadata')
+    .eq('company_id', input.client.company_id).eq('customer_id', input.identity.customer_id).eq('id', siteId).maybeSingle()
+  if (currentSite.error && !isMissingPortalSchemaError(currentSite.error)) throw currentSite.error
+  const statesStart = Boolean(clean(facility.start_type) || clean(facility.move_in_date) || clean(facility.requested_start_date))
+  const supplyStart = statesStart
+    ? supplyStartFieldsFromEntry({
+        type: parseSupplyStartType(facility.start_type) ?? chosenSupplyStartType(currentSite.data),
+        moveInDate: clean(facility.move_in_date),
+        requestedStartDate: clean(facility.requested_start_date),
+      })
+    : null
+
   // Tenant-provided grid-owner/grid-area/verification values are hints only.
   // They never set operational route readiness or verified facility state.
-  const sitePayload = nonNull({
+  const sitePayload: JsonRecord = nonNull({
     facility_id: facilityId,
-    move_in_date: clean(facility.move_in_date),
     metadata: {
+      ...asRecord(currentSite.data?.metadata),
       ...input.baseMetadata,
       ...asRecord(facility.metadata),
+      ...supplyStartMetadata(currentSite.data, supplyStart),
       facility_synced_at: now,
       claimed_grid_owner_id: clean(facility.claimed_grid_owner_id) ?? clean(facility.grid_owner_id),
       claimed_grid_area_code: clean(facility.grid_area_code),
@@ -1502,6 +1530,7 @@ async function syncFacilityData(input: {
     facility_data_status: 'unverified',
     updated_at: now,
   })
+  if (supplyStart) sitePayload.move_in_date = supplyStart.move_in_date
 
   const siteUpdate = await supabaseService
     .from('customer_sites')

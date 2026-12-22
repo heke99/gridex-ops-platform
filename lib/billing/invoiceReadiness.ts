@@ -1,3 +1,4 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -837,7 +838,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
         meteringPointId,
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
-        expectedKwh: typeof row.total_kwh === 'number' ? row.total_kwh : typeof row.total_kwh === 'string' ? Number(row.total_kwh) : null,
+        expectedKwh: priceNumber(row.total_kwh),
         billingScope: {
           underlayId: String(row.id),
           customerId: String(row.customer_id ?? ''),

@@ -1,3 +1,4 @@
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, parseSupplyStartType } from '@/lib/operations/supplyStartType'
 import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
 import Link from "next/link";
@@ -23,6 +24,7 @@ import {
   sourceLabel,
   energyResolutionStatusLabel,
 } from "@/lib/customers/statusLabels";
+import { WebsiteApplicationConsents } from "@/components/admin/website-applications/WebsiteApplicationConsents";
 import { applicationWorkState } from "@/lib/website/applicationState";
 
 export const dynamic = "force-dynamic";
@@ -609,6 +611,19 @@ function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApp
           </select>
         </label>
         <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
+          Hur ska leveransen starta?
+          <select
+            name="start_type"
+            defaultValue={parseSupplyStartType(firstPayloadValue(payload, ["site.start_type"])) ?? ""}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900"
+          >
+            <option value="">Kunden har inte angett det</option>
+            {SUPPLY_START_TYPES.map((type) => (
+              <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">
           Önskat startdatum
           <input
             type="date"
@@ -675,30 +690,7 @@ function ReviewForm({ item, showTechnicalDetails, canWrite }: { item: WebsiteApp
         </label>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
-        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
-          <input
-            type="checkbox"
-            name="power_of_attorney_accepted"
-            defaultChecked={defaultChecked(payload, [
-              "consents.power_of_attorney",
-              "consents.fullmakt_accepted",
-              "power_of_attorney_accepted",
-            ])}
-          />
-          Fullmakt finns
-        </label>
-        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
-          <input
-            type="checkbox"
-            name="terms_accepted"
-            defaultChecked={defaultChecked(payload, [
-              "consents.terms_accepted",
-              "consents.terms",
-              "terms_accepted",
-            ])}
-          />
-          Villkor accepterade
-        </label>
+        <WebsiteApplicationConsents payload={payload} />
         <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
           <input
             type="checkbox"

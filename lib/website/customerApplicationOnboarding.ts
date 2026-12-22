@@ -17,7 +17,7 @@ import { type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { selectBaseComponentsForPriceArea } from "@/lib/pricing/fixedAreaPricing";
 import { fullName, selectedOfferFields, websiteLegalVersionsSnapshot } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
-import { explicitMeteringGridAreaCode, explicitMeteringGridOwnerId, explicitMeteringPriceAreaCode, requestedAnnualConsumption, requestedSiteMoveInDate, websiteSiteCanonicalFields } from "./customerApplicationCore";
+import { explicitMeteringGridAreaCode, explicitMeteringGridOwnerId, explicitMeteringPriceAreaCode, requestedAnnualConsumption, websiteSupplyStart, websiteWishedStartDate, websiteSiteCanonicalFields } from "./customerApplicationCore";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { assessWebsitePoaVerification, websitePoaVerificationMetadata, type ApplicationInput, type NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_CONTRACT_CHANNEL, WEBSITE_APPLICATION_CONTRACT_SOURCE_TYPE, WEBSITE_APPLICATION_READY_CONTRACT_STATUS, WebsiteApplicationError, clean, digits, isUuid, normalizedEmail } from "./customerApplicationShared";
@@ -313,6 +313,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           metadata: {
             source: "website_customer_applications",
             energy_resolution: input.body.metadata?.energy_resolution ?? null,
+            ...websiteSupplyStart(input.body).metadata,
           },
         }
       : null,
@@ -333,8 +334,8 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           price_area_code: explicitMeteringPriceAreaCode(input.body),
           bidding_zone_code: explicitMeteringPriceAreaCode(input.body),
           grid_owner_id: explicitMeteringGridOwnerId(input.body),
-          start_date: clean(meterInput?.start_date) ?? clean(meterInput?.installation_date) ?? requestedSiteMoveInDate(input.body),
-          installation_date: clean(meterInput?.installation_date) ?? clean(meterInput?.start_date) ?? requestedSiteMoveInDate(input.body),
+          start_date: clean(meterInput?.start_date) ?? clean(meterInput?.installation_date) ?? websiteWishedStartDate(input.body),
+          installation_date: clean(meterInput?.installation_date) ?? clean(meterInput?.start_date) ?? websiteWishedStartDate(input.body),
           is_settlement_relevant: true,
           data_quality_status: "incomplete",
           verification_status: "pending",

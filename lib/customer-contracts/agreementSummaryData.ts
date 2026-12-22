@@ -2,8 +2,8 @@
 // company and customer. Never the live offer: a changed offer must not change a contract's summary.
 import 'server-only'
 
+import { contractPaymentMethodText } from '@/lib/billing/paymentMethods/contractPaymentMethod'
 import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses'
-import { DELIVERY_METHOD_LABELS } from '@/lib/pricing/commercialComponentLabels'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
@@ -98,7 +98,9 @@ export async function loadAgreementSummary(input: {
         breakFeeSek: number(contract.break_fee_sek),
       },
       pricingSnapshot,
-      paymentMethod: deliveryMethod === 'direct_debit' ? DELIVERY_METHOD_LABELS.direct_debit : text(companyRow?.contract_payment_method),
+      paymentMethod: await contractPaymentMethodText({
+        companyId, customerId, deliveryMethod, companyText: companyRow?.contract_payment_method,
+      }),
     }),
   }
 }

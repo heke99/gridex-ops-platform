@@ -1,9 +1,13 @@
+import { priceNumber } from '@/lib/pricing/priceNumber'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildLinesPdfBuffer, customerContractTypeLabel, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
+import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
 import type { FrozenGroupInvoiceDocument } from '@/lib/billing/frozenGroupInvoiceDocument'
 import { stableSnapshotJson } from '@/lib/billing/invoiceApprovalSnapshot'
+import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
+import { isConsumerInvoiceCustomer } from '@/lib/billing/invoicePaymentPeriod'
+import { readFrozenInvoiceLegalInformation } from '@/lib/billing/invoiceLegalInformation'
 import { readFrozenInvoiceDelivery } from '@/lib/billing/invoiceDistribution'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -76,8 +80,8 @@ function formatDecimal(value: unknown): string | null {
 }
 
 function formatRate(value: unknown): string | null {
-  const rate = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
-  if (!Number.isFinite(rate) || rate < 0 || rate > 1) return null
+  const rate = priceNumber(value)
+  if (rate === null || rate < 0 || rate > 1) return null
   return `${Math.round(rate * 10000) / 100} %`.replace('.', ',')
 }
 
@@ -234,20 +238,22 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
   } else {
     if (input.lines.length === 0) unavailable('lines_missing')
     push('FAKTURARADER', 'heading')
-    for (const line of input.lines) {
-      const description = text(line.description) ?? LINE_TYPE_LABELS[String(line.line_type)] ?? 'Fakturarad'
+    // EIFS 2024:2 4 kap. 1 §: regulated terms, order and öre/kWh on a consumer's invoice approved with the FK-07 texts.
+    const consumerPrices = Boolean(snapshot?.legal_information) && isConsumerInvoiceCustomer(snapshot?.customer as { customer_type?: unknown } | null | undefined)
+    for (const { line, term } of consumerPrices ? consumerPriceLines(input.lines) : input.lines.map(line => ({ line, term: null }))) {
+      const description = describedWithTerm(term, text(line.description) ?? LINE_TYPE_LABELS[String(line.line_type)] ?? 'Fakturarad')
       const ex = requireOre(line.amount_ex_vat, 'line_amount')
       const vat = requireOre(line.vat_amount, 'line_vat')
       const inc = requireOre(line.amount_inc_vat, 'line_total')
       if (ex + vat !== inc) unavailable('line_inconsistent')
-      const rate = typeof line.vat_rate === 'number' ? line.vat_rate : Number(line.vat_rate)
-      if (!Number.isFinite(rate) || rate < 0 || rate > 1) unavailable('line_vat_rate')
+      const rate = priceNumber(line.vat_rate) ?? unavailable('line_vat_rate')
+      if (rate < 0 || rate > 1) unavailable('line_vat_rate')
       addVat(summary, rate, ex, vat)
       sumEx += ex; sumVat += vat
       const quantity = formatDecimal(line.quantity)
       const unitPrice = formatDecimal(line.unit_price)
       const detail = [quantity ? `${quantity}${text(line.unit) ? ` ${text(line.unit)}` : ''}` : null,
-        unitPrice ? `à ${unitPrice} ${currency === 'SEK' ? 'kr' : currency}${text(line.unit) ? `/${text(line.unit)}` : ''}` : null,
+        consumerPrices && orePerKwh(line, currency) ? `à ${orePerKwh(line, currency)}` : unitPrice ? `à ${unitPrice} ${currency === 'SEK' ? 'kr' : currency}${text(line.unit) ? `/${text(line.unit)}` : ''}` : null,
         `moms ${formatRate(rate)}`].filter(Boolean).join(', ')
       push(`${description}: ${money(ex)} exkl. moms (${detail})`)
     }
@@ -277,6 +283,13 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
     push(`Att betala: ${money(toPay)}`)
   } else {
     push(`Att betala: ${money(totalInc)}`)
+  }
+  // FK-07: the legally required texts frozen at approval; an older invoice has none and its copy is unchanged.
+  const legal = readFrozenInvoiceLegalInformation(input.groupDocument ? input.groupDocument.legalInformation : snapshot?.legal_information)
+  if (legal) {
+    push('')
+    push('INFORMATION OM DITT ELAVTAL', 'heading')
+    for (const line of legal.lines) lines.push(...wrapPdfLines(`${line.label}: ${line.text}`))
   }
   push('')
   push('Betalningsreferens (OCR) och betalningsmottagare står på originalfakturan.', 'small')
@@ -316,7 +329,10 @@ async function renderUnicodeLines(lines: PdfLine[]): Promise<Buffer> {
 
 /** The copy as PDF bytes; deterministic for the same frozen input. */
 export async function renderInvoiceCopyPdf(input: InvoiceCopyInput): Promise<Buffer> {
-  const lines = buildInvoiceCopyLines(input)
+  return renderPdfLines(buildInvoiceCopyLines(input))
+}
+
+export async function renderPdfLines(lines: PdfLine[]): Promise<Buffer> {
   if (lines.every(line => STANDARD_FONT_TEXT.test(line.text))) return buildLinesPdfBuffer(lines)
   return renderUnicodeLines(lines)
 }

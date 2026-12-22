@@ -79,8 +79,9 @@ function download(filename: string, content: string) {
 }
 
 function ProviderSetup({
-  companyId, provider, purpose, tenantKeyIssuer, tenantKeyAudience,
+  companyId, provider, purpose, tenantKeyIssuer, tenantKeyAudience, identityRequired,
 }: {
+  identityRequired: boolean;
   companyId: string;
   provider: CustomerLoginProviderView | null;
   purpose: "customer" | "staff";
@@ -101,6 +102,16 @@ function ProviderSetup({
 
   return (
     <div className="grid gap-6 lg:max-w-3xl">
+      {!isStaff && identityRequired && (
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+          <p className="font-semibold">Kräv verifierad kund är förvalt för bolaget</p>
+          <p className="mt-1">
+            {provider
+              ? "En läckt API-nyckel räcker då inte för att läsa kunduppgifter."
+              : "Kundportalens API lämnar inte ut kunduppgifter förrän en kundinloggning är inställd här."}
+          </p>
+        </section>
+      )}
       {provider && !editing && (
         <section className={card}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -137,7 +148,7 @@ function ProviderSetup({
           <form action={removeAction} className="mt-4">
             {hidden}
             <button className="text-sm text-red-700 underline" disabled={removePending}
-              onClick={(event) => { if (!confirm(isStaff ? "Ta bort personalinloggningen? Personal-API:t nekar då anrop tills en leverantör har kopplats." : "Ta bort kundinloggningen? Kund-API:t fungerar då som tidigare.")) event.preventDefault(); }}>
+              onClick={(event) => { if (!confirm(isStaff ? "Ta bort personalinloggningen? Personal-API:t nekar då anrop tills en leverantör har kopplats." : "Ta bort kundinloggningen?" + (identityRequired ? " Kund-API:t nekar då anrop tills en ny inloggning är inställd." : " Kund-API:t fungerar då som tidigare."))) event.preventDefault(); }}>
               Ta bort {isStaff ? "personalinloggning" : "kundinloggning"}
             </button>
             <Message state={removeState} />
@@ -223,7 +234,8 @@ function ProviderSetup({
   );
 }
 
-export default function CustomerLoginSetup({ companyId, providers, tenantKeyIssuer, tenantKeyAudience }: {
+export default function CustomerLoginSetup({ companyId, providers, tenantKeyIssuer, tenantKeyAudience, identityRequired = false }: {
+  identityRequired?: boolean;
   companyId: string;
   providers: CustomerLoginProviderView[];
   tenantKeyIssuer: string;
@@ -237,7 +249,7 @@ export default function CustomerLoginSetup({ companyId, providers, tenantKeyIssu
         <option value="customer">Kund</option><option value="staff">Personal</option>
       </select>
     </label>
-    <ProviderSetup key={purpose} companyId={companyId} purpose={purpose}
+    <ProviderSetup key={purpose} identityRequired={identityRequired} companyId={companyId} purpose={purpose}
       provider={providers.find((provider) => provider.purpose === purpose) ?? null}
       tenantKeyIssuer={tenantKeyIssuer}
       tenantKeyAudience={purpose === "staff" ? `gridex-staff-api:${companyId}` : tenantKeyAudience} />

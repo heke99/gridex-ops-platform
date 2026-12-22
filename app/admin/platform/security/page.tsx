@@ -54,9 +54,9 @@ export default async function PlatformSecurityPage() {
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.16em] text-slate-500">
                 <tr>
                   <th className="px-6 py-3">Tabell</th>
-                  <th className="px-6 py-3">Scope</th>
+                  <th className="px-6 py-3">Omfattning</th>
                   <th className="px-6 py-3">RLS</th>
-                  <th className="px-6 py-3">Policies</th>
+                  <th className="px-6 py-3">Regler</th>
                   <th className="px-6 py-3">Status</th>
                 </tr>
               </thead>

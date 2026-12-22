@@ -1,3 +1,4 @@
+import { SUPPLY_START_TYPE_LABELS, resolveSupplyStartType, siteRequestedStartDate } from '@/lib/operations/supplyStartType'
 import { formatAdminDate } from '@/lib/ui/format'
 import type { CustomerSiteRow, GridOwnerRow, MeteringPointRow } from '@/lib/masterdata/types'
 
@@ -36,6 +37,7 @@ export default function CustomerSitesBusinessView({ companyId, customerId, prima
         const ownerMismatch = Boolean(site.grid_owner_id && pointOwnerIds.some(id => id !== site.grid_owner_id)) || (!site.grid_owner_id && pointOwnerIds.length > 1)
         const address = [site.street, site.postal_code, site.city].filter(Boolean).join(', ')
         const focused = site.id === focusedSiteId
+        const supplyStartType = resolveSupplyStartType(site).type
         return <article key={site.id} id={focused ? 'vald-anlaggning' : undefined} tabIndex={focused ? -1 : undefined} className="min-w-0 scroll-mt-4 break-words rounded-xl border border-slate-200 p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
@@ -47,7 +49,8 @@ export default function CustomerSitesBusinessView({ companyId, customerId, prima
             <Status value={site.status} />
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Field label="Inflytt" value={formatAdminDate(site.move_in_date, 'Inte angiven')} />
+            <Field label="Typ av start" value={supplyStartType ? SUPPLY_START_TYPE_LABELS[supplyStartType] : 'Behöver väljas'} />
+            <Field label={supplyStartType === 'switch' ? 'Önskat startdatum' : 'Inflyttning eller övertagande'} value={formatAdminDate(supplyStartType ? siteRequestedStartDate(site) : site.move_in_date, 'Inte angivet')} />
             <Field label="Utflytt" value={formatAdminDate(site.move_out_date, 'Inte angiven')} />
             <Field label="Nätägare" value={ownerName(siteOwnerId)} />
             <Field label="Elområde" value={site.price_area_code || 'Inte angivet'} />

@@ -536,6 +536,8 @@ export async function getCustomerSiteById(
 export async function saveCustomerSite(
   supabase: SupabaseClient,
   input: CustomerSiteInput,
+  /** The whole metadata object to store; the caller has merged the site's existing keys. */
+  extra: { metadata?: Record<string, unknown> } = {},
 ): Promise<CustomerSiteRow> {
   const actorId = await getActorId(supabase);
 
@@ -568,6 +570,7 @@ export async function saveCustomerSite(
     moved_from_city: input.moved_from_city,
     moved_from_supplier_name: input.moved_from_supplier_name,
     internal_notes: input.internal_notes,
+    ...(extra.metadata ? { metadata: extra.metadata } : {}),
     updated_by: actorId,
   };
 

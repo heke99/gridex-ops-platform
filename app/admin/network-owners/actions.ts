@@ -17,6 +17,7 @@ import {
   gridOwnerInputSchema,
   parseCheckbox,
 } from "@/lib/masterdata/validators";
+import { userFacingMessage } from "@/lib/http/userMessage";
 
 function formValue(formData: FormData, key: string): string | null {
   const value = formData.get(key);
@@ -39,19 +40,12 @@ function requireMessageFamily(value: FormDataEntryValue | null): "PRODAT" | "UTI
   return normalized;
 }
 
+/** A lookup result may be a plain text or an error object; database and network text is never shown. */
 function actionErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  if (typeof error === "string" && error.trim().length > 0) return error;
-  if (error && typeof error === "object") {
-    const record = error as Record<string, unknown>;
-    if (typeof record.message === "string" && record.message.trim().length > 0) return record.message;
-    if (record.error && typeof record.error === "object") {
-      const nested = record.error as Record<string, unknown>;
-      if (typeof nested.message === "string" && nested.message.trim().length > 0) return nested.message;
-    }
-    if (typeof record.error === "string" && record.error.trim().length > 0) return record.error;
-  }
-  return "Åtgärden kunde inte slutföras. Kontrollera audit/logg eller försök igen.";
+  return userFacingMessage(typeof error === "string" ? new Error(error) : error, {
+    fallback: "Åtgärden kunde inte slutföras. Försök igen.",
+    context: "network-owners",
+  });
 }
 
 function networkOwnersUrl(params: {

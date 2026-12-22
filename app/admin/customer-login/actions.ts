@@ -5,6 +5,7 @@ import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { readCustomerIdentityRequired } from '@/lib/customer-portal/identityRequirement'
 import { resetCustomerIdentityProviderCache } from '@/lib/customer-portal/customerAssertion'
 import {
   IdentityProviderSetupError,
@@ -35,11 +36,24 @@ async function authorize(formData: FormData) {
   return { companyId: expected, userId: access.userId }
 }
 
+/**
+ * A new customer login starts in "Logga bara", except when the company must prove who the customer
+ * is (H22) or the login it replaces already did: replacing a login never lowers the requirement.
+ */
+async function customerEnforcement(companyId: string): Promise<'report' | 'enforce'> {
+  if (await readCustomerIdentityRequired(companyId)) return 'enforce'
+  const { data, error } = await tenantSelect(companyId, 'tenant_customer_identity_providers', 'enforcement')
+    .eq('purpose', 'customer').eq('is_active', true).maybeSingle()
+  if (error) throw error
+  return (data as { enforcement?: string } | null)?.enforcement === 'enforce' ? 'enforce' : 'report'
+}
+
 async function replaceActiveProvider(companyId: string, userId: string, purpose: IdentityProviderPurpose, row: Record<string, unknown>, label: string) {
+  const enforcement = purpose === 'staff' ? 'enforce' : await customerEnforcement(companyId)
   const deactivate = await tenantUpdate(companyId, 'tenant_customer_identity_providers', { is_active: false, updated_by: userId, updated_at: new Date().toISOString() })
     .eq('purpose', purpose).eq('is_active', true)
   if (deactivate.error) throw deactivate.error
-  const insert = await tenantInsert(companyId, 'tenant_customer_identity_providers', { ...row, purpose, subject_claim: 'sub', enforcement: purpose === 'staff' ? 'enforce' : 'report', is_active: true, created_by: userId, updated_by: userId })
+  const insert = await tenantInsert(companyId, 'tenant_customer_identity_providers', { ...row, purpose, subject_claim: 'sub', enforcement, is_active: true, created_by: userId, updated_by: userId })
   if (insert.error) throw insert.error
   await logAdminActionAndUsage({
     companyId, actorUserId: userId, entityType: 'tenant_customer_identity_provider', entityId: companyId,
@@ -156,6 +170,9 @@ export async function removeProviderAction(_prev: CustomerLoginActionState, form
     })
     resetCustomerIdentityProviderCache(companyId)
     revalidatePath('/admin/customer-login')
-    return purpose === 'staff' ? 'Personalinloggningen är borttagen. Personal-API:t nekar anrop tills en leverantör har kopplats.' : 'Kundinloggningen är borttagen. Kund-API:t fungerar som tidigare.'
+    if (purpose === 'staff') return 'Personalinloggningen är borttagen. Personal-API:t nekar anrop tills en leverantör har kopplats.'
+    return await readCustomerIdentityRequired(companyId)
+      ? 'Kundinloggningen är borttagen. Bolaget kräver verifierad kund, så kund-API:t nekar anrop tills en ny inloggning är inställd.'
+      : 'Kundinloggningen är borttagen. Kund-API:t fungerar som tidigare.'
   })
 }

@@ -55,7 +55,12 @@ const HEADER_ALIASES: Record<string, string> = {
   elomrade: 'price_area_code',
   elområde: 'price_area_code',
   price_area_code: 'price_area_code',
-  startdatum: 'move_in_date',
+  // A wished start is not a move-in date; only an inflyttningsdatum is.
+  startdatum: 'start_date',
+  önskat_startdatum: 'start_date',
+  onskat_startdatum: 'start_date',
+  start_date: 'start_date',
+  inflyttningsdatum: 'move_in_date',
   avtalsstart: 'contract_start_date',
   move_in_date: 'move_in_date',
   arsförbrukning: 'annual_consumption_kwh',

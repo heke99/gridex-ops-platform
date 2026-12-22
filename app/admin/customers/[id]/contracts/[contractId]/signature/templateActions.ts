@@ -23,6 +23,7 @@ import {
 import { assertContractTenant, loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 import { saveContractWithFeedbackAction } from './actions'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 function text(value: FormDataEntryValue | null) {
   return typeof value === 'string' ? value.trim() : ''
@@ -86,7 +87,7 @@ export async function saveContractTemplateFieldsAction(formData: FormData) {
     revalidatePath(base)
   } catch (error) {
     unstable_rethrow(error)
-    const message = error instanceof Error ? error.message : 'Ändringen kunde inte sparas.'
+    const message = userFacingMessage(error, { fallback: 'Ändringen kunde inte sparas. Försök igen.', context: 'contract-template-choices' })
     redirect(`${base}?error=${encodeURIComponent(message)}#avtalsmall`)
   }
   redirect(`${base}?notice=${encodeURIComponent(notice)}#avtalsmall`)

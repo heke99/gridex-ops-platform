@@ -419,7 +419,7 @@ export default async function AdminOperationsPage() {
 
  let sitesQueryBuilder = supabase
  .from('customer_sites')
- .select('id, company_id, customer_id, site_name, facility_id, status, grid_owner_id, grid_area_code, price_area_code, street, postal_code, city, created_at, updated_at, current_supplier_name, current_supplier_unknown, move_in_date')
+ .select('id, company_id, customer_id, site_name, facility_id, status, grid_owner_id, grid_area_code, price_area_code, street, postal_code, city, created_at, updated_at, current_supplier_name, current_supplier_unknown, move_in_date, moved_from_street, moved_from_postal_code, moved_from_city, moved_from_supplier_name, metadata')
 
  if (companyId) {
  sitesQueryBuilder = sitesQueryBuilder.eq('company_id', companyId)
@@ -488,6 +488,7 @@ evaluateSiteSwitchReadiness({
 site,
 meteringPoints: meteringPoints.filter((point) => point.site_id === site.id),
 powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
+requireSupplyStartType: true,
 })
 )
 

@@ -208,7 +208,7 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
           {view.review.environment === 'production' &&
             (view.review.status === 'pending_finance_review' || view.review.decision.outcome === 'approved') ? (
               <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                Utfärdande av helkredit för samlingsfakturor är ännu inte tillgängligt i produktion.
+                Utfärdande av helkredit för samlingsfakturor är ännu inte tillgängligt i produktion. Beslutet sparas, men ingen kreditnota skapas och kunden får inget tillbaka förrän kreditnotan har utfärdats på annat sätt.
               </p>
             ) : null}
           {view.review.status === 'finance_decision_recorded' ? (
@@ -219,6 +219,11 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
                 <div><dt>Beslutstid</dt><dd><time dateTime={view.review.decision.decided_at}>{dateTime.format(new Date(view.review.decision.decided_at))}</time></dd></div>
                 <div><dt>Besluts-ID</dt><dd className="break-all">{view.review.decision.decision_id}</dd></div>
               </dl>
+              {view.review.decision.outcome === 'rejected' ? <p>Ärendet är avslutat. Samlingsfaktura {view.review.original.invoice_number} gäller oförändrad.</p>
+                : view.review.environment === 'test' ? (
+                  <TestCreditIssue url={url} decisionId={view.review.decision.decision_id} intentSha256={view.review.intent_sha256}
+                    invoiceId={view.review.original.invoice_id} invoiceNumber={view.review.original.invoice_number} />
+                ) : null}
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-3" aria-busy={saving}>
@@ -251,5 +256,37 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
         </>
       ) : null}
     </section>
+  )
+}
+
+/** After an approval in TEST: the last step, with the credit's number and the original invoice it changes. */
+function TestCreditIssue({ url, decisionId, intentSha256, invoiceId, invoiceNumber }: {
+  url: string; decisionId: string; intentSha256: string; invoiceId: string; invoiceNumber: string
+}) {
+  const [state, setState] = useState<{ kind: 'idle' | 'saving' } | { kind: 'error'; message: string } | { kind: 'issued'; number: string }>({ kind: 'idle' })
+  const unconfirmed = 'Testkrediten kunde inte bekräftas. Försök igen: den utfärdas bara en gång.'
+  async function issue() {
+    if (state.kind === 'saving') return
+    setState({ kind: 'saving' })
+    try {
+      const response = await fetch(`${url}/test-credit`, {
+        method: 'POST', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision_id: decisionId, intent_sha256: intentSha256 }),
+      })
+      const body = await response.json().catch(() => null) as Record<string, unknown> | null
+      if (response.ok && typeof body?.credit_number === 'string' && body.original_invoice_id === invoiceId) setState({ kind: 'issued', number: body.credit_number })
+      else setState({ kind: 'error', message: !response.ok && typeof body?.error === 'string' ? body.error : unconfirmed })
+    } catch {
+      setState({ kind: 'error', message: unconfirmed })
+    }
+  }
+  if (state.kind === 'issued') return <p className="font-semibold">Testkreditnota {state.number} är utfärdad och ändrar hela samlingsfaktura {invoiceNumber}. Ärendet är klart i test.</p>
+  return (
+    <div className="space-y-2">
+      <button type="button" onClick={issue} disabled={state.kind === 'saving'} className="rounded-lg bg-slate-950 px-3 py-2 font-semibold text-white disabled:opacity-60">
+        {state.kind === 'saving' ? 'Utfärdar …' : 'Utfärda testkreditnota'}
+      </button>
+      {state.kind === 'error' ? <p role="alert" className="text-amber-900">{state.message}</p> : null}
+    </div>
   )
 }

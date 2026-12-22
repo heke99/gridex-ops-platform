@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { parseSupplyStartType, supplyStartFieldsFromEntry } from "@/lib/operations/supplyStartType"
 import { revalidatePath } from "next/cache"
 
 
@@ -625,6 +626,13 @@ export function isBillableCustomerAction(action: string): boolean {
   ]).has(action);
 }
 
+function asMetadata(site: unknown): Record<string, unknown> {
+  const value = (site as { metadata?: unknown } | null)?.metadata;
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 export async function saveCustomerSiteAction(
   formData: FormData,
 ): Promise<void> {
@@ -636,9 +644,10 @@ export async function saveCustomerSiteAction(
   const customerId = formValue(formData, "customer_id") ?? "";
   const siteId = formValue(formData, "id") || undefined;
   const { companyId } = await requireCustomerMutationContext(customerId, guard);
-  const siteFlowType = normalizeSwitchRequestType(
-    formValue(formData, "site_flow_type"),
-  );
+  const siteFlowType = parseSupplyStartType(formValue(formData, "site_flow_type"));
+  if (!siteFlowType) {
+    throw new Error("Välj byte av elleverantör, inflyttning eller övertagande.");
+  }
 
   const before = siteId
     ? await getCustomerSiteById(supabase, siteId, { companyId })
@@ -647,7 +656,13 @@ export async function saveCustomerSiteAction(
     throw new Error("Anläggningen tillhör inte kunden eller bolaget.");
   }
 
-  const moveInDate = normalizeDateOrNull(formValue(formData, "move_in_date"));
+  const startDate = normalizeDateOrNull(formValue(formData, "move_in_date"));
+  const supplyStart = supplyStartFieldsFromEntry({
+    type: siteFlowType,
+    moveInDate: startDate,
+    requestedStartDate: startDate,
+  });
+  const moveInDate = supplyStart.move_in_date;
   const street = formValue(formData, "street") || undefined;
   const postalCode = formValue(formData, "postal_code") || undefined;
   const city = formValue(formData, "city") || undefined;
@@ -723,7 +738,9 @@ export async function saveCustomerSiteAction(
     internal_notes: formValue(formData, "internal_notes") || undefined,
   });
 
-  const savedSite = await saveCustomerSite(supabase, parsed);
+  const savedSite = await saveCustomerSite(supabase, parsed, {
+    metadata: { ...asMetadata(before), ...supplyStart.metadata },
+  });
 
   const addressResult = await applyCustomerSiteAddressCandidate({
     companyId,

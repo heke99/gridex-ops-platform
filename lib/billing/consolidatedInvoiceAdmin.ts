@@ -8,6 +8,7 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { parseBillingMonth } from '@/lib/time/stockholm'
+import { consolidatedInvoiceLegalInformation, InvoiceLegalInformationMissingError } from '@/lib/billing/invoiceApprovalLegalInformation'
 import { readInvoiceGroupMutationErrorCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { INVOICE_PAYMENT_PERIOD_TOO_SHORT, paymentPeriodTooShortMessage } from '@/lib/billing/invoicePaymentPeriod'
 
@@ -145,6 +146,7 @@ async function consolidatedInvoiceActionInput(input: { invoiceId: string; review
 export type ConsolidatedInvoicePaymentPeriod = { invoiceId: string; requiredDueDate: string | null; message: string }
 
 export type ConsolidatedInvoiceCommandResult =
+  | { success: false; missingInformation: string }
   | { success: true }
   | { success: false; groupError: InvoiceGroupPreparationCode }
   | { success: false; paymentPeriod: ConsolidatedInvoicePaymentPeriod }
@@ -191,8 +193,26 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
     requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
 }
 
+/** FK-07: the same legally required information as a single invoice, and the same stop in production. */
+async function legalInformationOrMissing(companyId: string, invoiceId: string) {
+  try {
+    return { information: await consolidatedInvoiceLegalInformation({ companyId, invoiceId }) }
+  } catch (error) {
+    if (error instanceof InvoiceLegalInformationMissingError) return { missingInformation: error.message }
+    throw new Error('Samlingsfakturans obligatoriska uppgifter kunde inte läsas. Försök igen.')
+  }
+}
+
+/** What still stops this draft, read afresh for the billing page. Null when nothing does. */
+export async function consolidatedInvoiceMissingInformation(companyId: string, invoiceId: string): Promise<string | null> {
+  if (!uuid.test(invoiceId)) return null
+  return (await legalInformationOrMissing(companyId, invoiceId)).missingInformation ?? null
+}
+
 export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const legal = await legalInformationOrMissing(companyId, invoiceId)
+  if (legal.missingInformation) return { success: false, missingInformation: legal.missingInformation } as const
   const result = await supabaseService.rpc('gridex_approve_consolidated_invoice_draft_v1', {
     p_company_id: companyId,
     p_invoice_id: invoiceId,
@@ -216,6 +236,15 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
 
 export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const legal = await legalInformationOrMissing(companyId, invoiceId)
+  if (legal.missingInformation) return { success: false, missingInformation: legal.missingInformation } as const
+  if (legal.information) {
+    const recorded = await supabaseService.rpc('gridex_record_consolidated_invoice_legal_information_v1', {
+      p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id, p_review_hash: reviewHash, p_content: legal.information,
+    })
+    if (recorded.error?.message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
+    if (recorded.error) throw new Error('Samlingsfakturans obligatoriska uppgifter kunde inte sparas. Fakturan är inte utfärdad.')
+  }
   const { data, error } = await supabaseService.rpc('gridex_finish_consolidated_invoice_v1', {
     p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id,
     p_review_hash: reviewHash, p_outcome: 'issued',

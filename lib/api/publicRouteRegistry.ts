@@ -47,6 +47,7 @@ const RAW_PUBLIC_API_ROUTES: PublicApiRouteDefinition[] = [
   { method: 'GET', path: '/api/v1/openapi/staff-onboarding-v1.json', scopes: [], description: 'Independent additive staff onboarding contract; separate from the frozen Staff API release.', rateLimitClass: 'read' },
   { method: 'POST', path: '/api/v1/staff-onboarding/invitations/accept', scopes: ['staff_users.write'], description: 'Explicitly accept the registered client invitation with verified independent tenant Auth and a purpose-bound single-use signed assertion.', idempotencyRequired: true, rateLimitClass: 'write' },
   { method: 'POST', path: '/api/v1/staff-onboarding/identity/resolve', scopes: ['staff_users.read'], description: 'Resolve an existing local-to-central staff identity binding using registered independent tenant Auth and a purpose-bound signed proof.', rateLimitClass: 'read' },
+  { method: 'GET', path: '/api/v1/openapi/staff-payment-methods-v1.json', scopes: [], description: 'Independent additive staff contract for a customer payment method; separate from the frozen Staff API release.', rateLimitClass: 'read' },
   { method: 'GET', path: '/api/v1/openapi/staff-v1.json', scopes: [], description: 'Current OpenAPI specification for staff integrations.', rateLimitClass: 'read' },
   { method: 'GET', path: '/api/v1/openapi/2026-10-09.1/website-integration-v1.json', scopes: [], description: 'Immutable Website Integration OpenAPI release 2026-10-09.1.', rateLimitClass: 'read' },
   { method: 'GET', path: '/api/v1/openapi/2026-10-09.1/customer-portal-v1.json', scopes: [], description: 'Immutable Customer Portal OpenAPI release 2026-10-09.1.', rateLimitClass: 'read' },
@@ -178,6 +179,8 @@ const RAW_PUBLIC_API_ROUTES: PublicApiRouteDefinition[] = [
   { method: 'GET', path: '/api/v1/staff/customers', scopes: ['staff_customers.read'], description: 'Search and page customers belonging to the authenticated organization.', rateLimitClass: 'read' },
   { method: 'GET', path: '/api/v1/staff/customers/[ref]', scopes: ['staff_customers.read'], description: 'Retrieve a customer with masked identity numbers and explicit public fields.', rateLimitClass: 'read' },
   { method: 'PATCH', path: '/api/v1/staff/customers/[ref]/contact', scopes: ['staff_customers.write'], description: 'Update customer contact fields using an expected version.', idempotencyRequired: true, rateLimitClass: 'write' },
+  { method: 'GET', path: '/api/v1/staff/customers/[ref]/payment-method', scopes: ['staff_customers.read'], description: 'Read the offered payment methods and the customer payment method with history.', rateLimitClass: 'read' },
+  { method: 'PATCH', path: '/api/v1/staff/customers/[ref]/payment-method', scopes: ['staff_customers.write'], description: 'Choose an offered payment method for the customer using an expected version.', idempotencyRequired: true, rateLimitClass: 'write' },
   { method: 'POST', path: '/api/v1/staff/customers/[ref]/identity-change', scopes: ['staff_customers.write'], description: 'Request a customer identity change with customer approval when required.', idempotencyRequired: true, rateLimitClass: 'write' },
   { method: 'GET', path: '/api/v1/staff/cases', scopes: ['staff_cases.read'], description: 'List customer cases available to staff in the authenticated organization.', rateLimitClass: 'read' },
   { method: 'POST', path: '/api/v1/staff/cases', scopes: ['staff_cases.write'], description: 'Create a customer support case as the acting staff.', idempotencyRequired: true, rateLimitClass: 'write' },
@@ -243,8 +246,35 @@ export function publicRouteContract(method: string, pathname: string): PublicApi
   }) ?? null
 }
 
+/**
+ * Traffic classes for the Partner API (H34). The Partner API has its own OpenAPI document, so its
+ * routes are not rows in PUBLIC_API_ROUTES; without a class every call was charged as 'expensive'
+ * and a partner got a tenth of the agreed limit. Same classes as the matching customer and website
+ * routes: address lookup, price quote and metering series are expensive.
+ */
+const PARTNER_ROUTE_CLASSES: ReadonlyArray<{ methods: string; path: RegExp; rateLimitClass: 'read' | 'write' | 'expensive' }> = [
+  { methods: 'GET', path: /^location$/, rateLimitClass: 'expensive' },
+  { methods: 'POST', path: /^price$/, rateLimitClass: 'expensive' },
+  { methods: 'GET', path: /^(customer\/[^/]+\/site\/[^/]+\/measurement|sites\/[^/]+\/measurements)$/, rateLimitClass: 'expensive' },
+  { methods: 'GET', path: /^(price\/current|contracts?\/[^/]+(\/(state|status))?|customers?\/[^/]+|customers\/[^/]+\/invoices)$/, rateLimitClass: 'read' },
+  { methods: 'GET', path: /^(customer\/[^/]+\/site\/[^/]+(\/(powerofattorney|invoice))?|sites\/[^/]+|powers-of-attorney\/[^/]+)$/, rateLimitClass: 'read' },
+  { methods: 'GET', path: /^(invoices?\/[^/]+(\/pdf)?|webhook\/subscription|webhooks\/subscriptions)$/, rateLimitClass: 'read' },
+  { methods: 'POST', path: /^(contracts?|customers?|sites|powers-of-attorney|webhook\/subscription|webhooks\/subscriptions)$/, rateLimitClass: 'write' },
+  { methods: 'POST', path: /^customer\/[^/]+\/site(\/[^/]+\/powerofattorney)?$/, rateLimitClass: 'write' },
+  { methods: 'DELETE', path: /^(webhook\/subscription|webhooks\/subscriptions)\/[^/]+$/, rateLimitClass: 'write' },
+]
+
+function partnerRouteClass(method: string, pathname: string) {
+  const prefix = '/api/partner/v1/'
+  if (!pathname.startsWith(prefix)) return undefined
+  const path = pathname.slice(prefix.length).split('/').filter(Boolean).join('/')
+  return PARTNER_ROUTE_CLASSES.find((route) => route.methods === method.toUpperCase() && route.path.test(path))?.rateLimitClass
+}
+
 export function publicRouteCost(method: string, pathname: string): number {
-  const rateLimitClass = publicRouteContract(method, pathname)?.rateLimitClass ?? 'expensive'
+  const rateLimitClass = publicRouteContract(method, pathname)?.rateLimitClass
+    ?? partnerRouteClass(method, pathname)
+    ?? 'expensive'
   return { read: 1, write: 3, expensive: 10 }[rateLimitClass]
 }
 

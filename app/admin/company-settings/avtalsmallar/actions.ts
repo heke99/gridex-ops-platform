@@ -243,14 +243,13 @@ const SETTINGS_OWNER_MESSAGE = 'Bara bolagets ägare kan ändra avtalsinställni
 export async function saveContractDocumentSettingsAction(input: {
   withdrawalInfoUrl?: unknown
   districtCourt?: unknown
-  paymentMethod?: unknown
 }): Promise<ContractDocumentSettingsSaveResult> {
   try {
     const scope = await requireContractTemplateActionScope({ requireOwner: true })
     const saved = await updateContractDocumentCompanySettings({
       companyId: scope.companyId,
       actorUserId: scope.userId,
-      values: { withdrawalInfoUrl: input?.withdrawalInfoUrl, districtCourt: input?.districtCourt, paymentMethod: input?.paymentMethod },
+      values: { withdrawalInfoUrl: input?.withdrawalInfoUrl, districtCourt: input?.districtCourt },
     })
     revalidatePath(CONTRACT_TEMPLATE_LIST_PATH)
     revalidatePath(`${CONTRACT_TEMPLATE_LIST_PATH}/[product]/[kind]`, 'page')

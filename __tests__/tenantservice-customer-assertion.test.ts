@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: vi.fn(), tenantInsert: vi.fn() }))
 
+const requirement = vi.hoisted(() => ({ read: vi.fn(async () => false) }))
+vi.mock('@/lib/customer-portal/identityRequirement', () => ({ readCustomerIdentityRequired: requirement.read }))
+
 const COMPANY = '00000000-0000-4000-8000-0000000000a1'
 const PORTAL_USER = 'portal-user-123'
 
@@ -139,6 +142,19 @@ describe('gateCustomerAssertion: the tenant decides', () => {
     const { gateCustomerAssertion } = await import('@/lib/customer-portal/customerAssertion')
     expect(await gateCustomerAssertion({ companyId: COMPANY, clientId: 'c', token: null, expectedSubject: PORTAL_USER, provider: null }))
       .toEqual({ allowed: true, verified: false, reason: null, enforcement: 'none' })
+  })
+
+  it('no provider for a company that must prove the customer: refused, also with a token (H22)', async () => {
+    requirement.read.mockResolvedValueOnce(true)
+    const { gateCustomerAssertion } = await import('@/lib/customer-portal/customerAssertion')
+    expect(await gateCustomerAssertion({ companyId: COMPANY, clientId: 'c', token: 'any', expectedSubject: PORTAL_USER, provider: null }))
+      .toEqual({ allowed: false, reason: 'not_configured' })
+  })
+
+  it('an unreadable requirement is an error, never "no requirement"', async () => {
+    requirement.read.mockRejectedValueOnce(new Error('timeout'))
+    const { gateCustomerAssertion } = await import('@/lib/customer-portal/customerAssertion')
+    await expect(gateCustomerAssertion({ companyId: COMPANY, clientId: 'c', token: null, expectedSubject: PORTAL_USER, provider: null })).rejects.toThrow('timeout')
   })
 
   it('report: a missing assertion is allowed and logged without personal data', async () => {

@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 import { resolvePortalInvoicePdfSource } from '@/lib/customer-portal/portalInvoicePdf'
+import { invoiceHasIntervalSpecification } from '@/lib/billing/invoiceIntervalSpecification'
+import { readInvoiceCreditNotes } from '@/lib/billing/creditNotes'
 import { readConsolidatedInvoiceDocument, readPriceSeriesInvoiceDocument } from '@/lib/customer-portal/consolidatedInvoiceDocument'
 import {
   formatDate,
@@ -15,6 +17,8 @@ import {
   isCancelledOrCreditedInvoice,
 } from '@/lib/customer-portal/format'
 import PortalInvoiceCreditDeduction from '@/app/portal/fakturor/_components/PortalInvoiceCreditDeduction'
+import { consumerPriceLines, describedWithTerm, orePerKwh } from '@/lib/billing/consumerPriceDisplay'
+import { portalInvoiceIsConsumer, portalInvoiceLegalInformation } from '@/lib/billing/portalInvoiceLegalInformation'
 import { AMOUNT_TO_PAY_LABEL, INVOICE_AMOUNT_LABEL, invoiceAmountDue } from '@/lib/billing/creditDisplay'
 
 export const dynamic = 'force-dynamic'
@@ -31,6 +35,16 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   if (!invoice) notFound()
 
   const pdfSource = await resolvePortalInvoicePdfSource(context.companyId, invoice, documents)
+  // ML 17 kap.: the customer gets the credit note as its own document. The invoice's amounts are shown unchanged (QB8-1).
+  const creditNotes = context.companyId && !['invoice_group_v1', PRICE_SERIES_TEST_INVOICE_SOURCE].includes(invoice.source_system ?? '')
+    ? await readInvoiceCreditNotes(context.companyId, invoice.id).catch(error => {
+      console.error('portal_credit_notes_failed', { code: (error as { code?: unknown })?.code ?? null })
+      return []
+    }) : []
+  const hasIntervalSpecification = context.companyId ? await invoiceHasIntervalSpecification(context.companyId, invoice).catch(error => {
+    console.error('portal_interval_specification_failed', { code: (error as { code?: unknown })?.code ?? null })
+    return false
+  }) : false
   const groupedDocument = invoice.source_system === 'invoice_group_v1'
     ? await readConsolidatedInvoiceDocument(context, invoice.id)
     : null
@@ -59,6 +73,11 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? AMOUNT_TO_PAY_LABEL : INVOICE_AMOUNT_LABEL
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
+
+  const legalInformation = groupedDocument?.kind === 'ready' ? groupedDocument.document.legalInformation ?? null : portalInvoiceLegalInformation(invoice)
+  // EIFS 2024:2 4 kap. 1 §: a consumer sees the regulated price terms in order, and prices in öre per kWh.
+  const consumer = portalInvoiceIsConsumer(invoice)
+  const priceLines = consumer ? consumerPriceLines(lines) : lines.map(line => ({ line, term: null }))
 
   return (
     <div className="space-y-6">
@@ -150,15 +169,15 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                 ? 'Fakturaunderlaget är inte längre tillgängligt.'
                 : 'Prisperiodernas fakturaunderlag kan inte visas här just nu.'}</p>
             ) : null}
-            {!groupedDocument && !priceSeriesDocument && lines.map((line) => (
+            {!groupedDocument && !priceSeriesDocument && priceLines.map(({ line, term }) => (
               <div key={line.id} className="grid gap-3 py-4 md:grid-cols-[1fr_140px_140px] md:items-center">
                 <div>
-                  <div className="font-medium text-slate-950">{line.description}</div>
+                  <div className="font-medium text-slate-950">{describedWithTerm(term, line.description ?? portalInvoiceLineTypeLabel(line.line_type))}</div>
                   <div className="mt-1 text-xs text-slate-500">
                     {line.quantity ?? '—'} {line.unit ?? ''} · {portalInvoiceLineTypeLabel(line.line_type)}
                   </div>
                 </div>
-                <div className="text-sm text-slate-600">Pris per enhet {invoiceMoney(line.unit_price)}</div>
+                <div className="text-sm text-slate-600">Pris per enhet {(consumer ? orePerKwh(line, invoice.currency) : null) ?? invoiceMoney(line.unit_price)}</div>
                 <div className="text-right text-sm font-semibold text-slate-950">{invoiceMoney(line.amount_ex_vat)}</div>
               </div>
             ))}
@@ -209,8 +228,38 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               </div>
             )}
           </div>
+          {hasIntervalSpecification ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-950">Pris per timme eller kvart</h2>
+              <p className="mt-2 text-sm text-slate-600">Se förbrukning, pris och kostnad för varje timme eller kvart i perioden.</p>
+              <Link href={`/portal/fakturor/${invoice.id}/specifikation`} className="mt-3 inline-flex text-sm font-semibold underline">Visa specifikationen</Link>
+            </div>
+          ) : null}
+          {creditNotes.length > 0 ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-950">Kreditnotor</h2>
+              <ul className="mt-3 space-y-2 text-sm">
+                {creditNotes.map(note => (
+                  <li key={note.creditNoteId}><a className="font-semibold underline" href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/kreditnota/${note.creditNoteId}`}>
+                    Ladda ner kreditnota {note.creditNumber} (PDF)</a></li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </aside>
       </section>
+
+      {legalInformation ? (
+        <section aria-labelledby="invoice-legal-heading" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 id="invoice-legal-heading" className="text-lg font-semibold text-slate-950">Information om ditt elavtal</h2>
+          <dl className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
+            {legalInformation.lines.map((line, index) => (
+              <div key={index}><dt className="font-semibold text-slate-950">{line.label}</dt><dd className="break-words">{line.text}</dd></div>
+            ))}
+          </dl>
+          <a href={legalInformation.page_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex text-sm font-semibold underline">Öppna sidan Fakturainformation</a>
+        </section>
+      ) : null}
     </div>
   )
 }

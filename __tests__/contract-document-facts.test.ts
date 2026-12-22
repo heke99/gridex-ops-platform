@@ -282,10 +282,34 @@ describe('loadContractDocumentFacts: company settings for the templates', () => 
     expect(facts?.company).toMatchObject({ brandName: null, kortnamn: 'Alfa Elhandel AB' })
   })
 
-  it('prints Autogiro when the contract is paid by direct debit, whatever the company default', async () => {
-    io.tables.contract_price_snapshots[0] = { ...io.tables.contract_price_snapshots[0], invoice_delivery_method: 'direct_debit' }
-    const facts = await loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
-    expect(facts?.company.betalningssatt).toBe('Autogiro')
+  describe('a contract with direct debit as delivery method', () => {
+    const consent = (over: Record<string, unknown> = {}) => ({
+      id: 'pm-1', company_id: A, customer_id: 'cust-private', method: 'direct_debit', status: 'active', consent_status: 'confirmed', ...over,
+    })
+    const withRows = async (rows: Record<string, unknown>[]) => {
+      io.tables.contract_price_snapshots[0] = { ...io.tables.contract_price_snapshots[0], invoice_delivery_method: 'direct_debit' }
+      io.tables.customer_payment_method_changes = rows
+      return loadContractDocumentFacts({ companyId: A, contractId: 'ct-private' })
+    }
+    const companyText = () => io.tables.companies[0].contract_payment_method
+
+    it('prints Autogiro only with a registered consent', async () => {
+      expect((await withRows([consent()]))?.company.betalningssatt).toBe('Autogiro')
+      expect((await withRows([consent({ status: 'requested' })]))?.company.betalningssatt).toBe('Autogiro')
+    })
+
+    it.each([
+      ['no registered choice', []],
+      ['a consent that is awaited', [consent({ status: 'awaiting_consent', consent_status: 'awaiting' })]],
+      ['a refused consent', [consent({ status: 'failed', consent_status: 'refused' })]],
+      ['an autogiro that is replaced by another method', [consent({ status: 'replaced' })]],
+      ['another customer\'s consent', [consent({ customer_id: 'cust-ef' })]],
+      ['another company\'s consent', [consent({ company_id: B })]],
+    ])('prints the company\'s list with %s', async (_name, rows) => {
+      const facts = await withRows(rows)
+      expect(companyText()).toBeTruthy()
+      expect(facts?.company.betalningssatt).toBe(companyText())
+    })
   })
 
   it('takes the company address from the snapshot frozen on the contract before the live company row', async () => {

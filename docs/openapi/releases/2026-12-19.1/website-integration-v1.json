@@ -11885,7 +11885,17 @@
               },
               "move_in_date": {
                 "type": "string",
-                "format": "date"
+                "format": "date",
+                "description": "The day the customer moves in. Send it only for a move-in or a takeover. The wished start of an ordinary supplier switch is contract.requested_start_date."
+              },
+              "start_type": {
+                "type": "string",
+                "enum": [
+                  "switch",
+                  "move_in",
+                  "takeover"
+                ],
+                "description": "How the supply starts: switch (the customer already lives there and changes supplier), move_in or takeover. Ask the customer. Without it, an application that has move_in_date is reviewed by staff before anything is sent to the grid owner."
               }
             },
             "additionalProperties": false

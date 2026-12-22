@@ -77,6 +77,9 @@ export type IntakeField =
   | 'actualStartDate'
   | 'startDateSource'
   | 'optionalFeeLines'
+  | 'signedPowerOfAttorneyCoverage'
+  | 'signedPowerOfAttorneySignerName'
+  | 'signedPowerOfAttorneySignedDate'
   | 'consolidatedInvoice'
   | 'invoiceDeliveryMethod'
   | 'billingLevel'
@@ -108,6 +111,9 @@ export type IntakeActionState = {
   /** Outcome of the automatic signing-link send after a successful create. */
   signingLinkStatus?: 'sent' | 'queued' | 'needs_review' | 'skipped' | 'failed' | null
   signingLinkMessage?: string | null
+  /** The supplier switch right after registration: what happens next or what stops it. */
+  nextStepStatus?: 'ready' | 'waiting' | 'action_needed' | null
+  nextStepMessages?: string[]
   signingLinkSkipReason?: 'not_pending' | 'no_email' | 'active_request_exists' | 'not_permitted' | 'contract_not_found' | null
   /** Staff choice for the created contract: send link, uploaded signed PDF or draft. */
   createdContractSigningMethod?: 'send_for_signing' | 'uploaded_signed' | 'draft' | null

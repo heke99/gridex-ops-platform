@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 const h = vi.hoisted(() => ({ authorize: vi.fn(), site: vi.fn(), points: vi.fn(), resume: vi.fn(),
   createSwitch: vi.fn(), dispatch: vi.fn(), event: vi.fn(), stale: vi.fn() }))
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: h.authorize }))
 vi.mock('@/lib/operations/businessActions/startSupplierSwitch', () => ({ startSupplierSwitchForWorker: h.dispatch }))
@@ -47,7 +49,7 @@ beforeEach(() => {
 it('continues the exact signed-contract worker to facility intake, then waits without creating or sending a switch', async () => {
   const outcome = await processJob(job)
   expect(h.authorize).toHaveBeenCalledWith(job, {})
-  expect(h.resume).toHaveBeenCalledExactlyOnceWith({ companyId: id(2), customerId: id(3), siteId: id(4), contractId: id(8), actorUserId: id(7) })
+  expect(h.resume).toHaveBeenCalledExactlyOnceWith({ companyId: id(2), customerId: id(3), siteId: id(4), contractId: id(8), actorUserId: id(7), sitePrepared: false })
   expect(outcome).toMatchObject({ status: 'waiting_response', result: {
     redirect: 'manual_facility_information_request', grid_owner_information_request_id: id(10),
     reason_code: 'facility_or_metering_point_missing', intake_state: 'facility_lookup_waiting_response',

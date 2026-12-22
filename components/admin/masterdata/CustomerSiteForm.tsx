@@ -8,6 +8,7 @@ import type {
  GridOwnerRow,
  PriceAreaRow,
 } from '@/lib/masterdata/types'
+import { SUPPLY_START_TYPES, SUPPLY_START_TYPE_LABELS, resolveSupplyStartType, siteRequestedStartDate, type SupplyStartType } from '@/lib/operations/supplyStartType'
 import { saveCustomerSiteAction } from '@/app/admin/customers/[id]/actions'
 
 type CustomerSiteFormProps = {
@@ -18,7 +19,7 @@ type CustomerSiteFormProps = {
  cancelHref?: string
 }
 
-type SiteFlowType = 'switch' | 'move_in' | 'move_out_takeover'
+type SiteFlowType = SupplyStartType | ''
 
 function SubmitButton({ isEditing }: { isEditing: boolean }) {
  const { pending } = useFormStatus()
@@ -67,23 +68,6 @@ function Input({
  )
 }
 
-function inferFlowType(site?: CustomerSiteRow | null): SiteFlowType {
- if (!site) return 'switch'
-
- const hasMovedFromData = Boolean(
- site.moved_from_street ||
- site.moved_from_postal_code ||
- site.moved_from_city ||
- site.moved_from_supplier_name
- )
-
- if (hasMovedFromData) {
- return 'move_in'
- }
-
- return 'switch'
-}
-
 export default function CustomerSiteForm({
  customerId,
  gridOwners,
@@ -92,19 +76,23 @@ export default function CustomerSiteForm({
  cancelHref,
 }: CustomerSiteFormProps) {
  const isEditing = Boolean(site)
- const [siteFlowType, setSiteFlowType] = useState<SiteFlowType>(inferFlowType(site))
+ const [siteFlowType, setSiteFlowType] = useState<SiteFlowType>(site ? resolveSupplyStartType(site).type ?? '' : '')
 
 
  const selectedGridOwner =
  gridOwners.find((owner) => owner.id === (site?.grid_owner_id ?? '')) ?? null
 
  const flowSummary = useMemo(() => {
+ if (siteFlowType === '') {
+ return 'Välj hur leveransen ska starta. Valet avgör vilken anmälan nätägaren får.'
+ }
+
  if (siteFlowType === 'move_in') {
- return 'Inflytt. Flyttdatum och ny adress ska vara ifyllda. Flyttar-från-fält kan användas för tidigare adress och leverantör.'
+ return 'Inflyttning. Flyttdatum och ny adress ska vara ifyllda. Flyttar-från-fält kan användas för tidigare adress och leverantör.'
  }
 
  if (siteFlowType === 'move_out_takeover') {
- return 'Övertag vid utflytt. Övertagsdatum och adress ska vara ifyllda. Flyttar-från-fält kan användas när övertaget behöver extra historik.'
+ return 'Övertagande. Övertagsdatum och adress ska vara ifyllda. Flyttar-från-fält kan användas när övertaget behöver extra historik.'
  }
 
  return 'Vanligt leverantörsbyte. Flyttar-från-fält rensas bort vid sparning så att gammal flyttdata inte ligger kvar.'
@@ -162,17 +150,19 @@ export default function CustomerSiteForm({
  <div className="mt-2 grid gap-4 md:grid-cols-2">
  <label className="grid gap-2">
  <span className="text-sm font-medium text-slate-700 ">
- Flöde
+ Hur ska leveransen starta?
  </span>
  <select
  name="site_flow_type"
+ required
  value={siteFlowType}
  onChange={(event) => setSiteFlowType(event.target.value as SiteFlowType)}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
  >
- <option value="switch">Byte av leverantör</option>
- <option value="move_in">Inflytt / flytt</option>
- <option value="move_out_takeover">Övertag vid utflytt</option>
+ <option value="">Välj</option>
+ {SUPPLY_START_TYPES.map((type) => (
+ <option key={type} value={type}>{SUPPLY_START_TYPE_LABELS[type]}</option>
+ ))}
  </select>
  </label>
  </div>
@@ -287,7 +277,7 @@ export default function CustomerSiteForm({
  name="move_in_date"
  label={moveDateLabel}
  type="date"
- defaultValue={site?.move_in_date}
+ defaultValue={site?.move_in_date ?? siteRequestedStartDate(site)}
  />
 
  <Input

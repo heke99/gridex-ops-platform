@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
+import { consolidatedInvoiceMissingInformation, consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
 import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction } from './actions'
 import { createConsolidatedInvoiceNeutralFileAction } from './group-invoice-files/actions'
 import { GroupedInvoiceCorrectionPreparation } from './invoices/[id]/InvoiceCorrectionPreparationPanel'
@@ -12,6 +12,8 @@ type Props = {
   canApprove: boolean
   canPrepareCorrection?: boolean
   /** Owner decision 2026-12-03: a draft refused for a too short payment period, or one just updated. */
+  /** FK-07: the draft that was just refused because a mandatory fact is missing. */
+  informationInvoiceId?: string | null
   paymentPeriod?: { kind: 'too_short' | 'updated'; invoiceId: string; requiredDueDate: string | null }
 }
 
@@ -21,13 +23,15 @@ async function approveReview(formData: FormData) {
 }
 
 export default async function ConsolidatedInvoiceReview(props: Props) {
-  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod } = props
+  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod, informationInvoiceId } = props
   const rows = await readConsolidatedInvoiceReviewsForAdmin({ companyId, billingMonth, customerId, afterInvoiceId })
   if (rows === null) {
     return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Samlingsfakturorna kunde inte läsas. Försök igen.</p>
   }
   if (rows.length === 0) return null
   const visible = rows.slice(0, 20)
+  const refused = visible.find(row => row.invoiceId === informationInvoiceId && (row.status === 'pending_review' || row.status === 'approved'))
+  const missingInformation = refused ? await consolidatedInvoiceMissingInformation(companyId, refused.invoiceId) : null
   const next = rows.length > visible.length ? new URLSearchParams({
     month: billingMonth, ...(customerId ? { customer: customerId } : {}), group_after: visible[visible.length - 1].invoiceId,
   }).toString() : null
@@ -90,6 +94,12 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                   <input type="hidden" name="review_hash" value={row.reviewHash} />
                   <button className="rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Uppdatera till krävd förfallodag</button>
                 </form>
+              </div>
+            ) : null}
+            {refused?.invoiceId === row.invoiceId && missingInformation ? (
+              <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                <p>{missingInformation}</p>
+                <Link href="/admin/billing/invoice-information" className="font-semibold underline">Öppna Fakturainformation</Link>
               </div>
             ) : null}
             {row.status === 'pending_review' && canApprove ? (

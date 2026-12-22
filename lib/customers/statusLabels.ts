@@ -1,8 +1,16 @@
 import type { EnergyResolutionStatus } from '@/lib/energy/types'
 
-export function customerStatusLabel(value: string | null | undefined): string {
+/**
+ * The stored customer status 'active' only means that the customer record is in use: it is set at
+ * registration, before any contract or delivery (H40). 'Aktiv kund' therefore needs an active
+ * contract; without one, or when it is not known, the customer is 'Registrerad'.
+ */
+export function customerStatusLabel(value: string | null | undefined, options: { hasActiveContract?: boolean } = {}): string {
   switch (String(value ?? '').toLowerCase()) {
-    case 'active': return 'Aktiv kund'
+    case 'active': return options.hasActiveContract ? 'Aktiv kund' : 'Registrerad'
+    case 'inactive': return 'Inaktiv'
+    case 'blocked': return 'Blockerad'
+    case 'pending_verification': return 'Väntar på verifiering'
     case 'application_received': return 'Ny ansökan'
     case 'pending_validation': return 'Väntar på kontroll'
     case 'needs_information': return 'Saknar uppgifter'

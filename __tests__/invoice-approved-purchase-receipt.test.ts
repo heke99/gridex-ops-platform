@@ -34,6 +34,9 @@ const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi
   creditDeductions: [] as unknown[], creditDeductionReads: [] as unknown[], directReservations: [] as string[], directReservationError: null as string | null,
   purchaseReservations: [] as Record<string, unknown>[], creditReleases: [] as Record<string, unknown>[], releaseRefused: false }))
 
+// FK-07: the legally required texts are proven in invoice-legal-information-channels.test.ts.
+const legal = vi.hoisted(() => ({ atApproval: vi.fn<(input: { environment: string | null }) => Promise<unknown>>(async () => null) }))
+vi.mock('@/lib/billing/invoiceApprovalLegalInformation', () => ({ invoiceLegalInformationAtApproval: legal.atApproval }))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://invoice-db.example.invalid', 'synthetic-test-key', {
@@ -889,6 +892,22 @@ it('approval freezes the prepared company terms of the invoice, never the live s
   const [[, init]] = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
   expect(JSON.parse(String(init?.body)).p_expected_context.invoice_snapshot.payment_terms)
     .toEqual({ payment_days: 30, basis: 'company_settings' })
+})
+
+it('FK-07: a missing mandatory fact stops the invoice before approval with the reason; a complete one is frozen', async () => {
+  const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
+  const approvals = () => port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
+  useFileApprovalFixture()
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  legal.atApproval.mockRejectedValueOnce(new Error('Kundtjänstens telefonnummer saknas.'))
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 }))
+    .resolves.toMatchObject({ approved: 0, failed: 1, errors: [{ error: 'Kundtjänstens telefonnummer saknas.' }] })
+  expect(approvals()).toHaveLength(0)
+  const information = { schema: 'gridex_invoice_legal_information_v1', regulation: 'ellagen_2023_242', page_url: 'https://x.invalid/fakturainformation/a', lines: [{ label: 'A', text: 'B' }] }
+  legal.atApproval.mockResolvedValueOnce(information)
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 })).resolves.toMatchObject({ approved: 1, failed: 0 })
+  expect(legal.atApproval).toHaveBeenLastCalledWith(expect.objectContaining({ environment: 'test' }))
+  expect(JSON.parse(String(approvals()[0][1]?.body)).p_expected_context.invoice_snapshot.legal_information).toEqual(information)
 })
 
 it('refuses an approval when the prepared terms section is malformed', async () => {

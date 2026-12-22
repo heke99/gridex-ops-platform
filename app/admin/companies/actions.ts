@@ -223,7 +223,7 @@ async function verifyCompanyCreated(companyId: string) {
     .eq('id', companyId)
     .maybeSingle()
 
-  if (error) throw new Error(`Bolaget skapades men kunde inte verifieras i databasen: ${errorMessage(error, 'Okänt databasfel')}`)
+  if (error) throw new Error(`Bolaget skapades men kunde inte läsas tillbaka. ${userFacingMessage(error, { fallback: 'Ladda om sidan och kontrollera bolaget.', context: 'admin-companies' })}`)
   if (!data?.id) throw new Error('Bolaget skapades inte korrekt i databasen. Ingen companies-rad kunde verifieras efter insert.')
   return data
 }
@@ -392,7 +392,7 @@ export async function createCompanyAction(
       })
     }
 
-    return { ok: false, message: errorMessage(error, 'Bolaget kunde inte skapas.') }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Bolaget kunde inte skapas.', context: 'admin-companies' }) }
   }
 }
 
@@ -417,7 +417,7 @@ export async function inviteCompanyUserAction(
     revalidatePath('/admin/company-settings')
     return { ok: true, message: 'Inbjudan köades för säker leverans. Åtkomst skapas när användaren verifierar och accepterar länken.' }
   } catch (error) {
-    return { ok: false, message: errorMessage(error, 'Användaren kunde inte bjudas in.') }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Användaren kunde inte bjudas in.', context: 'admin-companies' }) }
   }
 }
 
@@ -581,7 +581,7 @@ export async function removeUserFromCompanyAction(
     revalidatePath('/admin/company-settings')
     return { ok: true, message: 'Användarens åtkomst stängdes av utan att historik raderades.' }
   } catch (error) {
-    return { ok: false, message: errorMessage(error, 'Användaren kunde inte stängas av.') }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Användaren kunde inte stängas av.', context: 'admin-companies' }) }
   }
 }
 
@@ -606,7 +606,7 @@ export async function setCompanyUserRoleAction(
     }
     return { ok: true, message: `Användaren har nu rollen ${getCompanyUserRoleLabel(saved.role_key)}.` }
   } catch (error) {
-    return { ok: false, message: errorMessage(error, 'Bolagsrollen kunde inte uppdateras.') }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Bolagsrollen kunde inte uppdateras.', context: 'admin-companies' }) }
   }
 }
 
@@ -622,6 +622,6 @@ export async function reactivateCompanyUserAction(
     revalidatePath(`/admin/companies/${companyId}/users`)
     return { ok: true, message: 'Användarens bolagsåtkomst återaktiverades.' }
   } catch (error) {
-    return { ok: false, message: errorMessage(error, 'Användaren kunde inte återaktiveras.') }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Användaren kunde inte återaktiveras.', context: 'admin-companies' }) }
   }
 }

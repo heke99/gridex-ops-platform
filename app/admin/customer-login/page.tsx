@@ -3,6 +3,7 @@ import AdminHeader from "@/components/admin/AdminHeader";
 import CustomerLoginSetup, { type CustomerLoginProviderView } from "@/components/admin/customer-login/CustomerLoginSetup";
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from "@/lib/admin/guards";
 import { resolveAdminSelectedCompanyReadScope } from "@/lib/tenant/adminScope";
+import { readCustomerIdentityRequired } from "@/lib/customer-portal/identityRequirement";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { tenantKeyAudience, tenantKeyIssuer } from "@/lib/customer-portal/identityProviderSetup";
 
@@ -15,6 +16,7 @@ export default async function CustomerLoginPage() {
 
   let providers: CustomerLoginProviderView[] = [];
   let unavailable = false;
+  let identityRequired = false;
   if (companyId) {
     const { data, error } = await tenantSelect(
       companyId,
@@ -24,6 +26,12 @@ export default async function CustomerLoginPage() {
       .eq("is_active", true);
     if (error) unavailable = true;
     else providers = (data as CustomerLoginProviderView[] | null) ?? [];
+    try {
+      identityRequired = await readCustomerIdentityRequired(companyId);
+    } catch (readError) {
+      console.error("[customer-login] identity requirement could not be read", readError);
+      unavailable = true;
+    }
   }
 
   return (
@@ -43,7 +51,7 @@ export default async function CustomerLoginPage() {
             Inloggningens status kunde inte läsas. Försök igen eller kontakta support.
           </section>
         ) : !isPlatformAdminContext(context) ? (
-          <CustomerLoginStatus providers={providers} />
+          <CustomerLoginStatus providers={providers} identityRequired={identityRequired} />
         ) : (
           <details className="rounded-2xl border border-slate-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Teknisk inloggningskonfiguration · superadmin</summary>
@@ -51,6 +59,7 @@ export default async function CustomerLoginPage() {
           <CustomerLoginSetup
             companyId={companyId}
             providers={providers}
+            identityRequired={identityRequired}
             tenantKeyIssuer={tenantKeyIssuer(companyId)}
             tenantKeyAudience={tenantKeyAudience(companyId)}
           />

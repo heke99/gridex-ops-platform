@@ -256,6 +256,7 @@ export default async function AdminOperationsSwitchesPage({
  site,
  meteringPoints: meteringPoints.filter((point) => point.site_id === site.id),
  powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
+ requireSupplyStartType: true,
  })
 
  readinessMap.set(site.id, readiness)

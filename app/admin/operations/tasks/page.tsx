@@ -30,6 +30,7 @@ import type {
  PowerOfAttorneyRow,
 } from '@/lib/operations/types'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,14 +42,30 @@ type TasksPageProps = {
  }>
 }
 
+const LAST_DAY_TASK_TYPES = new Set([SUPPLY_END_TASK_TYPE, 'invoice_deadline'])
+
 function taskTypeLabel(value: string): string {
  const labels: Record<string, string> = {
    power_of_attorney_missing: 'Fullmakt saknas', power_of_attorney_not_signed: 'Fullmakt behöver signeras',
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
-   current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
+   final_invoice_pending: 'Slutfaktura', invoice_deadline: 'Sista dag för faktura',
+   current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas', supply_start_type_unclear: 'Välj byte, inflyttning eller övertagande',
  }
  return labels[value] ?? 'Uppgift att följa upp'
+}
+
+/** Last day in Swedish civil time; due_at is the start of the day after (N32). */
+function lastDayLabel(task: CustomerOperationTaskRow): string | null {
+ const due = task.due_at ? new Date(task.due_at) : null
+ return due && Number.isFinite(due.getTime()) ? stockholmDateForInstant(new Date(due.getTime() - 1).toISOString()) : null
+}
+
+function LastDay({ task }: { task: CustomerOperationTaskRow }) {
+ const day = LAST_DAY_TASK_TYPES.has(task.task_type) && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status) ? lastDayLabel(task) : null
+ if (!day) return null
+ const passed = day < stockholmDateForInstant(new Date().toISOString())
+ return <p className={`mt-1 text-sm font-semibold ${passed ? 'text-red-700' : 'text-slate-900'}`}>Sista dag för fakturan enligt lag: {day}{passed ? ' (har passerat)' : ''}</p>
 }
 
 function statusStyle(status: string): string {
@@ -421,6 +438,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-1 text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <LastDay task={task} />
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
  <div>Kund: <CustomerName id={task.customer_id} /></div>
