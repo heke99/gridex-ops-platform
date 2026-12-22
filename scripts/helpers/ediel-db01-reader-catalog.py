@@ -231,6 +231,12 @@ READER_SCOPE_BY_SCHEMA = {
     # scope is twelve CHECK constraints on public.ediel_messages. Reader bodies, columns, ACLs and policies are unchanged.
     'c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa':
         'ae5b067f10fd1ce8781f2218faad2baea95905a44dbc3a45c743f132a7f12ee2',
+    # Combined R44.3 delivery (20261222100000 to 20261223910000). Computed from this capture against c34f39df: new
+    # POLICY public.ediel_messages protected_customer_select_guard; new POLICY public.ediel_messages
+    # protected_customer_update_guard; changed TABLE public.ediel_messages (message_code text NOT NULL, message_intent
+    # text). Nothing else in the scope differs.
+    'd5b89821270e8587cd0fd47b686acf3a1ce3b6db34f7341d53be2c856cf3f0e5':
+        'a92dc4bb3619f5775514d6ca47e2250ca00c9ca8a1ca4ff2ff3eab081c35ea04',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
