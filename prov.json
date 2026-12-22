@@ -1,14 +1,9 @@
 {
- "sha": "73b290ed7de350e3cfc54636ca66b749a0487a37",
+ "sha": "771a3426744ff69c27aa91f62533772cb22068c9",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/operational-action-access.test.ts",
-  "__tests__/r443-aterkallelsens-juridiska-tid.test.ts",
-  "__tests__/r443-bilagor-beslut-per-handling.test.ts",
-  "__tests__/r443-bulk-export-open-correction.test.ts",
-  "__tests__/r443-nekad-atkomst-och-okand-agare.test.ts",
-  "__tests__/role-contract/navigation.test.ts",
-  "__tests__/role-contract/pages.test.ts"
+  "__tests__/ediel-inbound-prodat-profile-coverage.test.ts",
+  "__tests__/ediel-permission-reporting-birth-profile.test.ts"
  ]
 }
