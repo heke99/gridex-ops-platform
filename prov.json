@@ -1,13 +1,9 @@
 {
- "sha": "c79901b90beab394fc982613b59adc8530099e6e",
+ "sha": "07a7584e9014a7257bf3660b5f519b5dc4bc7003",
  "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/admin-remaining-pages-canonical-scope.test.ts",
-  "__tests__/gdpr-invoice-export-handoff-routes.test.ts",
-  "__tests__/gdpr-invoice-file-restriction.test.ts",
-  "__tests__/invoice-file-delivery-snapshot.test.ts",
-  "__tests__/invoice-file-distribution-feedback.test.ts",
-  "__tests__/partner-api-route-ownership.test.ts"
+  "__tests__/ediel-prodat-sequence-rejection.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
  ]
 }
