@@ -857,25 +857,30 @@ function sc046Import(f: Awaited<ReturnType<typeof seedSc046>>) {
   return id
 }
 
-it('SC046 a reading for an exported underlay is stored with its positive APERAK, the underlay is unchanged and a person gets one task', async () => {
+it('SC046 a reading for an exported underlay is stored with its positive APERAK, the underlay keeps its quantity and status but is held from a second export, and a person gets one task', async () => {
   const f = await seedSc046('E66-512')
   await sc046RealSinks()
   const exported = sc046Import(f)
   sql(`INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
     VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(exported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c')`)
-  const before = sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)
+  const exportedRow = () => sql<Record<string, unknown>>(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)
+  const before = exportedRow()
   const newer = await f.insert('NEWER', '202607010040', '11')
   const result = await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT', () => f.consume(newer.source))
   const state = await assertSc046Positive(newer.source, newer.reference, f.ids.company)
   const rows = sc046BusinessRows(f.ids.company, f.ids.request)
   expect(rows.meter).toMatchObject([{ value_kwh: 11, is_current: true }])
   expect(rows.billing.find(row => row.id === result.billingUnderlayId)).toMatchObject({ total_kwh: 11, status: 'failed', billing_block_reason: 'billing_underlay_awaiting_month' })
-  expect(sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(exported)}`)).toEqual(before)
+  // Only the hold is new: the old quantity may not be exported again if this export is cancelled.
+  const held = exportedRow()
+  expect(held).toEqual({ ...before, billing_block_reason: 'billing_underlay_correction_review_required', readiness_status: 'blocked', updated_at: expect.any(String),
+    metadata: { billing_correction_review: { underlayId: result.billingUnderlayId, previousStatus: 'validated', previousReadiness: 'not_checked', at: expect.any(String) } } })
   expect(sc046LiveUnderlays(f.ids.company)).toEqual([{ id: exported, kwh: 500 }])
   expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'exported', was: 500, now: 11 }])
   await sc046Consume('E66-512', 'NEWER_AFTER_EXPORT_RETRY', () => f.consume(newer.source))
   expect(await assertSc046Positive(newer.source, newer.reference, f.ids.company)).toEqual(state)
   expect(sc046BusinessRows(f.ids.company, f.ids.request).billing).toEqual(rows.billing)
+  expect(exportedRow()).toEqual(held)
   expect(sc046Tasks(f.ids.company)).toHaveLength(1)
 })
 
@@ -899,7 +904,7 @@ it.each(['export first', 'correction first'] as const)('SC046 a correction durin
   await sc046RealSinks()
   const imported = sc046Import(f)
   // The whole-month import is only partly covered by the received quarter, so
-  // without an export it is held for review; with one it is never changed.
+  // without an export it leaves the ready ones; with one it keeps its status and quantity. Both are held.
   const newer = await sc046Received(f, 'NEWER', '202607010040', '11')
   const exporting = `INSERT INTO public.partner_exports(company_id,customer_id,site_id,metering_point_id,billing_underlay_id,export_kind,target_system,adapter_key,payload_version)
     VALUES(${literal(f.ids.company)},${literal(f.ids.customer)},${literal(f.ids.site)},${literal(f.ids.point)},${literal(imported)},'billing_underlay','billing_partner','gridex_billing_partner_v1','billing_export_item_v4c');`
@@ -910,7 +915,7 @@ it.each(['export first', 'correction first'] as const)('SC046 a correction durin
     const result = await newer.bill()
     expect((await session).error).toBeNull(); expect(result.error).toBeNull()
     expect(result.data).toMatchObject({ status: 'failed' })
-    expect(sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(imported)}`)).toMatchObject({ status: 'validated', total_kwh: 500, billing_block_reason: null })
+    expect(sql(`SELECT to_jsonb(b) FROM public.billing_underlays b WHERE id=${literal(imported)}`)).toMatchObject({ status: 'validated', total_kwh: 500, billing_block_reason: 'billing_underlay_correction_review_required' })
     expect(sc046Tasks(f.ids.company)).toEqual([{ reason: 'exported', was: 500, now: 11 }])
   } else {
     const session = sc046Session(`BEGIN;SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);SET LOCAL ROLE service_role;
