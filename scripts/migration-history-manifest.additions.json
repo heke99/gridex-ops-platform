@@ -706,6 +706,10 @@
     "20261222991500_withdrawal_text_with_company_addendum.sql": "1eeab2c9078d92d63fadc2dfde00cfaa9a7a5a0fabbb0a484242b12d95f56ef6",
     "20261222991600_company_activation_message_neutral_law.sql": "69184338d77c05a84dd9c291613cfdd492dcd99b59f96d4192ab6724c8f95754",
     "20261222993000_uploaded_agreement_registers_channel_with_import.sql": "37055d239917dc47045f92a37e1e5de2aa144c109f9d483273998bd6a60d59c6",
-    "20261222993100_public_application_form_rate_limit.sql": "3ff1e32007d08a7e76dee4d035d4ad426d7a3828e345493356b4b4d62dcb6677"
+    "20261222993100_public_application_form_rate_limit.sql": "3ff1e32007d08a7e76dee4d035d4ad426d7a3828e345493356b4b4d62dcb6677",
+    "20261222992000_customer_withdrawal_decision.sql": "80c1c5839c8294b72387c1ac2d81164ac29b230edabe2ec5f48efddbdbb8e755",
+    "20261222995000_contract_state_trigger_without_schema_access.sql": "7a11243805d5e3276f17e3dc6eed8223b3461db55cf5644e037ede69d3e1e069",
+    "20261222995100_customer_refunds.sql": "4e01a0f5c5c23f9b455dfed0aa69c97d38602dcbf8b368e54bab89e035efb5d3",
+    "20261222995200_credit_follows_customer_to_next_invoice.sql": "0b3c6f96e4612a50342ae02f85a59e2b4b4f5dcac5db45ebb87a08204d4a8b6e"
   }
 }
