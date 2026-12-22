@@ -2,7 +2,7 @@ import {bindReceivedZ04HAddressPolicy,type ReceivedZ04HAddressContext} from '@/l
 import {sourceProdatOwnRegisterReadingDeclarations,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {sourceProdatZ10OwnRegisterReadingDeclarations,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {assertDeathStatusContextMatches,type DeathStatusValidationContext} from '@/lib/ediel/prodat/prodatDeathStatusAuthority'
-import { prodatSharingHold, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { prodatSharingHold, requestedEdielCapability, type EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate, type EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
@@ -123,7 +123,9 @@ function readStringFact(message: EdielMessageRow, key: string): string | undefin
   return typeof value === 'string' ? value.trim() : undefined
 }
 
-export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonical: CanonicalEdielMessage = parseCanonicalMessageRow(message), options: EdielMessageTimeOptions & {deathStatusContext?:DeathStatusValidationContext;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string} = {}): CanonicalEdielPolicy | null {
+export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonical: CanonicalEdielMessage = parseCanonicalMessageRow(message), options: EdielMessageTimeOptions & {deathStatusContext?:DeathStatusValidationContext;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string;
+  /** Bolagets eget aktiveringsbevis för S-läget, läst ur bolagets post av sändningskontrollen (validator). */
+  capabilityActivation?:EdielCapabilityActivation|null} = {}): CanonicalEdielPolicy | null {
   if (canonical.family !== 'PRODAT' && canonical.family !== 'UTILTS' && canonical.family !== 'UTILTS_ERR' && canonical.family !== 'APERAK' && canonical.family !== 'CONTRL') return null
   if (!canonical.messageCode) throw new Error(`canonical_policy_message_code_missing:${canonical.family}`)
 
@@ -151,6 +153,7 @@ export function resolveCanonicalMessagePolicy(message: EdielMessageRow, canonica
     subtypeOrReasonCode: canonical.subtype,
     direction: message.direction,
     referenceDate: timeAnchors.admissionDate,
+    capabilityActivation: options.capabilityActivation ?? null,
     associationAssignedCode: family === 'CONTRL' ? null : canonical.version,
     applicationReference: canonical.applicationReference,
     bilateralCapabilityVerified: family==='PRODAT' ? Boolean(sourceQualifiedProdatBilateralCapability(message,options.prodatSourceCapability)) || deathStatusContext?.bilateralCapabilityVerified===true : readBooleanFact(message, 'bilateralCapabilityVerified'),

@@ -7,7 +7,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  activate, at, caseA, companyA, companyB, createSmodeDb, customerA, operatorA, pointA, prepare, rows, seedCases, uid, z13s, type Row,
+  activate, caseA, companyA, companyB, createSmodeDb, customerA, operatorA, pointA, prepare, rows, seedCases, uid, z13s, type Row,
 } from './helpers/smodeDb'
 
 const AFTER = '2027-04-02T08:00:00Z'

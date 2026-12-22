@@ -7,6 +7,7 @@ import {prodatDateState} from '@/lib/ediel/prodat/prodatDateFields'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {prodatEndUserWireSubtype} from './prodatEndUserPolicy'
 import {evaluateProdatTransactionReason} from '@/lib/ediel/prodat/prodatTransactionReason'
+import {PRODAT_ENERGY_SHARING_SUBTYPE} from '@/lib/ediel/rulebook/prodatEnergySharingSubtype'
 import type {DeathStatusValidationContext} from '@/lib/ediel/prodat/prodatDeathStatusAuthority'
 import {projectProdatApplicationObjects,type ProdatApplicationObjectValidation} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
@@ -305,7 +306,10 @@ export function validateCanonicalPolicyFields(input: {
     issues.push(...[...utiltsDecimalGuideViolations(wire.segments,wire.una),...utiltsMonetaryCodeGuideViolations(wire.segments,wire.una)].map(violation=>({severity:'error' as const,code:violation.code,title:violation.code==='UTILTS_MONETARY_CODE_INVALID'?'Fel kod eller valuta för belopp/pris':'Felaktigt numeriskt fält',description:violation.description,fieldPath:violation.field,blocking:true})))
   }
   if (input.policy.family !== 'PRODAT') return issues
-  if(input.scope!=='dependent_only'&&rules.some(rule=>rule.fieldNumber==='223'))issues.push(...evaluateProdatTransactionReason({...matrixInput,rawSegments:input.rawSegments??[]}).issues)
+  // P 27.A S19 (energidelning) finns inte i P 26.A bilaga 4. Policyn har redan valt S19 ur registret
+  // (PRODAT-ENERGIDELNING-FORMAGA) med bolagets eget bevis för dagen; bara exakt den koden godtas här.
+  if(input.scope!=='dependent_only'&&rules.some(rule=>rule.fieldNumber==='223'))issues.push(...evaluateProdatTransactionReason({...matrixInput,rawSegments:input.rawSegments??[]}).issues
+    .filter(issue=>!energySharingReasonSelectedByPolicy(input.policy,issue)))
   if (input.policy.direction === 'outbound') issues.push(...validateProdatFreeText({ code: input.policy.code, rawSegments: input.rawSegments ?? [], una: input.una }))
   if (input.policy.direction === 'inbound') {
     const energy = evaluateIncomingProdatEnergyProduct({...matrixInput,rawSegments:input.rawSegments??[]})
@@ -446,4 +450,10 @@ export function validateCanonicalPolicyFields(input: {
     input.onRegelutfall?.(regelutfall.utfall)
   }
   return issues
+}
+
+function energySharingReasonSelectedByPolicy(policy:{subtype?:string|null;transactionReasonCode?:string|null},issue:{code:string;prodatDiagnostic?:unknown}):boolean{
+  if(issue.code!=='PRODAT_TRANSACTION_REASON_INVALID'||policy.subtype!==PRODAT_ENERGY_SHARING_SUBTYPE||!policy.transactionReasonCode)return false
+  const evidence=(issue.prodatDiagnostic as {failureEvidence?:Array<{locator?:string;content?:string}>}|undefined)?.failureEvidence
+  return Array.isArray(evidence)&&evidence.length>0&&evidence.every(entry=>entry.locator==='CCI++Z13/CAV'&&entry.content===policy.transactionReasonCode)
 }
