@@ -80,13 +80,19 @@ describe('GDPR-RESTRICT-08: nedladdning av fakturafil', () => {
   })
 
   it('en stoppad fil lämnas inte ut; användaren leds till den ombyggda filen', async () => {
-    io.handoff.mockResolvedValue({ kind: 'stopped', billingMonth: '2026-11', heldForReview: 1, rebuiltFileId: rebuiltId })
+    io.handoff.mockResolvedValue({ kind: 'stopped', billingMonth: '2026-11', heldForReview: 1, corrected: 0, rebuiltFileId: rebuiltId })
     const response = await download()
     expect(response.status).toBe(303)
     const target = new URL(response.headers.get('location') ?? '')
     expect(target.pathname).toBe('/admin/billing')
     expect(Object.fromEntries(target.searchParams)).toEqual({ month: '2026-11', file_stopped: fileId, held: '1', file: rebuiltId })
     expect(response.headers.get('content-disposition')).toBeNull()
+  })
+
+  it('fakturor med rättade mätvärden räknas för sig när filen stoppas', async () => {
+    io.handoff.mockResolvedValue({ kind: 'stopped', billingMonth: '2026-11', heldForReview: 0, corrected: 2, rebuiltFileId: null })
+    const target = new URL((await download()).headers.get('location') ?? '')
+    expect(Object.fromEntries(target.searchParams)).toEqual({ month: '2026-11', file_stopped: fileId, corrected: '2' })
   })
 
   it('en redan överlämnad fil med begränsade uppgifter lämnas inte ut igen', async () => {
@@ -167,6 +173,11 @@ describe('GDPR-RESTRICT-08: exportcentrets fil', () => {
       }
       if (name === 'gridex_hold_restricted_invoice_exports_v1') {
         return { data: { heldItemIds: args.p_item_ids, heldGroupInvoiceIds: [], restrictedTransferredItemIds: [] }, error: null }
+      }
+      // Rättade mätvärden prövas i r443-corrected-underlay-exits-sql.test.ts.
+      if (name === 'gridex_corrected_billing_underlays_v1') {
+        expect(args).toEqual({ p_company_id: company, p_underlay_ids: [items[1].billing_underlay_id] })
+        return { data: {}, error: null }
       }
       throw new Error(`unexpected ${name}`)
     })

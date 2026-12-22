@@ -22,7 +22,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
  */
 export type InvoiceFileHandoff =
   | { kind: 'allowed' }
-  | { kind: 'stopped'; billingMonth: string; heldForReview: number; rebuiltFileId: string | null; rebuildError?: string }
+  | { kind: 'stopped'; billingMonth: string; heldForReview: number; corrected: number; rebuiltFileId: string | null; rebuildError?: string }
   | { kind: 'restricted_after_handoff'; restricted: number }
 
 type Row = Record<string, unknown>
@@ -94,10 +94,13 @@ export async function checkInvoiceFileBeforeHandoff(input: {
   if (transfer.status === 'restricted_after_handoff') {
     return { kind: 'restricted_after_handoff', restricted: transfer.restrictedItemIds.length + transfer.restrictedGroupInvoiceIds.length }
   }
+  // An invoice with corrected metering values stops the file too, but is not held under GDPR.
+  const corrected = transfer.correctedItemIds.length + transfer.correctedGroupInvoiceIds.length
   const stopped = {
     kind: 'stopped' as const,
     billingMonth: transfer.billingMonth,
-    heldForReview: transfer.heldItemIds.length + transfer.heldGroupInvoiceIds.length,
+    heldForReview: transfer.heldItemIds.length + transfer.heldGroupInvoiceIds.length - corrected,
+    corrected,
   }
   if (transfer.rebuiltFileId) return { ...stopped, rebuiltFileId: transfer.rebuiltFileId }
   try {

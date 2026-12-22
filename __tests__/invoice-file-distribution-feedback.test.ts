@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/billing/correctedInvoiceHolds', () => ({ listCorrectedInvoiceHolds: async () => [] }))
 
 // Synthetic component controls only: no genuine Auth, database or original scenario receipt.
 const ports = vi.hoisted(() => ({

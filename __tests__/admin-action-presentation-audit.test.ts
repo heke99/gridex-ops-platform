@@ -170,6 +170,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
     // GDPR art. 18: held invoices ("Spärrad – för granskning") and their release form.
+    if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
+    if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
     if (name === '@/lib/gdpr/invoiceExportRestriction') return {
       INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',

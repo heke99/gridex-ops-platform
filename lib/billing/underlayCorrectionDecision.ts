@@ -1,5 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
-import { UNDERLAY_DECISION_MESSAGES, type UnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionTask'
+import { UNDERLAY_DECISION_MESSAGES, type UnderlayCorrectionDecision, type UnderlayReleaseAction } from '@/lib/billing/underlayCorrectionTask'
 
 export class UnderlayCorrectionRefused extends Error {
   constructor(readonly code: string) { super(UNDERLAY_DECISION_MESSAGES[code]) }
@@ -16,4 +16,18 @@ export async function decideUnderlayCorrection(input: {
     p_actor_user_id: input.actorUserId, p_decision: input.decision, p_reason: input.reason, p_credit_reference: input.creditReference })
   if (!error) return
   throw Object.hasOwn(UNDERLAY_DECISION_MESSAGES, error.message) ? new UnderlayCorrectionRefused(error.message) : error
+}
+
+/** Makulerar ett outfärdat utkast, avbryter en stoppad export eller släpper ett låst pris. Databasen prövar att
+ * underlaget och kunden är uppgiftens egna. Svarar om månaden nu kan räknas om. */
+export async function releaseCorrectedUnderlay(input: {
+  companyId: string; taskId: string; underlayId: string; actorUserId: string; action: UnderlayReleaseAction; reason: string; partnerChecked: boolean
+}): Promise<{ recalculable: boolean }> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_release_corrected_underlay_v1', args: {
+    p_company_id: string; p_task_id: string; p_underlay_id: string; p_actor_user_id: string; p_action: string; p_reason: string; p_partner_checked: boolean
+  }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  const { data, error } = await rpc('gridex_release_corrected_underlay_v1', { p_company_id: input.companyId, p_task_id: input.taskId, p_underlay_id: input.underlayId,
+    p_actor_user_id: input.actorUserId, p_action: input.action, p_reason: input.reason, p_partner_checked: input.partnerChecked })
+  if (error) throw Object.hasOwn(UNDERLAY_DECISION_MESSAGES, error.message) ? new UnderlayCorrectionRefused(error.message) : error
+  return { recalculable: (data as { remainingHold?: unknown } | null)?.remainingHold === null }
 }
