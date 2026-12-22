@@ -1,9 +1,20 @@
 {
- "sha": "5bfb0caecb2d8cd8669eaa41fa9494c6752d7c5a",
- "shards": 1,
- "typecheck": false,
+ "sha": "f563a06ea44c692526bb66ce9fc2b86d6f6770e9",
+ "shards": 2,
+ "typecheck": true,
  "files": [
+  "__tests__/customer-legal-flow-wiring.test.ts",
+  "__tests__/ediel-national-supply-rescission-operation.test.ts",
   "__tests__/ediel-r443-disconnect-assessment.test.ts",
-  "__tests__/ediel-s3-uppsagning-anmalan.test.ts"
+  "__tests__/ediel-r443-disconnect-flow.test.ts",
+  "__tests__/ediel-r443-disconnect-review-gate.test.ts",
+  "__tests__/ediel-r443-disconnect-review-send.test.ts",
+  "__tests__/ediel-r443-disconnect-review-year-end.test.ts",
+  "__tests__/ediel-s3-uppsagning-anmalan.test.ts",
+  "__tests__/ediel-z02-atomic-refusal-issue-severity.test.ts",
+  "__tests__/gridex-aud-003-clean-replay-cleanup.test.ts",
+  "__tests__/manual-inbound-tenant-graph-and-billing-lifecycle.test.ts",
+  "__tests__/migration-inventory-runtime.test.ts",
+  "__tests__/migration-manifest-conflict.test.ts"
  ]
 }
