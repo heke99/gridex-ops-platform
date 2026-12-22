@@ -207,7 +207,7 @@ describe('C04 one request per address, one saved list per company and CA', () =>
     // The other order: the source that waits is listed first.
     const store = supabaseCrlSnapshotStore(), listed = (await store.listSources()).sort((a, b) => Date.parse(b.nextUpdate!) - Date.parse(a.nextUpdate!))
     const fetch: CrlFetchPort = async () => new Response(new Uint8Array(late.der))
-    expect(await refreshCrlSources({ store: { ...store, listSources: async () => [listed[0], { ...listed[1], url: TWO, caPems: [two.pem], nextUpdate: null }] }, allowedHosts: [HOST], fetch, now: at('13:58') })).toMatchObject({ failed: 0, notDue: 1 })
+    expect(await refreshCrlSources({ store: { ...store, listSources: async () => [listed[0], { ...listed[1], url: TWO, caPems: [two.pem], nextUpdate: null }] }, allowedHosts: [HOST], fetch, now: at('13:58') })).toEqual({ refreshed: 1, failed: 0, notDue: 1 })
   })
 
   it('a source without a list writes one failure row per hour, whatever the other source has written', async () => {
