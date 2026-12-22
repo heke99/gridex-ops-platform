@@ -1198,8 +1198,8 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "lib/staff-api/context.ts:27#/** Only this company's membership/overrides confer staff au",
-    "lib/staff-api/context.ts:133#export function createStaffApiContextResolver(ports: StaffCo"
+    "lib/staff-api/context.ts:37#/** Only this company's membership/overrides confer staff au",
+    "lib/staff-api/context.ts:143#export function createStaffApiContextResolver(ports: StaffCo"
    ],
    "coverage": "COVERED",
    "tests": [
