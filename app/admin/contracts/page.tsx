@@ -371,9 +371,23 @@ async function TenantCustomerContracts({
                       </span>
                     </div>
                     {blockers.length > 0 ? (
-                      <p className="mt-3 text-xs text-amber-800">
-                        {[...new Set(blockers.map(publicationBlockerLabel))].join(" · ")}
-                      </p>
+                      <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-amber-800">
+                        {[...new Map(blockers.map((code) => [publicationBlockerLabel(code), code])).entries()].map(([label, code]) => {
+                          const href = PUBLICATION_BLOCKER_FIX_HREFS[code];
+                          return (
+                            <li key={label}>
+                              {label}.{" "}
+                              {!href ? (
+                                "Gridex åtgärdar detta."
+                              ) : canReadCompanySettings ? (
+                                <Link href={href} aria-label={`Åtgärda här: ${label}`} className="font-semibold underline">Åtgärda här</Link>
+                              ) : (
+                                "Bolagets administratör åtgärdar detta."
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     ) : null}
                     {item.relation_status !== "ok" ? (
                       <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">
@@ -713,6 +727,14 @@ const PUBLICATION_BLOCKER_LABELS: Record<string, string> = {
   email_sender_not_ready: "Avsändaradressen är inte klar",
   active_email_templates_missing: "E-postmallar saknas",
   publication_not_ready: "Publiceringen är inte klar",
+};
+
+/** Where the company itself removes a blocker. The others (price, terms, version) are set by Gridex. */
+const PUBLICATION_BLOCKER_FIX_HREFS: Record<string, string> = {
+  tenant_legal_profile_missing: "/admin/company-settings#legal-profile",
+  tenant_legal_profile_incomplete: "/admin/company-settings#legal-profile",
+  email_settings_missing: "/admin/company-settings/avsandare-och-f-skatt",
+  email_sender_not_ready: "/admin/company-settings/avsandare-och-f-skatt",
 };
 
 function publicationBlockerLabel(code: string): string {

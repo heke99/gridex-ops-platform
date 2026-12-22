@@ -9,6 +9,7 @@ const COMPANY = '00000000-0000-4000-8000-0000000000c1'
 const io = vi.hoisted(() => ({
   contracts: [] as Array<Record<string, unknown>>,
   customers: [] as Array<Record<string, unknown>>,
+  blockers: [] as string[],
   canActivate: false,
   canPause: false,
   roles: ['pricing_manager'] as string[],
@@ -48,7 +49,7 @@ vi.mock('@/lib/contracts/canonical', () => ({
   }],
   getTenantLegalProfile: async () => null,
   listTenantLegalOverrides: async () => [],
-  listPublicationReadiness: async () => [],
+  listPublicationReadiness: async () => io.blockers.length ? [{ assignment_id: 'assignment-1', blockers: io.blockers }] : [],
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: 'reader' } } }) },
@@ -93,6 +94,7 @@ const contract = (n: number, extra: Row = {}): Row => ({
 
 beforeEach(() => {
   io.queries = []
+  io.blockers = []
   io.permissions = ['contracts.read', 'customers.read']
   io.canActivate = false
   io.roles = ['pricing_manager']
@@ -119,6 +121,21 @@ describe('OPS-1711-07 searchable, paged contract register', () => {
     expect(contractQuery.ops).toContainEqual(['eq', ['status', 'terminated']])
     const customerQuery = io.queries.find(query => query.table === 'customers')!
     expect(customerQuery.ops).toContainEqual(['eq', ['company_id', COMPANY]])
+  })
+})
+
+describe('H52: varje hinder säger var det åtgärdas', () => {
+  it('länkar bolagets egna hinder för den som får öppna inställningarna och hänvisar annars rätt', async () => {
+    io.blockers = ['email_sender_not_ready', 'tenant_legal_profile_missing', 'price_book_not_locked']
+    io.permissions = [...getRoleProfilePermissions('company_admin')]
+    const html = await render()
+    expect(html).toMatch(/Avsändaradressen är inte klar\. <a[^>]*href="\/admin\/company-settings\/avsandare-och-f-skatt"[^>]*>Åtgärda här<\/a>/)
+    expect(html).toMatch(/juridiska profil saknas\. <a[^>]*href="\/admin\/company-settings#legal-profile"/)
+    expect(html).toContain('Prislistan är inte låst. Gridex åtgärdar detta.')
+    io.permissions = ['contracts.read', 'customers.read']
+    const reader = await render()
+    expect(reader).not.toContain('Åtgärda här')
+    expect(reader).toContain('Bolagets administratör åtgärdar detta.')
   })
 })
 
