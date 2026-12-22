@@ -704,6 +704,8 @@
     "20261222965000_manual_invoice_lines.sql": "4ab033acf5ca54172b52e6a3f5f24a2707cc0dd57c5f350a70caab8335ac21f4",
     "20261222943500_company_operations_facts.sql": "bbe3c775f7be890b3679a8f431d7263a237780548dd1c9ed0041f55b43b029c0",
     "20261222991500_withdrawal_text_with_company_addendum.sql": "1eeab2c9078d92d63fadc2dfde00cfaa9a7a5a0fabbb0a484242b12d95f56ef6",
-    "20261222991600_company_activation_message_neutral_law.sql": "69184338d77c05a84dd9c291613cfdd492dcd99b59f96d4192ab6724c8f95754"
+    "20261222991600_company_activation_message_neutral_law.sql": "69184338d77c05a84dd9c291613cfdd492dcd99b59f96d4192ab6724c8f95754",
+    "20261222993000_uploaded_agreement_registers_channel_with_import.sql": "37055d239917dc47045f92a37e1e5de2aa144c109f9d483273998bd6a60d59c6",
+    "20261222993100_public_application_form_rate_limit.sql": "3ff1e32007d08a7e76dee4d035d4ad426d7a3828e345493356b4b4d62dcb6677"
   }
 }
