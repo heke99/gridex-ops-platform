@@ -2,11 +2,12 @@
 // here): which contracts end or leave their binding soon, what happens then, and the state of
 // every notice. Scoped to one company.
 import { currentStockholmCalendarDate, addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
+import { renewalNoticeLastDay } from './noticeDeadline'
 import { listContractTermOverviewRows, type ContractTermOverviewNotice, type ContractTermOverviewRow } from './db'
 import type { ContractNoticeKind, ContractNoticeStatus } from './types'
 
 export const CONTRACT_NOTICE_KIND_LABELS: Record<ContractNoticeKind, string> = {
-  binding_end_notice: 'Information inför bindningstidens slut (60–90 dagar före)',
+  binding_end_notice: 'Information inför bindningstidens slut (tidigast 90 dagar, senast två månader och minst 60 dagar före)',
   term_end_reminder: 'Påminnelse',
   renewal_confirmation: 'Besked om att avtalet fortsätter',
   fixed_term_end_notice: 'Information inför avtalets slut (60–90 dagar före)',
@@ -29,7 +30,7 @@ export type ContractTermState =
 
 export type ContractRenewalOverview = ContractTermOverviewRow & {
   state: ContractTermState
-  /** The 11 § window: 90 to 60 days before the binding end or last day. */
+  /** 90 days before the end to the last day: noticeDeadline.ts for a binding end, 60 days before a fixed term's last day. */
   noticeWindow: { from: string; by: string }
   /** The 11 § notice's state: sent (by whom it was recorded), due, overdue, not yet, or not needed. */
   noticeState: 'sent' | 'due' | 'overdue' | 'not_yet' | 'not_needed'
@@ -42,7 +43,7 @@ function noticeFor(row: ContractTermOverviewRow): ContractTermOverviewNotice | n
 }
 
 export function describeContractTerm(row: ContractTermOverviewRow, today: string): ContractRenewalOverview {
-  const noticeWindow = { from: addCalendarDays(row.term_end_on, -90), by: addCalendarDays(row.term_end_on, -60) }
+  const noticeWindow = { from: addCalendarDays(row.term_end_on, -90), by: row.source === 'renewing' ? renewalNoticeLastDay(row.term_end_on) : addCalendarDays(row.term_end_on, -60) }
   const state: ContractTermState = row.termination_notice_date ? 'terminated' : row.source === 'renewing' ? 'renews_tills_vidare' : 'fixed_term_ends'
   const notice = noticeFor(row)
   const recordChannel = row.end_notice_record?.channel

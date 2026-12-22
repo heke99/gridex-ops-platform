@@ -6,6 +6,7 @@
 import { userFacingMessage } from '@/lib/http/userMessage'
 import { redirect } from 'next/navigation'
 import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
+import { swedishLongDate } from '@/lib/contract-renewals/facts'
 import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -30,11 +31,12 @@ export async function registerTermsChangeNoticeAction(formData: FormData): Promi
     const effectiveOn = day(text(formData, 'effective_on'))
     if (!noticeSentOn || !effectiveOn) throw new Error('Ange datum som ÅÅÅÅ-MM-DD.')
     await registerTermsChangeNotice({
+      noticeWasSent: formData.get('notice_was_sent') === 'yes',
       companyId, contractId, noticeSentOn, effectiveOn, channel,
       reason: text(formData, 'reason'), terminationRightStated: formData.get('termination_right_stated') === 'yes',
       noticeReference: text(formData, 'notice_reference'), actorUserId: context.userId,
     })
-    target = `${PAGE}?company=${companyId}&status=ok&message=${encodeURIComponent('Villkorsändringen är registrerad.')}`
+    target = `${PAGE}?company=${companyId}&status=ok&message=${encodeURIComponent('Meddelandet är registrerat som skickat av bolaget. Systemet har inte skickat något till kunden.')}`
   } catch (error) {
     const message = termsChangeErrorMessage(error)
     target = `${PAGE}?${isUuid(companyId) ? `company=${companyId}&` : ''}status=error&message=${encodeURIComponent(message)}`
@@ -52,12 +54,19 @@ const TERMS_CHANGE_GAPS: Record<string, string> = {
 function termsChangeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (message.startsWith('terms_change_notice_invalid:')) {
-    const gaps = message.slice('terms_change_notice_invalid:'.length).split(',').filter(Boolean)
-    return `Villkorsändringen uppfyller inte kraven: ${gaps.map((gap) => TERMS_CHANGE_GAPS[gap] ?? 'en uppgift saknas').join(', ')}.`
+    const [list, earliest, customer] = message.slice('terms_change_notice_invalid:'.length).split(';')
+    const gaps = list.split(',').filter(Boolean)
+    const late = gaps.includes('for_kort_framforhallning') && /^\d{4}-\d{2}-\d{2}$/.test(earliest ?? '')
+      ? ` Ändringen kan tidigast gälla från ${swedishLongDate(earliest)} (${customer === 'business' ? 'företag: två veckor' : 'privatkund: två månader'} efter att meddelandet skickades).` : ''
+    return `Villkorsändringen uppfyller inte kraven: ${gaps.map((gap) => TERMS_CHANGE_GAPS[gap] ?? 'en uppgift saknas').join(', ')}.${late}`
   }
   return userFacingMessage(error, {
     context: 'terms_change_action',
     fallback: 'Registreringen misslyckades.',
-    known: { terms_change_contract_not_found: 'Avtalet finns inte i valt bolag.' },
+    known: {
+      terms_change_contract_not_found: 'Avtalet finns inte i valt bolag.',
+      terms_change_notice_not_sent: 'Bekräfta att meddelandet är skickat till kunden. Systemet skickar det inte.',
+      terms_change_notice_date_in_future: 'Dagen meddelandet skickades kan inte ligga i framtiden. Skicka meddelandet först och registrera det sedan.',
+    },
   })
 }

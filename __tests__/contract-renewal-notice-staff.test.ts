@@ -182,7 +182,8 @@ describe('renewing contract notice sent by staff', () => {
   it('renewing fixed price: a company choice is locked when staff send early; without a choice nothing is sent', async () => {
     const fixedDue = [dueRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89, ...FOLLOW_ON, operator_task_id: 'task-r' })]
     const base = { id: 'decision-1', company_id: COMPANY, customer_id: noticeRow().customer_id, contract_id: noticeRow().contract_id,
-      effective_on: ENDS, price_area: 'SE3', choice: 'new_prices' as const, decided_by: 'company' as const, fixed_price_ore_per_kwh: '92.5',
+      effective_on: ENDS, price_area: 'SE3', choice: 'new_prices' as const, decided_by: 'company' as const, price_change_reason: 'Våra inköpskostnader för el har ökat.',
+      spot_markup_ore_per_kwh: null, variable_terms: null, continued_snapshot_id: null, fixed_price_ore_per_kwh: '92.5',
       monthly_fee_sek: null, price_option_id: null, product_name: null, choice_due_by: '2026-12-15', lock_on: '2026-12-16',
       blocked_reason: null, blocking_task_id: null }
     let stored = { ...base, status: 'decided' as 'decided' | 'locked' | 'awaiting_company', successor_snapshot_id: null as string | null, locked_on: null as string | null }
@@ -196,7 +197,7 @@ describe('renewing contract notice sent by staff', () => {
       .toEqual({ status: 'sent', logId: 'log-1' })
     expect(chosen.d.lockRenewalPrice).toHaveBeenCalledWith({ companyId: COMPANY, contractId: noticeRow().contract_id, effectiveOn: ENDS,
       today: '2026-12-05', blockingTaskId: null, actorUserId: USER })
-    expect(chosen.sent[0].variables.price_after_term).toContain('fast elpris 92,5 öre/kWh')
+    expect(chosen.sent[0].variables.price_after_term).toContain('fast elpris 115,625 öre/kWh inkl. moms')
     expect(chosen.recorded[0].details).toMatchObject({ renewal_price: { fixed_price_ore_per_kwh: 92.5, monthly_fee_sek: 0 } })
 
     stored = { ...base, status: 'awaiting_company', successor_snapshot_id: null, locked_on: null }

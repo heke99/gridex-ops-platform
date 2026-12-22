@@ -1,14 +1,19 @@
 // G2-VILLKORSANDRING (steg 13; SFS 2026:1281 12 kap. 17 §). En villkorsändring
 // får registreras bara med särskilt meddelande, skäl, uppsägningsrätt och rätt
 // framförhållning; registreringen bär rättslig grund och revisionslogg.
+// Funktionen skickar inget: personalen intygar att meddelandet redan är skickat (N14, ellagen 9 kap.
+// 18 b §: två månader för konsument, två veckor för andra; skäl och uppsägningsrätt).
 import { scopedSelect } from '@/lib/customer-legal/db'
-import { termsChangeNoticeGaps } from '@/lib/customer-legal/obligations'
+import { earliestTermsChangeDate, termsChangeNoticeGaps } from '@/lib/customer-legal/obligations'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
 
 export async function registerTermsChangeNotice(input: {
   companyId: string
   contractId: string
   noticeSentOn: string
+  /** Personalens intyg att meddelandet verkligen är skickat; systemet skickar det inte. */
+  noticeWasSent: boolean
   effectiveOn: string
   reason: string
   terminationRightStated: boolean
@@ -16,6 +21,9 @@ export async function registerTermsChangeNotice(input: {
   channel: 'email' | 'post' | 'portal'
   actorUserId: string
 }): Promise<string> {
+  if (input.noticeWasSent !== true) throw new Error('terms_change_notice_not_sent')
+  if (strictIsoDate(input.noticeSentOn, 'noticeSentOn') > currentStockholmCalendarDate()) throw new Error('terms_change_notice_date_in_future')
+  strictIsoDate(input.effectiveOn, 'effectiveOn')
   const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id')
     .eq('id', input.contractId).maybeSingle()
   if (error) throw error
@@ -24,9 +32,13 @@ export async function registerTermsChangeNotice(input: {
   const customer = await scopedSelect(input.companyId, 'customers', 'customer_type')
     .eq('id', contract.customer_id).maybeSingle()
   if (customer.error) throw customer.error
+  // En okänd kundtyp får konsumentens längre tid.
   const consumer = String((customer.data as { customer_type?: string | null } | null)?.customer_type ?? 'private') !== 'business'
   const gaps = termsChangeNoticeGaps({ noticeSentOn: input.noticeSentOn, effectiveOn: input.effectiveOn, consumer, reason: input.reason, terminationRightStated: input.terminationRightStated })
-  if (gaps.length) throw new Error(`terms_change_notice_invalid:${gaps.join(',')}`)
+  // Efter luckorna: första möjliga dag och kundens tid, så att felet kan säga vad som krävs.
+  if (gaps.length) {
+    throw new Error(`terms_change_notice_invalid:${gaps.join(',')};${earliestTermsChangeDate(input.noticeSentOn, consumer)};${consumer ? 'consumer' : 'business'}`)
+  }
   return recordCustomerLegalEvent({
     companyId: input.companyId, kind: 'terms_change_notice', customerId: contract.customer_id, contractId: contract.id,
     occurredOn: input.noticeSentOn, dueBy: input.effectiveOn,

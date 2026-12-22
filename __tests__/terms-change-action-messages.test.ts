@@ -32,6 +32,21 @@ describe('registerTermsChangeNoticeAction messages', () => {
     expect(await shownMessage()).toBe('Villkorsändringen uppfyller inte kraven: skälet till ändringen, uppgift om kundens rätt att säga upp avtalet.')
   })
 
+  it('says the first possible day when the notice was sent too late', async () => {
+    io.register.mockRejectedValue(new Error('terms_change_notice_invalid:for_kort_framforhallning;2027-03-01;consumer'))
+    expect(await shownMessage()).toContain('Ändringen kan tidigast gälla från 1 mars 2027 (privatkund: två månader efter att meddelandet skickades).')
+    io.register.mockRejectedValue(new Error('terms_change_notice_invalid:for_kort_framforhallning;2027-01-15;business'))
+    expect(await shownMessage()).toContain('15 januari 2027 (företag: två veckor efter')
+  })
+
+  it('never claims that the system sent the notice', async () => {
+    io.register.mockResolvedValue('id')
+    expect(await shownMessage()).toBe('Meddelandet är registrerat som skickat av bolaget. Systemet har inte skickat något till kunden.')
+    expect(io.register).toHaveBeenLastCalledWith(expect.objectContaining({ noticeWasSent: false }))
+    io.register.mockRejectedValue(new Error('terms_change_notice_not_sent'))
+    expect(await shownMessage()).toBe('Bekräfta att meddelandet är skickat till kunden. Systemet skickar det inte.')
+  })
+
   it('explains a contract outside the chosen company', async () => {
     io.register.mockRejectedValue(new Error('terms_change_contract_not_found'))
     expect(await shownMessage()).toBe('Avtalet finns inte i valt bolag.')

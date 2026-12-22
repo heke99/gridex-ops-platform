@@ -260,9 +260,13 @@ describe('preliminär fakturering', () => {
 describe('villkorsändring', () => {
   it('registreras bara med särskilt meddelande, skäl, uppsägningsrätt och två månader för konsument', async () => {
     const c = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id) VALUES ($1,$2) RETURNING id`, [B, custB])).rows[0].id
-    const base = { companyId: B, contractId: c, noticeSentOn: '2027-01-01', effectiveOn: '2027-03-01', reason: 'Ökade nätkostnader', terminationRightStated: true,
+    const base = { companyId: B, contractId: c, noticeSentOn: '2026-10-01', noticeWasSent: true, effectiveOn: '2026-12-01', reason: 'Ökade inköpskostnader', terminationRightStated: true,
       noticeReference: 'VA-1', channel: 'email' as const, actorUserId: actor }
-    await expect(registerTermsChangeNotice({ ...base, effectiveOn: '2027-02-01' })).rejects.toThrow('terms_change_notice_invalid:for_kort_framforhallning')
+    await expect(registerTermsChangeNotice({ ...base, effectiveOn: '2026-11-30' })).rejects.toThrow('terms_change_notice_invalid:for_kort_framforhallning;2026-12-01;consumer')
+    // Systemet skickar inget: utan intyg att meddelandet är skickat, eller med en framtida dag, registreras inget.
+    await expect(registerTermsChangeNotice({ ...base, noticeWasSent: false })).rejects.toThrow('terms_change_notice_not_sent')
+    await expect(registerTermsChangeNotice({ ...base, noticeSentOn: '2126-10-01', effectiveOn: '2126-12-01' })).rejects.toThrow('terms_change_notice_date_in_future')
+    await expect(registerTermsChangeNotice({ ...base, reason: ' ', terminationRightStated: false })).rejects.toThrow('skal_saknas,uppsagningsratt_saknas')
     await expect(registerTermsChangeNotice({ ...base, companyId: A })).rejects.toThrow('terms_change_contract_not_found')
     expect(await registerTermsChangeNotice(base)).toMatch(/^[0-9a-f-]{36}$/)
   })

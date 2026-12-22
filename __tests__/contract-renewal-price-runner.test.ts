@@ -7,6 +7,7 @@ import {
   lockedRenewalPrice,
   renewalEffectivePriceVersions,
   renewalPriceAction,
+  OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE,
   RENEWAL_PRICE_SNAPSHOT_SOURCE,
   type RenewalPriceDecision,
   type RenewalPriceWorkRow,
@@ -58,7 +59,8 @@ describe('renewal price timing', () => {
 
 describe('locked renewal price', () => {
   it('only a locked positive price is a price; the product name is used only for the area product', () => {
-    expect(lockedRenewalPrice(decision({ monthly_fee_sek: '39.5' }))).toEqual({ productLabel: 'Fast elpris', fixedPriceOrePerKwh: 89.9,
+    expect(lockedRenewalPrice(decision({ monthly_fee_sek: '39.5' }))).toEqual({ kind: 'fixed', productLabel: 'Fast elpris', fixedPriceOrePerKwh: 89.9,
+      spotMarkupOrePerKwh: null, spotPriceArea: null, changeReason: null, priceLines: ['fast elpris 89,9 öre/kWh', 'månadsavgift 39,5 kr/mån'],
       monthlyFeeSek: 39.5, priceText: 'Fast elpris: fast elpris 89,9 öre/kWh; månadsavgift 39,5 kr/mån' })
     expect(lockedRenewalPrice(decision({ choice: 'area_product', product_name: ' Fast pris SE3 ' }))?.priceText).toBe('Fast pris SE3: fast elpris 89,9 öre/kWh')
     expect(lockedRenewalPrice(decision({ product_name: 'Ignoreras' }))?.productLabel).toBe('Fast elpris')
@@ -119,6 +121,24 @@ describe('renewal effective price versions (billing)', () => {
     expect(hasRenewalSuccessor([original, closed])).toBe(false)
   })
 
+  it('F2: a continued old price replaces the successor the customer was never told about', () => {
+    const own = { id: 'snap-3', source: OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE, valid_from: '2027-03-01', valid_to: null,
+      snapshot_json: { renewal_decision_id: 'decision-1', effective_on: '2027-03-01' } }
+    expect(renewalEffectivePriceVersions([original, own], '2027-02-15')).toEqual([{ ...original, valid_to: '2027-02-28' }, own])
+    // The successor already has the day, so the row starts the day before; it still applies from the binding end.
+    const dayBefore = { ...own, valid_from: '2027-02-28' }
+    expect(renewalEffectivePriceVersions([original, dayBefore, successor], '2027-03-01')).toEqual([own])
+    expect(renewalEffectivePriceVersions([original, dayBefore, successor], '2027-02-15')).toEqual([{ ...original, valid_to: '2027-02-28' }, own])
+    expect(hasRenewalSuccessor([original, dayBefore, successor])).toBe(true)
+    // February ends before the binding end (the successor is not loaded): the original prices all of it.
+    expect(renewalEffectivePriceVersions([original, dayBefore], '2027-02-01')).toEqual([original])
+    // A forged or closed row changes nothing.
+    for (const forged of [{ ...own, snapshot_json: { effective_on: '2027-03-01' } }, { ...own, valid_from: '2027-01-01' }, { ...own, valid_to: '2027-12-31' }]) {
+      expect(renewalEffectivePriceVersions([original, forged], '2027-02-01')).toEqual([original, forged])
+      expect(hasRenewalSuccessor([original, forged])).toBe(false)
+    }
+  })
+
   it('an earlier version that already ends before the successor keeps its end', () => {
     const ended = { ...original, valid_to: '2027-01-31' }
     expect(renewalEffectivePriceVersions([ended, successor], '2027-01-01')).toEqual([ended, successor])
@@ -134,6 +154,8 @@ describe('daily price step', () => {
       lock: vi.fn(async (input: { companyId: string }) => ({ ...lockResult(input), unchanged: false })),
       ensureTask: vi.fn(async (kind, row) => renewalPriceTaskId(kind, row.company_id, row.contract_id, row.effective_on)),
       closeTasks: vi.fn(async () => undefined),
+      listOldPrice: vi.fn(async () => []),
+      continueOldPrice: vi.fn(async () => decision()),
     }
     return d
   }
@@ -147,14 +169,17 @@ describe('daily price step', () => {
     expect(renewalPriceTaskId('choice', A, work().contract_id, '2028-03-01')).not.toBe(id)
   })
 
-  it('the company notice names both choices, the deadline, the default and the billing hold', () => {
+  it('the company notice names the choices, the deadline, the reason, the default and what applies without a notice', () => {
     const text = renewalPriceTaskDescription('choice', work())
     expect(text).toContain('löper ut 28 februari 2027')
     expect(text).toContain('Välj senast 15 december 2026')
     expect(text).toContain('Sista dagen ett pris kan låsas är 31 december 2026')
-    expect(text).toContain('(a) nya priser')
+    expect(text).toContain('(a) ett nytt fast pris')
+    expect(text).toContain('ange skälet till det nya priset')
+    expect(text).toContain('(c) rörligt månadspris går inte att välja')
+    expect(renewalPriceTaskDescription('choice', work({ variable_allowed: true }))).toContain('(c) rörligt månadspris enligt bolagets publicerade produkt')
     expect(text).toContain('(b) att avtalet fortsätter som bolagets fastprisprodukt för elområdet SE3')
-    expect(text).toContain('faktureringen efter bindningstidens slut hålls')
+    expect(renewalPriceTaskDescription('blocked', work(), 'variable_not_in_contract')).toContain('säger inte att priset kan bli rörligt')
     expect(renewalPriceTaskDescription('blocked', work(), 'no_default_price')).toContain('ingen aktiv fastprisprodukt')
   })
 
@@ -189,7 +214,8 @@ describe('daily price step', () => {
     const text = renewalPriceTaskDescription('blocked', work(), reason)
     expect(text).toContain('Priset har inte ändrats')
     expect(text).toContain('senast 31 december 2026')
-    expect(text).not.toContain('Välj nya priser')
+    expect(text).not.toContain('Välj pris')
+    expect(text).toContain('Säger avtalet kunden signerade att det tidigare priset då fortsätter, fortsätter det automatiskt')
   })
 
   it('two companies: every call is bound to the row company, one failure never stops the other', async () => {
@@ -201,11 +227,29 @@ describe('daily price step', () => {
     })
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(await runContractRenewalPriceStep({ today: '2026-12-16', limit: 50 }, d))
-      .toEqual({ scanned: 2, reminded: 0, locked: 1, blocked: 0, cancelled: 1, failed: 1 })
+      .toEqual({ scanned: 2, reminded: 0, locked: 1, blocked: 0, cancelled: 1, failed: 1, oldPriceContinued: 0, oldPriceReview: 0 })
     error.mockRestore()
     expect(d.lock).toHaveBeenCalledWith(expect.objectContaining({ companyId: B, contractId: rowB.contract_id }))
     expect(d.closeTasks).toHaveBeenCalledWith(B, [renewalPriceTaskId('choice', B, rowB.contract_id, '2027-03-01')], null)
     expect(d.cancelStale).toHaveBeenCalledWith('2026-12-16', 500)
+  })
+
+  it('F2: lets the old price continue per company, closes its tasks and counts what staff must look at', async () => {
+    const d = stepDeps([work({ decision_status: 'blocked', continued_snapshot_id: 'snap-3' })], () => decision())
+    const rows = [A, B].map((company_id) => ({ company_id, contract_id: work().contract_id, effective_on: '2027-03-01' }))
+    d.listOldPrice = vi.fn(async () => rows)
+    d.continueOldPrice = vi.fn(async (input) => {
+      if (input.companyId === B) throw new Error('contract_old_price_already_invoiced')
+      return decision()
+    })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(await runContractRenewalPriceStep({ today: '2027-03-01', limit: 50 }, d))
+      .toMatchObject({ scanned: 1, blocked: 0, failed: 0, oldPriceContinued: 1, oldPriceReview: 1 })
+    error.mockRestore()
+    expect(d.lock).not.toHaveBeenCalled() // a continued contract is not retried or reopened as blocked
+    expect(d.continueOldPrice).toHaveBeenCalledWith({ companyId: A, contractId: work().contract_id, effectiveOn: '2027-03-01', today: '2027-03-01' })
+    expect(d.closeTasks).toHaveBeenCalledExactlyOnceWith(A, [renewalPriceTaskId('blocked', A, work().contract_id, '2027-03-01'),
+      renewalPriceTaskId('choice', A, work().contract_id, '2027-03-01')], null)
   })
 
   it('rejects an invalid date before touching the database', async () => {

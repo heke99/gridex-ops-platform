@@ -179,7 +179,7 @@ export async function processDueContractNotice(deps: ContractRenewalRunnerDeps, 
     senderVerified: await cache.sender(row.company_id),
     template,
     followOnMarketing: (usesFollowOn && followOnTextsHaveMarketing(row)) ||
-      (renewalPrice !== null && marketingFindings(renewalPrice.productLabel).length > 0),
+      (renewalPrice !== null && marketingFindings(`${renewalPrice.productLabel} ${renewalPrice.changeReason ?? ''}`).length > 0),
   })
   const variables = facts.ok ? facts.facts.variables : null
   const details: Record<string, unknown> = {

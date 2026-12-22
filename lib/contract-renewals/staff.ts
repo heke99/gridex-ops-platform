@@ -22,11 +22,12 @@ import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { getContractNoticeSource, listDueContractNotices, recordContractNotice } from './db'
 import { buildContractNoticeFacts } from './facts'
 import { loadLockedRenewalPrice, statedRenewalPrice, usesRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from './renewalPrice'
+import { renewalNoticeFirstDay, renewalNoticeLastDay } from './noticeDeadline'
 import { getRenewalPriceDecision, lockRenewalPrice } from './renewalPriceDb'
 import { CONTRACT_END_NOTICE_TASK_TYPE, closeContractNoticeTask } from './operatorTask'
 import { companySenderVerified, loadNoticeTemplate, sendContractNoticeEmail } from './send'
 import { RENEWING_NOTICE_KINDS, type ContractNoticeKind, type ContractNoticeSourceWithHistory, type NoticeCompanyContact } from './types'
-import { agreedEmailChannel, checkNoticeTemplate, followOnTextsHaveMarketing, noticeReasonText } from './verdict'
+import { agreedEmailChannel, checkNoticeTemplate, followOnTextsHaveMarketing, marketingFindings, noticeReasonText } from './verdict'
 
 export type ContractNoticeStaffDeps = {
   listDue: typeof listDueContractNotices
@@ -137,6 +138,9 @@ export async function sendContractNoticeNow(input: {
   const ready = facts as Extract<typeof facts, { ok: true }>
   const to = recipient(due, input.channelConfirmed === true)
   await requireSendable(deps, input.companyId, due.kind, due, ready.facts.priceModel === 'follow_on')
+  if (renewalPrice && marketingFindings(`${renewalPrice.productLabel} ${renewalPrice.changeReason ?? ''}`).length > 0) {
+    refuse('renewal_price_marketing', 'Produktnamnet eller skälet till prisändringen innehåller marknadsföring. Beskedet får bara innehålla information.')
+  }
   const outcome = await deps.sendNotice({
     companyId: due.company_id, customerId: due.customer_id, contractId: due.contract_id, kind: due.kind, termEndOn: due.term_end_on,
     to, variables: ready.facts.variables, actorUserId: input.actorUserId,
@@ -305,7 +309,7 @@ export async function registerContractNoticeSentByPost(input: {
   const contract = source as ContractNoticeSourceWithHistory
   const notice = contract.notices.find((candidate) => candidate.kind === kind)
   if (notice?.status === 'sent') refuse('already_sent', 'Beskedet är redan registrerat som skickat.')
-  const dueBy = notice?.due_by ?? (kind === 'binding_end_notice' ? addCalendarDays(contract.term_end_on, -60)
+  const dueBy = notice?.due_by ?? (kind === 'binding_end_notice' ? renewalNoticeLastDay(contract.term_end_on)
     : kind === 'renewal_confirmation' ? addCalendarDays(contract.term_end_on, 30) : addCalendarDays(contract.term_end_on, -1))
   // Only a price the customer was told may be billed, and a sent row is never changed again: staff
   // must say whether the letter stated the locked price. A letter posted before the lock cannot have.
@@ -325,7 +329,7 @@ export async function registerContractNoticeSentByPost(input: {
     details: {
       posted_on: postedOn, reasons: [], ...statedRenewalPrice(renewalPrice),
       ...(kind === 'binding_end_notice'
-        ? { posted_outside_window: postedOn < addCalendarDays(contract.term_end_on, -90) || postedOn > addCalendarDays(contract.term_end_on, -60) }
+        ? { posted_outside_window: postedOn < renewalNoticeFirstDay(contract.term_end_on) || postedOn > renewalNoticeLastDay(contract.term_end_on) }
         : {}),
     },
   })

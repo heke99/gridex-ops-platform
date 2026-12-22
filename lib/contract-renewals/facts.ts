@@ -28,6 +28,7 @@ import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { contractNoticePeriod, noticePeriodLabel } from '@/lib/customer-contracts/contractTerm'
 import { frozenPriceLines } from '@/lib/customer-contracts/customerPriceText'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
+import { customerPriceLine, customerVatSentence, followOnPriceVatStated, noticeCustomerKind, type NoticePriceVat } from './priceVat'
 import type { LockedRenewalPrice } from './renewalPrice'
 import type { ContractNoticeKind, ContractNoticeSource, NoticeCompanyContact } from './types'
 
@@ -42,6 +43,13 @@ export type NoticeFactsReason =
   | 'price_unknown'
   | 'notice_period_unknown'
   | 'renewal_price_unresolved'
+  | 'price_change_reason_missing'
+  | 'vat_rate_unknown'
+  | 'customer_type_unknown'
+  | 'follow_on_price_vat_unclear'
+  | 'company_phone_missing'
+  | 'company_website_missing'
+  | 'supply_start_unknown'
 
 export type NoticeFacts = {
   termEndOn: string
@@ -142,11 +150,11 @@ export function currentPriceLines(row: ContractNoticeSource): string[] {
   return Object.values(columns).some((value) => value !== null) ? frozenPriceLines(columns) : []
 }
 
-function vatText(row: ContractNoticeSource): string {
-  const rate = numeric(row.vat_rate)
-  if (rate === null || rate < 0 || rate > 1) return 'Priserna anges exklusive moms.'
-  const percent = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 }).format(rate * 100)
-  return `Priserna anges exklusive moms. Moms (${percent} %) tillkommer.`
+/** The VAT rate as a fraction (stored as 0.25 or 25), from the frozen price first; null when unknown. */
+function vatRate(row: ContractNoticeSource): number | null {
+  const stored = numeric(object(row.price_snapshot_json)?.vat_rate) ?? numeric(row.vat_rate)
+  const rate = stored !== null && stored > 1 ? stored / 100 : stored
+  return rate !== null && rate >= 0 && rate <= 1 ? rate : null
 }
 
 /** The customer-facing contact line: only the channels the company has (no phone without one). */
@@ -200,6 +208,19 @@ export function buildContractNoticeFacts(input: {
     reasons.add('renewal_term_conflict')
   }
 
+  // The amounts as this customer type reads them; a private price needs the VAT rate.
+  const customerKind = noticeCustomerKind(row.customer_type)
+  if (!customerKind) reasons.add('customer_type_unknown')
+  const vat: NoticePriceVat | null = customerKind ? { customer: customerKind, rate: vatRate(row) } : null
+  const priced = (lines: string[]): string | null => {
+    if (!vat) return null
+    if (vat.customer === 'private' && vat.rate === null) {
+      reasons.add('vat_rate_unknown')
+      return null
+    }
+    return `${lines.map((line) => customerPriceLine(line, vat)).join('; ')}. ${customerVatSentence(vat)}`
+  }
+
   // What follows: the same terms (renewing, variable price), the price locked for the binding end
   // (renewing, fixed price) or the company's follow-on product (fixed term).
   const priceModel: NoticeFacts['priceModel'] = fixedTerm ? 'follow_on' : fixedPrice ? 'renewal_price' : 'same_terms'
@@ -211,7 +232,16 @@ export function buildContractNoticeFacts(input: {
   let noticeLabel: string | null = null
   if (priceModel === 'renewal_price') {
     if (!renewalPrice) reasons.add('renewal_price_unresolved')
-    else priceAfterTerm = `${renewalPrice.priceText}. ${vatText(row)}`
+    else {
+      const vatLabel = customerKind === 'private' ? 'inkl. moms' : 'exkl. moms'
+      const text = priced(renewalPrice.priceLines.map((line, index) => renewalPrice.spotPriceArea && index === 0 ? `${line} ${vatLabel}` : line))
+      // The notice of a new price states why (ellagen 9 kap. 18 b §); the confirmation repeats only the price.
+      if (!afterEnd && !renewalPrice.changeReason) reasons.add('price_change_reason_missing')
+      if (text) {
+        priceAfterTerm = `${renewalPrice.productLabel}: ${text}` +
+          (afterEnd || !renewalPrice.changeReason ? '' : ` Skäl till prisändringen: ${renewalPrice.changeReason}`)
+      }
+    }
     // The contract runs on with its own notice period; the follow-on setting only when it has none.
     const period = contractNoticePeriod({ noticeDays: row.notice_days, noticeMonths: row.notice_months })
     if (period) noticeLabel = noticePeriodLabel(period)
@@ -220,15 +250,26 @@ export function buildContractNoticeFacts(input: {
   } else if (priceModel === 'same_terms') {
     const lines = currentPriceLines(row)
     if (lines.length === 0) reasons.add('price_unknown')
-    else priceAfterTerm = `Samma prisvillkor som i dag: ${lines.join('; ')}. ${vatText(row)}`
+    else {
+      const text = priced(lines)
+      if (text) priceAfterTerm = `Samma prisvillkor som i dag: ${text}`
+    }
     const period = contractNoticePeriod({ noticeDays: row.notice_days, noticeMonths: row.notice_months })
     if (!period) reasons.add('notice_period_unknown')
     else noticeLabel = noticePeriodLabel(period)
   } else {
     if (!followOnProduct || !followOnPrice) reasons.add('follow_on_terms_unknown')
+    else if (customerKind && !followOnPriceVatStated(followOnPrice, customerKind)) reasons.add('follow_on_price_vat_unclear')
     else priceAfterTerm = `${followOnProduct}: ${followOnPrice}`
     if (row.follow_on_notice_months === null || row.follow_on_notice_months === undefined) reasons.add('notice_period_unknown')
     else noticeLabel = monthsLabel(row.follow_on_notice_months)
+  }
+  // The contract summary (EIFS 2024:2 3 kap. 8 §) names the supplier's phone and website and the delivery start.
+  const withSummary = kind !== 'term_end_reminder' && kind !== 'fixed_term_end_notice'
+  if (withSummary) {
+    if (!contact.phone) reasons.add('company_phone_missing')
+    if (!contact.url) reasons.add('company_website_missing')
+    if (!row.supply_start_on) reasons.add('supply_start_unknown')
   }
   if (reasons.size > 0 || !customerName || !contractNumber || !typeLabel || !priceAfterTerm || !noticeLabel) {
     return { ok: false, reasons: [...reasons] }
@@ -250,13 +291,14 @@ export function buildContractNoticeFacts(input: {
     termEndText = `ditt tidsbestämda elavtal ${reference} gäller till och med ${termEndDate}.`
   } else if (priceModel === 'renewal_price') {
     const product = (renewalPrice as LockedRenewalPrice).productLabel
-    contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ett nytt fast pris.`
+    const variableAfter = (renewalPrice as LockedRenewalPrice).kind === 'variable_monthly'
+    contractForm = `${typeLabel} med ${bindingMonths} månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ${variableAfter ? 'rörligt månadspris' : 'ett nytt fast pris'}.`
     bindingText = afterEnd
       ? `${bindingMonths} månader. Bindningstiden löpte ut ${lastDayText}; avtalet har ingen ny bindningstid.`
       : `${bindingMonths} månader. Bindningstiden löper ut ${lastDayText}.`
     afterTermText = afterEnd
       ? `Avtalet gäller nu tills vidare som ${product} med det nya priset, utan ny bindningstid.`
-      : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset nedan, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden.`
+      : `Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med ${termEndDate} som ${product} med det nya priset i det här beskedet, utan ny bindningstid. Det tidigare fasta priset gäller inte efter bindningstiden. Övriga avtalsvillkor ändras inte.`
     noticePeriodText = afterEnd
       ? `${noticeLabel}. Du kan säga upp avtalet när som helst; det upphör när uppsägningstiden har gått.`
       : `${noticeLabel}. Säger du upp avtalet upphör det när uppsägningstiden har gått, tidigast när bindningstiden löper ut.`
@@ -290,19 +332,30 @@ export function buildContractNoticeFacts(input: {
       ? `Avtalet har fast pris. Säger du upp det före ${termEndDate} kan en brytavgift tas ut enligt avtalsvillkoren; därefter tas ingen brytavgift ut.`
       : 'Avtalet har inget fast pris, så ingen brytavgift tas ut när du säger upp det.'
   const terminationText = [
+    priceModel === 'renewal_price' && !afterEnd ? 'Du har rätt att säga upp avtalet om du inte vill ha det nya priset.' : null,
     'Vill du inte fortsätta med avtalet kan du säga upp det eller välja ett annat elavtal, hos oss eller hos en annan elleverantör.',
     `Säg upp avtalet genom att kontakta oss: ${contactText}.`,
     portal ? `Dina avtal finns i kundportalen: ${portal}.` : null,
     'Det är kostnadsfritt för konsumenter och små företag att byta elleverantör.',
     breakFee,
   ].filter(Boolean).join(' ')
+  // The summary, one item per line (EIFS 2024:2 3 kap. 8 §). Kinds without it keep the short form.
+  const runsOn = fixedTerm
+    ? `Vad som händer sedan: ${afterTermText}`
+    : afterEnd ? `Förlängning: avtalet gäller tills vidare sedan ${termEndDate}, utan ny bindningstid.`
+      : `Förlängning: säger du inte upp avtalet fortsätter det tills vidare från och med ${termEndDate}, utan ny bindningstid.`
   const termsSummary = [
+    `Elleverantör: ${[contact.companyName, contact.phone ? `telefon ${contact.phone}` : null, contact.url ? `webbplats ${contact.url}` : null].filter(Boolean).join(', ')}.`,
     `Elavtal: ${reference}.`,
-    contractForm,
+    row.supply_start_on ? `Leveransstart: ${row.supply_started ? 'leveransen började' : 'leveransen är planerad att börja'} ${swedishLongDate(row.supply_start_on)}.` : null,
+    `Avtalstid: ${contractForm}`,
+    runsOn,
     `Uppsägningstid: ${noticeLabel}.`,
+    `Kostnad vid uppsägning: ${breakFee}`,
     `Pris ${fixedTerm ? 'efter avtalets slut' : afterEnd ? 'från och med ' + termEndDate : 'efter bindningstiden'}: ${priceAfterTerm}`,
+    contact.url ? `Information om våra priser: ${contact.url} och vår kundtjänst.` : null,
     portal ? `Avtalet och villkoren finns i kundportalen: ${portal}.` : null,
-  ].filter(Boolean).join(' ')
+  ].filter(Boolean).join('\n')
 
   const variables: Record<string, string> = {
     customer_name: customerName,

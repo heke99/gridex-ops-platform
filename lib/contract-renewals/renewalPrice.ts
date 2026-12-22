@@ -9,15 +9,23 @@
 //   lockOn      = E - L       the default applies (or the decision is blocked), the price is locked
 //                             and the successor price version is written; the customer notice of
 //                             the same run states the locked price.
-//   lastChoiceOn = E - 60     the last day a price may be locked: the customer notice (12 kap. 11 §)
-//                             must be sent that day at the latest, with the price. After it, or when
-//                             the notice was sent without exactly this price, the decision is blocked
-//                             and no price changes (what then applies is an open owner question).
+//   lastChoiceOn              the last day a price may be locked: the customer notice must be sent
+//                             that day at the latest, with the price (the earlier of two calendar
+//                             months and 60 days before E, lib/contract-renewals/noticeDeadline.ts).
+//                             After it, or when the notice was sent without exactly this price, the
+//                             decision is blocked and no new price applies.
+// F2 (owner decision 2026-12-22): the company may also choose the variable monthly price, when the
+// contract the customer signed says so (renewalPermission.ts); never an hourly or quarterly price.
+// From E, a customer who was not told in time keeps the old price if the signed text says so.
 // The customer notice is never sent with an unknown price: without a locked decision a renewing
 // fixed-price contract's notice facts carry 'renewal_price_unresolved' (lib/contract-renewals/facts.ts).
 
+import { RENEWAL_NOTICE_RULE } from './noticeDeadline'
+
 export type RenewalPriceStatus = 'awaiting_company' | 'decided' | 'locked' | 'blocked' | 'cancelled'
-export type RenewalPriceChoice = 'new_prices' | 'area_product'
+export type RenewalPriceChoice = 'new_prices' | 'area_product' | 'variable_monthly'
+/** What the company's default gives a contract without its own choice. */
+export type RenewalDefaultKind = 'fixed' | 'variable_monthly'
 export type RenewalPriceDecidedBy = 'company' | 'default_settings' | 'default_area_product'
 export type RenewalPriceBlockedReason =
   | 'no_default_price'
@@ -27,6 +35,11 @@ export type RenewalPriceBlockedReason =
   | 'notice_deadline_passed'
   | 'invoiced_after_effective_date'
   | 'price_version_after_effective_date_exists'
+  | 'price_change_reason_missing'
+  | 'variable_not_in_contract'
+  | 'no_default_variable_product'
+  | 'variable_product_ambiguous'
+  | 'variable_product_unsupported'
 
 type Numeric = number | string | null
 
@@ -59,7 +72,14 @@ export type RenewalPriceDecision = {
   reminder_task_id?: string | null
   successor_snapshot_id: string | null
   locked_on: string | null
-  /** The customer notice was sent at least 60 days before the binding end with exactly this price. */
+  /** The reason for the new price as the company stated it; the notice prints it. */
+  price_change_reason?: string | null
+  /** variable_monthly: the markup and the product's price parts as published when chosen. */
+  spot_markup_ore_per_kwh?: Numeric
+  variable_terms?: { price_components?: unknown } | null
+  /** The price version that lets the old price continue (the customer was not told in time). */
+  continued_snapshot_id?: string | null
+  /** The customer notice was sent in time before the binding end with exactly this price. */
   notice_stated?: boolean
 }
 
@@ -92,7 +112,14 @@ export type RenewalPriceWorkRow = {
   blocked_reason: RenewalPriceBlockedReason | null
   locked_on: string | null
   successor_snapshot_id: string | null
-  /** The last day a price may be locked (60 days before the binding end). */
+  price_change_reason?: string | null
+  spot_markup_ore_per_kwh?: Numeric
+  variable_terms?: { price_components?: unknown } | null
+  continued_snapshot_id?: string | null
+  /** The signed contract text allows the variable monthly price after the binding. */
+  variable_allowed?: boolean
+  default_kind?: RenewalDefaultKind
+  /** The last day a price may be locked (noticeDeadline.ts). */
   last_choice_on: string
   notice_status: string | null
   notice_sent_on: string | null
@@ -127,24 +154,64 @@ function numeric(value: Numeric | undefined): number | null {
 const ORE = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 0, maximumFractionDigits: 4 })
 const SEK = new Intl.NumberFormat('sv-SE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 
-/** The locked price as the customer notice prints it (exkl. moms), or null when it is not locked. */
+/** The locked price for the customer notice (amounts exkl. moms), or null when it is not locked. */
 export type LockedRenewalPrice = {
+  kind: 'fixed' | 'variable_monthly'
   productLabel: string
-  fixedPriceOrePerKwh: number
+  fixedPriceOrePerKwh: number | null
+  spotMarkupOrePerKwh: number | null
   monthlyFeeSek: number | null
+  /** One line per price; the notice adds the VAT of the customer type (priceVat.ts). */
+  priceLines: string[]
+  /** The price area of the average spot price; null for a fixed price. */
+  spotPriceArea: string | null
   priceText: string
+  changeReason: string | null
+}
+
+const VARIABLE_UNITS: Record<string, string> = { ore_per_kwh: 'öre/kWh', sek_per_kwh: 'kr/kWh', sek_month: 'kr/mån', sek_invoice: 'kr/faktura' }
+
+/** The published product's price parts as lines; null when one cannot be read (never a partial price). */
+function variablePriceLines(terms: RenewalPriceDecision['variable_terms']): string[] | null {
+  const components = terms?.price_components
+  if (!Array.isArray(components)) return null
+  const lines: string[] = []
+  for (const raw of components as Array<Record<string, unknown> | null>) {
+    const amount = typeof raw?.amount === 'number' && Number.isFinite(raw.amount) ? raw.amount : null
+    const unit = VARIABLE_UNITS[String(raw?.unit)]
+    const name = typeof raw?.name === 'string' ? raw.name.trim() : ''
+    if (amount === null || !unit || !name) return null
+    if (amount === 0) continue
+    lines.push(`${name}: ${(unit === 'kr/mån' ? SEK : ORE).format(amount)} ${unit}${raw?.vat_applicable === false ? ' momsfri' : ''}`)
+  }
+  return lines
 }
 
 export function lockedRenewalPrice(decision: Pick<RenewalPriceDecision, 'status' | 'fixed_price_ore_per_kwh' | 'monthly_fee_sek' |
-  'product_name' | 'choice'> | null | undefined): LockedRenewalPrice | null {
+  'product_name' | 'choice'> & Partial<Pick<RenewalPriceDecision, 'price_change_reason' | 'spot_markup_ore_per_kwh' | 'variable_terms' | 'price_area'>> |
+  null | undefined): LockedRenewalPrice | null {
   if (!decision || decision.status !== 'locked') return null
+  const changeReason = text(decision.price_change_reason)
+  if (decision.choice === 'variable_monthly') {
+    const markup = numeric(decision.spot_markup_ore_per_kwh)
+    const lines = variablePriceLines(decision.variable_terms)
+    const area = text(decision.price_area)
+    const productLabel = text(decision.product_name)
+    if (markup === null || !lines || !area || !productLabel) return null
+    const monthlyFee = numeric(decision.monthly_fee_sek)
+    const priceLines = [`månadens medelspotpris för elområde ${area}`, ...lines]
+    return { kind: 'variable_monthly', productLabel, fixedPriceOrePerKwh: null, spotMarkupOrePerKwh: markup,
+      monthlyFeeSek: monthlyFee !== null && monthlyFee > 0 ? monthlyFee : null, priceLines, spotPriceArea: area,
+      priceText: `${productLabel}: ${priceLines.join('; ')}`, changeReason }
+  }
   const price = numeric(decision.fixed_price_ore_per_kwh)
   if (price === null || price <= 0) return null
   const fee = numeric(decision.monthly_fee_sek)
   const productLabel = decision.choice === 'area_product' && decision.product_name?.trim() ? decision.product_name.trim() : 'Fast elpris'
   const parts = [`fast elpris ${ORE.format(price)} öre/kWh`]
   if (fee !== null && fee > 0) parts.push(`månadsavgift ${SEK.format(fee)} kr/mån`)
-  return { productLabel, fixedPriceOrePerKwh: price, monthlyFeeSek: fee !== null && fee > 0 ? fee : null, priceText: `${productLabel}: ${parts.join('; ')}` }
+  return { kind: 'fixed', productLabel, fixedPriceOrePerKwh: price, spotMarkupOrePerKwh: null, monthlyFeeSek: fee !== null && fee > 0 ? fee : null,
+    priceLines: parts, spotPriceArea: null, priceText: `${productLabel}: ${parts.join('; ')}`, changeReason }
 }
 
 /** A renewing fixed-price contract's notice states the price locked for its binding end. */
@@ -153,8 +220,14 @@ export function usesRenewalPrice(row: { source: string; contract_type: string | 
 }
 
 /** A sent notice's record of the price it stated; the database compares it with the locked price. */
-export function statedRenewalPrice(price: LockedRenewalPrice | null): { renewal_price?: { fixed_price_ore_per_kwh: number; monthly_fee_sek: number } } {
-  return price ? { renewal_price: { fixed_price_ore_per_kwh: price.fixedPriceOrePerKwh, monthly_fee_sek: price.monthlyFeeSek ?? 0 } } : {}
+export function statedRenewalPrice(price: LockedRenewalPrice | null): {
+  renewal_price?: ({ fixed_price_ore_per_kwh: number } | { spot_markup_ore_per_kwh: number }) & { monthly_fee_sek: number }
+  price_change_reason?: string | null
+} {
+  if (!price) return {}
+  const stated = price.kind === 'variable_monthly' ? { spot_markup_ore_per_kwh: price.spotMarkupOrePerKwh as number }
+    : { fixed_price_ore_per_kwh: price.fixedPriceOrePerKwh as number }
+  return { renewal_price: { ...stated, monthly_fee_sek: price.monthlyFeeSek ?? 0 }, price_change_reason: price.changeReason }
 }
 
 /**
@@ -178,9 +251,14 @@ export const RENEWAL_PRICE_BLOCKED_LABELS: Record<RenewalPriceBlockedReason, str
   area_product_ambiguous: 'bolaget har flera fastprisprodukter för elområdet och ingen är vald som standard',
   price_area_unknown: 'avtalets elområde är okänt',
   notice_sent_without_price: 'kunden har redan fått beskedet inför bindningstidens slut utan det här priset, så priset får inte ändras',
-  notice_deadline_passed: 'sista dagen för att meddela kunden ett nytt pris (60 dagar före bindningstidens slut) har passerat, så priset får inte ändras',
+  notice_deadline_passed: `sista dagen för att meddela kunden ett nytt pris (${RENEWAL_NOTICE_RULE}) har passerat, så priset får inte ändras`,
   invoiced_after_effective_date: 'perioden efter bindningstidens slut är redan fakturerad',
   price_version_after_effective_date_exists: 'det finns redan en prisversion från bindningstidens slut',
+  price_change_reason_missing: 'skälet till det nya priset saknas (ägaren anger det i standardvalet, eller välj pris för avtalet och ange skälet)',
+  variable_not_in_contract: 'standardvalet är rörligt månadspris, men avtalet kunden signerade säger inte att priset kan bli rörligt efter bindningstiden',
+  no_default_variable_product: 'bolaget har ingen aktiv, publicerad produkt med rörligt månadspris för elområdet',
+  variable_product_ambiguous: 'bolaget har flera produkter med rörligt månadspris för elområdet och ingen är vald som standard',
+  variable_product_unsupported: 'produkten med rörligt månadspris har en prisdel som inte kan följa med automatiskt (till exempel rabatt, procentavgift eller obligatoriskt tillägg)',
 }
 
 export const RENEWAL_PRICE_STATUS_LABELS: Record<RenewalPriceStatus, string> = {
@@ -193,7 +271,7 @@ export const RENEWAL_PRICE_STATUS_LABELS: Record<RenewalPriceStatus, string> = {
 
 export const RENEWAL_PRICE_DECIDED_BY_LABELS: Record<RenewalPriceDecidedBy, string> = {
   company: 'Bolagets val',
-  default_settings: 'Standard: bolagets valda förnyelseprodukt',
+  default_settings: 'Standard: bolagets inställning',
   default_area_product: 'Standard: bolagets fastprisprodukt för elområdet',
 }
 
@@ -206,6 +284,11 @@ export const RENEWAL_PRICE_DECIDED_BY_LABELS: Record<RenewalPriceDecidedBy, stri
 // billing price-timeline check compares the ids of every loaded row).
 
 export const RENEWAL_PRICE_SNAPSHOT_SOURCE = 'contract_renewal_price_v1'
+// F2: the version that keeps the old price from E when the customer was not told in time
+// (gridex_continue_contract_old_price_v1; written only when the signed text says so). It replaces a
+// renewal successor of the same end. valid_from is E, or E - 1 when the successor already has E (one
+// version per contract and day); effective_on in snapshot_json is always E.
+export const OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE = 'contract_old_price_continued_v1'
 
 type SnapshotLike = Record<string, unknown>
 
@@ -225,33 +308,62 @@ function isRenewalSuccessor(snapshot: SnapshotLike): boolean {
     /^\d{4}-\d{2}-\d{2}$/.test(text(snapshot.valid_from) ?? '') && text(json.renewal_decision_id) !== null
 }
 
+/** The day a continued old price takes over, or null when the row is not one. */
+function continuedFrom(snapshot: SnapshotLike): string | null {
+  if (snapshot.source !== OLD_PRICE_CONTINUED_SNAPSHOT_SOURCE || snapshot.valid_to != null) return null
+  const json = snapshot.snapshot_json && typeof snapshot.snapshot_json === 'object' ? snapshot.snapshot_json as SnapshotLike : {}
+  const from = text(json.effective_on)
+  const validFrom = text(snapshot.valid_from)
+  return text(json.renewal_decision_id) !== null && from && /^\d{4}-\d{2}-\d{2}$/.test(from) &&
+    (validFrom === from || validFrom === previousDay(from)) ? from : null
+}
+
 /**
  * The price versions as billing applies them to a segment that starts on firstDate: when exactly
  * one renewal successor is loaded, every earlier version ends the day before the successor's
  * first day, and a version that then ends before the segment is left out. Anything else (no
  * successor, or more than one) is returned unchanged, so the engine's own checks decide.
+ * A continued old price takes the successor's place from its effective day. Loaded with valid_from
+ * the day before, without that day's successor, the segment ends before the binding end: it is
+ * then left out and the earlier version prices the whole segment.
  */
 export function renewalEffectivePriceVersions<T extends SnapshotLike>(snapshots: readonly T[], firstDate: string): T[] {
   const successors = snapshots.filter(isRenewalSuccessor)
+  const continued = snapshots.filter((snapshot) => continuedFrom(snapshot) !== null)
+  if (continued.length === 1 && successors.length <= 1) {
+    const from = continuedFrom(continued[0]) as string
+    const others = snapshots.filter((snapshot) => snapshot !== continued[0] && snapshot !== successors[0])
+    if (successors.length === 1 && successors[0].valid_from !== from) return [...snapshots]
+    if (successors.length === 0 && continued[0].valid_from !== from) return others
+    return endedBy(others, { ...continued[0], valid_from: from }, from, firstDate)
+  }
   if (successors.length !== 1) return [...snapshots]
   const from = text(successors[0].valid_from) as string
+  return endedBy(snapshots.filter((snapshot) => snapshot !== successors[0]), successors[0], from, firstDate)
+}
+
+/** The other versions, ended the day before `from`, with the successor in its place by date. */
+function endedBy<T extends SnapshotLike>(others: readonly T[], successor: T, from: string, firstDate: string): T[] {
   const lastEarlierDay = previousDay(from)
-  const result: T[] = []
-  for (const snapshot of snapshots) {
+  const earlier: T[] = []
+  const later: T[] = []
+  for (const snapshot of others) {
     const validFrom = text(snapshot.valid_from)
-    if (snapshot === successors[0] || !validFrom || validFrom >= from) {
-      result.push(snapshot)
+    if (!validFrom || validFrom >= from) {
+      later.push(snapshot)
       continue
     }
     const validTo = text(snapshot.valid_to)
     const end = validTo === null || validTo > lastEarlierDay ? lastEarlierDay : validTo
     if (end < firstDate) continue
-    result.push(end === validTo ? snapshot : { ...snapshot, valid_to: end })
+    earlier.push(end === validTo ? snapshot : { ...snapshot, valid_to: end })
   }
-  return result
+  return [...earlier, successor, ...later]
 }
 
-/** True when the list holds exactly one renewal successor (the engine may then split at it). */
+/** True when the list holds exactly one renewal successor or continued old price (the engine may then split at it). */
 export function hasRenewalSuccessor(snapshots: readonly SnapshotLike[]): boolean {
-  return snapshots.filter(isRenewalSuccessor).length === 1
+  const continued = snapshots.filter((snapshot) => continuedFrom(snapshot) !== null).length
+  const successors = snapshots.filter(isRenewalSuccessor).length
+  return continued === 1 ? successors <= 1 : continued === 0 && successors === 1
 }

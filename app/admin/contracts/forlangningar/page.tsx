@@ -4,6 +4,7 @@ import { requireAdminPageKeyAccess, requireCompanyScopedAdminAccess } from '@/li
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { isContractRenewalSettingsOwner, readContractRenewalSettings } from '@/lib/contract-renewals/db'
 import { swedishLongDate } from '@/lib/contract-renewals/facts'
+import { requirePageCompany } from '@/lib/contract-renewals/pageCompany'
 import {
   CONTRACT_NOTICE_KIND_LABELS,
   CONTRACT_NOTICE_STATUS_LABELS,
@@ -14,7 +15,6 @@ import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { companySenderVerified } from '@/lib/contract-renewals/send'
 import { noticeReasonText } from '@/lib/contract-renewals/verdict'
 import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
-import { isUuid } from '@/lib/validation/uuid'
 import {
   registerNoticeSentByPostAction,
   sendContractNoticeNowAction,
@@ -139,7 +139,7 @@ function RowActions({ row, companyId, today }: { row: ContractRenewalOverview; c
               <label className="block">Angav brevet det låsta priset efter bindningstiden? (gäller informationen inför bindningstidens slut)
                 <select name="price_stated" defaultValue="" className={input}>
                   <option value="">Välj</option>
-                  <option value="yes">Ja, exakt det låsta priset och månadsavgiften</option>
+                  <option value="yes">Ja, exakt det låsta priset, skälet till prisändringen och rätten att säga upp</option>
                   <option value="no">Nej (det nya priset kan då inte faktureras)</option>
                 </select>
               </label>
@@ -155,7 +155,7 @@ function RowActions({ row, companyId, today }: { row: ContractRenewalOverview; c
 export default async function ContractRenewalsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams
   const access = await requireAdminPageKeyAccess('contracts.catalog')
-  const companyId = typeof params.company === 'string' && isUuid(params.company) ? params.company : access.companyId
+  const companyId = requirePageCompany(params.company, access)
   if (companyId) await requireCompanyScopedAdminAccess(companyId)
   const view: View = params.view === 'all' || params.view === 'sent' ? params.view : 'attention'
   const horizon = HORIZONS.includes(Number(params.horizon)) ? Number(params.horizon) : 120
@@ -186,7 +186,7 @@ export default async function ContractRenewalsPage({ searchParams }: { searchPar
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Förlängningar och avtalsslut" subtitle="Avtal vars bindningstid eller avtalstid löper ut. Kunden informeras 60–90 dagar före slutet om slutdatum, vad som händer sedan och hur avtalet sägs upp, utan marknadsföring." />
+      <AdminHeader title="Förlängningar och avtalsslut" subtitle="Avtal vars bindningstid eller avtalstid löper ut. Kunden informeras tidigast 90 dagar före slutet, och senast två månader och minst 60 dagar före när avtalet fortsätter, om slutdatum, vad som händer sedan och hur avtalet sägs upp, utan marknadsföring." />
       {message}
       {!senderVerified && (
         <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -218,7 +218,7 @@ export default async function ContractRenewalsPage({ searchParams }: { searchPar
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-300 text-xs uppercase text-slate-600">
-              <tr><th className="p-2">Kund och avtal</th><th className="p-2">Slut</th><th className="p-2">Information 60–90 dagar före</th><th className="p-2">Utskick</th></tr>
+              <tr><th className="p-2">Kund och avtal</th><th className="p-2">Slut</th><th className="p-2">Information före slutet</th><th className="p-2">Utskick</th></tr>
             </thead>
             <tbody>
               {visible.map((row) => (
@@ -277,8 +277,8 @@ export default async function ContractRenewalsPage({ searchParams }: { searchPar
               <input name="follow_on_product_name" maxLength={120} defaultValue={settings.followOnProductName ?? ''} className={input} placeholder="Till exempel Rörligt månadspris" /></label>
             <label className="text-sm">Uppsägningstid för produkten (månader, 0–12)
               <input type="number" min={0} max={12} name="follow_on_notice_months" defaultValue={settings.followOnNoticeMonths ?? ''} className={input} /></label>
-            <label className="text-sm sm:col-span-2">Pris eller prisreferens (visas för kunden)
-              <input name="follow_on_price_reference" maxLength={300} defaultValue={settings.followOnPriceReference ?? ''} className={input} placeholder="Till exempel spotpris + påslag och månadsavgift enligt prislistan" /></label>
+            <label className="text-sm sm:col-span-2">Pris eller prisreferens (visas för kunden). Skriv belopp inklusive moms med orden ”inkl. moms”, annars skickas inga besked till privatkunder.
+              <input name="follow_on_price_reference" maxLength={300} defaultValue={settings.followOnPriceReference ?? ''} className={input} placeholder="Till exempel månadens spotpris + 7,5 öre/kWh och 49 kr/mån inkl. moms" /></label>
             <label className="text-sm sm:col-span-2">Kort beskrivning (valfri, utan marknadsföring)
               <textarea name="follow_on_description" maxLength={500} defaultValue={settings.followOnDescription ?? ''} className={input} /></label>
             <div className="sm:col-span-2"><button type="submit" className={button}>Spara inställningar</button></div>

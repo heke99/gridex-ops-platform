@@ -177,7 +177,7 @@ async function createDb(options: { timestamptz: boolean }): Promise<PGlite> {
   return pg
 }
 
-beforeAll(async () => { db = await createDb({ timestamptz: false }) })
+beforeAll(async () => { db = await createDb({ timestamptz: false }) }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
   await db.exec(`delete from public.contract_renewal_notices; delete from public.company_contract_renewal_settings;

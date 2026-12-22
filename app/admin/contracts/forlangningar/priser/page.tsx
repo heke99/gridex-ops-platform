@@ -4,6 +4,8 @@ import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentati
 import { requireAdminPageKeyAccess, requireCompanyScopedAdminAccess } from '@/lib/admin/guards'
 import { isContractRenewalSettingsOwner } from '@/lib/contract-renewals/db'
 import { swedishLongDate } from '@/lib/contract-renewals/facts'
+import { RENEWAL_NOTICE_RULE } from '@/lib/contract-renewals/noticeDeadline'
+import { requirePageCompany } from '@/lib/contract-renewals/pageCompany'
 import {
   lockedRenewalPrice,
   RENEWAL_PRICE_BLOCKED_LABELS,
@@ -11,18 +13,18 @@ import {
   RENEWAL_PRICE_STATUS_LABELS,
   type RenewalPriceWorkRow,
 } from '@/lib/contract-renewals/renewalPrice'
-import { listFixedPriceProducts, listRenewalPriceWork, readRenewalPriceSettings, type FixedPriceProduct } from '@/lib/contract-renewals/renewalPriceDb'
+import { listRenewalPriceWork, listRenewalProducts, readRenewalPriceSettings, type FixedPriceProduct } from '@/lib/contract-renewals/renewalPriceDb'
 import { lastBindingDay } from '@/lib/customer-contracts/contractDocumentTerms'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
-import { isUuid } from '@/lib/validation/uuid'
 import { chooseRenewalPriceAction, updateRenewalPriceSettingsAction } from './actions'
 
 // QB23 renewal pricing (owner decision 2026-12-20): an expired fixed price must not continue.
 // Before a renewing fixed-price contract's binding ends the company chooses (a) new prices or
-// (b) its fixed-price product for the contract's elområde. Without a choice the default applies
-// on the lock day; without a default the contract is blocked and billing after the binding end
-// is held. The customer notice states the locked price and must be sent 60 days before the
-// binding end at the latest: after that day no price can be chosen or locked.
+// (b) its fixed-price product for the contract's elområde, or (c) the variable monthly price when
+// the contract the customer signed allows it (F2), always with the reason the customer reads.
+// Without a choice the default applies on the lock day. The customer notice states the locked
+// price and must be sent in time (noticeDeadline.ts): after that day no price can be chosen or
+// locked. Then the old price continues if the signed text says so; otherwise billing is held.
 
 export const dynamic = 'force-dynamic'
 
@@ -43,33 +45,53 @@ function statusText(row: RenewalPriceWorkRow, today: string): string {
   return row.decision_status === 'blocked' && row.blocked_reason && !choiceRefusal(row) ? `${label}: ${RENEWAL_PRICE_BLOCKED_LABELS[row.blocked_reason]}` : label
 }
 
+function withoutNoticeText(row: RenewalPriceWorkRow): string {
+  return `Det tidigare priset fortsätter från ${swedishLongDate(row.effective_on)} om avtalet kunden signerade säger det; annars hålls faktureringen för granskning.`
+}
+
+function continuedText(row: RenewalPriceWorkRow): string {
+  return `Kunden fick inte besked i tid. Det tidigare priset fortsätter därför från ${swedishLongDate(row.effective_on)}, enligt avtalet.`
+}
+
 /** Why no price can be chosen today, in plain Swedish; null when a choice is possible. */
 function choiceRefusal(row: RenewalPriceWorkRow): string | null {
   if (!row.notice_block || row.decision_status === 'locked' || row.decision_status === 'cancelled') return null
-  return `Det går inte att välja pris: ${RENEWAL_PRICE_BLOCKED_LABELS[row.notice_block]}. Faktureringen från ${swedishLongDate(row.effective_on)} hålls för granskning.`
+  return `Det går inte att välja pris: ${RENEWAL_PRICE_BLOCKED_LABELS[row.notice_block]}. ${row.continued_snapshot_id ? continuedText(row) : withoutNoticeText(row)}`
 }
 
 /** What a locked price still waits for: the customer notice that states it. */
 function lockedNoticeText(row: RenewalPriceWorkRow, today: string): string | null {
   if (row.decision_status !== 'locked') return null
+  if (row.continued_snapshot_id) return continuedText(row)
   if (row.notice_stated) return `Kunden har fått besked om priset${row.notice_sent_on ? ` ${swedishLongDate(row.notice_sent_on)}` : ''}.`
   return today <= row.last_choice_on && row.notice_status !== 'sent'
-    ? `Kunden har inte fått besked om priset ännu. Beskedet måste skickas senast ${swedishLongDate(row.last_choice_on)}, annars hålls faktureringen från ${swedishLongDate(row.effective_on)}.`
-    : `Kunden har inte fått besked om priset i tid (senast ${swedishLongDate(row.last_choice_on)}). Det nya priset faktureras inte; perioden från ${swedishLongDate(row.effective_on)} hålls för granskning.`
+    ? `Kunden har inte fått besked om priset ännu. Beskedet måste skickas senast ${swedishLongDate(row.last_choice_on)}, annars gäller det inte. ${withoutNoticeText(row)}`
+    : `Kunden har inte fått besked om priset i tid (senast ${swedishLongDate(row.last_choice_on)}). Det nya priset faktureras inte. ${withoutNoticeText(row)}`
 }
 
 function priceText(row: RenewalPriceWorkRow): string | null {
   if (!row.choice) return null
   const price = lockedRenewalPrice({ status: 'locked', choice: row.choice, product_name: row.product_name,
-    fixed_price_ore_per_kwh: row.fixed_price_ore_per_kwh, monthly_fee_sek: row.monthly_fee_sek })
+    fixed_price_ore_per_kwh: row.fixed_price_ore_per_kwh, monthly_fee_sek: row.monthly_fee_sek,
+    price_area: row.price_area, spot_markup_ore_per_kwh: row.spot_markup_ore_per_kwh, variable_terms: row.variable_terms })
   return price ? `${price.priceText} (exkl. moms)` : null
 }
 
-function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; companyId: string; products: FixedPriceProduct[] }) {
+/** The reason is the company's own words; nothing is filled in for it. */
+function ReasonField({ row }: { row: RenewalPriceWorkRow }) {
+  return (
+    <label className="block">Skäl till det nya priset (visas för kunden)
+      <textarea required name="price_change_reason" minLength={10} maxLength={500} defaultValue={row.price_change_reason ?? ''} className={input} /></label>
+  )
+}
+
+function ChoiceForm({ row, companyId, products, variableProducts }: {
+  row: RenewalPriceWorkRow; companyId: string; products: FixedPriceProduct[]; variableProducts: FixedPriceProduct[]
+}) {
   return (
     <details className="mt-2 text-sm">
       <summary className="cursor-pointer text-emerald-800">{row.choice ? 'Ändra val' : 'Välj pris'}</summary>
-      <div className="mt-2 grid gap-3 lg:grid-cols-2">
+      <div className="mt-2 grid gap-3 lg:grid-cols-3">
         <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
           <input type="hidden" name="company_id" value={companyId} />
           <input type="hidden" name="contract_id" value={row.contract_id} />
@@ -81,6 +103,7 @@ function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; co
           <label className="block">Månadsavgift, kr/mån exkl. moms (valfri)
             <input inputMode="decimal" name="monthly_fee_sek" className={input} /></label>
           <p className="text-slate-600">Lämnas fältet tomt blir månadsavgiften 0 kr från {swedishLongDate(row.effective_on)}.</p>
+          <ReasonField row={row} />
           <button type="submit" className={button}>Spara nya priser</button>
         </form>
         <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
@@ -97,8 +120,29 @@ function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; co
           </label>
           <p className="text-slate-600">Bolagets aktuella pris för elområdet {row.price_area ?? '(okänt)'} på {swedishLongDate(row.effective_on)} används.</p>
           <p className="font-medium text-amber-900">Produktens månadsavgift följer inte med: månadsavgiften blir 0 kr från {swedishLongDate(row.effective_on)}. Välj (a) om avtalet ska ha en månadsavgift.</p>
+          <ReasonField row={row} />
           <button type="submit" className={button}>Välj produkten</button>
         </form>
+        {row.variable_allowed ? (
+          <form action={chooseRenewalPriceAction} className="space-y-1 rounded border border-slate-200 p-2">
+            <input type="hidden" name="company_id" value={companyId} />
+            <input type="hidden" name="contract_id" value={row.contract_id} />
+            <input type="hidden" name="effective_on" value={row.effective_on} />
+            <input type="hidden" name="choice" value="variable_monthly" />
+            <p className="font-medium">(c) Rörligt månadspris i {row.price_area ?? 'elområdet'}</p>
+            <label className="block">Produkt
+              <select name="price_option_id" className={input} defaultValue="">
+                <option value="">Standard för elområdet</option>
+                {variableProducts.map((product) => <option key={product.id} value={product.id}>{product.name}{product.isDefault ? ' (standard)' : ''}</option>)}
+              </select>
+            </label>
+            <p className="text-slate-600">Månadens medelspotpris plus produktens publicerade påslag och avgifter från {swedishLongDate(row.effective_on)}. Kunden får ingen ny bindningstid eller startavgift.</p>
+            <ReasonField row={row} />
+            <button type="submit" className={button}>Välj rörligt månadspris</button>
+          </form>
+        ) : (
+          <p className="rounded border border-slate-200 p-2 text-slate-700">(c) Rörligt månadspris går inte att välja: avtalet kunden signerade säger inte att priset kan bli rörligt efter bindningstiden.</p>
+        )}
       </div>
     </details>
   )
@@ -107,7 +151,7 @@ function ChoiceForm({ row, companyId, products }: { row: RenewalPriceWorkRow; co
 export default async function ContractRenewalPricesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams
   const access = await requireAdminPageKeyAccess('contracts.catalog')
-  const companyId = typeof params.company === 'string' && isUuid(params.company) ? params.company : access.companyId
+  const companyId = requirePageCompany(params.company, access)
   if (companyId) await requireCompanyScopedAdminAccess(companyId)
   const today = currentStockholmCalendarDate()
   const message = params.message && (
@@ -123,18 +167,21 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
     )
   }
 
-  const [rows, products, settings, canChoose, isOwner] = await Promise.all([
+  const [rows, products, variableProducts, settings, canChoose, isOwner] = await Promise.all([
     listRenewalPriceWork({ today, limit: 500, companyId, includeSettled: true }),
-    listFixedPriceProducts(companyId),
+    listRenewalProducts(companyId, 'fixed'),
+    listRenewalProducts(companyId, 'variable_monthly'),
     readRenewalPriceSettings(companyId),
     canPresentCompanyOperationalAction(CHOICE_PERMISSION, companyId),
     isContractRenewalSettingsOwner(companyId, access.userId),
   ])
-  const defaultProduct = products.find((product) => product.id === settings.priceOptionId)
+  const variableDefault = settings.defaultKind === 'variable_monthly'
+  const defaultId = variableDefault ? settings.variableOptionId : settings.priceOptionId
+  const defaultProduct = (variableDefault ? variableProducts : products).find((product) => product.id === defaultId)
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Priser efter bindningstiden" subtitle="Ett fast pris får inte fortsätta efter bindningstiden. Välj nya priser eller bolagets fastprisprodukt för elområdet innan kunden informeras." />
+      <AdminHeader title="Priser efter bindningstiden" subtitle="Välj nytt fast pris eller, om avtalet tillåter det, rörligt månadspris innan kunden informeras. Kunden får priset, skälet och rätten att säga upp avtalet i ett eget besked." />
       {message}
       <p className="text-sm"><Link href={`/admin/contracts/forlangningar?company=${companyId}`} className="underline">Tillbaka till Förlängningar</Link></p>
 
@@ -163,10 +210,11 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
                       <div className="font-medium">{statusText(row, today)}</div>
                       {refusal && <div className="text-red-800">{refusal}</div>}
                       {price && <div>{row.decision_status === 'blocked' ? 'Gäller inte: ' : ''}{price}</div>}
+                      {row.price_change_reason && <div className="text-slate-700">Skäl till kunden: {row.price_change_reason}</div>}
                       {price && Number(row.monthly_fee_sek ?? 0) === 0 && <div className="text-amber-900">Månadsavgiften blir 0 kr.</div>}
                       {noticeText && <div className="text-slate-700">{noticeText}</div>}
                       {row.decided_by && <div className="text-slate-600">{RENEWAL_PRICE_DECIDED_BY_LABELS[row.decided_by]}</div>}
-                      {editable && <ChoiceForm row={row} companyId={companyId} products={products} />}
+                      {editable && <ChoiceForm row={row} companyId={companyId} products={products} variableProducts={variableProducts} />}
                     </td>
                   </tr>
                 )
@@ -178,21 +226,39 @@ export default async function ContractRenewalPricesPage({ searchParams }: { sear
 
       <section id="standard" className="space-y-3 rounded border border-slate-200 p-4">
         <h2 className="text-lg font-semibold">Standard om bolaget inte väljer</h2>
-        <p className="text-sm text-slate-700">Utan val används produkten nedan. Är ingen vald används bolagets enda aktiva fastprisprodukt för avtalets elområde (eller den som är markerad som standard). Finns ingen blockeras avtalet: en uppgift skapas och faktureringen efter bindningstidens slut hålls. Kunden måste få besked om priset senast 60 dagar före bindningstidens slut; efter den dagen kan inget nytt pris väljas eller låsas.</p>
-        <p className="text-sm font-medium text-amber-900">Med standardprodukten blir månadsavgiften 0 kr efter bindningstiden, även om produkten eller avtalet har en månadsavgift i dag. Välj nya priser för avtalet om det ska ha en månadsavgift.</p>
+        <p className="text-sm text-slate-700">Väljer bolaget inget för ett avtal används standardvalet. Ett rörligt månadspris används bara när avtalet kunden signerade säger att priset kan bli rörligt efter bindningstiden; annars skapas en uppgift. Tim- och kvartspris väljs aldrig automatiskt. Är ingen produkt vald används bolagets enda aktiva produkt för avtalets elområde (eller den som är markerad som standard).</p>
+        <p className="text-sm text-slate-700">Kunden måste få besked om priset {RENEWAL_NOTICE_RULE}. Efter den dagen kan inget nytt pris väljas eller låsas.</p>
+        <p className="text-sm font-medium text-amber-900">Med en fastprisprodukt som standard blir månadsavgiften 0 kr efter bindningstiden, även om produkten eller avtalet har en månadsavgift i dag. Välj nya priser för avtalet om det ska ha en månadsavgift. Rörligt månadspris får produktens månadsavgift.</p>
+        {!settings.reason && <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Skälet till det nya priset saknas. Standardvalet kan inte användas förrän bolagets ägare har angett det.</p>}
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-          <dt className="text-slate-600">Standardprodukt</dt><dd>{defaultProduct?.name ?? (settings.priceOptionId ? 'Produkten är inte längre aktiv' : 'Ingen vald')}</dd>
+          <dt className="text-slate-600">Standard efter bindningstiden</dt><dd>{variableDefault ? 'Rörligt månadspris' : 'Nytt fast pris'}</dd>
+          <dt className="text-slate-600">Standardprodukt</dt><dd>{defaultProduct?.name ?? (defaultId ? 'Produkten är inte längre aktiv' : 'Ingen vald')}</dd>
+          <dt className="text-slate-600">Skäl till kunden</dt><dd>{settings.reason ?? 'Inte angivet'}</dd>
           <dt className="text-slate-600">Bolaget påminns</dt><dd>{settings.choiceLeadDays} dagar före kundbeskedet</dd>
         </dl>
         {!isOwner ? <p className="text-sm text-slate-700">Standardvalet ändras av bolagets ägare.</p> : (
           <form action={updateRenewalPriceSettingsAction} className="grid gap-3 sm:grid-cols-2">
             <input type="hidden" name="company_id" value={companyId} />
-            <label className="text-sm">Standardprodukt
+            <label className="text-sm sm:col-span-2">Avtal utan eget val får
+              <select name="renewal_default_kind" className={input} defaultValue={settings.defaultKind}>
+                <option value="fixed">Nytt fast pris</option>
+                <option value="variable_monthly">Rörligt månadspris (om avtalet tillåter det)</option>
+              </select>
+            </label>
+            <label className="text-sm">Produkt för nytt fast pris
               <select name="renewal_price_option_id" className={input} defaultValue={settings.priceOptionId ?? ''}>
-                <option value="">Ingen (bolagets fastprisprodukt för elområdet)</option>
+                <option value="">Ingen vald (produkten för elområdet)</option>
                 {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
               </select>
             </label>
+            <label className="text-sm">Produkt för rörligt månadspris
+              <select name="renewal_variable_option_id" className={input} defaultValue={settings.variableOptionId ?? ''}>
+                <option value="">Ingen vald (produkten för elområdet)</option>
+                {variableProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+              </select>
+            </label>
+            <label className="text-sm sm:col-span-2">Skäl till det nya priset (visas för kunden, 10–500 tecken, utan marknadsföring)
+              <textarea required name="renewal_price_change_reason" minLength={10} maxLength={500} defaultValue={settings.reason ?? ''} className={input} /></label>
             <label className="text-sm">Dagar före kundbeskedet som bolaget påminns (14–60)
               <input required type="number" min={14} max={60} name="renewal_choice_lead_days" defaultValue={settings.choiceLeadDays} className={input} /></label>
             <div className="sm:col-span-2"><button type="submit" className={button}>Spara standardval</button></div>

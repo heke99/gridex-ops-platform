@@ -4,12 +4,12 @@ import type { ContractNoticeSource, DueContractNotice, NoticeCompanyContact } fr
 export function noticeRow(extra: Partial<ContractNoticeSource> = {}): ContractNoticeSource {
   return {
     company_id: '00000000-0000-4000-8000-0000000000a1', customer_id: '00000000-0000-4000-8000-0000000000c1',
-    contract_id: '00000000-0000-4000-8000-000000000101', source: 'renewing', term_end_on: '2027-03-01', customer_type: 'consumer',
+    contract_id: '00000000-0000-4000-8000-000000000101', source: 'renewing', term_end_on: '2027-03-01', customer_type: 'private',
     customer_name: 'Anna Andersson', customer_email: 'anna@example.invalid', customer_invoice_email: 'faktura.anna@example.invalid',
     contract_invoice_email: null, contract_name: 'Rörligt elavtal', contract_number: 'AV-100001', customer_contract_reference: null,
     contract_type: 'variable_monthly', binding_months: 12, auto_renew_term_months: 12, notice_days: null, notice_months: 1,
     break_fee_sek: null, fixed_price_ore_per_kwh: null, spot_markup_ore_per_kwh: 6, markup_ore_per_kwh: null, monthly_fee_sek: 49,
-    vat_rate: 0.25, contract_price_snapshot: null, price_snapshot_id: null, price_snapshot_pricing_model: null,
+    vat_rate: 0.25, supply_start_on: '2026-03-01', supply_started: true, contract_price_snapshot: null, price_snapshot_id: null, price_snapshot_pricing_model: null,
     price_snapshot_invoice_delivery_method: 'email', price_snapshot_json: null, reminder_days: 30, lead_days: 75,
     follow_on_product_name: null, follow_on_price_reference: null, follow_on_description: null, follow_on_notice_months: null,
     ...extra,
@@ -18,11 +18,12 @@ export function noticeRow(extra: Partial<ContractNoticeSource> = {}): ContractNo
 
 export const FOLLOW_ON = {
   follow_on_product_name: 'Rörligt månadspris',
-  follow_on_price_reference: 'Månadens spotpris + 6 öre/kWh och 49 kr/mån exkl. moms enligt prislistan på alpha.example.invalid/priser',
+  follow_on_price_reference: 'Månadens spotpris + 7,5 öre/kWh och 61,25 kr/mån inkl. moms enligt prislistan på alpha.example.invalid/priser',
   follow_on_notice_months: 1,
 }
 
-export const CONTACT: NoticeCompanyContact = { companyName: 'Alpha El', email: 'kundservice@alpha.example.invalid', phone: null, url: null, portalUrl: null }
+export const CONTACT: NoticeCompanyContact = { companyName: 'Alpha El', email: 'kundservice@alpha.example.invalid', phone: '010-123 45 67',
+  url: 'https://alpha.example.invalid', portalUrl: null }
 
 export function dueRow(extra: Partial<DueContractNotice> = {}): DueContractNotice {
   return {

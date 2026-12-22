@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { buildContractNoticeFacts, swedishLongDate } from '@/lib/contract-renewals/facts'
 import type { ContractNoticeKind, ContractNoticeSource } from '@/lib/contract-renewals/types'
 import { CONTACT, FOLLOW_ON, noticeRow } from './helpers/contractRenewalFixtures'
-import { lockedRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from '@/lib/contract-renewals/renewalPrice'
+import { lockedRenewalPrice, statedRenewalPrice, type LockedRenewalPrice, type RenewalPriceDecision } from '@/lib/contract-renewals/renewalPrice'
 import {
   agreedEmailChannel,
   assessContractNotice,
@@ -13,16 +13,19 @@ import {
   followOnTextsHaveMarketing,
   manualPostPeriodReached,
   marketingFindings,
+  noticeReasonText,
 } from '@/lib/contract-renewals/verdict'
 import { CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE, CONTRACT_RENEWAL_DEFAULT_EMAIL_TEMPLATES, PREVIOUS_CONTRACT_END_INFORMATION_DEFAULT_TEMPLATE } from '@/lib/email/contractRenewalEmails'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
+
+const REASON = 'Våra inköpskostnader för el har ökat.'
 
 function lockedPrice(overrides: Partial<RenewalPriceDecision> = {}) {
   const locked = lockedRenewalPrice({ id: 'decision-1', company_id: noticeRow().company_id, customer_id: noticeRow().customer_id,
     contract_id: noticeRow().contract_id, effective_on: '2027-03-01', price_area: 'SE3', status: 'locked', choice: 'new_prices',
     decided_by: 'company', fixed_price_ore_per_kwh: '89.9000', monthly_fee_sek: '39.00', price_option_id: null, product_name: null,
     choice_due_by: '2026-12-15', lock_on: '2026-12-16', blocked_reason: null, blocking_task_id: null, successor_snapshot_id: 'snapshot-2',
-    locked_on: '2026-12-16', ...overrides })
+    locked_on: '2026-12-16', price_change_reason: REASON, ...overrides })
   if (!locked) throw new Error('not locked')
   return locked
 }
@@ -50,7 +53,7 @@ describe('notice facts', () => {
     expect(f.variables.term_end_text).toContain('löper ut 28 februari 2027')
     expect(f.variables.binding_text).toContain('löper ut 28 februari 2027')
     expect(f.variables.after_term_text).toContain('tills vidare från och med 1 mars 2027, med samma elavtal och samma prisvillkor och utan ny bindningstid')
-    expect(f.variables.price_after_term).toBe('Samma prisvillkor som i dag: 49 kr/mån; 6 öre/kWh spotpåslag. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+    expect(f.variables.price_after_term).toBe('Samma prisvillkor som i dag: 61,25 kr/mån inkl. moms; 7,5 öre/kWh inkl. moms spotpåslag. Priserna anges inklusive moms (25 %).')
     expect(f.variables.notice_period_text).toMatch(/^1 månad\. /)
     expect(f.variables.termination_text).toContain('kostnadsfritt för konsumenter och små företag att byta elleverantör')
     expect(f.variables.termination_text).toContain('inget fast pris, så ingen brytavgift')
@@ -62,7 +65,8 @@ describe('notice facts', () => {
     const row = noticeRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5, ...FOLLOW_ON })
     const before = facts(row, 'binding_end_notice', CONTACT, lockedPrice())
     expect(before.priceModel).toBe('renewal_price')
-    expect(before.variables.price_after_term).toBe('Fast elpris: fast elpris 89,9 öre/kWh; månadsavgift 39 kr/mån. Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+    expect(before.variables.price_after_term).toBe('Fast elpris: fast elpris 112,375 öre/kWh inkl. moms; månadsavgift 48,75 kr/mån inkl. moms. '
+      + `Priserna anges inklusive moms (25 %). Skäl till prisändringen: ${REASON}`)
     expect(before.variables.price_after_term).not.toContain('89,5')
     expect(before.variables.after_term_text).toContain('från och med 1 mars 2027')
     expect(before.variables.after_term_text).toContain('Det tidigare fasta priset gäller inte efter bindningstiden')
@@ -70,7 +74,7 @@ describe('notice facts', () => {
     expect(before.variables.termination_text).toContain('Säger du upp det före 1 mars 2027 kan en brytavgift tas ut')
     const product = facts(row, 'binding_end_notice', CONTACT, lockedPrice({ choice: 'area_product', decided_by: 'default_area_product',
       product_name: 'Fast pris SE3', monthly_fee_sek: null, fixed_price_ore_per_kwh: '95' }))
-    expect(product.variables.price_after_term).toContain('Fast pris SE3: fast elpris 95 öre/kWh.')
+    expect(product.variables.price_after_term).toContain('Fast pris SE3: fast elpris 118,75 öre/kWh inkl. moms.')
     expect(product.variables.after_term_text).toContain('som Fast pris SE3')
     const after = facts(row, 'renewal_confirmation', CONTACT, lockedPrice())
     expect(after.variables.termination_text).not.toContain('brytavgift tas ut enligt')
@@ -94,12 +98,16 @@ describe('notice facts', () => {
   })
 
   it('the phone number is printed only when the company has one', () => {
-    expect(facts(noticeRow(), 'binding_end_notice').variables.customer_service_contact).toBe('e-post kundservice@alpha.example.invalid')
+    expect(facts(noticeRow(), 'binding_end_notice').variables.customer_service_contact)
+      .toBe('e-post kundservice@alpha.example.invalid, telefon 010-123 45 67, webbplats https://alpha.example.invalid')
     const withPhone = facts(noticeRow(), 'binding_end_notice', { ...CONTACT, phone: '010-123 45 67', portalUrl: 'https://portal.alpha.example.invalid' })
-    expect(withPhone.variables.customer_service_contact).toBe('e-post kundservice@alpha.example.invalid, telefon 010-123 45 67')
+    expect(withPhone.variables.customer_service_contact)
+      .toBe('e-post kundservice@alpha.example.invalid, telefon 010-123 45 67, webbplats https://alpha.example.invalid')
     expect(withPhone.variables.support_phone).toBe('010-123 45 67')
     expect(withPhone.variables.termination_text).toContain('kundportalen: https://portal.alpha.example.invalid')
-    expect(facts(noticeRow(), 'binding_end_notice').variables).not.toHaveProperty('support_phone')
+    const withoutPhone = facts(noticeRow(), 'term_end_reminder', { ...CONTACT, phone: null, url: null })
+    expect(withoutPhone.variables).not.toHaveProperty('support_phone')
+    expect(withoutPhone.variables.customer_service_contact).toBe('e-post kundservice@alpha.example.invalid')
   })
 
   it('a time-limited discount is not a price after the term', () => {
@@ -108,14 +116,14 @@ describe('notice facts', () => {
     ] }
     const f = facts(noticeRow({ price_snapshot_json: snapshot }), 'binding_end_notice')
     expect(f.variables.price_after_term).not.toMatch(/rabatt/i)
-    expect(f.variables.price_after_term).toContain('49 kr/mån')
+    expect(f.variables.price_after_term).toContain('61,25 kr/mån inkl. moms')
   })
 
   it('every missing fact is a reason, never an empty text', () => {
     const missing = buildContractNoticeFacts({ row: noticeRow({ customer_name: ' ', contract_number: null, notice_months: null,
-      monthly_fee_sek: null, spot_markup_ore_per_kwh: null }), kind: 'binding_end_notice', contact: { ...CONTACT, email: null } })
+      monthly_fee_sek: null, spot_markup_ore_per_kwh: null }), kind: 'binding_end_notice', contact: { ...CONTACT, email: null, phone: null } })
     expect(missing).toEqual({ ok: false, reasons: expect.arrayContaining(['customer_name_missing', 'contract_reference_missing',
-      'company_contact_missing', 'price_unknown', 'notice_period_unknown']) })
+      'company_contact_missing', 'company_phone_missing', 'price_unknown', 'notice_period_unknown']) })
     expect(buildContractNoticeFacts({ row: noticeRow({ contract_type: 'fixed' }), kind: 'binding_end_notice', contact: CONTACT }))
       .toEqual({ ok: false, reasons: ['renewal_price_unresolved'] })
     // The follow-on product never substitutes for the renewal price of a renewing fixed-price contract.
@@ -149,6 +157,103 @@ describe('notice facts', () => {
       expect(rendered.text).toContain('byta elleverantör')
       expect(checkNoticeTemplate(kind, { ...template, is_active: true })).toEqual({ ok: true })
     }
+  })
+})
+
+describe('N13: VAT by customer type', () => {
+  const snapshot = { base_price_components_snapshot: [{ source_type: 'spot', label: 'Spotpris', weight_percent: 100 }], price_components_snapshot: [
+    { name: 'Månadsavgift', component_code: 'monthly_fee', component_type: 'fixed_monthly_fee', calculation_type: 'fixed_monthly', unit: 'sek_month', amount: 1249, status: 'active' },
+    { name: 'Påslag', component_code: 'spot_markup', component_type: 'spot_markup', calculation_type: 'per_kwh', unit: 'ore_per_kwh', amount: 6.3, status: 'active' },
+  ] }
+
+  it('a private customer reads every amount including VAT, a company reads them exclusive and marked', () => {
+    const priv = facts(noticeRow({ price_snapshot_json: snapshot }), 'binding_end_notice').variables
+    expect(priv.price_after_term).toMatch(/Månadsavgift: 1\s561,25 kr\/mån inkl\. moms/)
+    expect(priv.price_after_term).toContain('Påslag: 7,875 öre/kWh inkl. moms')
+    expect(priv.price_after_term).toContain('Priserna anges inklusive moms (25 %).')
+    for (const text of Object.values(priv)) expect(text).not.toMatch(/exkl/)
+    for (const customer_type of ['business', 'association']) {
+      const business = facts(noticeRow({ price_snapshot_json: snapshot, customer_type }), 'binding_end_notice').variables
+      expect(business.price_after_term).toContain('Påslag: 6,3 öre/kWh exkl. moms')
+      expect(business.price_after_term).toContain('Priserna anges exklusive moms. Moms (25 %) tillkommer.')
+      expect(business.price_after_term).not.toContain('inkl. moms')
+    }
+    const fixed = facts(noticeRow({ contract_type: 'fixed', customer_type: 'business' }), 'binding_end_notice', CONTACT, lockedPrice())
+    expect(fixed.variables.price_after_term).toContain('fast elpris 89,9 öre/kWh exkl. moms; månadsavgift 39 kr/mån exkl. moms. Priserna anges exklusive moms.')
+  })
+
+  it('stops when the VAT or the customer type is unknown, and when a follow-on price does not say how VAT is included', () => {
+    const reasons = (row: ContractNoticeSource, kind: ContractNoticeKind = 'binding_end_notice') => {
+      const result = buildContractNoticeFacts({ row, kind, contact: CONTACT })
+      return result.ok ? [] : result.reasons
+    }
+    expect(reasons(noticeRow({ vat_rate: null }))).toEqual(['vat_rate_unknown'])
+    expect(reasons(noticeRow({ vat_rate: null, price_snapshot_json: { ...snapshot, vat_rate: 0.25 } }))).toEqual([])
+    expect(reasons(noticeRow({ customer_type: null }))).toEqual(['customer_type_unknown'])
+    const fixedTerm = (follow_on_price_reference: string, customer_type = 'private') => reasons(noticeRow({ source: 'fixed_term', ...FOLLOW_ON,
+      follow_on_price_reference, customer_type }), 'fixed_term_end_notice')
+    expect(fixedTerm('Spotpris + 6 öre/kWh och 49 kr/mån exkl. moms')).toEqual(['follow_on_price_vat_unclear'])
+    expect(fixedTerm('Spotpris + 6 öre/kWh och 49 kr/mån exkl. moms', 'business')).toEqual([])
+    expect(fixedTerm('Spotpris + 6 öre/kWh och 49 kr/mån', 'business')).toEqual(['follow_on_price_vat_unclear'])
+    expect(fixedTerm('Spotpris och påslag enligt vår prislista')).toEqual([])
+  })
+})
+
+describe('N14 and N11: reason, right to terminate and the contract summary', () => {
+  const fixed = noticeRow({ contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5 })
+
+  it('a new price without the reason the company stated is never sent', () => {
+    expect(buildContractNoticeFacts({ row: fixed, kind: 'binding_end_notice', contact: CONTACT, renewalPrice: lockedPrice({ price_change_reason: null }) }))
+      .toEqual({ ok: false, reasons: ['price_change_reason_missing'] })
+  })
+
+  it('F2: the variable monthly price is described as the published product, with VAT and without a new binding', () => {
+    const variable = lockedPrice({ choice: 'variable_monthly', fixed_price_ore_per_kwh: null, spot_markup_ore_per_kwh: '6.3', monthly_fee_sek: '49.00',
+      product_name: 'Rörligt Bas', variable_terms: { price_components: [{ name: 'Månadsavgift', unit: 'sek_month', amount: 49 }, { name: 'Påslag', unit: 'ore_per_kwh', amount: 6.3 }] } })
+    const v = facts(fixed, 'binding_end_notice', CONTACT, variable).variables
+    expect(v.price_after_term).toBe('Rörligt Bas: månadens medelspotpris för elområde SE3 inkl. moms; Månadsavgift: 61,25 kr/mån inkl. moms; Påslag: 7,875 öre/kWh inkl. moms. '
+      + `Priserna anges inklusive moms (25 %). Skäl till prisändringen: ${REASON}`)
+    expect(v.contract_form_text).toContain('gäller avtalet tills vidare med rörligt månadspris.')
+    expect(v.after_term_text).toContain('utan ny bindningstid')
+    expect(v.termination_text).toContain('därefter tas ingen brytavgift ut')
+    expect(statedRenewalPrice(variable)).toEqual({ renewal_price: { spot_markup_ore_per_kwh: 6.3, monthly_fee_sek: 49 }, price_change_reason: REASON })
+    // A price part that cannot be read never becomes a partial price.
+    expect(lockedRenewalPrice({ status: 'locked', choice: 'variable_monthly', product_name: 'X', fixed_price_ore_per_kwh: null, monthly_fee_sek: null, price_area: 'SE3',
+      spot_markup_ore_per_kwh: 6, variable_terms: { price_components: [{ name: 'Rabatt', unit: 'percent', amount: 5 }] } })).toBeNull()
+  })
+
+  it('states the reason, the other terms, the right to terminate and how, and what happens without an answer', () => {
+    const v = facts(fixed, 'binding_end_notice', CONTACT, lockedPrice()).variables
+    expect(v.price_after_term).toContain(`Skäl till prisändringen: ${REASON}`)
+    expect(v.after_term_text).toContain('Om du inte säger upp avtalet eller väljer ett annat elavtal fortsätter det att gälla tills vidare från och med 1 mars 2027')
+    expect(v.after_term_text).toContain('Övriga avtalsvillkor ändras inte.')
+    expect(v.termination_text).toContain('Du har rätt att säga upp avtalet om du inte vill ha det nya priset.')
+    expect(v.termination_text).toContain('Säg upp avtalet genom att kontakta oss: e-post kundservice@alpha.example.invalid, telefon 010-123 45 67')
+    // After the binding end the price is confirmed, not changed again.
+    expect(facts(fixed, 'renewal_confirmation', CONTACT, lockedPrice()).variables.price_after_term).not.toContain('Skäl till')
+  })
+
+  it('the summary carries every item of EIFS 2024:2 3 kap. 8 §', () => {
+    const summary = facts(fixed, 'binding_end_notice', CONTACT, lockedPrice()).variables.terms_summary_text.split('\n')
+    expect(summary).toEqual(expect.arrayContaining([
+      'Elleverantör: Alpha El, telefon 010-123 45 67, webbplats https://alpha.example.invalid.',
+      'Leveransstart: leveransen började 1 mars 2026.',
+      'Avtalstid: Fast elpris med 12 månaders bindningstid. Efter bindningstiden gäller avtalet tills vidare med ett nytt fast pris.',
+      'Förlängning: säger du inte upp avtalet fortsätter det tills vidare från och med 1 mars 2027, utan ny bindningstid.',
+      'Information om våra priser: https://alpha.example.invalid och vår kundtjänst.',
+    ]))
+    expect(summary.join(' ')).toContain('Uppsägningstid: 1 månad.')
+    expect(summary.join(' ')).toContain('därefter tas ingen brytavgift ut')
+    expect(facts(noticeRow({ supply_started: false }), 'binding_end_notice').variables.terms_summary_text)
+      .toContain('Leveransstart: leveransen är planerad att börja 1 mars 2026.')
+  })
+
+  it('missing summary facts stop the notice and say what to fill in, never an invented value', () => {
+    for (const kind of ['binding_end_notice', 'renewal_confirmation'] as const) {
+      const result = buildContractNoticeFacts({ row: noticeRow({ supply_start_on: null }), kind, contact: { ...CONTACT, phone: null, url: null } })
+      expect(result).toEqual({ ok: false, reasons: ['company_phone_missing', 'company_website_missing', 'supply_start_unknown'] })
+    }
+    expect(noticeReasonText(['company_phone_missing'])).toBe('bolagets telefonnummer saknas; fyll i det under Bolagsinställningar')
   })
 })
 

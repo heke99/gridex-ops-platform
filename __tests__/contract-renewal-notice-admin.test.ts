@@ -140,7 +140,7 @@ describe('page', () => {
         end_notice_record: { occurred_on: '2026-12-01', due_by: '2026-12-31', channel: 'manual_review_required', notice_reference: TASK_V8 } }),
     ]
     const html = await render()
-    expect(html).toContain('Information inför bindningstidens slut (60–90 dagar före):</span> Väntar på verifierad avsändare')
+    expect(html).toContain('Information inför bindningstidens slut (tidigast 90 dagar, senast två månader och minst 60 dagar före):</span> Väntar på verifierad avsändare')
     expect(html).toContain('Skicka förberett besked')
     expect(html).toContain(`name="task_id" value="${TASK_V8}"`)
   })

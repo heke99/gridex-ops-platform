@@ -68,6 +68,8 @@ export function contractNoticeTaskDescription(input: ContractNoticeTaskInput): s
       `Pris efter bindningstiden: ${facts.price_after_term}`,
       `Vad händer sedan: ${facts.after_term_text}`,
       facts.termination_text,
+      // A letter carries the same summary as the e-mail, apart from the rest of the text.
+      `Avtalssammanfattning att ta med: ${facts.terms_summary_text.split('\n').join(' ')}`,
     )
   }
   return lines.join(' ')
