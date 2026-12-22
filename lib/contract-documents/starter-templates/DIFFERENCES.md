@@ -202,9 +202,10 @@ Källan (`Gridex_Ma_nad_b2b`) var ett ifyllt avtal, inte en mall. Rättat:
   och `anger.tidig_start`.
 - **Mixpris Fast, efter bindningstiden (ägarbeslut 2026-12-20, plan §11.2 punkt 5; privat 5 och
   företag 5.2):** källan sade att hela förbrukningen övergår till Rörligt Månadspris. Nu meddelar
-  bolaget 60–90 dagar innan bindningstiden går ut det nya fasta elpriset för den fasta andelen, och
-  avtalet fortsätter automatiskt tills vidare med det priset (ett pris som bolaget bestämmer eller
-  priset i bolagets fastprisprodukt för elområdet). Det tidigare fasta priset fortsätter aldrig.
+  bolaget 60–90 dagar innan bindningstiden går ut att det tidigare fasta priset inte gäller efter
+  den sista bundna dagen. Ett nytt fast elpris för den fasta andelen väljs inte automatiskt utan
+  gäller först när bolaget och kunden har kommit överens om det, och ingen ny bindningstid uppstår
+  utan kundens godkännande. Faktureringen håller avtalet tills dess.
   Andelarna, påslaget och månadsavgiften ändras inte. Kunden kan avsluta till bindningstidens slut
   och därefter med uppsägningstiden, utan avgift. "Tidsbestämt avtal" och "tillsvidareavtal" blev
   "avtal med bindningstid" och "avtal utan bindningstid" i avsnitt 4 och 5

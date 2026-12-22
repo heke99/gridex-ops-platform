@@ -49,7 +49,7 @@ describe('R12: vad som gäller efter bindningstiden', () => {
     expect(text).not.toContain('1 mars 2029')
   })
 
-  it.each(CASES)('%s/%s: nytt fast pris automatiskt, besked i förväg och rätt att avsluta utan avgift', (productKey, kind) => {
+  it.each([['fastpris', 'private'], ['fastpris', 'business']] as const)('%s/%s: nytt fast pris automatiskt, besked i förväg och rätt att avsluta utan avgift', (productKey, kind) => {
     const text = textOf(productKey, kind)
     expect(text).not.toMatch(/Rörligt Månadspris|ingår ett nytt avtal/)
     expect(text).toContain('tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut')
@@ -60,9 +60,15 @@ describe('R12: vad som gäller efter bindningstiden', () => {
     expect(text).toMatch(/avsluta avtalet till bindningstidens slut .*utan avgift/)
   })
 
-  it.each([['private'], ['business']] as const)('mixpris fast %s: bara den fasta andelen får nytt pris', (kind) => {
+  // Billing holds the fixed share from the binding end until a price is agreed (fixedPriceBindingEndedReview).
+  it.each([['private'], ['business']] as const)('mixpris fast %s: ett nytt fast pris för den fasta andelen gäller först när det är överenskommet', (kind) => {
     const text = textOf('mixpris_fast', kind)
-    expect(text).toContain('nytt fast elpris för den fasta andelen')
+    expect(text).not.toMatch(/fortsätter avtalet automatiskt|bestämmer för avtalet|fastprisprodukt|Rörligt Månadspris|det nya fasta elpriset/)
+    expect(text).toContain('tidigast 90 dagar och senast 60 dagar innan bindningstiden går ut')
+    expect(text).toContain('Det tidigare fasta elpriset gäller inte efter bindningstidens slut, som är den sista bundna dagen.')
+    expect(text).toMatch(/Ett nytt fast elpris för den fasta andelen väljs inte automatiskt\. Det gäller först när .+ och Kunden har kommit överens om det\./)
+    expect(text).toContain('Ingen ny bindningstid uppstår utan att Kunden har godkänt den.')
+    expect(text).toMatch(/avsluta avtalet till bindningstidens slut .*utan avgift/)
     expect(text).toContain('Den fasta och den rörliga andelen, påslaget och månadsavgiften ändras inte av att bindningstiden går ut.')
   })
 
