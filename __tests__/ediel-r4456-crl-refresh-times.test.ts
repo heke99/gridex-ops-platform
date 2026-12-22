@@ -172,6 +172,17 @@ describe('SV.15 the fetch starts three minutes before nextUpdate', () => {
     expect(await alarms()).toHaveLength(1)
   })
 
+  it('a slow address does not push a later source past its minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2027-01-15T14:20:52Z'))
+    try {
+      const nextUpdate = '2027-01-15T14:00:00.000Z', asked: string[] = []
+      const store = { listSources: async () => [ONE, TWO].map(url => ({ sourceId: url, url, caPems: [one.pem], nextUpdate, lastFailureAt: null })), saveSnapshot: async () => {}, recordFailure: async () => {} }
+      const fetch: CrlFetchPort = async url => { asked.push(url); vi.setSystemTime(Date.now() + 10_000); throw new Error('no answer') }
+      expect(await refreshCrlSources({ store, allowedHosts: [HOST], fetch, timeoutMs: 1000 })).toEqual({ refreshed: 0, failed: 2 })
+      expect(asked).toEqual([ONE, TWO])
+    } finally { vi.useRealTimers() }
+  })
+
   it('an unreadable saved time fetches rather than waits', () => {
     for (const nextUpdate of [null, undefined, 'not a time']) expect(crlFetchDue({ nextUpdate }, at('08:00'))).toBe(true)
   })
@@ -184,6 +195,57 @@ describe('C04 one request per address, one saved list per company and CA', () =>
     expect(await d.run('06:00')).toEqual({ refreshed: 4, failed: 0 })
     expect(d.calls).toEqual(['06:00 one.crl'])
     expect((await saved()).map(row => row.company_id).sort()).toEqual([companyA, companyA, companyB, companyB])
+  })
+
+  it('a source that is not due does not stop a later one, and one company never decides when the other is fetched', async () => {
+    await publish(companyA, '11111', [one.pem], [ONE]); await publish(companyB, '11111', [one.pem, two.pem], [TWO])
+    const late = two.crl(at('02:00'), at('23:00'))
+    const d = directory((url, now) => url === TWO ? late : now >= at('13:55') ? second : first)
+    await d.run('06:00')
+    expect(await d.run('13:57')).toEqual({ refreshed: 1, failed: 0, notDue: 1 })
+    expect(d.calls.slice(2)).toEqual(['13:57 one.crl'])
+    // The other order: the source that waits is listed first.
+    const store = supabaseCrlSnapshotStore(), listed = (await store.listSources()).sort((a, b) => Date.parse(b.nextUpdate!) - Date.parse(a.nextUpdate!))
+    const fetch: CrlFetchPort = async () => new Response(new Uint8Array(late.der))
+    expect(await refreshCrlSources({ store: { ...store, listSources: async () => [listed[0], { ...listed[1], url: TWO, caPems: [two.pem], nextUpdate: null }] }, allowedHosts: [HOST], fetch, now: at('13:58') })).toMatchObject({ failed: 0, notDue: 1 })
+  })
+
+  it('a source without a list writes one failure row per hour, whatever the other source has written', async () => {
+    await publish(companyA, '11111', [one.pem], [ONE]); await publish(companyB, '11111', [two.pem], [TWO])
+    const d = directory((url, now) => url === TWO && now < at('06:03') ? twoFirst : null)
+    for (const now of minutes('06:00', 3)) await d.run(now)
+    expect((await alarms()).map(alarm => alarm.company_id)).toEqual([companyA])
+    await db.exec('truncate gridex_certificate_trust.crl_snapshots, gridex_certificate_trust.crl_fetch_alarms')
+    await publish(companyB, '22222', [two.pem], [TWO])
+    const store = supabaseCrlSnapshotStore(), [source] = await store.listSources()
+    await store.recordFailure(source.sourceId, 'crl_fetch_failed', at('07:00').toISOString())
+    expect((await store.listSources()).filter(item => item.lastFailureAt !== null).map(item => item.sourceId)).toEqual([source.sourceId])
+  })
+
+  it('a list that cannot be saved is a failure of its own and does not stop the next source', async () => {
+    await publish(companyA, '11111', [one.pem], [ONE]); await publish(companyB, '11111', [one.pem], [ONE])
+    const run = rpc.run!; let saves = 0
+    rpc.run = async (name, args) => { if (name === 'gridex_ediel_crl_snapshot_record_v1' && ++saves === 1) throw new Error('store unavailable'); return run(name, args) }
+    expect(await directory(() => first).run('06:00')).toEqual({ refreshed: 1, failed: 1 })
+    expect(await saved()).toHaveLength(1)
+    expect((await alarms()).map(alarm => alarm.code)).toEqual(['crl_store_failed'])
+  })
+
+  it('an endless answer is read only to the limit', async () => {
+    await publish(companyA, '11111', [one.pem], [ONE])
+    let read = 0
+    const fetch: CrlFetchPort = async () => new Response(new ReadableStream({ pull(controller) { read += 1000; if (read > 100_000) controller.close(); else controller.enqueue(new Uint8Array(1000)) } }))
+    expect(await refreshCrlSources({ store: supabaseCrlSnapshotStore(), allowedHosts: [HOST], fetch, now: at('06:00'), maxBytes: 5000, timeoutMs: 1000 })).toEqual({ refreshed: 0, failed: 1 })
+    expect(read).toBeLessThan(10_000)
+  })
+
+  it('two lists in the same directory, or the same name in two directories, are separate searches', async () => {
+    const address = (host: string, name: string) => `ldap://${host}:389/cn=${name},o=${name.endsWith('v2') ? 'Steria' : 'Expisoft'} AB,c=SE?certificateRevocationList;binary?`, host = 'ldap.synthetic.example.invalid', other = 'ldap2.synthetic.example.invalid'
+    const v2 = createCa('v2', '/C=SE/O=Steria AB/CN=EDIEL CA v2'), asked: string[] = [], store = { saveSnapshot: async () => {}, recordFailure: async () => {},
+      listSources: async () => [address(host, 'EDIEL CA v2'), address(host, 'EDIEL CA v3'), address(other, 'EDIEL CA v3')].map(url => ({ sourceId: url, url, caPems: [v2.pem, v3.pem] })) }
+    // The CA of each list is matched by name before the search, so every source gets a CA with its own name.
+    await refreshCrlSources({ store, allowedHosts: [host, other], fetch: async () => { throw new Error('unused') }, ldap: async query => { asked.push(`${query.host} ${query.dn}`); return [] }, now: at('06:00'), timeoutMs: 1000 })
+    expect(new Set(asked).size).toBe(3); expect(asked).toHaveLength(3)
   })
 
   it('one CA without an answer does not stop the other', async () => {

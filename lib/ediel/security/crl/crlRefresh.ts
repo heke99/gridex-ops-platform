@@ -85,8 +85,10 @@ export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowe
       try { await input.store.recordFailure(source.sourceId, code, at.toISOString()) } catch (error) { unsaved.push(error) }
     }
   }
+  // One clock for the whole run: a slow address must not push a later source past its minute.
+  const startedAt = clock()
   for (const source of await input.store.listSources()) {
-    if (!crlFetchDue(source, clock())) { notDue++; continue }
+    if (!crlFetchDue(source, startedAt)) { notDue++; continue }
     const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: input.allowedHosts, caPems: source.caPems, ...ports, now: input.now, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs })
     if (!result.ok) { await fail(source, result.code); continue }
     try { await input.store.saveSnapshot(source.sourceId, result.snapshot) }
