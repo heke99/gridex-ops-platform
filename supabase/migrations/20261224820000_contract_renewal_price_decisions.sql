@@ -132,6 +132,9 @@ create policy contract_renewal_price_decisions_company_read on public.contract_r
 create policy contract_renewal_price_decisions_company_guard on public.contract_renewal_price_decisions
   as restrictive for all to authenticated
   using (public.gridex_can_read_company(company_id)) with check (public.gridex_can_read_company(company_id));
+-- Samma radregel som kundens övriga tabeller (20261223520000): skyddad kund syns bara för behörig handläggare.
+CREATE POLICY protected_customer_select_guard ON public.contract_renewal_price_decisions AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (NOT (customer_id IN (SELECT gridex_protected_customers.hidden_from_caller_v1())));
 
 insert into public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
 values ('contract_renewal_price_decisions', 'tenant',

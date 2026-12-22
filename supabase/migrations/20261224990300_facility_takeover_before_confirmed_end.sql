@@ -285,6 +285,8 @@ BEGIN
   IF v_point.id IS NULL THEN
     RAISE EXCEPTION 'metering_point_not_found' USING ERRCODE = 'P0002';
   END IF;
+  PERFORM gridex_protected_customers.assert_caller_v1(p_company_id, v_point.customer_id);
+  PERFORM gridex_protected_customers.assert_caller_v1(p_company_id, p_new_customer_id);
   IF NOT EXISTS (SELECT 1 FROM public.customers WHERE id = p_new_customer_id AND company_id = p_company_id) THEN
     RAISE EXCEPTION 'customer_not_in_company' USING ERRCODE = '42501';
   END IF;

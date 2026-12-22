@@ -487,12 +487,13 @@ select pg_temp.gridex_patch_v1('public.gridex_issue_nordfin_invoice_numbers_v1(u
         RAISE EXCEPTION$r$, $r$'provider',company.invoice_export_target_system,'environment'$r$]);
 
 -- Får månaden låsas automatiskt? Aldrig innan den är slut, och aldrig medan en levererad anläggning saknar månadens ordinarie
--- underlag. En omfakturering eller avstämning av en annan månad är inte månadens underlag.
+-- underlag. Ett ersatt underlag (20261223820000) räknas inte, och en omfakturering eller avstämning av en annan månad är inte månadens underlag.
 create function gridex_billing_source.month_may_lock_automatically_v1(p_company uuid, p_month text) returns boolean
 language sql stable set search_path = pg_catalog as $body$
   with month as (select (p_month || '-01')::date as first_day, ((p_month || '-01')::date + interval '1 month')::date as next_month),
   ordinary as (select u.customer_id, u.metering_point_id from public.billing_underlays u
     where u.company_id = p_company and u.underlay_year = left(p_month, 4)::integer and u.underlay_month = right(p_month, 2)::integer
+      and u.billing_block_reason is distinct from 'billing_underlay_replaced'
       and not coalesce(u.payload ?| array['rebill_of', 'rebilled_month', 'reconciliation_of', 'reconciled_month'], false))
   select month.next_month <= (now() at time zone 'Europe/Stockholm')::date and exists (select from ordinary)
     and not exists (select from public.customer_supply_periods p
@@ -507,7 +508,7 @@ revoke all on function gridex_billing_source.month_may_lock_automatically_v1(uui
 
 select pg_temp.gridex_patch_v1('public.gridex_reconcile_invoice_export_period_v1(uuid,uuid)',
   array[$r$f.id=p_file_id AND f.handoff_phase='created') THEN$r$,
-    $r$ ELSIF NOT EXISTS(SELECT FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.underlay_year=v_year AND b.underlay_month=v_month)
+    $r$ ELSIF NOT EXISTS(SELECT FROM public.billing_underlays b WHERE b.company_id=p_company_id AND b.underlay_year=v_year AND b.underlay_month=v_month AND b.billing_block_reason IS DISTINCT FROM 'billing_underlay_replaced')
 $r$],
   array[$r$f.id=p_file_id AND f.handoff_phase='created'
    AND NOT EXISTS (SELECT FROM public.invoice_export_file_outcomes o WHERE o.company_id=f.company_id AND o.file_id=f.id AND o.outcome='delivered')) THEN$r$,
@@ -519,7 +520,7 @@ select pg_temp.gridex_patch_v1('public.gridex_list_due_invoice_export_period_rec
      WHERE o.company_id=f.company_id AND o.file_id=f.id AND o.outcome='delivered')) AND$r$]);
 select pg_temp.gridex_patch_v1('public.gridex_reconcile_invoice_dispatch_period_v1(uuid,text)',
   array[$r$    ELSIF NOT EXISTS (SELECT FROM public.billing_underlays u WHERE u.company_id = p_company
-         AND u.underlay_year = year_number AND u.underlay_month = month_number)
+         AND u.underlay_year = year_number AND u.underlay_month = month_number AND u.billing_block_reason IS DISTINCT FROM 'billing_underlay_replaced')
 $r$],
   array[$r$    ELSIF NOT gridex_billing_source.month_may_lock_automatically_v1(p_company, p_month)
 $r$]);

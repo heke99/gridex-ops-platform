@@ -78,6 +78,7 @@ beforeAll(async () => {
     insert into legal_template_versions (legal_template_id, version_number, title, body, content_sha256, status) select id, 2, 'Gammal', 'Gammal text', module_key, 'published' from legal_templates;`)
   await db().exec(migration('20261224872000_withdrawal_information_standard_modules.sql'))
   await db().exec(migration('20261224873000_customer_withdrawal_links_and_late_review.sql'))
+  await db().exec(migration('20261224999980_sender_domain_tasks_without_customer.sql'))
   await seedCompany(db(), A)
   await seedCompany(db(), B, 'Annat elbolag')
   await seedCustomer(db(), { id: anna, companyId: A })

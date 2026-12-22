@@ -75,8 +75,8 @@ BEGIN
     ['gridex_billing_source.lock_price_series_members_v1(uuid,uuid,uuid,uuid,uuid,text,jsonb)',
      'c.metering_point_id=p_point',
      'gridex_billing_source.contract_covers_point_v1(c,p_point)'],
-    -- Bara täckningsgrad: leveransraden själv pekar på avtalet och mätpunkten.
-    ['public.gridex_metering_day_coverage_seconds_v1(uuid,uuid,uuid,timestamptz,timestamptz)',
+    -- Bara dygnets täckning (20261223200000): leveransraden själv pekar på avtalet och mätpunkten.
+    ['public.gridex_metering_day_direction_v1(uuid,uuid,uuid,timestamptz,timestamptz)',
      'ct.metering_point_id = sp.metering_point_id',
      'coalesce(ct.metering_point_id, sp.metering_point_id) = sp.metering_point_id']
   ] LOOP

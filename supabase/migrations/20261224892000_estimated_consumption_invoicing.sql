@@ -394,108 +394,39 @@ BEGIN PERFORM public.ediel_require_invoice_source_copies_available_v1(p_company,
  IF legal_basis IS DISTINCT FROM b.source_basis->'supply' THEN RAISE EXCEPTION 'billing_finalized_supply_basis_changed' USING ERRCODE='23514'; END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.gridex_store_billing_underlay(p_company_id uuid, p_underlay jsonb, p_items jsonb, p_actor_user_id uuid DEFAULT NULL::uuid) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'public', 'extensions'
-    AS $_$
-DECLARE item jsonb;basis jsonb;legal_basis jsonb;planned_move_out boolean:=false;rows_basis jsonb[]:='{}';source_basis jsonb;basis_hash text;total numeric:=0;u public.billing_underlays%rowtype;
- n public.normalized_metering_values%rowtype;sp public.customer_supply_periods%rowtype;ct public.customer_contracts%rowtype;price public.contract_price_snapshots%rowtype;pv public.price_plan_versions%rowtype;
- prior gridex_billing_source.underlay_bindings%rowtype;stored_id uuid;start_at timestamptz;end_at timestamptz;ready boolean;bases jsonb;ids uuid[];i integer:=0;
+-- Det vanliga sparandet är oförändrat (20261223820000 och 20261224341000) utom att en öppen uppskattning lämnar plats.
+-- Ett mottaget mätvärde (20261223820000) avgör vad som händer med ett levande underlag. För en uppskattning gäller:
+-- en öppen ersätts, och en låst eller fakturerad stäms av (gridex_store_preliminary_reconciliation_v1) i stället för
+-- att bli ett ärende för en person. En uppskattad rad har inget tidigare mätvärde att skriva i rättelsejournalen.
+DO $estimate_patch$
+DECLARE
+  edit text[];
+  definition text;
 BEGIN
- IF coalesce(current_setting('role',true),'')<>'service_role' AND current_user<>'service_role' AND session_user<>'service_role' THEN RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
- IF p_company_id IS NULL OR p_underlay IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'billing_underlay_scope_required' USING ERRCODE='22023'; END IF;
- start_at:=(p_underlay->>'billing_period_start')::timestamptz;end_at:=(p_underlay->>'billing_period_end')::timestamptz;
- IF start_at IS NULL OR end_at IS NULL OR end_at<=start_at THEN RAISE EXCEPTION 'billing_underlay_exact_period_required' USING ERRCODE='22023'; END IF;
- ready:=p_underlay->>'status'='validated' OR p_underlay->>'readiness_status'='ready';
- PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':billing-underlay-batch',0));
- SELECT * INTO u FROM public.billing_underlays WHERE company_id=p_company_id AND customer_id=(p_underlay->>'customer_id')::uuid AND metering_point_id=(p_underlay->>'metering_point_id')::uuid
-  AND underlay_year=(p_underlay->>'underlay_year')::integer AND underlay_month=(p_underlay->>'underlay_month')::integer
-  AND billing_period_start=(start_at AT TIME ZONE 'Europe/Stockholm')::date AND billing_period_end=(end_at AT TIME ZONE 'Europe/Stockholm')::date AND energy_direction=p_underlay->>'energy_direction';
- PERFORM public.ediel_require_invoice_source_copies_available_v1(p_company_id,(p_underlay->>'id')::uuid);
-SELECT * INTO prior FROM gridex_billing_source.underlay_bindings WHERE underlay_id=u.id;
- IF NOT ready THEN
-  PERFORM 1 FROM public.billing_underlays WHERE id=u.id FOR UPDATE;
-  IF prior.underlay_id IS NOT NULL THEN RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE='55000'; END IF;
-  RETURN gridex_billing_source.gridex_store_billing_underlay_before_source_v2(p_company_id,p_underlay,p_items,p_actor_user_id);
- END IF;
- -- N26: en öppen uppskattning lämnar plats för mätvärdena så snart de finns. En låst uppskattning stäms av i stället.
+  FOREACH edit SLICE 1 IN ARRAY ARRAY[
+    ['public.gridex_store_billing_underlay(uuid,jsonb,jsonb,uuid)',
+     $old$ IF jsonb_array_length(p_items)=0 OR (SELECT count(DISTINCT value->>'source_normalized_metering_value_id')$old$,
+     $new$ -- N26: en öppen uppskattning lämnar plats för mätvärdena så snart de finns. En låst uppskattning stäms av i stället.
  IF prior.source_basis ? 'estimate' AND gridex_consumption_estimates.release_open_v1(p_company_id,u.id) THEN prior:=NULL; END IF;
- IF jsonb_array_length(p_items)=0 OR (SELECT count(DISTINCT value->>'source_normalized_metering_value_id') FROM jsonb_array_elements(p_items))<>jsonb_array_length(p_items) THEN RAISE EXCEPTION 'billing_underlay_unique_sources_required'; END IF;
- PERFORM gridex_bilateral_prodat.lock_supply_v1();
- PERFORM gridex_regulated_supply.lock_graph_v1();
- PERFORM gridex_billing_source.lock_values_v1(p_company_id,ARRAY(SELECT (value->>'source_normalized_metering_value_id')::uuid FROM jsonb_array_elements(p_items)),(p_underlay->>'supply_period_id')::uuid);
- SELECT * INTO sp FROM public.customer_supply_periods WHERE id=(p_underlay->>'supply_period_id')::uuid AND company_id=p_company_id FOR SHARE;
- IF p_underlay#>'{payload,contract_price_timeline}' IS NULL THEN
-  SELECT * INTO ct FROM public.customer_contracts WHERE id=(p_underlay->>'contract_id')::uuid AND company_id=p_company_id FOR SHARE;
-  PERFORM gridex_billing_source.require_no_unapplied_test_price_addendum_v1(p_company_id,ct.id,start_at,end_at);
- ELSE
-  -- The snapshot's existing company/contract foreign key takes KEY SHARE
-  -- on this row for inserts. Hold UPDATE while re-reading the immutable IDs.
-  SELECT * INTO ct FROM public.customer_contracts WHERE id=(p_underlay->>'contract_id')::uuid AND company_id=p_company_id FOR UPDATE;
-  PERFORM gridex_billing_source.require_contract_price_timeline_v1(
-   p_company_id,ct.id,(p_underlay->>'contract_price_snapshot_id')::uuid,start_at,end_at,
-   p_underlay#>'{payload,contract_price_timeline}');
- END IF;
- SELECT * INTO price FROM public.contract_price_snapshots WHERE id=(p_underlay->>'contract_price_snapshot_id')::uuid AND company_id=p_company_id FOR SHARE;
- SELECT * INTO pv FROM public.price_plan_versions WHERE id=price.price_plan_version_id AND company_id=p_company_id FOR SHARE;
-
- planned_move_out:=CASE WHEN p_underlay->>'energy_direction'='consumption'
-   AND ct.status='terminated' AND ct.termination_reason='move_out'
-   THEN gridex_received_sources.planned_move_out_supply_window_v1(sp,ct,start_at,end_at)
-   ELSE false END;
- IF sp.id IS NULL OR ct.id IS NULL OR price.id IS NULL OR pv.id IS NULL OR pv.locked_at IS NULL OR NOT coalesce(pv.content_sha256 ~ '^[a-f0-9]{64}$',false) OR NOT coalesce(pv.status IN ('active','approved','published'),false)
-  OR sp.contract_id IS DISTINCT FROM ct.id OR sp.customer_id IS DISTINCT FROM ct.customer_id OR sp.metering_point_id IS DISTINCT FROM ct.metering_point_id
-  OR NOT (planned_move_out OR coalesce(sp.status IN ('active','confirmed_by_grid_owner') AND ct.status IN ('signed','active'),false)
-   OR coalesce(p_underlay->>'energy_direction'='consumption' AND gridex_billing_source.ordinary_ended_supply_v1(sp,ct,start_at,end_at),false)) OR price.contract_id IS DISTINCT FROM ct.id
-  OR sp.customer_id::text IS DISTINCT FROM p_underlay->>'customer_id' OR sp.metering_point_id::text IS DISTINCT FROM p_underlay->>'metering_point_id'
-  OR price.id::text IS DISTINCT FROM p_underlay->>'pricing_snapshot_id' OR price.price_plan_version_id::text IS DISTINCT FROM p_underlay->>'price_plan_version_id'
-  OR price.snapshot_json IS DISTINCT FROM p_underlay->'pricing_snapshot' OR price.valid_from IS NULL OR (price.valid_from::timestamp AT TIME ZONE 'Europe/Stockholm')>start_at
-  OR (price.valid_to IS NOT NULL AND ((price.valid_to+1)::timestamp AT TIME ZONE 'Europe/Stockholm')<end_at)
-  OR sp.start_date IS NULL OR (sp.start_date::timestamp AT TIME ZONE 'Europe/Stockholm')>start_at OR (sp.end_date IS NOT NULL AND ((sp.end_date+1)::timestamp AT TIME ZONE 'Europe/Stockholm')<end_at)
-  OR nullif(coalesce(to_jsonb(ct)->>'starts_at',to_jsonb(ct)->>'start_date'),'') IS NULL
-  OR (left(coalesce(to_jsonb(ct)->>'starts_at',to_jsonb(ct)->>'start_date'),10)::date::timestamp AT TIME ZONE 'Europe/Stockholm')>start_at
-  OR (nullif(coalesce(to_jsonb(ct)->>'ends_at',to_jsonb(ct)->>'end_date'),'') IS NOT NULL AND ((left(coalesce(to_jsonb(ct)->>'ends_at',to_jsonb(ct)->>'end_date'),10)::date+1)::timestamp AT TIME ZONE 'Europe/Stockholm')<end_at)
- THEN RAISE EXCEPTION 'billing_underlay_supply_contract_price_basis_required' USING ERRCODE='23514',
-  DETAIL=jsonb_build_object('companyId',p_company_id,'contractId',p_underlay->>'contract_id','reason','supply_contract_price_basis')::text; END IF;
- legal_basis:=gridex_received_sources.billing_supply_basis_v1(p_company_id,sp.id,start_at,end_at);
- IF legal_basis IS NULL OR legal_basis->'qualified' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'billing_underlay_qualified_supply_source_required' USING ERRCODE='23514'; END IF;
- -- G-6 (20261024130000): the bases of the items in loop order in one bases_v1 evaluation; an error of one item is
- -- raised when the loop reaches that item, and an item whose id does not resolve exactly as below is evaluated alone.
- ids:=ARRAY(SELECT nv.id FROM jsonb_array_elements(p_items) e LEFT JOIN public.normalized_metering_values nv ON nv.company_id=p_company_id AND nv.id::text=e.value->>'source_normalized_metering_value_id' ORDER BY e.value->>'source_normalized_metering_value_id');
- bases:=gridex_billing_source.bases_v1(p_company_id,ids,true,true);
- FOR item IN SELECT value FROM jsonb_array_elements(p_items) ORDER BY value->>'source_normalized_metering_value_id' LOOP
-  SELECT * INTO n FROM public.normalized_metering_values WHERE company_id=p_company_id AND id=(item->>'source_normalized_metering_value_id')::uuid FOR SHARE;
-  i:=i+1;basis:=CASE WHEN ids[i] IS NOT DISTINCT FROM n.id THEN gridex_billing_source.basis_entry_v1(bases->(i-1)) ELSE gridex_billing_source.basis_v1(p_company_id,n.id) END;
-  IF (planned_move_out AND gridex_billing_source.read_planned_move_out_receipt_v1(n,basis) IS NULL)
-   OR basis->'qualified' IS DISTINCT FROM 'true'::jsonb OR basis->'quality' IS DISTINCT FROM 'null'::jsonb OR basis->'qualityEstablished' IS DISTINCT FROM 'true'::jsonb
-   OR n.billing_gate_status IS DISTINCT FROM 'eligible' OR n.billing_status IS DISTINCT FROM 'billable' OR n.supply_period_id IS DISTINCT FROM sp.id
-   OR n.customer_id IS DISTINCT FROM sp.customer_id OR n.metering_point_id IS DISTINCT FROM sp.metering_point_id OR n.period_start<start_at OR n.period_end>end_at
-   OR (item->>'quantity_kwh')::numeric IS DISTINCT FROM abs(n.quantity_kwh) OR (item->>'quantity')::numeric IS DISTINCT FROM abs(n.quantity_kwh)
-   OR item->>'unit' IS DISTINCT FROM 'kWh' OR item->>'product_code' IS DISTINCT FROM basis->>'productCode' OR item->>'register_code' IS DISTINCT FROM basis->>'registerCode'
-   OR p_underlay->>'energy_direction' IS DISTINCT FROM (CASE WHEN n.direction='production' THEN 'production' WHEN n.quantity_kwh<0 THEN 'consumption_correction' ELSE 'consumption' END)
-   OR (item->>'period_start')::timestamptz IS DISTINCT FROM n.period_start OR (item->>'period_end')::timestamptz IS DISTINCT FROM n.period_end
-  THEN RAISE EXCEPTION 'billing_underlay_qualified_source_mismatch' USING ERRCODE='23514'; END IF;
-  total:=total+abs(n.quantity_kwh);rows_basis:=array_append(rows_basis,basis||jsonb_build_object('revisionNumber',n.revision_number,'supplyPeriodId',sp.id));
- END LOOP;
- IF total IS DISTINCT FROM (p_underlay->>'total_kwh')::numeric THEN RAISE EXCEPTION 'billing_underlay_exact_total_mismatch'; END IF;
- source_basis:=jsonb_build_object('values',to_jsonb(rows_basis),'supply',legal_basis,'contractId',ct.id,'contractStatus',ct.status,'price',to_jsonb(price),'priceVersionHash',pv.content_sha256,'energyDirection',p_underlay->>'energy_direction','start',start_at,'end',end_at);
- IF jsonb_array_length(p_underlay#>'{payload,contract_price_timeline,snapshotIds}')>1 THEN
-  source_basis:=source_basis||jsonb_build_object('invoiceReviewHold','price_timeline_invoice_review_required');
- END IF;
- basis_hash:=encode(extensions.digest(convert_to(source_basis::text,'UTF8'),'sha256'),'hex');
- PERFORM 1 FROM public.billing_underlays WHERE id=u.id FOR UPDATE NOWAIT;
- IF prior.underlay_id IS NOT NULL THEN
-  IF prior.source_basis_hash IS DISTINCT FROM basis_hash OR prior.exact_total_kwh IS DISTINCT FROM total THEN RAISE EXCEPTION 'billing_source_finalized_underlay_requires_correction' USING ERRCODE='55000'; END IF;
-  RETURN prior.underlay_id;
- END IF;
- stored_id:=gridex_billing_source.gridex_store_billing_underlay_before_source_v2(p_company_id,p_underlay,p_items,p_actor_user_id);
- INSERT INTO gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh,actor_user_id) VALUES(stored_id,p_company_id,source_basis,basis_hash,total,p_actor_user_id);
- IF source_basis->>'invoiceReviewHold'='price_timeline_invoice_review_required' THEN
-  UPDATE public.billing_underlays SET invoice_readiness_status='blocked' WHERE id=stored_id AND company_id=p_company_id;
- END IF;
- RETURN stored_id;
-END $_$;
-
+ IF jsonb_array_length(p_items)=0 OR (SELECT count(DISTINCT value->>'source_normalized_metering_value_id')$new$],
+    ['gridex_billing_source.settle_source_underlay_v1(uuid,uuid,text,text,uuid)',
+     $old$    wait:=hold;review:=review||l.id;reasons:=reasons||hold;$old$,
+     $new$    wait:=hold;
+    IF NOT EXISTS(SELECT FROM gridex_billing_source.underlay_bindings s WHERE s.underlay_id=l.id AND s.source_basis ? 'estimate') THEN
+     review:=review||l.id;reasons:=reasons||hold;
+    END IF;$new$],
+    ['gridex_billing_source.settle_source_underlay_v1(uuid,uuid,text,text,uuid)',
+     $old$WHERE s.company_id=p_company AND s.underlay_id=ANY(review) AND NOT EXISTS$old$,
+     $new$WHERE s.company_id=p_company AND s.underlay_id=ANY(review) AND NOT s.source_basis ? 'estimate' AND NOT EXISTS$new$]
+  ] LOOP
+    definition := pg_get_functiondef(edit[1]::regprocedure);
+    IF length(definition) - length(replace(definition, edit[2], '')) <> length(edit[2]) THEN
+      RAISE EXCEPTION 'consumption_estimate_anchor_missing: %', edit[1] USING ERRCODE = '55000';
+    END IF;
+    EXECUTE replace(definition, edit[2], edit[3]);
+  END LOOP;
+END
+$estimate_patch$;
 
 CREATE FUNCTION public.gridex_read_consumption_estimate_v1(p_company_id uuid, p_metering_point_id uuid, p_period_start timestamptz, p_period_end timestamptz) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER

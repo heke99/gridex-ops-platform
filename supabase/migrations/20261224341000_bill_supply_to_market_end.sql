@@ -55,8 +55,8 @@ DECLARE
 BEGIN
   SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT body,definition FROM pg_proc p WHERE p.oid=target;
   body_hash:=encode(sha256(convert_to(body,'UTF8')),'hex');
-  IF body_hash='51cf7b484e636bd1a46b7cb521f3e1af4c253249a8d6c129d7e1eb6b48a33851' THEN RETURN; END IF;
-  IF body_hash IS DISTINCT FROM 'ce260ffd83523b045e1d42b8b3c459c158aae648ce0cacc186df5ae3078d106f' THEN
+  IF body_hash='f61aa31cbdcb2723471148d299925c571cd3f4958733a580e3cbe3b134c6e593' THEN RETURN; END IF;
+  IF body_hash IS DISTINCT FROM '44c2e90f293b75a66c018a6f92ea432b644a9d14a22005d29a819dc3bd11d690' THEN
     RAISE EXCEPTION 'market_end_billing_preimage_changed:public.gridex_store_billing_underlay' USING ERRCODE='55000';
   END IF;
   IF (length(definition)-length(replace(definition,old_1,'')))/length(old_1)<>1 THEN
@@ -69,7 +69,7 @@ BEGIN
   definition:=replace(definition,old_2,new_2);
   EXECUTE definition;
   SELECT p.prosrc INTO STRICT body FROM pg_proc p WHERE p.oid=target;
-  IF encode(sha256(convert_to(body,'UTF8')),'hex') IS DISTINCT FROM '51cf7b484e636bd1a46b7cb521f3e1af4c253249a8d6c129d7e1eb6b48a33851' THEN
+  IF encode(sha256(convert_to(body,'UTF8')),'hex') IS DISTINCT FROM 'f61aa31cbdcb2723471148d299925c571cd3f4958733a580e3cbe3b134c6e593' THEN
     RAISE EXCEPTION 'market_end_billing_postimage_changed:public.gridex_store_billing_underlay' USING ERRCODE='55000';
   END IF;
 END
