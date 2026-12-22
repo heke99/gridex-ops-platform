@@ -1,9 +1,9 @@
 {
- "sha": "92768eefab513cd3e090fee031ed30207824c731",
+ "sha": "67c6062060c88e71c5dbba334ab7f20ee74a00a2",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/ediel-r4456-switch-t24-watch.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-z15-mail-intake-native.test.ts"
+ ]
 }
