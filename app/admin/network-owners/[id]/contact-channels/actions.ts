@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
+import { userFacingMessage } from '@/lib/http/userMessage';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -130,7 +131,7 @@ export async function upsertGridOwnerContactChannelAction(formData: FormData): P
     });
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte spara kontaktväg.");
+    redirectWith(gridOwnerId, "error", userFacingMessage(error, { fallback: "Kunde inte spara kontaktväg.", context: 'admin-network-owner-contact' }));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);
@@ -186,7 +187,7 @@ export async function saveGridOwnerContactChannelsMultiAction(formData: FormData
     }
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte spara kontaktvägar.");
+    redirectWith(gridOwnerId, "error", userFacingMessage(error, { fallback: "Kunde inte spara kontaktvägar.", context: 'admin-network-owner-contact' }));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);
@@ -209,7 +210,7 @@ export async function toggleGridOwnerContactChannelAction(formData: FormData): P
     if (error) throw error;
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte uppdatera kontaktväg.");
+    redirectWith(gridOwnerId, "error", userFacingMessage(error, { fallback: "Kunde inte uppdatera kontaktväg.", context: 'admin-network-owner-contact' }));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);

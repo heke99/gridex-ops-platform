@@ -25,6 +25,8 @@ import {
 } from '@/lib/tenant/lifecycle'
 import { seedDefaultCompanyEmailConfiguration } from '@/lib/email/bootstrap'
 import { seedCompanyOnboardingTasks } from '@/lib/onboarding/companyReadiness'
+import { formatStatusLabel } from '@/lib/ui/format'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CompanyActionState = {
   ok: boolean
@@ -448,7 +450,7 @@ export async function setCompanyOperationalStatusAction(
     if (!canTransitionCompanyStatus(currentStatus, nextStatus)) {
       return {
         ok: false,
-        message: `Ogiltig lifecycle-övergång: ${currentStatus} → ${nextStatus}. Välj en åtgärd som är tillåten för bolagets nuvarande status.`,
+        message: `Bolaget kan inte gå från ${formatStatusLabel(currentStatus)} till ${formatStatusLabel(nextStatus)}. Välj en åtgärd som är tillåten för bolagets nuvarande status.`,
       }
     }
 
@@ -468,9 +470,9 @@ export async function setCompanyOperationalStatusAction(
 
     revalidateCompanyLifecycleViews(companyId)
 
-    return { ok: true, message: `${updated.name} uppdaterades till ${nextStatus}.` }
+    return { ok: true, message: `${updated.name} har nu statusen ${formatStatusLabel(nextStatus)}.` }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Bolagsstatus kunde inte uppdateras.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Bolagsstatus kunde inte uppdateras.', context: 'admin-companies' }) }
   }
 }
 
@@ -559,7 +561,7 @@ export async function deleteTestCompanyAction(
       message: 'Test-/felregistrerat bolag markerades som raderat och togs ur all normal drift. Ingen operativ historik raderades fysiskt.',
     }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Testbolaget kunde inte raderas säkert.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Testbolaget kunde inte raderas säkert.', context: 'admin-companies' }) }
   }
 }
 

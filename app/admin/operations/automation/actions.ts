@@ -7,6 +7,7 @@ import { BATCH2B_AUTOMATION_ACCESS, BATCH2C_AUTOMATION_ACCESS, BILLING_BLOCKER_A
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { runBatch2BAutomation, createBillingBlockerCasesForCompany } from '@/lib/operations/batch2bAutomation'
 import { createCasesForBatch2CQueues, runBatch2CPeriodMotor } from '@/lib/operations/batch2cAutomation'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 async function resolveCompanyId(admin: Awaited<ReturnType<typeof requireAdminActionAccess>>): Promise<string> {
   const scope = await resolveAdminSelectedCompanyReadScope(admin)
@@ -46,7 +47,7 @@ export async function runBatch2BAutomationAction(): Promise<void> {
     done('success', `Automation körd. ${result.requestsCreated} requests, ${result.casesCreated} driftuppgifter och ${result.blockersFound} blockerare hanterades.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Automation kunde inte köras.')
+    done('error', userFacingMessage(error, { fallback: 'Automation kunde inte köras.', context: 'admin-automation' }))
   }
 }
 
@@ -64,7 +65,7 @@ export async function runBatch2CPeriodMotorAction(formData: FormData): Promise<v
     done('success', `Periodmotor körd för ${result.periodsChecked.length} perioder. ${result.gapsCreated} luckor, ${result.outboundRequestsCreated} requests och ${result.casesCreated} driftuppgifter hanterades.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Periodmotorn kunde inte köras.')
+    done('error', userFacingMessage(error, { fallback: 'Periodmotorn kunde inte köras.', context: 'admin-automation' }))
   }
 }
 
@@ -80,7 +81,7 @@ export async function createBillingBlockerCasesAction(): Promise<void> {
     done('success', `${result.casesCreated} driftuppgifter skapades för ${result.blockersFound} blockerade export-/underlagsrader.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Driftuppgifter kunde inte skapas.')
+    done('error', userFacingMessage(error, { fallback: 'Driftuppgifter kunde inte skapas.', context: 'admin-automation' }))
   }
 }
 
@@ -93,6 +94,6 @@ export async function createBatch2CQueueCasesAction(): Promise<void> {
     done('success', `${result.casesCreated} nya uppföljningar skapades efter granskning av ${result.queuesScanned} köposter.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Driftköer kunde inte kopplas till driftuppgifter.')
+    done('error', userFacingMessage(error, { fallback: 'Driftköer kunde inte kopplas till driftuppgifter.', context: 'admin-automation' }))
   }
 }

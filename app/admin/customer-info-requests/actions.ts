@@ -18,6 +18,7 @@ import {
 } from "@/lib/onboarding/infoRequests";
 import { redirect } from "next/navigation";
 import { isUuid } from "@/lib/validation/uuid";
+import { userFacingMessage } from '@/lib/http/userMessage';
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -215,7 +216,7 @@ export async function closeCustomerInfoRequestAction(formData: FormData) {
     });
     notice = `success=${encodeURIComponent(closed.status === "cancelled" ? "Ärendet avbröts." : "Ärendet markerades som slutfört.")}`;
   } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : "Ärendet kunde inte stängas.";
+    const message = userFacingMessage(error, { fallback: "Ärendet kunde inte stängas.", context: 'admin-customer-info-requests' });
     notice = `error=${encodeURIComponent(message)}`;
   }
 

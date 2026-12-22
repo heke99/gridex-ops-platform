@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { runCanonicalPlatformAccessCommand } from '@/lib/admin/platformUserAccess'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { requireRoleIdByKeyOrName } from '@/lib/rbac/resolveRoleId'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 type ActionState = {
   ok: boolean
@@ -117,7 +118,7 @@ export async function updateUserRoleAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte uppdatera rollen.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte uppdatera rollen.', context: 'admin-user' }),
     }
   }
 }
@@ -281,7 +282,7 @@ export async function addSecondaryRoleAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte lägga till extra roll.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte lägga till extra roll.', context: 'admin-user' }),
     }
   }
 }
@@ -318,7 +319,7 @@ export async function removeSecondaryRoleAction(
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Kunde inte ta bort extra roll.',
+      message: userFacingMessage(error, { fallback: 'Kunde inte ta bort extra roll.', context: 'admin-user' }),
     }
   }
 }

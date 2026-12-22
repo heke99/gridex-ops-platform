@@ -29,6 +29,7 @@ import {
 import { updateCompanyAndRebuildLegalProfile } from '@/lib/tenant/companyLegalProfile'
 import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
+import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type CompanySettingsActionState = {
   ok: boolean
@@ -358,7 +359,7 @@ export async function updateCompanyResponsibleUserAction(
 
     return { ok: true, message: 'Bolagsansvarig/användaruppgifter uppdaterades.' }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Användaren kunde inte uppdateras.' }
+    return { ok: false, message: userFacingMessage(error, { fallback: 'Användaren kunde inte uppdateras.', context: 'admin-company-settings' }) }
   }
 }
 

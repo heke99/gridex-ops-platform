@@ -9,6 +9,8 @@ import { getCompanyDnsRecords } from '@/lib/email/dnsRecords'
 import { DNS_RECORD_STATUS_LABEL, describeCompanySenderStatus, describeSenderInUse } from '@/lib/email/companySenderStatus'
 import { CopyButton, CopyDnsRecordsButton } from '@/components/admin/email/CopyButtons'
 import VerifiedSenderRequiredBanner from '@/components/admin/email/VerifiedSenderRequiredBanner'
+import { isVerifiedSenderRequiredError } from '@/lib/email/verifiedSenderRule'
+import { userFacingMessage } from '@/lib/http/userMessage'
 import {
   checkCompanySenderVerificationAction,
   saveCompanyFTaxAction,
@@ -21,7 +23,9 @@ async function currentSender(companyId: string) {
     const sender = await getEffectiveSender(companyId, { audience: 'customer' })
     return { ...describeSenderInUse(sender), error: null }
   } catch (error) {
-    return { from: null, kind: null, replyTo: null, error: error instanceof Error ? error.message : 'Avsändaren kunde inte läsas.' }
+    return { from: null, kind: null, replyTo: null, error: isVerifiedSenderRequiredError(error) && error.message
+      ? error.message
+      : userFacingMessage(error, { fallback: 'Avsändaren kunde inte läsas.', context: 'sender-settings-page' }) }
   }
 }
 
