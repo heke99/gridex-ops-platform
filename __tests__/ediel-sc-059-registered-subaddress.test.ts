@@ -239,6 +239,15 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(rendered).toEqual([]); expect(writes).toEqual(before); assertProjectionUnchanged()
   })
 
+  // r4456: TR.11. An explicit unencrypted mode wins over encryption_mode, so it has to go when the route is created again.
+  it.each([['unencrypted', 'required_encrypted'], ['needs_verification', 'needs_verification']])('a production UTILTS route in mode %s becomes %s when it is created again', async (mode, expected) => {
+    selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); await materialize()
+    Object.assign(tables.ediel_route_profiles[0], { encryption_mode: 'none', allow_unencrypted_production: true, transport_security_mode: mode })
+    await materialize()
+    expect(tables.ediel_route_profiles).toHaveLength(1)
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, transport_security_mode: expected })
+  })
+
   it('holds absent current source before any operational write despite declared public verification flags', async () => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'PRODAT'); held = true
     await expect(materialize()).rejects.toThrow('ediel_registry_current_el_route_source_required')
