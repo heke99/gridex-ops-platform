@@ -24,6 +24,7 @@ import {
 } from "@/lib/customer-contracts/signingMethod"
 
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
+import { BREAK_FEE_NOT_ALLOWED, hasFixedPriceShare } from "@/lib/pricing/breakFeePolicy"
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
 import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
 
@@ -891,6 +892,12 @@ export function validateCreateCustomerParams(
   // Refuse a positive fee at validation, before any customer, site or contract is written.
   if (invoiceFeeSek !== null && invoiceFeeSek > 0) {
     errors.invoiceFeeSek = ELECTRICITY_INVOICE_FEE_FORBIDDEN;
+  }
+
+  // 9 kap. 12 § ellagen. Mixed contracts are checked where their fixed share is known.
+  if (breakFeeSek !== null && breakFeeSek > 0 && params.contractTypeOverride && params.contractTypeOverride !== "mixed"
+    && !hasFixedPriceShare(params.contractTypeOverride)) {
+    errors.breakFeeSek = BREAK_FEE_NOT_ALLOWED;
   }
 
   if (params.consolidatedInvoice && !normalizeInvoiceDeliveryMethod(params.invoiceDeliveryMethod)) {

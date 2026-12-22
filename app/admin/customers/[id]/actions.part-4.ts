@@ -33,6 +33,7 @@ import { emitCustomerOperationEvent } from "@/lib/customers/customerOperationEve
 import { normalizeUuidOrNull } from "@/lib/validation/uuid"
 
 import { createCustomerCase } from "@/lib/customer-cases/db"
+import { END_CONTRACTS_FIRST_MESSAGE, rejectionStoppedByComplaint, supplierTerminationRefusal } from "@/lib/customer-contracts/supplierTermination"
 import { assessWithdrawal } from "@/lib/customer-cases/engine"
 import { stockholmDateTimeInputToUtc } from "@/lib/time/stockholm"
 import type { ContractWithdrawalPreview } from "./withdrawal-decision-form"
@@ -654,6 +655,13 @@ export async function registerCustomerLifecycleDecisionAction(
     return;
   }
 
+  // N35: a rejection is the company's own decision and ends concluded contracts. Asked here, before
+  // the case is saved; the database asks again.
+  if (decisionType === "rejected" && (scopeType === "customer" || selectedContractId)) {
+    const stopped = await rejectionStoppedByComplaint({ companyId, customerId, ...(selectedContractId ? { contractId: selectedContractId } : {}) });
+    if (stopped) throw new Error(stopped);
+  }
+
   let switchContext: Record<string, unknown> | null = null;
   try {
     let query = supabaseService
@@ -776,6 +784,7 @@ export async function registerCustomerLifecycleDecisionAction(
       p_reason: reason,
     },
   );
+  if (supplierTerminationRefusal(decisionError)) throw new Error(END_CONTRACTS_FIRST_MESSAGE);
   if (decisionError) throw decisionError;
 
   const entityLabel =

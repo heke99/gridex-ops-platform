@@ -56,6 +56,7 @@ export async function requestIdentityChangeAction(
         field: identityField,
         newValue: field(formData, "new_value"),
         reason: field(formData, "reason"),
+        samePartyConfirmed: field(formData, "same_party_confirmed") === "yes",
         actorUserId,
       })
       revalidatePath(`/admin/customers/${customerId}`)

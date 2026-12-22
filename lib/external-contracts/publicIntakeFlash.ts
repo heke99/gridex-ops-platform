@@ -1,8 +1,8 @@
 export const EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE =
-  'Tack. Avtalet är mottaget och vi återkommer så snart vi har gått igenom din ansökan.'
+  'Tack. Din ansökan är mottagen. Inget avtal har ingåtts. Vi går igenom dina uppgifter och återkommer till dig.'
 export const EXTERNAL_CONTRACT_SUCCESS_NEEDS_REVIEW_MESSAGE =
-  'Tack. Vi har tagit emot avtalet och behöver granska några uppgifter innan flödet går vidare.'
-export const EXTERNAL_CONTRACT_GENERIC_ERROR_MESSAGE = 'Avtalet kunde inte tas emot.'
+  'Tack. Din ansökan är mottagen. Inget avtal har ingåtts. Vi behöver kontrollera några uppgifter och återkommer till dig.'
+export const EXTERNAL_CONTRACT_GENERIC_ERROR_MESSAGE = 'Ansökan kunde inte tas emot. Försök igen eller kontakta bolaget.'
 export const EXTERNAL_CONTRACT_OFFER_INCOMPLETE_MESSAGE =
   'Det valda avtalet kan inte tecknas just nu. Välj ett annat avtal eller kontakta oss.'
 export const EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE =
@@ -10,7 +10,9 @@ export const EXTERNAL_CONTRACT_OFFER_UNAVAILABLE_MESSAGE =
 export const EXTERNAL_CONTRACT_COMPANY_NOT_FOUND_MESSAGE =
   'Bolaget hittades inte. Kontrollera länken till avtalsformuläret.'
 export const EXTERNAL_CONTRACT_COMPANY_CLOSED_MESSAGE =
-  'Bolaget tar inte emot nya avtal just nu.'
+  'Bolaget tar inte emot nya ansökningar just nu.'
+export const EXTERNAL_CONTRACT_COMPANY_UNKNOWN_MESSAGE =
+  'Det gick inte att hämta uppgifter om bolaget just nu. Försök igen om en stund.'
 
 const ALLOWED_SUCCESS = new Set([
   EXTERNAL_CONTRACT_SUCCESS_CREATED_MESSAGE,

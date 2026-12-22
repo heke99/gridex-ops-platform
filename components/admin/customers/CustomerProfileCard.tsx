@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from 'react'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { SupplierTerminationFields } from '@/components/admin/customers/contracts/SupplierTerminationFields'
 import {
  archiveCustomerAction,
  closeCustomerLifecycleAction,
@@ -370,6 +371,11 @@ export default function CustomerProfileCard({
  className="rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm text-slate-950 disabled:cursor-not-allowed disabled:opacity-60 "
  />
  </label>
+
+ <fieldset disabled={isArchived} className="min-w-0 disabled:opacity-60 md:col-span-2">
+ <p className="text-sm text-emerald-900">Fyll i nedan när du avslutar kundrelationen manuellt. Vid flytt är det alltid kunden.</p>
+ <SupplierTerminationFields />
+ </fieldset>
 
  <label className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white/80 px-4 py-3 text-sm text-slate-700 md:col-span-2">
  <input name="create_follow_up_task" type="checkbox" defaultChecked disabled={isArchived} className="mt-1 h-4 w-4 rounded border-emerald-300 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60" />

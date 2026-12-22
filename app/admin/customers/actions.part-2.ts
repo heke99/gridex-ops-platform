@@ -32,6 +32,8 @@ import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { requiresQuarterHourPriceConsent } from '@/lib/pricing/quarterHourPriceConsent'
+import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
+import { contractDocumentMixShares } from '@/lib/customer-contracts/documentProduct'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -817,6 +819,17 @@ export async function createCustomerGraph(
     if (Object.keys(intakeFieldErrors).length > 0) {
       throw createValidationErrorFromFieldErrors(intakeFieldErrors);
     }
+  }
+  // 9 kap. 12 § ellagen: an amount entered on the form or in an import row needs a time-limited contract with
+  // a fixed price share. The offer decides what the row does not state; the offer's own amount has its own check.
+  if (params.breakFeeSek != null && params.breakFeeSek !== (offer?.break_fee_sek ?? null)) {
+    const breakFeeError = breakFeeProblem({
+      breakFeeSek: params.breakFeeSek,
+      contractType: params.contractTypeOverride ?? offer?.contract_type ?? null,
+      fixedPercent: contractDocumentMixShares(offer?.version_snapshot?.pricing_snapshot).fixedPercent ?? contractDocumentMixShares(offer?.commercial_snapshot).fixedPercent,
+      bindingMonths: params.bindingMonths ?? offer?.default_binding_months,
+    });
+    if (breakFeeError) throw createValidationErrorFromFieldErrors({ breakFeeSek: breakFeeError });
   }
   const hasContract = Boolean(params.contractOfferId || params.contractTypeOverride);
   const hasSignedAgreement = Boolean(params.signedAgreementFile);

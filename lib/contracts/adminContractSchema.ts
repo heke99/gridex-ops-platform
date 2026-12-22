@@ -1,6 +1,7 @@
 import { MAX_NOTICE_DAYS } from "@/lib/contracts/offerNotice";
 import { z } from "zod";
 
+import { breakFeeProblem, hasFixedPriceShare } from "@/lib/pricing/breakFeePolicy";
 import { slugifyContract } from "@/lib/contracts/slug";
 import { standardConsumptionVatPercent } from "@/lib/pricing/vat";
 import {
@@ -597,11 +598,21 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
     component: componentAdminFee,
     label: "Administrationsavgiften",
   });
+  // 9 kap. 12 § ellagen: only a time-limited contract with a fixed price share may have the fee. An
+  // older stored component on another contract type is dropped, not carried over.
+  const fixedPriceShare = hasFixedPriceShare(contractType, fixedWeightPercent);
   const breakFeeSek = resolveCanonicalAmount({
     direct: directBreakFeeSek,
-    component: componentBreakFee,
+    component: fixedPriceShare ? componentBreakFee : null,
     label: "Brytavgiften",
   });
+  const breakFeeError = breakFeeProblem({
+    breakFeeSek,
+    contractType,
+    fixedPercent: fixedWeightPercent,
+    bindingMonths: Math.max(bindingMonths ?? 0, ...priceOptions.map((option) => option.binding_months)),
+  });
+  if (breakFeeError) throw new Error(breakFeeError);
   if (priceOptions.some((option) => option.contract_type !== contractType)) {
     throw new Error(
       "Alla prisalternativ måste tillhöra den valda avtalstypen.",

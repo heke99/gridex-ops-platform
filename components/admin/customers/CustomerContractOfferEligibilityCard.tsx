@@ -1,4 +1,5 @@
 import { offerNoticeText } from '@/lib/contracts/offerNotice'
+import { breakFeeText } from "@/lib/pricing/breakFeePolicy"
 import Link from 'next/link'
 import type { ContractOfferRow } from '@/lib/customer-contracts/types'
 
@@ -169,7 +170,7 @@ export default function CustomerContractOfferEligibilityCard({
  <div>Månadsavgift: {formatNumber(offer.monthly_fee_sek)} kr</div>
  <div>Startavgift: {formatNumber(offer.start_fee_sek)} kr</div>
  <div>Administrationsavgift: {formatNumber(offer.admin_fee_sek)} kr</div>
- <div>Brytavgift: {formatNumber(offer.break_fee_sek)} kr</div>
+ <div>Brytavgift: {breakFeeText({ breakFeeSek: offer.break_fee_sek, contractType: offer.contract_type })}</div>
  <div>Fast pris: {formatNumber(offer.fixed_price_ore_per_kwh)} öre/kWh</div>
  <div>Påslag: {formatNumber(offer.spot_markup_ore_per_kwh)} öre/kWh</div>
  <div>Rörlig avgift: {formatNumber(offer.variable_fee_ore_per_kwh)} öre/kWh</div>

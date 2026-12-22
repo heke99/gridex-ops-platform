@@ -1,4 +1,5 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
+import { breakFeeText } from '@/lib/pricing/breakFeePolicy'
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 
@@ -455,7 +456,7 @@ export default async function CustomerContractsCard({
  <div>{greenFeeLabel(contract.green_fee_mode, contract.green_fee_value)}</div>
  <div>Startavgift: {formatNumber(contract.start_fee_sek)} kr</div>
  <div>Administrationsavgift: {formatNumber(contract.admin_fee_sek)} kr</div>
- <div>Brytavgift: {formatNumber(contract.break_fee_sek)} kr</div>
+ <div>Brytavgift: {breakFeeText({ breakFeeSek: contract.break_fee_sek, contractType: contract.contract_type })}</div>
  <div>
  Uppsägning mottagen: {formatDateTime(contract.termination_notice_date)}
  </div>

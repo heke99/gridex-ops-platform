@@ -59,12 +59,10 @@ function decideRpc(params: Row) {
   if (!request) return { data: null, error: { message: 'identity_change_not_found' } }
   if (request.status !== 'pending_customer_approval') return { data: null, error: { message: 'identity_change_not_pending' } }
   if (params.p_outcome === 'applied' && request.approval_required && params.p_decided_by !== 'customer') return { data: null, error: { message: 'identity_change_requires_customer_approval' } }
-  if (params.p_outcome === 'applied' && request.takeover_required) {
-    const acceptance = params.p_acceptance as { snapshot_sha256?: string; confirmations?: Record<string, boolean> } | null
-    const c = acceptance?.confirmations
-    if (!acceptance || acceptance.snapshot_sha256 !== request.takeover_snapshot_sha256 || !c?.identity || !c.contracts || !c.terms) {
-      return { data: null, error: { message: 'identity_change_takeover_acceptance_required' } }
-    }
+  if (params.p_outcome === 'applied' && request.takeover_required) return { data: null, error: { message: 'identity_change_takeover_not_allowed' } }
+  if (params.p_outcome === 'applied' && params.p_decided_by === 'customer') {
+    const acceptance = params.p_acceptance as { confirmations?: Record<string, boolean> } | null
+    if (acceptance?.confirmations?.same_party !== true) return { data: null, error: { message: 'identity_change_same_party_confirmation_required' } }
     request.acceptance_evidence = acceptance
   }
   if (params.p_outcome === 'applied') {
@@ -121,7 +119,8 @@ beforeEach(() => {
   emailFails = false
 })
 
-const base = { companyId: A, customerId: CUSTOMER, field: 'personal_number' as const, reason: 'Felregistrerat vid avtal', actorUserId: STAFF }
+const base = { companyId: A, customerId: CUSTOMER, field: 'personal_number' as const, reason: 'Felregistrerat vid avtal', actorUserId: STAFF, samePartyConfirmed: true }
+const confirmed = { samePartyConfirmed: true }
 
 describe('F12 identity change', () => {
   it('validates the number, the reason and that it actually changes', async () => {
@@ -178,9 +177,9 @@ describe('F12 identity change', () => {
     const view = await mod.loadIdentityChangeForApproval(token)
     expect(view).toMatchObject({ status: 'pending', previousMasked: '••••1212', newValue: '19811218-9876', contractCount: 1, companyName: 'Elbolaget' })
 
-    expect(await mod.decideIdentityChangeByToken(token, 'approve')).toBe('applied')
+    expect(await mod.decideIdentityChangeByToken(token, 'approve', confirmed)).toBe('applied')
     expect(db.customers[0].personal_number).toBe('19811218-9876')
-    await expect(mod.decideIdentityChangeByToken(token, 'approve')).rejects.toMatchObject({ code: 'identity_change_not_pending' })
+    await expect(mod.decideIdentityChangeByToken(token, 'approve', confirmed)).rejects.toMatchObject({ code: 'identity_change_not_pending' })
   })
 
   it('the customer can decline; the number stays unchanged', async () => {
@@ -222,129 +221,107 @@ describe('F12 identity change', () => {
   })
 })
 
-describe('F12 takeover of binding contracts, PDF and recipient', () => {
-  const binding = { id: 'k1', company_id: A, customer_id: CUSTOMER, status: 'active', contract_type: 'variable_monthly', contract_number: 'AV-1', binding_months: 24, notice_months: 1, actual_start_at: '2026-09-01', legal_bundle_version_id: 'lb1' }
-
-  it('sends the e-mail only to the customer card address, with a PDF built from the customer card', async () => {
-    db.customer_contracts = [{ ...binding, binding_months: null, notice_months: null }]
+describe('N17: only a correction for the same party, never a takeover', () => {
+  const binding = { id: 'k1', company_id: A, customer_id: CUSTOMER, status: 'active', contract_type: 'fixed', contract_number: 'AV-1', binding_months: 24, notice_months: 1, actual_start_at: '2026-09-01', legal_bundle_version_id: 'lb1' }
+  const approve = async (newValue = '811218-9876', reason = base.reason) => {
     const mod = await import('@/lib/customer-service/identityChange')
-    const result = await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
+    const result = await mod.requestCustomerIdentityChange({ ...base, newValue, reason })
+    const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
+    const pdf = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64')
+    return { mod, result, token, pdf, text: pdf.toString('latin1') }
+  }
+  const renderPage = async (token: string) => {
+    const { default: Page } = await import('@/app/confirm/identity/[token]/page')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    return renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
+  }
+
+  it('refuses when staff do not confirm that it is the same party, and points to a new customer and contract', async () => {
+    const mod = await import('@/lib/customer-service/identityChange')
+    const refused = mod.requestCustomerIdentityChange({ ...base, samePartyConfirmed: undefined, newValue: '811218-9876' })
+    await expect(refused).rejects.toMatchObject({ code: 'identity_change_same_party_required' })
+    await expect(refused).rejects.toThrow(/registrera en ny kund och teckna ett nytt avtal/)
+    expect(db.customer_identity_change_requests).toHaveLength(0)
+    expect(db.customers[0].personal_number).toBe('19121212-1212')
+  })
+
+  it('masks both personal numbers in the PDF and the e-mail, also when the reason repeats them', async () => {
+    db.customer_contracts = [binding]
+    const { pdf, text, result } = await approve('811218-9876', 'Skrev 19121212-1212, ska vara 811218 9876')
     expect(result).toMatchObject({ status: 'pending_customer_approval', takeoverRequired: false })
     expect(sent[0].toEmail).toBe('kund@example.test')
-    const attachments = sent[0].attachments as Array<{ filename: string; content: string; contentType: string }>
-    expect(attachments).toHaveLength(1)
-    expect(attachments[0].contentType).toBe('application/pdf')
-    const pdf = Buffer.from(attachments[0].content, 'base64')
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-')
-    const text = pdf.toString('latin1')
-    expect(text).toContain('19121212-1212')
-    expect(text).toContain('19811218-9876')
+    for (const mail of [text, String(sent[0].htmlBody), String(sent[0].textBody), String(sent[0].subject)]) {
+      expect(mail).not.toMatch(/121212[- ]?1212|811218[- ]?9876/)
+    }
+    expect(text).toContain('9876')
     expect(text).toContain('K-1001')
     expect(text).toContain('Test Kund')
     expect(db.customer_identity_change_requests[0].document_sha256).toBe(createHash('sha256').update(pdf).digest('hex'))
   })
 
-  it('a binding contract or notice period is a takeover: stops unless the new party accepts contracts and terms', async () => {
-    db.customer_contracts = [binding, { ...binding, id: 'k2', contract_number: 'AV-2', binding_months: null, notice_months: null, legal_bundle_version_id: 'lbX' }]
-    const mod = await import('@/lib/customer-service/identityChange')
-    const result = await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
-    expect(result).toMatchObject({ status: 'pending_customer_approval', takeoverRequired: true, contractCount: 2 })
-    const request = db.customer_identity_change_requests[0]
-    const snapshot = request.takeover_snapshot as { contracts: Array<{ contract_number: string; binding_ends_on: string | null; notice_months: number | null }>; terms: Array<{ title: string }> }
-    // Only the committed contract is taken over; another tenant's terms are never included.
-    expect(snapshot.contracts.map((c) => c.contract_number)).toEqual(['AV-1'])
-    expect(snapshot.contracts[0]).toMatchObject({ binding_ends_on: '2028-09-01', notice_months: 1 })
-    expect(snapshot.terms.map((t) => t.title)).toEqual(['Allmänna avtalsvillkor'])
-    expect(request.takeover_snapshot_sha256).toBe(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'))
-    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
-    expect(pdfText).toContain('AV-1')
-    expect(pdfText).toContain('Allm')
+  it('a binding contract stays with the same customer: no takeover is recorded, offered or described', async () => {
+    db.customer_contracts = [binding]
+    const { mod, token, text } = await approve()
+    expect(db.customer_identity_change_requests[0]).toMatchObject({ takeover_required: false, affected_contract_count: 1 })
+    expect(db.customer_identity_change_requests[0].takeover_snapshot ?? null).toBeNull()
+    expect(text).not.toMatch(/vertagande/)
+    expect(String(sent[0].htmlBody)).not.toMatch(/nya avtalsparten/)
+    const html = await renderPage(token)
+    expect(html).toContain('Jag är samma person som tecknade avtalen')
+    expect(html).toContain('ett nytt avtal')
+    expect(html).not.toMatch(/ta över avtalen|nya avtalsparten|Övertagande/)
 
-    const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
-    const view = await mod.loadIdentityChangeForApproval(token)
-    expect(view.newValue).toBe('19811218-9876')
-    expect(view.takeover?.terms).toEqual([{ title: 'Allmänna avtalsvillkor', contentSha256: 'a'.repeat(64), body: 'Villkorstext A' }])
-
-    // Approve without all confirmations: refused, nothing changes.
-    await expect(mod.decideIdentityChangeByToken(token, 'approve', { confirmations: { identity: true, contracts: true, terms: false }, snapshotSha256: view.takeover?.snapshotSha256 }))
-      .rejects.toMatchObject({ code: 'identity_change_takeover_acceptance_required' })
-    await expect(mod.decideIdentityChangeByToken(token, 'approve')).rejects.toMatchObject({ code: 'identity_change_takeover_acceptance_required' })
-    // A changed or forged snapshot is refused.
-    await expect(mod.decideIdentityChangeByToken(token, 'approve', { confirmations: { identity: true, contracts: true, terms: true }, snapshotSha256: 'f'.repeat(64) }))
-      .rejects.toMatchObject({ code: 'identity_change_takeover_changed' })
+    await expect(mod.decideIdentityChangeByToken(token, 'approve')).rejects.toMatchObject({ code: 'identity_change_same_party_confirmation_required' })
     expect(db.customers[0].personal_number).toBe('19121212-1212')
-
-    expect(await mod.decideIdentityChangeByToken(token, 'approve', { confirmations: { identity: true, contracts: true, terms: true }, snapshotSha256: view.takeover?.snapshotSha256, ipHash: 'h', userAgent: 'UA' })).toBe('applied')
+    expect(await mod.decideIdentityChangeByToken(token, 'approve', { ...confirmed, ipHash: 'h', userAgent: 'UA' })).toBe('applied')
     expect(db.customers[0].personal_number).toBe('19811218-9876')
-    expect(request.acceptance_evidence).toMatchObject({ snapshot_sha256: request.takeover_snapshot_sha256, confirmations: { identity: true, contracts: true, terms: true }, ip_hash: 'h', user_agent: 'UA' })
+    expect(db.customer_identity_change_requests[0].acceptance_evidence).toEqual({ confirmations: { same_party: true }, ip_hash: 'h', user_agent: 'UA' })
   })
 
-  it('a notice period in days is a takeover and is shown in days in the PDF and on the approval page', async () => {
-    const inDays = { ...binding, binding_months: null, notice_months: null, notice_days: 30 }
-    // Another company's contract of the same customer id is never read.
-    db.customer_contracts = [inDays, { ...inDays, id: 'k9', company_id: B, contract_number: 'AV-B', notice_days: 90 }]
-    const mod = await import('@/lib/customer-service/identityChange')
-    const result = await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
-    expect(result).toMatchObject({ status: 'pending_customer_approval', takeoverRequired: true, contractCount: 1 })
-    const request = db.customer_identity_change_requests[0]
-    const snapshot = request.takeover_snapshot as { contracts: Row[] }
-    expect(snapshot.contracts).toHaveLength(1)
-    expect(snapshot.contracts[0]).toMatchObject({ contract_number: 'AV-1', notice_months: null, notice_days: 30 })
-    expect(request.takeover_snapshot_sha256).toBe(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'))
-    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
-    expect(pdfText).toContain('30 dagar')
-    expect(pdfText).not.toContain('AV-B')
+  it('an older open takeover request can no longer be approved, only declined', async () => {
+    db.customer_contracts = [binding]
+    const { mod, token } = await approve()
+    Object.assign(db.customer_identity_change_requests[0], { takeover_required: true, takeover_snapshot: { contracts: [], terms: [] }, takeover_snapshot_sha256: 'b'.repeat(64) })
+    expect((await mod.loadIdentityChangeForApproval(token)).status).toBe('new_party')
+    expect(await renderPage(token)).toContain('En ny avtalspart behöver ett eget avtal')
+    await expect(mod.decideIdentityChangeByToken(token, 'approve', confirmed)).rejects.toMatchObject({ code: 'identity_change_takeover_not_allowed' })
+    expect(db.customers[0].personal_number).toBe('19121212-1212')
+    expect(await mod.decideIdentityChangeByToken(token, 'reject')).toBe('rejected')
+  })
 
+  it('staff API without the attestation: never applied at once, the customer approves also without contracts', async () => {
+    const mod = await import('@/lib/customer-service/identityChange')
+    const input = { ...base, samePartyConfirmed: undefined, channel: 'staff_api' as const, apiClientId: 'client-1', newValue: '811218-9876' }
+    db.customers[0].email = null
+    await expect(mod.requestCustomerIdentityChange(input)).rejects.toThrow(/intyga att numret tillhör samma person/)
+    db.customers[0].email = 'kund@example.test'
+    expect(await mod.requestCustomerIdentityChange(input)).toMatchObject({ status: 'pending_customer_approval', contractCount: 0 })
+    expect(db.customers[0].personal_number).toBe('19121212-1212')
+    expect(db.customer_identity_change_requests[0]).toMatchObject({ approval_required: true, affected_contract_count: 0 })
+    expect(String(sent[0].htmlBody) + String(sent[0].textBody)).not.toContain('dina avtal')
     const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
-    const { default: Page } = await import('@/app/confirm/identity/[token]/page')
-    const { renderToStaticMarkup } = await import('react-dom/server')
-    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
-    expect(html).toContain('uppsägningstid 30 dagar')
+    expect(await renderPage(token)).toContain('samma person som kundkontot gäller')
+    expect(await mod.decideIdentityChangeByToken(token, 'approve', confirmed)).toBe('applied')
+    expect(db.customers[0].personal_number).toBe('19811218-9876')
   })
 
-  it('shows the last bound day for a contract that runs on, and the stored end for one that ends', async () => {
-    const ending = { ...binding, id: 'k2', contract_number: 'AV-2', contract_type: 'fixed', ends_at: '2028-09-01' }
-    db.customer_contracts = [binding, ending, { ...binding, id: 'k9', company_id: B, contract_number: 'AV-B' }]
+  it('staff API with the attestation: applied at once without contracts; an explicit no is refused', async () => {
     const mod = await import('@/lib/customer-service/identityChange')
-    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
-    const request = db.customer_identity_change_requests[0]
-    const snapshot = request.takeover_snapshot as { contracts: Row[] }
-    // The recorded binding end is unchanged.
-    expect(snapshot.contracts.map((contract) => contract.binding_ends_on)).toEqual(['2028-09-01', '2028-09-01'])
-    const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
-    expect(pdfText).toContain('bindningstid till och med 2028-08-31')
-    expect(pdfText).toContain('bindningstid till 2028-09-01')
+    const input = { ...base, channel: 'staff_api' as const, apiClientId: 'client-1', newValue: '811218-9876' }
+    await expect(mod.requestCustomerIdentityChange({ ...input, samePartyConfirmed: false })).rejects.toMatchObject({ code: 'identity_change_same_party_required' })
+    expect(db.customer_identity_change_requests).toHaveLength(0)
+    expect((await mod.requestCustomerIdentityChange(input)).status).toBe('applied')
+    expect(db.customer_identity_change_events[0]).toMatchObject({ detail: expect.objectContaining({ same_party_confirmed: true }) })
+  })
+
+  it('staff API: with contracts the customer must confirm the same party', async () => {
+    db.customer_contracts = [binding]
+    const mod = await import('@/lib/customer-service/identityChange')
+    const result = await mod.requestCustomerIdentityChange({ ...base, samePartyConfirmed: undefined, channel: 'staff_api', apiClientId: 'client-1', newValue: '811218-9876' })
+    expect(result.status).toBe('pending_customer_approval')
     const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
-    const { default: Page } = await import('@/app/confirm/identity/[token]/page')
-    const { renderToStaticMarkup } = await import('react-dom/server')
-    const page = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) }))
-    expect(await page()).toMatch(/AV-1.*bindningstid till och med 2028-08-31.*AV-2.*bindningstid till 2028-09-01/)
-    // A request sent before this change has no last day and keeps its text.
-    delete snapshot.contracts[0].binding_last_day
-    expect(await page()).toMatch(/AV-1.*bindningstid till 2028-09-01/)
-  })
-
-  it.each([
-    ['grid_owner_confirmed_start_at', '2026-10-15T00:00:00Z'],
-    ['ediel_confirmed_start_at', '2026-10-15T00:00:00Z'],
-  ])('a contract bound from its supply start ends its binding from %s, not from the planned start', async (field, confirmed) => {
-    db.customer_contracts = [{ ...binding, notice_months: null, actual_start_at: null, starts_at: '2026-09-01', binding_start_basis: 'supply_start', [field]: confirmed },
-      // Another company's contract of the same customer id is never read.
-      { ...binding, id: 'k9', company_id: B, contract_number: 'AV-B' }]
-    const mod = await import('@/lib/customer-service/identityChange')
-    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
-    const snapshot = db.customer_identity_change_requests[0].takeover_snapshot as { contracts: Row[] }
-    expect(snapshot.contracts).toEqual([expect.objectContaining({ contract_number: 'AV-1', binding_ends_on: '2028-10-15' })])
-  })
-
-  it('without a confirmed start the requested start is used; an older contract keeps its rule', async () => {
-    db.customer_contracts = [
-      { ...binding, notice_months: null, actual_start_at: null, requested_start_date: '2026-11-01', binding_start_basis: 'supply_start' },
-      { ...binding, id: 'k2', contract_number: 'AV-2', notice_months: null, actual_start_at: null, starts_at: '2026-09-01', grid_owner_confirmed_start_at: '2026-10-15T00:00:00Z' }]
-    const mod = await import('@/lib/customer-service/identityChange')
-    await mod.requestCustomerIdentityChange({ ...base, newValue: '811218-9876' })
-    const snapshot = db.customer_identity_change_requests[0].takeover_snapshot as { contracts: Row[] }
-    expect(snapshot.contracts.map((contract) => contract.binding_ends_on)).toEqual(['2028-11-01', '2028-09-01'])
+    await expect(mod.decideIdentityChangeByToken(token, 'approve')).rejects.toMatchObject({ code: 'identity_change_same_party_confirmation_required' })
   })
 })
 

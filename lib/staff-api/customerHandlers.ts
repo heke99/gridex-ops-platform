@@ -120,10 +120,13 @@ export async function postStaffCustomerIdentityChange(request: NextRequest, inpu
   return withStaffApi(request, { scopes: ['staff_customers.write'], permission: 'customers.write' }, async ctx => {
     const { ref } = await input.params
     const body = await readJsonObject(request)
-    rejectUnknownFields(body, ['field', 'new_value', 'reason'])
+    rejectUnknownFields(body, ['field', 'new_value', 'reason', 'same_party_confirmed'])
     if (body.field !== 'personal_number' && body.field !== 'org_number') throw new ApiInputError('Okänt identitetsfält.', 'identity_field_invalid', 422, 'field')
     if (typeof body.new_value !== 'string' || body.new_value.length > 32) throw new ApiInputError('Numret måste vara text.', 'invalid_field', 422, 'new_value')
     if (typeof body.reason !== 'string') throw new ApiInputError('Orsak måste vara text.', 'invalid_field', 422, 'reason')
+    // Optional and not yet in the published contract: without it the customer always has to approve.
+    if (body.same_party_confirmed !== undefined && typeof body.same_party_confirmed !== 'boolean') throw new ApiInputError('Intyget om samma part måste vara true eller false.', 'invalid_field', 422, 'same_party_confirmed')
+    const samePartyConfirmed = body.same_party_confirmed
     requireIdempotencyKey(request)
     const customer = await findStaffCustomer(ctx.companyId, ref)
     const field = body.field
@@ -135,7 +138,7 @@ export async function postStaffCustomerIdentityChange(request: NextRequest, inpu
         operation: '/api/v1/staff/customers/[ref]/identity-change',
         payload: { ...body, ref, actor_user_id: ctx.actorUserId },
         execute: async () => {
-          const change = await requestCustomerIdentityChange({ companyId: ctx.companyId, customerId: customer.id, field, newValue, reason, actorUserId: ctx.actorUserId, channel: 'staff_api', apiClientId: ctx.apiClientId })
+          const change = await requestCustomerIdentityChange({ companyId: ctx.companyId, customerId: customer.id, field, newValue, reason, actorUserId: ctx.actorUserId, channel: 'staff_api', apiClientId: ctx.apiClientId, ...(samePartyConfirmed === undefined ? {} : { samePartyConfirmed }) })
           const pending = change.status === 'pending_customer_approval' ? change : null
           return { statusCode: 201, body: { data: {
             request_reference: publicReference('identity_change', ctx.companyId, change.requestId),
