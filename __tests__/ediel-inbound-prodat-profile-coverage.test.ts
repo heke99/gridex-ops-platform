@@ -76,7 +76,7 @@ async function receive(raw: string) {
       } catch (cause) {
         const error = cause as { code: string; message: string }
         refusal = `${error.code}:${error.message}`
-        return { data: null, error: { code: error.code, message: error.message } }
+        return { data: null as never, error: { code: error.code, message: error.message } }
       }
     }
     return query
@@ -122,8 +122,8 @@ describe('inbound PRODAT profile coverage', () => {
     ['Z15V with the supplier application reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { application: '23-DDQ-PRODAT' })],
     ['Z15VH with the supplier application reference', inboundProdatWire(kind('Z15', 'VH'), ['S18'], { application: '23-DDQ-PRODAT' })],
     ['Z15 with the refusal reason of Z14', inboundProdatWire(kind('Z15', 'V'), ['Z96'])],
-    ['Z15V without its own reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: false })],
-    ['Z15V with two references', inboundProdatWire(kind('Z15', 'V')).replace("RFF+LI:OWN-1'UNT+8", "RFF+LI:OWN-1'RFF+LI:OTHER'UNT+9")],
+    ['Z15V without its own reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: [] })],
+    ['Z15V with two references', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: ['OWN-1', 'OTHER'] })],
     ['Z15V with the reason in the header', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'CCI++Z13'CAV+S17'", "CCI++Z13'CAV+S17'LIN+1++735999000000000001:::9'")],
   ])('gives %s no profile', async (_name, raw) => {
     const result = await receive(raw)

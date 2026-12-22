@@ -41,10 +41,10 @@ async function activeV():Promise<Active>{
  const {permissionId}=await qualify(f)
  return {f,permissionId,inbox:mailbox(f)}
 }
-/** History must lie before the request day, so the request has its own bounded past period. The Z14VH also arrives by mail. */
+/** History must lie before the request day and inside the fixture's grid contract (from 2026-05-01), so the request has its own past period. The Z14VH also arrives by mail. */
 async function activeVH():Promise<Active>{
  const base=await seed('VH');companies.push(base.ids.company)
- const fields={...base.fields,data_start:'2026-01-01T00:00:00Z',data_end:'2026-06-01T00:00:00Z'}
+ const fields={...base.fields,data_start:'2026-05-01T00:00:00Z',data_end:'2026-06-01T00:00:00Z'}
  const assignment=String((await base.command({action:'create_assignment',commandId:randomUUID(),fields})).assignmentId)
  const current=()=>sql<ReturnType<Fixture['current']>>(`SELECT jsonb_build_object('version',version,'basis',scope_basis_version,'scope',gridex_service_administration.scope_v1(a),'hash',encode(sha256(convert_to(gridex_service_administration.scope_v1(a)::text,'UTF8')),'hex'))
   FROM public.ediel_service_assignments a WHERE company_id=${lit(base.ids.company)} AND id=${lit(assignment)}`)
