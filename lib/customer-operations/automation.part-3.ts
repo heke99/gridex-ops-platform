@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { takeOverOngoingOwnSupply } from '@/lib/customer-operations/ongoingOwnSupply'
 import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -41,6 +42,17 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     return { status: 'failed', result: { reason: 'site_not_found_or_wrong_tenant' } }
   }
   const operationId = job.operation_id ?? job.id
+  // N7: never a switch from the company to itself. The new contract takes over the supply.
+  const ownSupply = await takeOverOngoingOwnSupply({
+    companyId: job.company_id, customerId: job.customer_id, siteId, contractId: payloadContractId(job.payload),
+    meteringPointId: clean(job.metering_point_id), actorUserId, origin: 'automation', source: 'customer_operation_job',
+  })
+  if (ownSupply) {
+    return { status: ownSupply.status === 'needs_staff' ? 'needs_review' : 'completed', result: {
+      reason_code: ownSupply.code, reason: ownSupply.message, blockers: ownSupply.status === 'needs_staff' ? [ownSupply.message] : [],
+      contract_id: ownSupply.contractId, supply_contract_change_id: ownSupply.changeId, supplier_switch_created: false,
+    } }
+  }
   const [initialPoints, powers] = await Promise.all([
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),

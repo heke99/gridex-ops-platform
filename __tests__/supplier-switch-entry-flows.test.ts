@@ -10,12 +10,14 @@ import { createMemorySupabase, type MemoryRow } from './helpers/memorySupabase'
 
 const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import('./helpers/memorySupabase').createMemorySupabase>, z03: vi.fn(), energy: vi.fn(), autoLink: vi.fn() }))
 vi.mock('server-only', () => ({}))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
 vi.mock('next/server', async (original) => ({ ...await original<Record<string, unknown>>(), after: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_target, key) => (io.db.client as unknown as Record<PropertyKey, unknown>)[key] }) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => io.db.client }))
 vi.mock('@/lib/ediel/orchestrator', () => ({ prepareAndQueueEdielZ03: io.z03 }))
 vi.mock('@/lib/energy/resolver', async (original) => ({ ...await original<Record<string, unknown>>(), resolveEnergyContext: io.energy }))
+vi.mock('@/lib/routes/routeDecisionEngine', async (original) => ({ ...await original<Record<string, unknown>>(), decideCommunicationRoute: async () => ({ decisionStatus: 'allowed', blockingReasons: [], warnings: [] }) }))
 vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({ autoSendSigningLinkAfterCreate: io.autoLink }))
 vi.mock('@/lib/admin/guards', async (original) => ({ ...await original<Record<string, unknown>>(), requireAdminActionAccess: async () => ({ userId: ACTOR, activeCompanyId: COMPANY, companyId: COMPANY, isPlatformAdmin: false, permissions: [] }) }))
 
@@ -28,6 +30,10 @@ import { processSupplierSwitch } from '@/lib/customer-operations/automation.part
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 import { buildCreateCustomerParams, validateCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { createSupplierSwitchRequestAction, requestSupplierSwitchAutomationAction } from '@/app/admin/customers/[id]/actions.part-2'
+import { evaluateCustomerIntake } from '@/lib/customer-operations/customerIntakeOrchestrator'
+import { ensureSupplierSwitchForReadyCustomer, reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
+import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
 import { saveCustomerSiteAction } from '@/app/admin/customers/[id]/actions.part-1'
 import { ApplicationSchema } from '@/lib/website/customerApplicationSchemas'
 import { assessWebsiteApplicationReadiness } from '@/lib/website/applicationReview'
@@ -355,5 +361,126 @@ describe('webbansökan', () => {
     expect(await contractIsSigned()).toMatchObject({ status: 'needs_review' })
     expect(requests()).toEqual([])
     expect(io.z03).not.toHaveBeenCalled()
+  })
+})
+
+// N7: the company already supplies the customer at the facility. The new contract
+// takes over the supply; a switch would ask the grid owner to move the customer
+// from the company to itself.
+describe('pågående egen leverans', () => {
+  const OLD_CONTRACT = id(80), CHANGE = id(81)
+  const planned = { status: 'planned', change_id: CHANGE, effective_on: '2027-02-01', earliest_on: '2027-02-01', code: null, message: null }
+  const newContract = () => io.db.rows('customer_contracts').find((row) => row.id !== OLD_CONTRACT)!
+  const scope = () => ({ companyId: COMPANY, customerId: site().customer_id as string, siteId: site().id as string })
+  const plans = () => io.db.rpcCalls.filter((call) => call.name === 'gridex_plan_supply_contract_change_v1')
+
+  /** The registered contract is signed at a facility with this supply. */
+  async function signedAtSupplied(supply: MemoryRow = {}, values: Record<string, string> = {}, files?: Record<string, File>) {
+    await register(values, files)
+    const contract = newContract()
+    Object.assign(contract, { status: 'signed', signed_at: '2026-12-22T08:00:00Z' })
+    // A supplied facility has its metering point.
+    if (io.db.rows('metering_points').length === 0) io.db.rows('metering_points').push({ id: id(83), company_id: COMPANY, customer_id: contract.customer_id, site_id: contract.site_id,
+      customer_site_id: contract.site_id, meter_point_id: FACILITY, status: 'active', is_settlement_relevant: true, created_at: '2025-01-01T08:00:00Z' })
+    const point = contract.metering_point_id ??= io.db.rows('metering_points')[0].id
+    const base = { company_id: COMPANY, customer_id: contract.customer_id, metering_point_id: point }
+    io.db.rows('customer_contracts').push({ ...contract, id: OLD_CONTRACT, status: 'active', signed_at: '2025-01-01T08:00:00Z' })
+    io.db.rows('customer_supply_periods').push({ id: id(82), ...base, contract_id: OLD_CONTRACT, status: 'active', start_date: '2025-02-01', end_date: null, actual_end_date: null, market_end_at: null, source_end_message_id: null, ...supply })
+    // 20261222980000: the signature's trigger has asked for the change.
+    io.db.rows('customer_supply_contract_changes').push({ id: CHANGE, company_id: COMPANY, customer_id: contract.customer_id, old_contract_id: OLD_CONTRACT, new_contract_id: contract.id, status: 'requested', effective_on: null, result_code: null, result_message: null })
+    io.db.rows('customer_contract_lifecycle_readiness_v').push({ company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id,
+      customer_contract_id: contract.id, accepted_document_count: 4, blockers: [], switch_ready: true, agreement_ready: true, agreement_signed: true })
+    io.db.rows('customer_legal_acceptances').push({ id: id(84), company_id: COMPANY, customer_id: contract.customer_id, accepted_at: '2026-12-22T08:00:00Z' })
+  }
+  const work = () => {
+    const contract = newContract()
+    const job = { id: randomUUID(), company_id: COMPANY, customer_id: contract.customer_id, customer_site_id: contract.site_id, metering_point_id: contract.metering_point_id,
+      job_type: 'start_supplier_switch', status: 'running', payload: { trigger: 'contract_signed', contract_id: contract.id, requested_start_date: '2027-02-01' }, result: {}, attempts: 1, max_attempts: 5,
+      run_after: TODAY.toISOString(), locked_at: TODAY.toISOString(), locked_by: 'worker', lock_token: randomUUID(), created_by: ACTOR, operation_id: null }
+    io.db.rows('customer_operation_jobs').push(job)
+    return processSupplierSwitch(job as unknown as JobRow)
+  }
+  const manual = () => form({ customer_id: scope().customerId, site_id: scope().siteId, request_type: 'switch', requested_start_date: '2027-02-01' })
+  const paths: Array<[string, () => Promise<unknown>]> = [
+    ['signerat avtal (bakgrundsjobbet)', work],
+    ['ändrade kunduppgifter', () => reconcileSupplierSwitchAfterCustomerDataChange({ ...scope(), actorUserId: ACTOR, source: 'test' })],
+    ['webbansökan', () => ensureSupplierSwitchForReadyCustomer({ ...scope(), applicationId: id(64), context: { contractId: newContract().id as string } })],
+    ['personalens manuella byte', () => createSupplierSwitchRequestAction(manual())],
+    ['personalens start av automatiken', () => requestSupplierSwitchAutomationAction({} as never, manual())],
+  ]
+
+  beforeEach(() => {
+    const rpc = io.db.client.rpc
+    io.db.client.rpc = ((name: string, args?: MemoryRow) => {
+      const answer = rpc(name, args)
+      return name === 'gridex_plan_supply_contract_change_v1' ? Promise.resolve({ data: planned, error: null }) : answer
+    }) as typeof rpc
+  })
+
+  it.each(paths)('%s: the contract change is requested and no switch exists', async (_label, start) => {
+    await signedAtSupplied()
+    await start()
+    expect(plans()).toHaveLength(1)
+    expect(plans()[0].args).toMatchObject({ p_company_id: COMPANY, p_new_contract_id: newContract().id })
+    expect(requests()).toEqual([])
+    expect(io.db.rows('customer_operation_jobs').filter((job) => job.job_type === 'start_supplier_switch' && job.status === 'queued')).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it.each(paths)('%s: a supply that has ended starts again with an ordinary switch', async (label, start) => {
+    await signedAtSupplied({ status: 'ended', end_date: '2026-10-31', actual_end_date: '2026-10-31' })
+    await start()
+    if (label.includes('automatiken')) expect(await runQueuedSwitchJobs()).toMatchObject({ status: 'completed' })
+    expect(plans()).toEqual([])
+    expect(requests()).toMatchObject([{ request_type: 'switch' }])
+  })
+
+  it('uppladdat signerat avtal: the contract takes over the supply', async () => {
+    await signedAtSupplied({}, { contractSigningMethod: 'uploaded_signed', contractSignedDate: '2026-12-21', earlyStart: 'on' }, { signedPowerOfAttorneyFile: pdf('fullmakt.pdf'), signedAgreementFile: pdf('avtal.pdf') })
+    expect(await work()).toMatchObject({ status: 'completed', result: { supplier_switch_created: false, supply_contract_change_id: CHANGE } })
+    expect(requests()).toEqual([])
+    expect(io.z03).not.toHaveBeenCalled()
+  })
+
+  it('kundregistreringens beslut: supply continues, and after an ended supply the switch is next', async () => {
+    await signedAtSupplied()
+    const input = { ...scope(), contractId: newContract().id as string, actorUserId: ACTOR }
+    const decision = await evaluateCustomerIntake({ ...input, apply: true })
+    expect(decision).toMatchObject({ state: 'active_supply', nextAction: 'none' })
+    expect(intakeNextStep(decision)).toMatchObject({ status: 'ready' })
+    expect(plans()).toHaveLength(1)
+    // A preview asks for nothing.
+    expect(await evaluateCustomerIntake({ ...input, apply: false })).toMatchObject({ state: 'active_supply' })
+    expect(plans()).toHaveLength(1)
+    Object.assign(io.db.rows('customer_supply_periods')[0], { status: 'ended', end_date: '2026-10-31' })
+    expect(await evaluateCustomerIntake({ ...input, apply: true })).toMatchObject({ nextAction: 'start_supplier_switch' })
+  })
+
+  it('a request that already exists is stopped before it is sent, and an unreadable supply stops it too', async () => {
+    await signedAtSupplied()
+    const check = () => checkSupplierSwitchReadiness({ ...scope(), meteringPointId: newContract().metering_point_id as string, contractId: newContract().id as string } as never)
+    expect((await check()).blockers.map((item) => item.code)).toContain('supply_already_ongoing')
+    const from = io.db.client.from
+    io.db.client.from = ((table: string) => { if (table === 'customer_supply_periods') throw new Error('down'); return from(table) }) as typeof from
+    expect((await check()).blockers.map((item) => item.code)).toContain('ongoing_supply_check_unavailable')
+  })
+
+  it.each([
+    ['another customer', { customer_id: id(90) }],
+    ['another company', { company_id: id(91) }],
+    ['another facility', { metering_point_id: id(92) }],
+  ])('the supply of %s never holds the switch', async (_label, supply) => {
+    await signedAtSupplied(supply)
+    expect(await work()).toMatchObject({ status: 'completed' })
+    expect(plans()).toEqual([])
+    expectSwitchSent('switch', '2027-02-01')
+  })
+
+  it('a change that staff cancelled is not asked for again by the system', async () => {
+    await signedAtSupplied()
+    Object.assign(io.db.rows('customer_supply_contract_changes')[0], { status: 'cancelled' })
+    expect(await work()).toMatchObject({ status: 'needs_review' })
+    expect(plans()).toEqual([])
+    expect(requests()).toEqual([])
   })
 })

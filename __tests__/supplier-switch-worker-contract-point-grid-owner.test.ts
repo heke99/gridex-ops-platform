@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   createSwitch: vi.fn(), dispatch: vi.fn(), event: vi.fn(), readiness: vi.fn(), resolveGridOwner: vi.fn(), siteRow: vi.fn(),
 }))
 // The site is read company-, customer- and site-bound before the lookup.
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   const filters: Record<string, unknown> = {}
   const chain: Record<string, unknown> = {

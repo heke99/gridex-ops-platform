@@ -16,6 +16,8 @@ const io = vi.hoisted(() => ({
   schedule: vi.fn(), lifecycle: vi.fn(), route: vi.fn(), gridOwner: vi.fn(), authorization: vi.fn(),
 }))
 
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: io.rpc,
   from(table: string) {

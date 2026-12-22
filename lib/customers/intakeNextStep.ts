@@ -13,6 +13,8 @@ export function intakeNextStep(decision: Pick<CustomerIntakeDecision, 'state' | 
       return { status: 'waiting', messages: ['Leverantörsbytet är skickat och väntar på svar från nätägaren.'] }
     case 'ready_for_supplier_switch':
       return { status: 'ready', messages: ['Allt som behövs finns. Leverantörsbytet kan starta.'] }
+    case 'active_supply':
+      return { status: 'ready', messages: [decision.adminMessage] }
     default:
       return { status: 'action_needed', messages: messages.length > 0 ? messages : [decision.adminMessage] }
   }

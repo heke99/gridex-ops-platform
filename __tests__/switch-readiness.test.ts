@@ -26,6 +26,8 @@ const collaboratorMocks = vi.hoisted(() => ({
   verifyAuthorizationScopeCoverage: vi.fn(),
 }))
 
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from(table: string) {

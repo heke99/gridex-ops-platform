@@ -289,6 +289,7 @@ async function tryPrepareSupplierSwitch(input: {
     automationKey: `facility_data_received:${input.companyId}:${input.site.id}`,
     source: 'customer_process_next_step_engine',
   })
+  if (ensured.ownSupply) return null
   if (!ensured.ok || !ensured.request) {
     await emitCustomerProcessEvent({
       companyId: input.companyId,

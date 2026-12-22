@@ -1,3 +1,4 @@
+import { takeOverOngoingOwnSupply, type OwnSupplyOutcome } from '@/lib/customer-operations/ongoingOwnSupply'
 import { prepareSiteForSwitch, siteNeedsPreparation } from '@/lib/customer-operations/siteSwitchPreparation'
 import { automaticSwitchRequestType, siteRequestedStartDate, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { estateGate } from '@/lib/customer-legal/gates'
@@ -397,6 +398,8 @@ export type EnsureSupplierSwitchRequestResult = {
   requestedStartDate: string | null
   blockers: SupplierSwitchOrchestrationBlocker[]
   blockedBeforeDispatch?: boolean
+  /** Set when the company already supplies the customer at the site, so no switch exists. Already reported to staff. */
+  ownSupply?: OwnSupplyOutcome
 }
 
 /**
@@ -444,6 +447,18 @@ export async function ensureSupplierSwitchRequestForReadySite(
     return {
       ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: null, readiness: null, requestedStartDate: null,
       blockers: [{ code: 'customer_estate_open', message: `Kunden har ett öppet ${estate.recipient === 'konkursbo' ? 'konkursbo' : 'dödsbo'}; ${estate.nextAction === 'verifiera_behorig_foretradare' ? 'verifiera behörig företrädare' : 'begär besked om avtalet'} först.` }],
+    }
+  }
+
+  // N7: never a switch from the company to itself. The new contract takes over the supply.
+  const ownSupply = await takeOverOngoingOwnSupply({
+    companyId, customerId, siteId, contractId: clean(context.contractId), meteringPointId: preferredMeteringPointId,
+    actorUserId: input.actorUserId ?? null, origin: 'automation', source: input.source,
+  })
+  if (ownSupply) {
+    return {
+      ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: null, readiness: null, requestedStartDate: null,
+      blockers: [{ code: ownSupply.code, message: ownSupply.message }], ownSupply,
     }
   }
 
@@ -1084,6 +1099,7 @@ export async function ensureSupplierSwitchForReadyCustomer(
       context: { ...(input.context ?? {}), applicationId },
     })
 
+    if (ensured.ownSupply) return blockedResult(ensured.blockers)
     if (!ensured.ok || !ensured.request) {
       await emitCustomerOperationEvent({
         companyId: input.companyId,

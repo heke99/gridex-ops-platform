@@ -1,3 +1,4 @@
+import { ONGOING_SUPPLY_BLOCKER_CODE, ONGOING_SUPPLY_CONTRACT_MESSAGE, findOngoingOwnSupply } from '@/lib/customer-operations/ongoingOwnSupply'
 import { requestTypeChosenByStaff, supplyStartTypeConflict } from '@/lib/operations/supplyStartType'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -485,6 +486,20 @@ export async function checkSupplierSwitchReadiness(
         message: supplyStartWithdrawalRefusal(selectedSwitch.requested_start_date, floor),
         source: 'legal',
       })
+    }
+  }
+
+  // 4c. Own ongoing supply (N7) --------------------------------------------------
+  // The last stop for every path, also a request created before the supply was
+  // known: a new contract takes over the supply and never sends a switch.
+  if (effectiveContractId && !contractScopeUnverified && !cancelling) {
+    try {
+      const supply = await findOngoingOwnSupply({ companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, contractId: effectiveContractId })
+      if (supply && !supply.periods.some((period) => period.contractId === effectiveContractId)) {
+        blockers.push({ code: ONGOING_SUPPLY_BLOCKER_CODE, message: ONGOING_SUPPLY_CONTRACT_MESSAGE, source: 'contract' })
+      }
+    } catch {
+      blockers.push({ code: 'ongoing_supply_check_unavailable', message: 'Det gick inte att kontrollera om vi redan levererar till anläggningen. Inget har skickats. Försök igen om en stund.', source: 'contract' })
     }
   }
 

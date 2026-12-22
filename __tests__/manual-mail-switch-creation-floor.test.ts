@@ -4,6 +4,8 @@ import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { createSupplierSwitchRequest } from '@/lib/operations/db.part-2'
 
 const servicePort = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn() }))
+// No own ongoing supply here; that path is proven in supplier-switch-entry-flows.
+vi.mock('@/lib/customer-operations/ongoingOwnSupply', () => ({ findOngoingOwnSupply: async () => null, takeOverOngoingOwnSupply: async () => null }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: servicePort.rpc } }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: servicePort.event }))
 
