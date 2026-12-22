@@ -122,6 +122,13 @@ describe('documentation releases preserve the business wire revision', () => {
           expect(withoutDescriptions(actual.properties!.credit_deducted_amount)).toEqual({ type: 'number', minimum: 0 })
           expect((actual.properties!.deducted_credit_notes as { type: string }).type).toBe('array')
           for (const field of ['amount_to_pay', 'credit_deducted_amount', 'deducted_credit_notes']) delete actual.properties![field]
+          // Documentation 2026-12-22.1: optional, only when a new invoice replaces a fully credited one.
+          expect(withoutDescriptions(actual.properties!.replaces_invoice_number)).toEqual({ type: 'string' })
+          expect(withoutDescriptions(actual.properties!.replaced_by_invoice_numbers)).toEqual({ type: 'array', items: { type: 'string' } })
+          for (const field of ['replaces_invoice_number', 'replaced_by_invoice_numbers']) {
+            expect((actual as { required?: string[] }).required ?? []).not.toContain(field)
+            delete actual.properties![field]
+          }
         }
         // Owner decision 2026-12-19 (00e1637957, documentation 2026-12-19.1): the quote's optional early-start
         // request; not required, default false, so a request without it keeps its meaning.

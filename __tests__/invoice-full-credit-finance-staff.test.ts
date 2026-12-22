@@ -4,6 +4,7 @@ import FullCreditFinanceReviewPage from '@/app/admin/billing/full-credit-reviews
 
 const id = 'f91c0075-0000-4000-8000-000000000001'
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn(), fetch: vi.fn(), redirect: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: mocks.requirePermission }))
 

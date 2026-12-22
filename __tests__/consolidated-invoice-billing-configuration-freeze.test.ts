@@ -102,6 +102,9 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
         fixture.tables.invoice_export_items.push(...sources.map(({ underlayId }) => ({ id: `item-${underlayId}`, company_id: companyId, billing_underlay_id: underlayId, status: 'draft' })))
         return Promise.resolve(json({ invoice_id: 'fixture-invoice', existing: false }))
       }
+      case 'gridex_rebilled_underlay_ids_v1':
+        expect(args.p_company_id).toBe(companyId)
+        return Promise.resolve(json([]))
       default:
         throw new Error(`Unexpected fixture RPC ${name}`)
     }

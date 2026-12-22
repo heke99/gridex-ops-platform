@@ -218,6 +218,19 @@ const REFUSALS: Record<string, Entry> = {
 
   single_invoice_credit_already_reconciled: ALREADY_RECONCILED,
   invoice_group_credit_already_reconciled: ALREADY_RECONCILED,
+  invoice_rebill_forbidden: 'Du saknar behörighet att fakturera om i bolaget. Det görs av den som får besluta om kredit.',
+  invoice_rebill_input_invalid: 'Ingenting sparades: uppgifterna ändrades medan underlaget räknades. Ladda om sidan och försök igen.',
+  invoice_rebill_request_conflict: 'Ingenting sparades: begäran har redan använts för en annan faktura. Ladda om sidan och försök igen.',
+  invoice_rebill_invoice_missing: 'Fakturan eller underlaget hittades inte i bolaget.',
+  invoice_rebill_full_credit_required: 'Fakturan kan inte faktureras om: den är inte helt krediterad. Kreditera först hela fakturan.',
+  invoice_rebill_not_supported: 'Fakturan kan inte faktureras om här. Det går för vanliga fakturor och samlingsfakturor på förbrukning.',
+  invoice_rebill_already_done: 'Underlaget är redan ersatt av ett nytt. Perioden faktureras inte en gång till.',
+  invoice_rebill_underlay_open: { message: 'Underlaget är inte färdigt och räknas om när månadens underlag skapas. Skapa månadens underlag igen.', ...UNDERLAYS },
+  invoice_rebill_already_invoiced: { message: 'Underlaget kan inte räknas om: det ingår redan i en godkänd eller utfärdad faktura, eller i en samlingsfaktura. Är fakturan utfärdad krediterar du den och fakturerar om den.', ...BILLING },
+  invoice_rebill_nothing_changed: 'Underlaget räknades inte om: priset och mätvärdena är desamma som förut.',
+  invoice_rebill_month_missing: 'Ingen öppen månad finns att lägga det nya underlaget på. Lås upp en faktureringsmånad och försök igen.',
+  invoice_rebill_source_replaced: 'Underlaget är ersatt av ett nytt och kan inte faktureras. Använd det nya underlaget.',
+  invoice_rebill_is_unchangeable: 'En omfakturering kan inte ändras eller tas bort.',
   invoice_group_estimate_billed_separately: 'Samlingsfakturan bereddes inte: en anläggning faktureras på uppskattad förbrukning och får en egen faktura. Bered fakturorna igen.',
 
   // Issuing and sending an invoice

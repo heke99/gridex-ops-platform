@@ -127,6 +127,7 @@ const INVOICE_LINE_TYPE: Record<string, string> = {
   invoice_fee: 'Fakturaavgift',
   // Owner decision 2026-12-19 (9): produced volume, information only (0 kr).
   production_information: 'Din elproduktion (information)',
+  replaced_invoice: 'Ersätter en krediterad faktura',
   green_fee: 'Grön el',
   certificate: 'Elcertifikat',
   electricity_certificate: 'Elcertifikat',

@@ -38,7 +38,8 @@ describe('withInvoiceCreditTotals', () => {
       { id: invoiceA, amount_inc_vat: 375 }, { id: invoiceB, amount_inc_vat: 375 }, { id: invoiceA, amount_inc_vat: 375 },
     ])
     // QB6-4: the v2 read function returns the same totals (plus deductions) in one call.
-    expect(io.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2', args: { p_company_id: company, p_invoice_ids: [invoiceA, invoiceB] } }])
+    // And one more for which invoice replaces which.
+    expect(io.calls).toEqual(['gridex_invoice_credit_totals_v2', 'gridex_invoice_rebill_links_v1'].map(name => ({ name, args: { p_company_id: company, p_invoice_ids: [invoiceA, invoiceB] } })))
     // QB8-1: the credit note against invoice B does not reduce what B asks the customer to pay.
     expect(rows.map(({ credited_amount, remaining_amount }) => ({ credited_amount, remaining_amount }))).toEqual([
       { credited_amount: 0, remaining_amount: 375 },

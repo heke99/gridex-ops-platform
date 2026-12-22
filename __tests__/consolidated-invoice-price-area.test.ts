@@ -81,6 +81,9 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
         })))
         return Promise.resolve(json({ invoice_id: 'fixture-invoice', existing: false }))
       }
+      case 'gridex_rebilled_underlay_ids_v1':
+        expect(args.p_company_id).toBe(companyId)
+        return Promise.resolve(json([]))
       default:
         throw new Error(`Unexpected fixture RPC ${name}`)
     }
@@ -238,6 +241,7 @@ describe('consolidated invoice pricing area', () => {
       'gridex_read_billing_underlay_source_basis_v1',
       'gridex_persist_pricing_run',
       'gridex_lock_pricing_run',
+      'gridex_rebilled_underlay_ids_v1',
     ])
     expect(fixture.tables.invoice_export_items).toEqual([])
     expect(fixture.tables.pricing_runs).toMatchObject([{ id: 'run-underlay-A', status: 'locked' }])

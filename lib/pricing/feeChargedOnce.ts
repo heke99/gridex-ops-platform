@@ -39,6 +39,9 @@ function overlaps(left: Row, right: Row): boolean {
   return (!leftStart || !rightEnd || leftStart < rightEnd) && (!rightStart || !leftEnd || rightStart < leftEnd);
 }
 
+const rebilledMonth = (row: Row): string | null =>
+  text(row.rebilled_month) ?? (isRow(row.payload) ? text(row.payload.rebilled_month) : null);
+
 /** The components to price on this underlay: without a fee that another underlay of the month already carries. */
 export async function withoutFeesChargedElsewhere(input: {
   companyId: string;
@@ -54,12 +57,18 @@ export async function withoutFeesChargedElsewhere(input: {
       (underlay.energyDirection ?? "consumption") !== "consumption" || (underlay.settlementType ?? "invoice") !== "invoice") {
     return components;
   }
-  const siblings = (await rows(tenantSelect(companyId, "billing_underlays",
-    "id,contract_id,metering_point_id,billing_period_start,billing_period_end,status,readiness_status,energy_direction,settlement_type")
-    .eq("customer_id", underlay.customerId)
-    .eq("underlay_year", underlayRow.underlay_year as number)
-    .eq("underlay_month", underlayRow.underlay_month as number)))
-    .filter((row) => text(row.id) && row.id !== underlayRow.id &&
+  // A period invoiced again after a credit is stored in a later month, but its fees belong to the month of the period.
+  // The credited underlay it replaces no longer carries any fee.
+  const ownMonth = rebilledMonth(underlayRow) ?? `${underlayRow.underlay_year}-${String(underlayRow.underlay_month).padStart(2, "0")}`;
+  const [year, month] = ownMonth.split("-").map(Number);
+  const columns = "id,contract_id,metering_point_id,billing_period_start,billing_period_end,status,readiness_status,energy_direction,settlement_type,rebilled_month:payload->>rebilled_month,rebill_of:payload->>rebill_of";
+  const [stored, rebilled] = await Promise.all([
+    rows(tenantSelect(companyId, "billing_underlays", columns).eq("customer_id", underlay.customerId).eq("underlay_year", year).eq("underlay_month", month)),
+    rows(tenantSelect(companyId, "billing_underlays", columns).eq("customer_id", underlay.customerId).eq("payload->>rebilled_month", ownMonth)),
+  ]);
+  const replaced = new Set(rebilled.map((row) => row.rebill_of));
+  const siblings = [...stored.filter((row) => !rebilledMonth(row)), ...rebilled]
+    .filter((row) => text(row.id) && row.id !== underlayRow.id && !replaced.has(row.id) &&
       (text(row.energy_direction) ?? "consumption") === "consumption" && (text(row.settlement_type) ?? "invoice") === "invoice");
   if (!siblings.length) return components;
 

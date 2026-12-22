@@ -3,6 +3,7 @@ import 'server-only'
 import { creditDeductionApprovedText, pendingCreditStatusText } from '@/lib/billing/creditDisplay'
 import { readInvoiceCreditNotes, readInvoiceLineLabels } from '@/lib/billing/creditNotes'
 import { readCustomerCreditBalance } from '@/lib/billing/customerCreditBalance'
+import { readInvoiceRebillLinks, type InvoiceRebillLink } from '@/lib/billing/invoiceRebillLinks'
 import { isFileProvider } from '@/lib/billing/providers/registry'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -35,6 +36,9 @@ export type InvoiceCreditFlow = {
   notes: CreditNoteSummary[]
   correction: InvoiceCorrection
   openTaskId: string | null
+  /** The whole invoice is credited, so staff may invoice the period again. */
+  fullyCredited: boolean
+  rebill: InvoiceRebillLink | null
 }
 
 async function readCorrection(companyId: string, invoiceId: string, underlayId: string, provider: string | null): Promise<InvoiceCorrection> {
@@ -85,11 +89,12 @@ export async function readInvoiceCreditFlow(input: {
 }): Promise<InvoiceCreditFlow> {
   const { companyId, invoice, provider, underlayId } = input
   const invoiceId = String(invoice.id), customerId = String(invoice.customer_id)
-  const [lines, notes, balance, correction, task] = await Promise.all([
+  const [lines, notes, balance, correction, rebills, task] = await Promise.all([
     readInvoiceLineLabels(companyId, invoiceId),
     readInvoiceCreditNotes(companyId, invoiceId),
     readCustomerCreditBalance(companyId, customerId),
     underlayId ? readCorrection(companyId, invoiceId, underlayId, provider) : { kind: 'none' } as const,
+    readInvoiceRebillLinks(companyId, [invoiceId]),
     tenantSelect(companyId, 'customer_operation_tasks', 'id').eq('customer_id', customerId)
       .eq('task_type', INVOICE_CORRECTION_TASK_TYPE).in('status', ['open', 'in_progress', 'blocked']).contains('metadata', { sourceId: invoiceId }).limit(1),
   ])
@@ -109,6 +114,8 @@ export async function readInvoiceCreditFlow(input: {
     }),
     correction,
     openTaskId: text((task.data?.[0] as Row | undefined)?.id),
+    fullyCredited: invoice.status === 'credited',
+    rebill: rebills.get(invoiceId) ?? null,
   }
 }
 

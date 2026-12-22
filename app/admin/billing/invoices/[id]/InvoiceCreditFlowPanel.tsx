@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useActionState, useId, useRef, useState, type FormEvent } from 'react'
+import { InvoiceRebillForm, InvoiceRebillStatus } from '@/components/admin/billing/InvoiceRebill'
 import type { InvoiceCreditFlow } from '@/lib/billing/invoiceCreditFlow'
 import { formatInvoiceMoney } from '@/lib/format/money'
 import { createInvoiceCorrectionTaskAction, type CorrectionTaskState } from './correction-task-actions'
@@ -36,13 +37,13 @@ function isResult(value: unknown): value is CreditResult {
     && Array.isArray(row.lines) && row.lines.length > 0)
 }
 
-export default function InvoiceCreditFlowPanel({ flow, canCredit, canCorrect }: { flow: InvoiceCreditFlow; canCredit: boolean; canCorrect: boolean }) {
+export default function InvoiceCreditFlowPanel({ flow, canCredit, canCorrect, canRebill }: { flow: InvoiceCreditFlow; canCredit: boolean; canCorrect: boolean; canRebill: boolean }) {
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
       <div>
         <h2 id={headingId} className="font-semibold text-slate-950">Kreditera eller rätta fakturan</h2>
-        <p className="mt-1 text-slate-600">En utfärdad faktura ändras aldrig. En kreditnota tar bort hela eller delar av beloppet, och det rätta beloppet kommer på en ny faktura.</p>
+        <p className="mt-1 text-slate-600">En utfärdad faktura ändras aldrig. En kreditnota tar bort hela eller delar av beloppet, och när hela fakturan är krediterad kan du fakturera om perioden med rätt pris och mätvärden.</p>
       </div>
       {flow.notes.length > 0 ? (
         <div>
@@ -59,6 +60,9 @@ export default function InvoiceCreditFlowPanel({ flow, canCredit, canCorrect }: 
           </ul>
         </div>
       ) : null}
+      {flow.rebill ? <InvoiceRebillStatus link={flow.rebill} /> : null}
+      {flow.fullyCredited && !flow.rebill?.replacedBy ? canRebill ? <InvoiceRebillForm invoiceId={flow.invoiceId} />
+        : <p className="text-slate-600">Fakturan är helt krediterad. Perioden faktureras om av den som får besluta om kredit.</p> : null}
       <CorrectionPart flow={flow} canCorrect={canCorrect} />
       {!flow.creditable ? <p className="text-slate-600">Fakturan kan inte krediteras i sitt nuvarande läge.</p>
         : canCredit ? <CreditNoteForm flow={flow} />
@@ -146,7 +150,7 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
     return (
       <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
         <p className="font-semibold">Kreditnota {state.number} är utfärdad.</p>
-        <p className="mt-1">Den ändrar faktura {state.originalNumber} med {money(state.amount)} inkl. moms. När fakturan är skickad dras beloppet av på kundens nästa faktura. Hur mycket som återstår att dra av syns på kundkortet.</p>
+        <p className="mt-1">Den ändrar faktura {state.originalNumber} med {money(state.amount)} inkl. moms. När fakturan är skickad dras beloppet av på kundens nästa faktura. Hur mycket som återstår att dra av syns på kundkortet. Är hela fakturan krediterad kan du nu fakturera om perioden.</p>
         {state.customerNotice ? <p className="mt-1">{state.customerNotice}</p> : null}
         <a href={`/api/internal/invoices/${flow.invoiceId}/credit/${state.noteId}`} className="mt-2 inline-block font-semibold underline">Ladda ner kreditnota (PDF)</a>
       </div>
@@ -248,7 +252,7 @@ function CorrectionPart({ flow, canCorrect }: { flow: InvoiceCreditFlow; canCorr
             : flow.provider === 'capway' ? <p className="mt-2 text-slate-600">Capway-fakturor kan inte knytas till rättelsen här. Kontrollera att beloppen ovan kommer med i fakturagranskningen för månaden. Skapa en uppgift om något saknas.</p>
             : <p className="mt-2 text-slate-600">Rättelsen följer nu den vanliga fakturagranskningen.</p>}
         </>
-      ) : <p className="mt-1 text-slate-600">Inget rättat underlag finns. Kreditera det som är fel med en kreditnota och skapa en uppgift så att rätt belopp faktureras.</p>}
+      ) : <p className="mt-1 text-slate-600">Inget rättat underlag finns. {flow.fullyCredited ? 'Fakturera om perioden ovan när pris och mätvärden är rättade.' : 'Kreditera hela fakturan med en kreditnota och fakturera sedan om perioden med rätt pris och mätvärden.'}</p>}
       {correction.kind !== 'registered' && canCorrect ? flow.openTaskId
         ? <p className="mt-2 font-medium">En uppgift om att rätta fakturan är öppen.</p>
         : <CorrectionTaskForm invoiceId={flow.invoiceId} /> : null}

@@ -1,3 +1,5 @@
+import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
+import { readInvoiceRebillLinks, type InvoiceRebillLink } from '@/lib/billing/invoiceRebillLinks'
 import { priceNumber } from '@/lib/pricing/priceNumber'
 import { supabaseService } from '@/lib/supabase/service'
 import { readInvoiceCreditTotalsV2, type DeductedCreditNote, type InvoiceCreditTotalsV2 } from '@/lib/billing/invoiceCreditDeduction'
@@ -64,6 +66,16 @@ type CreditFields = {
   credit_deducted_amount?: number
   amount_to_pay?: number
   deducted_credit_notes?: DeductedCreditNote[]
+  /** The credited invoice that this one replaces, and the issued invoices that replace this one. Only present when there are any. */
+  replaces_invoice_number?: string
+  replaced_by_invoice_numbers?: string[]
+}
+
+const PUBLISHED: readonly unknown[] = PORTAL_PUBLISHED_INVOICE_STATUSES
+function rebillFields(link: InvoiceRebillLink | undefined) {
+  // A number is only shown once the invoice is issued to the customer.
+  const next = (link?.replacedBy ?? []).flatMap(invoice => invoice.invoiceNumber && PUBLISHED.includes(invoice.status) ? [invoice.invoiceNumber] : [])
+  return { ...(link?.replaces ? { replaces_invoice_number: link.replaces.invoiceNumber } : {}), ...(next.length > 0 ? { replaced_by_invoice_numbers: next } : {}) }
 }
 
 /**
@@ -92,6 +104,11 @@ export async function withInvoiceCreditTotals<Row extends { id?: unknown; amount
   const ids = rows.map(row => row.id).filter((value): value is string => typeof value === 'string')
   const totals: Map<string, InvoiceCreditTotals & Partial<InvoiceCreditTotalsV2>> | null =
     await readInvoiceCreditTotalsV2(companyId, ids) ?? await readInvoiceCreditTotals(companyId, ids)
+  // Only information: the invoices are shown also when the link cannot be read.
+  const links = await readInvoiceRebillLinks(companyId, ids).catch(error => {
+    console.error('invoice_rebill_links_failed', { code: (error as { code?: unknown })?.code ?? null })
+    return new Map<string, InvoiceRebillLink>()
+  })
   return rows.map(row => {
     const found = typeof row.id === 'string' ? totals?.get(row.id) : undefined
     const deducted = found?.credit_deducted_amount
@@ -103,6 +120,7 @@ export async function withInvoiceCreditTotals<Row extends { id?: unknown; amount
       ...(typeof deducted === 'number' && typeof toPay === 'number'
         ? { credit_deducted_amount: deducted, amount_to_pay: toPay, deducted_credit_notes: found?.deducted_credit_notes ?? [] }
         : {}),
+      ...rebillFields(links.get(String(row.id))),
     }
   })
 }

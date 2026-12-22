@@ -1,6 +1,11 @@
 import Link from 'next/link'
+import { unstable_rethrow } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { INVOICE_REBILL_PERMISSION } from '@/lib/billing/invoiceRebill'
+import { readRebilledUnderlayIds } from '@/lib/billing/invoiceRebillLinks'
+import { InvoiceRebillForm } from '@/components/admin/billing/InvoiceRebill'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { billingMeterLabels, fmt, readBillingPage, readBillingRows, statusBadge } from '@/lib/pricing/adminData'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -24,10 +29,21 @@ export default async function BillingUnderlayDetailPage({ params, searchParams }
   let historyTotal = 0
   let historyPage = 1
   let readFailed = false
+  let replaced = false
+  let canRecalculate = false
   try {
     const result = await readBillingPage('billing_underlays', companyId, { equals: { id }, pageSize: 1, order: [{ column: 'id' }] })
     underlay = result.rows[0] ?? null
     if (underlay) {
+      try {
+        replaced = (await readRebilledUnderlayIds(companyId, [id])).has(id)
+        canRecalculate = !replaced && underlay.status === 'validated' && underlay.energy_direction === 'consumption' && underlay.settlement_type === 'invoice' &&
+          await canPresentOperationalAction([INVOICE_REBILL_PERMISSION], companyId)
+      } catch (error) {
+        // The underlay is still shown; the button is not offered.
+        unstable_rethrow(error)
+        console.error('billing_underlay_rebill_state_failed', { code: (error as { code?: unknown })?.code ?? null })
+      }
       const history = await readBillingPage('pricing_runs', companyId, { equals: { billing_underlay_id: id }, pageSize: 20, page: requestedRunPage, order: [{ column: 'created_at', ascending: false }, { column: 'id' }] })
       pricingRuns = history.rows
       historyTotal = history.total
@@ -72,6 +88,9 @@ export default async function BillingUnderlayDetailPage({ params, searchParams }
               <div className="rounded-3xl border bg-white p-5"><div className="text-xs uppercase text-slate-500">Elområde</div><div className="mt-2 text-2xl font-semibold">{fmt(underlay.price_area)}</div></div>
               <div className="rounded-3xl border bg-white p-5"><div className="text-xs uppercase text-slate-500">Total inkl. moms</div><div className="mt-2 text-2xl font-semibold">{fmt(underlay.calculated_total_sek_inc_vat)} kr</div></div>
             </section>
+
+            {replaced ? <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">Underlaget är ersatt av ett nytt och faktureras inte. Det är kvar som underlag för det som har hänt.</p> : null}
+            {canRecalculate ? <section className="rounded-3xl border bg-white p-6 shadow-sm"><InvoiceRebillForm underlayId={id} /></section> : null}
 
             <section className="rounded-3xl border bg-white p-6 shadow-sm">
               <h2 className="text-lg font-semibold">Underlagsrader</h2>
