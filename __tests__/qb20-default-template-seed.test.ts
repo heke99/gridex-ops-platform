@@ -102,7 +102,8 @@ describe('row 3v: readiness before the seed', () => {
 })
 
 describe('migration 20261222611000 seeds the default templates per company', () => {
-  beforeAll(async () => { await db().exec(MIGRATION) })
+  // 20261222875000 then gives the rows that still are the seeded default the current text.
+  beforeAll(async () => { await db().exec(MIGRATION); await db().exec(fs.readFileSync('supabase/migrations/20261222875000_withdrawal_mail_default_texts.sql', 'utf8')) })
 
   it('company B gets each new template exactly as the default text, active and in Swedish, and an enabled rule', async () => {
     const stored = (await templates(B)).filter((row) => NEW_KEYS.includes(String(row.template_key)))

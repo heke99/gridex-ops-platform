@@ -1,5 +1,5 @@
 // masterplan: G2-ANGERFUNKTION
-// Owner decision 2026-12-19 (samlad åtgärdsplan 8.1 "Svar 2v"): a late
+// Lag 2005:59 2 kap. 12 § and samlad åtgärdsplan F1a: a late
 // withdrawal attempt in the portal is refused; the page says the period has
 // passed and, only when the notice is stored for the customer's own contract
 // and day, that an e-mail with the customer service contact was sent.
@@ -38,9 +38,12 @@ vi.mock('@/lib/customer-legal/portalWithdrawal', async (original) => ({
   ...await original<typeof import('@/lib/customer-legal/portalWithdrawal')>(),
   listPortalOpenWithdrawals: io.open,
   readPortalWithdrawalReceipt: io.read,
-  submitPortalWithdrawal: io.submit,
-  resendPortalWithdrawalReceipt: io.resend,
-  listPortalWithdrawalWindows: io.windows,
+}))
+// The portal's withdrawal goes through the late-review flow (lag 2005:59 2 kap. 12 §).
+vi.mock('@/lib/customer-legal/withdrawalRequests', () => ({
+  submitPortalWithdrawalRequest: io.submit,
+  resendPortalWithdrawalRequestReceipt: io.resend,
+  listPortalWithdrawalOffers: io.windows,
 }))
 
 import PortalContractsPage from '@/app/portal/avtal/page'
@@ -100,7 +103,7 @@ beforeEach(() => {
 const form = (fields: Record<string, string>) => { const f = new FormData(); for (const [key, value] of Object.entries(fields)) f.set(key, value); return f }
 
 describe('a late attempt in the portal', () => {
-  it('the action sends a refused late attempt to its own notice, with the contract and the attempt day', async () => {
+  it('the action sends a proven late attempt to its own notice, with the contract and the attempt day', async () => {
     io.submit.mockRejectedValue(new PortalWithdrawalPeriodPassedError('2026-12-21', '2026-12-22', 'sent'))
     await expect(submitPortalWithdrawalAction(form({ contract_id: contractId, confirm: 'ja' })))
       .rejects.toThrow(`REDIRECT:/portal/avtal?anger=forsent&avtal=${contractId}&dag=2026-12-22`)
@@ -113,7 +116,7 @@ describe('a late attempt in the portal', () => {
   it('the page says the period has passed and that the e-mail with the customer service contact was sent', async () => {
     io.late.mockResolvedValue({ state: 'sent', lastWithdrawalDay: '2026-12-21' })
     const page = await render({ anger: 'forsent', avtal: contractId, dag: '2026-12-22' })
-    expect(page).toMatch(/role="status"[^>]*>Ångerfristen på 14 dagar från att du tecknade avtalet gick ut 2026-12-21, så avtalet kan inte ångras här\. Vi har skickat ett mejl till dig med kundtjänstens kontaktuppgifter\./)
+    expect(page).toMatch(/role="status"[^>]*>Rätten att ångra avtalet gällde till och med 2026-12-21, så din ånger har inte registrerats\. Vi har skickat ett mejl till dig med kundtjänstens kontaktuppgifter\./)
     expect(io.late).toHaveBeenCalledExactlyOnceWith({ companyId: company, customerIds: [owner], contractId, attemptDay: '2026-12-22' })
   })
 
@@ -121,14 +124,14 @@ describe('a late attempt in the portal', () => {
     for (const state of [null, { state: 'failed', lastWithdrawalDay: '2026-12-21' }, { state: 'blocked', lastWithdrawalDay: '2026-12-21' }]) {
       io.late.mockResolvedValue(state)
       const page = await render({ anger: 'forsent', avtal: contractId, dag: '2026-12-22' })
-      expect(page).toContain('så avtalet kan inte ångras här. Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.')
+      expect(page).toContain('så din ånger har inte registrerats. Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.')
       expect(page).not.toContain('Vi har skickat ett mejl')
     }
     io.late.mockReset().mockResolvedValue({ state: 'sent', lastWithdrawalDay: '2026-12-21' })
     // A crafted link with no valid contract or day reads nothing.
     for (const params of [{ avtal: 'not-a-uuid', dag: '2026-12-22' }, { avtal: contractId, dag: '22 dec' }, {}]) {
       const page = await render({ anger: 'forsent', ...params })
-      expect(page).toContain('Ångerfristen på 14 dagar från att du tecknade avtalet har gått ut')
+      expect(page).toContain('Rätten att ångra avtalet har upphört')
       expect(page).not.toContain('Vi har skickat ett mejl')
     }
     expect(io.late).not.toHaveBeenCalled()
@@ -138,5 +141,13 @@ describe('a late attempt in the portal', () => {
     io.late.mockRejectedValue(new Error('down'))
     const page = await render({ anger: 'forsent', avtal: contractId, dag: '2026-12-22' })
     expect(page).toContain('Kontakta kundtjänst om du vill avsluta avtalet eller har frågor.')
+  })
+
+  it('a late contract without proof still offers the withdrawal and says that staff assess it', async () => {
+    io.windows.mockResolvedValue(new Map([[contractId, { lastDay: '2026-12-21', review: true }]]))
+    const page = await render()
+    expect(page).toContain('Den ordinarie ångerfristen gällde till och med 2026-12-21.')
+    expect(page).toContain('kan du ha rätt att ångra avtalet även senare')
+    expect(page).toContain('Bekräfta ånger')
   })
 })

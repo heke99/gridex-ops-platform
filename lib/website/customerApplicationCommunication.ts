@@ -13,7 +13,7 @@ import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/we
 import { renderAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import type { ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
 import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal";
-import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/customerPriceText";
+import { frozenPriceLines, frozenPriceSummary, priceCustomerKind } from "@/lib/customer-contracts/customerPriceText";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,
@@ -482,6 +482,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const storedWithdrawalDay = withdrawalLastDayForDisplay(input.contract?.withdrawal_deadline_at ?? null) || null;
   const withdrawalLastDayValue = withdrawalRight === "none" ? null
     : storedWithdrawalDay ?? (withdrawalRight && input.contract?.signed_at ? withdrawalLastDay({ acceptedAt: input.contract.signed_at }) : null);
+  // Prices include VAT for a private customer and are labelled exkl. moms for a business.
+  const priceOptions = { customerKind: priceCustomerKind(input.rawCustomer.customer_type) };
   const variables = eventVariables({
     companyName: company.name,
     customer: recipient.customer,
@@ -496,7 +498,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     signedAt: input.contract?.signed_at,
     withdrawalDeadline: withdrawalLastDayValue,
     offerReference: input.offerReference,
-    priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot) : "",
+    priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot, priceOptions) : "",
     legalVersionsSummary,
     // A signed contract without a known start still gets its legal emails.
     startDate: contractStartDateForEmail(input.startDate ?? input.contract?.starts_at),
@@ -548,7 +550,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             input.publicOffer.legal_bundle_version_id ?? null,
           tenantSnapshotSha256: company.snapshotSha256,
           evidenceId: `contract:${input.contract.id}`,
-          priceLines: frozenPriceLines(acceptedPrice.snapshot),
+          priceLines: frozenPriceLines(acceptedPrice.snapshot, priceOptions),
           bindingMonths: input.publicOffer.binding_months ?? null,
           noticeMonths: input.publicOffer.notice_months ?? null,
           legalVersions: input.legalVersions.map((version) => ({
@@ -677,11 +679,28 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const contractNumber = recipient.contractNumber;
   const contractName = input.contract?.contract_name ?? input.publicOffer?.public_name ?? null;
 
+  // The withdrawal information carries the customer's own link to the withdrawal
+  // function and the information with the form as a PDF (lag 2005:59 2 kap. 4 och 10 a §§).
+  // A failure stops only that e-mail and is reported like any failed e-mail.
+  const { contract } = input;
+  const withdrawalMail = async () => {
+    if (!contract?.signed_at || !withdrawalLastDayValue) throw new Error("withdrawal_information_contract_missing");
+    const { withdrawalInformationMail } = await import("@/lib/customer-legal/withdrawalLinks");
+    return withdrawalInformationMail({
+      companyId: input.companyId, customerId: input.customer.id, contractId: contract.id, company,
+      customerName: fullName(input.rawCustomer) ?? recipient.customer.full_name ?? recipient.customer.company_name ?? email,
+      recipientEmail: email, contractName: contractName ?? "Elavtal", contractNumber: contractNumber ?? "–",
+      signedAt: contract.signed_at, lastDay: withdrawalLastDayValue,
+    });
+  };
+
   // Preserve the legal communication order. The next message is not queued
   // until the previous event has produced its canonical communication row.
   const results: WebsiteEmailDispatchResult[] = [];
   for (const eventKey of events) {
-      const result = await triggerEmailEvent({
+      const result = await (async () => {
+       const information = eventKey === "contract.cooling_off_sent" ? await withdrawalMail() : null;
+       return triggerEmailEvent({
         companyId: input.companyId,
         customerId: input.customer.id,
         siteId: input.siteId ?? null,
@@ -691,11 +710,11 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
         adminTo: company.adminEmail,
         variables: eventKey === "contract.confirmation_sent"
           ? { ...variables, agreement_pdf_note: SIGNED_CONTRACT_CONFIRMATION_DOCUMENT_NOTE }
-          : variables,
+          : information ? { ...variables, withdrawal_url: information.withdrawalUrl } : variables,
         attachments:
           eventKey === "contract.package_sent" && agreementAttachment
             ? [agreementAttachment]
-            : [],
+            : information?.attachments ?? [],
         idempotencyKey: `website_application:${input.applicationId}:${eventKey}`,
         metadata: {
           application_id: input.applicationId,
@@ -723,7 +742,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             assignment_heading: [contractName, contractNumber ? `(${contractNumber})` : null].filter(Boolean).join(" "),
           } : {}),
         },
-      }).catch((error) => [
+       });
+      })().catch((error: unknown) => [
         { ok: false, eventKey, error: errorMessage(error) },
       ]);
 

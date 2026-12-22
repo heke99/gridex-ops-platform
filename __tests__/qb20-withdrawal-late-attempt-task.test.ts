@@ -156,7 +156,7 @@ describe('row 3v: staff always see a refused late withdrawal, in the contract\'s
 
   it('the description names the contract, both days and what happened to the mail', () => {
     expect(withdrawalLateAttemptTaskDescription({ contractLabel: 'Rörligt elpris (AV-1)', lastWithdrawalDay: '2026-12-21', attemptDay: '2026-12-22', state: 'blocked' }))
-      .toBe('Kunden försökte ångra avtalet Rörligt elpris (AV-1) i kundportalen 2026-12-22, efter ångerfristen (sista dag 2026-12-21). '
+      .toBe('Kunden försökte ångra avtalet Rörligt elpris (AV-1) i kundportalen 2026-12-22, efter att ångerrätten hade upphört (sista dag 2026-12-21). '
         + 'Försöket nekades och inget registrerades. Bolaget saknar kundtjänstuppgifter, så kunden fick inget mejl. Lägg in kundtjänstens uppgifter på bolagskortet och kontakta kunden.')
   })
 })

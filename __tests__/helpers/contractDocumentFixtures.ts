@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ContractDocumentValues } from '@/lib/contract-documents/fields'
-import type { ContractDocumentCustomerKind, ContractDocumentProductKey } from '@/lib/contract-documents/registry'
+import { contractDocumentLegalSectionsFor, type ContractDocumentCustomerKind, type ContractDocumentProductKey } from '@/lib/contract-documents/registry'
 import type { ContractTemplateVersionInput } from '@/lib/contract-documents/render'
 import { sha256Hex } from '@/lib/contract-documents/validate'
 
@@ -35,11 +35,22 @@ export function templateInput(
   return { versionId, productKey, customerKind, sourceText, bodySha256: sha256Hex(sourceText) }
 }
 
+/**
+ * The smallest text for every content the law requires that a field or checkbox does not guarantee,
+ * marked the way a company template marks it.
+ */
+export function lawSectionLines(productKey: ContractDocumentProductKey, except: readonly string[] = []): string[] {
+  return contractDocumentLegalSectionsFor(productKey).filter(({ key }) => !except.includes(key)).flatMap(({ key, content, when }) => {
+    const lines = [`[[avsnitt:${key}]]`, content]
+    return when === 'angerratt' ? ['{{#om angerratt}}', ...lines, '{{/om}}', ''] : [...lines, '']
+  })
+}
+
 type Company = typeof COMPANY_A
 
 /**
  * Every field filled with synthetic values for the product and kind.
- * `full` also fills every optional field (phone, invoice address, campaign, ...).
+ * `full` also fills every optional field (customer phone, invoice address, campaign, ...).
  */
 export function syntheticValues(
   productKey: ContractDocumentProductKey,
@@ -60,7 +71,7 @@ export function syntheticValues(
       postnummer_ort: '123 45 Teststad',
       epost: 'kundservice@testkraft.example',
       webb: 'www.testkraft.example',
-      telefon: full ? '010-123 45 67' : null,
+      telefon: '010-123 45 67',
       angerratt_webb: 'www.testkraft.example/angerratt',
       tingsratt: 'Teststads tingsrätt',
     },

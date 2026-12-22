@@ -57,7 +57,7 @@ vi.mock('@/lib/customer-contracts/documentFacts', async (original) => ({
 vi.mock('@/lib/contract-documents/db', () => ({
   getPublishedContractDocumentTemplate: async (companyId: string, productKey: string, kind: string) => io.templates[`${companyId}:${productKey}:${kind}`] ?? null,
 }))
-vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: async () => ({ name: 'Testkraft Norr AB', supportEmail: 'kundservice@testkraft.example' }) }))
+vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: async () => ({ name: 'Testkraft Norr AB', supportEmail: 'kundservice@testkraft.example', phone: '010-123 45 67', website: 'www.testkraft.example' }) }))
 vi.mock('@/lib/email/companyEmailSettings', () => ({
   getEffectiveSender: async () => {
     // The verified-sender owner's contract: an unverified sender refuses with verified_sender_required.

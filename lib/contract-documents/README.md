@@ -45,14 +45,15 @@ Paragraph text with {{grupp.falt}} and **bold**.
 {{#om villkor}}                      (condition, on its own line; rows inside tables too)
 {{/om}}
 [ ] villkor.accept: Text …           (checkbox, at the start of a line; never pre-ticked)
+[[avsnitt:klagomal]]                 (marks the text below as a content the law requires; never printed)
 [[underskrift:kund]]                 (customer signature block, on its own line)
 [[underskrift:bolag]]                (company issue block: name and time, no person)
 ```
 
 The validation (`validateContractTemplate`) refuses unknown fields, conditions and
 checkboxes. It also refuses fields or checkboxes that do not apply to the product,
-and optional fields outside their condition (for example `{{bolag.telefon}}`
-outside `{{#om bolag_telefon}}`). A field with a `fallback` text in the registry is
+and optional fields outside their condition (for example `{{kund.telefon}}`
+outside `{{#om kund_telefon}}`). A field with a `fallback` text in the registry is
 optional without a condition: `anlaggning.id`, `anlaggning.omrades_id` and
 `anlaggning.elomrade` print "Uppgiften hämtas från nätägaren med stöd av fullmakten."
 when they have no value (owner decision 2026-12-20, plan §11.1). `avtal.leveransstart` must
@@ -65,6 +66,23 @@ stays required. Every template needs `villkor.accept`, a
 `[[underskrift:kund]]` block, a withdrawal section in `{{#om angerratt}}` and the
 `anger.tidig_start` checkbox. `kvartspris`/`timpris` need their consent checkbox,
 and business templates need both fullmakt checkboxes.
+
+### Content the law requires
+
+`CONTRACT_DOCUMENT_LEGAL_SECTIONS` in `registry.ts` lists the contents that no field, checkbox or
+signature block guarantees (ellagen 9 kap. 17 § and others). The template marks each one with
+`[[avsnitt:key]]` on its own line directly before the text. The validation evaluates the conditions
+for every kind of contract the template can produce and refuses a content that is missing, empty or
+shown only in some of them. It does not search for words: the company answers for what the text says.
+
+The same validation runs when a contract is rendered. A template published before a requirement was
+added stays published, but a new contract is refused with `mallen_behover_uppdateras` until the
+owner updates it from the starter template and publishes again (`publishedStatus.ts` lets the pages
+warn first). Documents already frozen are checked by hash only and are not affected. The tag
+`gridex-contract-document-validation-v1` names the format of the hash input, not the set of rules, and
+is unchanged. Migration `20261222910000` re-checks the phone, the website and the markers that every
+contract needs in the publish function; `forlangning` and `fortida_uppsagning` depend on the
+term and are checked in TypeScript only. Starter templates are read from disk, so nothing is seeded.
 
 ## Data model (migration `supabase/migrations/20261222730000_contract_document_templates.sql`)
 
@@ -194,8 +212,8 @@ company. Notes:
 - `bolag.kortnamn` should default to `bolag.namn`. `avtal.avtalsdatum` is the
   issue date. `avtal.nummer` is required (it is printed in the PDF footer).
 - `pris.rorlig_andel` is derived (100 − fixed or managed share) and cannot be set.
-- `bolag.telefon` is optional and never blocks. Without it, the templates use
-  their phone-free text.
+- `bolag.telefon` and `bolag.webb` are required by law (ellagen 9 kap. 17 §). Without them the
+  contract is not created; staff are told to fill in Telefon or Webbplats under Bolagsinställningar.
 - `kund.foretradare` is required for business customers.
   `kund.foretradare_personnummer` is optional; no check against it is made.
 - A time-limited contract needs `avtal.bindning_manader` and `avtal.slutdatum`

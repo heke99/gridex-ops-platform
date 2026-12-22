@@ -188,7 +188,7 @@ describe('loadContractDocumentFacts: B2C fixed price from the bound snapshot', (
       supportEmail: 'kund@alfa.test', website: 'https://alfa.test', phone: null, paymentTermsDays: 30,
       angerrattWebb: 'https://alfa.test/angerratt', tingsratt: 'Stockholms tingsrätt', betalningssatt: 'Faktura via bankgiro',
     })
-    expect(facts?.missing['company.phone']).toContain('valfritt')
+    expect(facts?.missing['company.phone']).toBe('Bolagets telefonnummer saknas. Lagen kräver att det står i avtalet. Fyll i fältet Telefon under Bolagsinställningar.')
     expect(facts?.customer).toMatchObject({
       kind: 'private', businessKind: null, withdrawalRight: 'consumer', name: 'Anna Andersson', personalNumber: '198112189876',
       organizationNumber: null, address: { street: 'Elgatan 1', postalCode: '11122', city: 'Stockholm', country: 'SE' },

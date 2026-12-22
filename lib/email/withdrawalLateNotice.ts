@@ -1,7 +1,10 @@
-// Sen ånger i kundportalen (ägarbeslut 2026-12-19, samlad åtgärdsplan 8.1
-// "Svar 2v"): ett försök att ångra efter de 14 dagarna nekas, och kunden får ett
-// mejl om att ångerfristen har gått ut och att kontakta bolagets kundtjänst.
-// Mejlet är bolagets egen mall (company_email_templates, nyckel
+// Sen ånger som nekas (samlad åtgärdsplan 8.1 och F1a; lag 2005:59 2 kap. 12 §):
+// anroparen har visat att rätten att ångra avtalet har upphört, antingen för att
+// kunden fick fullständig ångerinformation eller för att ett år har gått efter
+// den ordinarie fristen (lib/customer-legal/withdrawalRequests.ts). En ånger som
+// inte kan visas vara för sen nekas aldrig här; den registreras och prövas.
+// Kunden får ett mejl om vilken dag rätten gällde till och att kontakta bolagets
+// kundtjänst. Mejlet är bolagets egen mall (company_email_templates, nyckel
 // withdrawal.portal_late_notice, standardtext i DEFAULT_EMAIL_TEMPLATES) med
 // bolagets egna kontaktuppgifter. Det köas via sendCompanyEmail: bolagets
 // juridiska avsändare, bolagets utskicksregel, kundens kommunikationslogg och
@@ -41,6 +44,9 @@ export const WITHDRAWAL_LATE_ATTEMPT_TASK_TYPE = 'customer_withdrawal_late_attem
  * no_email: the customer has no e-mail address.
  */
 export type WithdrawalLateNoticeState = 'sent' | 'failed' | 'blocked' | 'no_email'
+
+export type WithdrawalLateNoticeChannel = 'portal' | 'signing_page'
+const CHANNEL_TEXT: Record<WithdrawalLateNoticeChannel, string> = { portal: 'i kundportalen', signing_page: 'på ångersidan' }
 
 export type WithdrawalLateNoticeContract = {
   id: string
@@ -123,12 +129,14 @@ type LateNoticeInput = {
   customerName: string | null
   lastWithdrawalDay: string
   attemptDay: string
-  actorUserId: string
+  /** null when the customer used the link without signing in. */
+  actorUserId: string | null
+  channel?: WithdrawalLateNoticeChannel
 }
 
 const TASK_TEXT: Record<WithdrawalLateNoticeState, string> = {
-  sent: 'Kunden har fått mejlet om att ångerfristen har gått ut, med bolagets kundtjänstuppgifter. Ingen åtgärd krävs om kunden inte hör av sig.',
-  no_email: 'Kunden har ingen e-postadress och fick inget mejl. Kontakta kunden på annat sätt och berätta att avtalet inte kan ångras och hur det kan sägas upp.',
+  sent: 'Kunden har fått mejlet om vilken dag ångerrätten gällde till, med bolagets kundtjänstuppgifter. Ingen åtgärd krävs om kunden inte hör av sig.',
+  no_email: 'Kunden har ingen e-postadress och fick inget mejl. Kontakta kunden på annat sätt och berätta vilken dag ångerrätten gällde till och hur avtalet kan sägas upp.',
   blocked: 'Bolaget saknar kundtjänstuppgifter, så kunden fick inget mejl. Lägg in kundtjänstens uppgifter på bolagskortet och kontakta kunden.',
   failed: 'Mejlet till kunden kunde inte köas. Se kundens utskick och kontakta kunden.',
 }
@@ -139,8 +147,9 @@ export function withdrawalLateAttemptTaskDescription(input: {
   lastWithdrawalDay: string
   attemptDay: string
   state: WithdrawalLateNoticeState
+  channel?: WithdrawalLateNoticeChannel
 }): string {
-  return `Kunden försökte ångra avtalet ${input.contractLabel} i kundportalen ${input.attemptDay}, efter ångerfristen `
+  return `Kunden försökte ångra avtalet ${input.contractLabel} ${CHANNEL_TEXT[input.channel ?? 'portal']} ${input.attemptDay}, efter att ångerrätten hade upphört `
     + `(sista dag ${input.lastWithdrawalDay}). Försöket nekades och inget registrerades. ${TASK_TEXT[input.state]}`
 }
 
@@ -177,12 +186,12 @@ async function recordLateAttemptTask(input: LateNoticeInput, state: WithdrawalLa
       status: open ? 'open' : 'done',
       priority: open ? 'high' : 'normal',
       title: open ? 'Sen ånger nekad: kontakta kunden' : 'Sen ånger nekad: kunden har fått mejl',
-      description: withdrawalLateAttemptTaskDescription({ contractLabel, lastWithdrawalDay: input.lastWithdrawalDay, attemptDay: input.attemptDay, state }),
+      description: withdrawalLateAttemptTaskDescription({ contractLabel, lastWithdrawalDay: input.lastWithdrawalDay, attemptDay: input.attemptDay, state, channel: input.channel }),
       resolved_at: open ? null : now,
       metadata: {
         source: LOG_SOURCE, scopeType: 'contract', scopeId: contract.id, contractId: contract.id,
         attemptDay: input.attemptDay, lastWithdrawalDay: input.lastWithdrawalDay, noticeState: state,
-        reasonCategory: 'Sen ånger i kundportalen',
+        reasonCategory: `Sen ånger ${CHANNEL_TEXT[input.channel ?? 'portal']}`,
       },
       created_by: input.actorUserId,
       updated_by: input.actorUserId,
@@ -226,7 +235,7 @@ async function queueNotice(input: LateNoticeInput): Promise<WithdrawalLateNotice
         companyId, customerId: contract.customer_id, contractId: contract.id, eventKey: WITHDRAWAL_LATE_NOTICE_TEMPLATE_KEY,
         templateKey: WITHDRAWAL_LATE_NOTICE_TEMPLATE_KEY, recipientEmail: to, status: 'failed' as const, provider: 'resend',
         createdBy: input.actorUserId, idempotencyKey: key,
-        errorMessage: 'Bolaget saknar kontaktuppgifter till kundtjänst (e-post eller telefon). Kunden fick inget mejl om att ångerfristen har gått ut. Lägg in kundtjänstens uppgifter på bolagskortet och kontakta kunden.',
+        errorMessage: 'Bolaget saknar kontaktuppgifter till kundtjänst (e-post eller telefon). Kunden fick inget mejl om att ångerrätten har upphört. Lägg in kundtjänstens uppgifter på bolagskortet och kontakta kunden.',
         metadata: { ...metadata, blocked_reason: WITHDRAWAL_LATE_NOTICE_CONTACT_MISSING, idempotency_key: key },
       }
       if (existing) await replaceCommunicationLog(existing.id, blocked)

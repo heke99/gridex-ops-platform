@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: io.user }, error: null }) } }),
 }))
 vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => io.context }))
-vi.mock('@/lib/customer-legal/portalWithdrawal', () => ({ submitPortalWithdrawal: io.submit }))
+vi.mock('@/lib/customer-legal/withdrawalRequests', () => ({ submitPortalWithdrawalRequest: io.submit }))
 
 import { submitPortalWithdrawalAction } from '@/app/portal/avtal/actions'
 

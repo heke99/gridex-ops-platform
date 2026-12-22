@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ rows: {} as Record<string, Record<string, unknown>[]>, blob: new Uint8Array(), writes: [] as string[], mail: [] as Record<string, unknown>[], downloads: [] as string[], bindRace: false }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn().mockResolvedValue(undefined), requireCustomerRecordAvailable: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: async () => ({ legalName: 'Synthetic supplier', name: 'Synthetic supplier', organizationNumber: null, postalAddress: null, supportEmail: 'support@example.invalid', snapshotSha256: 'a'.repeat(64) }) }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: async (input: Record<string, unknown>) => { io.mail.push(input); return { ok: true } } }))

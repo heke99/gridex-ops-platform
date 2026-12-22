@@ -24,6 +24,7 @@ import {
   isContractDocumentProductKey,
 } from '@/lib/contract-documents/registry'
 import { NEWLY_WRITTEN_STARTER_PRODUCTS } from '@/lib/contract-documents/starterTemplates'
+import { publishedTemplateErrorCount } from '@/lib/contract-documents/publishedStatus'
 import { validateContractTemplate } from '@/lib/contract-documents/validate'
 import {
   CONTRACT_TEMPLATE_ACCESS_MESSAGES,
@@ -45,6 +46,8 @@ import {
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { listCompanyUsersForGovernance } from '@/lib/tenant/governance'
 import { isUuid } from '@/lib/validation/uuid'
+import LegalSectionHelp from '../../LegalSectionHelp'
+import OutdatedTemplateNotice from '../../OutdatedTemplateNotice'
 
 export const dynamic = 'force-dynamic'
 
@@ -123,6 +126,7 @@ export default async function ContractTemplateEditorPage({ params, searchParams 
   let shown: ContractDocumentTemplateVersion | null = null
   let names = new Map<string, string>()
   let settings: ContractDocumentCompanySettingsView | null = null
+  let publishedOutdated = false
   let loadError: string | null = null
   let versionError: string | null = null
   if (companyId) {
@@ -144,12 +148,14 @@ export default async function ContractTemplateEditorPage({ params, searchParams 
         else versionError = 'Versionen finns inte hos bolaget. Den senaste texten visas i stället.'
       }
       shownId ??= summary?.draft?.versionId ?? summary?.published?.versionId ?? null
-      const [version, actors] = await Promise.all([
+      const [version, actors, publishedErrors] = await Promise.all([
         shownId ? loadContractDocumentTemplateVersion(companyId, shownId) : Promise.resolve(null),
         actorNames(companyId, versions),
+        summary?.published ? publishedTemplateErrorCount(companyId, summary.published.versionId) : Promise.resolve(null),
       ])
       shown = version && version.companyId === companyId && version.productKey === product && version.customerKind === kind ? version : null
       names = actors
+      publishedOutdated = Boolean(publishedErrors)
     } catch (error) {
       loadError = error instanceof ContractDocumentTemplateError ? error.message : 'Avtalsmallen kunde inte läsas.'
     }
@@ -216,6 +222,8 @@ export default async function ContractTemplateEditorPage({ params, searchParams 
             {versionError ? (
               <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{versionError}</p>
             ) : null}
+            <OutdatedTemplateNotice canEdit={isOwner}
+              templates={publishedOutdated ? [`${productLabel}, ${kindLabel.toLowerCase()}, version ${published?.versionNumber}`] : []} />
             {viewingPublishedWithoutDraft && canEdit ? (
               <p className="rounded-2xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
                 Rutan visar den publicerade versionen {shown?.versionNumber}. Den ändras aldrig; när du sparar blir texten ett nytt utkast.
@@ -309,6 +317,7 @@ export default async function ContractTemplateEditorPage({ params, searchParams 
               <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">Avtalsinställningarna kunde inte läsas.</p>
             )}
 
+            <LegalSectionHelp productKey={product} />
             <ContractTemplateHelp productKey={product} customerKind={kind} productLabel={productLabel} kindLabel={kindLabel} />
           </>
         )}

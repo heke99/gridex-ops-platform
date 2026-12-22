@@ -174,10 +174,10 @@ describe('a late withdrawal attempt is refused and the company e-mails its custo
     const lateC = await contract({ companyId: C, customerId: consumerC, signedAt: SIGNED, deadlineAt: DEADLINE })
     expect((await lateError(submit(lateC, '2026-12-22T08:30:00Z', [consumerC], C))).notice).toBe('sent')
     const [mail] = await outbox(lateC)
-    expect(mail).toMatchObject({ company_id: C, to_email: 'cecilia@example.test', subject: 'Ångerfristen för ditt avtal hos Tredje elbolaget har gått ut' })
+    expect(mail).toMatchObject({ company_id: C, to_email: 'cecilia@example.test', subject: 'Om din ånger av avtalet hos Tredje elbolaget' })
     const text = String(mail.text_body)
-    expect(text).toContain('gick ut 2026-12-21')
-    expect(text).toContain('kontakta vår kundtjänst: e-post info@tredje.test.')
+    expect(text).toContain('gällde till och med 2026-12-21')
+    expect(text).toContain('Kontakta vår kundtjänst: e-post info@tredje.test.')
     expect(text).not.toMatch(/elbolaget\.test|annat\.test/)
   })
 

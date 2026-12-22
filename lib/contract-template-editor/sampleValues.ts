@@ -34,6 +34,7 @@ export type ContractTemplateSampleToggles = {
   timeLimited: boolean
   /** The time-limited contract ends on its last day instead of running on (templates with {{#om upphor_vid_slutdatum}}). */
   endsAtTerm: boolean
+  /** The customer has given a phone number. The company's own number is mandatory and always shown. */
   phone: boolean
 }
 
@@ -195,7 +196,7 @@ export function buildContractTemplateSampleValues(input: {
       postnummer_ort: '123 45 Exempelstad',
       epost: 'kundservice@exempel-elhandel.example',
       webb: 'www.exempel-elhandel.example',
-      telefon: phone ? '010-000 00 00' : null,
+      telefon: '010-000 00 00',
       angerratt_webb: 'www.exempel-elhandel.example/angerratt',
       tingsratt: 'Exempelstads tingsrätt',
     },

@@ -108,7 +108,7 @@ export function createPostgrestStandIn(getDb: () => PGlite) {
     const keys = Object.keys(args)
     try {
       const result = await db.query<{ result: unknown }>(`SELECT public.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(', ')}) result`,
-        keys.map(key => encode(args[key])))
+        keys.map(key => Array.isArray(args[key]) ? args[key] : encode(args[key])))
       return { data: result.rows[0].result, error: null }
     } catch (error) {
       return { data: null, error: { message: error instanceof Error ? error.message : String(error) } }

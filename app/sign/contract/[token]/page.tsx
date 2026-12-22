@@ -1,7 +1,6 @@
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
 import {
-  frozenPriceSummary,
   loadOnlineSignaturePriceConsent,
   loadOnlineSignatureReceipt,
   loadOnlineSignaturePoaTerms,
@@ -17,6 +16,8 @@ import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureRecei
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
+import SigningPageWithdrawal from './SigningPageWithdrawal'
+import { loadSigningPageWithdrawalView } from '@/lib/customer-legal/signingPageWithdrawal'
 import SigningIdentityCheck, { showsSigningIdentityStop, signingIdentityNotice, SigningIdentityStopped } from './SigningIdentityCheck'
 import { loadSigningIdentityView } from '@/lib/customer-contracts/signingIdentity'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
@@ -27,6 +28,8 @@ import { QUARTER_HOUR_PRICE_CONSENT_HEADING, QUARTER_HOUR_PRICE_CONSENT_LABEL } 
 import { quarterHourPriceConsentSummary } from '@/lib/customer-contracts/contractDocumentTerms'
 import { ContractDocumentView } from '@/components/contract-documents/ContractDocumentView'
 import { loadSigningPageContractDocument, type SigningPageContractDocument } from '@/lib/customer-contracts/signingPageContractDocument'
+import { AgreementSummarySection, AgreementTermList, FixedPriceInformationSection } from '@/components/customer-contracts/AgreementSummaryView'
+import { loadAgreementSummary } from '@/lib/customer-contracts/agreementSummaryData'
 import { templateSigningErrorText } from '@/lib/customer-contracts/templateSigningChoices'
 
 const CONFIRMATION_TEXT = {
@@ -153,6 +156,7 @@ export default async function ContractSigningPage({
   const poaValidity = signed ? null : await loadOnlineSignaturePoaValidity(token).then(
     (value) => ({ read: true as const, value }), () => ({ read: false as const, value: null }))
   const poaTerms = signed || !poaValidity?.read ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
+  const withdrawalView = signed ? await optional(() => loadSigningPageWithdrawalView(token)) : null
   const signedChoices = signed ? await optional(() => loadSignedReceiptChoices(receipt)) : null
   const earlyStartOffer = signed ? null : await optional(() => loadSigningEarlyStartOffer(receipt))
   // 6B: only the masked personal number reaches the page; unreadable shows nothing.
@@ -169,6 +173,10 @@ export default async function ContractSigningPage({
   const templateDocument = contractDocument.status !== 'none'
   // The document replaces the receipt summary only where it is shown.
   const documentShown = contractDocument.status === 'unsigned' || contractDocument.status === 'signed'
+  // Ellagen 9 kap. 18 §: the summary comes before the contract. Unreadable: no signing button (fail closed).
+  const summary = (await optional(() => loadAgreementSummary({
+    companyId: receipt.company_id, contractId: receipt.contract_id, customerIds: [receipt.customer_id],
+  })))?.summary ?? null
   const acceptedIds = signedChoices
     ? new Set([...signedChoices.sections.accepted, ...signedChoices.sections.information,
         ...(signedChoices.sections.powerOfAttorney?.document ? [signedChoices.sections.powerOfAttorney.document] : [])].map((version) => version.id))
@@ -219,6 +227,22 @@ export default async function ContractSigningPage({
     </section>
   )
 
+  const summaryMissing = (
+    <div role="alert" className="mt-4 text-sm leading-6">
+      <p>Sammanfattningen av avtalet kunde inte hämtas just nu, så avtalet kan inte signeras. Försök igen med samma länk eller kontakta din elhandlare.</p>
+      <a className="mt-3 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+        Försök igen med samma länk
+      </a>
+    </div>
+  )
+  // Lag 2005:59 2 kap.: the price and the main terms, highlighted right before the button.
+  const keyTerms = summary ? (
+    <div className="mb-5 rounded-2xl border border-slate-600 p-4">
+      <h2 className="text-lg font-semibold">Det här tecknar du</h2>
+      <AgreementTermList items={summary.keyTerms} inverse />
+    </div>
+  ) : null
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
       <div className="mx-auto max-w-3xl space-y-5">
@@ -233,6 +257,13 @@ export default async function ContractSigningPage({
               : 'Här ser du avtalet, priset och villkoren som gäller när du trycker på Teckna elavtal med betalningsskyldighet.'}
           </p>
         </header>
+
+        {summary ? <AgreementSummarySection summary={summary} /> : signed ? (
+          <p role="status" className="rounded-3xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700 shadow-sm">
+            Sammanfattningen av avtalet kunde inte visas just nu. Ladda om sidan för att försöka igen.
+          </p>
+        ) : null}
+        {!signed && summary?.fixedPriceInformation ? <FixedPriceInformationSection lines={summary.fixedPriceInformation} /> : null}
 
         {documentShown ? null : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -278,15 +309,6 @@ export default async function ContractSigningPage({
           <SigningIdentityCheck token={token} view={identityView} notice={signingIdentityNotice(identityParam)} />
         ) : null}
 
-        {documentShown ? null : (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold">Pris som gäller för avtalet</h2>
-          <p className="mt-3 text-sm leading-6 text-slate-800">
-            {frozenPriceSummary(receipt.pricing_snapshot)}
-          </p>
-        </section>
-        )}
-
         {contractDocument.status === 'signed' ? (
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="sr-only">Ditt signerade avtal</h2>
@@ -301,6 +323,8 @@ export default async function ContractSigningPage({
 
         {/* An unsigned template document is shown first, inside the signing form, with the terms after it. */}
         {contractDocument.status === 'unsigned' ? null : legalSection}
+
+        {signed ? <SigningPageWithdrawal token={token} view={withdrawalView} /> : null}
 
         {signed ? (
           <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6">
@@ -391,7 +415,7 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : <div className="mt-5"><SignSubmitButton /></div>}
+              ) : summary ? <div className="mt-5">{keyTerms}<SignSubmitButton /></div> : summaryMissing}
             </section>
           </form>
         ) : (
@@ -461,7 +485,7 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : <SignSubmitButton />}
+              ) : summary ? <>{keyTerms}<SignSubmitButton /></> : summaryMissing}
             </form>
           </section>
         )}

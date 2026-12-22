@@ -15,6 +15,9 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-legal/withdrawalLinks', () => ({ withdrawalInformationMail: async () => ({
+  withdrawalUrl: 'https://sign.example.test/sign/anger/link', attachments: [{ filename: 'angerratt-och-angerblankett.pdf', content: 'JVBERg==', contentType: 'application/pdf' }] }),
+}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: async () => undefined }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({
   companyEmailContext: async () => ({
@@ -238,5 +241,16 @@ describe('signing page terms (loadSigningContractTerms)', () => {
     const text = terms.withdrawal?.join(' ') ?? ''
     expect(text).toContain('till och med 21 december 2026')
     expect(text).toContain('Du begärde inte')
+  })
+})
+
+describe('N36: the mails and the PDF show the price of the signing page', () => {
+  it.each([['private', '61,25 kr/mån inkl. moms'], ['business', '49 kr/mån exkl. moms']])('a %s customer reads %s', async (customerType, price) => {
+    seed({ signedAt: SIGNED, withdrawalDeadlineAt: null, poaGiven: false, customer: { customer_type: customerType, org_number: null },
+      // The other company's row never decides the VAT.
+      otherCompanyCustomer: { customer_type: customerType === 'private' ? 'business' : 'private', org_number: null } })
+    await deliverSignedContractReceipt(receiptFor(SIGNED))
+    expect(mailFor('contract.confirmation_sent')[0].variables.price_summary).toBe(price)
+    expect(section(generatedPdfLines(), 'PRIS')).toContain(price)
   })
 })

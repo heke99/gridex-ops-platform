@@ -21,11 +21,12 @@ import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDay, withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
-import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./customerPriceText";
+import { frozenPriceLines, frozenPriceSummary, priceCustomerKind, pricingFacts, type FrozenPriceTextOptions } from "./customerPriceText";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { customerFacingSupportEmail, customerSupportContactText } from '@/lib/tenant/customerFacingSupport';
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
+import { withdrawalInformationMail } from '@/lib/customer-legal/withdrawalLinks';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
 import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
@@ -788,6 +789,20 @@ export async function readSigningWithdrawalRight(receipt: Pick<OnlineSignatureRe
 }
 
 /**
+ * How the mails and the agreement PDF print the price: the same VAT and price area as the
+ * summary on the signing page. An unread customer gets prices including VAT, labelled as such.
+ */
+async function readSigningPriceOptions(receipt: Pick<OnlineSignatureReceipt, 'company_id' | 'customer_id' | 'price_area'>): Promise<FrozenPriceTextOptions> {
+  let customerType: unknown = null;
+  try {
+    const { data, error } = await tenantSelect(receipt.company_id, 'customers', 'customer_type')
+      .eq('company_id', receipt.company_id).eq('id', receipt.customer_id).maybeSingle();
+    if (!error) customerType = (data as { customer_type?: unknown } | null)?.customer_type;
+  } catch { /* The labelled price including VAT is always true. */ }
+  return { customerKind: priceCustomerKind(customerType), priceArea: receipt.price_area };
+}
+
+/**
  * The customer-facing last withdrawal day: the stored deadline, or for a
  * holder without one (a sole trader; the signing function stores a deadline
  * for consumers only) day 14 after signing moved to a weekday.
@@ -894,6 +909,8 @@ type SignedReceiptContext = {
   withdrawalRight: ContractWithdrawalRight | null;
   /** Customer-facing last withdrawal day (YYYY-MM-DD); null without a withdrawal right. */
   withdrawalLastDay: string | null;
+  /** The same VAT and price area as the signing page's summary. */
+  priceOptions: FrozenPriceTextOptions;
   /** Variables shared by every email; the three deliveries add their own. */
   variables: Record<string, string>;
 };
@@ -903,10 +920,11 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   if (!hasSigningEvidence(receipt)) {
     throw new Error("signed_contract_receipt_evidence_missing");
   }
-  const [company, contractState, withdrawalRight] = await Promise.all([
+  const [company, contractState, withdrawalRight, priceOptions] = await Promise.all([
     companyEmailContext(receipt.company_id, receipt.contract_id),
     signedContractState(receipt),
     readSigningWithdrawalRight(receipt),
+    readSigningPriceOptions(receipt),
   ]);
   const customerEmail = requiredString(
     asObject(contractState.signature_snapshot).recipient_email,
@@ -922,7 +940,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   const withdrawalLastDayValue = signingWithdrawalLastDay(withdrawalRight, withdrawalDeadline, receipt.signed_at);
   const context: SignedReceiptContext = {
     company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline,
-    withdrawalRight, withdrawalLastDay: withdrawalLastDayValue,
+    withdrawalRight, withdrawalLastDay: withdrawalLastDayValue, priceOptions,
     variables: {
       customer_name: customerName,
       customer_email: customerEmail,
@@ -933,7 +951,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       contract_type: receipt.contract_type,
       signed_at: receipt.signed_at,
       offer_reference: receipt.offer_reference,
-      price_summary: frozenPriceSummary(receipt.pricing_snapshot),
+      price_summary: frozenPriceSummary(receipt.pricing_snapshot, priceOptions),
       start_date: contractStartDateForEmail(receipt.starts_at),
       support_email: customerSupportContactText(customerFacingSupportEmail({
         companyContacts: [company.supportEmail, company.replyTo], recipientEmails: [customerEmail],
@@ -963,7 +981,13 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     }
   }
   // Sent to every holder of the right, a sole trader included (no stored deadline).
-  const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(() => sendCompanyEmail({
+  // Its link to the withdrawal function and the information with the form (PDF) are made for this contract.
+  const coolingOffQueued = !withdrawalLastDayValue || await legalEmailQueued(async () => {
+   const information = await withdrawalInformationMail({
+    companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id, company, customerName,
+    recipientEmail: customerEmail, contractName: receipt.contract_name, contractNumber, signedAt: receipt.signed_at, lastDay: withdrawalLastDayValue,
+   });
+   return sendCompanyEmail({
     companyId: receipt.company_id,
     customerId: receipt.customer_id,
     eventKey: "contract.cooling_off_sent",
@@ -971,7 +995,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     to: customerEmail,
     legalOrCritical: true,
     idempotencyKey: `online_signature:${receipt.request_id}:cooling_off`,
-    variables: context.variables,
+    variables: { ...context.variables, withdrawal_url: information.withdrawalUrl },
+    attachments: information.attachments,
     metadata: {
       contract_id: receipt.contract_id,
       customer_number: customerNumber,
@@ -980,7 +1005,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       source: "canonical_online_signature",
       ...assignmentMetadata(receipt, contractNumber, "withdrawal_information"),
     },
-  }));
+   });
+  });
   if (!documents) {
     if (coolingOffQueued) throw documentsError;
     const message = documentsError instanceof Error ? documentsError.message : String(documentsError);
@@ -1119,7 +1145,7 @@ async function prepareSignedContractDocuments(receipt: SignedOnlineSignatureRece
     tenantSnapshotSha256:
       contractState.tenant_communication_snapshot_sha256 ?? company.snapshotSha256,
     evidenceId: `signature-request:${receipt.request_id}`,
-    priceLines: frozenPriceLines(receipt.pricing_snapshot),
+    priceLines: frozenPriceLines(receipt.pricing_snapshot, context.priceOptions),
     monthlyFeeSek: price.monthlyFeeSek,
     spotMarkupOrePerKwh: price.spotMarkupOrePerKwh,
     fixedPriceOrePerKwh: price.fixedPriceOrePerKwh,

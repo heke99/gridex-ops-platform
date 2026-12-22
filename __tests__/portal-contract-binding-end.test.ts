@@ -59,3 +59,14 @@ it('shows no invoice fee on Mina sidor, even for a contract stored with one (own
   expect(html).toContain('Månadsavgift')
   expect(html).not.toContain('Fakturaavgift')
 })
+
+it('N21/AVT-038: shows both the markup and the variable fee, and links to the agreement summary', async () => {
+  rows.list = [{ ...base, contract_type: 'variable_monthly', spot_markup_ore_per_kwh: 4, variable_fee_ore_per_kwh: 3 } as unknown as typeof base]
+  const html = await render()
+  expect(html).toMatch(/Påslag:\s*<strong>4 öre\/kWh/)
+  expect(html).toMatch(/Rörlig avgift:\s*<strong>3 öre\/kWh/)
+  expect(html).toContain(`/portal/avtal/${base.id}/sammanfattning`)
+  expect(html).toContain('exklusive moms')
+  rows.list = [{ ...base, variable_fee_ore_per_kwh: 0, spot_markup_ore_per_kwh: null } as unknown as typeof base]
+  expect(await render()).toMatch(/Rörlig avgift:\s*<strong>0 öre\/kWh/)
+})

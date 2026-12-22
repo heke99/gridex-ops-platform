@@ -15,6 +15,7 @@ const io = vi.hoisted(() => ({
   selects: [] as Array<{ companyId: string; table: string; columns: string; filters: Array<[string, unknown]> }>,
 }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-contracts/agreementSummaryData', async () => (await import('./helpers/agreementSummaryFixture')).agreementSummaryDataMock())
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: io.poa,
