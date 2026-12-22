@@ -223,7 +223,25 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION gridex_protected_customers.assert_document_v1(uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.ediel_read_retention_decision_original_v1(p_company_id uuid, p_actor_user_id uuid, p_retention_class text, p_target_id uuid, p_include_document boolean DEFAULT false)
+-- Funktionen ägs av retentionsrollen i databasen och körs som den (SECURITY DEFINER). Den
+-- ersätts därför som sin ägare, som 20261124015100, och ägaren får anropa kontrollen ovan.
+-- CREATE på public behövs bara medan funktionen ersätts.
+DO $replace_as_owner$
+DECLARE
+  migration_role constant name := current_user;
+  v_owner name;
+  v_had_create boolean;
+BEGIN
+  SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_owner FROM pg_catalog.pg_proc p
+    WHERE p.oid = 'public.ediel_read_retention_decision_original_v1(uuid,uuid,text,uuid,boolean)'::regprocedure;
+  v_had_create := pg_catalog.has_schema_privilege(v_owner, 'public', 'CREATE');
+  IF v_owner <> migration_role THEN
+    EXECUTE format('GRANT USAGE ON SCHEMA gridex_protected_customers TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION gridex_protected_customers.assert_document_v1(uuid,jsonb) TO %I', v_owner);
+    IF NOT v_had_create THEN EXECUTE format('GRANT CREATE ON SCHEMA public TO %I', v_owner); END IF;
+    EXECUTE format('SET LOCAL ROLE %I', v_owner);
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.ediel_read_retention_decision_original_v1(p_company_id uuid, p_actor_user_id uuid, p_retention_class text, p_target_id uuid, p_include_document boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -244,7 +262,13 @@ AS $function$DECLARE tab text;r jsonb;b bytea;t gridex_ediel_retention.decision_
  IF p_retention_class='decision_evidence_policy_original_bytes' THEN PERFORM gridex_ediel_retention.require_completed_parent_purpose_disclosure_v1(p_company_id,p_target_id);END IF;
  IF p_retention_class='decision_evidence_policy_original_bytes' THEN PERFORM gridex_ediel_retention.require_completed_review_witness_disclosure_v1(p_company_id,p_actor_user_id,p_target_id,p_retention_class,p_include_document);END IF;
  RETURN jsonb_build_object('companyId',p_company_id,'retentionClass',p_retention_class,'targetId',p_target_id,'documentHash',r->>'document_hash','targetMetadataHash',encode(sha256(convert_to((r-ARRAY['document_bytes','document_byte_length','document_purged_at'])::text,'UTF8')),'hex'),'documentByteLength',coalesce(octet_length(b),t.byte_length),'bytesAvailable',b IS NOT NULL,'documentBase64',CASE WHEN p_include_document AND b IS NOT NULL THEN replace(encode(b,'base64'),E'\n','') ELSE NULL END,'purgedAt',t.created_at,'authority','none');
-END$function$;
+END$function$$ddl$;
+  IF v_owner <> migration_role THEN
+    EXECUTE format('SET LOCAL ROLE %I', migration_role);
+    IF NOT v_had_create THEN EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', v_owner); END IF;
+  END IF;
+END
+$replace_as_owner$;
 
 -- 3 ------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION gridex_protected_customers.import_companies_v1() RETURNS SETOF uuid
