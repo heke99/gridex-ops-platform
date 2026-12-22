@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { SharingProof, SharingTransaction } from '@/lib/ediel/energySharing/profileReview'
 import {
   at, caseA, companyA, companyB, createSmodeDb, evidence, operatorA, operatorB, platformAdmin, pointA, preparedMessage, rows,
-  seedCases, serial, z13s, type Row,
+  seedCases, serial, z13s, z18sWire, customerB, type Row,
 } from './helpers/smodeDb'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, now: '', actor: '', company: '' }))
@@ -176,7 +176,7 @@ describe('hela kedjan ärende → utkorg → svar → Z18S → bevakning', { tim
     expect(prepared).toMatchObject({ result: 'recorded', data: { result: 'created', request: { status: 'ready' } } })
     const requestId = String(((prepared as { data: Row }).data.request as Row).id)
     // 2. Köpost → befintlig utkorg via den riktiga spärren (ingen injicerad spärr).
-    const message = await preparedMessage(db)
+    const message = await preparedMessage(db, companyA, {}, { requestId })
     const handed = await sMode.handOffSModeRequestToOutbox(outboxDeps(MIDNIGHT), { ...command, requestId, preparedMessageId: message })
     expect(handed).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
     expect(await sMode.handOffSModeRequestToOutbox(outboxDeps(AFTER), { ...command, requestId, preparedMessageId: message })).toMatchObject({ result: 'existing' })
@@ -190,8 +190,19 @@ describe('hela kedjan ärende → utkorg → svar → Z18S → bevakning', { tim
     const end = await sMode.prepareSModeEnd(rpcAt(AFTER), { ...command, scope, tx: { at: AFTER, profile: 'Z18S', fields: z18s },
       proof: proof('Z18S', AFTER, 'godkänd relation', { termination: { reason: 'B77', time: '202705010000', status: 'A75' } }) })
     expect(end).toMatchObject({ result: 'recorded', data: { result: 'monitoring', canSend: false } })
-    const relation = (end as { data: { relation: Row } }).data.relation
-    const z18 = await preparedMessage(db, companyA, { message_code: 'Z18' })
+    if (end.result !== 'recorded') throw new Error('ediel_smode_test_end_not_recorded')
+    const relation = end.data.relation as Row
+    // Granskning punkt 3: ett Z18-meddelande för en annan punkt, referens, slutdag eller kund binds aldrig.
+    const requestRow = (await db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [requestId])).rows[0]
+    for (const patch of [{ point: '735999999999999003' }, { reference: 'annan' }, { end: '202706010000' }]) {
+      const wrong = await preparedMessage(db, companyA, { message_code: 'Z18', raw_payload: z18sWire(relation, requestRow, patch), customer_id: String(requestRow.customer_id) })
+      await expect(sMode.handOffSModeEndToOutbox(outboxDeps(AFTER), { ...command, relationId: String(relation.id), preparedMessageId: wrong }))
+        .rejects.toThrow('ediel_smode_outbox_message_mismatch')
+    }
+    const otherCustomer = await preparedMessage(db, companyA, { message_code: 'Z18', raw_payload: z18sWire(relation, requestRow), customer_id: customerB })
+    await expect(sMode.handOffSModeEndToOutbox(outboxDeps(AFTER), { ...command, relationId: String(relation.id), preparedMessageId: otherCustomer }))
+      .rejects.toThrow('ediel_smode_outbox_message_mismatch')
+    const z18 = await preparedMessage(db, companyA, {}, { relationId: String(relation.id) })
     const endHanded = await sMode.handOffSModeEndToOutbox(outboxDeps(AFTER), { ...command, relationId: String(relation.id), preparedMessageId: z18 })
     expect(endHanded).toMatchObject({ result: 'sent', relation: { end_outbox_message_id: z18, end_source: 'Z18S' } })
     expect((endHanded as { outbox: Row }).outbox).toMatchObject({ lock_key: relation.end_queue_key, ediel_message_id: z18 })

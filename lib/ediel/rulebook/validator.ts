@@ -7,7 +7,7 @@ import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {readSourceBoundAckRulePackEvidence,readPersistedOutboundAckRulePackEvidence,sourceQualifiedOutboundAck,sourceBoundAckCanonicalPolicy,type SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import { isProdatCalendarMinute } from '@/lib/ediel/prodat/render/dates'
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
-import { prodatSharingHold, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { prodatSharingHold, requestedEdielCapability, type EdielCapabilityActivation } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { prodatInterchangeFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
@@ -470,6 +470,29 @@ function sourceBoundProdatInput(input: RulebookValidationInput): { input: Rulebo
   return { input: { ...input, family: 'PRODAT', code: parsed.code, parsed } }
 }
 
+// S-läget (granskning av delivery2, punkt 2): bolagets eget aktiveringsbevis, läst ur bolagets
+// lagrade post i registervalideringen. Nyckeln är modulprivat, så ingen anropare kan sätta beviset.
+const COMPANY_ACTIVATION = Symbol('companyEnergySharingActivation')
+type WithCompanyActivation = { [COMPANY_ACTIVATION]?: EdielCapabilityActivation }
+function companyActivation(input: RulebookValidationInput): EdielCapabilityActivation | null {
+  return (input as RulebookValidationInput & WithCompanyActivation)[COMPANY_ACTIVATION] ?? null
+}
+async function withCompanyEnergySharingActivation(input: RulebookValidationInput): Promise<RulebookValidationInput> {
+  const family = normalize(input.family ?? input.messageRow?.message_family)
+  const code = normalize(input.code ?? input.messageRow?.message_code)
+  const companyId = input.messageRow?.company_id ?? input.companyId
+  const environment = input.messageRow?.environment ?? input.environment
+  if (family !== 'PRODAT' || !['Z13', 'Z14', 'Z15', 'Z18'].includes(code) || !companyId
+    || (input.companyId && input.companyId !== companyId) || (environment !== 'test' && environment !== 'production')) return input
+  // Bara en energidelningsbegäran (F223 = S19 eller uttalad förmåga) läser beviset.
+  const sharing = /(^|')CAV\+S19(?=['+:]|$)/.test(String(input.rawPayload ?? ''))
+    || requestedEdielCapability({ message_intent: input.messageRow?.message_intent ?? null, parsed_payload: input.parsedPayload ?? {} }) === 'energy_sharing'
+  if (!sharing) return input
+  const { loadCompanyEnergySharingActivation } = await import('@/lib/ediel/energySharing/companyActivation')
+  const activation = await loadCompanyEnergySharingActivation({ companyId: String(companyId), environment, admissionDate: admissionDate(input) })
+  return Object.assign({ ...input }, { [COMPANY_ACTIVATION]: activation })
+}
+
 function admissionDate(input: RulebookValidationInput): string {
   if (input.messageRow) return canonicalAdmissionDate(input.messageRow, { admissionAt: input.admissionAt })
   // Detached validation has no physical receipt. Its local assessment instant
@@ -662,7 +685,7 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
   const dir = direction(input)
   if (!dir) throw new Error(`canonical_policy_direction_required:${familyValue}:${code}`)
   if (familyValue === 'UTILTS' && dir === 'inbound' && input.messageRow) {
-    const retained = resolveCanonicalMessagePolicy(input.messageRow, undefined, { admissionAt: input.admissionAt })
+    const retained = resolveCanonicalMessagePolicy(input.messageRow, undefined, { admissionAt: input.admissionAt, capabilityActivation: companyActivation(input) })
     if (!retained) throw new Error('canonical_policy_family_required:UTILTS')
     return retained
   }
@@ -698,6 +721,7 @@ function policyForValidation(input: RulebookValidationInput, parsed: ParsedRuleb
     messageCode: code,
     subtypeOrReasonCode: parsed.subtype,
     prodatDependentFacts: sourceQualifiedProdatFacts(input,code,parsed.rawSegments,parseUna(input.rawPayload)),
+    capabilityActivation: companyActivation(input),
     businessContext:qualifiedLifeEventContext(input)?.businessContext,
     direction: dir,
     referenceDate,
@@ -933,6 +957,7 @@ export function validateRulebookMessage(input: RulebookValidationInput): Ruleboo
 
 export async function validateRulebookMessageWithRegistry(input: RulebookValidationInput): Promise<RulebookValidationResult> {
   input = captureAdmission(input)
+  input = await withCompanyEnergySharingActivation(input)
   if (input.mode === 'send' && input.direction !== 'inbound' && prodatInterchangeFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }).length) return validateRulebookMessage(input)
   const gasBoundary=input.mode==='send'&&input.direction!=='inbound'?gasApplicabilitySendIssue({message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,application_reference:input.applicationReference}):null
   const deathBoundary=input.mode==='send'?deathStatusSendIssue(input.requestedChangeBasis?requestedChangeRow(input):(input.deathStatusRow??input.messageRow??{...input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,company_id:input.companyId,environment:input.environment,direction:input.direction}),input.deathStatusContext,input.requestedChangeBasis):null
