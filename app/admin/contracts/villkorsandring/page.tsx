@@ -1,9 +1,12 @@
+import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess, requireCompanyScopedAdminAccess } from '@/lib/admin/guards'
-import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import { canPresentAdminAction, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { requirePageCompany } from '@/lib/contract-renewals/pageCompany'
+import { listTermsChangePrices } from '@/lib/contract-renewals/termsChangePrice'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { registerTermsChangeNoticeAction } from './actions'
+import { TermsChangePrices } from './TermsChangePrices'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,9 +19,12 @@ export default async function VillkorsandringPage({ searchParams }: { searchPara
   const companyId = requirePageCompany(params.company, access)
   if (companyId) await requireCompanyScopedAdminAccess(companyId)
   const canRegister = companyId ? await canPresentAdminAction([], { companyId }) : false
+  const [prices, canWritePrices] = companyId
+    ? await Promise.all([listTermsChangePrices(companyId), canPresentCompanyOperationalAction({ allOf: ['contracts.read', 'pricing.write'] }, companyId)])
+    : [[], false]
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Villkorsändring" subtitle="Registrera ett särskilt meddelande om ändrade villkor som redan har skickats till kunden." />
+      <AdminHeader title="Villkorsändring" subtitle="Registrera ett särskilt meddelande om ändrade villkor som redan har skickats till kunden, och lägg in det nya priset när dagen har kommit." />
       {params.message && (
         <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>{params.message}</p>
       )}
@@ -32,8 +38,9 @@ export default async function VillkorsandringPage({ searchParams }: { searchPara
             <li>skälet till ändringen och de nya villkoren, alltid när priset ändras,</li>
             <li>att kunden har rätt att säga upp avtalet och hur.</li>
           </ul>
-          <p>Privatkund: meddelandet skickas senast två månader före ändringen. Företag: senast två veckor före.</p>
-          <p>Ett nytt pris efter bindningstiden hanteras på sidan Priser efter bindningstiden, inte här.</p>
+          <p>Villkoren får bara ändras om det signerade avtalet ger bolaget rätt till det, och aldrig under bindningstiden. Kontrollera avtalet innan du skickar meddelandet. Saknas rätten behövs ett nytt avtal med kunden.</p>
+          <p>Privatkund: meddelandet skickas senast två månader före ändringen. Företag och föreningar: senast två veckor före.</p>
+          <p>Ett nytt pris efter bindningstiden hanteras på sidan <Link href={`/admin/contracts/forlangningar/priser?company=${companyId}`} className="underline">Priser efter bindningstiden</Link>, inte här.</p>
           <p>Texten i fältet Skäl kontrolleras men sparas inte. Spara en kopia av meddelandet och ange var den finns i fältet Meddelandets referens.</p>
         </div>
         <form action={registerTermsChangeNoticeAction} className="grid gap-3 sm:grid-cols-2">
@@ -58,6 +65,7 @@ export default async function VillkorsandringPage({ searchParams }: { searchPara
         </form>
         </>
       )}
+      {companyId && <TermsChangePrices rows={prices} companyId={companyId} canWrite={canWritePrices} />}
     </main>
   )
 }

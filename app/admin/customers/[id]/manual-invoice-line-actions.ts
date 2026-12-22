@@ -62,7 +62,7 @@ export async function createManualInvoiceLineAction(_previous: ManualLineActionS
     const result = await createManualInvoiceLine({
       ...target, contractId: field(formData, 'contract_id'), requestKey: field(formData, 'request_key'), kind: field(formData, 'kind'),
       description: field(formData, 'description'), amountExVat: field(formData, 'amount_ex_vat'), vatRate: field(formData, 'vat_rate'),
-      reason: field(formData, 'reason'), supportKind: field(formData, 'support_kind') || null,
+      reason: field(formData, 'reason'), feeType: field(formData, 'kind') === 'fee' ? field(formData, 'fee_type') || null : null,
       supportReference: field(formData, 'support_reference') || null,
     })
     return result.existing ? 'Raden var redan sparad.' : 'Raden är sparad och väntar på att en annan person attesterar den.'

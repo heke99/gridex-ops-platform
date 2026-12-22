@@ -45,6 +45,8 @@ const PURCHASE_NOT_RELEASED = 'Kreditnotornas avdrag kunde inte återföras efte
 const FILE_CHANGED: Entry = { message: 'Ingen fil skapades: fakturorna i urvalet ändrades medan filen skapades. Ladda om sidan och skapa filen igen.', ...BILLING }
 
 const REFUSALS: Record<string, Entry> = {
+  withdrawal_settlement_already_decided: 'Ersättningen för den levererade elen är redan beslutad. Ladda om avtalet för att se beslutet.',
+  withdrawal_settlement_not_found: 'Det finns inget beslut om ersättning att ändra på avtalet. Ladda om avtalet och registrera ångern först.',
   customer_withdrawal_decision_invalid: 'Beslutet om ångern kunde inte sparas. Välj om ångern gäller eller inte och skriv ett skäl. Skälet skickas till kunden.',
   withdrawal_case_requires_decision: 'Ärendet kan inte stängas innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
   withdrawal_followup_requires_decision: 'Uppgiften kan inte markeras som klar innan ångern är avgjord. Öppna kundens avtal och välj "Ångern gäller" eller "Ångern gäller inte" i avsnittet Ånger.',
@@ -93,6 +95,26 @@ const REFUSALS: Record<string, Entry> = {
   unsigned_contract_edit_notice_days_invalid: 'Uppsägningstiden i dagar är ogiltig. Ange ett helt antal dagar.',
   unsigned_contract_edit_notice_units_conflict: 'Ange uppsägningstiden antingen i dagar eller i månader, inte båda.',
   contract_permission_denied: 'Du saknar behörighet att ändra avtalet. Be bolagets administratör om behörigheten att skriva avtal.',
+
+  // The new price after a notice about changed terms
+  terms_change_price_permission_required: 'Du saknar behörighet att ändra priser i bolaget. Be bolagets administratör om behörigheten.',
+  terms_change_price_notice_not_found: 'Meddelandet hittades inte i valt bolag. Ladda om sidan.',
+  terms_change_price_notice_not_valid: 'Meddelandet gäller inte: det är återkallat, saknar referens eller skickades för sent. Det tidigare priset fortsätter. Skicka ett nytt meddelande till kunden och registrera det.',
+  terms_change_price_contract_not_active: 'Avtalet är inte ett gällande avtal. Priset ändras inte.',
+  terms_change_price_contract_terminated: 'Avtalet är uppsagt. Det tidigare priset gäller tills avtalet upphör.',
+  terms_change_price_contract_bound: 'Avtalet har bindningstid eller slutdatum den dagen, så priset får inte ändras. Teckna ett nytt avtal med kunden, eller välj priset som ska gälla sedan under Priser efter bindningstiden.',
+  terms_change_price_right_missing: 'Det signerade avtalet ger inte rätt att ändra den här prisdelen den dagen, eller så saknas avtalets låsta text i systemet. Det tidigare priset fortsätter. Teckna ett nytt avtal med kunden, eller välj pris vid förlängningen om avtalet har haft bindningstid.',
+  terms_change_price_version_unclear: 'Avtalets låsta pris går inte att läsa entydigt, så priset ändras inte. Teckna ett nytt avtal med kunden.',
+  terms_change_price_renewal_unsettled: { message: 'Priset efter bindningstiden är inte avgjort för avtalet. Avgör det först under Priser efter bindningstiden.', href: '/admin/contracts/forlangningar/priser', label: 'Öppna Priser efter bindningstiden' },
+  terms_change_price_later_version_exists: 'Avtalet har redan ett pris som börjar gälla samma dag eller senare. Priset ändras inte.',
+  terms_change_price_amount_required: 'Ange minst ett nytt pris, så som det står i meddelandet till kunden.',
+  terms_change_price_amount_invalid: 'Ange priset i öre/kWh, högst 1 000, och månadsavgiften i kronor, högst 10 000.',
+  terms_change_price_part_missing: 'Avtalet har ingen sådan prisdel. Ange bara prisdelar som finns i avtalet.',
+  terms_change_price_unchanged: 'Priset är detsamma som i dag. Ange det nya priset från meddelandet.',
+  terms_change_price_already_applied: 'Det nya priset är redan godkänt och kan inte ändras. Skicka ett nytt meddelande om priset ska ändras igen.',
+  terms_change_price_not_due: 'Dagen i meddelandet har inte kommit än. Det tidigare priset gäller tills dess.',
+  terms_change_price_lower_already_invoiced: 'Priset sänks, men tiden efter dagen i meddelandet är redan fakturerad med det tidigare priset. Kreditera de fakturorna först och godkänn sedan priset.',
+  terms_change_price_lower_mid_month: 'Priset sänks mitt i en månad, och avtalets prismodell kan bara byta pris vid ett månadsskifte. Skicka ett nytt meddelande där sänkningen gäller från den första i en månad.',
 
   // The facility values of a contract
   contract_facility_permission_denied: 'Du saknar behörighet att ändra anläggningens uppgifter. Be bolagets administratör om behörigheten att ändra kunduppgifter.',

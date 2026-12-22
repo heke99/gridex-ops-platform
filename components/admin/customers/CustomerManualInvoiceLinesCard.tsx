@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import {
-  MANUAL_FEE_REQUIREMENT_TEXT, MANUAL_LINE_ATTEST_PERMISSION, MANUAL_LINE_KINDS, MANUAL_LINE_WRITE_PERMISSION,
+  MANUAL_FEE_REQUIREMENT_TEXT, MANUAL_FEE_TYPES, MANUAL_LINE_ATTEST_PERMISSION, MANUAL_LINE_KINDS, MANUAL_LINE_WRITE_PERMISSION,
   readManualInvoiceLines, readManualLineContracts, type ManualInvoiceLine, type ManualLineContract,
 } from '@/lib/billing/manualInvoiceLines'
 import { formatSek } from '@/lib/format/money'
@@ -20,6 +20,7 @@ type Viewer = { userId: string | null; mayWrite: boolean; mayAttest: boolean }
 const STATUS: Record<ManualInvoiceLine['status'], string> = {
   pending: 'Väntar på attest', approved: 'Attesterad, följer med på nästa faktura', rejected: 'Avslagen',
   withdrawn: 'Ångrad', applied: 'Med på fakturautkast',
+  refunded: 'Betalas ut till kunden, rymdes inte på sista fakturan',
 }
 
 function statusText(line: ManualInvoiceLine): string {
@@ -37,7 +38,7 @@ export function CustomerManualInvoiceLinesView({ target, lines, contracts, viewe
       <SectionCard title="Manuella fakturarader" description="En extra avgift, ersättning eller ett avdrag på kundens nästa faktura. En annan person måste attestera raden.">
         <div className="space-y-4">
           {viewer.mayWrite ? contracts.length ? (
-            <ManualInvoiceLineCreateForm target={target} contracts={contracts} requestKey={requestKey} feeRequirement={MANUAL_FEE_REQUIREMENT_TEXT} />
+            <ManualInvoiceLineCreateForm target={target} contracts={contracts} requestKey={requestKey} feeRequirement={MANUAL_FEE_REQUIREMENT_TEXT} feeTypes={MANUAL_FEE_TYPES} />
           ) : <p className="text-sm text-slate-700">Kunden har inget signerat elavtal att fakturera. Raden kan läggas till när ett avtal är signerat.</p> : null}
           {lines.length === 0 ? <p className="text-sm text-slate-700">Kunden har inga manuella fakturarader.</p> : (
             <ul className="divide-y divide-slate-100">

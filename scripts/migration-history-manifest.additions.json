@@ -711,12 +711,17 @@
     "20261222995000_contract_state_trigger_without_schema_access.sql": "7a11243805d5e3276f17e3dc6eed8223b3461db55cf5644e037ede69d3e1e069",
     "20261222995100_customer_refunds.sql": "4e01a0f5c5c23f9b455dfed0aa69c97d38602dcbf8b368e54bab89e035efb5d3",
     "20261222995200_credit_follows_customer_to_next_invoice.sql": "0b3c6f96e4612a50342ae02f85a59e2b4b4f5dcac5db45ebb87a08204d4a8b6e",
-    "20261222892000_estimated_consumption_invoicing.sql": "9d8ceab7c1bfa3d2e121f60f61710803fa0e9bc3be4afebb86f2b843bc3203b2",
+    "20261222892000_estimated_consumption_invoicing.sql": "39bd759542b0c0dfb02560584cd1243b266233e83fd7f2c1785a8cdfa06ac2f2",
     "20261222892100_invoice_copy_and_estimate_retention.sql": "2d385c50a106913a4b765254bfd505877c86f16416b97f347e83979f2c54ed1c",
     "20261222892200_consolidated_invoice_payment_reference.sql": "8f5c3135815612e0986246d58c7872874d8683087d2cc06f67783744ee43965a",
     "20261222998000_credit_deduction_with_mixed_vat_signs.sql": "542ecf033aec2200d900560fc5008be361e6f8b9a9c4b6d2231ca56cb006dceb",
     "20261222998100_full_credit_of_invoice_with_deduction.sql": "e9906bc7031ba8d080293dbb57aec9e082ae7c57fdd4d17956458231c67d7b25",
     "20261222998200_consolidated_invoices_in_deadline_control.sql": "35000988379e907b6c1e7c3f7ac1823a7e62159f3080b361cfd8d83e03a95dce",
-    "20261222998300_manual_invoice_line_retention.sql": "0048a653de7fe3fb09fbcb28bf6936fd662a8f14c204fe190f05c7065c4dd168"
+    "20261222998300_manual_invoice_line_retention.sql": "0048a653de7fe3fb09fbcb28bf6936fd662a8f14c204fe190f05c7065c4dd168",
+    "20261222996000_one_consumer_definition.sql": "e8396636e47f953daa6d742726bf3025060ca771855932e42b03c35f7cf9bcc4",
+    "20261222996100_manual_invoice_fee_types.sql": "e2258b95dd76626c9a3accb88ae1984d1ff98bba03c1418fe1882a65b943e91d",
+    "20261222996200_manual_invoice_line_follows_customer.sql": "921af3d84856194a7fe54f4461c78b00c511b9f90f117d1aecf2766d52739252",
+    "20261222996300_mixed_price_variable_single_spot_leg.sql": "87d0c1ca69f01a8a8b97baed6c02457ca36d70899ecd475057cf6a5d2667ad78",
+    "20261222996400_terms_change_price_step.sql": "16c8c81065ee67e84940373eb78949c2faf12ba84b28a11794441d850754fd2b"
   }
 }

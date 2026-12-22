@@ -538,7 +538,8 @@ BEGIN
     )) OR (kind = 'invoice_cadence' AND NOT EXISTS (
       SELECT FROM jsonb_array_elements(public.gridex_invoice_cadence_candidates_v1(p_company_id, today)) c(item)
       WHERE c.item->>'supply_period_id' = sp.id::text
-        AND (greatest((c.item->>'delivery_start')::date, coalesce((c.item->>'last_issued_on')::date, '-infinity'::date), date '2026-01-01') + interval '3 months')::date - 1 = deadline
+        AND (greatest((c.item->>'delivery_start')::date, coalesce((c.item->>'last_issued_on')::date, '-infinity'::date), date '2026-01-01') + interval '3 months')::date - 1
+          = deadline
     )) OR kind NOT IN ('final_invoice', 'invoice_cadence') OR kind IS NULL THEN
     RAISE EXCEPTION 'consumption_estimate_deadline_not_near' USING ERRCODE = '23514';
   END IF;

@@ -36,12 +36,12 @@ describe('registerTermsChangeNoticeAction messages', () => {
     io.register.mockRejectedValue(new Error('terms_change_notice_invalid:for_kort_framforhallning;2027-03-01;consumer'))
     expect(await shownMessage()).toContain('Ändringen kan tidigast gälla från 1 mars 2027 (privatkund: två månader efter att meddelandet skickades).')
     io.register.mockRejectedValue(new Error('terms_change_notice_invalid:for_kort_framforhallning;2027-01-15;business'))
-    expect(await shownMessage()).toContain('15 januari 2027 (företag: två veckor efter')
+    expect(await shownMessage()).toContain('15 januari 2027 (företag och föreningar: två veckor efter')
   })
 
   it('never claims that the system sent the notice', async () => {
     io.register.mockResolvedValue('id')
-    expect(await shownMessage()).toBe('Meddelandet är registrerat som skickat av bolaget. Systemet har inte skickat något till kunden.')
+    expect(await shownMessage()).toBe('Meddelandet är registrerat som skickat av bolaget. Systemet har inte skickat något till kunden. Ange det nya priset nedan om priset ändras.')
     expect(io.register).toHaveBeenLastCalledWith(expect.objectContaining({ noticeWasSent: false }))
     io.register.mockRejectedValue(new Error('terms_change_notice_not_sent'))
     expect(await shownMessage()).toBe('Bekräfta att meddelandet är skickat till kunden. Systemet skickar det inte.')

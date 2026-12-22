@@ -1,3 +1,4 @@
+import { isConsumerCustomerType } from '@/lib/customers/consumer'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 
 /**
@@ -12,9 +13,9 @@ import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 export const INVOICE_MINIMUM_PAYMENT_DAYS = 20
 export const CONSUMER_EARLIEST_DUE_DAY_OF_MONTH = 28
 
-/** Only an explicit business customer uses the business rule; unknown or other types get the stricter consumer rule. */
+/** Businesses and associations use the business rule; an unknown type gets the stricter consumer rule. */
 export function isConsumerInvoiceCustomer(customer: { customer_type?: unknown } | null | undefined): boolean {
-  return customer?.customer_type !== 'business'
+  return isConsumerCustomerType(customer?.customer_type)
 }
 
 function calendarDay(value: unknown): value is string {

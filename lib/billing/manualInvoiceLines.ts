@@ -1,5 +1,6 @@
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 // Manual invoice lines (20261222965000): an extra fee, compensation or deduction on the customer's next invoice for one
 // contract. One person adds the line, another attests it. The database functions are the authority: service role
@@ -15,9 +16,20 @@ export const MANUAL_LINE_KINDS = { fee: 'Avgift', compensation: 'Ersättning', d
 export type ManualLineKind = keyof typeof MANUAL_LINE_KINDS
 export const MANUAL_LINE_VAT_RATES = ['0.25', '0.12', '0.06', '0'] as const
 
+/** The only fees that can be added, each with its legal ground. Twin: manual_line_fee_basis_v1 (20261222996100). */
+export const MANUAL_FEE_TYPES = {
+  payment_reminder: 'Skriftlig betalningspåminnelse (högst 60 kr, kräver avtal)',
+  collection_demand: 'Inkassokrav (högst 180 kr, enligt lag)',
+  payment_plan: 'Amorteringsplan (högst 170 kr, enligt lag)',
+  disconnection: 'Uppmaning, avisering om avbrott och avstängning vid avtalsbrott (konsument: enligt lag, andra: kräver avtal)',
+  early_termination: 'Förtida uppsägning av fast pris (kräver avtal)',
+  agreed_service: 'Tjänst enligt avtalet (kräver avtal)',
+} as const
+export type ManualFeeType = keyof typeof MANUAL_FEE_TYPES
+
 /** What the form tells staff about a fee, before anything is sent. */
 export const MANUAL_FEE_REQUIREMENT_TEXT =
-  'En avgift till en konsument måste ha stöd i kundens signerade avtal eller i lag, och du måste ange var stödet finns. Avgift för faktura eller betalning får aldrig läggas till.'
+  'En avgift måste vara av en typ i listan. Bygger den på avtalet anger du var i avtalet den står, annars fyller systemet i lagen. Avgift för faktura, avi, porto eller betalsätt får aldrig läggas till.'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 type Row = Record<string, unknown>
@@ -34,10 +46,12 @@ const FAULTS: Record<string, string> = {
   manual_invoice_line_input_invalid: 'Fyll i slag, beskrivning (högst 120 tecken), belopp större än 0 kr med högst två decimaler och momssats.',
   manual_invoice_line_reason_required: 'Ange ett skäl (högst 1 000 tecken).',
   manual_invoice_line_contract_missing: 'Avtalet hittades inte för kunden.',
-  manual_invoice_line_invoice_fee_forbidden: 'Avgift för faktura eller betalning får aldrig tas ut enligt lag. Raden sparades inte.',
-  manual_invoice_line_support_required: 'En avgift till en konsument kräver stöd i det signerade avtalet eller i lag. Välj vilket och ange var det står, till exempel avtalspunkten eller lagparagrafen.',
-  manual_invoice_line_contract_unsigned: 'Avtalet är inte signerat och kan inte ge stöd för avgiften. Ange en lagparagraf eller vänta tills avtalet är signerat.',
-  manual_invoice_line_law_reference_invalid: 'Ange lagstödet med paragraf och lag, till exempel "4 § lagen (1981:739) om ersättning för inkassokostnader m.m.".',
+  manual_invoice_line_invoice_fee_forbidden: 'Avgift för faktura, avi, porto eller betalsätt får aldrig tas ut. Raden sparades inte. Gäller avgiften något annat, beskriv den utan de orden, till exempel "Betalningspåminnelse".',
+  manual_invoice_line_fee_type_required: 'Välj vilken typ av avgift det är. Finns den inte i listan får avgiften inte läggas till.',
+  manual_invoice_line_fee_above_highest: 'Beloppet är högre än lagens högsta belopp: 60 kr för betalningspåminnelse, 180 kr för inkassokrav och 170 kr för amorteringsplan, inklusive moms.',
+  manual_invoice_line_support_required: 'Avgiften kräver stöd i det signerade avtalet. Ange var i avtalet den står, till exempel avtalspunkten.',
+  manual_invoice_line_contract_unsigned: 'Avtalet är inte signerat och kan inte ge stöd för avgiften. Vänta tills avtalet är signerat.',
+  manual_invoice_line_no_upcoming_invoice: 'Avtalet får ingen fler faktura, så raden sparades inte. Välj kundens nuvarande avtal. Finns inget sådant betalar du ut ersättningen, eller tar ut avgiften på annat sätt.',
   manual_invoice_line_request_reused: 'Formuläret har redan skickats med andra uppgifter. Läs om sidan och försök igen.',
   manual_invoice_line_missing: 'Raden hittades inte för kunden.',
   manual_invoice_line_four_eyes_required: 'Du har själv lagt till raden. En annan person måste attestera den.',
@@ -86,17 +100,17 @@ type Target = { companyId: string; customerId: string; actorUserId: string }
 
 export async function createManualInvoiceLine(input: Target & {
   contractId: string; requestKey: string; kind: string; description: string; amountExVat: unknown; vatRate: string
-  reason: string; supportKind: string | null; supportReference: string | null
+  reason: string; feeType: string | null; supportReference: string | null
 }): Promise<ManualLineReceipt> {
   ids(input.companyId, input.customerId, input.actorUserId, input.contractId, input.requestKey)
   const amount = manualLineAmount(input.amountExVat)
   if (!amount || !Object.hasOwn(MANUAL_LINE_KINDS, input.kind) || !(MANUAL_LINE_VAT_RATES as readonly string[]).includes(input.vatRate)) {
     throw new ManualInvoiceLineError('manual_invoice_line_input_invalid', FAULTS.manual_invoice_line_input_invalid)
   }
-  return receipt(await call('gridex_create_manual_invoice_line_v1', input.companyId, {
+  return receipt(await call('gridex_create_manual_invoice_line_v2', input.companyId, {
     p_customer_id: input.customerId, p_contract_id: input.contractId, p_actor_user_id: input.actorUserId,
     p_request_key: input.requestKey, p_kind: input.kind, p_description: input.description, p_amount_ex_vat: amount,
-    p_vat_rate: input.vatRate, p_reason: input.reason, p_support_kind: input.supportKind || null,
+    p_vat_rate: input.vatRate, p_reason: input.reason, p_fee_type: input.feeType || null,
     p_support_reference: input.supportReference || null,
   }))
 }
@@ -124,10 +138,20 @@ export async function includeManualInvoiceLineInDraft(input: Target & { lineId: 
   }))
 }
 
+/**
+ * Daily, per company: attested lines on a finished contract that no ordinary invoice can take. A compensation or
+ * deduction becomes a refund task and can no longer be invoiced; a fee becomes a task for staff.
+ */
+export async function settleLeftManualInvoiceLines(companyId: string, now = new Date()): Promise<number> {
+  const handled = await call('gridex_settle_left_manual_invoice_lines_v1', companyId, { p_today: stockholmDateForInstant(now.toISOString()) })
+  if (!Number.isSafeInteger(handled)) throw new Error('manual_invoice_line_settlement_invalid')
+  return Number(handled)
+}
+
 export type ManualInvoiceLine = {
-  lineId: string; contractNumber: string | null; kind: ManualLineKind; description: string; amountExVat: number; vatRate: number
+  lineId: string; contractNumber: string | null; kind: ManualLineKind; feeType: ManualFeeType | null; description: string; amountExVat: number; vatRate: number
   reason: string; supportKind: 'contract' | 'law' | null; supportReference: string | null
-  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'applied'
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'applied' | 'refunded'
   createdBy: string; createdByLabel: string; createdAt: string; decidedByLabel: string | null; decidedAt: string | null
   decisionReason: string | null; withdrawalReason: string | null; invoiceNumber: string | null
   draftAvailable: boolean; withdrawable: boolean
