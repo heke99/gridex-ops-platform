@@ -66,14 +66,20 @@ export async function saveEnergyMixAction(_previous: InvoiceInformationActionSta
   const year = Number(field(formData, 'energy_year'))
   const noSales = formData.get('no_sales') === 'on'
   const source = field(formData, 'source')
+  const choice = field(formData, 'disclosure_basis')
+  const basis = noSales ? null : choice === 'guarantees_of_origin' || choice === 'residual_mix' ? choice : null
+  if (!noSales && !basis) return failed('Välj om elen redovisas med bolagets egna ursprungsgarantier eller med Energimarknadsinspektionens residualmix.')
+  const guarantees = decimal(formData, 'guarantees_of_origin_percent')
+  if (basis === 'residual_mix' && guarantees !== null && guarantees !== 0) return failed('Du har valt residualmixen. Lämna andelen med ursprungsgarantier tom, eller välj egna ursprungsgarantier.')
+  if (basis === 'guarantees_of_origin' && !(guarantees && guarantees > 0)) return failed('Du har valt egna ursprungsgarantier. Ange hur stor andel av elen de täcker.')
   const mix: CompanyEnergyMix = {
-    year, noSales, source,
+    year, noSales, source, basis,
     renewablePercent: noSales ? null : decimal(formData, 'renewable_percent'),
     nuclearPercent: noSales ? null : decimal(formData, 'nuclear_percent'),
     fossilPercent: noSales ? null : decimal(formData, 'fossil_percent'),
     co2GramsPerKwh: noSales ? null : decimal(formData, 'co2_g_per_kwh'),
     nuclearWasteGramsPerKwh: noSales ? null : decimal(formData, 'nuclear_waste_g_per_kwh'),
-    guaranteesOfOriginPercent: noSales ? null : decimal(formData, 'guarantees_of_origin_percent'),
+    guaranteesOfOriginPercent: noSales ? null : basis === 'residual_mix' ? 0 : guarantees,
   }
   const currentYear = Number(stockholmDateForInstant(new Date().toISOString()).slice(0, 4))
   if (!Number.isInteger(year) || year < 2020 || year >= currentYear) return failed('Ange ett avslutat kalenderår.')

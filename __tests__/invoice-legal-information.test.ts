@@ -7,7 +7,7 @@ import {
 } from '@/lib/billing/invoiceLegalInformation'
 
 const mix = (year: number): CompanyEnergyMix => ({ year, noSales: false, fossilPercent: 20.5, renewablePercent: 49.5, nuclearPercent: 30,
-  co2GramsPerKwh: 150.4, nuclearWasteGramsPerKwh: 0.8, guaranteesOfOriginPercent: 60, source: 'Annullerade ursprungsgarantier' })
+  co2GramsPerKwh: 150.4, nuclearWasteGramsPerKwh: 0.8, guaranteesOfOriginPercent: 60, basis: 'guarantees_of_origin' as const, source: 'Annullerade ursprungsgarantier' })
 const base: InvoiceLegalInformationInput = {
   invoiceDate: '2026-12-22', customerKind: 'consumer', annualConsumptionKwh: 15000,
   company: { legalName: 'Testel AB', slug: 'testel', phone: '010-000 00 00', email: 'kund@example.invalid', serviceHours: 'vardagar 9-16',
@@ -74,7 +74,7 @@ describe('invoice legal information', () => {
     // Until 1 July the previous year's figures are not due yet; the year before them is.
     expect(missingFor('2027-07-01', [2026])).toMatchObject({ blocking: false })
     expect(missingFor('2027-07-02', [2026])).toMatchObject({ blocking: true })
-    const none = { ...mix(2025), noSales: true, renewablePercent: null, nuclearPercent: null, fossilPercent: null, co2GramsPerKwh: null, nuclearWasteGramsPerKwh: null, guaranteesOfOriginPercent: null }
+    const none = { ...mix(2025), noSales: true, renewablePercent: null, nuclearPercent: null, fossilPercent: null, co2GramsPerKwh: null, nuclearWasteGramsPerKwh: null, guaranteesOfOriginPercent: null, basis: null }
     expect(text({ ...base, energyMix: [none] })).toContain('sålde ingen el under 2025')
   })
 

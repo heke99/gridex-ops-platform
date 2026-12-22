@@ -22,7 +22,7 @@ beforeAll(async () => {
 afterAll(() => db?.close())
 beforeEach(() => db.exec('delete from public.audit_logs; delete from public.company_energy_mixes; delete from public.company_invoice_information'))
 
-const mix = { no_sales: false, renewable_percent: 49.5, nuclear_percent: 30, fossil_percent: 20.5, co2_g_per_kwh: 150.4, nuclear_waste_g_per_kwh: 0.801, guarantees_of_origin_percent: 60, source: 'Annullerade ursprungsgarantier' }
+const mix = { no_sales: false, renewable_percent: 49.5, nuclear_percent: 30, fossil_percent: 20.5, co2_g_per_kwh: 150.4, nuclear_waste_g_per_kwh: 0.801, guarantees_of_origin_percent: 60, disclosure_basis: 'guarantees_of_origin', source: 'Annullerade ursprungsgarantier' }
 const saveMix = async (company: string, actor: string, revision: number, values: unknown, y = year) => (await db.query<{ r: { revision: number; changed: boolean } }>(
   'select public.gridex_save_company_energy_mix_v1($1,$2,$3,$4,$5::jsonb) r', [company, actor, y, revision, JSON.stringify(values)])).rows[0].r
 const saveInfo = async (company: string, actor: string, revision: number, values: unknown) => (await db.query<{ r: { revision: number; changed: boolean } }>(
@@ -51,8 +51,13 @@ describe('company energy mix', () => {
   it.each([
     [{ ...mix, fossil_percent: 40 }], [{ ...mix, co2_g_per_kwh: null }], [{ ...mix, nuclear_waste_g_per_kwh: -1 }], [{ ...mix, source: ' ' }],
     [{ ...mix, renewable_percent: '49.5' }], [{ ...mix, no_sales: true }], [{ ...mix, extra: 1 }], [{ ...mix, guarantees_of_origin_percent: null }], [{ ...mix, guarantees_of_origin_percent: 101 }],
+    [{ ...mix, disclosure_basis: null }], [{ ...mix, disclosure_basis: 'own' }], [{ ...mix, disclosure_basis: 'residual_mix' }], [{ ...mix, guarantees_of_origin_percent: 0 }],
   ])('refuses invalid values %j', async (values) => {
     await expect(saveMix(A, admin, 0, values)).rejects.toMatchObject({ message: 'invoice_information_invalid' })
+  })
+
+  it('saves the residual mix as the company\'s choice', async () => {
+    expect(await saveMix(A, admin, 0, { ...mix, disclosure_basis: 'residual_mix', guarantees_of_origin_percent: 0 })).toEqual({ revision: 1, changed: true })
   })
 
   it('refuses a year that has not ended and accepts a year without sales', async () => {

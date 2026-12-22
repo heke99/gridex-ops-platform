@@ -56,6 +56,7 @@ export default async function InvoiceInformationPage() {
                 och kärnbränsleavfall elen gav upphov till per kilowattimme. Lagen kallar detta energimix eller ursprungsmärkning.
               </p>
               <h3 className="font-semibold text-slate-950">Var får jag siffrorna ifrån?</h3>
+              <p>Bolaget väljer för varje år om elen redovisas med egna ursprungsgarantier eller med residualmixen.</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>Har bolaget köpt ursprungsgarantier (bevis för hur en viss mängd el producerats) och annullerat dem senast den 31 mars, används de för den delen av elen.</li>
                 <li>För resten används Sveriges residualmix, som Energimarknadsinspektionen publicerar varje år på <a href="https://ei.se" className="underline">ei.se</a>. Den visar ursprunget för el som ingen har ursprungsgarantier för.</li>

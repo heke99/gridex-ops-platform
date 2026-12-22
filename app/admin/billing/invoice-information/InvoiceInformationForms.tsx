@@ -58,13 +58,24 @@ export function EnergyMixForm({ companyId, year, mix, canWrite }: { companyId: s
       <label className="flex items-center gap-2 text-sm text-slate-900">
         <input type="checkbox" name="no_sales" defaultChecked={mix?.noSales ?? false} /> Bolaget sålde ingen el under {year} (lämna värdena tomma)
       </label>
+      <fieldset className="space-y-2 text-sm text-slate-900">
+        <legend className="font-semibold">Hur redovisar bolaget elen för {year}?</legend>
+        <label className="flex items-start gap-2">
+          <input type="radio" name="disclosure_basis" value="guarantees_of_origin" defaultChecked={mix?.basis === 'guarantees_of_origin'} className="mt-1" />
+          <span>Med egna ursprungsgarantier. Bolaget har köpt och annullerat ursprungsgarantier för elen, helt eller delvis. Täcker de inte all el räknas resten med residualmixen.</span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="radio" name="disclosure_basis" value="residual_mix" defaultChecked={mix?.basis === 'residual_mix'} className="mt-1" />
+          <span>Med Energimarknadsinspektionens residualmix. Bolaget har inga ursprungsgarantier. Hämta årets siffror på ei.se och fyll i dem här.</span>
+        </label>
+      </fieldset>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Förnybart (%)" hint="Vatten, vind, sol och biobränsle." name="renewable_percent" value={mix?.renewablePercent ?? null} />
         <Field label="Kärnkraft (%)" hint="El från kärnkraftverk." name="nuclear_percent" value={mix?.nuclearPercent ?? null} />
         <Field label="Fossilt (%)" hint="Kol, olja, naturgas och torv." name="fossil_percent" value={mix?.fossilPercent ?? null} />
         <Field label="Koldioxid (gram per kWh)" hint="Utsläpp när elen producerades." name="co2_g_per_kwh" value={mix?.co2GramsPerKwh ?? null} />
         <Field label="Kärnbränsleavfall (gram per kWh)" hint="Använt kärnbränsle, med tre decimaler." name="nuclear_waste_g_per_kwh" value={mix?.nuclearWasteGramsPerKwh ?? null} />
-        <Field label="Andel med ursprungsgarantier (%)" hint="Hur stor del av den sålda elen som bolaget har annullerat ursprungsgarantier för. Ange 0 om inga har annullerats." name="guarantees_of_origin_percent" value={mix?.guaranteesOfOriginPercent ?? null} />
+        <Field label="Andel med ursprungsgarantier (%)" hint="Hur stor del av den sålda elen som bolaget har annullerat ursprungsgarantier för. Lämnas tom om ni valt residualmixen." name="guarantees_of_origin_percent" value={mix?.guaranteesOfOriginPercent ?? null} />
       </div>
       <Field label="Var siffrorna kommer ifrån" hint="Till exempel: annullerade ursprungsgarantier, Energimarknadsinspektionens residualmix, eller båda. Visas för kunderna." name="source" value={mix?.source ?? null} />
     </InformationForm>

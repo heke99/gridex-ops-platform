@@ -41,7 +41,7 @@ beforeEach(() => {
   io.tables = {
     companies: [company(A, 'alfa', { complaints_email: 'klagomal@example.invalid' }), company(B, 'beta'), company('c', 'pausad', { status: 'paused' })],
     company_invoice_information: [{ company_id: A, revision: 1, other_services: 'Vi säljer laddboxar.', compensation_terms: 'Du får pengarna tillbaka.' }],
-    company_energy_mixes: [{ company_id: A, energy_year: year, revision: 1, no_sales: false, renewable_percent: '49.50', nuclear_percent: '30.00', fossil_percent: '20.50', co2_g_per_kwh: '150.400', nuclear_waste_g_per_kwh: '0.801', guarantees_of_origin_percent: '60.00', source: 'Ursprungsgarantier' }],
+    company_energy_mixes: [{ company_id: A, energy_year: year, revision: 1, no_sales: false, renewable_percent: '49.50', nuclear_percent: '30.00', fossil_percent: '20.50', co2_g_per_kwh: '150.400', nuclear_waste_g_per_kwh: '0.801', guarantees_of_origin_percent: '60.00', disclosure_basis: 'guarantees_of_origin', source: 'Ursprungsgarantier' }],
   }
 })
 const render = async (bolag: string) => renderToStaticMarkup(await Page({ params: Promise.resolve({ bolag }) }))
@@ -65,16 +65,16 @@ describe('saving the energy mix', () => {
   const form = (values: Record<string, string> = {}) => {
     const data = new FormData()
     for (const [key, value] of Object.entries({ expected_company_id: A, expected_revision: '0', energy_year: '2025', renewable_percent: '49,5', nuclear_percent: '30', fossil_percent: '20,5',
-      co2_g_per_kwh: '150,4', nuclear_waste_g_per_kwh: '0,801', guarantees_of_origin_percent: '60', source: 'Ursprungsgarantier', ...values })) data.set(key, value)
+      co2_g_per_kwh: '150,4', nuclear_waste_g_per_kwh: '0,801', guarantees_of_origin_percent: '60', disclosure_basis: 'guarantees_of_origin', source: 'Ursprungsgarantier', ...values })) data.set(key, value)
     return data
   }
   const idle = { status: 'idle' as const, message: '' }
   it('writes Swedish decimals for the selected company', async () => {
     expect((await saveEnergyMixAction(idle, form())).status).toBe('saved')
     expect(io.rpc).toEqual([{ name: 'gridex_save_company_energy_mix_v1', args: expect.objectContaining({ p_company_id: A, p_actor_user_id: 'actor', p_energy_year: 2025, p_expected_revision: 0,
-      p_values: { no_sales: false, renewable_percent: 49.5, nuclear_percent: 30, fossil_percent: 20.5, co2_g_per_kwh: 150.4, nuclear_waste_g_per_kwh: 0.801, guarantees_of_origin_percent: 60, source: 'Ursprungsgarantier' } }) }])
+      p_values: { no_sales: false, renewable_percent: 49.5, nuclear_percent: 30, fossil_percent: 20.5, co2_g_per_kwh: 150.4, nuclear_waste_g_per_kwh: 0.801, guarantees_of_origin_percent: 60, disclosure_basis: 'guarantees_of_origin', source: 'Ursprungsgarantier' } }) }])
   })
-  it.each([[{ fossil_percent: '40' }], [{ co2_g_per_kwh: '' }], [{ renewable_percent: 'abc' }], [{ source: '' }], [{ energy_year: '2999' }], [{ expected_company_id: B }]])('refuses %j without writing', async (values) => {
+  it.each([[{ fossil_percent: '40' }], [{ co2_g_per_kwh: '' }], [{ renewable_percent: 'abc' }], [{ source: '' }], [{ disclosure_basis: '' }], [{ disclosure_basis: 'residual_mix' }], [{ guarantees_of_origin_percent: '' }], [{ energy_year: '2999' }], [{ expected_company_id: B }]])('refuses %j without writing', async (values) => {
     expect((await saveEnergyMixAction(idle, form(values as unknown as Record<string, string>))).status).toBe('error')
     expect(io.rpc).toEqual([])
   })

@@ -24,6 +24,9 @@ create table public.company_energy_mixes (
   nuclear_waste_g_per_kwh numeric(10,3),
   -- EIFS 2025:4 2 kap. 2 § second paragraph: how much of the sold electricity rests on cancelled guarantees of origin.
   guarantees_of_origin_percent numeric(5,2),
+  -- Owner decision 2026-12-22: the company chooses per year whether it reports its own guarantees of origin (EIFS 2025:4
+  -- 2 kap. 3 and 4 §§) or the residual mix published by Energimarknadsinspektionen (5 §).
+  disclosure_basis text,
   source text not null,
   updated_at timestamptz not null default now(),
   updated_by uuid not null,
@@ -32,7 +35,7 @@ create table public.company_energy_mixes (
   constraint company_energy_mixes_source_check check (length(btrim(source)) between 3 and 500),
   constraint company_energy_mixes_values_check check (
     (no_sales and renewable_percent is null and nuclear_percent is null and fossil_percent is null
-      and co2_g_per_kwh is null and nuclear_waste_g_per_kwh is null and guarantees_of_origin_percent is null)
+      and co2_g_per_kwh is null and nuclear_waste_g_per_kwh is null and guarantees_of_origin_percent is null and disclosure_basis is null)
     or (not no_sales
       and coalesce(renewable_percent between 0 and 100, false)
       and coalesce(nuclear_percent between 0 and 100, false)
@@ -40,7 +43,9 @@ create table public.company_energy_mixes (
       and coalesce(abs(renewable_percent + nuclear_percent + fossil_percent - 100) <= 0.1, false)
       and coalesce(co2_g_per_kwh between 0 and 2000, false)
       and coalesce(nuclear_waste_g_per_kwh between 0 and 100, false)
-      and coalesce(guarantees_of_origin_percent between 0 and 100, false)))
+      and coalesce(guarantees_of_origin_percent between 0 and 100, false)
+      and coalesce(disclosure_basis = 'residual_mix' and guarantees_of_origin_percent = 0
+        or disclosure_basis = 'guarantees_of_origin' and guarantees_of_origin_percent > 0, false)))
 );
 
 create table public.company_invoice_information (
@@ -94,7 +99,8 @@ begin
      or jsonb_typeof(p_values) is distinct from 'object'
      or exists (select from jsonb_object_keys(p_values) k where k not in ('no_sales', 'renewable_percent',
        'nuclear_percent', 'fossil_percent', 'co2_g_per_kwh', 'nuclear_waste_g_per_kwh',
-       'guarantees_of_origin_percent', 'source'))
+       'guarantees_of_origin_percent', 'disclosure_basis', 'source'))
+     or coalesce(jsonb_typeof(p_values -> 'disclosure_basis'), 'null') not in ('string', 'null')
      or jsonb_typeof(p_values -> 'no_sales') is distinct from 'boolean'
      or jsonb_typeof(p_values -> 'source') is distinct from 'string' then
     raise exception 'invoice_information_invalid' using errcode = '22023';
@@ -121,6 +127,7 @@ begin
   next_row.co2_g_per_kwh := (p_values ->> 'co2_g_per_kwh')::numeric;
   next_row.nuclear_waste_g_per_kwh := (p_values ->> 'nuclear_waste_g_per_kwh')::numeric;
   next_row.guarantees_of_origin_percent := (p_values ->> 'guarantees_of_origin_percent')::numeric;
+  next_row.disclosure_basis := p_values ->> 'disclosure_basis';
   next_row.source := btrim(p_values ->> 'source');
   next_row.updated_at := clock_timestamp();
   next_row.updated_by := p_actor_user_id;
@@ -137,6 +144,7 @@ begin
       nuclear_percent = excluded.nuclear_percent, fossil_percent = excluded.fossil_percent,
       co2_g_per_kwh = excluded.co2_g_per_kwh, nuclear_waste_g_per_kwh = excluded.nuclear_waste_g_per_kwh,
       guarantees_of_origin_percent = excluded.guarantees_of_origin_percent,
+      disclosure_basis = excluded.disclosure_basis,
       source = excluded.source, updated_at = excluded.updated_at, updated_by = excluded.updated_by
     returning * into next_row;
   exception when check_violation or numeric_value_out_of_range then

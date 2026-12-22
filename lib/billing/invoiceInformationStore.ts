@@ -1,6 +1,6 @@
 import { loadInvoiceCopySeller } from '@/lib/billing/invoiceCopyPdf'
 import type { CompanyEnergyMix, InvoiceInformationCompany } from '@/lib/billing/invoiceLegalInformation'
-import { resolvePublicCompanySlug } from '@/lib/legal/publicLegalDocuments'
+import { isPublicCompanySlug, resolvePublicCompanySlug } from '@/lib/legal/publicLegalDocuments'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
@@ -55,13 +55,15 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
   for (const result of [companyResult, settingsResult, mixResult, ...sales]) if (result.error) throw result.error
   const company = companyResult.data as unknown as Row | null
   if (!company || company.id !== companyId) throw new Error('Bolaget hittades inte.')
+  // The same rule as the public page: a slug it would not open is reported as missing.
+  const slug = resolvePublicCompanySlug(company as { slug?: string | null; company_slug?: string | null })
   const settings = (settingsResult.data ?? {}) as Row
   const complaintAddress = [text(company.complaints_address_line_1), text(company.complaints_address_line_2),
     [text(company.complaints_postal_code), text(company.complaints_city)].filter(Boolean).join(' ') || null].filter(Boolean).join(', ')
   return {
     company: {
       legalName: seller?.legalName ?? null,
-      slug: resolvePublicCompanySlug(company as { slug?: string | null; company_slug?: string | null }),
+      slug: isPublicCompanySlug(slug) ? slug : null,
       phone: text(company.phone),
       email: text(company.support_email),
       serviceHours: text(company.customer_service_hours),
@@ -79,7 +81,8 @@ export async function loadCompanyInvoiceInformation(companyId: string): Promise<
     energyMix: ((mixResult.data ?? []) as Row[]).map(row => ({
       year: Number(row.energy_year), revision: Number(row.revision), noSales: row.no_sales === true,
       fossilPercent: number(row.fossil_percent), renewablePercent: number(row.renewable_percent), nuclearPercent: number(row.nuclear_percent),
-      co2GramsPerKwh: number(row.co2_g_per_kwh), nuclearWasteGramsPerKwh: number(row.nuclear_waste_g_per_kwh), guaranteesOfOriginPercent: number(row.guarantees_of_origin_percent), source: text(row.source),
+      co2GramsPerKwh: number(row.co2_g_per_kwh), nuclearWasteGramsPerKwh: number(row.nuclear_waste_g_per_kwh), guaranteesOfOriginPercent: number(row.guarantees_of_origin_percent),
+      basis: row.disclosure_basis === 'residual_mix' || row.disclosure_basis === 'guarantees_of_origin' ? row.disclosure_basis : null, source: text(row.source),
     })),
     salesYears: sales.flatMap(result => (result.data ?? []).map(row => Number(String(row.period_start).slice(0, 4)))),
     revision: number(settings.revision) ?? 0,
@@ -120,7 +123,8 @@ export function saveCompanyEnergyMix(input: SaveScope & { mix: CompanyEnergyMix 
   return save('gridex_save_company_energy_mix_v1', {
     p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_energy_year: mix.year, p_expected_revision: input.expectedRevision,
     p_values: { no_sales: mix.noSales, renewable_percent: mix.renewablePercent, nuclear_percent: mix.nuclearPercent, fossil_percent: mix.fossilPercent,
-      co2_g_per_kwh: mix.co2GramsPerKwh, nuclear_waste_g_per_kwh: mix.nuclearWasteGramsPerKwh, guarantees_of_origin_percent: mix.guaranteesOfOriginPercent, source: mix.source },
+      co2_g_per_kwh: mix.co2GramsPerKwh, nuclear_waste_g_per_kwh: mix.nuclearWasteGramsPerKwh, guarantees_of_origin_percent: mix.guaranteesOfOriginPercent,
+      disclosure_basis: mix.basis, source: mix.source },
   })
 }
 

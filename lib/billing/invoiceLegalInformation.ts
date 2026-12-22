@@ -42,6 +42,8 @@ export type CompanyEnergyMix = {
   nuclearWasteGramsPerKwh: number | null
   /** Share of the sold electricity based on cancelled guarantees of origin, EIFS 2025:4 2 kap. 2 §. */
   guaranteesOfOriginPercent: number | null
+  /** The company's own choice for the year: its cancelled guarantees of origin, or Energimarknadsinspektionen's residual mix. */
+  basis: 'guarantees_of_origin' | 'residual_mix' | null
   source: string | null
 }
 
@@ -143,14 +145,16 @@ export function energyMixIsComplete(row: CompanyEnergyMix): boolean {
   return Math.abs(total - 100) <= 0.1
     && row.co2GramsPerKwh !== null && row.co2GramsPerKwh >= 0
     && row.nuclearWasteGramsPerKwh !== null && row.nuclearWasteGramsPerKwh >= 0
-    && row.guaranteesOfOriginPercent !== null && row.guaranteesOfOriginPercent >= 0 && row.guaranteesOfOriginPercent <= 100
+    && row.guaranteesOfOriginPercent !== null && row.guaranteesOfOriginPercent <= 100
+    && (row.basis === 'residual_mix' ? row.guaranteesOfOriginPercent === 0 : row.basis === 'guarantees_of_origin' && row.guaranteesOfOriginPercent > 0)
 }
 
 export function energyMixText(row: CompanyEnergyMix): string {
   if (row.noSales) return `Bolaget sålde ingen el under ${row.year}. Uppgifter om energikällor lämnas när ett helt försäljningsår finns.`
   return `Elen vi sålde ${row.year} kom från förnybara energikällor ${decimal(row.renewablePercent!, 1)} %, `
     + `kärnkraft ${decimal(row.nuclearPercent!, 1)} % och fossila energikällor ${decimal(row.fossilPercent!, 1)} %. `
-    + `${decimal(row.guaranteesOfOriginPercent!, 1)} % av den sålda elen bygger på annullerade ursprungsgarantier. `
+    + (row.basis === 'residual_mix' ? 'Uppgifterna bygger på Energimarknadsinspektionens residualmix; 0 % av den sålda elen har ursprungsgarantier. '
+      : `${decimal(row.guaranteesOfOriginPercent!, 1)} % av den sålda elen bygger på annullerade ursprungsgarantier. `)
     + `Miljöpåverkan: koldioxid ${decimal(row.co2GramsPerKwh!, 1)} g/kWh och använt kärnbränsle ${decimal(row.nuclearWasteGramsPerKwh!, 3, true)} g/kWh.`
 }
 
