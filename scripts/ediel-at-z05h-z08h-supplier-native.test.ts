@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{
 vi.mock('nodemailer',()=>({default:{createTransport}}))
 // No catalog, canonical, source, legal review, ACK or effect consumer is mocked.
 import {nativeSql as sql,literal,seedNormalSwitchNativeFixture,type NormalSwitchFixtureInput} from './helpers/ediel-h05h08-normal-switch-native-fixture'
-import {historicalHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
+import {historicalHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,recordNationalRescissionReview,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
 import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -35,6 +35,7 @@ import {resolveCanonicalRuntimeDecisionWithRegistry,readReceivedCanonicalProdatR
 import {loadReceivedZ05RejectedIdentityRejection,readReceivedZ05RejectedIdentityWitness,validateReceivedZ05RejectedIdentityStructure,ownReceivedZ05RejectedIdentityRejection,hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {sendEdielMessageViaSmtp} from '@/lib/ediel/transport'
+import {qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
@@ -764,7 +765,11 @@ async function nationalArtifact(input:Pick<NormalSwitchFixtureInput,'bindingMont
  const bytes=Buffer.from('SYNTHETIC LEGAL ORIGINAL: actual prerequisites completed; requested own contract rescission. NOT REAL LEGAL CLAIM.'),source={bytesBase64:bytes.toString('base64'),mimeType:'text/plain' as const,reference:'SYNTHETIC NATIONAL RESCISSION ORIGINAL',version:'1'},keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC national rescission issuer configured native fixture only'),dso=sql<string>(`SELECT to_jsonb(actor_id) FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=${literal(f.receiver)} AND is_verified`)
  sql(`INSERT INTO gridex_supply_rescission.issuer_keys VALUES(${literal(keyId)},${literal(f.companyId)},'test','SYNTHETIC','DECLARED MECHANISM BOUNDARY NOT REAL LEGAL CLAIM',${literal('a'.repeat(64))},decode(${literal(key.toString('hex'))},'hex'),'2000-01-01','2100-01-01');INSERT INTO gridex_supply_rescission.issuer_representations VALUES(${literal(representationId)},${literal(f.companyId)},'test',${literal(keyId)},${literal(f.actorUserId)},${literal(dso)},${literal(f.gridAreaCode)},'SYNTHETIC REPRESENTATION',${literal('b'.repeat(64))},'2000-01-01','2100-01-01');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review';`)
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
- expect(artifact.status,JSON.stringify(artifact)).toBe('archived');sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
+ expect(artifact.status,JSON.stringify(artifact)).toBe('archived')
+ // C01/C05: the business customer's same-day review of complaints and dispute resolution precedes Z08H.
+ const disconnectionReviewer=nationalNativeOperator(f.companyId,['contracts.write','customers.read'])
+ const disconnectionReviewId=await recordNationalRescissionReview({...f,periodId},nationalEndPlan.effectiveAt,disconnectionReviewer)
+ sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review,disconnectionReviewer,disconnectionReviewId}
 }
 
 async function nationalOperation(separatePrincipals=false,input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){
@@ -1007,10 +1012,10 @@ for(const withdrawal of ['supplier_role','reviewer'] as const)it('actual H08 '+w
  expect(provider).toHaveBeenCalledTimes(calls);expect(graph()).toEqual(before);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(f.original.id)).toEqual(input)
 },120000)
 
-it('actual H08 overdue payment alone projects billing but never requests or applies supply rescission',async()=>{
- // The event is a declared synthetic provider input. Its real SQL/PostgREST
- // consumer must actually change payment status; this is not provider acceptance.
- const f=await publicHStart(),runId=randomUUID(),underlayId=randomUUID(),pricingRunId=randomUUID(),itemId=randomUUID(),eventId=randomUUID(),invoiceGuid='synthetic-overdue-'+itemId
+// One declared synthetic provider event for the fixture's own contract and point, consumed
+// later by the real SQL/PostgREST provider-event processor.
+async function seedProviderInvoiceEvent(f:{companyId:string;customerId:string;contractId:string;pointId:string;periodId:string;actorUserId:string},eventType:string){
+ const kind=eventType.replace('invoice.',''),runId=randomUUID(),underlayId=randomUUID(),pricingRunId=randomUUID(),itemId=randomUUID(),eventId=randomUUID(),invoiceGuid=`synthetic-${kind}-`+itemId
  const payload={amount_inc_vat:125,currency:'SEK',occurred_at:new Date().toISOString()}
  // Declare only the disposable invoice prerequisite, keeping canonical tenant,
  // contract, snapshot, energy-flow and locked-pricing guards enabled. The real
@@ -1027,7 +1032,14 @@ it('actual H08 overdue payment alone projects billing but never requests or appl
  INSERT INTO public.invoice_export_items(id,company_id,export_run_id,customer_id,customer_contract_id,metering_point_id,billing_underlay_id,pricing_run_id,provider,environment,status,provider_status,provider_invoice_guid,amount_ex_vat,vat_amount,amount_inc_vat,period_start,period_end)
  VALUES(${literal(itemId)},${literal(f.companyId)},${literal(runId)},${literal(f.customerId)},${literal(f.contractId)},${literal(f.pointId)},${literal(underlayId)},${literal(pricingRunId)},'capway_aptic','test','sent','registered',${literal(invoiceGuid)},100,25,125,'2026-10-15','2026-10-31');
  INSERT INTO public.invoice_provider_events(id,company_id,provider,environment,provider_event_id,provider_invoice_guid,event_type,status,payload,matched_invoice_export_item_id,idempotency_hash)
- VALUES(${literal(eventId)},${literal(f.companyId)},'capway_aptic','test',${literal(eventId)},${literal(invoiceGuid)},'invoice.overdue','received',${literal(JSON.stringify(payload))}::jsonb,${literal(itemId)},${literal('synthetic-overdue:'+eventId)});`)
+ VALUES(${literal(eventId)},${literal(f.companyId)},'capway_aptic','test',${literal(eventId)},${literal(invoiceGuid)},${literal(eventType)},'received',${literal(JSON.stringify(payload))}::jsonb,${literal(itemId)},${literal(`synthetic-${kind}:`+eventId)});`)
+ return {runId,underlayId,pricingRunId,itemId,eventId,invoiceGuid,payload}
+}
+
+it('actual H08 overdue payment alone projects billing but never requests or applies supply rescission',async()=>{
+ // The event is a declared synthetic provider input. Its real SQL/PostgREST
+ // consumer must actually change payment status; this is not provider acceptance.
+ const f=await publicHStart(),{runId,underlayId,itemId,eventId,invoiceGuid,payload}=await seedProviderInvoiceEvent(f,'invoice.overdue')
  const legal=()=>sql(`SELECT jsonb_build_object('artifacts',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]') FROM gridex_supply_rescission.artifacts x),'mandates',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]') FROM gridex_supply_rescission.mandates x))`)
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.mandates WHERE company_id=${literal(f.companyId)}`)).toBe(0)
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.artifacts WHERE company_id=${literal(f.companyId)}`)).toBe(0)
@@ -1055,6 +1067,22 @@ it('actual H08 overdue payment alone projects billing but never requests or appl
  expect(provider).toHaveBeenCalledTimes(calls)
  expect(await processPendingInvoiceProviderEvents({companyId:f.companyId})).toEqual({processed:0,needsReview:0,failed:0,results:[]})
  expect(graph()).toEqual(after);expect(rejectedIdentityEffects()).toEqual(saved);expect(legal()).toEqual(legalBefore)
+},120000)
+
+// r443: C01, C05
+it('C01/C05: a payment recorded after the business customer review stops the actual national Z08H send before the provider',async()=>{
+ const f=await nationalOperation(),message=async()=>(await getEdielMessageById(f.original.id))!
+ const {eventId,itemId}=await seedProviderInvoiceEvent(f,'invoice.paid')
+ // Control: with the registered, still unpaid invoice the queued original qualifies on today's review.
+ expect((await qualifyPersistedBilateralProdatOutboundOriginal(await message(),f.currentExecutor)).qualification?.objects[0].mandateId).toBe(f.mandateId)
+ expect(await processPendingInvoiceProviderEvents({companyId:f.companyId})).toEqual({processed:1,needsReview:0,failed:0,results:[{eventId,outcome:'processed'}]})
+ expect(sql(`SELECT to_jsonb(provider_status) FROM public.invoice_export_items WHERE id=${literal(itemId)}`)).toBe('paid')
+ const calls=provider.mock.calls.length
+ // The send's own requalification reads the payment; the reason is the payment after the review.
+ await expect(qualifyPersistedBilateralProdatOutboundOriginal(await message(),f.currentExecutor)).rejects.toThrow('betalningsstatus_andrad_efter_provning')
+ await expect(sendEdielMessageViaSmtp(await message(),{actorUserId:f.currentExecutor,smtpMimeMode:'nodemailer-attachment'})).rejects.toThrow()
+ expect(provider).toHaveBeenCalledTimes(calls)
+ const after=await message();expect(after.status).not.toBe('sent');expect(after.raw_payload).toBe(f.original.raw_payload)
 },120000)
 
 it('actual H08 archived but unreviewed legal original never becomes a mandate or outgoing rescission',async()=>{
