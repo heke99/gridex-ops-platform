@@ -48,13 +48,12 @@ describe('F011: switch form options never return the full personal number', () =
     expect(response.status).toBe(200)
     const text = await response.text()
     expect(text).not.toContain(PERSONAL_NUMBER)
-    expect(JSON.parse(text).customer).toMatchObject({ first_name: 'Syntetisk', personal_number_masked: '••••0017' })
-    expect(JSON.parse(text).customer).not.toHaveProperty('personal_number')
+    expect(JSON.parse(text).customer).toMatchObject({ first_name: 'Syntetisk', personal_number: '••••0017' })
   })
 
   it('keeps an organisation number, which identifies a company', async () => {
     fixture.customer = { ...fixture.customer, customer_type: 'business', personal_number: null, org_number: '556677-8899' }
     const body = await (await GET(new NextRequest('https://ops.example.test/api/admin/customer-switch-form-options?customerId=customer-A'))).json()
-    expect(body.customer).toMatchObject({ org_number: '556677-8899', personal_number_masked: null })
+    expect(body.customer).toMatchObject({ org_number: '556677-8899', personal_number: null })
   })
 })

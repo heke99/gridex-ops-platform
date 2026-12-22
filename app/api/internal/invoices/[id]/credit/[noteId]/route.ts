@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { creditNotePdfResponse, loadCreditNotePdf } from '@/lib/billing/creditNotePdf'
 import { InvoiceCopyUnavailableError } from '@/lib/billing/invoiceCopyPdf'
+import { customerFileAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
 
@@ -22,6 +23,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const missing = () => NextResponse.json({ error: 'Kreditnotan hittades inte.' }, { status: 404, headers })
     if (!UUID_PATTERN.test(id) || !UUID_PATTERN.test(noteId)) return missing()
     const companyId = await requireAdminOperationalCompany(access.guard)
+    // R19. The copy carries the customer's name and address.
+    if (await customerFileAccess({ companyId, userId: access.guard.userId }, id, 'invoice') === 'denied') {
+      return NextResponse.json({ error: RESTRICTED_FILE_MESSAGE }, { status: 403, headers })
+    }
     const loaded = await loadCreditNotePdf(companyId, id, noteId)
     if (!loaded) return missing()
     if (!loaded.pdf) return NextResponse.json({ error: 'Bolagets juridiska namn saknas. Fyll i det under Bolagsinställningar.' }, { status: 409, headers })

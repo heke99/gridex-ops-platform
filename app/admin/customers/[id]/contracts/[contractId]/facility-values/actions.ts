@@ -10,6 +10,7 @@ import {
   readOpenContractFacilityConflict,
   registerContractSendFacility,
 } from '@/lib/customer-contracts/contractFacilityWriteBack'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { assertContractTenant, loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
@@ -43,6 +44,10 @@ async function scope(formData: FormData) {
   await assertContractTenant({ companyId, customerId, contractId })
   // Re-resolved in the customer's company: a permission held elsewhere never counts here.
   const scoped = await requireCompanyOperationalActionAccess(companyId, PERMISSION)
+  // R19. The values are the customer's address and facility; the page shows them only with the permission.
+  if (await protectedCustomerAccess({ companyId, actorUserId: scoped.userId, customerId, subject: 'document' }) === 'denied') {
+    throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
+  }
   return { companyId, customerId, contractId, issueId, actorUserId: scoped.userId }
 }
 

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { sendSignedContractCopy } from '@/lib/customer-contracts/signedContractCopy'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -53,6 +54,10 @@ export async function sendSignedContractCopyAction(
   }
 
   try {
+    // R19. The answer names the customer's address, and the mail carries the agreement.
+    if (await protectedCustomerAccess({ companyId, actorUserId, customerId, subject: 'document' }) === 'denied') {
+      return { status: 'refused', message: RESTRICTED_CUSTOMER_MESSAGE }
+    }
     const result = await sendSignedContractCopy({ companyId, contractId, customerId, source: 'staff_resend', requestKey, actorUserId })
     if (!result.ok) return { status: result.code === 'sender_unverified' ? 'held' : 'refused', message: result.message }
     revalidatePath(`/admin/customers/${customerId}`)

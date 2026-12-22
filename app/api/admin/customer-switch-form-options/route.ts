@@ -94,7 +94,7 @@ export const GET = withProtectedCustomerMask(async function GET(request: NextReq
   const customer = customerRow
     ? (({ personal_number: personalNumber, ...rest }) => ({
         ...rest,
-        personal_number_masked: maskIdentityNumber(personalNumber ?? null),
+        personal_number: maskIdentityNumber(personalNumber ?? null),
       }))(customerRow)
     : null
 

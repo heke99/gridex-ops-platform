@@ -4,6 +4,9 @@
 export const CUSTOMER_OWNED_TABLES: ReadonlySet<string> = new Set([
   // After the schema export.
   'customer_disconnection_reviews', 'customer_payment_demands', 'ediel_energy_sharing_s_requests', 'manual_inbound_attachment_decisions',
+  'gridex_audit_business_v', 'contract_renewal_notices', 'contract_renewal_price_decisions', 'customer_contract_metering_point_links', 'customer_contract_withdrawal_links',
+  'customer_payment_method_changes', 'customer_payment_method_syncs', 'customer_refunds', 'customer_supply_contract_change_withdrawals',
+  'customer_supply_contract_changes', 'customer_withdrawal_settlements', 'power_of_attorney_signing_links',
   'authorization_scopes', 'billing_export_run_items', 'billing_underlay_items', 'billing_underlays', 'canonical_energy_flow_events',
   'communication_logs', 'company_customer_intake_queue_v', 'company_customer_list_summary_v', 'company_switch_queue_v', 'contract_price_snapshots', 'customer_addresses',
   'customer_application_intakes', 'customer_application_workflows', 'customer_authorization_documents', 'customer_billing_profile_revisions',

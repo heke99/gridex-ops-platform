@@ -26,6 +26,7 @@ function query(table: string) {
   return q
 }
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: async () => 'none' }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc: io.rpc } }))

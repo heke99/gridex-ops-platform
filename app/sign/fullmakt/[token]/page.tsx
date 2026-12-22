@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import {
   completePoaSigningLinkFollowUp, openPoaSigningLink, readPoaSigningLinkFollowUp,
   type PoaSigningLinkFollowUp, type PoaSigningLinkRead, type PoaSigningLinkView,
@@ -54,6 +55,8 @@ export default async function FullmaktSigningPage({
   params: Promise<{ token: string }>
   searchParams?: Promise<{ error?: string; accepted?: string }>
 }) {
+  // The holder of the personal link reads the authorisation about themselves.
+  showsCustomersOwnData()
   const { token } = await params
   const { error } = (searchParams ? await searchParams : {}) as { error?: string }
   const selfHref = `/sign/fullmakt/${encodeURIComponent(token)}`

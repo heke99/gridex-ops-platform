@@ -1,5 +1,6 @@
 import { CUSTOMER_DETAIL_PAGE_READ, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { loadPoaSigningLinkCard, POA_SIGNING_LINK_PERMISSIONS } from '@/lib/customers/poaSigningLinkAdmin'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -26,6 +27,7 @@ export default async function PoaSigningLinkPanel({ customerId }: { customerId: 
   if (!isPlatformAdminContext(access) && !hasPermissionRequirement(access.permissions, POA_SIGNING_LINK_PERMISSIONS)) return null
   const scope = await resolveAdminTenantReadScope(access)
   if (!scope.companyId) return null
+  if (await protectedCustomerAccess({ companyId: scope.companyId, actorUserId: access.userId, customerId, subject: 'power_of_attorney' }) === 'denied') return null
   const card = await loadPoaSigningLinkCard(scope.companyId, customerId).catch(() => null)
   if (!card) return null
   const contracts = card.contracts.filter((contract) => !contract.hasValidPoa && contract.siteId)

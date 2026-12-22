@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { createAndSendPoaSigningLink, revokePoaSigningLink } from '@/lib/customers/poaSigningLink'
 import { POA_SIGNING_LINK_PERMISSIONS } from '@/lib/customers/poaSigningLinkAdmin'
 import { PoaSigningLinkInputError } from '@/lib/customers/poaSigningLinkModel'
@@ -29,6 +30,10 @@ async function authorize(customerId: string) {
   const customer = await tenantSelect(scope.companyId, 'customers', 'id').eq('id', customerId).maybeSingle()
   if (customer.error) throw customer.error
   if (!customer.data) throw new PoaSigningLinkInputError('Kunden hittades inte.')
+  // R19. The link and the answer carry the customer's name and address.
+  if (await protectedCustomerAccess({ companyId: scope.companyId, actorUserId: guard.userId, customerId, subject: 'power_of_attorney' }) === 'denied') {
+    throw new PoaSigningLinkInputError(RESTRICTED_CUSTOMER_MESSAGE)
+  }
   return { companyId: scope.companyId, userId: guard.userId }
 }
 

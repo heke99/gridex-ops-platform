@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { loadSigningPageWithdrawalView, type SigningPageWithdrawalView } from '@/lib/customer-legal/signingPageWithdrawal'
 import { WITHDRAWAL_CONFIRM_LABEL, WITHDRAWAL_FUNCTION_LABEL } from '@/lib/customer-legal/withdrawalInformation'
 import { withdrawalPagePath } from '@/lib/customer-legal/withdrawalLinks'
@@ -55,6 +56,8 @@ export default async function WithdrawalPage({ params, searchParams }: {
   params: Promise<{ token: string }>
   searchParams?: Promise<{ steg?: string | string[]; utfall?: string | string[] }>
 }) {
+  // The holder of the personal link reads the agreement about themselves.
+  showsCustomersOwnData()
   const { token } = await params
   const query = searchParams ? await searchParams : {}
   let view: SigningPageWithdrawalView | null

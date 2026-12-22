@@ -19,6 +19,7 @@ import { FACILITY_ID_OR_POA_REQUIRED_MESSAGE, facilityIdKnownOrPoaCovers, readUp
 import { resolveContractSigningChoice, todayInStockholm } from '@/lib/customer-contracts/signingMethod'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { loadCustomerTenantContext } from '@/lib/tenant/entityGuards'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -121,6 +122,10 @@ export async function uploadSignedAgreementForContractAction(
     // Re-resolved in the customer's company: a permission held elsewhere never counts here.
     const scoped = await requireCompanyOperationalActionAccess(companyId, PERMISSION)
     actorUserId = scoped.userId
+    // R19. The answer names the customer's address, and the mail carries the agreement.
+    if (await protectedCustomerAccess({ companyId, actorUserId, customerId, subject: 'document' }) === 'denied') {
+      return { status: 'refused', message: RESTRICTED_CUSTOMER_MESSAGE }
+    }
   } catch (error) {
     unstable_rethrow(error)
     return { status: 'refused', message: FORBIDDEN }

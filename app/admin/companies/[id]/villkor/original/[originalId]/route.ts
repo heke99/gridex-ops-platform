@@ -1,10 +1,11 @@
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { loadCompanyLegalOriginal } from '@/lib/legal/tenantLegalChoices'
 
 export const dynamic = 'force-dynamic'
 
 /** The original exactly as it was received; always a download, never rendered on our domain. */
-export async function GET(_request: Request, context: { params: Promise<{ id: string; originalId: string }> }) {
+export const GET = withProtectedCustomerMask(async function GET(_request: Request, context: { params: Promise<{ id: string; originalId: string }> }) {
   await requirePlatformAdminAccess()
   const { id, originalId } = await context.params
   const original = await loadCompanyLegalOriginal(id, originalId)
@@ -17,4 +18,4 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       'x-content-type-options': 'nosniff',
     },
   })
-}
+})

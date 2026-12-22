@@ -5,6 +5,7 @@ import { ContractDocumentTemplateError, loadContractDocumentTemplateVersion } fr
 import { CONTRACT_TEMPLATE_PAGE_KEY } from '@/lib/contract-template-editor/access'
 import { renderContractTemplatePdfPreview } from '@/lib/contract-template-editor/previewPdf'
 import { parseContractTemplateSampleToggles } from '@/lib/contract-template-editor/sampleValues'
+import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { isUuid } from '@/lib/validation/uuid'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic'
  * The company is the one the user's permissions were resolved for; a company
  * in the request is never read, and a version of another company is not found.
  */
-export async function GET(request: Request) {
+export const GET = withProtectedCustomerMask(async function GET(request: Request) {
   const access = await requireAdminApiAccess(getAdminPageRequirement(CONTRACT_TEMPLATE_PAGE_KEY))
   if (access.response) return access.response
 
@@ -72,4 +73,4 @@ export async function GET(request: Request) {
       'x-gridex-document-sha256': preview.documentSha256,
     },
   })
-}
+})

@@ -7,6 +7,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ tables: {} as Record<string, Array<Record<string, unknown>>>, fail: false, totals: vi.fn(), access: vi.fn(), company: vi.fn(), copy: vi.fn(), payments: vi.fn(), may: vi.fn() }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), customerFileAccess: async () => 'none' }))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, table: string) => {
   let rows = (io.tables[table] ?? []).filter(row => row.company_id === company)
   const q = {

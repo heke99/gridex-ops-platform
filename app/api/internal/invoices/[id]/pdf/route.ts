@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { invoicePdfCopyResponse } from '@/lib/customer-portal/invoicePdfCopyResponse'
 import type { CustomerPortalCustomerRow } from '@/lib/customer-portal/types'
+import { customerFileAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { internalApiError } from '@/lib/http/apiError'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -21,6 +22,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const missing = () => NextResponse.json({ error: 'Fakturan hittades inte.' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
     if (!UUID_PATTERN.test(id)) return missing()
     const companyId = await requireAdminOperationalCompany(access.guard)
+    // R19. The copy carries the customer's name and address.
+    if (await customerFileAccess({ companyId, userId: access.guard.userId }, id, 'invoice') === 'denied') {
+      return NextResponse.json({ error: RESTRICTED_FILE_MESSAGE }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
     const invoice = await tenantSelect(companyId, 'customer_invoices', 'customer_id').eq('id', id).maybeSingle()
     if (invoice.error) throw invoice.error
     const customerId = (invoice.data as unknown as { customer_id: string | null } | null)?.customer_id

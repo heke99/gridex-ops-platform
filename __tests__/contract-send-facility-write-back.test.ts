@@ -42,6 +42,7 @@ function query(table: string, companyId?: string) {
 
 vi.mock('@/lib/customer-contracts/salesChannelStore', async () => (await import('./helpers/salesChannelFixture')).salesChannelStoreMock())
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw Error('REDIRECT:' + url) },

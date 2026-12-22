@@ -1,5 +1,7 @@
 import Link from 'next/link'
+import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import {
   readGridOwnerConfirmedConflictFields,
@@ -36,6 +38,9 @@ export default async function ContractFacilityValuesPage({
   const access = await requireAdminPageAccess({ anyOf: ['contracts.write', 'contracts.read'] })
   const { companyId } = await loadCustomerTenantContext(customerId, access)
   await assertContractTenant({ companyId, customerId, contractId })
+  if (await protectedCustomerAccess({ companyId, actorUserId: access.userId, customerId, subject: 'document' }) === 'denied') {
+    return <RestrictedCustomerNotice title="Avtalet är begränsat" backHref="/admin/customers" backLabel="← Till kundlistan" />
+  }
   const canWrite = await canPresentAdminAction(['contracts.write'], { companyId })
   const issueId = isUuid(query.issue ?? '') ? String(query.issue) : null
   const conflict = issueId ? await readOpenContractFacilityConflict({ companyId, customerId, contractId, issueId }) : null

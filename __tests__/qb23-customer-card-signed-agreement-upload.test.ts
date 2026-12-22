@@ -51,6 +51,7 @@ const io = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customers/protectedIdentity', async original => ({ ...await original<object>(), protectedCustomerAccess: async () => 'none' }))
 vi.mock('next/cache', () => ({ revalidatePath: (path: string) => { io.revalidated.push(path) } }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined }))
 vi.mock('@/lib/admin/guards', () => ({
