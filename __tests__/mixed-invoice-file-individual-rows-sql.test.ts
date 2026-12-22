@@ -172,4 +172,46 @@ describe('an individual invoice in the mixed month file', () => {
     // Only consolidated invoices: no individual rows are needed.
     expect(await prepare([await groupInvoice()], [])).toMatchObject({ rowCount: 1 })
   })
+
+  it('is issued when the file is confirmed, and is free for a new file with the same deduction when the file is rejected', async () => {
+    for (const file of ['20261222340000_store_preliminary_reconciliation_pair.sql', '20261222640000_meter_value_billed_once.sql', '20261222890200_final_invoice_watch_and_invoice_deadline_tasks.sql', '20261222892000_estimated_consumption_invoicing.sql', '20261222965000_manual_invoice_lines.sql']) await db.exec(readMigration(file))
+    await db.exec(/CREATE TABLE public\.customer_withdrawal_settlements \([\s\S]*?\n\);/.exec(readMigration('20261222982000_withdrawal_after_supply_start.sql'))![0])
+    await db.exec(/create (?:or replace )?function gridex_billing_source\.withdrawal_case_of_contract_v1[\s\S]*?\$f\$;/i.exec(readMigration('20261222992000_customer_withdrawal_decision.sql'))![0])
+    for (const file of ['20261222980000_supply_contract_change.sql', '20261222995100_customer_refunds.sql', '20261222995200_credit_follows_customer_to_next_invoice.sql', '20261222995300_contract_without_metering_point_follows_site.sql', '20261222990100_facility_takeover_after_previous_customer.sql',
+      '20261222998400_invoices_after_facility_takeover.sql', '20261222998500_preliminary_invoice_reconciliation.sql', '20261222998600_invoice_file_delivery_issues_invoices.sql']) await db.exec(readMigration(file))
+    await db.exec(/INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;/i.exec(readMigration('20261001012305_ediel_customer_record_class_retention.sql'))![0])
+    await fixture(async () => {
+      await db.query(`insert into auth.users(id, email, email_confirmed_at) values ($1, 'personal@example.invalid', now()) on conflict (id) do update set email_confirmed_at = now()`, [actor])
+      await insert('public.user_profiles', { id: actor, user_status: 'active', ...stamps })
+    })
+    const own = id(0x14)
+    await fixture(() => insert('public.customer_contracts', { id: own, company_id: company, customer_id: customer, status: 'active', metadata: {}, ...stamps }))
+    await creditNote((await single({ sent: true, amount: 100, contractId: own })).invoice, 'mixed-key-3')
+    const target = await single({ contractId: own }), group = await groupInvoice(), selection = [target.selection, group]
+    await fixture(async () => { await db.query(`update public.customer_invoices set invoice_number='KR-900', billing_underlay_id=(select billing_underlay_id from public.invoice_export_items where id=$2) where id=$1`, [target.invoice, target.selection.itemId])
+      await db.query('update public.invoice_export_items set customer_contract_id=$2 where id=$1', [target.selection.itemId, own]) })
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' }), row = { ...target.row, invoice_number: 'KR-900', invoice_date: today, due_date: '2027-01-28' }
+    const deduction = await section(target.invoice, 500)
+    const download = (file: string) => fixture(async () => { await insert('public.invoice_export_file_transfers', { id: id(next += 1), company_id: company, file_id: file, transferred_by: actor, transferred_at: new Date().toISOString() }) })
+    const first = await prepare(selection, [{ ...row, ...deduction }])
+    const amounts = async () => (await allocated(target.invoice)).map(({ amount }) => amount), taken = await amounts()
+    await download(first.fileId)
+    const reject = (file: string) => service('public.gridex_reject_invoice_file_v1($1,$2,$3,$4)', [company, file, actor, 'Fel format i filen'])
+    const confirm = (file: string) => service('public.gridex_confirm_invoice_file_delivered_v1($1,$2,$3,$4)', [company, file, actor, today])
+    const state = async () => (await rows('select status, issued_at is not null as issued, due_date::text due, amount_to_pay_inc_vat::text pay from public.customer_invoices where id=$1', [target.invoice]))[0]
+    expect(await reject(first.fileId)).toMatchObject({ outcome: 'rejected', issuedCount: 0, releasedCount: 2 })
+    expect(await state()).toMatchObject({ status: 'draft', issued: false })
+    await expect(confirm(first.fileId)).rejects.toThrow('invoice_file_rejected')
+    // The deduction follows the invoice, once, into the new file.
+    expect(await section(target.invoice, 500)).toEqual(deduction)
+    const second = await prepare(selection, [{ ...row, ...deduction }])
+    expect(second.fileId).not.toBe(first.fileId)
+    expect(await amounts()).toEqual(taken)
+    await download(second.fileId)
+    expect(await confirm(second.fileId)).toMatchObject({ outcome: 'delivered', issuedCount: 1, replayed: false })
+    expect(await state()).toEqual({ status: 'sent', issued: true, due: '2027-01-28', pay: (deduction as { amount_to_pay_inc_vat: number }).amount_to_pay_inc_vat.toFixed(2) })
+    expect(await rows('select status from public.customer_invoices where id=$1', [group.invoiceId])).toEqual([{ status: 'issued' }])
+    expect(await confirm(second.fileId)).toMatchObject({ replayed: true })
+    await expect(reject(second.fileId)).rejects.toThrow('invoice_file_already_delivered')
+  })
 })
