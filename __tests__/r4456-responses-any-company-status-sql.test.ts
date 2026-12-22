@@ -40,7 +40,7 @@ describe('NY.53, NY.58, NY.68: operationen ediel.response.send', () => {
   it('är inte tillåten för ett raderat testbolag, en okänd status eller ett okänt bolag', async () => {
     await setStatus(db, CLIENT_A, 'deleted_test_only')
     expect(await decision('ediel.response.send')).toEqual({ allowed: false, reason_code: 'tenant_deleted_test_only' })
-    await db.exec('alter table companies drop constraint companies_status_check')
+    await db.exec('alter table companies drop constraint companies_canonical_status_check, drop constraint companies_status_check')
     await setStatus(db, CLIENT_A, 'nytt_läge')
     expect(await decision('ediel.response.send')).toEqual({ allowed: false, reason_code: 'tenant_status_unknown' })
     expect(await decision('ediel.response.send', uid(999))).toEqual({ allowed: false, reason_code: 'tenant_not_found' })
@@ -149,7 +149,7 @@ describe('NY.53, NY.58: personen prövas som förut', () => {
     expect(await run(gate, MEMBER, own)).toMatchObject({ code: '42501', message })
     await seed(db, `insert into user_permissions(user_id,company_id,permission_key,effect,status,is_active) select '${AUTOMATION}','${CLIENT_A}',key,'deny','active',true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key`)
     expect(await run(gate, AUTOMATION, own)).toMatchObject({ code: '42501', message })
-    await seed(db, `delete from user_permissions where user_id='${AUTOMATION}'; update user_profiles set user_status='suspended' where id='${AUTOMATION}'`)
+    await seed(db, `delete from user_permissions where user_id='${AUTOMATION}'; update user_profiles set user_status='locked_security' where id='${AUTOMATION}'`)
     expect(await run(gate, AUTOMATION, own)).toMatchObject({ code: '42501', message })
   })
   it.each(gates)('%s: en vanlig medlem i ett aktivt bolag släpps som förut', async (_name, gate, old) => {
@@ -196,6 +196,7 @@ describe('NY.53, NY.68: återtag av en avbruten sändning prövas per meddelande
   it('en påbörjad rad: svaret läggs i kö igen, affärerna ligger kvar och skymmer inte svaret', async () => {
     for (let n = 0; n < 26; n += 1) await stale(300 + n, await business(db, 200 + n, n % 2 ? 'Z03' : 'Z13'), false)
     await stale(400, await response(db, 101, 'APERAK', 100), false)
+    await seed(db, `update ediel_messages set rule_profile_version_id='${uid(77)}',rule_pack_checksum='prov' where direction='outbound'`)
     expect(Number(await value('select gridex_ediel_outbox_batches.recover_unstarted_v1($1) as value', [RUN]))).toBe(1)
     expect(await value(`select status as value from ediel_outbox where id='${uid(400)}'`)).toBe('queued')
     expect(Number(await value(`select count(*) as value from ediel_outbox where status='sending' and id<>'${uid(400)}'`))).toBe(26)

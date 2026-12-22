@@ -38,7 +38,7 @@ afterEach(() => vi.unstubAllEnvs())
 /** Samma läge i databasen som efter livscykelns övergång. */
 const setStatus = (company: string, status: string) => sql(`UPDATE public.companies SET status=${literal(status)},is_active=${status === 'active'} WHERE id=${literal(company)}`)
 /** Den tekniska personen måste vara super_admin och medlem. En vanlig medlem förlorar sina rättigheter när bolaget inte är aktivt. */
-const makeAutomation = (actor: string) => sql(`INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actor)},'super_admin',true) ON CONFLICT(user_id) DO UPDATE SET role='super_admin',is_active=true`)
+const makeAutomation = (actor: string) => sql(`INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actor)},'super_admin',true) ON CONFLICT(user_id) WHERE user_id IS NOT NULL DO UPDATE SET role='super_admin',is_active=true`)
 const randomRef = (length = 14) => randomUUID().replaceAll('-', '').slice(0, length)
 type Reply = { id: string; family: string; outcome: string | null; status: string; outboxId: string | null; outboxStatus: string | null }
 const replies = (company: string, source: string) => sql<Reply[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',m.id,'family',m.message_family,'outcome',m.ack_outcome,'status',m.status,'outboxId',o.id,'outboxStatus',o.status) ORDER BY m.message_family),'[]')

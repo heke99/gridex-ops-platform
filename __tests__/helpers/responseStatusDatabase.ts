@@ -31,7 +31,7 @@ export async function createResponseDatabase(before?: (db: PGlite) => Promise<un
 
 /** Samma ändring som livscykeln gör: bara ett aktivt bolag är is_active. */
 export const setStatus = (db: PGlite, company: string, status: string) =>
-  db.query(`update companies set status=$2::text,is_active=($2::text='active') where id=$1`, [company, status])
+  seed(db, `update companies set status='${status}',is_active=${status === 'active'} where id='${company}'`)
 
 type Input = { company?: string; environment?: 'production' | 'test'; owner?: string | null; custody?: string | false; status?: 'ready' | 'held'; sha?: string }
 const wire = (sender: string, receiver: string, ref: string, app: string, type: string, body: string[], test: boolean) =>
@@ -67,10 +67,11 @@ export type Response = (typeof RESPONSES)[number]
 /** Vilket original svaret hör till: PRODAT får APERAK, UTILTS får UTILTS-ERR, båda får CONTRL. */
 export const originalFor = (kind: Response) => (kind.startsWith('UTILTS') ? 'E66' : 'Z04') as 'Z04' | 'E66'
 
-/** Ett svar i kön på originalet med nummer `source`. */
+/** Ett svar i kön på originalet med nummer `source`. En CONTRL har samma applikationsreferens som originalet. */
 export async function response(db: PGlite, id: number, kind: Response, source: number, input: Input & { related?: string | null } = {}) {
   const company = input.company ?? CLIENT_A, environment = input.environment ?? 'production', own = EDIEL_ID[company], test = environment === 'test'
-  const app = kind.startsWith('UTILTS') ? UTILTS : PRODAT
+  const { rows } = await db.query<{ app: string }>('select application_reference as app from ediel_messages where id=$1', [uid(source)])
+  const app = kind.startsWith('UTILTS') ? UTILTS : kind === 'CONTRL' ? rows[0]?.app ?? PRODAT : PRODAT
   const raw = kind === 'CONTRL' ? wire(own, PARTNER, ref(id), app, 'CONTRL:2:2:UN', [`UCI+${ref(source)}+${PARTNER}:14+${own}:14+1`], test)
     : kind === 'APERAK' ? wire(own, PARTNER, ref(id), app, 'APERAK:D:96A:UN:E2SE6A', [`BGM++SVAR${id}+34`, `RFF+ACW:DOK${source}`, `NAD+FR+${own}`, `NAD+DO+${PARTNER}`, 'ERC+100'], test)
       : wire(own, PARTNER, ref(id), app, 'UTILTS:D:02B:UN:E5SE5A', [`BGM+ERR+SVAR${id}+9`, `NAD+MS+${own}`, `NAD+MR+${PARTNER}`, `IDE+24+SVARTX${id}`, `RFF+TN:TX${source}`, `RFF+E66:DOK${source}`], test)
