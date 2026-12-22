@@ -44,3 +44,29 @@ export async function forhamtaUtiltsBilateraltAvtal(message: Meddelande, klient:
   sparaUtiltsBilateraltAvtal(message, finns)
   return finns
 }
+
+/**
+ * SV.05. Produktkoderna i bolagets gällande S05-avtal med avsändaren.
+ * Koderna läses ur `terms.productCodes`. Avsändaren måste vara en enda känd aktör,
+ * och avtalet måste gälla när meddelandet kom. Annars finns inga avtalade koder.
+ */
+export async function avtaladeS05Produkter(message: Meddelande, klient: Klient = supabaseService): Promise<ReadonlySet<string>> {
+  const avsandare = String(message.sender_ediel_id ?? '').trim()
+  const tid = Date.parse(message.message_received_at ?? message.created_at ?? '')
+  if (!message.company_id || !message.environment || message.message_code !== 'S05' || !avsandare || !Number.isFinite(tid)) return new Set()
+  const galler = (rad: { valid_from: string | null; valid_to: string | null }) =>
+    (rad.valid_from === null || Date.parse(rad.valid_from) <= tid) && (rad.valid_to === null || tid < Date.parse(rad.valid_to))
+  const aktorer = await klient.from('platform_actor_identifiers').select('actor_id,valid_from,valid_to')
+    .in('identifier_type', ['EdielId', 'ediel_id', 'edielid']).eq('identifier_value', avsandare).eq('is_verified', true)
+  if (aktorer.error) throw aktorer.error
+  const ids = [...new Set(((aktorer.data ?? []) as { actor_id: string; valid_from: string | null; valid_to: string | null }[])
+    .filter(galler).map((rad) => rad.actor_id))]
+  if (ids.length !== 1) return new Set()
+  const avtal = await klient.from('tenant_bilateral_agreements').select('terms,valid_from,valid_to')
+    .eq('company_id', message.company_id).eq('environment', message.environment)
+    .eq('capability_code', utiltsBilateralKapabilitet('S05')).eq('is_enabled', true).eq('counterparty_actor_id', ids[0])
+  if (avtal.error) throw avtal.error
+  return new Set(((avtal.data ?? []) as { terms: { productCodes?: unknown } | null; valid_from: string | null; valid_to: string | null }[])
+    .filter(galler).flatMap((rad) => Array.isArray(rad.terms?.productCodes)
+      ? rad.terms.productCodes.filter((kod): kod is string => typeof kod === 'string') : []))
+}
