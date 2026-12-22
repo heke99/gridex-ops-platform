@@ -96,7 +96,8 @@ it('refuses an all-CDP claim that omits the actual certificate distribution poin
  const verify=(await import('@/lib/ediel/transport/exception/previousCrl')).verifyPreviousSignedCrlCryptography
  expect(await verify({scope,leafPem:leaf,authority,priorCrlSha256:[sha(cleanCrl)],cdpLocations:['https://synthetic.example.invalid/foreign.crl']})).toMatchObject({verified:false})
 })
-it('actual trust ingress permits expired CRL only inside the issued exact owner scope, then restores strict verification',async()=>{
+// r4456: SV.03, R26. The ordinary path now also accepts the previous list; the exception result carries no previousCrl flag.
+it('actual trust ingress uses the exception path only inside the issued exact owner scope, then restores ordinary verification',async()=>{
  const {verifyEdielCertificateTrust}=await import('@/lib/ediel/security/certificateTrust')
  const {readTransportExceptionAuthorization,withTransportExceptionCertificateScope}=await import('@/lib/ediel/transport/exception/source')
  const message={id:randomUUID(),company_id:scope.companyId,environment:'test',direction:'outbound',message_standard:'edifact',message_family:'PRODAT',
@@ -110,9 +111,10 @@ it('actual trust ingress permits expired CRL only inside the issued exact owner 
  const capability=await readTransportExceptionAuthorization({message,actorUserId,exceptionId})
  expect(capability.status).toBe('authorized');if(capability.status!=='authorized')throw Error('synthetic owner port held')
  const verify=()=>verifyEdielCertificateTrust({scope,leafPem:leaf,authority:a})
- expect(await verify()).toMatchObject({verified:false})
- expect(await withTransportExceptionCertificateScope(capability,verify)).toMatchObject({verified:true})
- expect(await verify()).toMatchObject({verified:false})
+ expect(await verify()).toMatchObject({verified:true,previousCrl:true})
+ const inside=await withTransportExceptionCertificateScope(capability,verify)
+ expect(inside).toMatchObject({verified:true});expect(inside).not.toHaveProperty('previousCrl')
+ expect(await verify()).toMatchObject({verified:true,previousCrl:true})
  expect(()=>withTransportExceptionCertificateScope(structuredClone(capability),verify)).toThrow(/capability_invalid/)
- expect(await withTransportExceptionCertificateScope(capability,()=>verifyEdielCertificateTrust({scope,leafPem:leaf,authority:{...a,registrationId:randomUUID()}}))).toMatchObject({verified:false})
+ expect(await withTransportExceptionCertificateScope(capability,()=>verifyEdielCertificateTrust({scope,leafPem:leaf,authority:{...a,registrationId:randomUUID()}}))).toEqual({verified:false,code:'certificate_trust_previous_crl_owner_changed'})
 })

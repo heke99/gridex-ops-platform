@@ -1,33 +1,29 @@
 // Fel-ID: A-CRL-HAMTNING, TR-09. Kopplar crlTransportDecision till sändvägen:
-// efter CRL-tidsgränsen (nextUpdate) stoppas krypterad sändning av
-// affärsmeddelanden med orsak och larm. Föreskrivna kvittenser stoppas aldrig
-// av CRL-grinden; de går vidare på sin avtalade TLS-route.
+// saknas en läsbar spärrlista stoppas krypterad sändning av affärsmeddelanden
+// med orsak och larm. SV.03, R26: efter tidsgränsen (nextUpdate) fortsätter
+// sändningen med den föregående listan, med en händelse på meddelandet.
+// Föreskrivna kvittenser stoppas aldrig av CRL-grinden; de går vidare på sin
+// avtalade TLS-route.
 import { createHash } from 'node:crypto'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveEdielCertificateTrustAuthority, type EdielCertificateTrustResult } from '@/lib/ediel/security/certificateTrust'
-import { crlSnapshotStopCode, crlTransportDecision, type CrlStopCode, type CrlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
+import { crlTransportDecision, type CrlStopCode, type CrlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
 import type { CrlInterval } from '@/lib/ediel/security/crl/crlFetch'
-import { parseCrl } from '@/lib/ediel/security/crl/derCrl'
+import { newestCrlPerIssuer, readCrlTimes } from '@/lib/ediel/security/crl/crlTimes'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const EDIEL_CRL_ENCRYPTED_SEND_STOPPED = 'EDIEL_CRL_ENCRYPTED_SEND_STOPPED'
 
-/** Intersect the validity periods of every required list for the receiver.
- * An absent, unreadable or disjoint set cannot establish current status. */
+/** The newest list of each CA decides: the latest start and the earliest time
+ * limit. The start may lie after the limit when one CA's list is the previous
+ * one. An absent or unreadable list cannot establish any status. */
 export function effectiveCrlTimeLimit(crls: unknown): CrlInterval | null {
-  if (!Array.isArray(crls) || crls.length < 1) return null
-  let start = -Infinity, end = Infinity
-  for (const pem of crls) {
-    if (typeof pem !== 'string') return null
-    try {
-      const { thisUpdate, nextUpdate } = parseCrl(Buffer.from(pem, 'latin1'))
-      if (!nextUpdate) return null
-      start = Math.max(start, thisUpdate.getTime())
-      end = Math.min(end, nextUpdate.getTime())
-    } catch { return null }
-  }
-  return start < end ? { thisUpdate: new Date(start), nextUpdate: new Date(end) } : null
+  const read = readCrlTimes(crls)
+  if (!read) return null
+  const lists = newestCrlPerIssuer(read)
+  return { thisUpdate: new Date(Math.max(...lists.map(list => list.thisUpdate.getTime()))),
+    nextUpdate: new Date(Math.min(...lists.map(list => list.nextUpdate.getTime()))) }
 }
 
 export type CrlSendGateMessage = {
@@ -46,7 +42,7 @@ export async function raiseCrlSendStoppedAlarm(input: { companyId: string; envir
   const checkedAt = Number.isFinite(input.now.getTime()) ? input.now.toISOString() : null
   const { error } = await call('gridex_raise_ediel_drift_alarm_v1', {
     p_company_id: input.companyId, p_environment: input.environment, p_alarm_kind: 'crl_send_stopped', p_alarm_key: `receiver:${input.receiverEdielId}`,
-    p_severity: 'critical', p_summary: 'Krypterad Ediel-sändning stoppad: spärrlistan (CRL) för mottagaren saknas eller är inte aktuell.',
+    p_severity: 'critical', p_summary: 'Krypterad Ediel-sändning stoppad: spärrlistan (CRL) för mottagaren saknas eller går inte att läsa.',
     p_details: { messageId: input.messageId, receiverEdielId: input.receiverEdielId, code: input.code, crlNextUpdate: input.nextUpdate,
       ...(checkedAt === null ? { checkedAt: null } : {}) },
     p_raised_at: checkedAt ?? new Date().toISOString(),
@@ -101,16 +97,31 @@ export async function assertCrlAllowsEncryptedSend(input: {
     await raiseCrlSendStoppedAlarm({ companyId, environment, messageId: message.id, receiverEdielId, code, nextUpdate, now }).catch(() => false)
     await createEdielMessageEvent({
       actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'error',
-      message: 'SMTP-skick stoppades: spärrlistan (CRL) för mottagaren saknas eller är inte aktuell. Krypterad sändning hålls tills en aktuell CRL har hämtats.',
+      message: 'SMTP-skick stoppades: spärrlistan (CRL) för mottagaren saknas eller går inte att läsa. Krypterad sändning hålls tills en läsbar CRL har hämtats.',
       payload: { block_reason: code, receiverEdielId, crlThisUpdate: limit?.thisUpdate.toISOString() ?? null,
         crlNextUpdate: nextUpdate, checkedAt: Number.isFinite(now.getTime()) ? now.toISOString() : null },
     }).catch(error => { console.warn('[ediel-transport] CRL-stoppets händelse kunde inte sparas', error) })
     throw new EdielExecutionFailure({ kind: 'security_quarantine', code: EDIEL_CRL_ENCRYPTED_SEND_STOPPED },
-      `Sändning stoppad: ${code}. Krypterad sändning hålls tills en aktuell CRL har hämtats.`)
+      `Sändning stoppad: ${code}. Krypterad sändning hålls tills en läsbar CRL har hämtats.`)
   }
   if (decision.action === 'hold') return stop(decision.code, now)
   const proofs = input.verifiedRecipients
   if (!proofs) return decision
+  // The lists this recipient's own chain uses; without that detail, every list.
+  const used = proofs.every(proof => proof?.crlTimes)
+    ? new Set(proofs.flatMap(proof => proof.crlTimes!.filter(list => list.usedForRecipient).map(list => list.sha256))) : null
+  let noted = false
+  const notePreviousCrl = async (at: Date) => {
+    const previous = newestCrlPerIssuer(readCrlTimes(authority?.crls) ?? []).filter(list => list.nextUpdate.getTime() <= at.getTime() && (!used || used.has(list.sha256)))
+    if (noted || !previous.length) return
+    noted = true
+    await createEdielMessageEvent({
+      actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
+      message: 'Krypterad sändning går vidare med föregående spärrlista (CRL). Ingen nyare lista finns. Mottagarens certifikat är giltigt och finns inte i listan.',
+      payload: { crlResult: 'previous_crl_used', receiverEdielId, certificateFingerprints: proofs.map(proof => proof.leafFingerprint), checkedAt: at.toISOString(),
+        previousCrls: previous.map(list => ({ sha256: list.sha256, thisUpdate: list.thisUpdate.toISOString(), nextUpdate: list.nextUpdate.toISOString() })) },
+    }).catch(error => { console.warn('[ediel-transport] Händelsen om föregående spärrlista kunde inte sparas', error) })
+  }
 
   // The final trust read must cover the exact edition and CRLs that verified
   // every leaf, including a rotation that left the mailbox unchanged.
@@ -128,10 +139,14 @@ export async function assertCrlAllowsEncryptedSend(input: {
   }
   const start = Date.parse(authority.validFrom), end = Date.parse(authority.validTo)
   if (!(start <= now.getTime() && now.getTime() < end)) trustChanged()
+  await notePreviousCrl(now)
   return { ...decision, assertStillCurrent: async () => {
+    const last = new Date()
+    const still = crlTransportDecision({ snapshot: limit, now: last, family, messageCode })
+    if (still.action === 'hold') return stop(still.code, last)
+    await notePreviousCrl(last)
+    // Read after the event was saved: this is the last check before the provider call.
     const at = new Date()
-    const code = crlSnapshotStopCode(limit, at)
-    if (code) return stop(code, at)
     if (!(start <= at.getTime() && at.getTime() < end)) trustChanged()
   } }
 }

@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
-import { crlIsCurrent, type CrlInterval, fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
+import { type CrlInterval, fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 export type CrlSource = { sourceId: string; url: string; caPems: string[] }
 export interface CrlSnapshotStore {
@@ -26,22 +26,18 @@ export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowe
   return { refreshed, failed }
 }
 
-export type CrlStopCode = 'crl_stale_encrypted_send_stopped' | 'crl_missing_encrypted_send_stopped'
-export type CrlTransportDecision = { action: 'encrypt' } | { action: 'tls_acknowledgement' } | { action: 'hold'; code: CrlStopCode }
+export type CrlStopCode = 'crl_missing_encrypted_send_stopped'
+export type CrlTransportDecision = { action: 'encrypt'; previousCrl?: true } | { action: 'tls_acknowledgement' } | { action: 'hold'; code: CrlStopCode }
 
-/** Missing proof of current validity holds the encrypted message. */
-export function crlSnapshotStopCode(snapshot: CrlInterval | null, now: Date): CrlStopCode | null {
-  if (snapshot && crlIsCurrent(snapshot, now)) return null
-  return snapshot && snapshot.nextUpdate?.getTime() <= now.getTime()
-    ? 'crl_stale_encrypted_send_stopped' : 'crl_missing_encrypted_send_stopped'
-}
 /** TR-09: prescribed responses (lib/ediel/prescribedResponse.ts) always go over
- * TLS. An encrypted business message needs a current CRL; after nextUpdate
- * (the time limit) encrypted sending stops. */
+ * TLS. SV.03, R26: an encrypted business message needs a CRL that has started. After
+ * nextUpdate it is the previous list, and sending goes on with it. Without a
+ * readable list, before thisUpdate or with an unknown clock the message is held. */
 export function crlTransportDecision(input: { snapshot: CrlInterval | null; now: Date; family: string; messageCode?: string | null }): CrlTransportDecision {
   if (isPrescribedEdielResponse({ message_family: input.family, message_code: input.messageCode })) return { action: 'tls_acknowledgement' }
-  const code = crlSnapshotStopCode(input.snapshot, input.now)
-  return code ? { action: 'hold', code } : { action: 'encrypt' }
+  const at = input.now.getTime()
+  if (!input.snapshot || !(input.snapshot.thisUpdate.getTime() <= at)) return { action: 'hold', code: 'crl_missing_encrypted_send_stopped' }
+  return at < input.snapshot.nextUpdate.getTime() ? { action: 'encrypt' } : { action: 'encrypt', previousCrl: true }
 }
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>

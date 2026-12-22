@@ -135,18 +135,18 @@ describe('refreshCrlSources and transport decision', () => {
     const r = await refreshCrlSources({ store: t.s, allowedHosts: allow, fetch: body(crlDer, 503), now: new Date() })
     expect(r).toEqual({ refreshed: 0, failed: 1 }); expect(t.saved).toHaveLength(0); expect(t.alarms).toEqual([{ code: 'crl_http_status' }])
   })
-  it('stops encrypted sending after the time limit but lets acknowledgements go over TLS (TR-09)', () => {
+  it('keeps encrypting with the previous list after the time limit and lets acknowledgements go over TLS (SV.03, R26, TR-09)', () => {
     const now = new Date('2026-12-08T12:00:00Z')
     const thisUpdate = new Date('2026-12-08T00:00:00Z')
     const fresh = { thisUpdate, nextUpdate: new Date('2026-12-09T00:00:00Z') }, expired = { thisUpdate, nextUpdate: new Date('2026-12-08T11:00:00Z') }
     expect(crlTransportDecision({ snapshot: fresh, now, family: 'PRODAT' })).toEqual({ action: 'encrypt' })
-    expect(crlTransportDecision({ snapshot: expired, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
+    expect(crlTransportDecision({ snapshot: expired, now, family: 'PRODAT' })).toEqual({ action: 'encrypt', previousCrl: true })
     expect(crlTransportDecision({ snapshot: null, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_missing_encrypted_send_stopped' })
     for (const family of ['CONTRL', 'APERAK', 'UTILTS_ERR'])
       expect(crlTransportDecision({ snapshot: expired, now, family })).toEqual({ action: 'tls_acknowledgement' })
     expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS', messageCode: 'ERR' })).toEqual({ action: 'tls_acknowledgement' })
-    expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS', messageCode: 'E66' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
-    expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS-ERR' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
+    expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS', messageCode: 'E66' })).toEqual({ action: 'encrypt', previousCrl: true })
+    expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS-ERR' })).toEqual({ action: 'encrypt', previousCrl: true })
   })
 })
 

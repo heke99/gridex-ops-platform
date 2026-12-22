@@ -184,7 +184,7 @@ async function crlSeed(crl=expiredCrl){
  return {...s,source,approval:{...s.approval,case:source.case,sourceDigest:sha(JSON.stringify(source))},cache}
 }
 const resolveCache=(s:Seed,certificateId:string)=>resolveOutboundRecipientCertificate({companyId:s.f.companyId,certificateId,receiverEdielId:s.m.receiver_ediel_id,
- environment:'test',certificateEnvironment:'test',messageFamily:'PRODAT',businessCode:'Z03',ownEdielId:s.m.sender_ediel_id})
+ environment:'test',certificateEnvironment:'test',messageFamily:'PRODAT',businessCode:'Z03',ownEdielId:s.m.sender_ediel_id,smtpTo:s.m.receiver_email})
 
 it('native completed empty X.500 source permits only its exact plaintext original over mandatory TLS and journals a separate alarm',async()=>{
  const s=await seed(),before=original(s),id=publish(s)
@@ -359,7 +359,8 @@ it('native all actual certificate CDPs failing permits the exact expired signed 
  expect(openssl(['crl','-in','previous.crl','-noout','-nextupdate'])).toMatch(/nextUpdate=/)
  const next=openssl(['crl','-in','previous.crl','-noout','-nextupdate']).trim().replace('nextUpdate=','')
  expect(Date.parse(next)).toBeLessThan(Date.now())
- await expect(resolveCache(s,s.cache.certificateId)).rejects.toMatchObject({message:expect.stringContaining('certificate_trust_pkix_or_fresh_authenticated_crl_failed')})
+ // SV.03, R26: the previous signed CRL is usable without the exception.
+ expect((await resolveCache(s,s.cache.certificateId)).trustEvidence).toMatchObject({verified:true,previousCrl:true})
  expect(effects(s)).toEqual(before)
  const id=publish(s,s.source,s.approval)
  expect(exactSourceCustody(s,id)).toBe(true)
@@ -385,7 +386,8 @@ it('native all actual certificate CDPs failing permits the exact expired signed 
  AND binding->'cdpLocations'=${literal(cdps)}::jsonb)) FROM gridex_transport_exception.operations WHERE message_id=${literal(s.m.id)}`)).toBe(true)
  originalUnchanged(s,wire);expect(ownerMembers()).toBe(0)
  // The issued capability is scoped to the real consumer, not a global switch.
- await expect(resolveCache(s,s.cache.certificateId)).rejects.toMatchObject({message:expect.stringContaining('certificate_trust_pkix_or_fresh_authenticated_crl_failed')})
+ // SV.03, R26: the previous signed CRL is usable without the exception.
+ expect((await resolveCache(s,s.cache.certificateId)).trustEvidence).toMatchObject({verified:true,previousCrl:true})
 },120000)
 
 it.each(['omitted_actual_cdp','corrupt_signature','revoked_recipient'] as const)('native previous-CRL reserve keeps %s held before operation, alarm or SMTP entry',async failure=>{
