@@ -1,3 +1,4 @@
+import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import CustomerName from '@/components/admin/CustomerName'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -6,7 +7,6 @@ import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import {
  bulkQueueReadySupplierSwitchesAction,
- queueSupplierSwitchOutboundAction,
 } from '@/app/admin/cis/actions'
 import { listAllSupplierSwitchRequests } from '@/lib/operations/db'
 import { listOutboundRequests } from '@/lib/cis/db'
@@ -209,12 +209,7 @@ export default async function ReadySwitchesPage() {
  ) : !canQueue ? (
  <span className="text-xs text-slate-600">Inte köad</span>
  ) : (
- <form action={queueSupplierSwitchOutboundAction}>
- <input type="hidden" name="request_id" value={request.id} />
- <button className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 ">
- Köa manuellt
- </button>
- </form>
+ <PrepareSwitchOutboundForm requestId={request.id} label="Köa manuellt" className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50" />
  )}
  </td>
  </tr>

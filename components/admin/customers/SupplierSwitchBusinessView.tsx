@@ -5,7 +5,7 @@ import type { CustomerSiteRow, GridOwnerRow } from '@/lib/masterdata/types'
 import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/operations/types'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import type { SwitchLifecycleStage } from '@/lib/operations/controlTower'
-import { queueSupplierSwitchOutboundAction } from '@/app/admin/cis/actions'
+import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import { finalizeSupplierSwitchExecutionAction, retryOutboundFromSwitchDetailAction, validateSupplierSwitchBeforeProcessingAction } from '@/app/admin/operations/actions'
 
 export const supplierSwitchBusinessProgress: Record<SwitchLifecycleStage, { label: string; description: string }> = {
@@ -159,7 +159,7 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
       {readiness && !readiness.isReady ? <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{readiness.issues.map(issue => <li key={issue.code}>{issue.title}</li>)}</ul> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {canManage && !closed && !cancellation ? <form action={validateSupplierSwitchBeforeProcessingAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Kontrollera uppgifter</button></form> : null}
-        {canQueue && readiness?.isReady && stage === 'queued_for_outbound' && !outboundRequest && !closed && !paused && !cancellation ? <form action={queueSupplierSwitchOutboundAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Förbered utskick</button></form> : null}
+        {canQueue && readiness?.isReady && stage === 'queued_for_outbound' && !outboundRequest && !closed && !paused && !cancellation ? <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick" className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" /> : null}
         {canActivate && stage === 'ready_to_execute' && !closed && !paused && !cancellation ? <form action={finalizeSupplierSwitchExecutionAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Slutför leverantörsbyte</button></form> : null}
       </div>
     </section>
