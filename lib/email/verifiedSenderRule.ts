@@ -46,13 +46,18 @@ export function normalizeEmailAudience(value: unknown): EmailAudience {
   return value === 'internal' ? 'internal' : 'customer'
 }
 
+/** Operational alarms to staff. Only gridex_queue_ops_alarm_mail_v1 queues them, and it takes staff addresses only. */
+const OPS_ALARM_EMAIL_TYPE = 'ops.alarm'
+
 /**
- * The audience stored on a queued outbox row (branding_snapshot.email_audience). Rows written
- * before the rule, or by a database function, carry no marker and are customer mail.
+ * The audience of a queued outbox row (branding_snapshot.email_audience). Rows written before the
+ * rule, or by a database function, carry no marker and are customer mail, except the staff alarm.
  */
-export function outboxRowAudience(brandingSnapshot: unknown): EmailAudience {
-  if (!brandingSnapshot || typeof brandingSnapshot !== 'object' || Array.isArray(brandingSnapshot)) return 'customer'
-  return normalizeEmailAudience((brandingSnapshot as Record<string, unknown>).email_audience)
+export function outboxRowAudience(brandingSnapshot: unknown, emailType?: string | null): EmailAudience {
+  const marker = brandingSnapshot && typeof brandingSnapshot === 'object' && !Array.isArray(brandingSnapshot)
+    ? (brandingSnapshot as Record<string, unknown>).email_audience : undefined
+  if (marker == null && emailType === OPS_ALARM_EMAIL_TYPE) return 'internal'
+  return normalizeEmailAudience(marker)
 }
 
 /** True for an outbox blocked_reason that marks a held customer mail (still waiting or past the cut-off). */

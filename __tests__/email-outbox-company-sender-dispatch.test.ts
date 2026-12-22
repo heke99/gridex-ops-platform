@@ -89,6 +89,15 @@ describe('utskick från kön kontrollerar avsändaren', () => {
     expect(io.sent).toEqual([])
   })
 
+  it('driftlarmet till personalen köas utan märkning av databasen och skickas ändå med plattformsavsändaren', async () => {
+    const alarm = (snapshot?: Row) => ({ ...outbox(B, 'Plattformen <noreply@plattform.example>', snapshot), email_type: 'ops.alarm' })
+    await sendTenantEmailOutboxRow(alarm() as never)
+    await sendTenantEmailOutboxRow({ ...alarm(), branding_snapshot: null } as never)
+    expect(io.sent).toHaveLength(2)
+    expect(isVerifiedSenderRequiredError(await rejection(sendTenantEmailOutboxRow(alarm({ email_audience: 'customer' }) as never)))).toBe(true)
+    expect(io.sent).toHaveLength(2)
+  })
+
   it('bolag A:s rad med bolag B:s adress når aldrig leverantören', async () => {
     await expect(sendTenantEmailOutboxRow(outbox(A, 'Kundtjänst B <kundtjanst@bolaget-b.se>') as never)).rejects.toThrow(/inte bolagets verifierade avsändare/)
     expect(io.sent).toEqual([])

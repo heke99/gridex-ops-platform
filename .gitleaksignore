@@ -1,0 +1,7 @@
+# Synthetic test values ('synthetic-…'), reviewed 2026-12-22. One exact commit, file, rule and line each.
+ccef721a44aec8d0688f40547224cf2884a73da2:__tests__/avt-087-091-094-website-application-route.test.ts:generic-api-key:67
+278d9ac7b847b3ed67bd56fef88b148b4164c821:__tests__/contract-signing-identity-dispute.test.ts:generic-api-key:49
+ee5d6e703449f65842146bec631816113d25267d:__tests__/contract-signing-evidence-secret.test.ts:generic-api-key:44
+fda1a7f2ca0b00ff16b67b69cd4e211d5bbca358:__tests__/partner-poa-validity-choice.test.ts:generic-api-key:84
+40f84cbc25bdcce1e2526bdcb4c252c112383676:__tests__/signature-evidence-helpers.test.ts:generic-api-key:15
+40f84cbc25bdcce1e2526bdcb4c252c112383676:__tests__/identity-confirm-evidence-secret.test.ts:generic-api-key:24

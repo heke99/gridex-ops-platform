@@ -683,7 +683,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
   // Owner decisions B (2026-12-19) and "Alla kundmejl" (2026-12-20): customer mail only from this
   // company's own still verified sender; the platform sender only for an explicit internal row.
   // A customer row without one throws VerifiedSenderRequiredError and is held by the caller.
-  await assertOutboxSenderAllowed(row.company_id, row.from_email!, { audience: outboxRowAudience(row.branding_snapshot) });
+  await assertOutboxSenderAllowed(row.company_id, row.from_email!, { audience: outboxRowAudience(row.branding_snapshot, row.email_type) });
 
   if (row.email_type === SIGNATURE_EMAIL_TYPE) await requireCurrentSignatureEmail(row);
   const customerResend = row.branding_snapshot?.customer_card_resend === true;
