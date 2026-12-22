@@ -35,7 +35,7 @@ export class AutomationConfigurationError extends Error {
   readonly errorClass = 'configuration_error' as const
   readonly retryable = false as const
   readonly requiredAdminAction = AUTOMATION_USER_REQUIRED_ADMIN_ACTION
-  readonly nextRequiredAction = AUTOMATION_USER_NEXT_REQUIRED_ACTION
+  readonly nextRequiredAction: string = AUTOMATION_USER_NEXT_REQUIRED_ACTION
 
   constructor(message?: string) {
     super(message ?? 'GRIDEX_AUTOMATION_USER_ID saknas för automatisk Ediel-åtgärd.')

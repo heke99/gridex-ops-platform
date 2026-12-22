@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
+import { requireAutomationAccountInCompany } from '@/lib/customer-operations/automationAccountInCompany'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 
@@ -55,8 +56,7 @@ async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expec
     || !await hasPermission(client, job.company_id, orderedBy, 'switching.write')) throw forbidden()
   let actorUserId = orderedBy
   if (!await hasPermission(client, job.company_id, orderedBy, 'communication.write')) {
-    actorUserId = resolveAutomationActorId()
-    if (!await hasPermission(client, job.company_id, actorUserId, 'switching.write')) throw forbidden()
+    actorUserId = await requireAutomationAccountInCompany(job.company_id)
   }
   await assertEdielTenantActor({ companyId: job.company_id, actorUserId, permission: 'communication.write' })
   if (expectedActor && actorUserId !== expectedActor) throw forbidden()
