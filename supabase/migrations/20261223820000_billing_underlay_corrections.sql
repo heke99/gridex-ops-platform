@@ -69,17 +69,13 @@ CREATE FUNCTION gridex_billing_source.underlay_coverage_v1(u public.billing_unde
 RETURNS TABLE(register_key text, periods tstzmultirange)
 LANGUAGE plpgsql SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
 DECLARE contributors jsonb:=coalesce(u.payload#>'{billingCalendar,contributors}',u.payload#>'{e73BillingScope,contributors}');
- expected bigint; found_rows bigint;
 BEGIN
  IF u.source_system='ediel_utilts' THEN
-  SELECT count(*),count(o.value->>'periodStart') INTO expected,found_rows
-  FROM gridex_billing_source.underlay_contributions_v1(u) o(value);
-  IF expected>0 AND expected=found_rows
-    AND (contributors IS NULL OR expected=jsonb_array_length(contributors)) THEN
-   RETURN QUERY SELECT o.value->>'key',range_agg(tstzrange((o.value->>'periodStart')::timestamptz,(o.value->>'periodEnd')::timestamptz,'[)'))
-    FROM gridex_billing_source.underlay_contributions_v1(u) o(value) GROUP BY 1;
-   RETURN;
-  END IF;
+  RETURN QUERY WITH o AS MATERIALIZED (SELECT x.value FROM gridex_billing_source.underlay_contributions_v1(u) x(value)),
+   complete AS (SELECT count(*)>0 AND count(*)=count(o.value->>'periodStart') AND (contributors IS NULL OR count(*)=jsonb_array_length(contributors)) AS ok FROM o)
+   SELECT o.value->>'key',range_agg(tstzrange((o.value->>'periodStart')::timestamptz,(o.value->>'periodEnd')::timestamptz,'[)'))
+   FROM o WHERE (SELECT ok FROM complete) GROUP BY 1;
+  IF FOUND THEN RETURN; END IF;
   IF jsonb_typeof(u.payload#>'{billingCalendar,observationPeriods}')='array' THEN
    RETURN QUERY SELECT 'unknown'::text,range_agg(tstzrange((p.value->>0)::timestamptz,(p.value->>1)::timestamptz,'[)'))
     FROM jsonb_array_elements(u.payload#>'{billingCalendar,observationPeriods}') p HAVING count(*)>0;
@@ -101,8 +97,17 @@ END $$;
 
 CREATE FUNCTION gridex_billing_source.underlay_time_v1(u public.billing_underlays) RETURNS tstzmultirange
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
- SELECT coalesce(range_agg(r.period),'{}'::tstzmultirange)
- FROM gridex_billing_source.underlay_coverage_v1(u) c CROSS JOIN LATERAL unnest(c.periods) r(period)
+ -- Månadsprojektionens egna perioder är låsta av kvittot och kräver ingen läsning av meddelandet.
+ SELECT CASE WHEN u.source_system='ediel_utilts' AND jsonb_typeof(u.payload#>'{billingCalendar,observationPeriods}')='array'
+  AND jsonb_array_length(u.payload#>'{billingCalendar,observationPeriods}')>0
+ THEN (SELECT range_agg(tstzrange((p.value->>0)::timestamptz,(p.value->>1)::timestamptz,'[)')) FROM jsonb_array_elements(u.payload#>'{billingCalendar,observationPeriods}') p)
+ -- Raderna i ett eget eller importerat underlag ligger alltid inom underlagets period.
+ WHEN u.source_system<>'ediel_utilts' THEN (SELECT coalesce(range_agg(tstzrange(
+   coalesce((u.payload->>'billing_period_start_instant')::timestamptz,lower(d.days)::timestamp AT TIME ZONE 'Europe/Stockholm'),
+   coalesce((u.payload->>'billing_period_end_instant')::timestamptz,upper(d.days)::timestamp AT TIME ZONE 'Europe/Stockholm'),'[)')),'{}'::tstzmultirange)
+  FROM (SELECT gridex_billing_source.underlay_days_v1(u) AS days) d WHERE d.days IS NOT NULL)
+ ELSE (SELECT coalesce(range_agg(r.period),'{}'::tstzmultirange)
+  FROM gridex_billing_source.underlay_coverage_v1(u) c CROSS JOIN LATERAL unnest(c.periods) r(period)) END
 $$;
 
 -- Varje register och varje stund i det gamla underlaget finns i det nya.
