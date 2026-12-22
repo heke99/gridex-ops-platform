@@ -33,6 +33,13 @@ function checkedInWebsiteOpenApi(): OpenApiDocument {
   ) as OpenApiDocument
 }
 
+const PRICE_PER_KWH = {
+  price_per_kwh_ore: 106.1,
+  price_per_kwh_includes_vat: false,
+  price_per_kwh_scope: 'energy_and_per_kwh_fees',
+  price_per_kwh_description: expect.stringMatching(/exklusive moms/),
+}
+
 function internalQuote() {
   return {
     quote_reference: 'quote_public_projection_1234567890',
@@ -188,7 +195,7 @@ describe('public website quote projection', () => {
     expect(projected.quote_reference).toBe('quote_public_projection_1234567890')
     expect(projected.offer_reference).toBe('offer_public_projection_1234567890')
     expect(projected).not.toHaveProperty('price_per_kwh_ore')
-    expect(projected.pricing).toEqual({ price_per_kwh_ore: 106.1 })
+    expect(projected.pricing).toEqual(PRICE_PER_KWH)
     expect(projected.market_reference).toMatchObject({
       reference_type: 'preview',
       price_ex_vat_sek_per_kwh: 0.8,
@@ -240,7 +247,7 @@ describe('public website quote projection', () => {
     expect(replay.request_id).toBe('9a634b1b-2b45-4fd3-82df-3eef1ccfa056')
     expect(replay.data.quote_reference).toBe('quote_public_projection_1234567890')
     expect(replay.data).not.toHaveProperty('price_per_kwh_ore')
-    expect(replay.data.pricing).toEqual({ price_per_kwh_ore: 106.1 })
+    expect(replay.data.pricing).toEqual(PRICE_PER_KWH)
     expect(() => assertPublicResponsePayload(replay)).not.toThrow()
   })
 
@@ -262,7 +269,7 @@ describe('public website quote projection', () => {
 
     expect(replay.request_id).toBe('2bd20af7-a2a1-4ef2-a148-32227db3ec6a')
     expect(replay.data).not.toHaveProperty('price_per_kwh_ore')
-    expect(replay.data.pricing).toEqual({ price_per_kwh_ore: 106.1 })
+    expect(replay.data.pricing).toEqual(PRICE_PER_KWH)
     expect(replay.data.market_reference).toMatchObject({
       price_sek_per_kwh: 1,
       price_ore_per_kwh: 100,

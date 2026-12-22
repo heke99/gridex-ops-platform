@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
 import { missingFrozenFees } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
@@ -154,6 +155,19 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
   const frozenPriceComponents = quoteIsSelectionSnapshot
     ? input.websiteQuote!.resolved_price_components
     : exactCatalogPriceComponents ?? compatibilitySnapshot.priceComponents;
+  // AVT-013: also a quote made before the rule changed is stopped here.
+  if (hasOutdatedMarkupRule({
+    contractType: selected.contractType,
+    snapshot: { base_components: frozenBaseComponents, price_components: frozenPriceComponents },
+  })) {
+    throw new WebsiteApplicationError({
+      message: "Avtalet kan inte tecknas just nu. Elbolaget behöver publicera en ny version av erbjudandet.",
+      status: 409,
+      code: "offer_republish_required",
+      field: "offer_reference",
+      stage: "contract_create",
+    });
+  }
   // AVT-009: the customer must not accept a price without the offer's fees.
   const missingFees = selected.energyDirection === "production" ? [] : missingFrozenFees({
     contract: {

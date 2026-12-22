@@ -104,6 +104,10 @@ For every non-fixed model, checkout market data is **indicative preview/audit ev
 
 Use `display_components` and the component visibility metadata for presentation. Use the authoritative quote totals and complete calculation data for acceptance, reconciliation and later audit.
 
+`pricing.price_per_kwh_ore` in a quote always excludes VAT (`pricing.price_per_kwh_includes_vat: false`). `pricing.price_per_kwh_scope` states what it contains and `pricing.price_per_kwh_description` says the same in Swedish: `fixed_energy_price` and `fixed_share_energy_price` are the energy price only, without markup and fees; `production_compensation` is the compensation before deductions; `energy_and_per_kwh_fees` includes markup, fees and discounts per kWh but no amounts in kronor; `estimated_monthly_total` is the whole month divided by the consumption. Show consumers a price including VAT, for example `estimate.monthly_inc_vat`.
+
+A quote for several sites (`site_count` above 1) counts monthly fees, one-time fees and discounts in kronor once per site. A customer application creates one contract for one site: create one quote with `site_count` 1 and submit one application per site, otherwise the application is refused with `422 one_application_per_site_required`. A quote or application for an offer that the supplier must publish again is refused with `409 offer_republish_required`.
+
 `vat_rate` is a decimal fraction: `0.25` means 25%. `vat_rate_percent`, when present, is the corresponding percentage (`25`). Newly authored standard consumption prices use 25% VAT. Explicit production or exempt treatment and frozen historical prices retain their recorded rate; do not replace an accepted rate with a current default.
 
 `valid_until` remains in V1-compatible quote payloads as compatibility and immutable audit metadata. Gridex does not expire a customer-visible website quote merely because wall-clock time passes. Explicit revocation, integrity mismatch or a commercially unavailable or withdrawn offer can still block submission.

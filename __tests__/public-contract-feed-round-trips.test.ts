@@ -304,6 +304,19 @@ describe('website contract feed offer load', () => {
     ])
   })
 
+  it('leaves out a mix with the older markup rule instead of failing the whole feed', async () => {
+    const mix = offerRow()
+    Object.assign(mix, { contract_type: 'mixed' })
+    Object.assign(mix.canonical_pricing_snapshot, {
+      base_components: [{ source_type: 'spot', weight_percent: 40 }, { source_type: 'fixed', weight_percent: 60 }],
+      price_components: [...mix.canonical_pricing_snapshot.price_components, { component_code: 'spot_markup', amount: 5, unit: 'ore_per_kwh', calculation_type: 'per_kwh', metadata: {} }],
+    })
+    io.rows.canonical_visible_public_contracts_v = () => ({ data: [mix], error: null })
+    const outcome = await settle(listPublicContractOffers({ client }))
+    expect(outcome.error).toBeUndefined()
+    expect(outcome.value).toEqual([])
+  })
+
   it('surfaces a dependent read failure once the feed is canonically consistent', async () => {
     const failure = { code: '57014', message: 'canceling statement' }
     io.rows.contract_publication_readiness_v = () => ({ data: null, error: failure })

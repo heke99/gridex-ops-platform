@@ -172,7 +172,7 @@ describe('POST /api/v1/website/quote', () => {
     const discount = body.data.lines.find((line: Row) => line.component_code === 'campaign_discount')
     expect(discount.discount_period).toEqual({
       duration_months: 6, starts_on_mode: 'contract_start', campaign_name: 'Vinter', campaign_code: 'VINTER26',
-      text: 'i 6 månader räknat från den månad leveransen startar, därefter ordinarie pris',
+      text: 'i 6 månader räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt',
     })
     expect(body.data.lines.find((line: Row) => line.component_code === 'monthly_fee').discount_period).toBeUndefined()
     expect(JSON.stringify(body.data.lines)).not.toMatch(/invoice_fee|fakturaavgift/i)

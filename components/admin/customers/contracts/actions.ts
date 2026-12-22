@@ -1,5 +1,6 @@
 'use server'
 
+import { offerHasOutdatedMarkupRule, OUTDATED_MARKUP_RULE_MESSAGE } from '@/lib/pricing/markupBasis'
 import { assertFrozenFeesComplete } from '@/lib/pricing/frozenFeeCompleteness'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
@@ -447,6 +448,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   const offer = await getContractOfferById(contractOfferId, companyId)
   if (!offer || !offer.is_active || offer.status !== 'active') {
     throw new Error('Avtalsmallen är inte aktiv eller tillhör inte valt bolag.')
+  }
+  if (offerHasOutdatedMarkupRule(offer)) {
+    return { status: 'invalid' as const, message: OUTDATED_MARKUP_RULE_MESSAGE, field: 'contract_offer_id' }
   }
 
   const { choice: signingChoice, file: signedAgreementFile } = parseCreateSigningChoice(formData, 'pending_signature')

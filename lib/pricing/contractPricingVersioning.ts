@@ -366,8 +366,8 @@ export function discountPeriodText(input: {
     mode === "contract_start" || !explicitStart ? deliveryStart : explicitStart;
   if (!start) {
     return mode === "calendar_month"
-      ? `${length} från första hela kalendermånaden efter leveransstart, därefter ordinarie pris`
-      : `${length} räknat från den månad leveransen startar, därefter ordinarie pris`;
+      ? `${length} från första hela kalendermånaden efter leveransstart, därefter gäller avtalets pris utan rabatt`
+      : `${length} räknat från den månad leveransen startar, därefter gäller avtalets pris utan rabatt`;
   }
   const year = Number(start.slice(0, 4));
   const month = Number(start.slice(5, 7)) - 1;
@@ -378,7 +378,7 @@ export function discountPeriodText(input: {
   const lastDay = new Date(
     Date.UTC(Math.floor(lastMonth / 12), (lastMonth % 12) + 1, 0),
   );
-  return `${length} till och med ${SWEDISH_DATE.format(lastDay)}, därefter ordinarie pris`;
+  return `${length} till och med ${SWEDISH_DATE.format(lastDay)}, därefter gäller avtalets pris utan rabatt`;
 }
 
 function booleanFlag(value: unknown, fallback: boolean): boolean {

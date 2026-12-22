@@ -2,6 +2,7 @@ import { firstYearEstimate } from "@/lib/pricing/annualEstimate";
 import { assertFrozenFeesComplete, FrozenFeesMissingError } from "@/lib/pricing/frozenFeeCompleteness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
+import { hasOutdatedMarkupRule } from "@/lib/pricing/markupBasis";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
@@ -604,6 +605,16 @@ export async function calculateOfferQuote(input: {
     pricingSnapshot,
   };
 
+  // AVT-013: the offer must be published again before it can be sold.
+  if (hasOutdatedMarkupRule({ contractType: offer.contract_type, snapshot: pricingSnapshot })) {
+    throw new OfferQuoteError(
+      "Avtalet kan inte väljas just nu. Elbolaget behöver publicera en ny version av erbjudandet.",
+      "offer_republish_required",
+      409,
+      "offer_reference",
+    );
+  }
+
   let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
   try {
     // AVT-009: the published offer's own fees must be in the price it is sold at.
@@ -748,6 +759,9 @@ export async function calculateOfferQuote(input: {
   const assumptions = [
     "Årsförbrukningen fördelas jämnt över 12 månader i förhandskalkylen.",
     "Årskostnaden avser det första avtalsåret: engångsavgifter räknas en gång och tidsbegränsade rabatter bara de månader de gäller.",
+    ...(siteCount > 1
+      ? [`Priset avser ${siteCount} anläggningar med ett avtal var: månadsavgift, engångsavgifter och rabatter i kronor räknas en gång per anläggning.`]
+      : []),
     ...priceAssumptions,
     "Slutlig faktura använder verkliga mätvärden och prisperiodens låsta underlag.",
   ];

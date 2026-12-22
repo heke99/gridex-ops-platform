@@ -1,4 +1,10 @@
-import { markupBasisMetadata, markupRowName } from "@/lib/pricing/markupBasis";
+import {
+  offerHasOutdatedMarkupRule,
+  markupBasisMetadata,
+  markupRowName,
+  OUTDATED_MARKUP_RULE_CODE,
+  OUTDATED_MARKUP_RULE_MESSAGE,
+} from "@/lib/pricing/markupBasis";
 import { priceNumber } from "@/lib/pricing/priceNumber";
 import { contractCalendarDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
@@ -161,7 +167,7 @@ export function mapCanonicalContractOfferRow(
   ] as const;
   for (const field of mandatoryStrings) requiredString(row, field);
 
-  return {
+  return withoutOutdatedMarkupSale({
     ...(row as ContractOfferRow),
     id: requiredString(row, "id"),
     contract_offer_id: requiredString(row, "contract_offer_id"),
@@ -211,6 +217,26 @@ export function mapCanonicalContractOfferRow(
     internal_readiness: requiredReadiness(row, "internal_readiness"),
     website_readiness: requiredReadiness(row, "website_readiness"),
     api_readiness: requiredReadiness(row, "api_readiness"),
+  });
+}
+
+/** AVT-013: an offer with the older mix markup rule is shown but not sellable. */
+function withoutOutdatedMarkupSale(offer: ContractOfferRow): ContractOfferRow {
+  if (!offerHasOutdatedMarkupRule(offer)) return offer;
+  const blocker = { code: OUTDATED_MARKUP_RULE_CODE, message: OUTDATED_MARKUP_RULE_MESSAGE };
+  const blocked = (readiness: ContractOfferRow["internal_readiness"]) => ({
+    ready: false,
+    blockers: [...readiness.blockers, blocker],
+  });
+  return {
+    ...offer,
+    currently_sellable: false,
+    internally_sellable_now: false,
+    website_available_now: false,
+    api_available_now: false,
+    internal_readiness: blocked(offer.internal_readiness),
+    website_readiness: blocked(offer.website_readiness),
+    api_readiness: blocked(offer.api_readiness),
   };
 }
 
@@ -791,7 +817,10 @@ export async function listContractOffers(
   const { data, error } = await query;
   if (error) throw error;
 
-  return (data ?? []).map(mapCanonicalContractOfferRow);
+  const offers = (data ?? []).map(mapCanonicalContractOfferRow);
+  return options.activeOnly
+    ? offers.filter((offer) => offer.currently_sellable)
+    : offers;
 }
 
 export async function getContractOfferById(
