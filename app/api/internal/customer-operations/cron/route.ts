@@ -17,6 +17,7 @@ import { processPendingExactAddressResolutions } from '@/lib/energy/pendingExact
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessExpectationSweep'
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
+import { openWithdrawnSupplyEndReviews, recheckHeldSupplierSwitches } from '@/lib/customer-operations/heldSwitchRecheck'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 import { linkMissingContractMeteringPoints } from '@/lib/customer-contracts/contractMeteringPoint'
@@ -128,6 +129,13 @@ async function run(request: NextRequest) {
   const contractConfirmations = await step('contractConfirmations', () => processPendingContractConfirmations(
     Math.min(requestedLimit, 50),
   ))
+  // Switches on hold continue by themselves when the reason is gone. Runs before
+  // the job worker, so a released switch is sent in the same run.
+  const heldSwitchRecheck = await step('heldSwitchRecheck', () => recheckHeldSupplierSwitches({
+    limit: Math.min(requestedLimit, 20), actorUserId,
+  }))
+  // The grid owner withdrew the previous customer's end after the new start was confirmed.
+  const withdrawnSupplyEnds = await step('withdrawnSupplyEnds', () => openWithdrawnSupplyEndReviews())
   const customerOperations = await step('customerOperations', () => processCustomerOperationJobs({
     workerId: `customer-operations-cron:${new Date().toISOString()}`,
     limit: requestedLimit,
@@ -222,6 +230,8 @@ async function run(request: NextRequest) {
     legacyFacilityRequestReconciliation,
     customerApplicationReconciliation,
     contractConfirmations,
+    heldSwitchRecheck,
+    withdrawnSupplyEnds,
     customerOperations,
     z01ResponseSla,
     inboundAckSla,

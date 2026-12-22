@@ -14,6 +14,8 @@ import { readConfirmedMarketStarts } from '@/lib/operations/readyBulkCandidates'
 import { readWritableSwitchCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
 import { readSwitchActivationCompanyIds } from '@/lib/operations/switchActivationAuthority'
 import { canEditManualSwitchStatus, canRetrySwitchOutboundStatus, manualSwitchStatusOptions } from '@/lib/operations/manualSwitchStatus'
+import SwitchHoldNotice from '@/components/admin/customers/SwitchHoldNotice'
+import { staffHoldRelease } from '@/lib/operations/releaseStaffHold'
 import { getVerifiedSupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
 import { listMeteringPointsBySiteIds, listGridOwners } from '@/lib/masterdata/db'
 import {
@@ -372,6 +374,10 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])
    && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)
 
+ const holdNotice = <SwitchHoldNotice request={request} release={await staffHoldRelease(supabase, request)}
+   canManage={(tenantScope.isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE))
+     && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])} />
+
  if (edielMessagesQuery?.error) throw edielMessagesQuery.error
  const edielMessages = (edielMessagesQuery?.data as EdielMessageRow[] | null) ?? []
  const retrySelection = canUpdateManualStatus
@@ -407,6 +413,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
        paused_at: request.paused_at,
        lifecycle_blocked: request.lifecycle_blocked,
      }}
+     holdNotice={holdNotice}
      site={site}
      customerHref={customerHref}
      gridOwner={gridOwner}
@@ -619,7 +626,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {request.failure_reason}
  </div>
  ) : null}
- {request.pause_reason ? (
+ {request.lifecycle_blocked ? <div className="mt-5">{holdNotice}</div> : request.pause_reason ? (
  <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
  <strong>Pausorsak</strong> {request.pause_reason}
  </div>

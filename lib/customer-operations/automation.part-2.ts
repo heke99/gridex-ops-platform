@@ -1,4 +1,5 @@
 // Extracted from automation.ts; keep public imports on the facade module.
+import { isSendWindowNotOpen } from '@/lib/operations/switchHoldCodes'
 import { resolveSupplyStartType } from '@/lib/operations/supplyStartType'
 import { randomUUID } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
@@ -924,7 +925,7 @@ export function classifySupplierSwitchDispatch(started: {
 
   const scheduleWindowOnly =
     blockers.length > 0 &&
-    blockers.every((entry) => entry.code === 'supplier_switch_send_window_not_open')
+    blockers.every((entry) => isSendWindowNotOpen(entry.code))
 
   return {
     blockers,

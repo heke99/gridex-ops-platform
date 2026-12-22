@@ -25,6 +25,7 @@ import {
   updateSupplierSwitchRequestStatus,
   updateSupplierSwitchValidationSnapshot,
 } from '@/lib/operations/db'
+import { releaseStaffHold } from '@/lib/operations/releaseStaffHold'
 import { getSupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
 import { readCompleteBulkReadySelection } from '@/lib/operations/readyBulkCandidates'
 import { readSwitchActivationCompanyIds } from '@/lib/operations/switchActivationAuthority'
@@ -265,6 +266,33 @@ export async function updateSupplierSwitchStatusFromAdminAction(
   revalidatePath('/admin/operations/switches')
   revalidatePath(`/admin/operations/switches/${saved.id}`)
   revalidatePath(`/admin/customers/${saved.customer_id}`)
+}
+
+/** Staff release a hold set by a customer case that is now finished. */
+export async function releaseSwitchHoldAction(formData: FormData): Promise<void> {
+  await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  const actor = await getActor()
+  const supabase = await createSupabaseServerClient()
+  const current = await getSupplierSwitchRequestById(supabase, formValue(formData, 'request_id') ?? '')
+  if (!current?.company_id) throw new Error('Leverantörsbytet kunde inte hittas. Ladda om sidan och försök igen.')
+  if (current.updated_at !== formValue(formData, 'expected_updated_at')) throw new Error('Ladda om ärendet och kontrollera aktuell status innan du sparar.')
+
+  const { sent } = await releaseStaffHold(supabase, { request: current, actorUserId: actor.id })
+  await insertAuditLog({
+    actorUserId: actor.id, companyId: current.company_id, entityType: 'supplier_switch_request', entityId: current.id,
+    action: 'supplier_switch_hold_released', oldValues: current,
+    metadata: { customerId: current.customer_id, siteId: current.site_id, customerCaseId: current.lifecycle_block_id ?? null, sent },
+  })
+  if (!sent) {
+    // Everything else is evaluated before it is sent. If that fails now, the scheduled recheck does it.
+    const { reconcileSupplierSwitchAfterCustomerDataChange } = await import('@/lib/customer-operations/supplierSwitchOrchestration')
+    await reconcileSupplierSwitchAfterCustomerDataChange({
+      companyId: current.company_id, customerId: current.customer_id, siteId: current.site_id, actorUserId: actor.id, source: 'staff_released_hold',
+    }).catch((error) => console.error('[operations] recheck after released hold failed', { switchRequestId: current.id, error }))
+  }
+  revalidatePath('/admin/operations/switches')
+  revalidatePath(`/admin/operations/switches/${current.id}`)
+  revalidatePath(`/admin/customers/${current.customer_id}`)
 }
 
 export async function validateSupplierSwitchBeforeProcessingAction(

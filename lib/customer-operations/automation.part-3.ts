@@ -163,20 +163,34 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   }
 
   let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
-  if (existing?.lifecycle_block_source === FACILITY_WAITING_CODE && !existing.submitted_at) {
-    // Held when the other customer's end changed. Tried again now that the facility is given.
-    const { ensureSupplierSwitchRequestForReadySite } = await import('@/lib/customer-operations/supplierSwitchOrchestration')
-    const released = await ensureSupplierSwitchRequestForReadySite({
-      companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, source: 'customer_operation_job',
-      context: { contractId: payloadContractId(job.payload) },
-    } as Parameters<typeof ensureSupplierSwitchRequestForReadySite>[0])
-    const held = released.blockers.find((item) => item.code === FACILITY_WAITING_CODE)
-    if (held) {
-      return { status: 'queued', resetAttempts: true, runAfter: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(), result: {
-        reason_code: held.code, reason: held.message, blockers: [held], supplier_switch_request_id: existing.id,
-      } }
+  if (existing?.lifecycle_blocked && !existing.submitted_at) {
+    // The reason for the hold is evaluated again before the request is used.
+    const { ensureSupplierSwitchRequestForReadySite, isAutomaticSwitchHold } = await import('@/lib/customer-operations/supplierSwitchOrchestration')
+    if (isAutomaticSwitchHold(existing)) {
+      const released = await ensureSupplierSwitchRequestForReadySite({
+        companyId: job.company_id, customerId: job.customer_id, siteId, actorUserId, operationId, source: 'customer_operation_job',
+        context: { contractId: payloadContractId(job.payload) },
+      } as Parameters<typeof ensureSupplierSwitchRequestForReadySite>[0])
+      const held = released.blockers.find((item) => item.code === FACILITY_WAITING_CODE) ?? released.blockers[0]
+      if (held) {
+        const result = { reason_code: held.code, reason: held.message, blockers: released.blockers, supplier_switch_request_id: existing.id }
+        if (held.code === FACILITY_WAITING_CODE) {
+          return { status: 'queued', resetAttempts: true, runAfter: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(), result }
+        }
+        await emitCustomerOperationEvent({
+          companyId: job.company_id, customerId: job.customer_id, actorUserId,
+          eventType: 'supplier_switch.blocked', title: 'Leverantörsbyte kan inte skickas ännu',
+          message: released.blockers.map((item) => item.message).join(', '),
+          customerSiteId: siteId, meteringPointId: candidate.id, customerOperationJobId: job.id, operationId,
+          status: 'needs_review', severity: 'warning', actionRequired: true,
+          actionUrl: `/admin/customers/${job.customer_id}?tab=supplier-switch`,
+          payload: { supplier_switch_request_id: existing.id, blockers: released.blockers, operation_id: operationId },
+          idempotencyKey: `supplier-switch-dispatch-blocked:${job.id}:${held.code}`,
+        })
+        return { status: 'needs_review', result }
+      }
+      existing = released.request ?? existing
     }
-    existing = released.request ?? existing
   }
   const jobPayload = record(job.payload)
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? siteRequestedStartDate(site)
