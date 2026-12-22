@@ -5,6 +5,7 @@ import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceD
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { parseProdatMessage, parsedProdatObjects } from '@/lib/ediel/prodat/parser'
 import { prodatRegisterFieldValue } from '@/lib/ediel/prodat/prodatRegisterFields'
+import { prodatRegisterFaultLines } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { validateProdatRegisterPayload } from '@/lib/ediel/rulebook/prodatRegisterPolicy'
 import { prodatDateState, prodatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 import { prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
@@ -158,7 +159,8 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
   const source = parseProdatMessage(message)
   const allObjects = parsedProdatObjects(source)
   const objects = object ? allObjects.filter(row => row.meteringPointId === object.meteringPointId && row.identityAgency === object.identityAgency) : allObjects
-  if (object && (objects.length !== 1 || !objects[0].validRegisterChain || !message.raw_payload?.trim())) {
+  if (object && (objects.length !== 1 || !objects[0].validRegisterChain || !message.raw_payload?.trim()
+    || prodatRegisterFaultLines(message.raw_payload).has(objects[0].registers[0].sourceOrder))) {
     throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
   }
   const selectedLine = object ? objects[0].registers[0] : source.lineItems[0]

@@ -1,3 +1,4 @@
+// r4456: GR.06, GR.20, R5.22
 // Native prospective catalog component only. Both whole Z02 contracts remain
 // unapproved until own Z01, public ingress, atomic effects, ACK and replay run.
 // No finite registry/SQL port and no admission, snapshot or accepted fact seed.
@@ -5,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveSupplierDataBirthProfile } from '@/lib/inbound-mail/supplierDataBirthProfile'
 import { supabaseService } from '@/lib/supabase/service'
 import { raw, line, characteristic, type Parts } from '../__tests__/fixtures/prodat-register'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
@@ -516,32 +518,6 @@ async function physicalReplies(f: Fixture, original: Original, received: Receive
     expect(frozen(ack.id)).toEqual(bytes)
   }
   return acks
-}
-async function physicalMissingAddressAck(f: Fixture, original: Original, id: string, rawPayload: string) {
-  const acks = await listBusinessAckMessagesForSource({ companyId: f.companyId, sourceMessageId: id,
-    actorUserId: f.actorUserId, environment: 'test', ackFamily: 'APERAK' })
-  expect(acks).toHaveLength(1)
-  const ack = acks[0]
-  expect(ack).toMatchObject({ company_id: f.companyId, environment: 'test', direction: 'outbound', message_family: 'APERAK',
-    related_message_id: id, ack_outcome: 'negative', immutable_payload_hash: hash(ack.raw_payload!) })
-  expect(ack.raw_payload).toBeTruthy()
-  const bytes = frozen(ack.id), source = tokenizeEdifact(rawPayload), wire = tokenizeEdifact(ack.raw_payload!)
-  const parties = originalAckPartyIdentities({ rawPayload, expectedFamily: 'PRODAT' })
-  const sourceEnvelope = EdifactEnvelopeCodec.decode(rawPayload), envelope = EdifactEnvelopeCodec.decode(ack.raw_payload!)
-  expect(envelope.sender).toBe(sourceEnvelope.receiver); expect(envelope.receiver).toBe(sourceEnvelope.sender)
-  expect(envelope.environment).toBe('test'); expect(envelope.applicationReference).toBe('23-DDQ-PRODAT')
-  const own = (tag: string, qualifier?: string) => wire.segments.filter(s => s.tag === tag && (!qualifier || segmentComposite(s, 1, wire.una)[0] === qualifier))
-  for (const [role, tuple] of [['FR', parties.legalReceiver.identityComponents], ['DO', parties.legalSender.identityComponents]] as const) {
-    expect(own('NAD', role)).toHaveLength(1); expect(segmentComposite(own('NAD', role)[0], 2, wire.una)).toEqual(tuple)
-  }
-  const bgm = source.segments.filter(s => s.tag === 'BGM'); expect(bgm).toHaveLength(1)
-  for (const [qualifier, value] of [['ACW', segmentComposite(bgm[0], 2, source.una)[0]], ['Z07', f.external], ['LI', original.wire.lineReference]]) {
-    expect(own('RFF', qualifier)).toHaveLength(1); expect(segmentComposite(own('RFF', qualifier)[0], 1, wire.una)).toEqual([qualifier, value])
-  }
-  expect(own('ERC').map(s => segmentComposite(s, 1, wire.una))).toEqual([['41','','260']])
-  expect(own('FTX', 'AAO')).toHaveLength(1)
-  expect(segmentComposite(own('FTX', 'AAO')[0], 3, wire.una)).toEqual(['229','','260'])
-  expect(frozen(ack.id)).toEqual(bytes)
 }
 /** Independent tokenizer and original-text observer: only BGM4343/field313 changes.
  * One captured reply tuple keeps original/correlation/clock/transport bytes identical. */
@@ -1196,7 +1172,8 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     expect(issues.some(i => i.prodatDiagnostic?.kind === 'field' && i.prodatDiagnostic.fieldNumber === '313')).toBe(false)
   })
 
-  it.each([...required.filter(field => field !== '313'), '229', 'END_USER_GROUP', 'INSTALLATION_GROUP'] as const)(
+  // GR.06 and GR.20: 229 and 316 never refuse a received Z02. Their accepted path is the next test.
+  it.each([...required.filter(field => field !== '313' && field !== '316'), 'END_USER_GROUP', 'INSTALLATION_GROUP'] as const)(
     'actual physical omission %s cannot replace verified customer/site/point, permission or supply facts', async field => {
       const { f, original } = await sent(variant), references = { ...refs(), documentReference: `Z02-${randomUUID().slice(0, 8)}`, documentMinute: prodatNowDate203(), createdAt: new Date() }
       const complete = reply(f, original, {}, [], references), negative = reply(f, original, {}, [field], references)
@@ -1212,44 +1189,10 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       const tokens = tokenizeEdifact(rawPayload)
       const target = field === 'END_USER_GROUP' ? '227' : field === 'INSTALLATION_GROUP' ? '233' : field
       const kind = invalidCompound.has(field) ? 'invalid' : 'missing'
-      if (field !== '229') {
-        const issues = validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, rawPayload,
-          rawSegments: tokens.segments.map(s => s.raw), una: tokens.una })
-        expect(issues.some(i => i.blocking && i.prodatDiagnostic?.kind === 'field'
-          && i.prodatDiagnostic.fieldNumber === target && i.prodatDiagnostic.errorKind === kind), JSON.stringify(issues)).toBe(true)
-      } else {
-        // D229 is conditioned by the actually accepted own Z01 C059, not a
-        // fixture address or a detached policy. A fresh complete reply proves
-        // this real source can qualify even when its incoming address changes.
-        const originalTokens = tokenizeEdifact(original.originalZ01.raw_payload!)
-        const originalUd = originalTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, originalTokens.una)[0] === 'UD')
-        expect(originalUd).toHaveLength(1)
-        expect(segmentComposite(originalUd[0], 5, originalTokens.una).some(v => v.trim() && v.trim() !== '.')).toBe(true)
-        const controlRaw = reply({ ...f, customerAddress: { ...f.customerAddress, street: 'Synthetic changed reply street' } }, original)
-        const control = await stage(f, controlRaw)
-        expect(control.id, JSON.stringify(control)).not.toBeNull()
-        expect(control.birthErrors).toEqual([])
-        const controlRow = (await getEdielMessageById(control.id!))!
-        expect(controlRow).not.toBeNull()
-        const context = await fetchReceivedZ02EndUserAddressContext({ message: controlRow, actorUserId: f.actorUserId })
-        expect(context).toBeDefined()
-        const facts = redeemReceivedZ02EndUserAddressContext({ message: controlRow, context: context!, policy: baseline.canonicalPolicy! })
-        expect(facts).toEqual([expect.objectContaining({ meteringPointId: f.external, identityAgency: original.wire.identityAgency,
-          endUser: f.customerIdentity, availability: 'available', source: { kind: 'received_z01', companyId: f.companyId,
-            originalMessageId: original.originalZ01.id, originalPayloadHash: hash(original.originalZ01.raw_payload!),
-            requestId: original.requestId, snapshotId: original.snapshot!.id } })])
-        const controlTokens = tokenizeEdifact(controlRaw)
-        const controlUd = controlTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, controlTokens.una)[0] === 'UD')
-        expect(controlUd).toHaveLength(1)
-        expect(segmentComposite(controlUd[0], 5, controlTokens.una)[0]).toBe('Synthetic changed reply street')
-        expect(segmentComposite(controlUd[0], 5, controlTokens.una)).not.toEqual(segmentComposite(originalUd[0], 5, originalTokens.una))
-        expect(validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, sourceMessage: controlRow,
-          receivedZ02EndUserAddressContext: context, rawPayload: controlRaw,
-          rawSegments: controlTokens.segments.map(s => s.raw), una: controlTokens.una }).filter(i => i.blocking)).toEqual([])
-        const controlDecision = await resolveCanonicalRuntimeDecisionWithRegistry(controlRow, { actorUserId: f.actorUserId })
-        expect([controlDecision.syntaxDecision, controlDecision.applicationDecision, controlDecision.functionalDecision], JSON.stringify(controlDecision))
-          .toEqual(['accepted', 'accepted', 'accepted'])
-      }
+      const issues = validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, rawPayload,
+        rawSegments: tokens.segments.map(s => s.raw), una: tokens.una })
+      expect(issues.some(i => i.blocking && i.prodatDiagnostic?.kind === 'field'
+        && i.prodatDiagnostic.fieldNumber === target && i.prodatDiagnostic.errorKind === kind), JSON.stringify(issues)).toBe(true)
       const before = protectedEffects(f, original), sealed = frozen(original.originalZ01.id)
       if (field === '312') {
         await currentMissingGuideRefusal(f, original, complete, rawPayload)
@@ -1257,27 +1200,6 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
         await currentMalformedObjectBirthRefusal(f, original, complete, rawPayload, field)
       } else {
         const staged = await stage(f, rawPayload)
-        if (field === '229') {
-          expect(staged.id, JSON.stringify(staged)).not.toBeNull()
-          expect(staged.birthErrors).toEqual([])
-          const row = (await getEdielMessageById(staged.id!))!
-          expect(row).not.toBeNull()
-          const context = await fetchReceivedZ02EndUserAddressContext({ message: row, actorUserId: f.actorUserId })
-          expect(context).toBeDefined()
-          const facts = redeemReceivedZ02EndUserAddressContext({ message: row, context: context!, policy: baseline.canonicalPolicy! })
-          expect(facts).toEqual([expect.objectContaining({ meteringPointId: f.external, identityAgency: original.wire.identityAgency,
-            endUser: f.customerIdentity, availability: 'available', source: { kind: 'received_z01', companyId: f.companyId,
-              originalMessageId: original.originalZ01.id, originalPayloadHash: hash(original.originalZ01.raw_payload!),
-              requestId: original.requestId, snapshotId: original.snapshot!.id } })])
-          const issues = validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, sourceMessage: row,
-            receivedZ02EndUserAddressContext: context, rawPayload, rawSegments: tokens.segments.map(s => s.raw), una: tokens.una })
-          expect(issues).toEqual(expect.arrayContaining([expect.objectContaining({ blocking: true,
-            code: 'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_MISSING', fieldPath: 'NAD+UD/C059/3042[1..3]',
-            prodatDiagnostic: expect.objectContaining({ kind: 'field', fieldNumber: '229', errorKind: 'missing',
-              sourceRule: 'PRODAT26A:Z02/229:received-original-availability', occurrence: expect.objectContaining({
-                objectId: f.external, identityAgency: original.wire.identityAgency, lineItemReference: original.wire.lineReference,
-                ownReferences: expect.objectContaining({ customerId: { kind: 'present', value: f.customerIdentity.id } }) }) }) })]))
-        }
         if (staged.id) {
           await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: staged.id })
           const decision = await resolveCanonicalRuntimeDecisionWithRegistry((await getEdielMessageById(staged.id))!, { actorUserId: f.actorUserId })
@@ -1293,14 +1215,6 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
             expect(decision.responsePlan.filter(p => p.family === 'APERAK' && p.outcome === 'positive')).toEqual([])
             await physicalMissingNameAck(f, original, staged.id, rawPayload)
           }
-          if (field === '229') {
-            expect(decision.applicationDecision, JSON.stringify(decision)).toBe('rejected')
-            expect(decision.responsePlan).toEqual(expect.arrayContaining([expect.objectContaining({ family: 'APERAK', outcome: 'negative',
-              applicationErrors: expect.arrayContaining([expect.objectContaining({ fieldCode: '229', ercCode: '41',
-                referenceNumber: f.external, lineItemReference: original.wire.lineReference })]) })]))
-            expect(decision.responsePlan.filter(p => p.family === 'APERAK' && p.outcome === 'positive')).toEqual([])
-            await physicalMissingAddressAck(f, original, staged.id, rawPayload)
-          }
         } else {
           // Only header identity/guide selection may stop before an original.
           // An unrelated SQL/schema/authority failure never proves a field case.
@@ -1314,6 +1228,80 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       expect(segmentComposite(unt, 1, tokens.una)).toEqual([String(unt.index - unh.index + 1)])
       expect(segmentComposite(unz, 1, tokens.una)).toEqual(['1'])
     })
+
+  it.each(['229', '316'] as const)('own Z02 without the grey field %s is applied like a complete reply and keeps an internal note', async field => {
+    const { f, original } = await sent(variant), references = { ...refs(), documentReference: `Z02-${randomUUID().slice(0, 8)}`, documentMinute: prodatNowDate203(), createdAt: new Date() }
+    const complete = reply(f, original, {}, [], references), rawPayload = reply(f, original, {}, [field], references)
+    physicalOmission(complete, rawPayload, field)
+    const baseline = await validateIncoming(f, complete), tokens = tokenizeEdifact(rawPayload)
+    expect(baseline.ok, JSON.stringify(baseline.issues)).toBe(true)
+    expect(baseline.canonicalPolicy).toBeDefined()
+    if (field === '229') {
+      // D229 is conditioned by the actually accepted own Z01 C059, not a
+      // fixture address or a detached policy. A fresh complete reply proves
+      // this real source can qualify even when its incoming address changes.
+      const originalTokens = tokenizeEdifact(original.originalZ01.raw_payload!)
+      const originalUd = originalTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, originalTokens.una)[0] === 'UD')
+      expect(originalUd).toHaveLength(1)
+      expect(segmentComposite(originalUd[0], 5, originalTokens.una).some(v => v.trim() && v.trim() !== '.')).toBe(true)
+      const controlRaw = reply({ ...f, customerAddress: { ...f.customerAddress, street: 'Synthetic changed reply street' } }, original)
+      const control = await stage(f, controlRaw)
+      expect(control.id, JSON.stringify(control)).not.toBeNull()
+      expect(control.birthErrors).toEqual([])
+      const controlRow = (await getEdielMessageById(control.id!))!
+      expect(controlRow).not.toBeNull()
+      const context = await fetchReceivedZ02EndUserAddressContext({ message: controlRow, actorUserId: f.actorUserId })
+      expect(context).toBeDefined()
+      const facts = redeemReceivedZ02EndUserAddressContext({ message: controlRow, context: context!, policy: baseline.canonicalPolicy! })
+      expect(facts).toEqual([expect.objectContaining({ meteringPointId: f.external, identityAgency: original.wire.identityAgency,
+        endUser: f.customerIdentity, availability: 'available', source: { kind: 'received_z01', companyId: f.companyId,
+          originalMessageId: original.originalZ01.id, originalPayloadHash: hash(original.originalZ01.raw_payload!),
+          requestId: original.requestId, snapshotId: original.snapshot!.id } })])
+      const controlTokens = tokenizeEdifact(controlRaw)
+      const controlUd = controlTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, controlTokens.una)[0] === 'UD')
+      expect(controlUd).toHaveLength(1)
+      expect(segmentComposite(controlUd[0], 5, controlTokens.una)[0]).toBe('Synthetic changed reply street')
+      expect(segmentComposite(controlUd[0], 5, controlTokens.una)).not.toEqual(segmentComposite(originalUd[0], 5, originalTokens.una))
+      expect(validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, sourceMessage: controlRow,
+        receivedZ02EndUserAddressContext: context, rawPayload: controlRaw,
+        rawSegments: controlTokens.segments.map(s => s.raw), una: controlTokens.una }).filter(i => i.blocking)).toEqual([])
+      const controlDecision = await resolveCanonicalRuntimeDecisionWithRegistry(controlRow, { actorUserId: f.actorUserId })
+      expect([controlDecision.syntaxDecision, controlDecision.applicationDecision, controlDecision.functionalDecision], JSON.stringify(controlDecision))
+        .toEqual(['accepted', 'accepted', 'accepted'])
+    }
+    const sealed = frozen(original.originalZ01.id), nonActivation = supply(f)
+    const received = await receiveZ01SupplierReply(f, rawPayload)
+    if (field === '229') {
+      const context = await fetchReceivedZ02EndUserAddressContext({ message: received.message, actorUserId: f.actorUserId })
+      expect(context).toBeDefined()
+      const facts = redeemReceivedZ02EndUserAddressContext({ message: received.message, context: context!, policy: baseline.canonicalPolicy! })
+      expect(facts).toEqual([expect.objectContaining({ meteringPointId: f.external, identityAgency: original.wire.identityAgency,
+        endUser: f.customerIdentity, availability: 'available', source: { kind: 'received_z01', companyId: f.companyId,
+          originalMessageId: original.originalZ01.id, originalPayloadHash: hash(original.originalZ01.raw_payload!),
+          requestId: original.requestId, snapshotId: original.snapshot!.id } })])
+      const issues = validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, sourceMessage: received.message,
+        receivedZ02EndUserAddressContext: context, rawPayload, rawSegments: tokens.segments.map(s => s.raw), una: tokens.una })
+      expectGreyNote(issues, '229', { code: 'PRODAT_RECEIVED_Z02_END_USER_ADDRESS_MISSING', fieldPath: 'NAD+UD/C059/3042[1..3]',
+        prodatDiagnostic: expect.objectContaining({ errorKind: 'missing', sourceRule: 'PRODAT26A:Z02/229:received-original-availability',
+          occurrence: expect.objectContaining({ objectId: f.external, identityAgency: original.wire.identityAgency, lineItemReference: original.wire.lineReference,
+            ownReferences: expect.objectContaining({ customerId: { kind: 'present', value: f.customerIdentity.id } }) }) }) })
+    } else expectGreyNote(validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, rawPayload,
+      rawSegments: tokens.segments.map(s => s.raw), una: tokens.una }), field)
+    expectGreyNote((await acceptedPhysical(f, received)).issues, field)
+    expectStoredGreyNote(received.message.validation_report, field)
+    const applied = applications(f, original)
+    expect(applied).toHaveLength(1)
+    expect(applied[0]).toMatchObject({ source_message_id: received.id, company_id: f.companyId, environment: 'test',
+      source_payload_hash: hash(rawPayload), originating_z01_message_id: original.originalZ01.id, request_id: original.requestId,
+      customer_id: f.customerId, site_id: f.siteId, object_id: f.external, metering_point_id: f.pointId })
+    expect(request(f, original)).toMatchObject({ status: 'ready_for_switch', response_ediel_message_id: received.id, metering_point_id: f.pointId })
+    expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
+    // Both answers are positive: ERC 100 and no error text.
+    await physicalReplies(f, original, received)
+    const beforeReplay = durableReplay(f, original)
+    await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: received.id })
+    expect(durableReplay(f, original)).toEqual(beforeReplay)
+  })
 
   it.each([
     ['LI', { lineReference: 'UNRELATED-OWN-Z01-LI' }, 'z02_original_object_reference_mismatch|z02_line_item_reference_mismatch'],

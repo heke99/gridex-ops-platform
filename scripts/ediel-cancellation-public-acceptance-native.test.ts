@@ -1,3 +1,4 @@
+// r4456: GR.14, GR.20, R5.22
 // Constructed native cancellation chains. Whole acceptance IDs are deliberately
 // untagged until the literal contracts and this actual registered run are proved.
 // Synthetic public tenant/mail inputs and one external SMTP provider double;
@@ -41,6 +42,7 @@ import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactToken
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { isQualifiedProdatApplicationError } from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { expectGreyNote, expectStoredGreyNote } from '../__tests__/helpers/greyNote'
 
 type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>> & { endMinute: string }
 type Period = { id: string; company_id: string; customer_id: string; metering_point_id: string;
@@ -948,7 +950,31 @@ describe('actual native supplier cancellation chains', () => {
     expect(permissions(f)).toEqual(permissionBefore)
   }, 180000)
 
-  it.each(['226','260','223','227','228','232','231','316','233','234','262'])('holds individually omitted required Z05C field %s with its actual national diagnostic', async fieldNumber => {
+  // GR.14 and GR.20: the invoicee's 253 and the customer's 316 are grey. The rest of the Z05C is complete.
+  it.each(['316','253'])('restores the ending on a Z05C without the grey field %s and keeps an internal note', async fieldNumber => {
+    const f = await seed(), confirmation = await receiveProdat(f,z04(f),'Z04','L'); await process(f,confirmation); assertConfirmedSupplyPrecondition(f, confirmation)
+    const [baseline] = periods(f), beforePermission = permissions(f)
+    const ending = await receiveProdat(f,z05(f),'Z05','L'); await process(f,ending); assertEndingSupplyPrecondition(f, ending)
+    const continuation = await receiveProdat(f,z05(f,'Z24', wire => {
+      if (fieldNumber === '253') return wire.replace('UNT+', "NAD+IV+199001011234:SE2:260++Synthetic+Street+City+++SE'UNT+")
+      const parsed = tokenizeEdifact(wire), separator = parsed.una.dataElementSeparator
+      const user = parsed.segments.filter(segment => segment.tag === 'NAD' && segmentComposite(segment,1,parsed.una)[0] === 'UD')
+      expect(user).toHaveLength(1)
+      const children = user[0].raw.split(separator)
+      expect(children[9]).toBeTruthy()
+      children[9] = ''
+      return wire.replace(user[0].raw,children.join(separator))
+    }),'Z05','C')
+    expectGreyNote((await resolveCanonicalRuntimeDecisionWithRegistry(continuation)).issues,fieldNumber)
+    await process(f,continuation)
+    expectStoredGreyNote((await getEdielMessageById(continuation.id))!.validation_report,fieldNumber)
+    expect(periods(f)).toHaveLength(1); expect(periods(f)[0]).toMatchObject({ id: baseline.id, status: baseline.status,
+      end_date: baseline.end_date, market_end_at: baseline.market_end_at, metadata: { ...baseline.metadata, endCancellationSource: continuation.id } })
+    await sendOwnAcks(f,continuation.id)
+    expect(permissions(f)).toEqual(beforePermission)
+  }, 180000)
+
+  it.each(['226','260','223','227','228','232','231','233','234','262'])('holds individually omitted required Z05C field %s with its actual national diagnostic', async fieldNumber => {
     const f = await seed(), confirmation = await receiveProdat(f,z04(f),'Z04','L'); await process(f,confirmation); assertConfirmedSupplyPrecondition(f, confirmation)
     const ending = await receiveProdat(f,z05(f),'Z05','L'); await process(f,ending); assertEndingSupplyPrecondition(f, ending)
     const before = periods(f), permissionBefore = permissions(f)
@@ -972,7 +998,7 @@ describe('actual native supplier cancellation chains', () => {
       const qualifier = ['233','234'].includes(fieldNumber) ? 'IT' : fieldNumber === '262' ? 'Z02' : 'UD'
       const party = parsed.segments.find(segment => segment.tag === 'NAD' && segmentComposite(segment,1,parsed.una)[0] === qualifier)
       expect(party).toBeDefined()
-      const element = ({'227':2,'228':4,'232':6,'231':8,'316':9,'233':2,'234':5,'262':2} as Record<string,number>)[fieldNumber]
+      const element = ({'227':2,'228':4,'232':6,'231':8,'233':2,'234':5,'262':2} as Record<string,number>)[fieldNumber]
       // These shared synthetic NADs contain no released data separators.
       // Preserve all the other raw children of the actual selected parent.
       const children = party!.raw.split(parsed.una.dataElementSeparator)
@@ -1103,7 +1129,7 @@ describe('actual native supplier cancellation chains', () => {
     }
   }, 180000)
 
-  it.each(['li','point','stop','required-date','required-user','selected-invoicee'])('holds Z05C %s without restoring its real ending decision', async variant => {
+  it.each(['li','point','stop','required-date','required-user'])('holds Z05C %s without restoring its real ending decision', async variant => {
     const f = await seed(), confirmation = await receiveProdat(f,z04(f),'Z04','L'); await process(f,confirmation); assertConfirmedSupplyPrecondition(f, confirmation)
     const ending = await receiveProdat(f,z05(f),'Z05','L'); await process(f,ending); assertEndingSupplyPrecondition(f, ending)
     const before = periods(f), permissionBefore = permissions(f)
@@ -1112,8 +1138,7 @@ describe('actual native supplier cancellation chains', () => {
       : variant === 'stop' ? wire.replace(f.endMinute, new Date(Date.UTC(Number(f.endMinute.slice(0,4)),
         Number(f.endMinute.slice(4,6))-1,Number(f.endMinute.slice(6,8))+1)).toISOString().slice(0,10).replaceAll('-','')+'0000')
       : variant === 'required-date' ? wire.replace(/DTM\+93:[^']+'/, '')
-      : variant === 'required-user' ? wire.replace(/NAD\+UD[^']+'/, '')
-      : wire.replace('UNT+', "NAD+IV+199001011234:SE2:260++Synthetic+Street+City+++SE'UNT+"))
+      : wire.replace(/NAD\+UD[^']+'/, ''))
     const held = await receiveProdat(f,wire,'Z05','C')
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:held.id})
     expect(periods(f)).toEqual(before); expect(permissions(f)).toEqual(permissionBefore)

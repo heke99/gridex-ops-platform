@@ -34,9 +34,9 @@ export function projectReceivedProdatObjectValidation(raw:string,decision:Pick<C
     own.set(first,[...(own.get(first)??[]),issue])
   }
   // The database binds an own-object row to its LIN by that number and its identity. Where a wrong
-  // sequence repeats or omits the number, or the object carries no identity, there is no such row:
+  // sequence repeats or omits the number, or the object lacks an identity or its agency, there is no such row:
   // no object has authority of its own and the whole-message rejection stays in the response evidence.
-  if(sequenceRejected&&groups.some(group=>!group.itemId
+  if(sequenceRejected&&groups.some(group=>!group.itemId||!group.identityAgency
     ||groups.length>1&&(!group.lineNumber||groups.filter(row=>row.lineNumber===group.lineNumber).length>1)))return null
   const errors=decision.responsePlan.flatMap(plan=>plan.family==='APERAK'?plan.applicationErrors??[]:[]).filter(isQualifiedProdatApplicationError)
   return {version:1,owner:'canonical-full-prodat-object-validation-v1',coverage:'full_canonical_guide_objects_only',sharedAccepted,

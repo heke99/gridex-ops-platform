@@ -1,5 +1,6 @@
 import { matchProdatRegisterExpectations } from './prodatRegisterExpectation'
 import { prodatDateField, prodatDateComparisonValue } from '@/lib/ediel/prodat/prodatDateFields'
+import { prodatRegisterFaultLines } from '@/lib/ediel/prodat/prodatRegisterGroups'
 // lib/ediel/prodat/validator.ts
 
 import type { ParsedProdatLineItem, ParsedProdatMessage } from '@/lib/ediel/prodat/parser'
@@ -110,8 +111,9 @@ export function validateParsedProdatAgainstExpected(params: {
   let sourceOrder = 0
 
   if (!expected.objects.length) return issues
+  const registerFaults=prodatRegisterFaultLines(parsed.rawPayload)
   const matched=matchProdatRegisterExpectations(
-    parsed.lineItems.map(line=>({data:line,id:line.meteringPointId,index:line.registerIndex,agency:line.identityAgency,first:line.firstRegisterSourceOrder===line.sourceOrder,valid:line.validRegisterChain})),
+    parsed.lineItems.map(line=>({data:line,id:line.meteringPointId,index:line.registerIndex,agency:line.identityAgency,first:line.firstRegisterSourceOrder===line.sourceOrder,valid:line.validRegisterChain&&!registerFaults.has(line.sourceOrder)})),
     expected.objects.map(object=>({data:object,ids:expectedIdsForObject(object,parsed.messageCode),index:object.expectedRegisterIndex ?? null,agency:object.expectedIdentityAgency})),
   )
   for (const missing of matched.missing) {

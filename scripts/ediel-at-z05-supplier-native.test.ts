@@ -1,4 +1,5 @@
 // masterplan: AT-Z05L-SUPPLIER, AT-Z05LK-SUPPLIER
+// r4456: GR.12, R5.22
 import {stockholmDateForInstant} from '@/lib/time/stockholm'
 import {type SupabaseClient} from '@supabase/supabase-js'
 import {createHash} from 'node:crypto'
@@ -30,6 +31,7 @@ import {type EdielMessageRow} from '@/lib/ediel/types'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
 import {supabaseService} from '@/lib/supabase/service'
 import {type Parts} from '../__tests__/fixtures/prodat-register'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 const {receivedHStart,nationalRescissionOperation}=nationalRescissionNativeChain({provider,sourceSession})
 const {receivedNationalRescissionEnd,nationalEndEffects}=nationalEndNativeChain({nationalRescissionOperation,provider})
 const {receivedLkEnd,lkEffects}=bilateralClosureNativeChain({receivedHStart,provider})
@@ -170,7 +172,7 @@ async function ackDiagnostics(f:{sourceId:string;companyId:string;actorUserId:st
 }
 const invoicee=(name:string):Parts=>['NAD','IV',['SYNTHETIC-BILL','','89'],'',name,'Invoice Street','Town','','12345','SE']
 const withInvoicee=(name:string)=>(parts:Parts[]):Parts[]=>[...parts,invoicee(name)]
-async function missingFieldAcknowledgements(f:Awaited<ReturnType<typeof receivedEnd>>,field:'211'|'251'){
+async function missingFieldAcknowledgements(f:Awaited<ReturnType<typeof receivedEnd>>,field:'211'){
  const source=(await getEdielMessageById(f.sourceId))!,acks=acknowledgements(f.sourceId)
  expect(acks.map(m=>[m.message_family,m.ack_outcome]),JSON.stringify(await ackDiagnostics(f))).toEqual([['APERAK','negative'],['CONTRL','positive']])
  const original=tokenizeEdifact(f.wire),unb=original.segments.find(s=>s.tag==='UNB')
@@ -425,18 +427,21 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
 
 // IV is physically present in both candidates. Absence of the ordinary optional
 // IV group, or field310 without independently known death, is never a defect.
-it.each(variants)('actual Z05%s complete IV is favorable and a missing present-group name has its own field251 diagnostic and no business effect',async variant=>{
+it.each(variants)('actual Z05%s ends the supply with a complete IV and also without its grey name field251, which is only noted (GR.12)',async variant=>{
  const valid=await receivedEnd(variant,{transformParts:withInvoicee('Synthetic Invoicee')})
  expect([valid.decision.syntaxDecision,valid.decision.applicationDecision,valid.decision.functionalDecision]).toEqual(['accepted','accepted','accepted'])
  await processInboundEdielMessage({actorUserId:valid.actorUserId,edielMessageId:valid.sourceId});expect(valid.effects()).toMatchObject({ends:1,positive:1,followups:1})
- const f=await receivedEnd(variant,{transformParts:withInvoicee(''),qualification:'observe'}),before=f.effects(),graph=unrelated(f.periodId,f.sourceId),raw=immutable(f.sourceId)
- expect(f.decision.applicationDecision,JSON.stringify(f.decision.issues)).toBe('rejected')
- expect(f.decision.issues.some(i=>i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber==='251'&&i.prodatDiagnostic.errorKind==='missing'),JSON.stringify(f.decision.issues)).toBe(true)
+ // The refused counterpart is the missing mandatory end date (211) in the next test.
+ const f=await receivedEnd(variant,{transformParts:withInvoicee('')}),raw=immutable(f.sourceId)
+ expect([f.decision.syntaxDecision,f.decision.applicationDecision,f.decision.functionalDecision],JSON.stringify(f.decision.issues)).toEqual(['accepted','accepted','accepted'])
+ expectGreyNote(f.decision.issues,'251',{prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
- const acks=await missingFieldAcknowledgements(f,'251')
+ const acks=acknowledgements(f.sourceId),effects=f.effects()
+ expect(effects).toMatchObject({ends:1,positive:1,followups:1})
+ expect(acks.map(m=>[m.message_family,m.ack_outcome])).toEqual([['APERAK','positive'],['CONTRL','positive']])
+ expectStoredGreyNote((await getEdielMessageById(f.sourceId))!.validation_report,'251')
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
- expect(acknowledgements(f.sourceId)).toEqual(acks)
- expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph);expect(immutable(f.sourceId)).toEqual(raw)
+ expect(acknowledgements(f.sourceId)).toEqual(acks);expect(f.effects()).toEqual(effects);expect(immutable(f.sourceId)).toEqual(raw)
 },120000)
 
 it.each(variants)('actual Z05%s missing mandatory end date is rejected with field211 and cannot end any period or create positive/final-value effects',async variant=>{

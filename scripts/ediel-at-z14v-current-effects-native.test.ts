@@ -1,4 +1,5 @@
 // masterplan: AT-Z14V-ESCO
+// r4456: GR.20, R5.22
 // Genuine full-schema PostgreSQL/PostgREST consumers. Synthetic external
 // issuer/legal/mail/SMTP inputs confer no formal TGT/LIVE or legal approval.
 import {createHash,randomUUID} from 'node:crypto'
@@ -24,6 +25,7 @@ import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInvent
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type {EdielMessageRow} from '@/lib/ediel/types'
+import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
 beforeEach(resetNativeEscoFixture)
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
@@ -275,7 +277,24 @@ it.each([false,true])('first mailbox-born private Z14V/S17 commits permission an
 
 // ediel-defect: V2-313 — ett utelämnat 313 i ett MOTTAGET PRODAT är inget fel (PRODAT-MOTT-313-KRAV, steg 6c);
 // det hör därför inte till de utelämnanden som ska avvisas vid mottagning.
-it.each(z14RequiredFields.filter(field=>field!=='313'))('fresh pending private V omits required field %s before its FIRST processing: no permission, grant, supply or committed positive object ACK',async field=>{
+it('fresh pending private V without the grey field 316 is approved with positive answers and keeps an internal note (GR.20)',async()=>{
+ const p=await pendingZ14(),before=z14Market(p),source=await receiveZ14(p,omitZ14Field(z14Wire(p),'316'))
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source,{actorUserId:p.f.ids.actor})
+ expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted','accepted'])
+ expectGreyNote(decision.issues,'316')
+ await process(p,source)
+ const after=z14Market(p)
+ expect(after.permission).toMatchObject({status:'active',source_z14_message_id:source.id,inbound_z14_message_id:source.id})
+ expect(Number(after.permission.market_state_version)).toBe(Number(before.permission.market_state_version)+1)
+ expect(after.sites).toHaveLength(1);expect(after.sites[0]).toMatchObject({customer_id:p.f.ids.customer,facility_id:p.f.point,status:'approved'})
+ expect(after.grants).toEqual([]);expect(after.supply).toEqual(before.supply)
+ expectStoredGreyNote((await getEdielMessageById(source.id))!.validation_report,'316')
+ const acks=await committedReplies(p,source)
+ await process(p,source)
+ expect(z14Market(p)).toEqual(after);expect(await committedReplies(p,source)).toEqual(acks)
+})
+
+it.each(z14RequiredFields.filter(field=>field!=='313'&&field!=='316'))('fresh pending private V omits required field %s before its FIRST processing: no permission, grant, supply or committed positive object ACK',async field=>{
  const p=await pendingZ14(),before=z14Market(p),raw=omitZ14Field(z14Wire(p),field)
  if(field==='202'){
   await expect(receiveZ14(p,raw)).rejects.toThrow(/canonical_inbound_rule_profile_resolution_failed:PRODAT:PRODAT_UNKNOWN:/)
