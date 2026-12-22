@@ -68,7 +68,7 @@ describe('customer card for tenant staff (P5b)', () => {
   it('header has one primary and at most two secondary actions, permission-gated and hidden when archived', () => {
     const page = readFileSync('app/admin/customers/[id]/page.part-4.tsx', 'utf8')
     expect(page).toContain('sticky top-0')
-    expect(page).toContain('>\n                Registrera kontakt')
+    expect(page).toContain('>\n                Nytt supportärende')
     expect(page).toContain('<CustomerProfileEditLink')
     expect(readFileSync('components/admin/customers/CustomerProfileEditLink.tsx', 'utf8')).toContain('Ändra uppgifter')
     // The tab bar is the navigation; a header menu repeating the tabs was removed.
@@ -78,7 +78,7 @@ describe('customer card for tenant staff (P5b)', () => {
     expect(page).toContain('customer.status !== "archived" ?')
   })
 
-  it('"Registrera kontakt" preselects the customer and phone channel on the case form', () => {
+  it('"Nytt supportärende" preselects the customer and phone channel on the case form', () => {
     const list = readFileSync('app/admin/customer-cases/page.tsx', 'utf8')
     expect(list).toContain('customers.some((customer) => customer.id === customerId)')
     expect(list).toContain("query.channel === 'phone'")

@@ -103,7 +103,8 @@ export default async function ContractFacilityValuesPage({
                 <p className="mt-1">Om du sparar avtalets uppgifter loggas de gamla och nya värdena med orsaken.</p>
               </div>
             ) : null}
-            <table className="mt-4 w-full text-left text-sm">
+            <div className="mt-4 overflow-x-auto" role="region" aria-label="Uppgifter som skiljer sig" tabIndex={0}>
+            <table className="w-full min-w-[36rem] text-left text-sm">
               <thead className="text-slate-500">
                 <tr>
                   <th scope="col" className="py-2 pr-3 font-medium">Uppgift</th>
@@ -143,6 +144,7 @@ export default async function ContractFacilityValuesPage({
                 ))}
               </tbody>
             </table>
+            </div>
             {canWrite ? (
               <div className="mt-5 flex flex-wrap gap-3">
                 <form action={confirmContractFacilityValuesAction}>
