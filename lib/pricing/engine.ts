@@ -1,5 +1,6 @@
 import { priceNumber as numberValue } from "@/lib/pricing/priceNumber";
 import { isFullMonthFee, monthlyFeeChargedInEarlierPart } from "@/lib/pricing/monthlyFee";
+import { withoutFeesChargedElsewhere } from "@/lib/pricing/feeChargedOnce";
 import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
@@ -783,15 +784,22 @@ export async function calculatePricingPreviewForUnderlay(input: {
       sum, line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat),
     ), invoiceDecimal(0));
 
+  const chargedComponents = energyComponentsOnly
+    ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
+    : await withoutFeesChargedElsewhere({
+        companyId: input.companyId,
+        underlay,
+        underlayRow,
+        contract,
+        components: monthlyFeeChargedInEarlierPart(underlayRow.payload)
+          ? config.priceComponents.filter((row) => !isFullMonthFee(row))
+          : config.priceComponents,
+      });
   const component = calculatePriceComponents({
     // A final invoice caps its own discounts again (priceComponentCalculator
     // skips the cap for runs that mirror earlier lines).
     underlay: chargeFinal ? { ...underlay, reconciliationOf: null } : underlay,
-    components: energyComponentsOnly
-      ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
-      : monthlyFeeChargedInEarlierPart(underlayRow.payload)
-        ? config.priceComponents.filter((row) => !isFullMonthFee(row))
-        : config.priceComponents,
+    components: chargedComponents,
     baseAmountExVat: sumNet(base.lines),
     spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
     portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,
