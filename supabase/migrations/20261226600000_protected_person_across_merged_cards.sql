@@ -33,6 +33,27 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION gridex_protected_customers.person_cards_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Samma bolagsgräns för listan över alla skyddade personer. Länken på ett kort kontrolleras inte av databasen, så målkortet
+-- måste läsas i samma bolag. Annars hamnar ett annat bolags kort i listan och döljs för det bolaget.
+CREATE OR REPLACE FUNCTION gridex_protected_customers.person_v1(p_flagged boolean) RETURNS TABLE (company_id uuid, customer_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' SET jit = off SET enable_seqscan = off AS $$
+  WITH RECURSIVE person(company_id, customer_id) AS (
+    SELECT r.company_id, r.customer_id FROM (
+      SELECT p.company_id, p.customer_id FROM public.customer_protected_identities p WHERE p.revoked_at IS NULL
+      UNION
+      SELECT s.company_id, s.customer_id FROM public.customer_sites s
+        WHERE p_flagged AND s.protected_identity AND s.customer_id IS NOT NULL AND s.company_id IS NOT NULL) r
+    UNION
+    SELECT c.company_id, c.other FROM person p CROSS JOIN LATERAL (
+      SELECT m.company_id, m.id AS other FROM public.customers m WHERE m.merged_into_customer_id = p.customer_id AND m.company_id = p.company_id
+      UNION ALL
+      SELECT i.company_id, i.id FROM public.customers m JOIN public.customers i ON i.id = m.merged_into_customer_id AND i.company_id = m.company_id
+        WHERE m.id = p.customer_id AND m.company_id = p.company_id) c
+  )
+  SELECT person.company_id, person.customer_id FROM person
+$$;
+REVOKE ALL ON FUNCTION gridex_protected_customers.person_v1(boolean) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Bolagets skyddade kunder, med alla kort som hör till dem. Utan bolag: alla, för plattformens egna listor.
 CREATE FUNCTION public.gridex_protected_customer_ids_v1(p_company_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
