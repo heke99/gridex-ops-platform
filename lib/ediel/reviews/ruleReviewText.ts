@@ -6,6 +6,7 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
   M07: 'Åtgärd vid nästa rapporttillfälle', M08: 'Fel i ett tidigare mätvärde', M09: 'Prognos före övertagande', M10: 'Prognos efter leveransstart',
   M11: 'Preliminära andelstal', M12: 'Slutliga andelstal', M13: 'Rättade slutliga andelstal',
+  'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
@@ -21,6 +22,12 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   share_category_not_proven: 'Det framgår inte om andelstalet gäller förbrukning eller förlust.', preliminary_calculation_time_missing: 'Fråga nätföretaget när den preliminära beräkningen gjordes.',
   not_before_preliminary_calculation: 'Rättelsen kom inte före den preliminära beräkningen.', detection_date_missing: 'Fråga nätföretaget när felet upptäcktes.',
   documentation_missing: 'Redovisningen av felet är inte komplett.', manual_handling: 'Ärendet handläggs med nätföretaget.', stopped: 'Mandatet gäller inte.', end_to_be_handled: 'Mandatet gäller inte längre. Hantera avslutet med nätföretaget.',
+  z15c_customer_revoked: 'Nätföretaget har återtagit avslutet, men kunden har återkallat hos oss. Tillståndet öppnades inte. Kontrollera läget med nätföretaget.',
+  z15c_service_ended: 'Nätföretaget har återtagit avslutet, men uppdraget hos oss har upphört. Tillståndet öppnades inte. Kontrollera läget med nätföretaget.',
+  z15c_own_termination: 'Nätföretaget har återtagit avslutet, men vi har själva avslutat tillståndet. Det öppnades inte. Kontrollera läget med nätföretaget.',
+  z15c_time_limit_reached: 'Nätföretaget har återtagit avslutet, men tidsgränsen är nådd. Tillståndet öppnades inte.',
+  z15c_earlier_ending: 'Nätföretaget har återtagit avslutet, men ett tidigare avslut gäller fortfarande. Tillståndet är stängt.',
+  z15c_ending_not_matched: 'Nätföretaget har återtagit ett avslut som inte stämmer med något avslut hos oss. Inget tillstånd öppnades. Kontrollera uppgifterna med nätföretaget.',
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {

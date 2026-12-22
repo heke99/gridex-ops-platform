@@ -14,7 +14,7 @@ const title = 'Prövningar och frister'
 const field = 'block rounded border px-2 py-1'
 
 type Review = { id: string, rule_id: string, subject_type: string, documentation: Record<string, unknown>, environment: string, status: string, due_on: string | null, due_at: string | null, metering_point_id: string | null
-  outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
+  input_refs: Record<string, unknown> | null, outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
 
 export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
   const guard = await requireAdminPageAccess({ allOf: [RULE_REVIEW_PERMISSION] })
@@ -22,7 +22,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
   if (!guard.companyId) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag.</p></main>
   const supabase = await createSupabaseServerClient()
   let query = supabase.from('ediel_rule_reviews' as never)
-    .select('id,rule_id,subject_type,documentation,environment,status,due_on,due_at,metering_point_id,outcome,responsible_user_id,first_reviewed_at,resolution,resolution_reference')
+    .select('id,rule_id,subject_type,documentation,environment,status,due_on,due_at,metering_point_id,input_refs,outcome,responsible_user_id,first_reviewed_at,resolution,resolution_reference')
     .eq('company_id', guard.companyId)
   if (typeof params.id === 'string' && isUuid(params.id)) query = query.eq('id', params.id)
   else if (params.view !== 'all') query = query.in('status', ['action_required', 'late'])
@@ -62,6 +62,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
                 {row.responsible_user_id === guard.userId ? ' · du är ansvarig' : row.responsible_user_id ? ' · har en ansvarig' : ' · saknar ansvarig'}
               </p>
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
+              {row.rule_id === 'NY.44' && isUuid(row.input_refs?.edielMessageId) ? <p className="text-sm">Meddelande: referens {String(row.input_refs?.edielMessageId).slice(0, 8)}</p> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (
