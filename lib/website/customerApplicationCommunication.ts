@@ -13,7 +13,7 @@ import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/we
 import { renderAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import type { ContractWithdrawalRight } from "@/lib/customer-contracts/contractDocumentTerms";
 import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal";
-import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/customerPriceText";
+import { frozenPriceLines, frozenPriceSummary, priceCustomerKind } from "@/lib/customer-contracts/customerPriceText";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,
@@ -482,6 +482,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   const storedWithdrawalDay = withdrawalLastDayForDisplay(input.contract?.withdrawal_deadline_at ?? null) || null;
   const withdrawalLastDayValue = withdrawalRight === "none" ? null
     : storedWithdrawalDay ?? (withdrawalRight && input.contract?.signed_at ? withdrawalLastDay({ acceptedAt: input.contract.signed_at }) : null);
+  // Prices include VAT for a private customer and are labelled exkl. moms for a business.
+  const priceOptions = { customerKind: priceCustomerKind(input.rawCustomer.customer_type) };
   const variables = eventVariables({
     companyName: company.name,
     customer: recipient.customer,
@@ -496,7 +498,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     signedAt: input.contract?.signed_at,
     withdrawalDeadline: withdrawalLastDayValue,
     offerReference: input.offerReference,
-    priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot) : "",
+    priceSummary: acceptedPrice ? frozenPriceSummary(acceptedPrice.snapshot, priceOptions) : "",
     legalVersionsSummary,
     // A signed contract without a known start still gets its legal emails.
     startDate: contractStartDateForEmail(input.startDate ?? input.contract?.starts_at),
@@ -548,7 +550,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
             input.publicOffer.legal_bundle_version_id ?? null,
           tenantSnapshotSha256: company.snapshotSha256,
           evidenceId: `contract:${input.contract.id}`,
-          priceLines: frozenPriceLines(acceptedPrice.snapshot),
+          priceLines: frozenPriceLines(acceptedPrice.snapshot, priceOptions),
           bindingMonths: input.publicOffer.binding_months ?? null,
           noticeMonths: input.publicOffer.notice_months ?? null,
           legalVersions: input.legalVersions.map((version) => ({

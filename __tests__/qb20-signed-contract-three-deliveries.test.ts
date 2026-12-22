@@ -116,7 +116,7 @@ describe('AVT-021: a signed contract reaches the customer as three separate deli
     await deliverSignedContractReceipt(receipt('company-a'))
     const [summary, pkg, confirmation] = io.mail.map(render)
     expect(summary.subject).toBe('Sammanfattning av ditt avtal Rörligt elpris A (AVT-A1)')
-    expect(summary.text).toContain('Pris: 49 kr/mån')
+    expect(summary.text).toContain('Pris: 61,25 kr/mån inkl. moms')
     expect(summary.text).toContain('Önskat startdatum: 2027-01-01')
     expect(summary.text).toContain('Villkor och information: Godkända villkor: Allmänna villkor A v3')
     expect(pkg.subject).toBe('Ditt avtal och dina villkor: Rörligt elpris A (AVT-A1)')
