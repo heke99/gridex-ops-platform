@@ -40,6 +40,8 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_vh_end_date_differs: 'Nätföretaget har avslutat med ett annat slutdatum än det vi begärde. Avslutet är registrerat för anläggningen. Kontrollera slutdatumet med nätföretaget.',
   z15_no_own_termination: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men ingen uppsägning från oss är registrerad som skickad för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_no_new_termination: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80) efter att ha återtagit ett avslut. Vår senaste uppsägning för anläggningen är från tiden före återtagandet, och ingen ny är registrerad som skickad. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_own_termination_rejected: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men har avvisat vår uppsägning för anläggningen. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
+  z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
 }
 

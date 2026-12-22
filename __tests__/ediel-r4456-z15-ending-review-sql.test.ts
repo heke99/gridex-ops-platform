@@ -51,12 +51,14 @@ function wire(code: string, li: string, company: string, objects: Own[]) {
   return `${segments.join("'")}'`
 }
 
-type Sent = { status?: string, environment?: string, customer?: string, link?: Permission, receipt?: 'ambiguous' | 'missing', purged?: boolean }
+type Sent = { status?: string, environment?: string, customer?: string, link?: Permission, receipt?: 'ambiguous' | 'missing' | 'busy', purged?: boolean, sentAt?: string, altered?: boolean }
 async function outbound(code: string, permission: Pick<Permission, 'li' | 'company'>, objects: Own[], own: Sent = {}) {
   const message = randomUUID(), raw = wire(code, permission.li, permission.company, objects), status = own.status ?? 'sent'
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,immutable_rendered_at,immutable_payload_hash,customer_id,file_name)
-    values($1,$2,$3,'outbound','PRODAT',$4,$5,$6,case when $6 in ('sent','acknowledged') then now() end,now(),$7,$8,$9)`,
-  [message, permission.company, own.environment ?? 'test', code, raw, status, hash(raw), own.customer ?? CUSTOMER[permission.company], own.receipt ?? null])
+    values($1,$2,$3,'outbound','PRODAT',$4,$5,$6,$10::timestamptz,now(),$7,$8,$9)`,
+  [message, permission.company, own.environment ?? 'test', code, raw, status, hash(raw), own.customer ?? CUSTOMER[permission.company], own.receipt ?? null,
+    own.sentAt ?? (['sent', 'acknowledged'].includes(status) ? new Date().toISOString() : null)])
+  if (own.altered) await seed(`update ediel_messages set raw_payload=replace(raw_payload,'BGM+Z18+DOC','BGM+Z18+NEW') where id=$1`, [message])
   if (own.purged) await seed('update ediel_messages set raw_payload=null where id=$1', [message])
   if (own.link) await seed('update metering_permissions set outbound_z18_message_id=$1 where id=$2', [message, own.link.id])
   return message
@@ -64,6 +66,18 @@ async function outbound(code: string, permission: Pick<Permission, 'li' | 'compa
 /** Vår uppsägning. Den ordinarie vägen kopplar den också till tillståndet. */
 const terminate = (permission: Permission, points = permission.points, own: Sent = {}) => outbound('Z18', permission,
   points.map(point => ({ point, permissionEnd: ENDING, endReason: 'B80' })), { link: permission, ...own })
+
+/** Nätföretagets avvisning av vår Z18V, som databasens egen kvittoläsare sparar den. Utan anläggning gäller den hela meddelandet. */
+async function rejects(z18: string, permission: Permission, point?: string) {
+  const [{ raw, document }] = await query<{ raw: string, document: string }>(`select raw_payload raw, substring(raw_payload from 'BGM\\+Z18\\+([^+]+)\\+') document from ediel_messages where id=$1`, [z18])
+  const ack = randomUUID(), company = permission.company, body = ['UNH+1+APERAK:D:96A:UN:E2SE6A', `BGM+${point ? '312' : '313'}+ACK${++serial}+${point ? '34' : '27'}`, `RFF+ACW:${document}`,
+    `NAD+FR+${DSO}:160:SVK`, `NAD+DO+${ESCO[company]}:160:SVK`, 'ERC+42::260', ...(point ? [`RFF+LI:${permission.li}`, `RFF+Z07:${point}`] : [])]
+  const aperak = `${[`UNB+UNOC:3+${DSO}:14+${ESCO[company]}:14+270110:1300+A${serial}++23-DGI-PRODAT`, ...body, `UNT+${body.length + 1}+1`, `UNZ+1+A${serial}`].join("'")}'`
+  const outcomes = point ? (await query<{ x: unknown }>('select gridex_ack_authority.prodat_physical_outcomes_v1($1,$2,$3) x', [aperak, raw, z18]))[0].x : [{ reference: document, outcome: 'negative' }]
+  await seed(`insert into gridex_ack_authority.source_correlations(ack_message_id,source_message_id,company_id,environment,ack_payload_hash,source_payload_hash,canonical_assessment_id,ack_family,ack_outcome,ack_scope,acknowledged_references,scope_outcomes,actor_user_id)
+    values($1,$2,$3,'test',$4,$5,gen_random_uuid(),'APERAK','negative',$6,'[]',$7,$8)`, [ack, z18, company, hash(aperak), hash(raw), point ? 'object' : 'message', JSON.stringify(outcomes), ACTOR[company]])
+  if (!point) await seed(`update ediel_messages set status='failed',aperak_status='failed' where id=$1`, [z18])
+}
 
 async function inbound(code: string, permission: Pick<Permission, 'li' | 'company'>, objects: Own[]) {
   const message = randomUUID(), assessment = randomUUID(), raw = wire(code, permission.li, permission.company, objects), company = permission.company
@@ -132,10 +146,11 @@ beforeAll(async () => {
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
       join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing`)
-  await db.exec(`alter role service_role with bypassrls;
+  await db.exec(`alter role service_role with bypassrls; create sequence public.fixture_lock_waits; grant all on sequence public.fixture_lock_waits to public;
     create or replace function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb language plpgsql as
       -- Flertydigt kvitto kastar bara fel för larmets fråga, så att provet inte beror på hur skrivaren läser andra meddelanden.
       $$ declare v_context text; begin get diagnostics v_context = pg_context;
+        if p_message.file_name='busy' and v_context like '%z15_ending_deviation_v1%' then perform nextval('public.fixture_lock_waits'); raise exception using errcode='55P03'; end if;
         if p_message.file_name='ambiguous' and v_context like '%z15_ending_deviation_v1%' then raise exception 'ediel_accepted_projection_ambiguous'; end if;
         return case when p_message.file_name='missing' then null else '{"fixture":"provider journal"}'::jsonb end; end $$;
     create or replace function gridex_received_sources.require_prodat_application_objects_v1(c uuid, source_id uuid) returns jsonb language sql as
@@ -158,7 +173,8 @@ afterAll(async () => { await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
 afterEach(() => { vi.useRealTimers() })
 
-const COMBINATION = 'z15_unexpected_combination', END_DATE = 'z15_vh_end_date_differs', NO_TERMINATION = 'z15_no_own_termination', NO_NEW_TERMINATION = 'z15_no_new_termination', NOT_CHECKED = 'z15_not_checked'
+const COMBINATION = 'z15_unexpected_combination', END_DATE = 'z15_vh_end_date_differs', NO_TERMINATION = 'z15_no_own_termination', NO_NEW_TERMINATION = 'z15_no_new_termination', NOT_CHECKED = 'z15_not_checked',
+  REJECTED = 'z15_own_termination_rejected', LATER = 'z15_own_termination_later'
 
 describe('NY.44: väntade och avvikande kombinationer', () => {
   // Alla 20 kombinationer av de koder som ett avslut kan ha. Vid B80 har vi sänt en egen uppsägning.
@@ -232,6 +248,60 @@ describe('NY.44: uppsagt (B80) utan egen uppsägning', () => {
     const [point] = await query<{ id: string }>('select id from metering_points where metering_point_id=$1', [other])
     expect((await reviews(received.message))[0].metering_point_id).toBe(point.id)
   })
+})
+
+describe('NY.44: en uppsägning som inte gäller', () => {
+  const NOW = '2027-01-21T09:00:00Z', BEFORE = '2027-01-21T08:00:00Z', AFTER = '2027-01-21T09:00:01Z'
+  it('avvisad för den ena av två anläggningar: ett larm, för just den', async () => {
+    for (const refused of [0, 1]) {
+      const permission = await openPermission({ ends: ['202801010000', '202801010000'] })
+      await rejects(await terminate(permission), permission, permission.points[refused])
+      const received = await ends(permission)
+      expect(await closedWith(permission, received)).toEqual([REJECTED])
+      const [point] = await query<{ id: string }>('select id from metering_points where metering_point_id=$1', [permission.points[refused]])
+      expect((await reviews(received.message))[0].metering_point_id).toBe(point.id)
+    }
+  })
+  it('helt avvisad: larm för varje anläggning', async () => {
+    const permission = await openPermission({ ends: ['202801010000', '202801010000'] })
+    await rejects(await terminate(permission), permission)
+    expect(await closedWith(permission, await ends(permission))).toEqual([REJECTED, REJECTED])
+  })
+  it('avvisad utan att anläggningen framgår av kvittot: oklart', async () => {
+    const permission = await openPermission(), z18 = await terminate(permission)
+    await rejects(z18, permission, permission.points[0])
+    await seed(`update gridex_ack_authority.source_correlations set scope_outcomes=$2 where source_message_id=$1`, [z18, JSON.stringify([{ reference: permission.li, outcome: 'negative' }])])
+    expect(await closedWith(permission, await ends(permission))).toEqual([NOT_CHECKED])
+  })
+  it('avvisad och sedan rättad: den rättade gäller och inget larm kommer', async () => {
+    const permission = await openPermission()
+    await rejects(await terminate(permission, permission.points, { sentAt: BEFORE }), permission, permission.points[0])
+    await terminate(permission, permission.points, { link: undefined })
+    expect(await closedWith(permission, await ends(permission))).toEqual([])
+  })
+  it('skickad efter att avslutet kom in räknas inte, samma tid gör det', async () => {
+    const late = await openPermission(), same = await openPermission()
+    await terminate(late, late.points, { sentAt: AFTER })
+    expect(await closedWith(late, await ends(late))).toEqual([LATER])
+    await terminate(same, same.points, { sentAt: NOW })
+    expect(await closedWith(same, await ends(same))).toEqual([])
+  })
+  it('saknar avslutet mottagningstid är det oklart, men utan egen uppsägning saknas den fortfarande', async () => {
+    const own = await openPermission(), none = await openPermission()
+    await terminate(own)
+    for (const [permission, expected] of [[own, NOT_CHECKED], [none, NO_TERMINATION]] as const) {
+      const message = await inbound('Z15', permission, [{ point: permission.points[0], status: 'A75', permissionEnd: ENDING, endReason: 'B80' }])
+      await seed('update ediel_messages set message_received_at=null where id=$1', [message])
+      expect(await closedWith(permission, { message, result: await apply(message) })).toEqual([expected])
+    }
+  })
+  it.each<[string, Sent]>([['har läget dispatching trots sändtid', { status: 'dispatching', sentAt: BEFORE }], ['har läget provider_accepted', { status: 'provider_accepted', sentAt: BEFORE }],
+    ['har läget failed trots sändtid', { status: 'failed', sentAt: BEFORE }], ['har ändrats efter förseglingen', { altered: true }]])(
+    'en Z18V som %s är oklar', async (_name, own) => {
+      const permission = await openPermission()
+      await terminate(permission, permission.points, own)
+      expect(await closedWith(permission, await ends(permission))).toEqual([NOT_CHECKED])
+    })
 })
 
 describe('NY.44: nytt avslut efter ett återtagande (Z15C)', () => {
@@ -310,13 +380,22 @@ describe('larmet stoppar aldrig mottagningen', () => {
       expect(await closedWith(permission, await ends(permission))).toEqual([NOT_CHECKED])
       await seed(`delete from ediel_messages where message_code='Z18' and company_id=$1`, [A])
     })
+  it('är vår Z18V låst av någon annan väntar kontrollen en gång per meddelande, och alla anläggningar larmar', async () => {
+    const permission = await openPermission({ ends: ['202801010000', '202801010000'] })
+    await terminate(permission, permission.points, { receipt: 'busy' })
+    await terminate(permission, permission.points, { receipt: 'busy', link: undefined })
+    const received = await ends(permission)
+    expect(await closedWith(permission, received)).toEqual([NOT_CHECKED, NOT_CHECKED])
+    expect(await query(`select last_value::int n, is_called called from public.fixture_lock_waits`)).toEqual([{ n: 1, called: true }])
+    expect(JSON.stringify(await reviews(received.message))).not.toContain('busy')
+  })
   it('begärde vi inget slutdatum finns inget att jämföra med, och en handläggare får kontrollera', async () => {
     const permission = await openPermission({ mode: 'S18', ends: [''] })
     expect(await closedWith(permission, await ends(permission, { permissionEnd: '202612010000' }))).toEqual([NOT_CHECKED])
   })
   it('går kontrollen inte att göra tas avslutet emot och en handläggare får kontrollera', async () => {
-    const [{ definition }] = await query<{ definition: string }>(`select pg_get_functiondef('gridex_received_sources.z15_ending_deviation_v1(public.ediel_messages,uuid,jsonb)'::regprocedure) definition`)
-    await db.exec(`create or replace function gridex_received_sources.z15_ending_deviation_v1(p_message public.ediel_messages, p_permission_id uuid, p_own jsonb) returns jsonb language plpgsql as $$ begin raise exception 'ovantat_fel'; end $$`)
+    const [{ definition }] = await query<{ definition: string }>(`select pg_get_functiondef('gridex_received_sources.z15_ending_deviation_v1(public.ediel_messages,uuid,jsonb,boolean)'::regprocedure) definition`)
+    await db.exec(`create or replace function gridex_received_sources.z15_ending_deviation_v1(p_message public.ediel_messages, p_permission_id uuid, p_own jsonb, p_busy boolean default false) returns jsonb language plpgsql as $$ begin raise exception 'ovantat_fel'; end $$`)
     try {
       const permission = await openPermission()
       expect(await closedWith(permission, await ends(permission))).toEqual([NOT_CHECKED])
@@ -365,7 +444,7 @@ describe('omtag och bolag', () => {
 describe('larmtexterna', () => {
   it('finns för varje larm, är sanna för den enskilda anläggningen och säger vad handläggaren ska göra', () => {
     const texts = Object.fromEntries(Object.entries(RULE_REVIEW_RESULTS).filter(([code]) => code.startsWith('z15_')))
-    expect(Object.keys(texts).sort()).toEqual([COMBINATION, END_DATE, NO_TERMINATION, NO_NEW_TERMINATION, NOT_CHECKED].sort())
+    expect(Object.keys(texts).sort()).toEqual([COMBINATION, END_DATE, NO_TERMINATION, NO_NEW_TERMINATION, NOT_CHECKED, REJECTED, LATER].sort())
     for (const [code, text] of Object.entries(texts)) {
       expect(text, code).toMatch(/för anläggningen/)
       // Avslutet kan gälla först senare, så texten säger att det är registrerat, inte att det är stängt.
@@ -383,7 +462,7 @@ describe('migreringen', () => {
   it('ingen klientroll får köra de nya funktionerna', async () => {
     const own = `n.nspname='gridex_received_sources' and p.proname in ('z15_ending_deviation_v1','z15_ending_review_v1')`
     expect(await query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join (values('anon'),('authenticated'),('service_role')) r(rolname) where ${own} and has_function_privilege(r.rolname,p.oid,'execute')`)).toEqual([])
-    expect(await query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where ${own} and p.prosecdef and p.proconfig::text like '%search_path=pg_catalog%'`)).toEqual([{ n: 2 }])
+    expect(await query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where ${own} and p.prosecdef and p.proconfig::text like '%search_path=pg_catalog%' and p.proconfig::text like '%lock_timeout=2s%'`)).toEqual([{ n: 2 }])
   })
   it('larmar inte för avslut som redan är mottagna, och kan köras igen', async () => {
     await db.exec('drop trigger z15_ending_review_tg on gridex_received_sources.permission_partition_receipts')
