@@ -199,6 +199,10 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 **Struket:** "Spärr före byte utan styrkt nätavtal" (AVT-091). Nätägarens svar på Z03 är kontrollen.
 
+**Öppet hinder i Ediel-zonen (ägaren 2026-12-22: vänta med överlämningen)**
+
+`lib/ediel/prodat/compatAdapter.ts:645-673` kräver tre signerade underlag per avtal (mätmetod, balansansvarig, kundens uppgifter) innan Z03 byggs. Ingen kod, migrering eller skärm skriver nyckel- och registertabellerna bakom dem (`gridex_brp_changes.registry_grounds`, `issuer_keys` och representationerna i `gridex_brp_declaration_intake`, `gridex_contract_source_intake`, `gridex_network_registry_sources`). Det gäller även grenen i #1607. **Inget skarpt byte kan skickas förrän detta är löst.** Förslag: ta uppgifterna ur det signerade avtalet och bolagets sparade balansansvariga, om Ediels regler tillåter det. Vidare: från 2027-04-01 kräver koden regelpaketet E2SE7A, som saknas i ops-dev.
+
 **Vid driftsättning, utöver 3.1**
 
 - Migreringar och kod läggs ut tillsammans. `875000` går efter koden.
