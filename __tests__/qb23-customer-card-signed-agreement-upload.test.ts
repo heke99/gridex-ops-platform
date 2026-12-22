@@ -435,7 +435,7 @@ describe('the fullmakt inside the uploaded agreement (owner decision 2026-12-22)
   const SWITCH = { sales_channel: 'company_premises', poa_in_agreement_switch: 'yes', poa_in_agreement_signer: 'Anna Exempel' }
   const BOTH = { ...SWITCH, poa_in_agreement_information: 'yes' }
 
-  it('registers exactly what staff ticked, bound to the contract, with the agreement PDF as evidence', async () => {
+  it('registers exactly what staff ticked, bound to the contract, with the agreement as evidence and a certificate for the grid owner', async () => {
     const state = await upload(form({ sales: BOTH }))
     expect(state).toMatchObject({ status: 'imported', message: expect.stringContaining('gäller till och med 2027-12-17') })
     expect(state).not.toHaveProperty('poaWarning')
@@ -443,13 +443,20 @@ describe('the fullmakt inside the uploaded agreement (owner decision 2026-12-22)
     expect(io.poas).toEqual([expect.objectContaining({
       companyId: COMPANY_A, customer_id: CUSTOMER_A, site_id: SITE_A, customer_contract_id: CONTRACT_A, scope: 'supplier_switch', status: 'signed',
       method: 'pdf_upload', accepted_source: 'admin_manual', signed_at: '2026-12-18', signer_name: 'Anna Exempel', signer_identity_number: null,
-      signedScopes: ['supplier_switch', 'facility_information_lookup'], valid_from: '2026-12-18', valid_to: '2027-12-17', document_path: io.uploads[0].path,
+      signedScopes: ['supplier_switch', 'facility_information_lookup'], valid_from: '2026-12-18', valid_to: '2027-12-17', document_path: null,
+      scopeSummary: expect.objectContaining({ source: 'signed_agreement_upload', agreement_sha256: PDF_SHA, agreement_signed_on: '2026-12-18', grid_owner_document: 'certificate' }),
     })])
     expect(io.saved[1]).toMatchObject({ companyId: COMPANY_A, document_type: 'power_of_attorney', status: 'active', power_of_attorney_id: 'poa-1',
       customer_contract_id: CONTRACT_A, site_id: SITE_A, file_path: io.uploads[0].path, file_checksum: PDF_SHA })
     expect(io.poaSteps.map((row) => row.step)).toEqual(['scope', 'blockers', 'archive', 'unblock', 'audit'])
     expect(io.poaSteps.at(-1)).toMatchObject({ companyId: COMPANY_A, actorUserId: 'staff-a', action: 'power_of_attorney.registered_from_signed_agreement',
-      metadata: { agreementSha256: PDF_SHA, contractId: CONTRACT_A, staffConfirmed: ['supplier_switch', 'facility_information_lookup'] } })
+      metadata: { agreementSha256: PDF_SHA, contractId: CONTRACT_A, staffConfirmed: ['supplier_switch', 'facility_information_lookup'], gridOwnerDocument: 'certificate' } })
+  })
+
+  it('the whole agreement is what the grid owner gets only when staff expressly chose it', async () => {
+    await upload(form({ sales: { ...BOTH, poa_in_agreement_send_whole: 'yes' } }))
+    expect(io.poas).toMatchObject([{ document_path: io.uploads[0].path, scopeSummary: { grid_owner_document: 'whole_agreement' } }])
+    expect(io.poaSteps.at(-1)).toMatchObject({ metadata: { gridOwnerDocument: 'whole_agreement' } })
   })
 
   it('without the switch fullmakt the agreement is valid, the switch is said to be stopped, and the link can be sent', async () => {

@@ -8,6 +8,7 @@ import ts from 'typescript'
 import { beforeEach, expect, it } from 'vitest'
 import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
 
+import * as agreementPoaFormModule from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import * as salesChannelModule from '@/lib/customer-contracts/salesChannel'
 import { salesChannelStoreMock } from './helpers/salesChannelFixture'
 
@@ -90,6 +91,8 @@ function load(file: string) {
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
     // N37: a link without a registered sales channel; its own tests cover the fields.
     if (name === '@/components/admin/customers/SalesChannelFields' || name === './SalesChannelFields') return { default: () => null }
+    if (name === '@/components/admin/customers/AgreementPowerOfAttorneyFields' || name === './AgreementPowerOfAttorneyFields') return { default: () => null }
+    if (name === '@/lib/customer-contracts/agreementPowerOfAttorneyForm') return agreementPoaFormModule
     if (name === '@/lib/customer-contracts/salesChannel') return salesChannelModule
     if (name === '@/lib/customer-contracts/salesChannelStore') return salesChannelStoreMock()
     if (name === '@/lib/customer-contracts/openFacilityConflicts') return { FACILITY_CONFLICT_LINK_TEXT: '', openContractFacilityConflictLinks: async () => new Map() }

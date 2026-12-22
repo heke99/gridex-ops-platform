@@ -1,6 +1,7 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import AgreementPowerOfAttorneyFields from "@/components/admin/customers/AgreementPowerOfAttorneyFields";
 import SalesChannelFields from "@/components/admin/customers/SalesChannelFields";
 import { requiresQuarterHourPriceConsent } from "@/lib/pricing/quarterHourPriceConsent";
 import type { OutboundRequestRow } from "@/lib/cis/types";
@@ -1387,6 +1388,7 @@ function SigningMethodFieldset({ contractType, typeFieldNames, offerFieldName, o
           Fil och datum krävs endast när kunden redan har signerat. &quot;Skicka avtal för signering&quot; skickar signeringslänken automatiskt till kundens e-post.
         </p>
       </div>
+      <AgreementPowerOfAttorneyFields methodFieldName="signing_method" />
       <SalesChannelFields methodFieldName="signing_method" customerKind={null} />
     </fieldset>
   );

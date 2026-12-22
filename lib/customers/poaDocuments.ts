@@ -8,6 +8,7 @@ import { poaAcceptanceParties, poaApprovedValidity, poaPrintedValidity, poaPrint
   poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
+import { agreementPoaSource } from './agreementPoaSource'
 import { ensurePoaVerificationReference } from './poaEvidenceCompletion'
 
 type Row = Record<string, unknown>
@@ -394,7 +395,9 @@ async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: (
     throw new Error('Fullmakten har ännu inget registrerat godkännande att skapa PDF från.')
   }
   let proof = poaMailEvidence(poa)
-  if (!proof.legalText) {
+  // The text of a fullmakt in a signed agreement is in the agreement; its document is a certificate.
+  const agreement = agreementPoaSource(poa)
+  if (!proof.legalText && !agreement) {
     // Old portal captures kept immutable document IDs/hashes rather than a
     // rendered body. Resolve that exact acceptance, never today's legal text.
     const snapshot = record(poa.fullmakt_snapshot), evidence = record(poa.evidence_payload)
@@ -414,7 +417,7 @@ async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: (
       proof = { ...proof, legalText: body, legalTextTitle: document.data.title, legalTextVersion: document.data.template_version }
     }
   }
-  if (!proof.legalText) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
+  if (!proof.legalText && !agreement) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
   beforeParties?.()
   // Parties, facility and validity come from the evidence frozen at acceptance.
   // A capture with that freeze never reads today's company or site registry.
@@ -429,7 +432,7 @@ async function renderPoaPdf(scope: PoaDocumentScope, poa: Row, beforeParties?: (
     acceptedAt: clean(poa.accepted_at) ?? clean(poa.signed_at), signerName: clean(poa.signer_name),
     signerIdentityNumber: clean(poa.signer_identity_number), method: clean(poa.method), source: clean(poa.source),
     signerRoleLabel: representative?.roleLabel ?? null, signerSignsFor: representative?.signsFor ?? null,
-    signerSignsForOrganizationNumber: representative?.signsForOrganizationNumber ?? null,
+    signerSignsForOrganizationNumber: representative?.signsForOrganizationNumber ?? null, agreement,
   }
   // No I/O in the loop: one render per requested layout (at most four).
   const rendered: Buffer[] = []

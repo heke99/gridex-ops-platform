@@ -15,6 +15,7 @@
 //
 // A legally accepted POA is NOT automatically externally sendable.
 
+import { agreementPoaSource } from '@/lib/customers/agreementPoaSource'
 import { lastDayAfterMonths, POA_VALIDITY_DEFAULT_MONTHS } from '@/lib/customers/poaValidity'
 
 type PoaLike = Record<string, unknown>
@@ -121,7 +122,9 @@ export function hasPoaSnapshot(poa: PoaLike | null | undefined): boolean {
   return Boolean(
     isNonEmptyObject(poa.fullmakt_snapshot) ||
       clean(poa.document_id) ||
-      clean(poa.document_path),
+      clean(poa.document_path) ||
+      // A fullmakt in a signed agreement: its certificate can always be generated.
+      agreementPoaSource(poa as Record<string, unknown>),
   )
 }
 

@@ -1,7 +1,9 @@
+import type { AgreementPoaField } from '@/lib/customer-contracts/agreementPowerOfAttorneyForm'
 import type { SalesChannelField } from '@/lib/customer-contracts/salesChannel'
 
 export type IntakeField =
   | SalesChannelField
+  | AgreementPoaField
   | 'customerType'
   | 'intakeFlowType'
   | 'firstName'
@@ -117,6 +119,9 @@ export type IntakeActionState = {
   signingLinkSkipReason?: 'not_pending' | 'no_email' | 'active_request_exists' | 'not_permitted' | 'contract_not_found' | null
   /** Staff choice for the created contract: send link, uploaded signed PDF or draft. */
   createdContractSigningMethod?: 'send_for_signing' | 'uploaded_signed' | 'draft' | null
+  /** The fullmakt in an uploaded agreement: what was registered, and what staff must do before the switch can start. */
+  agreementPoaMessage?: string | null
+  agreementPoaProblem?: string | null
   correlationId?: string | null
   createdSiteId?: string | null
   createdMeteringPointId?: string | null
