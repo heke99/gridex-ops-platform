@@ -65,7 +65,7 @@ Hela planen är genomläst på nytt och varje rad är prövad mot koden, inte mo
 
 Kontrollerat: alla 86 migreringar går igenom på mains schema och efter #1606:s migreringar, i en lokal Postgres 16. Undantag: #1606:s migrering `20261221400100` stannade på testdatabasens standardrättigheter, vilket troligen beror på testmiljön. Hela kedjan är inte körd på Postgres 17.
 
-Tester 2026-12-21: hela sviten utom `__tests__/ediel-*` kördes. De tre fel som UI-patcharna orsakade är rättade, och berörda tester är omkörda gröna. Båda typkontrollerna och de tre spärrarna är gröna. Ediel-testerna är **inte** körda på det sammanslagna trädet.
+Tester 2026-12-22, efter R1–R15: hela sviten utom `__tests__/ediel-*` är grön (1614 filer, 21 319 test, 7 överhoppade). Båda typkontrollerna, ESLint på ändrade filer och de tre spärrarna är gröna. Kedjan med 97 migreringar går igenom på Postgres 16. Ediel-testerna är **inte** körda på det sammanslagna trädet.
 
 ---
 
@@ -286,6 +286,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 
 | Tid | Händelse |
 |---|---|
+| 2026-12-22 | R1–R13 och R15 rättade lokalt på `claude/qb24-sync-main` i fyra spår, granskade i två omgångar av två oberoende granskare. Kontokapning via portalen stängd. R14 väntar på #1537. Inget pushat, inget kört i ops-dev |
 | 2026-12-21 | Hela planen granskad mot koden och main `eecc320158`: main inslagen, 86 migreringar omnumrerade till `20261222…`, kedjan rättad (H20-spärren, nycklar för preliminär fakturering, pinnar), UI-patcharna 01–36 utom 05 inlagda. Lokalt på `claude/qb24-sync-main`, inte pushat. Före det: fast pris efter bindningstiden (`20261222820000`), ägarbeslut 1–4 (`811000`, `812000`) och två granskningsrundor av #1468 |
 | 2026-12-19 | Granskningen och alla fem grenar lästa. #1546 och `28ec4538` sammanslagna i `claude/quirky-bell-lr6qc0`. Baslinjen grön lokalt (7 testfiler, 97 tester). Delspår 1–5 startade |
 | 2026-12-19 | Avsnitt 3.2 tillagt: relaterade fel och det som påverkas rättas i samma arbete. Instruktionen skickad till alla fem delspår |
