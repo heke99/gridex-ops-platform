@@ -1266,6 +1266,24 @@ export async function updateSealedCustomerContractLifecycle(input: {
   return data as CustomerContractRow;
 }
 
+/**
+ * C01/C05: om leverantörens uppsägning av avtalet registrerats (med omständighet och prövning
+ * mot klagomål och tvistlösning). Krävs innan leverantören anges som den som avslutar avtalet.
+ */
+export async function hasSupplierTerminationWithdrawal(input: {
+  companyId: string;
+  customerContractId: string;
+}): Promise<boolean> {
+  const { data, error } = await (tenantDb(input.companyId)
+    .from("customer_contract_events")
+    .select("id") as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
+    .eq("customer_contract_id", input.customerContractId)
+    .eq("event_type", SUPPLIER_TERMINATION_WITHDRAWAL_EVENT)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
 export async function addCustomerContractEvent(input: {
   companyId?: string | null;
   customerContractId: string;

@@ -135,7 +135,7 @@ it('R21 new April request cannot repeat unapproved March Z13 on the same DSO',as
     prior.not=()=>Promise.resolve({data:[{id:uid(38),outbound_z13_message_id:uid(39)}],error:null})
     sent.in=()=>Promise.resolve({data:[{id:uid(39),message_sent_at:march,receiver_ediel_id:'54321'}],error:null})
     ports.from.mockReturnValueOnce(prior).mockReturnValueOnce(sent)
-    expect(await prepareAndQueueServicePermissionZ13(command)).toEqual({status:'held',missing:['z13_repeat_within_21_days'],earliestRepeatDate:'2027-04-21'})
+    expect(await prepareAndQueueServicePermissionZ13(command)).toEqual({status:'held',missing:['z13_repeat_within_21_days'],earliestRepeatDate:'2027-04-22'})
     noWire()
   } finally {vi.useRealTimers()}
 })

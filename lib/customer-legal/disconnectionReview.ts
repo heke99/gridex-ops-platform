@@ -7,6 +7,7 @@
 // bedömningen; den ger högst manuell prövning. Kön går vidare först när bedömningen ger
 // manuell prövning och den registrerande användaren uttryckligen har beslutat 'proceed'.
 // Varje läsning går genom tenantDb med bolagsfilter.
+import { complaintBlockRule } from '@/lib/customer-legal/complaintBlock'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { disputeExceptions, remedyFailures, reviewDisconnection, type ConsumerReview } from '@/lib/customer-legal/disconnection'
 import { isConsumer, openNotice, openNoticeMatter, openPaymentNoticeCovers, paymentDemandEvidence, socialServicesGaps } from '@/lib/customer-legal/gates'
@@ -139,7 +140,7 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   // The actual action day is the Stockholm calendar day of the mandate's effective time.
   const actionOn = currentStockholmCalendarDate(new Date(scope.actionAt))
   const today = currentStockholmCalendarDate(now)
-  const rule = actionOn < '2027-01-01' ? 'C01' : 'C05'
+  const rule = complaintBlockRule(actionOn)
   // C05: over the year end a review for 31 December is not one for 1 January. The
   // database derives the rule from the reviewed action day; both must agree.
   if (day(row.action_on) !== actionOn || row.action_rule !== rule) return [`${rule}_provning_avser_annan_atgardsdag`]
@@ -229,42 +230,66 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
   return row.decision === 'proceed' ? [] : ['avbrott_manuellt_beslut_saknas']
 }
 
-// Fakturastatus som visar att fordran betalats, delvis betalats, krediterats eller bestridits.
-const SETTLED_PROVIDER_STATES = ['paid', 'partially_paid', 'credited', 'disputed']
-const SETTLED_EXPORT_STATES = ['credited', 'disputed']
-const SETTLED_INVOICE_STATES = ['paid', 'credited']
+// Statusvärden som ändrar fordran: betald, delvis betald, krediterad, makulerad eller bestridd.
+// provider_status saknar CHECK; värdena är ProviderInvoiceState (lib/billing/providerEventProcessor.ts,
+// där SETTLEMENT_STATES är exakt dessa fem) samt file_created/file_stopped, som inte ändrar fordran.
+// invoice_export_items.status (CHECK): pending, sent, failed, cancelled, credited, disputed, rejected,
+// configuration_error, failed_retryable, needs_review, restricted_review; bara de tre nedan ändrar
+// fordran, övriga gäller överföringen. customer_invoices.status (CHECK): draft, issued, sent, paid,
+// overdue, cancelled, credited, failed; paid, cancelled och credited ändrar fordran.
+// Samma listor finns i gridex_complaint_block_gaps_v1 (20261223800000).
+export const DEBT_CHANGING_PROVIDER_STATES = ['partially_paid', 'paid', 'credited', 'cancelled', 'disputed'] as const
+export const DEBT_CHANGING_EXPORT_STATES = ['cancelled', 'credited', 'disputed'] as const
+export const DEBT_CHANGING_INVOICE_STATES = ['paid', 'cancelled', 'credited'] as const
+const CASE_ID_LIMIT = 1000
 
 /**
  * Prövningen bygger på granskarens bedömning vid created_at. Om kundens fakturor för avtalet
- * (eller utan avtal) därefter blivit betalda, delvis betalda, krediterade eller bestridda, eller
- * om ett nytt kundärende skapats för kunden, krävs en ny prövning. Kundärenden har ingen egen
- * typ för klagomål eller tvist, så varje nytt ärende räknas. En läsning som misslyckas spärrar.
+ * (eller utan avtal) därefter fått en status som ändrar fordran, eller om ett kundärende för
+ * kunden skapats, ändrats eller fått en ny händelse (customer_case_events, och ärendets
+ * revisionsrader i audit_logs), krävs en ny prövning. Kundärenden har ingen egen typ för
+ * klagomål eller tvist, så varje sådan ändring räknas. En läsning som misslyckas spärrar.
  */
 async function changedSinceReview(companyId: string, row: ReviewRow): Promise<string[]> {
   const since = row.created_at
   const covered = (contract: unknown) => contract === null || contract === undefined || contract === row.contract_id
+  const failed = ['efterhandskontroll_kunde_inte_lasas']
   try {
-    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) return ['efterhandskontroll_kunde_inte_lasas']
-    const [exports, exportStates, invoices, cases] = await Promise.all([
+    if (typeof since !== 'string' || !Number.isFinite(Date.parse(since))) return failed
+    const [exports, exportStates, invoices, cases, caseEvents] = await Promise.all([
       scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
-        .eq('customer_id', row.customer_id).in('provider_status', SETTLED_PROVIDER_STATES).gt('updated_at', since).limit(50),
+        .eq('customer_id', row.customer_id).in('provider_status', [...DEBT_CHANGING_PROVIDER_STATES]).gt('updated_at', since).limit(50),
       scopedSelect(companyId, 'invoice_export_items', 'customer_contract_id')
-        .eq('customer_id', row.customer_id).in('status', SETTLED_EXPORT_STATES).gt('updated_at', since).limit(50),
+        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_EXPORT_STATES]).gt('updated_at', since).limit(50),
       scopedSelect(companyId, 'customer_invoices', 'customer_contract_id,contract_id')
-        .eq('customer_id', row.customer_id).in('status', SETTLED_INVOICE_STATES).gt('updated_at', since).limit(50),
-      scopedSelect(companyId, 'customer_cases', 'id')
+        .eq('customer_id', row.customer_id).in('status', [...DEBT_CHANGING_INVOICE_STATES]).gt('updated_at', since).limit(50),
+      scopedSelect(companyId, 'customer_cases', 'id,created_at,updated_at')
+        .eq('customer_id', row.customer_id).limit(CASE_ID_LIMIT),
+      scopedSelect(companyId, 'customer_case_events', 'id')
         .eq('customer_id', row.customer_id).gt('created_at', since).limit(1),
     ])
-    if (exports.error || exportStates.error || invoices.error || cases.error) return ['efterhandskontroll_kunde_inte_lasas']
+    if (exports.error || exportStates.error || invoices.error || cases.error || caseEvents.error) return failed
     const gaps: string[] = []
     const exportRows = [...(exports.data ?? []), ...(exportStates.data ?? [])] as unknown as Array<{ customer_contract_id: string | null }>
     const invoiceRows = (invoices.data ?? []) as unknown as Array<{ customer_contract_id: string | null; contract_id: string | null }>
     if (exportRows.some(r => covered(r.customer_contract_id))
       || invoiceRows.some(r => covered(r.customer_contract_id ?? r.contract_id))) gaps.push('betalningsstatus_andrad_efter_provning')
-    if ((cases.data ?? []).length) gaps.push('kundarende_efter_provning')
+    const caseRows = (cases.data ?? []) as unknown as Array<{ id: string; created_at: string; updated_at: string | null }>
+    // Fler ärenden än gränsen kan inte prövas fullständigt.
+    if (caseRows.length >= CASE_ID_LIMIT) return failed
+    const after = (value: string | null | undefined) => typeof value === 'string' && Date.parse(value) > Date.parse(since)
+    let caseChanged = caseRows.some(r => after(r.created_at) || after(r.updated_at)) || (caseEvents.data ?? []).length > 0
+    if (!caseChanged && caseRows.length) {
+      // Ändringar som inte rör updated_at syns i ärendets revisionsrader.
+      const audit = await scopedSelect(companyId, 'audit_logs', 'id').eq('entity_type', 'customer_cases')
+        .in('entity_id', caseRows.map(r => r.id)).gt('created_at', since).limit(1)
+      if (audit.error) return failed
+      caseChanged = (audit.data ?? []).length > 0
+    }
+    if (caseChanged) gaps.push('kundarende_efter_provning')
     return gaps
   } catch {
-    return ['efterhandskontroll_kunde_inte_lasas']
+    return failed
   }
 }
 

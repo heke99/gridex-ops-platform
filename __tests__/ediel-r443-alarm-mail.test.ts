@@ -116,15 +116,56 @@ describe('larm via e-post', () => {
     for (const secret of [CUSTOMER, PERSONAL, ADDRESS, POINT, 'Hemlig']) expect(stored).not.toContain(secret)
   }, 60_000)
 
-  it('samlar larm som kommer inom fem minuter efter ett mejl i nästa mejl', async () => {
-    await task(130)
+  const uncertain = (n: number) => seed(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment,current_send_attempt_id)
+    values ('${id(n)}','${COMPANY}','${id(n + 1000)}','delivery_uncertain','k${n}','production','${id(n + 2000)}')`)
+  const drift = (n: number, severity: string) => seed(`insert into ediel_drift_alarms(id,company_id,environment,alarm_kind,alarm_key,severity,summary)
+    values ('${id(n)}','${COMPANY}','production','ack_deadline_overdue','k${n}','${severity}','x')`)
+  const everyAlarmOnce = async (count: number) => expect(await rows(`select count(*)::int alarms, count(distinct event_key)::int events, bool_and(outbox_id is not null) bound from ops_alarm_mails`))
+    .toEqual([{ alarms: count, events: count, bound: true }])
+
+  it('samlar larm på varningsnivå inom fem minuter efter ett mejl i nästa mejl', async () => {
+    await uncertain(130)
     await tick()
-    await task(131); await task(132)
+    await uncertain(131); await drift(132, 'warning')
     expect((await tick()).result).toMatchObject({ queued: 0, gathering: 1 })
     expect(mails()).toHaveLength(1)
     await age()
     expect((await tick()).result).toMatchObject({ queued: 1 })
     expect(mails().map(mail => mail.subject)).toEqual(['Larm i Gridex OPS: åtgärd behövs', '2 larm i Gridex OPS: åtgärd behövs'])
+    await everyAlarmOnce(3)
+  }, 60_000)
+
+  it('skickar ett kritiskt larm direkt inom samlingstiden, med de väntande larmen och ett mejl per larm vid samtidighet', async () => {
+    await uncertain(133)
+    await tick()
+    await drift(134, 'warning')
+    expect((await tick()).result).toMatchObject({ queued: 0, gathering: 1 })
+    await task(135)
+    const runs = await Promise.all([tick(), tick(), tick(), outboxCron(request('/api/internal/email/outbox/process'))])
+    expect(runs.slice(0, 3).reduce((sum, run) => sum + (run as Awaited<ReturnType<typeof tick>>).result.queued, 0)).toBe(1)
+    await tick()
+    expect(mails()).toHaveLength(2)
+    expect(mails()[1]).toMatchObject({ to: 'drift@bolag.test', subject: '2 larm i Gridex OPS: åtgärd behövs' })
+    expect(mails()[1].text).toMatch(/Svarstiden för en APERAK[\s\S]*saknar kvittens/)
+    await everyAlarmOnce(3)
+    // Nästa varning samlas igen, nästa kritiska larm går direkt.
+    await uncertain(136)
+    expect((await tick()).result).toMatchObject({ queued: 0, gathering: 1 })
+    await drift(137, 'critical')
+    expect((await tick()).result).toMatchObject({ queued: 1, gathering: 0 })
+    await everyAlarmOnce(5)
+  }, 60_000)
+
+  it('skickar direkt när fristen är närmare än samlingstiden plus marginalen, även utan kritisk nivå', async () => {
+    await uncertain(138)
+    await tick()
+    await task(139)
+    await seed(`update customer_operation_tasks set priority='high', due_at=now()+interval '14 minutes'`)
+    expect((await tick()).result).toMatchObject({ queued: 0, gathering: 1 })
+    await seed(`update customer_operation_tasks set due_at=now()+interval '9 minutes'`)
+    expect((await tick()).result).toMatchObject({ queued: 1, gathering: 0 })
+    expect(mails()).toHaveLength(2)
+    await everyAlarmOnce(2)
   }, 60_000)
 
   it('säger att mottagare saknas, sparar administratörens adress och skickar sedan de väntande larmen', async () => {

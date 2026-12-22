@@ -1,5 +1,6 @@
 import { z03StartAuthority } from '@/lib/ediel/production/z03StartAuthority'
 import { z01SendAuthority } from '@/lib/ediel/production/z01SendAuthority'
+import { z08hSendAuthority } from '@/lib/ediel/production/z08hSendAuthority'
 import { z } from 'zod'
 import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
@@ -374,6 +375,7 @@ export async function sendEdielMessageViaSmtp(
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
   const checkZ01 = z01SendAuthority(message)
+  const checkZ08H = isEdifactMessage(message) ? z08hSendAuthority(message, actorUserId) : null
   let checkZ03: ReturnType<typeof z03StartAuthority> = null
   assertNoTgtLeakageInProductionMessage(message)
   await assertNoConfiguredPortalRecipient(message)
@@ -702,7 +704,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(checkZ03 || checkZ01 || checkZ08H || controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -741,6 +743,8 @@ export async function sendEdielMessageViaSmtp(
         if (protectedCustomer) await assertOrdinaryExportStillAllowed(protectedCustomer)
         await checkZ01?.()
         await checkZ03?.()
+        // Z08H: avbrottsprövningen och efterhandskontrollen läses om omedelbart före leverantören.
+        await checkZ08H?.()
         await assertStillCurrent?.()
         // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
         if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {

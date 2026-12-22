@@ -14,6 +14,7 @@ import { getCustomerContractById } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { updateContractAction } from '@/components/admin/customers/contracts/actions'
 import {prepareUnsignedContractEdit, usesAtomicUnsignedEdit} from '@/lib/customer-contracts/revision'
+import {CONTRACT_ENDED_BY_REQUIRED_MESSAGE, SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE} from '@/lib/customer-contracts/endedBy'
 import {
   assertContractTenant,
   loadCustomerTenantContext,
@@ -114,6 +115,9 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     }
     if (error instanceof Error && ['Signerat avtal kan inte ändras – använd avtalsåtgärder.', 'Statusbytet är inte tillåtet för ett signerat avtal – använd avtalsåtgärder.', 'Avtalet kan bara aktiveras när leveransstarten är registrerad – använd avtalsåtgärder.', 'Avslut kräver slutdatum och orsakskod – använd avtalsåtgärder.', 'Kundavtalet hittades inte för valt bolag eller har ändrats. Ladda om sidan.'].includes(error.message)) {
       return {status: 'invalid', message: error.message}
+    }
+    if (error instanceof Error && [CONTRACT_ENDED_BY_REQUIRED_MESSAGE, SUPPLIER_END_REQUIRES_TERMINATION_MESSAGE].includes(error.message)) {
+      return {status: 'invalid', field: 'ended_by', message: error.message}
     }
     if (error instanceof Error && ['Uppsägningsdatum är redan registrerat och kan inte ändras här – använd avtalsåtgärder.', 'Uppsägningsdatum kan inte vara före avtalets startdatum.'].includes(error.message)) {
       return {status: 'invalid', field: 'termination_notice_date', message: error.message}
