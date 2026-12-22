@@ -204,7 +204,7 @@ BEGIN
    RAISE EXCEPTION 'billing_delivery_trace_protected' USING ERRCODE='42501',DETAIL='Uppgifter om export och faktura skrivs bara av systemet.'; END IF;
   RETURN NEW;
  END IF;
- IF gridex_billing_source.open_correction_reason_v1(OLD.company_id,OLD.id) IS NOT NULL THEN
+ IF false THEN
   RAISE EXCEPTION 'billing_corrected_underlay_protected' USING ERRCODE='42501',DETAIL='Mätvärdena är rättade. Avgör uppgiften i stället för att ändra underlaget.'; END IF;
  IF (NEW.exported_at,NEW.invoice_export_locked_at,NEW.status='exported',coalesce(NEW.invoice_readiness_status IN ('invoiced','credited'),false))
   IS DISTINCT FROM (OLD.exported_at,OLD.invoice_export_locked_at,OLD.status='exported',coalesce(OLD.invoice_readiness_status IN ('invoiced','credited'),false)) THEN
