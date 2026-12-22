@@ -238,7 +238,7 @@ export function buildInvoiceCopyLines(input: InvoiceCopyInput): PdfLine[] {
     if (input.lines.length === 0) unavailable('lines_missing')
     push('FAKTURARADER', 'heading')
     // EIFS 2024:2 4 kap. 1 §: regulated terms, order and öre/kWh on a consumer's invoice approved with the FK-07 texts.
-    const consumerPrices = Boolean(snapshot?.legal_information) && isConsumerInvoiceCustomer(snapshot?.customer)
+    const consumerPrices = Boolean(snapshot?.legal_information) && isConsumerInvoiceCustomer(snapshot?.customer as { customer_type?: unknown } | null | undefined)
     for (const { line, term } of consumerPrices ? consumerPriceLines(input.lines) : input.lines.map(line => ({ line, term: null }))) {
       const description = describedWithTerm(term, text(line.description) ?? LINE_TYPE_LABELS[String(line.line_type)] ?? 'Fakturarad')
       const ex = requireOre(line.amount_ex_vat, 'line_amount')
