@@ -94,15 +94,44 @@ const other = (kwh = 70) => priced({ metering_point_id: null, total_kwh: kwh })
 const calculated = async () => { await deliver(whole(500)); return (await calculate([month]))[0] }
 const sources: [string, () => Promise<string>, string][] = [['importen', () => priced(), REVIEW], ['det beräknade underlaget', calculated, JOURNAL]]
 
+/** Radnyckeln som exportbyggaren sätter (lib/billing/exportCenter.ts): samma underlag och månad ger samma nyckel. */
+const rowKey = (id: string) => `billing:${A}:${id}:2026-11`
 const exportItem = async (id: string, exportStatus = 'not_queued', status = 'ready') => {
   await seed(`insert into public.pricing_runs(company_id, billing_underlay_id, customer_id, status) values ($1, $2, $3, 'locked')`, [A, id, own.id])
-  await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, export_status, payload_snapshot)
-    select $1, $2, u.id, $4, $5, $7, $7, $6, jsonb_build_object('underlay', jsonb_build_object('total_kwh', u.total_kwh)) from public.billing_underlays u where u.id = $3`, [A, RUN, id, own.contract, own.id, exportStatus, status])
+  await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, export_status, idempotency_key, payload_snapshot)
+    select $1, $2, u.id, $4, $5, $7, $7, $6, $8, jsonb_build_object('underlay', jsonb_build_object('total_kwh', u.total_kwh)) from public.billing_underlays u where u.id = $3`, [A, RUN, id, own.contract, own.id, exportStatus, status, rowKey(id)])
   await seed('update public.billing_export_runs set rows_total = (select count(*) from public.billing_export_run_items where billing_export_run_id = $1) where id = $1', [RUN])
 }
 const queue = () => service<Row>('select public.gridex_queue_billing_export_run($1, $2, $3) r', [A, RUN, ACTOR])
 const item = (id: string) => one<{ id: string; status: string; export_status: string; codes: string[]; last_error: string | null }>(`select id, status, export_status, last_error, array(select x ->> 'code' from jsonb_array_elements(coalesce(blocker_reasons, '[]')) x) codes from public.billing_export_run_items where billing_underlay_id = $1`, [id])
 const partner = (id: string) => one<{ id: string; status: string }>('select id, status from public.partner_exports where billing_underlay_id = $1', [id])
+/** Avtalet avslutas eller blir aktivt igen. Ett avslutat avtal gör att köfunktionen stoppar raden. */
+const contract = (status: 'active' | 'terminated') => seed('update public.customer_contracts set status = $2 where id = $1', [own.contract, status])
+/** Kör köningen medan avtalet är avslutat. Därefter är avtalet aktivt igen. */
+const queueWithoutContract = async () => { await contract('terminated'); try { return await queue() } finally { await contract('active') } }
+/** Kör köningen medan kundens uppgifter är begränsade (GDPR art. 18). */
+const queueRestricted = async () => {
+  const name = 'gridex_customer_processing_restricted_v1', args = '(uuid,uuid,text,text[])'
+  await db.exec(`alter function public.${name}${args} rename to restricted_real;
+    create function public.${name}(uuid,uuid,text,text[] default null) returns boolean language sql as 'select true'; grant execute on function public.${name}${args} to public`)
+  try { return await queue() } finally { await db.exec(`drop function public.${name}${args}; alter function public.restricted_real${args} rename to ${name}`) }
+}
+/** Samma underlag i en ny körning. Med exportbyggarens nyckel går raden inte att lägga in; utan nyckel prövar köfunktionen den. */
+const NEXT_RUN = uuid(0x5100)
+const nextItem = async (id: string, key: string | null) => {
+  await seed(`insert into public.billing_export_runs(id, company_id, period_month, target_system, rows_total) values ($1, $2, '2026-11', 'billing_partner', 1) on conflict do nothing`, [NEXT_RUN, A])
+  await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, idempotency_key) values ($1, $2, $3, $4, $5, 'ready', 'ready', $6)`, [A, NEXT_RUN, id, own.contract, own.id, key])
+}
+const secondRun = async (id: string) => {
+  await expect(nextItem(id, rowKey(id))).rejects.toThrow('billing_export_run_items_company_idempotency_uidx')
+  await nextItem(id, null)
+  const result = await service<Row>('select public.gridex_queue_billing_export_run($1, $2, $3) r', [A, NEXT_RUN, ACTOR])
+  return { result, item: await one<{ export_status: string; codes: string[] }>(`select export_status, array(select x ->> 'code' from jsonb_array_elements(blocker_reasons) x) codes from public.billing_export_run_items where billing_export_run_id = $1`, [NEXT_RUN]) }
+}
+/** Den andra körningen köar underlaget först. */
+const secondRunFirst = async (id: string) => { await nextItem(id, null); return service<Row>('select public.gridex_queue_billing_export_run($1, $2, $3) r', [A, NEXT_RUN, ACTOR]) }
+const ALREADY_ACTIVE = { result: expect.objectContaining({ queued: 0, blocked: 1 }), item: { export_status: 'blocked', codes: ['billing_export_already_active'] } }
+afterEach(async () => { for (const [table, column] of [['billing_export_run_items', 'billing_export_run_id'], ['billing_export_runs', 'id']]) await seed(`delete from public.${table} where ${column} = $1`, [NEXT_RUN]) })
 /** Samma åtkomst som en inloggad användare har genom PostgREST. */
 const signedIn = async (sql: string, params: unknown[] = []) => {
   await db.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ role: 'authenticated', sub: ACTOR })])
@@ -129,7 +158,7 @@ const rejecting = (id: string) => async (sent: string[]) => {
   return Response.json({ accepted_ids: sent.filter((each) => each !== refused), rejected: [{ id: refused, error: 'Kunden är okänd' }] })
 }
 const sentRows = (body: string) => (JSON.parse(body).rows as Row[]).map((row) => row.exportRunItemId)
-const retry = (actor: string | null = ACTOR) => service<{ reopened: number }>('select public.gridex_prepare_billing_export_retry($1, $2, $3) r', [A, RUN, actor])
+const retry = (actor: string | null = ACTOR) => service<{ reopened: number; heldRejected: number }>('select public.gridex_prepare_billing_export_retry($1, $2, $3) r', [A, RUN, actor])
 
 /** En behörig persons beslut om en rad som partnern har avvisat. */
 const settle = async (id: string, action: 'release' | 'cancel', checked = false, { company = A, actor = ACTOR, reason = 'Partnern har fått kunden' } = {}) =>
@@ -173,7 +202,7 @@ describe('1. en rad som köats före rättelsen skickas inte', () => {
   it('stoppet före sändningen gäller bara det egna bolagets körning och kan inte anropas av en inloggad', async () => {
     const call = (company: string) => service('select public.gridex_hold_corrected_billing_export_items_v1($1, $2, $3) r', [company, RUN, ACTOR])
     await expect(call(B)).rejects.toThrow('billing_export_run_not_found')
-    expect(await call(A)).toEqual({ heldItemIds: [], correctedItemIds: [], cancelledItemIds: [] })
+    expect(await call(A)).toEqual({ heldItemIds: [], correctedItemIds: [], cancelledItemIds: [], duplicateItemIds: [] })
     await expect(signedIn('select public.gridex_hold_corrected_billing_export_items_v1($1, $2, $3)', [A, RUN, ACTOR])).rejects.toThrow('permission denied')
   }, LIMIT)
 
@@ -236,7 +265,6 @@ describe('1. en rad som köats före rättelsen skickas inte', () => {
     await queue()
     await service('select public.gridex_apply_billing_export_partner_result($1, $2, $3, $4) r', [A, RUN, [], JSON.stringify([{ id: (await item(id)).id, reason: 'Avvisad' }])])
     await deliver(whole(11))
-    await retry()
     expect(await queue()).toMatchObject({ queued: 0 })
     expect(await item(id)).toMatchObject({ status: 'blocked', codes: [REVIEW] })
     expect(await release(id, 'cancel_export', true)).toMatchObject({ count: 1, remainingHold: null })
@@ -254,10 +282,24 @@ describe('1. en rad som köats före rättelsen skickas inte', () => {
     await recalculated(id, 11)
   }, LIMIT)
 
+  it.each(['queued_at = now()', 'retry_count = 1', 'last_partner_response_at = now()'])('intyget krävs för en stoppad rad utan partnerrad när %s visar ett försök', async (trace) => {
+    const id = await priced()
+    await exportItem(id)
+    await deliver(whole(11))
+    await queue()
+    await seed(`update public.billing_export_run_items set ${trace} where billing_underlay_id = $1`, [id])
+    expect(await exitsFor(id)).toMatchObject({ [id]: { exports: 1, uncertainExports: 1 } })
+    await expect(release(id, 'cancel_export')).rejects.toThrow('corrected_export_confirmation_required')
+    expect(await release(id, 'cancel_export', true)).toMatchObject({ uncertainExports: 1 })
+  }, LIMIT)
+
   it.each([
     ['kvitterad partnerrad', `update public.partner_exports set status = 'acknowledged', acknowledged_at = now() where billing_underlay_id = $1`, 'corrected_export_delivered'],
     ['partnerrad med sändningstid', `update public.partner_exports set sent_at = now() where billing_underlay_id = $1`, 'corrected_export_delivered'],
     ['kvitterad exportrad', `update public.billing_export_run_items set acknowledged_at = now() where billing_underlay_id = $1`, 'corrected_export_delivered'],
+    ['exportrad som partnern har godtagit', `update public.billing_export_run_items set partner_result_type = 'accepted' where billing_underlay_id = $1`, 'corrected_export_delivered'],
+    ['exportrad med sändningstid', `update public.billing_export_run_items set sent_at = now() where billing_underlay_id = $1`, 'corrected_export_delivered'],
+    ['exportrad vars partnerrad saknas', `delete from public.partner_exports where billing_underlay_id = $1`, 'corrected_export_delivered'],
     ['partnerrad som fortfarande är köad', `update public.partner_exports set status = 'queued' where billing_underlay_id = $1`, 'corrected_export_in_progress'],
     ['aldrig köad rad som är stoppad av ett annat skäl', `update public.billing_export_run_items set partner_export_id = null, blocker_reasons = '[{"code":"other"}]' where billing_underlay_id = $1`, 'corrected_release_not_applicable'],
   ])('%s kan inte avbrytas', async (_name, change, error) => {
@@ -272,16 +314,34 @@ describe('1. en rad som köats före rättelsen skickas inte', () => {
     expect(await one(`select status from public.pricing_runs where billing_underlay_id = $1`, [id])).toEqual({ status: 'locked' })
   }, LIMIT)
 
-  it('en köad rad som sedan stoppats av ett annat skäl kan avbrytas med intyg när mängden rättas', async () => {
+  it.each<[string, () => Promise<unknown>, Row, string]>([
+    ['stoppats för att avtalet avslutats', queueWithoutContract, { status: 'blocked', export_status: 'blocked', codes: ['canonical_export_readiness_failed'] }, 'failed'],
+    ['hålls av kundens begränsning (GDPR)', queueRestricted, { status: 'ready', export_status: 'restricted_review' }, 'restricted_review'],
+    ['hållits av kundens begränsning (GDPR) och sedan stoppats', async () => { await queueRestricted(); await queueWithoutContract() }, { status: 'blocked', export_status: 'blocked' }, 'failed'],
+  ])('en köad rad som sedan %s kan avbrytas med intyg när mängden rättas', async (_name, stop, expected, partnerStatus) => {
+    const id = await priced()
+    await exportItem(id)
+    expect(await queue()).toMatchObject({ queued: 1 })
+    await stop()
+    expect(await item(id)).toMatchObject(expected)
+    expect(await partner(id)).toMatchObject({ status: partnerStatus })
+    await deliver(whole(11))
+    expect(await exitsFor(id)).toEqual({ [id]: { drafts: 0, exports: 1, uncertainExports: 1, lockedPrices: 0 } })
+    await expect(release(id, 'cancel_export')).rejects.toThrow('corrected_export_confirmation_required')
+    expect(await release(id, 'cancel_export', true)).toMatchObject({ count: 1, uncertainExports: 1, remainingHold: null })
+    expect(await partner(id)).toMatchObject({ status: 'cancelled' })
+    await recalculated(id, 11)
+  }, LIMIT)
+
+  it('en rad som hålls av kundens begränsning (GDPR) och sedan stoppas av rättelsen kan också avbrytas', async () => {
     const id = await priced()
     await exportItem(id)
     await queue()
-    await seed(`update public.billing_export_run_items set status = 'blocked', readiness_status = 'blocked', export_status = 'blocked', blocker_reasons = '[{"code":"canonical_export_readiness_failed"}]' where billing_underlay_id = $1`, [id])
-    await seed(`update public.partner_exports set status = 'failed' where billing_underlay_id = $1`, [id])
+    await queueRestricted()
     await deliver(whole(11))
-    await expect(release(id, 'cancel_export')).rejects.toThrow('corrected_export_confirmation_required')
-    expect(await release(id, 'cancel_export', true)).toMatchObject({ count: 1, uncertainExports: 1, remainingHold: null })
-    await recalculated(id, 11)
+    expect(await queue()).toMatchObject({ queued: 0, blocked: 1 })
+    expect(await item(id)).toMatchObject({ status: 'blocked', export_status: 'blocked', codes: [REVIEW] })
+    expect(await release(id, 'cancel_export', true)).toMatchObject({ count: 1, remainingHold: null })
   }, LIMIT)
 
   it('exporten kan inte avbrytas när fakturan är registrerad för Capway', async () => {
@@ -389,7 +449,7 @@ describe('1b. rättelsen kommer medan sändningen pågår', () => {
     ['aldrig köad', 0, async () => undefined],
     ['köad, men sändningen gjordes aldrig', 1, () => queue()],
     ['avvisad av partnern', 1, (id) => send(rejecting(id))],
-    ['avvisad och redan gjord klar för ett nytt försök', 1, async (id) => { await send(rejecting(id)); await retry() }],
+    ['avvisad och redan släppt för ett nytt försök', 1, async (id) => { await send(rejecting(id)); await settle(id, 'release') }],
     ['osäker efter timeout', 1, () => send(timeout)],
   ]
   it.each(states)('en rad som är %s när mängden rättas kan avbrytas, och bara den rättade mängden skickas sedan', async (_name, uncertain, reach) => {
@@ -447,15 +507,6 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     expect(await item(healthy)).toMatchObject({ export_status: 'sent' })
     return { id, healthy, first: (JSON.parse(bodies[0]).rows as Row[]).find((row) => row.billingUnderlayId === id)! }
   }
-  /** Samma underlag i en ny körning. */
-  const NEXT_RUN = uuid(0x5100)
-  const secondRun = async (id: string) => {
-    await seed(`insert into public.billing_export_runs(id, company_id, period_month, target_system, rows_total) values ($1, $2, '2026-11', 'billing_partner', 1) on conflict do nothing`, [NEXT_RUN, A])
-    await seed(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status) values ($1, $2, $3, $4, $5, 'ready', 'ready')`, [A, NEXT_RUN, id, own.contract, own.id])
-    const result = await service<Row>('select public.gridex_queue_billing_export_run($1, $2, $3) r', [A, NEXT_RUN, ACTOR])
-    return { result, item: await one<{ export_status: string; codes: string[] }>(`select export_status, array(select x ->> 'code' from jsonb_array_elements(blocker_reasons) x) codes from public.billing_export_run_items where billing_export_run_id = $1`, [NEXT_RUN]) }
-  }
-  afterEach(async () => { for (const [table, column] of [['billing_export_run_items', 'billing_export_run_id'], ['billing_export_runs', 'id']]) await seed(`delete from public.${table} where ${column} = $1`, [NEXT_RUN]) })
 
   it('raden skickas inte igen förrän en behörig person har släppt den, och då som samma rad', async () => {
     const { id, first } = await rejected()
@@ -471,7 +522,7 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     await expect(settle(id, 'cancel', true)).rejects.toThrow('rejected_export_delivered')
   }, LIMIT)
 
-  it('en makulerad rad skickas aldrig igen, stoppar inte resten och kan ersättas av en enda ny rad', async () => {
+  it('en makulerad rad skickas aldrig igen och stoppar inte resten; radens nyckel är upptagen i en ny körning för månaden', async () => {
     const { id } = await rejected()
     expect(await settle(id, 'cancel')).toMatchObject({ action: 'cancel', deliveryUncertain: false })
     expect(await item(id)).toMatchObject({ status: 'blocked', export_status: 'blocked', codes: ['partner_rejection_cancelled'] })
@@ -485,6 +536,7 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     const late = await other(90)
     await exportItem(late)
     expect((await send(acceptAll)).bodies.map(sentRows)).toEqual([[(await item(late)).id]])
+    // Exportbyggarens nyckel nekas; bara en rad utan den kan köas. Makuleringen i sig håller inte underlaget.
     expect(await secondRun(id)).toMatchObject({ result: { queued: 1 }, item: { export_status: 'queued' } })
   }, LIMIT)
 
@@ -495,7 +547,113 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
   ])('samma underlag kan inte skickas i en annan körning när en rad redan är %s', async (name, reach) => {
     const { id, healthy } = await rejected()
     await reach(id)
-    expect(await secondRun(name === 'skickad' ? healthy : id)).toEqual({ result: expect.objectContaining({ queued: 0, blocked: 1 }), item: { export_status: 'blocked', codes: ['billing_export_already_active'] } })
+    expect(await secondRun(name === 'skickad' ? healthy : id)).toEqual(ALREADY_ACTIVE)
+  }, LIMIT)
+
+  it('en rad som kan ha nått partnern och sedan stoppats hindrar samma underlag i en annan körning tills den är makulerad med intyg', async () => {
+    const id = await priced()
+    await exportItem(id)
+    expect((await send(timeout)).bodies).toHaveLength(1)
+    await retry()
+    expect(await queueWithoutContract()).toMatchObject({ queued: 0, blocked: 1 })
+    expect(await item(id)).toMatchObject({ status: 'blocked', export_status: 'blocked', codes: ['canonical_export_readiness_failed'] })
+    expect(await secondRun(id)).toEqual(ALREADY_ACTIVE)
+    await expect(settle(id, 'release')).rejects.toThrow('rejected_export_not_applicable')
+    await expect(settle(id, 'cancel')).rejects.toThrow('rejected_export_confirmation_required')
+    expect(await settle(id, 'cancel', true)).toMatchObject({ deliveryUncertain: true })
+    await expect(settle(id, 'cancel', true)).rejects.toThrow('rejected_export_not_applicable')
+    await seed('delete from public.billing_export_run_items where billing_export_run_id = $1', [NEXT_RUN])
+    expect(await secondRun(id)).toMatchObject({ result: { queued: 1 }, item: { export_status: 'queued' } })
+  }, LIMIT)
+
+  it('en export vars rad är borttagen hindrar samma underlag i en annan körning, men en handgjord som aldrig skickats gör det inte', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await send(timeout)
+    for (const table of ['billing_export_run_items', 'pricing_runs']) await seed(`delete from public.${table} where billing_underlay_id = $1`, [id])
+    await exportItem(id)
+    expect(await queue()).toMatchObject({ queued: 0, blocked: 1 })
+    expect(await item(id)).toMatchObject({ codes: ['billing_export_already_active'] })
+    const manual = await other()
+    await seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, export_kind, target_system, status, adapter_key, payload_version) values ($1, $2, $3, 'billing_underlay', 'x', 'queued', 'x', 'x')`, [A, own.id, manual])
+    await exportItem(manual)
+    expect(await queue()).toMatchObject({ queued: 1 })
+  }, LIMIT)
+
+  const loose = (id: string, status: string, payload = {}) => seed(`insert into public.partner_exports(company_id, customer_id, billing_underlay_id, export_kind, target_system, status, adapter_key, payload_version, payload)
+    values ($1, $2, $3, 'billing_underlay', 'x', $4, 'x', 'x', $5)`, [A, own.id, id, status, JSON.stringify(payload)])
+  const foreignRow = async (id: string, columns: string, exported = false) => {
+    await nextItem(id, null)
+    await seed(`update public.billing_export_run_items set ${columns} where billing_export_run_id = $1`, [NEXT_RUN])
+    if (!exported) return
+    await loose(id, 'failed')
+    await seed(`update public.billing_export_run_items set partner_export_id = (select id from public.partner_exports where billing_underlay_id = $1) where billing_export_run_id = $2`, [id, NEXT_RUN])
+  }
+  it.each<[string, boolean, (id: string) => Promise<unknown>]>([
+    ['en skickad partnerexport utan rad', true, (id) => loose(id, 'sent')],
+    ['en kvitterad partnerexport utan rad', true, (id) => loose(id, 'acknowledged')],
+    ['en misslyckad partnerexport från en annan rad', true, (id) => loose(id, 'failed', { exportRunItemId: uuid(0x5200) })],
+    ['en makulerad partnerexport från en annan rad', false, (id) => loose(id, 'cancelled', { exportRunItemId: uuid(0x5200) })],
+    ['en stoppad rad med en osäker partnerexport', true, (id) => foreignRow(id, `status = 'blocked', export_status = 'blocked'`, true)],
+    ['en rad som partnern har godtagit', true, (id) => foreignRow(id, `partner_result_type = 'accepted'`)],
+    ['en rad med läget skickad', true, (id) => foreignRow(id, `status = 'sent'`)],
+    ['en förberedd rad som aldrig har köats', false, (id) => foreignRow(id, 'retry_count = 0')],
+    ['en rad vars avbrott har kvitto', false, async (id) => {
+      await foreignRow(id, `status = 'blocked', export_status = 'blocked'`, true)
+      await seed(`insert into gridex_billing_source.corrected_exits(object_id, company_id, underlay_id, kind, delivery_uncertain, actor_user_id) select id, company_id, billing_underlay_id, 'export_cancelled', true, $2 from public.billing_export_run_items where billing_export_run_id = $1`, [NEXT_RUN, ACTOR])
+    }],
+  ])('%s hindrar samma underlag: %s', async (_name, stops, existing) => {
+    const id = await priced()
+    await existing(id)
+    await exportItem(id)
+    expect(await queue()).toMatchObject(stops ? { queued: 0, blocked: 1 } : { queued: 1 })
+    expect(await one(`select array(select x ->> 'code' from jsonb_array_elements(blocker_reasons) x) codes from public.billing_export_run_items where billing_export_run_id = $1`, [RUN])).toEqual({ codes: stops ? ['billing_export_already_active'] : [] })
+  }, LIMIT)
+
+  it('en rad vars underlag redan är på väg ut i en annan körning utelämnas, och de friska raderna skickas', async () => {
+    const id = await priced(), healthy = await other()
+    for (const each of [id, healthy]) await exportItem(each)
+    expect(await secondRunFirst(id)).toMatchObject({ queued: 1 })
+    const { result, bodies } = await send(acceptAll)
+    expect(result).toMatchObject({ sent: true })
+    const duplicate = await one<{ id: string; status: string; codes: string[] }>(`select id, status, array(select x ->> 'code' from jsonb_array_elements(blocker_reasons) x) codes from public.billing_export_run_items where billing_underlay_id = $1 and billing_export_run_id = $2`, [id, RUN])
+    expect(duplicate).toMatchObject({ status: 'blocked', codes: ['billing_export_already_active'] })
+    expect(bodies.map(sentRows)).toEqual([[(await item(healthy)).id]])
+  }, LIMIT)
+
+  it('en avvisad och släppt rad som sedan stoppas kan makuleras, och resten av körningen skickas', async () => {
+    const { id } = await rejected()
+    await settle(id, 'release')
+    expect(await queueWithoutContract()).toMatchObject({ queued: 0, blocked: 1 })
+    expect(await partner(id)).toMatchObject({ status: 'failed' })
+    const late = await other(90)
+    await exportItem(late)
+    // En stoppad rad utan beslut stoppar körningen.
+    expect((await send(acceptAll)).bodies).toEqual([])
+    await expect(settle(id, 'release')).rejects.toThrow('rejected_export_not_applicable')
+    await expect(settle(id, 'cancel')).rejects.toThrow('rejected_export_confirmation_required')
+    expect(await settle(id, 'cancel', true)).toMatchObject({ deliveryUncertain: true })
+    expect(await partner(id)).toMatchObject({ status: 'cancelled' })
+    expect((await send(acceptAll)).bodies.map(sentRows)).toEqual([[(await item(late)).id]])
+  }, LIMIT)
+
+  it('en skickad rad förblir skickad när avtalet avslutas efteråt, och stoppar inte resten av körningen', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await send(acceptAll)
+    expect(await queueWithoutContract()).toMatchObject({ queued: 0, skipped: 1, blocked: 0 })
+    expect(await item(id)).toMatchObject({ export_status: 'sent', codes: [] })
+    const late = await other(90)
+    await exportItem(late)
+    expect((await send(acceptAll)).bodies.map(sentRows)).toEqual([[(await item(late)).id]])
+  }, LIMIT)
+
+  it('en stoppad rad som aldrig har köats kan inte makuleras här', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await queueWithoutContract()
+    expect(await rows('select id from public.partner_exports')).toEqual([])
+    await expect(service('select public.gridex_settle_rejected_partner_export_v1($1, $2, $3, $4, $5, $6) r', [A, (await item(id)).id, ACTOR, 'cancel', 'Avtalet är avslutat', true])).rejects.toThrow('rejected_export_not_found')
   }, LIMIT)
 
   it('en rad som kan ha nått partnern makuleras bara med intyg', async () => {
@@ -508,12 +666,41 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     expect(await settled('rejection_cancelled')).toMatchObject([{ metadata: { deliveryUncertain: true, partnerCheckConfirmed: true } }])
   }, LIMIT)
 
+  it.each<[string, boolean, (id: string) => Promise<unknown>]>([
+    ['partnern avvisade det enda försöket', false, (id) => send(rejecting(id))],
+    ['rutten saknades och inget sändes', false, async () => {
+      await seed('update public.communication_routes set is_active = false')
+      try { expect((await send(acceptAll)).bodies).toEqual([]) } finally { await seed('update public.communication_routes set is_active = true') }
+    }],
+    ['partnern avvisade det andra försöket', true, async (id) => { await send(rejecting(id)); await settle(id, 'release'); await send(rejecting(id)) }],
+    ['loggen har två svar', true, async (id) => { await send(rejecting(id)); await seed('update public.billing_export_run_items set partner_response_log = partner_response_log || partner_response_log where billing_underlay_id = $1', [id]) }],
+    ['loggen är tom', true, async (id) => { await send(rejecting(id)); await seed(`update public.billing_export_run_items set partner_response_log = '[]' where billing_underlay_id = $1`, [id]) }],
+    ['avslaget har ett tekniskt fel i loggen', true, async (id) => { await send(timeout); await seed(`update public.billing_export_run_items set partner_result_type = 'rejected' where billing_underlay_id = $1`, [id]) }],
+    ['svaret inte är partnerns avslag', true, async (id) => { await send(rejecting(id)); await seed(`update public.billing_export_run_items set partner_result_type = 'transport_failed' where billing_underlay_id = $1`, [id]) }],
+  ])('intyget när %s krävs: %s', async (_name, required, reach) => {
+    const id = await priced()
+    await exportItem(id)
+    await reach(id)
+    if (required) await expect(settle(id, 'cancel')).rejects.toThrow('rejected_export_confirmation_required')
+    expect(await settle(id, 'cancel', required)).toMatchObject({ deliveryUncertain: required })
+  }, LIMIT)
+
   it('ett tekniskt fel får ett nytt försök utan beslut och med samma nyckel', async () => {
     keys = []
     await exportItem(await priced())
     await send(timeout)
+    expect(await retry()).toMatchObject({ reopened: 1, heldRejected: 0 })
     expect((await send(acceptAll)).result).toMatchObject({ sent: true })
     expect(keys[1]).toBe(keys[0])
+  }, LIMIT)
+
+  it.each(['failed', 'ready_for_retry', 'not_queued'])('köfunktionen hoppar över partnerns avslag även när raden står som %s, och beslutet går att fatta', async (exportStatus) => {
+    const { id } = await rejected()
+    await seed('update public.billing_export_run_items set export_status = $2 where billing_underlay_id = $1', [id, exportStatus])
+    expect(await queue()).toMatchObject({ queued: 0 })
+    expect((await send(acceptAll)).bodies).toEqual([])
+    await settle(id, 'release')
+    expect((await send(acceptAll)).bodies.map(sentRows)).toEqual([[(await item(id)).id]])
   }, LIMIT)
 
   it('beslutet kräver behörighet, rätt bolag, skäl och en avvisad rad', async () => {
@@ -532,13 +719,17 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     for (const action of ['release', 'cancel'] as const) await expect(settle(id, action, true)).rejects.toThrow('rejected_export_corrected')
   }, LIMIT)
 
-  it('hela körningen kan bara göras om av en behörig när en rad är avvisad, och varje rad får sitt spår', async () => {
+  it('en omkörning av hela körningen gör bara om tekniska fel; avvisade rader väntar på sitt beslut', async () => {
     const { id } = await rejected()
-    for (const actor of [null, uuid(0x9999)]) expect(await retry(actor)).toMatchObject({ reopened: 0, heldRejected: 1 })
-    expect(await item(id)).toMatchObject({ export_status: 'failed' })
-    expect(await retry()).toMatchObject({ reopened: 1, heldRejected: 0 })
-    expect(await settled('rejection_released')).toMatchObject([{ actor: ACTOR, entity: (await item(id)).id }])
-    expect(await queue()).toMatchObject({ queued: 1 })
+    const technical = await other(90)
+    await exportItem(technical)
+    await send(timeout)
+    for (const actor of [null, uuid(0x9999), ACTOR]) {
+      expect(await retry(actor)).toMatchObject({ reopened: actor === null ? 1 : 0, heldRejected: 1 })
+      expect(await item(id)).toMatchObject({ export_status: 'failed', last_error: 'Kunden är okänd' })
+    }
+    expect(await settled('rejection_released')).toEqual([])
+    expect((await send(acceptAll)).bodies.map(sentRows)).toEqual([[(await item(technical)).id]])
   }, LIMIT)
 })
 
@@ -568,6 +759,17 @@ describe('2. en stoppad exportrad kan inte släppas runt köfunktionen', () => {
     await expect(set(id, `billing_underlay_id = '${healthy}', status = 'ready', export_status = 'not_queued'`)).rejects.toThrow(REVIEW)
   }, LIMIT)
 
+  it('inte heller systemet kan peka om en rad från det rättade underlaget, köad eller inte', async () => {
+    const id = await priced(), healthy = await other()
+    await exportItem(id)
+    await deliver(whole(11))
+    const point = (target: string) => service('update public.billing_export_run_items set billing_underlay_id = $2 where billing_underlay_id = $1 returning to_jsonb(id) r', [id, target])
+    await expect(point(healthy)).rejects.toThrow(REVIEW)
+    await queue()
+    await expect(point(healthy)).rejects.toThrow(REVIEW)
+    expect(await item(id)).toMatchObject({ status: 'blocked' })
+  }, LIMIT)
+
   it('en ny rad kan inte läggas in som redan köad eller skickad', async () => {
     const id = await stopped(calculated)
     const insert = (exportStatus: string) => signedIn(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, export_status)
@@ -584,17 +786,18 @@ describe('2. en stoppad exportrad kan inte släppas runt köfunktionen', () => {
     expect(await item(id)).toMatchObject({ status: 'sent', export_status: 'sent' })
   }, LIMIT)
 
-  it('en frisk rad och andra kolumner på den stoppade raden kan ändras som förut', async () => {
+  it('systemet kan göra en frisk stoppad rad klar, och en inloggad kan ändra radens övriga uppgifter', async () => {
     const id = await stopped(() => priced())
-    expect(await set(id, `last_error = 'Kontrollerad'`)).toBe(1)
     const healthy = await other()
     await exportItem(healthy, 'blocked', 'blocked')
-    expect(await set(healthy, `status = 'ready', readiness_status = 'ready', export_status = 'not_queued'`)).toBe(1)
+    for (const each of [id, healthy]) expect(await set(each, `metadata = '{"kontrollerad":true}'`)).toBe(1)
+    await service(`update public.billing_export_run_items set status = 'ready', readiness_status = 'ready', export_status = 'not_queued' where billing_underlay_id = $1 returning to_jsonb(id) r`, [healthy])
+    expect(await item(healthy)).toMatchObject({ status: 'ready', export_status: 'not_queued' })
   }, LIMIT)
 
-  it('en körning kan skapas om fast en rad i den är stoppad', async () => {
+  it('spärren hindrar inte att en ny körning bär raden som stoppad', async () => {
     const id = await stopped(() => priced())
-    // Den nya körningen bär den stoppade raden som stoppad, precis som exportbyggaren skapar den.
+    // Raden saknar exportbyggarens nyckel. Med den nekas samma underlag i en ny körning för månaden (se 1c).
     const copy = uuid(0x5000)
     await seed(`insert into public.billing_export_runs(id, company_id, period_month, target_system) values ($1, $2, '2026-11', 'billing_partner')`, [copy, A])
     await service(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, export_status)
@@ -780,10 +983,10 @@ describe('4. fakturafilen', () => {
     await expect(stands()).rejects.toThrow('billing_correction_invoice_not_issued')
     expect(await exitsFor(id)).toEqual({ [id]: { drafts: 1, exports: 0, uncertainExports: 0, lockedPrices: 0 } })
     expect(await release(id, 'void_draft')).toMatchObject({ count: 1, releasedPricingRuns: 1, remainingHold: null })
-    expect(await mirrorOf(corrected)).toMatchObject({ status: 'cancelled' })
+    expect(await mirrorOf(corrected)).toMatchObject({ status: 'void' })
     expect(await one('select status from public.invoice_export_items where id = $1', [corrected])).toEqual({ status: 'cancelled' })
     expect(await item(id)).toMatchObject({ status: 'blocked', export_status: 'blocked' })
-    expect(await audit('draft_voided')).toMatchObject([{ actor: ACTOR, old: { status: 'draft' }, new: { status: 'cancelled', reason: 'Mätvärdena är rättade' }, metadata: { billingUnderlayId: id, invoiceExportItemId: corrected, correction: code } }])
+    expect(await audit('draft_voided')).toMatchObject([{ actor: ACTOR, old: { status: 'draft' }, new: { status: 'void', reason: 'Mätvärdena är rättade' }, metadata: { billingUnderlayId: id, invoiceExportItemId: corrected, correction: code } }])
     expect(await heldOut()).toEqual([])
     await expect(release(id, 'void_draft')).rejects.toThrow('corrected_release_not_applicable')
     await expect(createFile([corrected])).rejects.toThrow()
@@ -801,6 +1004,15 @@ describe('4. fakturafilen', () => {
     ['utkast med ett sändningsförsök', `update public.invoice_export_items set attempt_count = 1 where id = $1`, 'corrected_draft_already_sent'],
     ['utkast med osäker leverans', `update public.invoice_export_items set provider_delivery_uncertain = true where id = $1`, 'corrected_draft_already_sent'],
     ['utkast med leverantörens id', `update public.invoice_export_items set provider_invoice_guid = gen_random_uuid()::text where id = $1`, 'corrected_draft_already_sent'],
+    ...['sent_at = now()', 'last_attempt_at = now()', 'provider_confirmed_at = now()', `provider_request_id = 'x'`, `provider_invoice_id = 'x'`, `provider_invoice_number = 'x'`]
+      .map((change): [string, string, string] => [`utkast med ${change.split(' ')[0]}`, `update public.invoice_export_items set ${change} where id = $1`, 'corrected_draft_already_sent']),
+    ['utkast som är betalt', `update public.customer_invoices set paid_at = now() where invoice_export_item_id = $1`, 'corrected_draft_already_sent'],
+    ['utkast med partnerexport', `update public.customer_invoices set partner_export_id = gen_random_uuid() where invoice_export_item_id = $1`, 'corrected_draft_already_sent'],
+    ['utkast i en äldre fil utan känd överlämning', `with file as (insert into public.invoice_export_files(company_id, billing_month, environment, provider, row_count, total_inc_vat, rows, rows_sha256, created_by, handoff_phase)
+      select company_id, '2026-11', 'test', 'file_export', 1, 125, '[]', repeat('a', 64), '${ACTOR}', 'legacy_unverified' from public.invoice_export_items where id = $1 returning id) update public.invoice_export_items set export_file_id = file.id from file where invoice_export_items.id = $1`, 'corrected_draft_already_sent'],
+    ['utkast som är registrerat för Capway', `insert into gridex_capway_dispatch.entries(company_id, item_id, phase, lease_token, actor_id, request_hash, provider_key) select company_id, id, 'create', gen_random_uuid(), gen_random_uuid(), repeat('a', 64), 'x' from public.invoice_export_items where id = $1`, 'corrected_draft_already_sent'],
+    ...[`export_status = 'queued'`, `export_status = 'sent'`, `status = 'sent'`, `partner_result_type = 'accepted'`, 'sent_at = now()', 'acknowledged_at = now()'].map((change): [string, string, string] => [`utkast vars spegling har ${change}`,
+      `with mirror as (insert into public.billing_export_run_items(id, company_id, billing_export_run_id, billing_underlay_id, customer_id) select id, company_id, '${RUN}', billing_underlay_id, customer_id from public.invoice_export_items where id = $1 returning id) select from mirror`, change]),
     ['utkast med GDPR-håll', `update public.invoice_export_items set status = 'restricted_review' where id = $1`, 'corrected_draft_restricted'],
     ['utkast med loggat försök', `insert into public.invoice_export_attempts(company_id, invoice_export_item_id, outcome) select company_id, id, 'failed' from public.invoice_export_items where id = $1`, 'corrected_draft_already_sent'],
   ])('%s kan inte makuleras', async (_name, change, error) => {
@@ -808,12 +1020,13 @@ describe('4. fakturafilen', () => {
     const invoice = await invoiceItem(id)
     await deliver(whole(11))
     await seed(change, [invoice])
+    if (error.includes('=')) await seed(`update public.billing_export_run_items set ${error} where id = $1`, [invoice])
     const before = await mirrorOf(invoice)
     try {
-      await expect(release(id, 'void_draft')).rejects.toThrow(error)
+      await expect(release(id, 'void_draft')).rejects.toThrow(error.includes('=') ? 'corrected_draft_already_sent' : error)
       expect(await mirrorOf(invoice)).toEqual(before)
       expect(await audit('draft_voided')).toEqual([])
-    } finally { await seed('delete from public.invoice_export_attempts') }
+    } finally { for (const table of ['public.invoice_export_attempts', 'gridex_capway_dispatch.entries']) await seed(`delete from ${table}`) }
   }, LIMIT)
 
   it('ett utkast i en överlämnad fil kan inte makuleras', async () => {
@@ -835,6 +1048,17 @@ describe('4. fakturafilen', () => {
     await expect(signedIn(`select public.gridex_release_corrected_underlay_v1($1, $2, $2, $3, 'void_draft', 'Mätvärdena är rättade')`, [A, id, ACTOR])).rejects.toThrow('permission denied')
     await expect(heldOut(B)).rejects.toThrow()
     await expect(heldOut(A, uuid(0x9999))).rejects.toThrow()
+    expect(await mirrorOf(invoice)).toMatchObject({ status: 'draft' })
+  }, LIMIT)
+
+  it('en stängd uppgift ger ingen makulering', async () => {
+    const id = await priced()
+    const invoice = await invoiceItem(id)
+    await deliver(whole(11))
+    for (const status of ['done', 'cancelled']) {
+      await seed('update public.customer_operation_tasks set status = $2 where id = $1', [await taskOf(id), status])
+      await expect(release(id, 'void_draft')).rejects.toThrow('corrected_release_not_applicable')
+    }
     expect(await mirrorOf(invoice)).toMatchObject({ status: 'draft' })
   }, LIMIT)
 
@@ -911,6 +1135,22 @@ describe('4. fakturafilen', () => {
     } finally { await seed('delete from gridex_e66_intake.mixed_billing_correction_holds') }
   }, LIMIT)
 
+  it('ett beslut släpper inte en senare rättelse i E66-hålet, och att fakturan är krediterad räcker inte', async () => {
+    const id = await priced()
+    const reason = () => one<{ v: string | null }>('select gridex_billing_source.open_correction_reason_v1($1, $2) v', [A, id]).then((row) => row.v)
+    const decide = (decision: string, age: string) => seed(`insert into gridex_billing_source.correction_decisions(task_id, company_id, underlay_id, decision, actor_user_id, decided_at) values (gen_random_uuid(), $1, $2, $3, $4, now() - $5::interval)`, [A, id, decision, ACTOR, age])
+    await seed(`insert into gridex_e66_intake.mixed_billing_correction_holds(underlay_id, company_id, previous_normalized_value_id, new_normalized_value_id, prior_source_id, new_source_id, underlay_fingerprint, recorded_at)
+      values ($1, $2, $1, $1, $1, $1, repeat('a', 64), now() - interval '1 hour')`, [id, A])
+    try {
+      await decide('invoice_stands', '2 hours')
+      expect(await reason()).toBe(JOURNAL)
+      await decide('credited', '1 minute')
+      expect(await reason()).toBe(JOURNAL)
+      await decide('invoice_stands', '1 minute')
+      expect(await reason()).toBeNull()
+    } finally { await seed('delete from gridex_e66_intake.mixed_billing_correction_holds') }
+  }, LIMIT)
+
   it('en utfärdad samlingsfaktura hålls hel utanför urvalet tills den får stå fast', async () => {
     const id = await priced(), clean = await other(30), invoice = uuid(0x7201), hash = createHash('sha256').update('{}').digest('hex')
     const groups = () => service<{ invoiceId: string }[]>(`select public.gridex_preview_mixed_invoice_group_selection_v1($1, '2026-11', 'test', $2) r`, [A, ACTOR]).then((list) => list.map((entry) => entry.invoiceId))
@@ -937,7 +1177,10 @@ describe('4. fakturafilen', () => {
 })
 
 describe('4b. äldre vägar ut', () => {
-  it('samlingsfakturans egen fil lämnas inte ut efter en rättelse, förrän fakturan får stå fast', async () => {
+  it.each([
+    ['lämnas ut igen när fakturan får stå fast', 'invoice_stands'],
+    ['förblir spärrad när fakturan är krediterad', 'credited'],
+  ])('samlingsfakturans egen fil lämnas inte ut efter en rättelse, och %s', async (_name, decision) => {
     const id = await priced(), clean = await other(30), invoice = uuid(0x7211), file = uuid(0x7212)
     const { GET } = await import('@/app/admin/billing/group-invoice-files/[id]/route')
     const download = () => GET(new Request(`https://synthetic.example/admin/billing/group-invoice-files/${file}`), { params: Promise.resolve({ id: file }) })
@@ -955,13 +1198,44 @@ describe('4b. äldre vägar ut', () => {
       await deliver(whole(11))
       const refused = await download()
       expect(refused.status).toBe(409)
-      expect(await refused.text()).toContain('rättade mätvärden')
+      expect(await refused.text()).toMatch(/rättade mätvärden.*bara om uppgiften avgörs med att fakturan står fast.*krediterad förblir filen spärrad/)
       expect(refused.headers.get('content-disposition')).toBeNull()
+      if (decision === 'credited') {
+        await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, (await reviewTask()).id, ACTOR, 'credited', 'Fakturan är krediterad', 'KR-1'])
+        expect((await download()).status).toBe(409)
+        return
+      }
       await stands()
       expect((await download()).status).toBe(200)
       scope.company = B
       expect((await download()).status).not.toBe(200)
     } finally { for (const table of ['neutral_files', 'customer_documents', 'issue_outcomes', 'sources', 'drafts']) await seed(`delete from gridex_invoice_groups.${table}`) }
+  }, LIMIT)
+
+  it('prisseriens fil går att hämta, stoppas av en rättelse och släpps när fakturan får stå fast', async () => {
+    const id = await priced(), clean = await other(30), invoice = uuid(0x7221), file = uuid(0x7222), reservation = uuid(0x7223)
+    const { GET } = await import('@/app/admin/billing/group-invoice-files/[id]/route')
+    const download = () => GET(new Request(`https://synthetic.example/admin/billing/group-invoice-files/${file}`), { params: Promise.resolve({ id: file }) })
+    const read = (company = A) => service<{ bodyBase64: string } | null>('select public.gridex_read_consolidated_invoice_neutral_file_v1($1, $2, $3) r', [company, file, ACTOR])
+    const body = { format: 'gridex_customer_price_series_invoice_test_v1', environment: 'test', invoiceNumber: '3', periods: [{}, {}] }
+    await seed(`insert into public.customer_invoices(id, company_id, customer_id, invoice_reference, invoice_number, calculation_snapshot_sha256, amount_inc_vat, status, source_system) values ($1, $2, $3, 'PRISSERIE-1', '3', repeat('c', 64), 1250, 'issued', 'invoice_price_series_test_v1')`, [invoice, A, own.id])
+    await seed(`insert into gridex_billing_source.price_series_reservations(id, company_id, customer_id, contract_id, site_id, metering_point_id, billing_month, basis, basis_sha256) values ($1, $2, $3, $4, $5, $6, '2026-11', '{}', encode(sha256('{}'), 'hex'))`, [reservation, A, own.id, own.contract, own.site, own.point])
+    for (const [i, each] of [id, clean].entries()) await seed(`insert into gridex_billing_source.price_series_reservation_members(company_id, reservation_id, ordinal, billing_underlay_id, pricing_run_id) values ($1, $2, $3, $4, gen_random_uuid())`, [A, reservation, i + 1, each])
+    await seed(`insert into gridex_billing_source.price_series_invoice_drafts(company_id, reservation_id, invoice_id, review_hash) values ($1, $2, $3, repeat('b', 64))`, [A, reservation, invoice])
+    await seed(`insert into gridex_billing_source.price_series_invoice_issues(company_id, reservation_id, invoice_id, review_hash, calculation_sha256, series_key, invoice_number, actor_user_id, effective_at, due_date, payment_configuration_evidence, body, body_sha256)
+      select $1, $2, $3, repeat('b', 64), repeat('c', 64), 'x', '3', $4, now(), current_date, '[{}, {}]', convert_to($5, 'UTF8'), encode(sha256(convert_to($5, 'UTF8')), 'hex')`, [A, reservation, invoice, ACTOR, JSON.stringify(body)])
+    await seed(`insert into gridex_billing_source.price_series_invoice_neutral_files(company_id, invoice_id, file_id, body_sha256, created_by) select $1, $2, $3, body_sha256, $4 from gridex_billing_source.price_series_invoice_issues where invoice_id = $2`, [A, invoice, file, ACTOR])
+    try {
+      expect(JSON.parse(Buffer.from((await read())!.bodyBase64, 'base64').toString())).toEqual(body)
+      expect((await download()).status).not.toBe(409)
+      await deliver(whole(11))
+      await expect(read()).rejects.toThrow(JOURNAL)
+      expect((await download()).status).toBe(409)
+      await expect(read(B)).rejects.toThrow('invoice_group_file_forbidden')
+      await stands()
+      expect(await read()).toMatchObject({ fileId: file, invoiceId: invoice })
+      expect(await service('select public.gridex_read_consolidated_invoice_neutral_file_v1($1, $2, $3) r', [A, uuid(0x7229), ACTOR])).toBeNull()
+    } finally { for (const table of ['price_series_invoice_neutral_files', 'price_series_invoice_issues', 'price_series_invoice_drafts', 'price_series_reservation_members', 'price_series_reservations']) await seed(`delete from gridex_billing_source.${table}`) }
   }, LIMIT)
 
   it('partner-API:t lämnar bara ut utfärdade fakturor per anläggning, aldrig ett utkast', async () => {
@@ -980,6 +1254,81 @@ describe('4b. äldre vägar ut', () => {
     expect(await list()).toEqual([])
     await seed(`update public.customer_invoices set status = 'issued', issued_at = now() where invoice_export_item_id = $1`, [invoice])
     expect(await list()).toEqual(['issued'])
+  }, LIMIT)
+})
+
+describe('4c. ett makulerat utkast syns aldrig för kunden eller partnern', () => {
+  const EVENTS = '20260816170000_partner_api_v1_canonical_surface_events.sql'
+  const events = () => rows<{ type: string; status: string }>('select type, status from webhook_log order by n')
+  // Schemafångsten bär inte schemat private. Den verkliga triggerfunktionen läses från sin migrering; bara utskicket är utbytt.
+  beforeAll(async () => {
+    await db.exec(readMigration(EVENTS).match(/create or replace function private\.gridex_partner_invoice_event_v2\(\)[\s\S]*?\$function\$;/)![0])
+    await db.exec(`create table webhook_log(n serial, type text, status text); grant all on webhook_log to public; grant all on sequence webhook_log_n_seq to public;
+      create or replace function private.gridex_emit_partner_resource_event_v2(uuid, uuid, text, text, text, jsonb, text) returns void language sql as $f$ insert into public.webhook_log(type, status) values ($3, $6 ->> 'status') $f$`)
+    await seed(`update public.customers set metadata = '{"source_channel":"partner_api"}' where id = $1`, [own.id])
+    await seed('update public.customer_contracts set customer_site_id = $2 where id = $1', [own.contract, own.site])
+  })
+  beforeEach(() => db.exec('truncate webhook_log'))
+
+  /** Ett utkast med den referens som databasen ger en verklig faktura. */
+  const invoiced = async (id: string) => {
+    const { id: mirror } = await mirrorOf(await invoiceItem(id))
+    const reference = `invoice_${mirror.replaceAll('-', '').split('').reverse().join('')}`
+    await seed(`update public.customer_invoices set invoice_reference = $2, partner_invoice_reference = 'P-1', total_kwh = 500, amount_inc_vat = 625 where id = $1`, [mirror, reference])
+    return { mirror, reference }
+  }
+  /** Varje väg där kunden eller partnern läser fakturor, genom den verkliga koden. */
+  const visible = async (reference: string) => {
+    const { handleCanonicalPartnerApi } = await import('@/lib/partner-api/canonical')
+    const { handlePartnerApi } = await import('@/lib/partner-api/core')
+    const { handleSimplePartnerApi } = await import('@/lib/partner-api/simple')
+    const { listPortalInvoiceHistory } = await import('@/lib/customer-portal/invoiceHistory')
+    const pages = await import('@/lib/customer-portal/db')
+    const { getPortalInvoiceByReference, listPortalInvoices, listPortalInvoicesPage, portalContextFromResolved } = await import('@/lib/customer-portal/apiData')
+    const { customer_reference: customer } = await one<Row>('select customer_reference from public.customers where id = $1', [own.id])
+    const { facility_reference: site } = await one<Row>('select facility_reference from public.customer_sites where id = $1', [own.site])
+    const { id } = await one<{ id: string }>('select id from public.customer_invoices where invoice_reference = $1', [reference])
+    const portal = { companyId: A, customerIds: [own.id] } as unknown as Parameters<typeof listPortalInvoiceHistory>[0]
+    const api = portalContextFromResolved({ companyId: A, customerId: own.id, externalCustomerId: null, customerNumber: null, provider: 'x' } as Parameters<typeof portalContextFromResolved>[0])
+    const partner = async (handle: (request: NextRequest, method: 'GET', path: string[]) => Promise<Response | null>, segments: unknown[]) => {
+      const response = await handle(new NextRequest('https://synthetic.example/api/partner/v1'), 'GET', segments.map(String))
+      expect([200, 404]).toContain(response?.status)
+      return response!.status === 200 && JSON.stringify(await response!.json()).includes(reference)
+    }
+    const listed = (list: unknown) => JSON.stringify(list).includes(reference) || JSON.stringify(list).includes(id)
+    return {
+      portalHistory: listed((await listPortalInvoiceHistory(portal)).invoices), portalList: listed(await pages.listPortalInvoices(portal)), portalInvoice: (await pages.getPortalInvoiceDetail(portal, id)).invoice !== null,
+      apiList: listed(await listPortalInvoices(api)), apiPage: listed((await listPortalInvoicesPage(api, { limit: 50 } as Parameters<typeof listPortalInvoicesPage>[1])).items), apiInvoice: await getPortalInvoiceByReference(api, reference) !== null,
+      siteList: await partner(handleCanonicalPartnerApi, ['customer', customer, 'site', site, 'invoice']), customerList: await partner(handlePartnerApi, ['customers', customer, 'invoices']),
+      invoice: await partner(handleCanonicalPartnerApi, ['invoice', reference]), simpleInvoice: await partner(handleSimplePartnerApi, ['invoice', reference]), invoices: await partner(handlePartnerApi, ['invoices', reference]),
+    }
+  }
+  const everywhere = (shown: boolean) => Object.fromEntries(['portalHistory', 'portalList', 'portalInvoice', 'apiList', 'apiPage', 'apiInvoice', 'siteList', 'customerList', 'invoice', 'simpleInvoice', 'invoices'].map((way) => [way, shown]))
+
+  it('utkastet med den gamla mängden syns ingenstans efter makuleringen, ger ingen webhook och kan inte bli en faktura igen', async () => {
+    const id = await priced()
+    const { mirror, reference } = await invoiced(id)
+    await deliver(whole(11))
+    expect(await visible(reference)).toEqual(everywhere(false))
+    await db.exec('truncate webhook_log')
+    expect(await release(id, 'void_draft')).toMatchObject({ count: 1, remainingHold: null })
+    expect(await visible(reference)).toEqual(everywhere(false))
+    expect(await events()).toEqual([])
+    expect(await underlay(id)).toMatchObject({ invoice_readiness_status: 'cancelled' })
+    for (const status of ['draft', 'cancelled', 'issued']) await expect(db.query('update public.customer_invoices set status = $2 where id = $1', [mirror, status])).rejects.toThrow('void_invoice_is_final')
+    // Kundens gallring räknar inte med ett makulerat utkast, varken som öppen eller sista faktura.
+    expect(await one(`select 'invoice_open' = any(reason_codes) open, grace_anchor_at from public.gridex_portal_relationship_state_v1($1) where customer_id = $2`, [A, own.id])).toEqual({ open: false, grace_anchor_at: null })
+  }, LIMIT)
+
+  it('en utfärdad faktura som makuleras syns som förut och ger en webhook, och kan inte döljas som ett utkast', async () => {
+    const { mirror, reference } = await invoiced(await priced())
+    await db.query(`update public.customer_invoices set status = 'issued', issued_at = now() where id = $1`, [mirror])
+    expect(await visible(reference)).toEqual(everywhere(true))
+    await db.exec('truncate webhook_log')
+    await expect(db.query(`update public.customer_invoices set status = 'void' where id = $1`, [mirror])).rejects.toThrow('customer_invoices_void_never_issued_check')
+    await db.query(`update public.customer_invoices set status = 'cancelled' where id = $1`, [mirror])
+    expect(await visible(reference)).toEqual(everywhere(true))
+    expect(await events()).toEqual([{ type: 'invoice.updated', status: 'cancelled' }])
   }, LIMIT)
 })
 
@@ -1069,6 +1418,42 @@ describe('6. en inloggad med skrivrätt kan inte skriva om spåren', () => {
     expect(await attack(`update public.${table} set ${change} where billing_underlay_id = $1`, [id])).toBe(TRACE)
   }, LIMIT)
 
+  const kinds: [string, (id: string) => Promise<unknown>][] = [
+    ['oköad', async () => undefined], ['köad', () => queue()], ['osäker efter timeout', () => send(timeout)], ['avvisad av partnern', (id) => send(rejecting(id))],
+    ['stoppad för att avtalet avslutats', async () => { await queue(); await queueWithoutContract() }],
+  ]
+  it.each(kinds)('läget, beredskapen och felorsaken på en rad som är %s skrivs bara av systemet', async (_name, reach) => {
+    const id = await priced()
+    await exportItem(id)
+    await reach(id)
+    const read = () => one<Row>('select to_jsonb(t) t from public.billing_export_run_items t where billing_underlay_id = $1', [id])
+    const before = await read()
+    for (const change of [`export_status = 'restricted_review'`, `export_status = 'not_queued', status = 'ready', last_error = 'x'`, `status = 'cancelled'`, `readiness_status = 'cancelled'`, `last_error = 'Partnern har godkänt raden'`]) {
+      expect.soft(await attack(`update public.billing_export_run_items set ${change} where billing_underlay_id = $1`, [id])).toBe(TRACE)
+    }
+    expect(await read()).toEqual(before)
+  }, LIMIT)
+
+  it('en inloggad kan inte släppa en avvisad rad förbi beslutet, och beslutet loggar partnerns eget skäl', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await send(rejecting(id))
+    for (const change of [`export_status = 'ready_for_retry'`, `export_status = 'not_queued'`, `last_error = 'Mottagen'`]) {
+      expect.soft(await attack(`update public.billing_export_run_items set ${change} where billing_underlay_id = $1`, [id])).toBe(TRACE)
+    }
+    expect((await send(acceptAll)).bodies).toEqual([])
+    await settle(id, 'release')
+    expect(await rows(`select metadata ->> 'rejection' reason from public.audit_logs where action = 'partner_export.rejection_released'`)).toEqual([{ reason: 'Kunden är okänd' }])
+  }, LIMIT)
+
+  it('en inloggad kan inte stoppa en osäker rad för att få samma underlag skickat i en annan körning', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await send(timeout)
+    expect.soft(await attack(`update public.billing_export_run_items set status = 'blocked', readiness_status = 'blocked', export_status = 'blocked' where billing_underlay_id = $1`, [id])).toBe(TRACE)
+    expect(await secondRun(id)).toEqual(ALREADY_ACTIVE)
+  }, LIMIT)
+
   it('en egen exportrad med påhittad mängd kan inte läggas in i en körning', async () => {
     const id = await priced()
     expect(await attack(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status, payload_snapshot)
@@ -1114,6 +1499,29 @@ describe('6. en inloggad med skrivrätt kan inte skriva om spåren', () => {
     await deliver(whole(11))
     expect(await queue()).toMatchObject({ queued: 1, blocked: 1 })
     expect(await item(id)).toMatchObject({ status: 'blocked', codes: [REVIEW] })
+  }, LIMIT)
+
+  it('en partnerexport för ett underlag kan inte läggas in, inte heller utan systemets nyckel', async () => {
+    const id = await priced()
+    const insert = (columns: string, values: string) => attack(`insert into public.partner_exports(company_id, customer_id, target_system, status, adapter_key, payload_version, ${columns}) values ($1, $2, 'x', 'sent', 'x', 'x', ${values})`, [A, own.id])
+    expect.soft(await insert('billing_underlay_id, export_kind', `'${id}', 'customer_snapshot'`)).toBe(TRACE)
+    expect.soft(await insert('export_kind', `'billing_underlay'`)).toBe(TRACE)
+    expect(await insert('export_kind', `'customer_snapshot'`)).toBe('ändrade 1')
+    expect(await hold(id)).toBeNull()
+  }, LIMIT)
+
+  it('ett kvitto kan inte ändras, tas bort eller tömmas, inte heller av systemets ägare', async () => {
+    const id = await priced()
+    await exportItem(id)
+    await deliver(whole(11))
+    await queue()
+    await release(id, 'cancel_export')
+    const read = () => rows('select * from gridex_billing_source.corrected_exits where underlay_id = $1', [id])
+    const before = await read()
+    expect(before).toHaveLength(1)
+    for (const sql of ['update gridex_billing_source.corrected_exits set delivery_uncertain = true', 'delete from gridex_billing_source.corrected_exits', 'truncate gridex_billing_source.corrected_exits']) await expect(db.exec(sql)).rejects.toThrow()
+    for (const run of [signedIn, service]) await expect(run('select to_jsonb(x) r from gridex_billing_source.corrected_exits x')).rejects.toThrow('permission denied')
+    expect(await read()).toEqual(before)
   }, LIMIT)
 
   it.each([
@@ -1331,7 +1739,8 @@ describe('8. hela kedjan med den verkliga beredningen', () => {
   /** Fast pris: 1 kr per kWh, moms 25 procent. */
   const price = [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: 1, label: 'Fast pris' }]
 
-  it('makulering, omräkning, beredning, godkännande, urval och fil bär bara den rättade mängden', async () => {
+  /** Bolaget, kunden och avtalet som den verkliga beredningen kräver. */
+  beforeAll(async () => {
     // Registret som händelseloggens trigger slår upp i fylls av migreringarna, inte av schemafångsten.
     await db.exec(readMigration('20261001012305_ediel_customer_record_class_retention.sql').match(/^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;$/m)![0])
     await seed('update public.companies set billing_settings = $2 where id = $1', [A, JSON.stringify(settings)])
@@ -1340,12 +1749,12 @@ describe('8. hela kedjan med den verkliga beredningen', () => {
     await seed(`update public.contract_price_snapshots set pricing_model = 'fixed', base_price_components_snapshot = $2 where id = $1`, [own.price, JSON.stringify(price)])
     await seed(`update public.companies set legal_name = 'Provbolaget AB', org_number = '556000-0001' where id = $1`, [A])
     await seed(`insert into public.billing_provider_connections(company_id, provider, environment, status) values ($1, 'file_export', 'test', 'active')`, [A])
-
+  }, LIMIT)
+  const flow = async () => {
     const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
     const { calculatePricingPreviewForBillingMonth } = await import('@/lib/pricing/engine')
     const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
     const { approveAndSendReadyInvoicesForMonth } = await import('@/lib/billing/invoiceApprovedDispatch')
-    const { createInvoiceFile, previewInvoiceFileSelection } = await import('@/lib/billing/invoiceFileExport')
     const path = { provider: 'file_export', environment: 'test' } as const
     // Bolagets villkor fryses bara på ett prisberäknat underlag. Priset räknas därför först, som i /api/internal/pricing/preview.
     const prepare = async () => {
@@ -1356,6 +1765,12 @@ describe('8. hela kedjan med den verkliga beredningen', () => {
       const { sha256 } = await readInvoiceApprovalSelection({ companyId: A, billingMonth: MONTH, ...path })
       return approveAndSendReadyInvoicesForMonth({ companyId: A, billingMonth: MONTH, actorUserId: ACTOR, reviewedSelectionSha256: sha256, expectedPath: path })
     }
+    return { path, prepare, approve }
+  }
+
+  it('makulering, omräkning, beredning, godkännande, urval och fil bär bara den rättade mängden', async () => {
+    const { createInvoiceFile, previewInvoiceFileSelection } = await import('@/lib/billing/invoiceFileExport')
+    const { path, prepare, approve } = await flow()
     const drafts = () => rows<Row>(`select i.billing_underlay_id underlay, i.status item, c.status invoice, i.total_kwh::float8 kwh, i.amount_inc_vat::float8 amount
       from public.invoice_export_items i join public.customer_invoices c on c.invoice_export_item_id = i.id order by i.created_at`)
 
@@ -1372,7 +1787,7 @@ describe('8. hela kedjan med den verkliga beredningen', () => {
     const ready = await recalculated(old, 11)
     expect(await prepare()).toMatchObject({ created: 1, failed: 0, errors: [] })
     expect(await drafts()).toEqual([
-      { underlay: old, item: 'cancelled', invoice: 'cancelled', kwh: 500, amount: 625 },
+      { underlay: old, item: 'cancelled', invoice: 'void', kwh: 500, amount: 625 },
       { underlay: ready, item: 'pending', invoice: 'draft', kwh: 11, amount: 13.75 },
     ])
     expect(await select()).toEqual([])
@@ -1384,5 +1799,14 @@ describe('8. hela kedjan med den verkliga beredningen', () => {
     expect(file).toMatchObject({ rowCount: 1, replayed: false })
     expect(await one('select row_count, total_inc_vat::float8 total from public.invoice_export_files where id = $1', [file.fileId])).toEqual({ row_count: 1, total: 13.75 })
     expect(await service('select public.gridex_begin_invoice_file_transfer_v1($1, $2, $3) r', [A, file.fileId, ACTOR])).toMatchObject({ status: 'allowed' })
+  }, LIMIT)
+
+  it('ett godkännande av en faktura vars import har rättats väntar på uppgiften och räknas för sig', async () => {
+    const { approve } = await flow()
+    const invoice = await invoiceItem(await priced(), { metadata: '{}' })
+    await seed(`update public.customer_invoices set calculation_snapshot_sha256 = repeat('c', 64), amount_inc_vat = 625 where invoice_export_item_id = $1`, [invoice])
+    await deliver(whole(11))
+    expect(await approve()).toMatchObject({ approved: 0, failed: 0, approvalCorrectionReview: 1, errors: [] })
+    expect(await one(`select metadata -> 'approval' ->> 'status' approval from public.invoice_export_items where id = $1`, [invoice])).toEqual({ approval: null })
   }, LIMIT)
 })

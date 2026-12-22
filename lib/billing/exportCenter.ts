@@ -684,8 +684,9 @@ const correctionRpc = (
 
 /**
  * Stops the queued rows whose metering values were corrected after they were queued, and
- * returns the rows that must be left out: every unsent corrected row and every cancelled row
- * of the run. Must be the last database call before the network call. A correction that is
+ * returns the rows that must be left out: every unsent corrected row, every cancelled row and
+ * every row whose underlay already is on its way out in another export. The rest of the run is
+ * sent. Must be the last database call before the network call. A correction that is
  * being saved right now makes the call fail, and an unknown answer throws: nothing is sent.
  */
 async function holdCorrectedBillingExportItems(input: {
@@ -705,13 +706,17 @@ async function holdCorrectedBillingExportItems(input: {
   const answer = data as {
     correctedItemIds?: unknown;
     cancelledItemIds?: unknown;
+    duplicateItemIds?: unknown;
   } | null;
-  const corrected = answer?.correctedItemIds;
-  const cancelled = answer?.cancelledItemIds;
-  if (!Array.isArray(corrected) || !Array.isArray(cancelled)) {
+  const lists = [
+    answer?.correctedItemIds,
+    answer?.cancelledItemIds,
+    answer?.duplicateItemIds,
+  ];
+  if (!lists.every(Array.isArray)) {
     throw new Error("Kontrollen av rättade mätvärden kunde inte göras.");
   }
-  return new Set([...corrected, ...cancelled].map(String));
+  return new Set(lists.flat().map(String));
 }
 
 const wasSentToPartner = (item: BillingExportRunItemRow) =>
