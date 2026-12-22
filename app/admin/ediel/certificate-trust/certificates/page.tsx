@@ -77,7 +77,9 @@ function parseRunSummary(value: string | string[] | undefined) {
 }
 
 export default async function CertificateInventoryPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
-  const guard = await requireAdminPageAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
+  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  // Certifikaten är plattformens: bolagens roller med communication.write når dem inte.
+  await requireAdminPageAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }
