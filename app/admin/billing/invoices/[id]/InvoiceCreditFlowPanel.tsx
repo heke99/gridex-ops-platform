@@ -71,6 +71,14 @@ export default function InvoiceCreditFlowPanel({ flow, canCredit, canCorrect, ca
   )
 }
 
+/** What a withdrawal means for this invoice's credit note. */
+export function withdrawalAdviceText(advice: NonNullable<InvoiceCreditFlow['withdrawal']>): string {
+  const paid = `Kunden har ångrat avtalet och betalar bara elen till och med ${advice.deliveredTo}, utan andra avgifter.`
+  if (advice.kind === 'none') return `${paid} Inget mer ska krediteras på fakturan.`
+  if (advice.kind === 'full') return `${paid} Fakturan har ingen sådan el: kreditera allt som återstår, ${money(advice.creditIncVat)} inkl. moms.`
+  return `${paid} Gör en delkredit på ${money(advice.creditIncVat)} inkl. moms, så återstår ${money(advice.keepIncVat)} för den elen. Krediterar du hela fakturan måste de dagarna faktureras om efteråt.`
+}
+
 function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
   const router = useRouter()
   const reasonId = useId()
@@ -80,6 +88,7 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
   const [state, setState] = useState<State>({ kind: 'edit' })
   const busy = useRef(false)
   const labels = new Map(flow.lines.map(line => [line.id, line.label]))
+  const advice = flow.withdrawal
   const correctionCredits = flow.correction.kind !== 'none' && flow.correction.credit !== null
 
   async function post(mode: string, body: unknown): Promise<{ ok: boolean; body: Record<string, unknown> | null }> {
@@ -178,6 +187,7 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
         </div>
         <p>Skäl: {shown.reason}</p>
         <p>{shown.result.original_status === 'credited' ? 'Fakturan blir helt krediterad.' : `Kvar att kreditera efteråt: ${money(shown.result.remaining_amount_inc_vat)}.`}</p>
+        {advice?.kind === 'partial' && shown.result.original_status === 'credited' ? <p className="font-medium text-amber-900">{withdrawalAdviceText(advice)}</p> : null}
         <p className="text-slate-600">Kreditnotan får ett eget nummer när den utfärdas och kan sedan inte ändras eller tas bort.</p>
         {state.kind === 'review' && state.message ? <p role="alert" className="text-amber-900">{state.message}</p> : null}
         <div className="flex flex-wrap gap-2">
@@ -195,6 +205,17 @@ function CreditNoteForm({ flow }: { flow: InvoiceCreditFlow }) {
       <summary className="cursor-pointer font-semibold text-slate-950">Skapa kreditnota</summary>
       <form onSubmit={preview} className="mt-3 space-y-3" aria-busy={loading}>
         {correctionCredits ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">En rättelse som krediterar fakturan finns redan. Kreditera inte samma belopp en gång till.</p> : null}
+        {advice ? (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <p>{withdrawalAdviceText(advice)}</p>
+            {advice.kind === 'partial' ? (
+              <button type="button" disabled={loading} onClick={() => {
+                setScope('lines')
+                setChosen(Object.fromEntries(advice.lines.map(line => [line.lineId, line.amountExVat.replace('.', ',')])))
+              }} className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-semibold disabled:opacity-60">Fyll i delkrediten</button>
+            ) : null}
+          </div>
+        ) : null}
         <fieldset disabled={loading} className="space-y-2">
           <legend className="font-semibold">Vad ska krediteras?</legend>
           <label className="flex gap-2"><input type="radio" name="scope" checked={scope === 'full'} onChange={() => setScope('full')} />Allt som återstår på fakturan</label>

@@ -5,6 +5,8 @@ import { readInvoiceCreditNotes, readInvoiceLineLabels } from '@/lib/billing/cre
 import { readCustomerCreditBalance } from '@/lib/billing/customerCreditBalance'
 import { readInvoiceRebillLinks, type InvoiceRebillLink } from '@/lib/billing/invoiceRebillLinks'
 import { isFileProvider } from '@/lib/billing/providers/registry'
+import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
@@ -29,6 +31,12 @@ export type InvoiceCorrection =
   | { kind: 'prepared'; charge: CorrectionLeg | null; credit: CorrectionLeg | null; registration: { underlayId: string; sourceValueId: string } | null }
   | { kind: 'registered'; charge: CorrectionLeg | null; credit: CorrectionLeg | null; reason: string; registeredOn: string }
 
+/** The customer withdrew and pays only for the electricity before that day: what to credit on this invoice. */
+export type WithdrawalCreditAdvice = {
+  kind: 'partial' | 'full' | 'none'; deliveredTo: string; creditIncVat: string; keepIncVat: string
+  lines: Array<{ lineId: string; amountExVat: string }>
+}
+
 export type InvoiceCreditFlow = {
   invoiceId: string; invoiceNumber: string; customerId: string; originalUnderlayId: string | null; provider: 'capway' | 'file' | 'other'
   creditable: boolean
@@ -39,6 +47,18 @@ export type InvoiceCreditFlow = {
   /** The whole invoice is credited, so staff may invoice the period again. */
   fullyCredited: boolean
   rebill: InvoiceRebillLink | null
+  withdrawal: WithdrawalCreditAdvice | null
+}
+
+async function readWithdrawalCreditAdvice(companyId: string, invoiceId: string): Promise<WithdrawalCreditAdvice | null> {
+  const db = tenantDb(companyId).unscoped()
+  const { data, error } = await (db.rpc.bind(db) as unknown as (fn: string, args: Row) => PromiseLike<{ data: unknown; error: unknown }>)(
+    'gridex_withdrawal_credit_advice_v1', { p_company_id: companyId, p_invoice_id: invoiceId })
+  // Before the migration there is no advice to give.
+  if (error && isUndeployedSchemaError(error)) return null
+  if (error) throw error
+  const advice = data as (WithdrawalCreditAdvice & { kind: string }) | null
+  return advice && ['partial', 'full', 'none'].includes(advice.kind) ? advice : null
 }
 
 async function readCorrection(companyId: string, invoiceId: string, underlayId: string, provider: string | null): Promise<InvoiceCorrection> {
@@ -89,12 +109,13 @@ export async function readInvoiceCreditFlow(input: {
 }): Promise<InvoiceCreditFlow> {
   const { companyId, invoice, provider, underlayId } = input
   const invoiceId = String(invoice.id), customerId = String(invoice.customer_id)
-  const [lines, notes, balance, correction, rebills, task] = await Promise.all([
+  const [lines, notes, balance, correction, rebills, withdrawal, task] = await Promise.all([
     readInvoiceLineLabels(companyId, invoiceId),
     readInvoiceCreditNotes(companyId, invoiceId),
     readCustomerCreditBalance(companyId, customerId),
     underlayId ? readCorrection(companyId, invoiceId, underlayId, provider) : { kind: 'none' } as const,
     readInvoiceRebillLinks(companyId, [invoiceId]),
+    readWithdrawalCreditAdvice(companyId, invoiceId),
     tenantSelect(companyId, 'customer_operation_tasks', 'id').eq('customer_id', customerId)
       .eq('task_type', INVOICE_CORRECTION_TASK_TYPE).in('status', ['open', 'in_progress', 'blocked']).contains('metadata', { sourceId: invoiceId }).limit(1),
   ])
@@ -116,6 +137,7 @@ export async function readInvoiceCreditFlow(input: {
     openTaskId: text((task.data?.[0] as Row | undefined)?.id),
     fullyCredited: invoice.status === 'credited',
     rebill: rebills.get(invoiceId) ?? null,
+    withdrawal,
   }
 }
 

@@ -98,10 +98,10 @@ async function withdraw(target: string) {
   return value<Json | null>('gridex_billing_source.refund_withdrawn_contract_v1($1,$2,$3)', [company, target, staff])
 }
 /** The real rebill command; only the writer of the new basis is replaced (beforeAll). */
-async function rebill(target: string) {
+async function rebill(target: string, supplyPeriod?: string) {
   const originals = (await rows<{ id: string; contract: string; point: string }>(`select u.id, u.customer_contract_id contract, u.metering_point_id point from public.billing_underlays u where u.id in (select billing_underlay_id from public.customer_invoices where id = $1
     union select billing_underlay_id from gridex_invoice_groups.sources where invoice_id = $1)`, [target]))
-  const commands = originals.map(u => ({ originalUnderlayId: u.id, stores: [{ underlay: { customer_id: customer, metering_point_id: u.point, customer_contract_id: u.contract, energy_direction: 'consumption', settlement_type: 'invoice', status: 'validated', readiness_status: 'ready',
+  const commands = originals.map(u => ({ originalUnderlayId: u.id, stores: [{ underlay: { ...(supplyPeriod ? { supply_period_id: supplyPeriod } : {}), customer_id: customer, metering_point_id: u.point, customer_contract_id: u.contract, energy_direction: 'consumption', settlement_type: 'invoice', status: 'validated', readiness_status: 'ready',
     source_system: 'normalized_metering_values', billing_period_start: '2026-10-31T23:00:00Z', billing_period_end: '2026-11-30T23:00:00Z',
     payload: { billing_period_start_instant: '2026-10-31T23:00:00Z', billing_period_end_instant: '2026-11-30T23:00:00Z' } }, items: [] }] }))
   const receipt = (await asRole<{ r: { underlays: Array<{ underlayId: string; originalUnderlayId: string }> } }>(db, 'service_role', 'select public.gridex_rebill_underlays_v1($1,$2,$3,$4,null,$5,$6::jsonb) r', [company, staff, `rebill-${next()}`, target, 'Priset var fel.', JSON.stringify(commands)]))[0].r
@@ -530,6 +530,16 @@ describe('a credited invoice that is invoiced again', () => {
     expect(await refusal(() => rebill(bill))).toBe('invoice_rebill_contract_withdrawn')
     await silently(`update public.customer_withdrawal_settlements set status = 'open', decided_at = null, decided_by = null`)
     expect(await refusal(() => rebill(bill))).toBe('invoice_rebill_contract_withdrawn')
+  })
+
+  it('is allowed after a withdrawal for the approved supply only', async () => {
+    const bill = await credited(), approved = next(), withdrawn = next()
+    await withdraw(oldContract)
+    await settleAtNothing(oldContract)
+    await silently(`update public.customer_withdrawal_settlements set status = 'charge', charge_period_id = $1`, [approved])
+    for (const period of [undefined, withdrawn]) expect(await refusal(() => rebill(bill, period))).toBe('invoice_rebill_contract_withdrawn')
+    expect(await rebill(bill, approved)).toHaveLength(1)
+    expect(await refusal(() => rebill(bill, approved))).toBe('invoice_rebill_already_done')
   })
 
   it('does not hold the credit when the contract is withdrawn before the new invoice', async () => {

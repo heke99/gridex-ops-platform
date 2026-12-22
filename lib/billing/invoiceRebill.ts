@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { planBillingUnderlays } from '@/lib/billing/underlayEngine'
+import { recheckMeterValues } from '@/lib/customer-contracts/supplyContractChangeStore'
+import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -37,7 +39,23 @@ async function call(name: string, companyId: string, args: Row): Promise<unknown
 /** Engine warnings are "code: text"; staff see the text. */
 const plain = (warning: string) => warning.replace(/^[a-z0-9_]+: /, '')
 
-async function plan(companyId: string, actorUserId: string, original: Row) {
+type WithdrawnSupply = { chargePeriodId: string; deliveredTo: string }
+
+/** The customer withdrew and pays only for the electricity before that day: only that part of the credited invoice is invoiced again. */
+async function withdrawnSupply(companyId: string, actorUserId: string, underlayId: string): Promise<WithdrawnSupply | null> {
+  const prepared = await call('gridex_prepare_withdrawn_rebill_v1', companyId, { p_actor_user_id: actorUserId, p_underlay_id: underlayId }).catch(error => {
+    // Before the migration the database refuses every withdrawn contract, as it did before.
+    if (isUndeployedSchemaError(error)) return null
+    throw error
+  })
+  if (!isRow(prepared)) return null
+  const chargePeriodId = text(prepared.chargePeriodId), deliveredTo = text(prepared.deliveredTo)
+  if (!chargePeriodId || !deliveredTo || !Array.isArray(prepared.recheck)) throw new Error('withdrawn_rebill_receipt_invalid')
+  await recheckMeterValues(companyId, prepared.recheck.map(String))
+  return { chargePeriodId, deliveredTo }
+}
+
+async function plan(companyId: string, actorUserId: string, original: Row, withdrawn: WithdrawnSupply | null) {
   const payload = isRow(original.payload) ? original.payload : {}
   const start = text(payload.billing_period_start_instant), end = text(payload.billing_period_end_instant)
   const customerId = text(original.customer_id), meteringPointId = text(original.metering_point_id)
@@ -48,8 +66,12 @@ async function plan(companyId: string, actorUserId: string, original: Row) {
   // The credited customer's own values and contract, also when the facility has a new customer.
   const planned = await planBillingUnderlays({ companyId, billingMonth: stockholmDateForInstant(start).slice(0, 7), customerId, meteringPointId, createdBy: actorUserId })
   const stores = planned.stores.filter(({ underlay }) => underlay.energy_direction === 'consumption' &&
+    (!withdrawn || underlay.supply_period_id === withdrawn.chargePeriodId) &&
     Date.parse(String(underlay.billing_period_start)) < until && Date.parse(String(underlay.billing_period_end)) > from)
   const label = `${stockholmDateForInstant(start)} till ${stockholmDateForInstant(new Date(until - 1))}`
+  if (withdrawn && stores.length === 0) {
+    throw new InvoiceRebillError(`Perioden ${label} kan inte faktureras om: kunden har ångrat avtalet och betalar bara elen till och med ${withdrawn.deliveredTo}. Fakturan har inga sådana dagar med mätvärden.`)
+  }
   const problems = [...new Set([...stores.flatMap(({ result }) => result.status === 'ready_for_pricing' ? [] : result.warnings), ...(stores.length === 0 ? planned.warnings : [])])].map(plain)
   if (problems.length > 0) throw new InvoiceRebillError(`Perioden ${label} kan inte faktureras om ännu. ${problems.join(' ')}`)
   if (stores.length === 0) throw new InvoiceRebillError(`Perioden ${label} kan inte faktureras om: det finns inga mätvärden för kunden, eller ingen leverans på avtalet, i perioden.`)
@@ -69,7 +91,9 @@ async function rebill(input: { companyId: string; actorUserId: string; requestKe
   const { data, error } = await tenantSelect(companyId, 'billing_underlays', 'id,customer_id,metering_point_id,energy_direction,settlement_type,payload').in('id', ids).order('id', { ascending: true })
   if (error) throw error
   const commands = []
-  for (const original of (data ?? []) as unknown as Row[]) commands.push(await plan(companyId, actorUserId, original))
+  for (const original of (data ?? []) as unknown as Row[]) {
+    commands.push(await plan(companyId, actorUserId, original, invoiceId ? await withdrawnSupply(companyId, actorUserId, String(original.id)) : null))
+  }
   const receipt = await call('gridex_rebill_underlays_v1', companyId, {
     p_actor_user_id: actorUserId, p_request_key: input.requestKey, p_invoice_id: invoiceId, p_underlay_id: underlayId, p_reason: reason, p_commands: commands,
   })
