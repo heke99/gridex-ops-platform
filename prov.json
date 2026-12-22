@@ -1,20 +1,10 @@
 {
- "sha": "51920071bd2bac4635b720e187b05bf2357845bf",
+ "sha": "70709189ff07a59ebf0097c1b381c1cc8e6d6221",
  "shards": 1,
- "typecheck": true,
+ "typecheck": false,
  "files": [
-  "__tests__/ediel-r443-envelope-fields.test.ts",
-  "__tests__/ediel-r443-err-references.test.ts",
-  "__tests__/ediel-r443-j01-t24-steps.test.ts",
-  "__tests__/ediel-r443-metering-deadline-reviews.test.ts",
-  "__tests__/ediel-r443-producer-mandates.test.ts",
-  "__tests__/ediel-r443-regulation-source.test.ts",
-  "__tests__/ediel-r443-rule-reviews.test.ts",
-  "__tests__/ediel-r443-sharing-start-reviews.test.ts",
-  "__tests__/ediel-r443-system-certificate-reviews.test.ts",
-  "__tests__/ediel-r443.test.ts",
-  "__tests__/ediel-z04l-z14-bevakning.test.ts",
-  "__tests__/r4456-rule-edition-side-by-side.test.ts"
+  "__tests__/ediel-prodat-sequence-rejection.test.ts",
+  "__tests__/ediel-prodat-z04-persisted-ack.test.ts"
  ],
  "native": []
 }
