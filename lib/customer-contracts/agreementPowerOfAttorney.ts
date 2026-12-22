@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { poaStoredScope } from '@/lib/customers/poaPurposes'
 import { unblockWorkWaitingForUploadedPoa } from '@/lib/customers/uploadedPoaUnblock'
 import { buildDocumentUploadIdempotencyKey, createAuditLogEntry, saveCustomerAuthorizationDocument, savePowerOfAttorney } from '@/lib/operations/db'
 import { ensureAuthorizationScopeFromPowerOfAttorney, powerOfAttorneyCoverageFromScopes, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
@@ -36,7 +37,7 @@ export async function registerAgreementPowerOfAttorney(supabase: SupabaseClient,
   const notes = 'Fullmakten finns i det uppladdade signerade avtalet. Handläggaren har kontrollerat kundens kryss och underskrift.'
   const poa = await savePowerOfAttorney(supabase, {
     customer_id: customerId, site_id: siteId, customer_contract_id: contractId, companyId,
-    scope: 'supplier_switch', status: 'signed', signed_at: signedAt, accepted_at: signedAt, accepted_source: 'admin_manual',
+    scope: poaStoredScope(scopes) as 'supplier_switch', status: 'signed', signed_at: signedAt, accepted_at: signedAt, accepted_source: 'admin_manual',
     method: 'pdf_upload', signer_name: choice.signerName, signer_identity_number: null,
     scopeSummary: {
       scopes, supplier_switch: scopes.includes('supplier_switch'), facility_information_lookup: scopes.includes('facility_information_lookup'),

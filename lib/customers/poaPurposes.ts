@@ -101,6 +101,20 @@ export function checkPostedPoaScopes(values: readonly unknown[]):
   return { ok: true, scopes: [...new Set(trimmed as PoaSignedScope[])] }
 }
 
+/**
+ * The value of powers_of_attorney.scope for a signed scope list. The column says
+ * what the fullmakt is for and must agree with the list: the switch rules read
+ * both, so a move-out or information fullmakt never carries supplier_switch.
+ * An empty list has no answer; the caller decides its default list first.
+ */
+export function poaStoredScope(scopes: readonly unknown[]): PoaSignedScope {
+  const normalized = normalizedScopes(scopes)
+  if (normalized.has('supplier_switch')) return 'supplier_switch'
+  if (normalized.has('move_out')) return 'move_out'
+  if (normalized.has('facility_information_lookup') || normalized.has('grid_owner_data')) return 'facility_information_lookup'
+  throw new Error('Fullmaktens omfattning saknas och får inte antas.')
+}
+
 function normalizedScopes(scopes: readonly unknown[]): Set<string> {
   return new Set(scopes.filter((scope): scope is string => typeof scope === 'string')
     .map((scope) => scope.trim().toLowerCase()).filter(Boolean))

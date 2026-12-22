@@ -86,6 +86,15 @@ describe('manual fullmakt upload checks the posted scope list (plan row 21v)', (
     expect((io.saved[0].scopeSummary as Record<string, unknown>).scopes).toEqual(['move_out', 'facility_information_lookup'])
   })
 
+  it('stores the scope column and the signed list from what was chosen, never the switch by default', async () => {
+    for (const scopes of [['move_out'], ['facility_information_lookup'], ['supplier_switch', 'facility_information_lookup']]) await upload(scopes)
+    expect(io.saved.map((row) => [row.scope, row.signedScopes])).toEqual([
+      ['move_out', ['move_out']],
+      ['facility_information_lookup', ['facility_information_lookup']],
+      ['supplier_switch', ['supplier_switch', 'facility_information_lookup']],
+    ])
+  })
+
   it('keeps the earlier default when nothing is posted', async () => {
     await upload([])
     expect((io.saved[0].scopeSummary as Record<string, unknown>).scopes).toEqual(['supplier_switch', 'facility_information_lookup'])
