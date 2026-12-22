@@ -445,6 +445,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'contracts': row('x x . . x x x . x x x x x . . x'), // B14: DC, DH
   'contract_templates': row('x x . . x . x . . . x . x x . x'),
   'contracts.forlangningar': row('x x . . x x x . x x x x x . . x'),
+  'contracts.villkorsandring': row('x x . . x x x . x x x x x . . x'),
   'market_sources': row('x x . . . . . . x x . . . . . x'), // B1/B13
   'company_settings': row('x x . . x . x . . . x . x x . x'),
   'sender_and_f_tax': row('x x . . x . x . . . x . x x . x'),
