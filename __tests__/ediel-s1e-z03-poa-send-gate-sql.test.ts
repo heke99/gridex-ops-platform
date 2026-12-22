@@ -120,6 +120,8 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
+    // Provet visar att grinden själv avvisar statusen 'active', som värdespärren (20261222050000) numera stoppar redan vid skrivning.
+    await db.exec('alter table public.powers_of_attorney drop constraint if exists powers_of_attorney_status_check')
     // Production registers every correction-process producer table; the ALWAYS capture trigger requires it.
     await db.exec(`insert into gridex_correction_process.epochs(table_name)
       select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
