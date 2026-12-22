@@ -1,7 +1,10 @@
+import Link from 'next/link'
 import { listCustomerContractsByCustomerId } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { todayInStockholm } from '@/lib/customer-contracts/signingMethod'
 import { contractQuarterHourPriceConsentRequirement } from '@/lib/customer-legal/dynamicPriceConsent'
+import { SALES_CHANNEL_MISSING_TEXT } from '@/lib/customer-contracts/salesChannel'
+import { contractsMissingSalesChannel, facilityIdKnownOrPoaCovers, readSalesChannelCustomerKind } from '@/lib/customer-contracts/salesChannelStore'
 import UploadSignedAgreementForm, { type UnsignedContractOption } from './UploadSignedAgreementForm'
 
 // Plan §11 (phase 1): the customer card's place to register an already signed
@@ -54,15 +57,19 @@ export default async function SignedAgreementUploadPanel({
   customerId: string
   companyId: string
 }) {
-  const unsigned = unsignedContractsForUpload(
-    await listCustomerContractsByCustomerId(customerId, { companyId }),
-    { companyId, customerId },
-  )
+  const contracts = await listCustomerContractsByCustomerId(customerId, { companyId })
+  const unsigned = unsignedContractsForUpload(contracts, { companyId, customerId })
+  // Display only: the action and the database decide. Unread values never claim anything.
+  const [customerKind, missingChannel] = await Promise.all([
+    readSalesChannelCustomerKind(companyId, customerId).catch(() => null),
+    contractsMissingSalesChannel(companyId, contracts.filter((contract) => contract.company_id === companyId && contract.customer_id === customerId)).catch(() => []),
+  ])
   const options: UnsignedContractOption[] = await Promise.all(
     unsigned.map(async (contract) => ({
       id: contract.id,
       label: contractLabel(contract),
       consentRequired: await consentRequired(companyId, contract),
+      facilityMissing: !await facilityIdKnownOrPoaCovers({ companyId, customerId, siteId: contract.customer_site_id ?? contract.site_id ?? null }).catch(() => true),
     })),
   )
 
@@ -77,7 +84,19 @@ export default async function SignedAgreementUploadPanel({
         </p>
       </div>
       <div className="px-6 py-5">
-        <UploadSignedAgreementForm customerId={customerId} contracts={options} today={todayInStockholm()} />
+        <UploadSignedAgreementForm customerId={customerId} contracts={options} today={todayInStockholm()} customerKind={customerKind} />
+        {missingChannel.length > 0 ? (
+          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-medium">{SALES_CHANNEL_MISSING_TEXT}</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {missingChannel.map((contract) => (
+                <li key={contract.id}>
+                  <Link href={`/admin/customers/${customerId}/contracts/${contract.id}/signature`} className="underline">{contract.contract_name || 'Elavtal'}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </section>
   )

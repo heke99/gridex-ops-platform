@@ -23,6 +23,8 @@ import {
   type ResolvedSigningChoice,
 } from "@/lib/customer-contracts/signingMethod"
 
+import { FACILITY_ID_OR_POA_AT_INTAKE_MESSAGE, SALES_CHANNEL_FIELDS, SalesChannelError, parseSalesChannelForm, salesChannelFormFrom, type SalesChannelValues } from "@/lib/customer-contracts/salesChannel"
+import { customerWithdrawalRight } from "@/lib/customer-legal/portalWithdrawal"
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
 import { ELECTRICITY_INVOICE_FEE_FORBIDDEN } from "@/lib/pricing/electricityInvoiceFee"
 import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
@@ -115,6 +117,8 @@ export type CreateCustomerGraphParams = {
   contractSigningMethod?: ContractSigningMethod | null;
   contractSignedDate?: string | null;
   requireContractSigningChoice?: boolean;
+  /** N37: how the contract was sold and its evidence, as posted. */
+  salesChannelValues?: SalesChannelValues;
   overrideReason: string | null;
   contractTypeOverride: ContractType | null;
   fixedPriceOrePerKwh: number | null;
@@ -226,6 +230,7 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "contractStatus",
   "contractSigningMethod",
   "contractSignedDate",
+  ...SALES_CHANNEL_FIELDS,
   "overrideReason",
   "contractTypeOverride",
   "fixedPriceOrePerKwh",
@@ -727,6 +732,29 @@ export function validateContractSigningChoice(
   ) {
     errors.email = SIGNING_EMAIL_REQUIRED_MESSAGE;
   }
+  // N37: the sales channel and its evidence, before anything is created. The stored customer
+  // decides for an existing one; the database checks again.
+  if (choice?.ok && choice.method !== "draft") {
+    try {
+      parseSalesChannelForm(salesChannelFormFrom(params.salesChannelValues), {
+        method: choice.importSignedAgreement ? "uploaded_agreement" : "signing_link",
+        customerKind: customerWithdrawalRight({ customer_type: params.customerType, org_number: params.orgNumber })
+          ?? (params.customerType === "private" ? "consumer" : "business"),
+        signedOn: choice.signedDate,
+      });
+    } catch (error) {
+      if (!(error instanceof SalesChannelError)) throw error;
+      errors[error.field] = error.message;
+    }
+  }
+  // Owner decision F9: the fullmakt is needed only to fetch a missing facility id.
+  if (
+    choice?.ok && choice.importSignedAgreement &&
+    !EXISTING_CUSTOMER_RESOLUTIONS.has(params.duplicateResolution) &&
+    !normalizeOptionalString(params.facilityId) && !normalizeOptionalString(params.meterPointId) && !params.signedPowerOfAttorneyFile
+  ) {
+    errors.facilityId = FACILITY_ID_OR_POA_AT_INTAKE_MESSAGE;
+  }
   if (params.signedAgreementFile) {
     // The canonical signed-agreement import needs a contract to sign and PDF evidence.
     if (!intakeHasContract(params)) {
@@ -990,6 +1018,10 @@ export function buildCreateCustomerParams(
     ),
     contractSignedDate: getNullableString(formData, "contractSignedDate"),
     requireContractSigningChoice: true,
+    salesChannelValues: Object.fromEntries(SALES_CHANNEL_FIELDS.flatMap((name) => {
+      const value = getString(formData, name);
+      return value ? [[name, value]] : [];
+    })),
     overrideReason: getNullableString(formData, "overrideReason"),
     contractTypeOverride: getString(formData, "contractTypeOverride")
       ? parseContractType(getString(formData, "contractTypeOverride"))

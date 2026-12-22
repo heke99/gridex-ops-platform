@@ -6,6 +6,8 @@ import {
   type UploadSignedAgreementState,
 } from '@/app/admin/customers/[id]/contracts/[contractId]/signed-upload-actions'
 import { STAFF_DYNAMIC_PRICE_CONSENT_LABEL } from '@/components/admin/customers/DynamicPriceConsentField'
+import SalesChannelFields from '@/components/admin/customers/SalesChannelFields'
+import type { SalesChannelCustomerKind } from '@/lib/customer-contracts/salesChannel'
 import { SIGNED_AGREEMENT_ACCEPT } from '@/lib/customer-contracts/signingMethod'
 
 // Plan §11 (phase 1): "Registrera signerat avtal" for an existing unsigned
@@ -19,6 +21,8 @@ export type UnsignedContractOption = {
   label: string
   /** The contract needs the staff confirmation of the quarter-hour price consent. */
   consentRequired: boolean
+  /** No facility id and no fullmakt that lets the company fetch it: the upload is refused. */
+  facilityMissing: boolean
 }
 
 const initialState: UploadSignedAgreementState = { status: 'idle' }
@@ -29,10 +33,12 @@ export default function UploadSignedAgreementForm({
   customerId,
   contracts,
   today,
+  customerKind,
 }: {
   customerId: string
   contracts: UnsignedContractOption[]
   today: string
+  customerKind: SalesChannelCustomerKind | null
 }) {
   const [state, formAction, pending] = useActionState(uploadSignedAgreementForContractAction, initialState)
   const [chosenId, setSelectedId] = useState('')
@@ -88,6 +94,13 @@ export default function UploadSignedAgreementForm({
               className={inputClass}
             />
           </label>
+          <SalesChannelFields key={selectedId} mode="uploaded_agreement" customerKind={customerKind}
+            errorField={state.status === 'refused' ? state.field : null} />
+          {selected?.facilityMissing ? (
+            <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 md:col-span-2">
+              Anläggnings-ID saknas på avtalets anläggning. Fyll i det, eller ladda upp kundens signerade fullmakt under Dokument, innan du registrerar avtalet. Med fullmakten kan uppgiften hämtas från nätägaren.
+            </p>
+          ) : null}
           {selected?.consentRequired ? (
             <label className="flex items-start gap-2 text-sm md:col-span-2">
               <input type="checkbox" name="dynamic_price_consent" value="yes" className="mt-1 size-4 shrink-0" />
