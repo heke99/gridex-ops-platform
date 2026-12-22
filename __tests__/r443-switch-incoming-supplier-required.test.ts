@@ -56,6 +56,11 @@ vi.mock('@/lib/operations/db', () => ({
 vi.mock('@/lib/operations/switchLifecycleBlocks', () => ({
   assertNoActiveSwitchLifecycleBlock: vi.fn(async () => { throw new Error('r443_sentinel_past_supplier_checks') }),
 }))
+// Ångerfristens spärr har egna tester; här finns inget konsumentavtal inom fristen.
+vi.mock('@/lib/customer-operations/supplyStartWithdrawalHold', async original => ({
+  ...await original<typeof import('@/lib/customer-operations/supplyStartWithdrawalHold')>(),
+  resolveSupplyStartWithdrawalFloor: vi.fn(async () => ({ unavailable: false, earliestStartDay: null })),
+}))
 vi.mock('@/lib/grid-owners/verification', () => ({ assertGridOwnerVerifiedForSwitch: vi.fn() }))
 
 import { createDynamicSupplierSwitchRequestAction } from '@/app/admin/customers/[id]/switch-create-actions'

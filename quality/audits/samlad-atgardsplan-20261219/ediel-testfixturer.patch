@@ -72,6 +72,35 @@ index e3d72b1d9a..323160486a 100644
  
  import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
  import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'
+diff --git a/__tests__/ediel-s3-uppsagning-anmalan.test.ts b/__tests__/ediel-s3-uppsagning-anmalan.test.ts
+index 987f79757d..e1506a745f 100644
+--- a/__tests__/ediel-s3-uppsagning-anmalan.test.ts
++++ b/__tests__/ediel-s3-uppsagning-anmalan.test.ts
+@@ -144,6 +144,11 @@ beforeAll(async () => {
+     '20261223800100_supplier_termination_complaint_block.sql',
+     '20261223810000_contract_terminated_initiator.sql',
+   ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
++  // Uppsägningstid och startdatum läses från avtalet (20261224620000 och 20261224670000).
++  await db().exec(`ALTER TABLE public.customer_contracts ADD COLUMN IF NOT EXISTS notice_days integer, ADD COLUMN IF NOT EXISTS binding_start_basis text,
++    ADD COLUMN IF NOT EXISTS confirmed_start_date date, ADD COLUMN IF NOT EXISTS confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS grid_owner_confirmed_start_at timestamptz,
++    ADD COLUMN IF NOT EXISTS ediel_confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS starts_at date, ADD COLUMN IF NOT EXISTS expected_start_at timestamptz,
++    ADD COLUMN IF NOT EXISTS requested_start_date date`)
+   // De nya framåtmigreringarna är omkörbara mot redan tillämpat läge.
+   for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
+     '20261223810000_contract_terminated_initiator.sql'])
+diff --git a/__tests__/ediel-tr09-administrator-alarms.test.ts b/__tests__/ediel-tr09-administrator-alarms.test.ts
+index e76dd4401a..975f022dcc 100644
+--- a/__tests__/ediel-tr09-administrator-alarms.test.ts
++++ b/__tests__/ediel-tr09-administrator-alarms.test.ts
+@@ -86,7 +86,7 @@ describe('administrator alarm page', () => {
+   it('requires communication.write and shows both reserve cases to the administrator', async () => {
+     io.rpc.mockResolvedValue({data: bothCases, error: null})
+     const html = await render()
+-    expect(io.required).toEqual([{allOf: ['communication.write']}])
++    expect(io.required).toEqual([{allOf: ['communication.write', 'ediel.production.activate']}])
+     expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_transport_exception_alarms_v1', {p_company_id: company, p_actor_user_id: actor})
+     expect(html).toContain('Mottagarcertifikat saknas (tom X.500-sökning)')
+     expect(html).toContain('Spärrlistan kunde inte hämtas (föregående signerade CRL används)')
 diff --git a/__tests__/ediel-z03-dispatch-window.test.ts b/__tests__/ediel-z03-dispatch-window.test.ts
 index f0ccc73eb9..55364894ed 100644
 --- a/__tests__/ediel-z03-dispatch-window.test.ts
@@ -96,19 +125,3 @@ index f0ccc73eb9..55364894ed 100644
  vi.mock('@/lib/grid-owners/verification', () => ({
    getGridOwnerVerification: vi.fn().mockResolvedValue({ canStartSupplierSwitch: true }),
  }))
-diff --git a/__tests__/ediel-s3-uppsagning-anmalan.test.ts b/__tests__/ediel-s3-uppsagning-anmalan.test.ts
-index 987f79757d..e1506a745f 100644
---- a/__tests__/ediel-s3-uppsagning-anmalan.test.ts
-+++ b/__tests__/ediel-s3-uppsagning-anmalan.test.ts
-@@ -144,6 +144,11 @@ beforeAll(async () => {
-     '20261223800100_supplier_termination_complaint_block.sql',
-     '20261223810000_contract_terminated_initiator.sql',
-   ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
-+  // Uppsägningstid och startdatum läses från avtalet (20261224620000 och 20261224670000).
-+  await db().exec(`ALTER TABLE public.customer_contracts ADD COLUMN IF NOT EXISTS notice_days integer, ADD COLUMN IF NOT EXISTS binding_start_basis text,
-+    ADD COLUMN IF NOT EXISTS confirmed_start_date date, ADD COLUMN IF NOT EXISTS confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS grid_owner_confirmed_start_at timestamptz,
-+    ADD COLUMN IF NOT EXISTS ediel_confirmed_start_at timestamptz, ADD COLUMN IF NOT EXISTS starts_at date, ADD COLUMN IF NOT EXISTS expected_start_at timestamptz,
-+    ADD COLUMN IF NOT EXISTS requested_start_date date`)
-   // De nya framåtmigreringarna är omkörbara mot redan tillämpat läge.
-   for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
-     '20261223810000_contract_terminated_initiator.sql'])
