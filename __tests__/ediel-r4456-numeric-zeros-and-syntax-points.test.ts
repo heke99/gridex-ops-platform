@@ -66,6 +66,7 @@ describe('TR.37 leading zeros in numeric fields', () => {
     ['PRODAT quantity', prodatWith('QTY+31:0500')],
     ['PRODAT measurement range', prodatWith('MEA+AAZ++KWH::05')],
     ['UTILTS amount', utiltsWith('MOA+9:007')],
+    ['PRODAT line level', wire([...prodat.slice(0, 2), 'LIN+1++OBJ:::9++01'])],
     ['two zeros', prodatWith('QTY+31:00')],
     ['negative value', prodatWith('QTY+31:-05')],
     ['decimal value', prodatWith('QTY+31:00.5')],
@@ -114,6 +115,11 @@ describe('TR.37 leading zeros in numeric fields', () => {
     expect(result.logged.map(item => item.code)).toEqual(['unt_count_leading_zero'])
   })
 
+  it('an interchange that also holds a business message is answered', () => {
+    const raw = wire(prodat, { unz: '2' }).replace("UNZ+2+I'", "UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+X+22222:ZZ+11111:ZZ+1'UNT+003+1'UNZ+2+I'")
+    expect(applyInboundServiceCheckModes(checkInboundInterchangeService(raw)).rejecting.map(item => item.code)).toContain('unt_count_leading_zero')
+  })
+
   it('a message that already has a positive CONTRL never gets a second, negative one', async () => {
     const source = row(prodatWith('QTY+31:0500'))
     expect(contrl(source.raw_payload!)).toBe('negative')
@@ -129,10 +135,20 @@ describe('TR.37 leading zeros in numeric fields', () => {
   })
 })
 
+/** The named reasons, so that a wire cannot start to fail for something else unnoticed. */
+const reasons = (raw: string) => [...new Set(withActiveInboundServiceRejections(validateEdifactSyntax(row(raw)), raw).issues.filter(item => item.severity === 'error').map(item => item.code))].sort()
+const STRUCTURE = 'UNSM_MESSAGE_STRUCTURE_INVALID'
+const REASONS: Record<string, string> = {
+  'TR.27 mandatory segment': STRUCTURE, 'TR.27 mandatory segment in UTILTS': STRUCTURE, 'TR.27 mandatory element': 'UNSM_MANDATORY_ELEMENT_MISSING',
+  'TR.28 format': 'UNSM_ELEMENT_REPRESENTATION_INVALID', 'TR.28 length': 'UNSM_ELEMENT_LENGTH_INVALID', 'TR.29': STRUCTURE, 'TR.30': 'UNSM_ELEMENT_CARDINALITY_INVALID',
+  'TR.31': 'unt_count_mismatch', 'TR.32': 'unz_count_mismatch', 'TR.34': 'unz_unb_reference_mismatch', 'TR.35': 'unh_unt_reference_mismatch', 'TR.39': STRUCTURE,
+}
+
 describe('NY.30 one failing and one passing wire per syntax point', () => {
   it.each([
-    ['TR.27 mandatory element', wire([prodat[0], prodat[2]]), wire(prodat)],
-    ['TR.27 mandatory element in UTILTS', wire([utilts[0], ...utilts.slice(2)], { type: UTILTS }), wire(utilts, { type: UTILTS })],
+    ['TR.27 mandatory segment', wire([prodat[0], prodat[2]]), wire(prodat)],
+    ['TR.27 mandatory element', wire([prodat[0], 'DTM+:202610011200:203', prodat[2]]), wire(prodat)],
+    ['TR.27 mandatory segment in UTILTS', wire([utilts[0], ...utilts.slice(2)], { type: UTILTS }), wire(utilts, { type: UTILTS })],
     ['TR.28 format', prodatWith('QTY+31:FIVE'), prodatWith('QTY+31:5')],
     ['TR.28 length', wire([prodat[0], 'DTM+1234:202610011200:203', prodat[2]]), wire(prodat)],
     ['TR.29 repetitions', wire([prodat[0], ...Array.from({ length: 11 }, () => prodat[1]), prodat[2]]),
@@ -145,9 +161,10 @@ describe('NY.30 one failing and one passing wire per syntax point', () => {
     ['TR.39 unknown segment', wire([prodat[0], prodat[1], 'XYZ+1', prodat[2]]), wire([prodat[0], prodat[1], 'ALI+SE', prodat[2]])],
     ['TR.39 unknown segment in UTILTS', wire([utilts[0], utilts[1], 'XYZ+1', ...utilts.slice(2)], { type: UTILTS }),
       wire([utilts[0], utilts[1], 'PRC+1', ...utilts.slice(2)], { type: UTILTS })],
-  ])('%s', (_name, wrong, right) => {
+  ])('%s', (name, wrong, right) => {
     expect(contrl(wrong)).toBe('negative')
     expect(contrl(right)).toBe('positive')
+    expect(reasons(wrong)).toEqual([REASONS[name.slice(0, 5)] ?? REASONS[name]])
   })
 
   it('TR.33 separators follow the received UNA', () => {
@@ -191,7 +208,7 @@ describe('TR.09 outgoing subaddress', () => {
   const codes = (raw: string) => preflightEdielPayload({ rawPayload: raw, messageStandard: 'edifact', mode: 'send' }).issues
     .filter(item => item.severity === 'error').map(item => item.code)
 
-  it.each(['prodat', 'Prodat', 'MÄT', 'mät', 'ÅÖ'])('PRODAT to subaddress %s is stopped', subaddress => {
+  it.each(['prodat', 'Prodat', 'MÄT', 'mät', 'ÅÖ', 'Å', 'Ä', 'Ö', 'MA\u030AT', 'é'])('PRODAT to subaddress %s is stopped', subaddress => {
     expect(codes(wire(prodat, { subaddress }))).toContain('UNB_RECEIVER_SUBADDRESS_CHARACTERS_INVALID')
     const sender = wire(prodat).replace('11111:ZZ', `11111:ZZ:${subaddress}`)
     expect(codes(sender)).toContain('UNB_SENDER_SUBADDRESS_CHARACTERS_INVALID')
@@ -199,6 +216,16 @@ describe('TR.09 outgoing subaddress', () => {
 
   it.each(['PRODAT', 'DDQ', 'G-1'])('PRODAT to subaddress %s passes the check', subaddress => {
     expect(codes(wire(prodat, { subaddress })).filter(code => code.includes('SUBADDRESS'))).toEqual([])
+  })
+
+  it('UTILTS follows the same rule', () => {
+    expect(codes(wire(utilts, { type: UTILTS, subaddress: 'utilts' }))).toContain('UNB_RECEIVER_SUBADDRESS_CHARACTERS_INVALID')
+    expect(codes(wire(utilts, { type: UTILTS, subaddress: 'UTILTS' })).filter(code => code.includes('SUBADDRESS'))).toEqual([])
+  })
+
+  it('an APERAK reply repeats the received address and is not stopped', () => {
+    const raw = wire(['BGM+++27', 'DTM+137:202610011200:203'], { type: 'APERAK:D:96A:UN:EDIEL2', subaddress: 'prodat' })
+    expect(codes(raw).filter(code => code.includes('SUBADDRESS'))).toEqual([])
   })
 
   it('a reply repeats the address of the received original and is not stopped', () => {
