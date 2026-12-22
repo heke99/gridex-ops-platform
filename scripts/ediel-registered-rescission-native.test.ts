@@ -66,8 +66,11 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  const termination={companyId:f.companyId,customerContractId:f.contractId,customerId:f.customerId,terminatedAt:clock(),ground,actorUserId:f.actorUserId,kind:'rescission' as const,disconnectionRequested:false}
  await expect(registerSupplierTerminationWithdrawal({...termination,supplyEndOn:null})).rejects.toThrow('supplier_termination_end_required')
  const {taskId}=await registerSupplierTerminationWithdrawal({...termination,supplyEndOn:lastDay})
- const task=()=>sql<Row>(`SELECT to_jsonb(x) FROM public.customer_operation_tasks x WHERE id=${literal(taskId)}`)
- expect(task()).toMatchObject({status:'open',metadata:{termination_kind:'rescission',supplyEndOn:lastDay}})
+ // SV.07 and T26 apply from 2027-01-01: before that day no same-day task is opened, but Z08H goes the same way.
+ const inForce=lastDay>='2027-01-01'
+ expect(taskId!==null).toBe(inForce)
+ const task=()=>sql<Row|null>(`SELECT to_jsonb(x) FROM public.customer_operation_tasks x WHERE id=${literal(taskId)}`)
+ if(inForce)expect(task()).toMatchObject({status:'open',metadata:{termination_kind:'rescission',supplyEndOn:lastDay}})
  // 3. The original is archived without an issuer receipt; the one who registered cannot approve it.
  sourceSession.client=archiverSession
  const rulePackId=sql<string>(`SELECT to_jsonb(pack.id) FROM public.ediel_rule_packs pack WHERE pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3' AND pack.status='active' AND(SELECT count(*) FROM public.ediel_message_profiles profile WHERE profile.rule_pack_id=pack.id AND profile.is_enabled AND profile.profile_key IN('PRODAT:Z08:H:26.A:r3','PRODAT:Z05:L:26.A:r3'))=2`)
@@ -92,10 +95,11 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  expect(sentMessage).toMatchObject({status:'sent',raw_payload:queued.message.raw_payload})
  // 5. The task waits for the answer and closes on the positive APERAK, with the evidence kept.
  await watchGridTerminationNotices({checkedAt:clock()})
- expect(task()).toMatchObject({status:'open',metadata:{z08hMessageId:queued.message.id,onTime:true}})
+ if(inForce)expect(task()).toMatchObject({status:'open',metadata:{z08hMessageId:queued.message.id,onTime:true}})
  const counterpart={...sentMessage,direction:'inbound' as const}
  await incomingAck(f,queued.message.id,buildContrlDraft({sourceMessage:counterpart,outcome:'positive'}).rawPayload!)
  await incomingAck(f,queued.message.id,buildAperakDraft({sourceMessage:counterpart,outcome:'positive'}).rawPayload!)
  await watchGridTerminationNotices({checkedAt:clock()})
- expect(task()).toMatchObject({status:'completed',metadata:{z08hMessageId:queued.message.id,aperakOutcome:'positive'}})
+ expect((await getEdielMessageById(queued.message.id))!).toMatchObject({contrl_status:'received',aperak_status:'received'})
+ if(inForce)expect(task()).toMatchObject({status:'completed',metadata:{z08hMessageId:queued.message.id,aperakOutcome:'positive'}})
 },120000)
