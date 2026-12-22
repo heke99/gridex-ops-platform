@@ -309,16 +309,25 @@ export const BILLING_SETTINGS_PATH = '/admin/billing/settings'
 /** A single invoice cannot be prepared without the company's own frozen payment terms and invoice profile. */
 export class InvoiceBillingSettingsNotFrozenError extends Error {
   readonly settingsPath = BILLING_SETTINGS_PATH
-  constructor(readonly code: 'invoice_billing_settings_missing' | 'invoice_billing_configuration_not_frozen') {
-    super(code === 'invoice_billing_settings_missing'
+  constructor(readonly code: 'invoice_billing_settings_missing' | 'invoice_billing_configuration_not_frozen', reasons: readonly string[] = []) {
+    super(code === 'invoice_billing_configuration_not_frozen' && reasons.length > 0
+      ? `Fakturan kan inte beredas ännu. ${reasons.join(' ')}`
+      : code === 'invoice_billing_settings_missing'
       ? `Bolagets betalvillkor eller fakturaprofil saknas, så fakturan kan inte beredas. Ange dem under Fakturering → Fakturainställningar (${BILLING_SETTINGS_PATH}) och bered fakturan igen.`
-      : 'Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen.')
+      : 'Underlaget är inte klart för fakturering. Kontrollera fakturaberedskapen för månaden och bered fakturan igen.')
     this.name = 'InvoiceBillingSettingsNotFrozenError'
   }
 }
 
 function isRow(value: unknown): value is Row {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** What the readiness owner found on exactly this underlay, for staff: without the internal ids. */
+function readinessReasons(issues: unknown): string[] {
+  if (!Array.isArray(issues)) return []
+  return [...new Set(issues.filter(isRow).filter(issue => issue.severity === 'blocked').flatMap(issue => text(issue.message) ?? [])
+    .map(message => message.replace(/\s*\((?:underlag|mätpunkt) [0-9a-f-]{36}\)/gi, '')))]
 }
 
 /**
@@ -331,7 +340,7 @@ type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']
 async function loadFrozenBillingConfiguration(companyId: string, underlayId: string, freezeMonth: () => Promise<unknown>) {
   const read = async () => {
     const result = await (tenantDb(companyId).from('billing_underlays')
-      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256') as TenantSelect)
+      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256,invoice_readiness_issues') as TenantSelect)
       .eq('id', underlayId).maybeSingle()
     if (result.error) throw result.error
     const row = (result.data ?? null) as Row | null
@@ -354,7 +363,7 @@ async function loadFrozenBillingConfiguration(companyId: string, underlayId: str
     if (company.error) throw company.error
     const missing = company.data?.id === companyId ? billingSettingsMissingFields(company.data.billing_settings) : ['payment_terms']
     throw new InvoiceBillingSettingsNotFrozenError(missing.length
-      ? 'invoice_billing_settings_missing' : 'invoice_billing_configuration_not_frozen')
+      ? 'invoice_billing_settings_missing' : 'invoice_billing_configuration_not_frozen', readinessReasons(row?.invoice_readiness_issues))
   }
   return { sha, dueDays, invoiceProfile: configuration.invoice_profile as Row }
 }

@@ -331,13 +331,16 @@ function isoDate(value: unknown): string | null {
   return normalized && /^\d{4}-\d{2}-\d{2}/.test(normalized) ? normalized.slice(0, 10) : null
 }
 
+/** The billing period ends on the first day that is not billed; a supply period ends on its last day of delivery. */
 function periodsOverlap(input: {
   billingStart: string
   billingEnd: string
   supplyStart: string
   supplyEnd?: string | null
 }): boolean {
-  return input.supplyStart <= input.billingEnd && (!input.supplyEnd || input.supplyEnd >= input.billingStart)
+  // A part of a single day starts and ends on the same date.
+  const startsInPeriod = input.supplyStart < input.billingEnd || input.supplyStart <= input.billingStart
+  return startsInPeriod && (!input.supplyEnd || input.supplyEnd >= input.billingStart)
 }
 
 /**
@@ -463,7 +466,7 @@ export function evaluateBillingReadinessCore(input: BillingReadinessInput): Bill
     blockers.push({
       code: 'supply_period_ambiguous',
       message:
-        'Flera leveransperioder matchar exakt samma kund, avtal, mätpunkt och faktureringsperiod.',
+        'Flera leveransperioder för samma avtal och mätpunkt täcker faktureringsperioden. Kontrollera leveransernas start och slut på kundkortet.',
     })
   }
 

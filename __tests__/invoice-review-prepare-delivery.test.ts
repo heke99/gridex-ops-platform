@@ -51,6 +51,7 @@ const fixtureSchema: Record<string, string[]> = {
         "billing_block_reason",
         "billing_configuration_snapshot",
         "billing_configuration_snapshot_sha256",
+        "invoice_readiness_issues",
         "billing_period_end",
         "billing_period_start",
         "company_id",
@@ -1083,6 +1084,18 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(result.errors[0].error).toContain('/admin/billing/settings');
         expect(result.errors[0].error).toContain('Fakturering → Fakturainställningar');
         expect(state.freezes).toHaveLength(1);
+        expect(state.calls).toEqual([]);
+    });
+    it('says what stops the underlay when the company settings are complete', async () => {
+        unfreeze();
+        state.tables.companies[0].billing_settings = companySettings(30);
+        state.freezeEffect = () => Object.assign(state.tables.billing_underlays[0], { invoice_readiness_issues: [
+            { code: 'supply_period_ambiguous', severity: 'blocked', message: 'Flera leveransperioder täcker faktureringsperioden. (underlag 7d1c1c9e-6f0e-4d0b-9d0a-1f2e3d4c5b6a)' },
+            { code: 'payment_terms_defaulted', severity: 'warning', message: 'Bara en upplysning.' },
+        ] });
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toBe('Fakturan kan inte beredas ännu. Flera leveransperioder täcker faktureringsperioden.');
         expect(state.calls).toEqual([]);
     });
     it('never uses another company frozen configuration for the same underlay id', async () => {

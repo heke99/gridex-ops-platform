@@ -80,6 +80,20 @@ export async function decideWithdrawnSupplyContract(input: {
   return { status: row.status, message: row.message }
 }
 
+/** The ordinary billing check again, for values whose supply period has changed. */
+export async function recheckMeterValues(companyId: string, ids: string[], onChecked?: () => void): Promise<void> {
+  for (let from = 0; from < ids.length; from += 100) {
+    const values = await tenantSelect(companyId, 'metering_values',
+      'id,company_id,metering_point_id,period_start,period_end,source_ediel_message_id,canonical_dedupe_key,source_transaction_reference,source_system')
+      .in('id', ids.slice(from, from + 100))
+    if (values.error) throw values.error
+    for (const meterValue of values.data ?? []) {
+      await updateMeterValueBillingReadiness({ meterValue: meterValue as unknown as Parameters<typeof updateMeterValueBillingReadiness>[0]['meterValue'] })
+      onChecked?.()
+    }
+  }
+}
+
 export type SupplyContractChangeSweep = { planned: number; applied: number; waiting: number; review: number; regated: number; failed: number }
 
 /** Scheduled run: plans changes for newly signed contracts, applies those whose day has come and
@@ -137,16 +151,7 @@ export async function processSupplyContractChanges(input: { limit: number; now?:
       const ids = ((data ?? []) as unknown as Array<Record<string, unknown>>).map((value) => value.source_metering_value_id).filter(Boolean) as string[]
       if (!ids.length) return
       budget -= ids.length
-      for (let from = 0; from < ids.length; from += 100) {
-        const values = await tenantSelect(companyId, 'metering_values',
-          'id,company_id,metering_point_id,period_start,period_end,source_ediel_message_id,canonical_dedupe_key,source_transaction_reference,source_system')
-          .in('id', ids.slice(from, from + 100))
-        if (values.error) throw values.error
-        for (const meterValue of values.data ?? []) {
-          await updateMeterValueBillingReadiness({ meterValue: meterValue as unknown as Parameters<typeof updateMeterValueBillingReadiness>[0]['meterValue'] })
-          sweep.regated += 1
-        }
-      }
+      await recheckMeterValues(companyId, ids, () => { sweep.regated += 1 })
     })
   }
   return sweep
