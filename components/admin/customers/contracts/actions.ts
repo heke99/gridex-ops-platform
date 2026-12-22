@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
-import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import { REGISTER_POA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { isConsumerCustomerType } from '@/lib/customers/consumer'
 import { breakFeeProblem } from '@/lib/pricing/breakFeePolicy'
@@ -323,7 +323,7 @@ function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreat
 }
 
 // The validity of the fullmakt on a signing link, and the fullmakt inside an uploaded agreement as staff stated it, checked before the contract is
-// created: the values, a facility to bind it to and masterdata.write in the customer's company.
+// created: the values, a facility to bind it to and REGISTER_POA_PERMISSIONS in the customer's company.
 async function staffAgreementPoa(formData: FormData, input: { companyId: string; siteId: string | null; choice: ResolvedCreateSigningChoice }): Promise<
   { ok: true; choice: AgreementPoaChoice | null } | { ok: false; problem: { status: 'invalid'; message: string; field: string } }
 > {
@@ -341,7 +341,7 @@ async function staffAgreementPoa(formData: FormData, input: { companyId: string;
     const choice = parseAgreementPoaForm(formData, { signedOn: input.choice.signedDate ?? todayInStockholm() })
     if (!choice) return { ok: true, choice }
     if (!input.siteId) return refuse(AGREEMENT_POA_SITE_REQUIRED_MESSAGE, 'site_id')
-    await requireCompanyOperationalActionAccess(input.companyId, [MASTERDATA_PERMISSIONS.WRITE])
+    await requireCompanyOperationalActionAccess(input.companyId, [...REGISTER_POA_PERMISSIONS])
     return { ok: true, choice }
   } catch (error) {
     if (error instanceof AgreementPoaError) return refuse(error.message, error.field)

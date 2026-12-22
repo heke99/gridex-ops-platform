@@ -7,6 +7,7 @@ import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntake
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT } from "@/lib/admin/accessModel";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
   listElectricitySuppliers,
@@ -66,7 +67,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     canReadContracts: canReadCustomers && canPresentAdminLink(access, { anyOf: ["contracts.read"] }),
     canReadInfoRequests: canPresentAdminLink(access, { anyOf: ["customers.read", "poa.read", "metering.read"] }),
     canRequestData: canRegister && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
-    canUploadSignedContract: canRegister && canPresentAdminLink(access, { allOf: ["contracts.create"] }),
+    canUploadSignedContract: canRegister && canPresentAdminLink(access, CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT),
   };
   const notices: Record<string, string> = {
     blocked_missing_poa: "Begäran stoppades eftersom signerad fullmakt saknas.",

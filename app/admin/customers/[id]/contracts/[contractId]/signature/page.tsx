@@ -160,6 +160,8 @@ export default async function ContractSignatureAdminPage({
   const { companyId } = await loadCustomerTenantContext(customerId, access)
   await assertContractTenant({ companyId, customerId, contractId })
   const canWrite = await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
+  // Ändra avtalets uppgifter är en egen rätt; den som bara får skicka länken ser dem.
+  const canEditContract = canWrite && await canPresentAdminAction(['contracts.write'])
 
   const [{ data: customer, error: customerError }, { data: contract, error: contractError }, { data: requests, error: requestError }] =
     await Promise.all([
@@ -290,7 +292,7 @@ export default async function ContractSignatureAdminPage({
           {SIGNING_LINK_SITE_REQUIRED_MESSAGE}
         </div>
       ) : null}
-      <ContractTemplateSendPanel view={templateView} customerId={customerId} contractId={contractId} canWrite={canWrite} />
+      <ContractTemplateSendPanel view={templateView} customerId={customerId} contractId={contractId} canWrite={canEditContract} />
       {canSend && (templateReadFailed || templateBlocked) ? (
         <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           {templateReadFailed
@@ -364,7 +366,7 @@ export default async function ContractSignatureAdminPage({
           ) : (
             <>
               <p className="mt-2 text-amber-900">{SALES_CHANNEL_MISSING_TEXT} Avtalet signerades innan uppgiften började sparas och har inte ändrats.</p>
-              {canWrite ? (
+              {canEditContract ? (
                 <form action={registerSalesChannelAfterwardsAction} className="mt-4 space-y-4">
                   <input type="hidden" name="customer_id" value={customerId} />
                   <input type="hidden" name="contract_id" value={contractId} />

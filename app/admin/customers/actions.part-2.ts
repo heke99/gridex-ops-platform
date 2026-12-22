@@ -28,6 +28,7 @@ import { catalogueOfferSaleBlock } from "@/lib/pricing/offerSaleBlock"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
+import { registerSignedAgreementDocument } from "@/lib/customer-contracts/signedAgreementDocument"
 import { salesChannelFormFrom, type SalesChannelRegistration } from "@/lib/customer-contracts/salesChannel"
 import { agreementPoaFormFrom, parseAgreementPoaForm } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
 import { signedAgreementDocumentTiming, todayInStockholm } from "@/lib/customer-contracts/signingMethod"
@@ -243,14 +244,13 @@ export async function uploadCustomerIntakeDocuments(params: {
       declaredSignedDate: params.signedAgreementDeclaredDate,
     });
 
-    const document = await saveCustomerAuthorizationDocument(supabase, {
+    const document = await registerSignedAgreementDocument({
       companyId: params.companyId,
+      actorUserId: params.actorUserId,
       customer_id: params.customerId,
       site_id: params.siteId,
       metering_point_id: params.meteringPointId,
       customer_contract_id: params.contractId,
-      document_type: "complete_agreement",
-      status: "active",
       title: "Signerat avtal från kundintag",
       file_name: params.signedAgreementFile.name || null,
       mime_type: params.signedAgreementFile.type || null,

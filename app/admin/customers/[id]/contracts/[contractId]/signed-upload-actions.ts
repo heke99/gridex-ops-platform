@@ -4,7 +4,8 @@ import { databaseRefusal } from '@/lib/errors/databaseRefusals'
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
-import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT } from '@/lib/admin/accessModel'
+import { REGISTER_POA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { FrozenFeesMissingError } from '@/lib/pricing/frozenFeeCompleteness'
 import { completeAgreementPowerOfAttorney } from '@/lib/customer-contracts/agreementPowerOfAttorney'
@@ -37,7 +38,7 @@ export type UploadSignedAgreementState =
   | { status: 'imported'; message: string; copy: SignedAgreementCopyOutcome['status']; poaWarning?: { message: string; href: string } }
   | { status: 'refused'; message: string; field?: UploadSignedAgreementField }
 
-const PERMISSION = ['contracts.write']
+const PERMISSION = CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT
 const UPLOADABLE_STATUSES = new Set(['draft', 'pending_signature', 'signature_failed'])
 
 const INVALID = 'Begäran kunde inte kontrolleras. Ladda om kundkortet och försök igen.'
@@ -167,7 +168,7 @@ export async function uploadSignedAgreementForContractAction(
     if (!siteId) return { status: 'refused', message: AGREEMENT_POA_SITE_REQUIRED_MESSAGE }
     try {
       // The same permission as uploading a fullmakt on the card, in the customer's own company.
-      await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE])
+      await requireCompanyOperationalActionAccess(companyId, [...REGISTER_POA_PERMISSIONS])
     } catch (error) {
       unstable_rethrow(error)
       return { status: 'refused', message: AGREEMENT_POA_FORBIDDEN_MESSAGE }

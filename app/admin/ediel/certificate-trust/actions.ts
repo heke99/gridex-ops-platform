@@ -1,4 +1,5 @@
 'use server'
+import { EDIEL_TRUST_ADMIN_REQUIREMENT } from '@/lib/admin/accessModel'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { decideTrustEdition, proposeTrustEdition } from '@/lib/ediel/security/trustAdmin'
@@ -9,7 +10,7 @@ const pems = (form: FormData, key: string, label: string) =>
   text(form, key).match(new RegExp(`-----BEGIN ${label}-----[\\s\\S]+?-----END ${label}-----`, 'g')) ?? []
 
 async function actor() {
-  const guard = await requireAdminActionAccess({ allOf: ['communication.write'] })
+  const guard = await requireAdminActionAccess(EDIEL_TRUST_ADMIN_REQUIREMENT)
   if (!guard.companyId) throw new Error('Välj ett bolag där du har behörighet att hantera kommunikation.')
   return guard as typeof guard & { companyId: string }
 }

@@ -30,21 +30,36 @@ async function requireCurrentJob(client: ServiceClient, selected: ClaimedJob): P
   return Object.freeze(Object.fromEntries(fields.map(field => [field, data[field]]))) as ClaimedJob
 }
 
+async function hasPermission(client: ServiceClient, companyId: string, actorUserId: string, permission: string): Promise<boolean> {
+  const { data, error } = await client.rpc('gridex_actor_has_company_permission', {
+    p_actor_user_id: actorUserId, p_company_id: companyId, p_permission: permission,
+  })
+  if (error) throw error
+  return data === true
+}
+
+/**
+ * Ägarbeslut 2026-12-22: the person who ordered the switch needs switching.write and an active, accepted membership in the
+ * job's company; a person without it is refused, whatever the automation account may do. Preparing the Ediel message needs
+ * communication.write. Someone who has it acts in their own name. Sales and customer service must not have it (it opens the
+ * certificate and message handling), so their order is carried out by the configured automation account, which is checked
+ * in full in the same company. The order stays traceable through the job's created_by.
+ */
 async function requireCurrentActor(client: ServiceClient, job: ClaimedJob, expectedActor?: string): Promise<string> {
-  const actorUserId = resolveAutomationActorId(job.created_by)
-  if (expectedActor && actorUserId !== expectedActor) throw forbidden()
-  // Never retry a denied assigned actor using the configured automation actor.
+  const orderedBy = resolveAutomationActorId(job.created_by)
+  await assertEdielTenantActor({ companyId: job.company_id, actorUserId: orderedBy, permissionAnyOf: ['communication.write', 'communication.read'] })
+  const { data: company, error } = await client.from('companies').select('id,status,is_active').eq('id', job.company_id).maybeSingle()
+  if (error) throw error
+  if (!company || company.id !== job.company_id || company.is_active === false
+    || !isCompanyWritableInTenantWorkspace(company.status)
+    || !await hasPermission(client, job.company_id, orderedBy, 'switching.write')) throw forbidden()
+  let actorUserId = orderedBy
+  if (!await hasPermission(client, job.company_id, orderedBy, 'communication.write')) {
+    actorUserId = resolveAutomationActorId()
+    if (!await hasPermission(client, job.company_id, actorUserId, 'switching.write')) throw forbidden()
+  }
   await assertEdielTenantActor({ companyId: job.company_id, actorUserId, permission: 'communication.write' })
-  const [company, operation] = await Promise.all([
-    client.from('companies').select('id,status,is_active').eq('id', job.company_id).maybeSingle(),
-    client.rpc('gridex_actor_has_company_permission', {
-      p_actor_user_id: actorUserId, p_company_id: job.company_id, p_permission: 'switching.write',
-    }),
-  ])
-  if (company.error) throw company.error
-  if (operation.error) throw operation.error
-  if (!company.data || company.data.id !== job.company_id || company.data.is_active === false
-    || !isCompanyWritableInTenantWorkspace(company.data.status) || operation.data !== true) throw forbidden()
+  if (expectedActor && actorUserId !== expectedActor) throw forbidden()
   return actorUserId
 }
 

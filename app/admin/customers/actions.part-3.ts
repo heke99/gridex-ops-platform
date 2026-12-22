@@ -7,12 +7,15 @@ import { createHash } from "node:crypto"
 import { unstable_rethrow } from "next/navigation"
 import { isPlatformAdminContext, requireCompanyOperationalActionAccess, type GuardResult } from "@/lib/admin/guards"
 import { AGREEMENT_POA_FORBIDDEN_MESSAGE } from "@/lib/customer-contracts/agreementPowerOfAttorneyForm"
-import { hasPermissionRequirement } from "@/lib/admin/accessModel"
-import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
+import { CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT, hasPermissionRequirement } from "@/lib/admin/accessModel"
+import { MASTERDATA_PERMISSIONS, REGISTER_POA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
-// Mirrors the manual signing-link action's contracts.write requirement.
-function canWriteContracts(guard: GuardResult): boolean {
-  return isPlatformAdminContext(guard) || hasPermissionRequirement(guard.permissions, { allOf: ["contracts.write"] })
+const OWN_PRICE_FORBIDDEN_MESSAGE = "Du får sälja publicerade erbjudanden men inte sätta ett eget pris. Välj ett erbjudande, eller be bolagets administratör.";
+const SIGNED_AGREEMENT_FORBIDDEN_MESSAGE = "Du saknar behörighet att registrera signerade avtal. Be bolagets administratör.";
+
+// The same requirement as the manual signing-link action and the database.
+function canRegisterContracts(guard: GuardResult): boolean {
+  return isPlatformAdminContext(guard) || hasPermissionRequirement(guard.permissions, CUSTOMER_CONTRACT_REGISTRATION_REQUIREMENT)
 }
 import { supabaseService } from "@/lib/supabase/service"
 import { requireAdminCustomerIntakeContext } from "@/lib/customers/adminIntakeScope"
@@ -111,10 +114,19 @@ export async function createCustomerAction(
     if (params.postCreateAction === "request_data" && !canRequestData) {
       throw new Error("Direkt uppgiftsbegäran kräver behörighet att ändra masterdata. Välj ett annat nästa steg.");
     }
+    // The database refuses the same afterwards; here nothing has been saved yet.
+    const hasOwnPrice = Boolean(params.contractOfferId || params.contractTypeOverride) && !(params.contractOfferId && !params.overrideReason);
+    if (["uploaded_signed", "send_for_signing"].includes(String(params.contractSigningMethod)) && hasOwnPrice && !isPlatformAdminContext(guard)
+      && !hasPermissionRequirement(guard.permissions, { allOf: ["contracts.create"] })) {
+      throw createValidationErrorFromFieldErrors({ contractOfferId: OWN_PRICE_FORBIDDEN_MESSAGE });
+    }
+    if (params.contractSigningMethod === "uploaded_signed" && !canRegisterContracts(guard)) {
+      throw createValidationErrorFromFieldErrors({ contractSigningMethod: SIGNED_AGREEMENT_FORBIDDEN_MESSAGE });
+    }
     // The same permission as registering a fullmakt on the customer card, in the intake's own company.
     if (params.contractSigningMethod === "uploaded_signed"
       && (params.agreementPoaValues?.poa_in_agreement_switch || params.agreementPoaValues?.poa_in_agreement_information)) {
-      await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE]).catch((error) => {
+      await requireCompanyOperationalActionAccess(companyId, [...REGISTER_POA_PERMISSIONS]).catch((error) => {
         unstable_rethrow(error);
         throw createValidationErrorFromFieldErrors({ poa_in_agreement_switch: AGREEMENT_POA_FORBIDDEN_MESSAGE });
       });
@@ -230,7 +242,7 @@ export async function createCustomerAction(
     let customer: CustomerGraphResult;
     try {
       customer = await createCustomerGraph(params, {
-        autoSendSigningLink: { actorCanWriteContracts: canWriteContracts(guard) },
+        autoSendSigningLink: { actorCanWriteContracts: canRegisterContracts(guard) },
         onCoreCommitted: async (receipt) => {
           if (!intake) throw new Error('intake_receipt_unavailable')
           const result = {review_required:true,customer_id:receipt.customer_id,created_site_id:receipt.site_id,

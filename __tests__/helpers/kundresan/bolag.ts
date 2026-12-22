@@ -3,7 +3,7 @@ import { form, go, type Journey } from './resa'
 
 export const SUPPLIER_EDIEL = '41234', BRP_EDIEL = '99876', GRID_EDIEL = '61234', GRID_AREA = 'TES', GRID_MAIL = 'recipient@example.invalid'
 
-export type Company = { companyId: string; admin: string; staff: string; pricing: string; gridOwnerId: string; gridMarketActorId: string; switchRouteId: string; websiteKey?: string }
+export type Company = { companyId: string; admin: string; staff: string; seller: string; pricing: string; gridOwnerId: string; gridMarketActorId: string; switchRouteId: string; websiteKey?: string }
 
 async function account(j: Journey, email: string, name: string) {
   const [{ id }] = await j.stack.query<{ id: string }>(`insert into auth.users(id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
@@ -13,7 +13,7 @@ async function account(j: Journey, email: string, name: string) {
 }
 
 /** Kontot får sin roll i bolaget, som när plattformen bjuder in en användare. */
-async function employ(j: Journey, companyId: string, email: string, name: string, role: string) {
+export async function employ(j: Journey, companyId: string, email: string, name: string, role: string) {
   const id = await account(j, email, name)
   await j.stack.query(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active, accepted_at, joined_at)
     select $1, $2, membership_role, membership_role, role_key, 'active', true, now(), now() from public.canonical_tenant_access_role_mapping where role_key = $3`, [companyId, id, role])
@@ -68,10 +68,10 @@ export async function setupCompany(j: Journey): Promise<Company> {
   await j.stack.query(`update public.company_capabilities set enabled = true, readiness_status = 'ready' where company_id = $1 and capability_code = 'ediel_test'`, [companyId])
 
   const staff = await employ(j, companyId, 'handlaggare@kundresan.example', 'Hanna Handläggare', 'company_admin')
-  // Rollen company_admin saknar contracts.create i ops-dev (bara prisansvarig och plattformen har den), så personen får den som personlig behörighet.
-  await j.stack.query(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) select $1, $2, id, key, 'allow', 'active', true from public.permissions where key = 'contracts.create'`, [staff, companyId])
+  // Kunderna registreras av en vanlig säljare; bolagets administratör sköter inställningarna.
+  const seller = await employ(j, companyId, 'salj@kundresan.example', 'Sam Säljare', 'sales_manager')
   const pricing = await employ(j, companyId, 'pris@kundresan.example', 'Pia Prisansvarig', 'pricing_manager')
-  return { companyId, admin, staff, pricing, ...await registerGridOwner(j, companyId) }
+  return { companyId, admin, staff, seller, pricing, ...await registerGridOwner(j, companyId) }
 }
 
 /** Betalsätt (ellagen 9 kap. 29 §), F-skatt och fakturavillkor, sparade av bolagets egen personal. */
